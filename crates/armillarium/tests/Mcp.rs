@@ -16,92 +16,92 @@ use std::{
 };
 
 /// Issues a key of an owner principal holding every scope and grant.
-async fn ownerKey(service: &Armillarium::Service) -> String {
-    let access = serde_json::json!({"scopes": ArmillaryProtocol::Scopes,
-        "grants": {"models": {"kind": "all"}, "recipes": {"kind": "all"}, "workspaces": {"kind": "all"}}});
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    if service.principal("owner").await.is_err() {
-        service
-            .createPrincipal(
-                &owner,
+async fn OwnerKey(Service: &Armillarium::Service) -> String {
+    let Access = serde_json::json!({"Scopes": ArmillaryProtocol::Scopes,
+        "Grants": {"Models": {"Kind": "All"}, "Recipes": {"Kind": "All"}, "Workspaces": {"Kind": "All"}}});
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    if Service.Principal("owner").await.is_err() {
+        Service
+            .CreatePrincipal(
+                &Owner,
                 serde_json::from_value(
-                    serde_json::json!({"id": "owner", "name": "Owner", "access": access}),
+                    serde_json::json!({"Id": "owner", "Name": "Owner", "Access": Access}),
                 )
                 .unwrap(),
             )
             .await
             .unwrap();
     }
-    service
-        .createKey(
-            &owner,
+    Service
+        .CreateKey(
+            &Owner,
             "owner",
-            serde_json::from_value(serde_json::json!({"name": "test", "access": access})).unwrap(),
+            serde_json::from_value(serde_json::json!({"Name": "test", "Access": Access})).unwrap(),
         )
         .await
         .unwrap()
-        .secret
+        .Secret
 }
 
 #[tokio::test]
-async fn mcpRoutesAuthenticateRedactAndProbeOnlyConfiguredServers() {
-    let root = tempfile::tempdir().unwrap();
-    let calls = Arc::new(AtomicUsize::new(0));
-    async fn peer(
-        State(calls): State<Arc<AtomicUsize>>,
-        headers: HeaderMap,
-        Json(body): Json<Value>,
+async fn McpRoutesAuthenticateRedactAndProbeOnlyConfiguredServers() {
+    let Root = tempfile::tempdir().unwrap();
+    let Calls = Arc::new(AtomicUsize::new(0));
+    async fn Peer(
+        State(Calls): State<Arc<AtomicUsize>>,
+        Headers: HeaderMap,
+        Json(Body): Json<Value>,
     ) -> axum::response::Response {
-        assert_eq!(headers["authorization"], "Bearer PRIVATE_MCP_TOKEN");
-        calls.fetch_add(1, Ordering::SeqCst);
-        let result = match body["method"].as_str().unwrap() {
+        assert_eq!(Headers["Authorization"], "Bearer PRIVATE_MCP_TOKEN");
+        Calls.fetch_add(1, Ordering::SeqCst);
+        let Result = match Body["Method"].as_str().unwrap() {
             "initialize" => {
-                json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"test","version":"1"}})
+                json!({"ProtocolVersion":"2025-11-25","Capabilities":{"Tools":{}},"ServerInfo":{"Name":"test","Version":"1"}})
             }
             "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
-            "tools/list" => json!({"tools":[{"name":"remote","inputSchema":{"type":"object"}}]}),
-            method => panic!("Probe must not invoke {method}"),
+            "tools/list" => json!({"Tools":[{"Name":"remote","InputSchema":{"type":"object"}}]}),
+            Method => panic!("Probe must not invoke {Method}"),
         };
-        Json(json!({"jsonrpc":"2.0","id":body["id"],"result":result})).into_response()
+        Json(json!({"jsonrpc":"2.0","id":Body["Id"],"result":Result})).into_response()
     }
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/mcp", listener.local_addr().unwrap());
-    let router = Router::new()
-        .route("/mcp", post(peer))
-        .with_state(calls.clone());
-    let peer = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let secret = root.path().join("mcp-token");
-    std::fs::write(&secret, "Bearer PRIVATE_MCP_TOKEN").unwrap();
-    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let mut config = Config::initial().unwrap();
-    config.host.dataDir = root.path().join("data");
-    config.browserKeyFile = root.path().join("browser.key");
-    config
-        .host
-        .workspaces
-        .insert("work".into(), root.path().to_owned());
-    config.host.secrets.insert("mcp-token".into(), secret);
-    config.host.mcpServers=serde_json::from_value(json!([{"id":"configured","protocolVersion":"2025-11-25","transport":{"kind":"streamableHttp","endpoint":endpoint,"headerSecrets":{"Authorization":"mcp-token"}},"workspaces":["work"],"timeoutSeconds":2,"maxConnections":2,"tools":[]}])).unwrap();
-    let service = Service::new(config).await.unwrap();
-    let token = ownerKey(&service).await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let router = service.router().unwrap();
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}/mcp", Listener.local_addr().unwrap());
+    let Router = Router::new()
+        .route("/Mcp", post(Peer))
+        .with_state(Calls.clone());
+    let Peer = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
+    let Secret = Root.path().join("mcp-token");
+    std::fs::write(&Secret, "Bearer PRIVATE_MCP_TOKEN").unwrap();
+    std::fs::set_permissions(&Secret, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let mut Config = Config::Initial().unwrap();
+    Config.Host.DataDir = Root.path().join("data");
+    Config.BrowserKeyFile = Root.path().join("browser.key");
+    Config
+        .Host
+        .Workspaces
+        .insert("work".into(), Root.path().to_owned());
+    Config.Host.Secrets.insert("mcp-token".into(), Secret);
+    Config.Host.McpServers=serde_json::from_value(json!([{"Id":"configured","ProtocolVersion":"2025-11-25","Transport":{"Kind":"StreamableHttp","Endpoint":Endpoint,"headerSecrets":{"Authorization":"mcp-token"}},"Workspaces":["work"],"TimeoutSeconds":2,"MaxConnections":2,"Tools":[]}])).unwrap();
+    let Service = Service::New(Config).await.unwrap();
+    let Token = OwnerKey(&Service).await;
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Url = format!("http://{}", Listener.local_addr().unwrap());
+    let Router = Service.Router().unwrap();
+    let Server = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
+    let Client = reqwest::Client::builder().no_proxy().build().unwrap();
     assert_eq!(
-        client
-            .get(format!("{url}/api/v2/mcp"))
+        Client
+            .get(format!("{Url}/Api/V3/Mcp"))
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-    let list: Value = client
-        .get(format!("{url}/api/v2/mcp"))
-        .bearer_auth(token.trim())
+    assert_eq!(Calls.load(Ordering::SeqCst), 0);
+    let List: Value = Client
+        .get(format!("{Url}/Api/V3/Mcp"))
+        .bearer_auth(Token.trim())
         .header("Armillary-Protocol", "2.0")
         .send()
         .await
@@ -111,24 +111,24 @@ async fn mcpRoutesAuthenticateRedactAndProbeOnlyConfiguredServers() {
         .json()
         .await
         .unwrap();
-    ArmillaryProtocol::ValidateDocument("McpConnectionList", &list).unwrap();
-    let public = list.to_string();
-    assert!(!public.contains("PRIVATE_MCP_TOKEN"));
-    assert!(!public.contains(&endpoint));
-    assert!(!public.contains(root.path().to_str().unwrap()));
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-    let missing = client
-        .post(format!("{url}/api/v2/mcp/arbitrary/probe"))
-        .bearer_auth(token.trim())
+    ArmillaryProtocol::ValidateDocument("McpConnectionList", &List).unwrap();
+    let Public = List.to_string();
+    assert!(!Public.contains("PRIVATE_MCP_TOKEN"));
+    assert!(!Public.contains(&Endpoint));
+    assert!(!Public.contains(Root.path().to_str().unwrap()));
+    assert_eq!(Calls.load(Ordering::SeqCst), 0);
+    let Missing = Client
+        .post(format!("{Url}/Api/V3/Mcp/Arbitrary/Probe"))
+        .bearer_auth(Token.trim())
         .header("Armillary-Protocol", "2.0")
         .send()
         .await
         .unwrap();
-    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-    let discovery: Value = client
-        .post(format!("{url}/api/v2/mcp/configured/probe"))
-        .bearer_auth(token.trim())
+    assert_eq!(Missing.status(), StatusCode::NOT_FOUND);
+    assert_eq!(Calls.load(Ordering::SeqCst), 0);
+    let Discovery: Value = Client
+        .post(format!("{Url}/Api/V3/Mcp/Configured/Probe"))
+        .bearer_auth(Token.trim())
         .header("Armillary-Protocol", "2.0")
         .send()
         .await
@@ -138,17 +138,17 @@ async fn mcpRoutesAuthenticateRedactAndProbeOnlyConfiguredServers() {
         .json()
         .await
         .unwrap();
-    ArmillaryProtocol::ValidateDocument("McpDiscovery", &discovery).unwrap();
-    assert_eq!(discovery["tools"][0]["name"], "remote");
-    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    ArmillaryProtocol::ValidateDocument("McpDiscovery", &Discovery).unwrap();
+    assert_eq!(Discovery["Tools"][0]["Name"], "remote");
+    assert_eq!(Calls.load(Ordering::SeqCst), 3);
     assert!(
-        service
-            .sessions(&ArmillaryHost::Caller::LocalOwner,)
+        Service
+            .Sessions(&ArmillaryHost::Caller::LocalOwner,)
             .await
             .unwrap()
             .is_empty()
     );
-    service.stop().await;
-    server.abort();
-    peer.abort();
+    Service.Stop().await;
+    Server.abort();
+    Peer.abort();
 }

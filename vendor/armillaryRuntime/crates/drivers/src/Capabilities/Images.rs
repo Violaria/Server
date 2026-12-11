@@ -9,229 +9,229 @@ use reqwest::{
     multipart::{Form, Part},
 };
 
-const CAPABILITY: &str = "image.generate";
-const IMAGES: &[&str] = &["image/png", "image/jpeg"];
-const INPUT_FIELDS: &[&str] = &[
-    "prompt",
-    "size",
-    "quality",
-    "count",
-    "references",
-    "background",
-    "format",
+const ImageCapability: &str = "Image.Generate";
+const ImageTypes: &[&str] = &["image/png", "image/jpeg"];
+const InputFields: &[&str] = &[
+    "Prompt",
+    "Size",
+    "Quality",
+    "Count",
+    "References",
+    "Background",
+    "Format",
 ];
-const PARAMETERS: &[&str] = &["size", "quality", "format"];
+const ParameterNames: &[&str] = &["Size", "Quality", "Format"];
 /// Input tokens reserved for one reference image.
-const REFERENCE_TOKENS: u64 = 10_000;
+const ReferenceTokens: u64 = 10_000;
 /// The error body read to explain a rejected request.
-const ERROR_BYTES: usize = 64 * 1024;
+const ErrorBytes: usize = 64 * 1024;
 
 pub struct OpenAiImages {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
 pub struct GeminiImages {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
-fn invalidParameters() -> Fault {
-    Fault::new("binding.parameters", "Invalid image generation parameters")
+fn InvalidParameters() -> Fault {
+    Fault::New("Binding.Parameters", "Invalid image generation parameters")
 }
 
-fn refused(reason: &str) -> Fault {
-    Fault::new(
-        "image.refused",
+fn Refused(Reason: &str) -> Fault {
+    Fault::New(
+        "Image.Refused",
         "The provider refused to generate the image",
     )
-    .param("reason", reason.to_owned())
+    .Param("Reason", Reason.to_owned())
 }
 
 /// One generation request: the call input over the binding's defaults.
 #[derive(Debug, PartialEq)]
 pub struct Generation<'a> {
-    pub prompt: &'a str,
+    pub Prompt: &'a str,
     /// `auto`, or the width and height.
-    pub size: Option<(u32, u32)>,
-    pub quality: &'a str,
-    pub count: u64,
-    pub references: Vec<&'a str>,
-    pub background: Option<&'a str>,
-    pub format: &'a str,
+    pub Size: Option<(u32, u32)>,
+    pub Quality: &'a str,
+    pub Count: u64,
+    pub References: Vec<&'a str>,
+    pub Background: Option<&'a str>,
+    pub Format: &'a str,
 }
 
-fn size(value: &Value) -> Result<Option<(u32, u32)>> {
-    let text = value
+fn Size(Value: &Value) -> Result<Option<(u32, u32)>> {
+    let Text = Value
         .as_str()
-        .ok_or_else(|| invalidInput("Size is auto or WIDTHxHEIGHT"))?;
-    if text == "auto" {
+        .ok_or_else(|| InvalidInput("Size is auto or WIDTHxHEIGHT"))?;
+    if Text == "auto" {
         return Ok(None);
     }
-    let (width, height) = text
+    let (Width, Height) = Text
         .split_once('x')
-        .and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)))
-        .filter(|(width, height): &(u32, u32)| {
-            (16..=4096).contains(width) && (16..=4096).contains(height)
+        .and_then(|(Width, Height)| Some((Width.parse().ok()?, Height.parse().ok()?)))
+        .filter(|(Width, Height): &(u32, u32)| {
+            (16..=4096).contains(Width) && (16..=4096).contains(Height)
         })
-        .ok_or_else(|| invalidInput("Size is auto or WIDTHxHEIGHT"))?;
-    Ok(Some((width, height)))
+        .ok_or_else(|| InvalidInput("Size is auto or WIDTHxHEIGHT"))?;
+    Ok(Some((Width, Height)))
 }
 
-fn choice<'a>(value: &'a Value, allowed: &[&str], fault: fn() -> Fault) -> Result<&'a str> {
-    value
+fn Choice<'a>(Value: &'a Value, Allowed: &[&str], Fault: fn() -> Fault) -> Result<&'a str> {
+    Value
         .as_str()
-        .filter(|value| allowed.contains(value))
-        .ok_or_else(fault)
+        .filter(|Value| Allowed.contains(Value))
+        .ok_or_else(Fault)
 }
 
-fn checkParameters(parameters: &Value) -> Result<()> {
-    let parameters = parameters.as_object().ok_or_else(invalidParameters)?;
-    for (key, value) in parameters {
-        match key.as_str() {
-            "size" => {
-                size(value).map_err(|_| invalidParameters())?;
+fn CheckParameters(Parameters: &Value) -> Result<()> {
+    let Parameters = Parameters.as_object().ok_or_else(InvalidParameters)?;
+    for (Key, Value) in Parameters {
+        match Key.as_str() {
+            "Size" => {
+                Size(Value).map_err(|_| InvalidParameters())?;
             }
-            "quality" => {
-                choice(value, &["auto", "low", "medium", "high"], invalidParameters)?;
+            "Quality" => {
+                Choice(Value, &["auto", "low", "medium", "high"], InvalidParameters)?;
             }
-            "format" => {
-                choice(value, &["png", "jpeg"], invalidParameters)?;
+            "Format" => {
+                Choice(Value, &["png", "jpeg"], InvalidParameters)?;
             }
-            _ => return Err(invalidParameters().param("parameter", key.clone())),
+            _ => return Err(InvalidParameters().Param("Parameter", Key.clone())),
         }
     }
     debug_assert!(
-        parameters
+        Parameters
             .keys()
-            .all(|key| PARAMETERS.contains(&key.as_str()))
+            .all(|Key| ParameterNames.contains(&Key.as_str()))
     );
     Ok(())
 }
 
 /// The request a call input makes with the binding's defaults.
-pub fn generation<'a>(parameters: &'a Value, input: &'a Value) -> Result<Generation<'a>> {
-    let object = input
+pub fn ParseGeneration<'a>(Parameters: &'a Value, Input: &'a Value) -> Result<Generation<'a>> {
+    let Object = Input
         .as_object()
-        .ok_or_else(|| invalidInput("Image generation input is an object"))?;
-    if let Some(key) = object
+        .ok_or_else(|| InvalidInput("Image generation input is an object"))?;
+    if let Some(Key) = Object
         .keys()
-        .find(|key| !INPUT_FIELDS.contains(&key.as_str()))
+        .find(|Key| !InputFields.contains(&Key.as_str()))
     {
-        return Err(invalidInput("Unsupported image generation field").param("field", key.clone()));
+        return Err(InvalidInput("Unsupported image generation field").Param("Field", Key.clone()));
     }
-    let prompt = input["prompt"]
+    let Prompt = Input["Prompt"]
         .as_str()
-        .filter(|prompt| !prompt.trim().is_empty() && prompt.chars().count() <= 32_000)
+        .filter(|Prompt| !Prompt.trim().is_empty() && Prompt.chars().count() <= 32_000)
         .ok_or_else(|| {
-            invalidInput("Image generation requires a prompt of at most 32000 characters")
+            InvalidInput("Image generation requires a prompt of at most 32000 characters")
         })?;
-    let field = |key: &str| {
-        Some(&input[key])
-            .filter(|value| !value.is_null())
-            .or_else(|| Some(&parameters[key]).filter(|value| !value.is_null()))
+    let Field = |Key: &str| {
+        Some(&Input[Key])
+            .filter(|Value| !Value.is_null())
+            .or_else(|| Some(&Parameters[Key]).filter(|Value| !Value.is_null()))
     };
-    let invalid = || invalidInput("Unsupported image generation option");
-    let references = match &input["references"] {
+    let Invalid = || InvalidInput("Unsupported image generation option");
+    let References = match &Input["References"] {
         Value::Null => vec![],
-        value => {
-            let items = value
+        Value => {
+            let Items = Value
                 .as_array()
-                .filter(|items| !items.is_empty() && items.len() <= 14)
-                .ok_or_else(|| invalidInput("References are 1 to 14 image artifact IDs"))?;
-            let mut references = Vec::with_capacity(items.len());
-            for item in items {
-                let id = item
+                .filter(|Items| !Items.is_empty() && Items.len() <= 14)
+                .ok_or_else(|| InvalidInput("References are 1 to 14 image artifact IDs"))?;
+            let mut References = Vec::with_capacity(Items.len());
+            for Item in Items {
+                let Id = Item
                     .as_str()
-                    .filter(|id| !id.is_empty() && id.len() <= 128 && !references.contains(id))
-                    .ok_or_else(|| invalidInput("References are distinct image artifact IDs"))?;
-                references.push(id);
+                    .filter(|Id| !Id.is_empty() && Id.len() <= 128 && !References.contains(Id))
+                    .ok_or_else(|| InvalidInput("References are distinct image artifact IDs"))?;
+                References.push(Id);
             }
-            references
+            References
         }
     };
     Ok(Generation {
-        prompt,
-        size: field("size").map(size).transpose()?.flatten(),
-        quality: field("quality")
-            .map(|value| choice(value, &["auto", "low", "medium", "high"], invalid))
+        Prompt,
+        Size: Field("Size").map(Size).transpose()?.flatten(),
+        Quality: Field("Quality")
+            .map(|Value| Choice(Value, &["auto", "low", "medium", "high"], Invalid))
             .transpose()?
             .unwrap_or("auto"),
-        count: match &input["count"] {
+        Count: match &Input["Count"] {
             Value::Null => 1,
-            value => value
+            Value => Value
                 .as_u64()
-                .filter(|count| (1..=4).contains(count))
-                .ok_or_else(|| invalidInput("Count is 1 to 4"))?,
+                .filter(|Count| (1..=4).contains(Count))
+                .ok_or_else(|| InvalidInput("Count is 1 to 4"))?,
         },
-        references,
-        background: match &input["background"] {
+        References,
+        Background: match &Input["Background"] {
             Value::Null => None,
-            value => Some(choice(value, &["auto", "opaque", "transparent"], invalid)?),
+            Value => Some(Choice(Value, &["auto", "opaque", "transparent"], Invalid)?),
         },
-        format: field("format")
-            .map(|value| choice(value, &["png", "jpeg"], invalid))
+        Format: Field("Format")
+            .map(|Value| Choice(Value, &["png", "jpeg"], Invalid))
             .transpose()?
             .unwrap_or("png"),
     })
 }
 
-pub(super) fn checkCapability(resolved: &ResolvedCapability) -> Result<()> {
-    let capability = &resolved.capability;
-    if capability.id != CAPABILITY
-        || capability.version != "1.0.0"
-        || capability.streaming
-        || capability.sideEffect != SideEffect::None
+pub(super) fn CheckCapability(Resolved: &ResolvedCapability) -> Result<()> {
+    let Capability = &Resolved.Capability;
+    if Capability.Id != ImageCapability
+        || Capability.Version != "1.0.0"
+        || Capability.Streaming
+        || Capability.SideEffect != SideEffect::None
     {
-        return Err(Fault::new(
-            "capability.unsupported",
+        return Err(Fault::New(
+            "Capability.Unsupported",
             "Driver does not implement this capability version or effect",
         ));
     }
-    if resolved.binding.model.as_deref().is_none_or(str::is_empty) {
-        return Err(Fault::new("binding.model", "This driver requires a model"));
+    if Resolved.Binding.Model.as_deref().is_none_or(str::is_empty) {
+        return Err(Fault::New("Binding.Model", "This driver requires a model"));
     }
-    checkParameters(&resolved.binding.parameters)
+    CheckParameters(&Resolved.Binding.Parameters)
 }
 
 /// OpenAI sizes: sides divisible by 16, at most 3840, an aspect ratio within 3:1, at most 3840×2160 pixels.
-fn openAiSize(size: Option<(u32, u32)>) -> Result<String> {
-    let Some((width, height)) = size else {
+fn OpenAiSize(Size: Option<(u32, u32)>) -> Result<String> {
+    let Some((Width, Height)) = Size else {
         return Ok("auto".into());
     };
-    let (long, short) = (width.max(height), width.min(height));
-    if width % 16 != 0
-        || height % 16 != 0
-        || long > 3840
-        || long > short * 3
-        || u64::from(width) * u64::from(height) > 3840 * 2160
+    let (Long, Short) = (Width.max(Height), Width.min(Height));
+    if Width % 16 != 0
+        || Height % 16 != 0
+        || Long > 3840
+        || Long > Short * 3
+        || u64::from(Width) * u64::from(Height) > 3840 * 2160
     {
-        return Err(invalidInput(
+        return Err(InvalidInput(
             "OpenAI image sizes have sides divisible by 16, at most 3840 and 3840×2160 pixels, within 3:1",
         )
-        .param("size", format!("{width}x{height}")));
+        .Param("Size", format!("{Width}x{Height}")));
     }
-    Ok(format!("{width}x{height}"))
+    Ok(format!("{Width}x{Height}"))
 }
 
 /// Output tokens of one OpenAI image at most: the `gpt-image-1` count of its quality at 1024×1024 scaled by area,
 /// four times over, since GPT image 2 models spend about twice that. `auto` may choose about two megapixels.
-pub fn openAiImageTokens(size: Option<(u32, u32)>, quality: &str) -> u64 {
-    let base: u64 = match quality {
+pub fn OpenAiImageTokens(Size: Option<(u32, u32)>, Quality: &str) -> u64 {
+    let Base: u64 = match Quality {
         "low" => 272,
         "medium" => 1056,
         _ => 4160,
     };
-    let (width, height) = size.unwrap_or((2048, 1024));
-    let pixels = u64::from(width) * u64::from(height);
-    4 * (base * pixels).div_ceil(1024 * 1024)
+    let (Width, Height) = Size.unwrap_or((2048, 1024));
+    let Pixels = u64::from(Width) * u64::from(Height);
+    4 * (Base * Pixels).div_ceil(1024 * 1024)
 }
 
 /// Output tokens of one Gemini image at most: the 4K image count with room for thinking.
-pub const GEMINI_IMAGE_TOKENS: u64 = 4096;
+pub const GeminiImageTokens: u64 = 4096;
 
 /// Gemini aspect ratios the image models accept.
-const ASPECTS: &[(&str, u32, u32)] = &[
+const Aspects: &[(&str, u32, u32)] = &[
     ("1:1", 1, 1),
     ("2:3", 2, 3),
     ("3:2", 3, 2),
@@ -245,525 +245,521 @@ const ASPECTS: &[(&str, u32, u32)] = &[
 ];
 
 /// Gemini's image configuration for a request: the nearest aspect ratio and a resolution.
-pub fn geminiImageConfig(generation: &Generation) -> Value {
-    let mut config = json!({});
-    if let Some((width, height)) = generation.size {
-        let ratio = (f64::from(width) / f64::from(height)).ln();
-        let nearest = ASPECTS
+pub fn GeminiImageConfig(Generation: &Generation) -> Value {
+    let mut Config = json!({});
+    if let Some((Width, Height)) = Generation.Size {
+        let Ratio = (f64::from(Width) / f64::from(Height)).ln();
+        let Nearest = Aspects
             .iter()
-            .min_by(|a, b| {
-                let distance = |(_, w, h): &&(&str, u32, u32)| {
-                    (ratio - (f64::from(*w) / f64::from(*h)).ln()).abs()
+            .min_by(|A, B| {
+                let Distance = |(_, W, H): &&(&str, u32, u32)| {
+                    (Ratio - (f64::from(*W) / f64::from(*H)).ln()).abs()
                 };
-                distance(a).total_cmp(&distance(b))
+                Distance(A).total_cmp(&Distance(B))
             })
             .expect("aspect ratios");
-        config["aspectRatio"] = json!(nearest.0);
+        Config["aspectRatio"] = json!(Nearest.0);
     }
-    let resolution = match generation.quality {
+    let Resolution = match Generation.Quality {
         "low" | "medium" => Some("1K"),
         "high" => Some("2K"),
-        _ => generation
-            .size
-            .map(|(width, height)| if width.max(height) > 1024 { "2K" } else { "1K" }),
+        _ => Generation
+            .Size
+            .map(|(Width, Height)| if Width.max(Height) > 1024 { "2K" } else { "1K" }),
     };
-    if let Some(resolution) = resolution {
-        config["imageSize"] = json!(resolution);
+    if let Some(Resolution) = Resolution {
+        Config["imageSize"] = json!(Resolution);
     }
-    config
+    Config
 }
 
-fn bounds(input: u64, output: u64) -> Vec<QuotaBound> {
-    [("input", input), ("output", output)]
+fn Bounds(Input: u64, Output: u64) -> Vec<QuotaBound> {
+    [("Input", Input), ("Output", Output)]
         .into_iter()
-        .map(|(metric, quantity)| QuotaBound {
-            metric: metric.into(),
-            unit: "token".into(),
-            currency: None,
-            quantity: quantity.to_string(),
+        .map(|(Metric, Quantity)| QuotaBound {
+            Metric: Metric.into(),
+            Unit: "Token".into(),
+            Currency: None,
+            Quantity: Quantity.to_string(),
         })
         .collect()
 }
 
 /// Reads the reference images of a call from its Session.
-pub(super) async fn references(
-    artifacts: &dyn SessionMediaPort,
-    context: &SessionContext,
-    generation: &Generation<'_>,
+pub(super) async fn References(
+    Artifacts: &dyn SessionMediaPort,
+    Context: &SessionContext,
+    Generation: &Generation<'_>,
 ) -> Result<Vec<(ArtifactRef, Vec<u8>)>> {
-    let mut result = Vec::with_capacity(generation.references.len());
-    for id in &generation.references {
-        let (reference, bytes) = artifacts
-            .read(
-                &context.sessionId,
-                id,
-                LimitMediaAttachmentBytes as usize,
-            )
+    let mut Result = Vec::with_capacity(Generation.References.len());
+    for Id in &Generation.References {
+        let (Reference, Bytes) = Artifacts
+            .Read(&Context.SessionId, Id, LimitMediaAttachmentBytes as usize)
             .await?;
-        crate::Media::require(&reference, IMAGES)?;
-        result.push((reference, bytes));
+        crate::Media::Require(&Reference, ImageTypes)?;
+        Result.push((Reference, Bytes));
     }
-    Ok(result)
+    Ok(Result)
 }
 
-async fn checkReferences(
-    artifacts: &dyn SessionMediaPort,
-    context: Option<&SessionContext>,
-    input: &Value,
+async fn CheckReferences(
+    Artifacts: &dyn SessionMediaPort,
+    Context: Option<&SessionContext>,
+    Input: &Value,
 ) -> Result<()> {
-    let context =
-        context.ok_or_else(|| invalidInput("Image generation needs an owning Session"))?;
-    let generation = generation(&Value::Null, input)?;
-    for id in &generation.references {
-        let reference = artifacts.describe(&context.sessionId, id).await?;
-        crate::Media::require(&reference, IMAGES)?;
+    let Context =
+        Context.ok_or_else(|| InvalidInput("Image generation needs an owning Session"))?;
+    let Generation = ParseGeneration(&Value::Null, Input)?;
+    for Id in &Generation.References {
+        let Reference = Artifacts.Describe(&Context.SessionId, Id).await?;
+        crate::Media::Require(&Reference, ImageTypes)?;
     }
     Ok(())
 }
 
 /// Stores one generated image as a Session artifact.
 #[allow(clippy::too_many_arguments)]
-async fn publish(
-    artifacts: &dyn SessionMediaPort,
-    provider: &str,
-    context: &SessionContext,
-    binding: &ResolvedCapability,
-    callId: &str,
-    index: usize,
-    bytes: &[u8],
+async fn Publish(
+    Artifacts: &dyn SessionMediaPort,
+    Provider: &str,
+    Context: &SessionContext,
+    Binding: &ResolvedCapability,
+    CallId: &str,
+    Index: usize,
+    Bytes: &[u8],
 ) -> Result<ArtifactRef> {
-    if bytes.len() > LimitMediaAttachmentBytes as usize {
-        return Err(invalidOutput(
+    if Bytes.len() > LimitMediaAttachmentBytes as usize {
+        return Err(InvalidOutput(
             "Generated image exceeds the media size limit",
         ));
     }
-    let media = crate::Media::inspect(bytes)?;
-    if !IMAGES.contains(&media.contentType) {
-        return Err(invalidOutput("Provider did not return a PNG or JPEG image"));
+    let Media = crate::Media::Inspect(Bytes)?;
+    if !ImageTypes.contains(&Media.ContentType) {
+        return Err(InvalidOutput("Provider did not return a PNG or JPEG image"));
     }
-    artifacts
-        .publishMedia(
-            &context.sessionId,
-            bytes,
-            media.contentType,
-            json!({"kind":"mediaResult","provider":provider,"runId":context.runId,"callId":callId,
-               "binding":binding.binding.id,"revision":binding.binding.revision,
-               "outputIndex":index,"format":media.properties}),
+    Artifacts
+        .PublishMedia(
+            &Context.SessionId,
+            Bytes,
+            Media.ContentType,
+            json!({"Kind":"MediaResult","Provider":Provider,"RunId":Context.RunId,"CallId":CallId,
+               "Binding":Binding.Binding.Id,"Revision":Binding.Binding.Revision,
+               "OutputIndex":Index,"Format":Media.Properties}),
         )
         .await
 }
 
-pub(super) fn decode(data: &Value) -> Result<Vec<u8>> {
-    data.as_str()
-        .and_then(|data| STANDARD.decode(data).ok())
-        .ok_or_else(|| invalidOutput("Provider returned an undecodable image"))
+pub(super) fn Decode(Data: &Value) -> Result<Vec<u8>> {
+    Data.as_str()
+        .and_then(|Data| STANDARD.decode(Data).ok())
+        .ok_or_else(|| InvalidOutput("Provider returned an undecodable image"))
 }
 
 /// A rejected response: the documented refusal, or the provider's error message as a parameter.
-async fn rejection(response: reqwest::Response, refusals: &[u16]) -> Fault {
-    let fault = crate::Transport::responseFailure(
-        &response,
-        refusals,
-        "capability.http",
+async fn Rejection(Response: reqwest::Response, Refusals: &[u16]) -> Fault {
+    let Fault = crate::Transport::ResponseFailure(
+        &Response,
+        Refusals,
+        "Capability.Http",
         "Image provider rejected the request",
     );
-    let body = boundedBody(response, ERROR_BYTES)
+    let Body = BoundedBody(Response, ErrorBytes)
         .await
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|Bytes| serde_json::from_slice::<Value>(&Bytes).ok())
         .unwrap_or(Value::Null);
-    let error = &body["error"];
-    if let Some(code) = error["code"]
+    let Error = &Body["error"];
+    if let Some(Code) = Error["code"]
         .as_str()
-        .filter(|code| matches!(*code, "moderation_blocked" | "content_policy_violation"))
+        .filter(|Code| matches!(*Code, "moderation_blocked" | "content_policy_violation"))
     {
-        return refused(code);
+        return Refused(Code);
     }
-    match error["message"].as_str() {
-        Some(message) => fault.param("detail", message.chars().take(300).collect::<String>()),
-        None => fault,
+    match Error["message"].as_str() {
+        Some(Message) => Fault.Param("Detail", Message.chars().take(300).collect::<String>()),
+        None => Fault,
     }
 }
 
-pub(super) async fn send(
-    request: RequestBuilder,
-    context: &SessionContext,
-    refusals: &[u16],
-    limit: usize,
+pub(super) async fn Send(
+    Request: RequestBuilder,
+    Context: &SessionContext,
+    Refusals: &[u16],
+    Limit: usize,
 ) -> Result<Value> {
-    if context.control.cancel.is_cancelled() {
-        return Err(Fault::cancelled());
+    if Context.Control.Cancel.is_cancelled() {
+        return Err(Fault::Cancelled());
     }
-    let response = request.send().await.map_err(|error| {
-        crate::Transport::requestFailure(
-            error,
-            "capability.unavailable",
+    let Response = Request.send().await.map_err(|Error| {
+        crate::Transport::RequestFailure(
+            Error,
+            "Capability.Unavailable",
             "Image provider is unavailable",
         )
     })?;
-    if !response.status().is_success() {
-        return Err(rejection(response, refusals).await);
+    if !Response.status().is_success() {
+        return Err(Rejection(Response, Refusals).await);
     }
-    let bytes = boundedBody(response, limit).await?;
-    serde_json::from_slice(&bytes)
-        .map_err(|_| invalidOutput("Image provider returned invalid JSON"))
+    let Bytes = BoundedBody(Response, Limit).await?;
+    serde_json::from_slice(&Bytes)
+        .map_err(|_| InvalidOutput("Image provider returned invalid JSON"))
 }
 
 impl OpenAiImages {
-    pub const ID: &'static str = "OpenAI-Images";
+    pub const Id: &'static str = "OpenAI-Images";
     /// The native request for a call: generations without references, edits with them.
-    pub fn body(model: &str, generation: &Generation) -> Result<Value> {
-        let mut body = json!({
-            "model":model,"prompt":generation.prompt,"n":generation.count,
-            "size":openAiSize(generation.size)?,"quality":generation.quality,
-            "output_format":generation.format,
+    pub fn Body(Model: &str, Generation: &Generation) -> Result<Value> {
+        let mut Body = json!({
+            "model":Model,"prompt":Generation.Prompt,"n":Generation.Count,
+            "size":OpenAiSize(Generation.Size)?,"quality":Generation.Quality,
+            "output_format":Generation.Format,
         });
-        if let Some(background) = generation.background {
-            body["background"] = json!(background);
+        if let Some(Background) = Generation.Background {
+            Body["background"] = json!(Background);
         }
-        Ok(body)
+        Ok(Body)
     }
-    async fn generate(
+    async fn Generate(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        let generation = generation(&binding.binding.parameters, input)?;
-        let model = binding.binding.model.as_deref().expect("validated model");
-        let body = Self::body(model, &generation)?;
-        let references = references(self.artifacts.as_ref(), context, &generation).await?;
-        let path = if references.is_empty() {
+        let Generation = ParseGeneration(&Binding.Binding.Parameters, Input)?;
+        let Model = Binding.Binding.Model.as_deref().expect("validated model");
+        let Body = Self::Body(Model, &Generation)?;
+        let References = References(self.Artifacts.as_ref(), Context, &Generation).await?;
+        let Path = if References.is_empty() {
             "images/generations"
         } else {
             "images/edits"
         };
-        let url = crate::apiUrl(&binding.instance.endpoint, path);
-        let mut request = self.transport.clientFor(&url).post(&url);
-        request = if references.is_empty() {
-            request.json(&body)
+        let Url = crate::ApiUrl(&Binding.Instance.Endpoint, Path);
+        let mut Request = self.Transport.ClientFor(&Url).post(&Url);
+        Request = if References.is_empty() {
+            Request.json(&Body)
         } else {
-            let mut form = Form::new();
-            for (key, value) in body.as_object().expect("request object") {
-                let text = value
+            let mut Form = Form::new();
+            for (Key, Value) in Body.as_object().expect("request object") {
+                let Text = Value
                     .as_str()
-                    .map_or_else(|| value.to_string(), str::to_owned);
-                form = form.text(key.clone(), text);
+                    .map_or_else(|| Value.to_string(), str::to_owned);
+                Form = Form.text(Key.clone(), Text);
             }
-            for (index, (reference, bytes)) in references.into_iter().enumerate() {
-                let extension = if reference.mediaType == "image/png" {
+            for (Index, (Reference, Bytes)) in References.into_iter().enumerate() {
+                let Extension = if Reference.MediaType == "image/png" {
                     "png"
                 } else {
                     "jpg"
                 };
-                let part = Part::bytes(bytes)
-                    .file_name(format!("reference{index}.{extension}"))
-                    .mime_str(&reference.mediaType)
-                    .map_err(|_| invalidInput("Could not prepare a reference image"))?;
-                form = form.part("image[]", part);
+                let Part = Part::bytes(Bytes)
+                    .file_name(format!("reference{Index}.{Extension}"))
+                    .mime_str(&Reference.MediaType)
+                    .map_err(|_| InvalidInput("Could not prepare a reference image"))?;
+                Form = Form.part("image[]", Part);
             }
-            request.multipart(form)
+            Request.multipart(Form)
         };
-        if let Some(secret) = self.transport.secret(&binding.instance).await? {
-            request = request.bearer_auth(secret);
+        if let Some(Secret) = self.Transport.Secret(&Binding.Instance).await? {
+            Request = Request.bearer_auth(Secret);
         }
-        let response = send(
-            request,
-            context,
-            crate::Transport::OPENAI_REFUSALS,
-            binding.binding.maxOutputBytes as usize,
+        let Response = Send(
+            Request,
+            Context,
+            crate::Transport::OpenaiRefusals,
+            Binding.Binding.MaxOutputBytes as usize,
         )
         .await?;
-        let data = response["data"]
+        let Data = Response["data"]
             .as_array()
-            .filter(|data| data.len() as u64 == generation.count)
-            .ok_or_else(|| invalidOutput("Provider returned a different number of images"))?;
-        let mut images = Vec::with_capacity(data.len());
-        for (index, item) in data.iter().enumerate() {
-            let bytes = decode(&item["b64_json"])?;
-            images.push(
-                publish(
-                    self.artifacts.as_ref(),
-                    Self::ID,
-                    context,
-                    binding,
-                    callId,
-                    index,
-                    &bytes,
+            .filter(|Data| Data.len() as u64 == Generation.Count)
+            .ok_or_else(|| InvalidOutput("Provider returned a different number of images"))?;
+        let mut Images = Vec::with_capacity(Data.len());
+        for (Index, Item) in Data.iter().enumerate() {
+            let Bytes = Decode(&Item["b64_json"])?;
+            Images.push(
+                Publish(
+                    self.Artifacts.as_ref(),
+                    Self::Id,
+                    Context,
+                    Binding,
+                    CallId,
+                    Index,
+                    &Bytes,
                 )
                 .await?,
             );
         }
-        let revised = data
+        let Revised = Data
             .iter()
-            .find_map(|item| item["revised_prompt"].as_str())
-            .map(|text| text.chars().take(32_000).collect::<String>());
-        output(images, revised, response["usage"].clone())
+            .find_map(|Item| Item["revised_prompt"].as_str())
+            .map(|Text| Text.chars().take(32_000).collect::<String>());
+        Output(Images, Revised, Response["usage"].clone())
     }
 }
 
-pub(super) fn output(
-    images: Vec<ArtifactRef>,
-    revised: Option<String>,
-    usage: Value,
+pub(super) fn Output(
+    Images: Vec<ArtifactRef>,
+    Revised: Option<String>,
+    Usage: Value,
 ) -> Result<CapabilityOutput> {
-    let mut data =
-        json!({"images":images.iter().map(|image| image.id.clone()).collect::<Vec<_>>()});
-    if let Some(revised) = revised {
-        data["revisedPrompt"] = json!(revised);
+    let mut Data =
+        json!({"Images":Images.iter().map(|Image| Image.Id.clone()).collect::<Vec<_>>()});
+    if let Some(Revised) = Revised {
+        Data["RevisedPrompt"] = json!(Revised);
     }
-    if ArmillaryCore::StableJson::toVec(&usage)
-        .map_err(|_| invalidOutput("Invalid usage"))?
+    if ArmillaryCore::StableJson::ToVec(&Usage)
+        .map_err(|_| InvalidOutput("Invalid usage"))?
         .len()
         > 4096
     {
-        return Err(invalidOutput("Usage exceeds its byte limit"));
+        return Err(InvalidOutput("Usage exceeds its byte limit"));
     }
     Ok(CapabilityOutput {
-        summary: json!({"images":images.len()}),
-        data,
-        usage,
-        artifacts: images,
+        Summary: json!({"Images":Images.len()}),
+        Data,
+        Usage,
+        Artifacts: Images,
     })
 }
 
 /// The Gemini model path segment of a binding's model.
-pub(super) fn geminiModel(model: &str) -> Result<&str> {
-    let name = model.strip_prefix("models/").unwrap_or(model);
-    if name.is_empty()
-        || name == "."
-        || name == ".."
-        || !name
+pub(super) fn GeminiModel(Model: &str) -> Result<&str> {
+    let Name = Model.strip_prefix("models/").unwrap_or(Model);
+    if Name.is_empty()
+        || Name == "."
+        || Name == ".."
+        || !Name
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+            .all(|Byte| Byte.is_ascii_alphanumeric() || b"-_.".contains(&Byte))
     {
-        return Err(Fault::new(
-            "model.identity",
+        return Err(Fault::New(
+            "Model.Identity",
             "GenerateContent requires a model ID, not an arbitrary URL path",
         ));
     }
-    Ok(name)
+    Ok(Name)
 }
 
-pub(super) fn geminiBase(endpoint: &str) -> String {
-    let trimmed = endpoint.trim_end_matches('/');
-    if trimmed.ends_with("/v1beta") || trimmed.ends_with("/v1") {
-        trimmed.into()
+pub(super) fn GeminiBase(Endpoint: &str) -> String {
+    let Trimmed = Endpoint.trim_end_matches('/');
+    if Trimmed.ends_with("/v1beta") || Trimmed.ends_with("/v1") {
+        Trimmed.into()
     } else {
-        format!("{trimmed}/v1beta")
+        format!("{Trimmed}/v1beta")
     }
 }
 
 /// Sums the usage of several Gemini responses: counts, and per-modality details.
-fn geminiUsage(responses: &[Value]) -> Value {
-    let mut total = serde_json::Map::new();
-    for response in responses {
-        let Some(usage) = response["usageMetadata"].as_object() else {
+fn GeminiUsage(Responses: &[Value]) -> Value {
+    let mut Total = serde_json::Map::new();
+    for Response in Responses {
+        let Some(Usage) = Response["usageMetadata"].as_object() else {
             continue;
         };
-        for (key, value) in usage {
-            if let Some(count) = value.as_u64() {
-                let sum = total.get(key).and_then(Value::as_u64).unwrap_or(0);
-                total.insert(key.clone(), json!(sum.saturating_add(count)));
-            } else if let Some(items) = value.as_array() {
-                let entry = total.entry(key.clone()).or_insert_with(|| json!([]));
-                let list = entry.as_array_mut().expect("details");
-                for item in items {
-                    let (Some(modality), Some(count)) =
-                        (item["modality"].as_str(), item["tokenCount"].as_u64())
+        for (Key, Value) in Usage {
+            if let Some(Count) = Value.as_u64() {
+                let Sum = Total.get(Key).and_then(Value::as_u64).unwrap_or(0);
+                Total.insert(Key.clone(), json!(Sum.saturating_add(Count)));
+            } else if let Some(Items) = Value.as_array() {
+                let Entry = Total.entry(Key.clone()).or_insert_with(|| json!([]));
+                let List = Entry.as_array_mut().expect("details");
+                for Item in Items {
+                    let (Some(Modality), Some(Count)) =
+                        (Item["modality"].as_str(), Item["tokenCount"].as_u64())
                     else {
                         continue;
                     };
-                    match list
+                    match List
                         .iter_mut()
-                        .find(|existing| existing["modality"] == modality)
+                        .find(|Existing| Existing["modality"] == Modality)
                     {
-                        Some(existing) => {
-                            let sum = existing["tokenCount"].as_u64().unwrap_or(0);
-                            existing["tokenCount"] = json!(sum.saturating_add(count));
+                        Some(Existing) => {
+                            let Sum = Existing["tokenCount"].as_u64().unwrap_or(0);
+                            Existing["tokenCount"] = json!(Sum.saturating_add(Count));
                         }
-                        None => list.push(json!({"modality":modality,"tokenCount":count})),
+                        None => List.push(json!({"modality":Modality,"tokenCount":Count})),
                     }
                 }
             }
         }
     }
-    Value::Object(total)
+    Value::Object(Total)
 }
 
 /// The image of a Gemini response: its last image part that is not a thought, or the refusal it states.
-pub fn geminiImage(response: &Value) -> Result<Vec<u8>> {
-    if let Some(reason) = response["promptFeedback"]["blockReason"].as_str() {
-        return Err(refused(reason));
+pub fn GeminiImage(Response: &Value) -> Result<Vec<u8>> {
+    if let Some(Reason) = Response["promptFeedback"]["blockReason"].as_str() {
+        return Err(Refused(Reason));
     }
-    let candidate = &response["candidates"][0];
-    let image = candidate["content"]["parts"].as_array().and_then(|parts| {
-        parts
+    let Candidate = &Response["candidates"][0];
+    let Image = Candidate["content"]["parts"].as_array().and_then(|Parts| {
+        Parts
             .iter()
             .rev()
-            .find(|part| part["thought"] != true && part["inlineData"]["data"].is_string())
+            .find(|Part| Part["thought"] != true && Part["inlineData"]["data"].is_string())
     });
-    match image {
-        Some(part) => decode(&part["inlineData"]["data"]),
-        None => Err(refused(
-            candidate["finishReason"].as_str().unwrap_or("NO_IMAGE"),
+    match Image {
+        Some(Part) => Decode(&Part["inlineData"]["data"]),
+        None => Err(Refused(
+            Candidate["finishReason"].as_str().unwrap_or("NO_IMAGE"),
         )),
     }
 }
 
 impl GeminiImages {
-    pub const ID: &'static str = "Gemini-Images";
-    const REFUSALS: &'static [u16] = &[403, 404, 429, 503];
-    pub fn body(generation: &Generation, references: &[(ArtifactRef, Vec<u8>)]) -> Value {
-        let mut parts: Vec<Value> = references
+    pub const Id: &'static str = "Gemini-Images";
+    const Refusals: &'static [u16] = &[403, 404, 429, 503];
+    pub fn Body(Generation: &Generation, References: &[(ArtifactRef, Vec<u8>)]) -> Value {
+        let mut Parts: Vec<Value> = References
             .iter()
-            .map(|(reference, bytes)| {
-                json!({"inlineData":{"mimeType":reference.mediaType,"data":STANDARD.encode(bytes)}})
+            .map(|(Reference, Bytes)| {
+                json!({"inlineData":{"mimeType":Reference.MediaType,"data":STANDARD.encode(Bytes)}})
             })
             .collect();
-        parts.push(json!({"text":generation.prompt}));
-        let mut config = json!({"responseModalities":["IMAGE"]});
-        let image = geminiImageConfig(generation);
-        if image.as_object().is_some_and(|image| !image.is_empty()) {
-            config["imageConfig"] = image;
+        Parts.push(json!({"text":Generation.Prompt}));
+        let mut Config = json!({"responseModalities":["IMAGE"]});
+        let Image = GeminiImageConfig(Generation);
+        if Image.as_object().is_some_and(|Image| !Image.is_empty()) {
+            Config["imageConfig"] = Image;
         }
-        json!({"contents":[{"role":"user","parts":parts}],"generationConfig":config})
+        json!({"contents":[{"role":"user","parts":Parts}],"generationConfig":Config})
     }
-    async fn generate(
+    async fn Generate(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        let generation = generation(&binding.binding.parameters, input)?;
-        let model = geminiModel(binding.binding.model.as_deref().expect("validated model"))?;
-        let references = references(self.artifacts.as_ref(), context, &generation).await?;
-        let body = Self::body(&generation, &references);
-        let url = format!(
-            "{}/models/{model}:generateContent",
-            geminiBase(&binding.instance.endpoint)
+        let Generation = ParseGeneration(&Binding.Binding.Parameters, Input)?;
+        let Model = GeminiModel(Binding.Binding.Model.as_deref().expect("validated model"))?;
+        let References = References(self.Artifacts.as_ref(), Context, &Generation).await?;
+        let Body = Self::Body(&Generation, &References);
+        let Url = format!(
+            "{}/models/{Model}:generateContent",
+            GeminiBase(&Binding.Instance.Endpoint)
         );
-        let secret = self.transport.secret(&binding.instance).await?;
+        let Secret = self.Transport.Secret(&Binding.Instance).await?;
         // A Gemini response holds one image, so each image is its own request.
-        let mut responses = Vec::new();
-        let mut images = Vec::new();
-        for index in 0..generation.count as usize {
-            let mut request = self.transport.clientFor(&url).post(&url).json(&body);
-            if let Some(secret) = &secret {
-                request = request.header("x-goog-api-key", crate::Native::secretHeader(secret)?);
+        let mut Responses = Vec::new();
+        let mut Images = Vec::new();
+        for Index in 0..Generation.Count as usize {
+            let mut Request = self.Transport.ClientFor(&Url).post(&Url).json(&Body);
+            if let Some(Secret) = &Secret {
+                Request = Request.header("x-goog-api-key", crate::Native::SecretHeader(Secret)?);
             }
-            let response = send(
-                request,
-                context,
-                Self::REFUSALS,
-                binding.binding.maxOutputBytes as usize,
+            let Response = Send(
+                Request,
+                Context,
+                Self::Refusals,
+                Binding.Binding.MaxOutputBytes as usize,
             )
             .await?;
-            let bytes = geminiImage(&response);
-            responses.push(json!({"usageMetadata":response["usageMetadata"]}));
-            let bytes = match bytes {
-                Ok(bytes) => bytes,
+            let Bytes = GeminiImage(&Response);
+            Responses.push(json!({"usageMetadata":Response["usageMetadata"]}));
+            let Bytes = match Bytes {
+                Ok(Bytes) => Bytes,
                 // A refusal after earlier images keeps them; the usage of every request is settled.
-                Err(fault) if images.is_empty() => return Err(fault),
+                Err(Fault) if Images.is_empty() => return Err(Fault),
                 Err(_) => break,
             };
-            images.push(
-                publish(
-                    self.artifacts.as_ref(),
-                    Self::ID,
-                    context,
-                    binding,
-                    callId,
-                    index,
-                    &bytes,
+            Images.push(
+                Publish(
+                    self.Artifacts.as_ref(),
+                    Self::Id,
+                    Context,
+                    Binding,
+                    CallId,
+                    Index,
+                    &Bytes,
                 )
                 .await?,
             );
         }
-        output(images, None, geminiUsage(&responses))
+        Output(Images, None, GeminiUsage(&Responses))
     }
 }
 
-macro_rules! imageDriver {
-    ($name:ty, $family:literal, $usage:path, $perImage:expr) => {
+macro_rules! ImageDriver {
+    ($Name:ty, $Family:literal, $Usage:path, $PerImage:expr) => {
         #[async_trait::async_trait]
-        impl CapabilityDriver for $name {
-            fn manifest(&self) -> DriverManifest {
+        impl CapabilityDriver for $Name {
+            fn Manifest(&self) -> DriverManifest {
                 DriverManifest {
-                    promptCacheSeconds: None,
-                    nativeTools: None,
-                    id: Self::ID.into(), version: "1.0.0".into(), protocol: Self::ID.into(),
-                    family: Some($family.into()),
-                    capabilities: vec![CAPABILITY.into()], modelRecipes: None,
-                    instanceParametersSchema: Some(crate::Configuration::instanceParameters(&[])),
-                    modelParametersSchema: None, remoteCancellation: false,
+                    PromptCacheSeconds: None,
+                    NativeTools: None,
+                    Id: Self::Id.into(), Version: "1.0.0".into(), Protocol: Self::Id.into(),
+                    Family: Some($Family.into()),
+                    Capabilities: vec![ImageCapability.into()], ModelRecipes: None,
+                    InstanceParametersSchema: Some(crate::Configuration::InstanceParameters(&[])),
+                    ModelParametersSchema: None, RemoteCancellation: false,
                 }
             }
-            fn implementationDigest(&self) -> String { digest(format!("{}:images", Self::ID).as_bytes()) }
-            fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-                if instance.driver != Self::ID {
-                    return Err(Fault::new("driver.missing", "Instance selects a different driver"));
+            fn ImplementationDigest(&self) -> String { Digest(format!("{}:images", Self::Id).as_bytes()) }
+            fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+                if Instance.Driver != Self::Id {
+                    return Err(Fault::New("Driver.Missing", "Instance selects a different driver"));
                 }
-                self.transport.validateInstance(instance, &[])
+                self.Transport.ValidateInstance(Instance, &[])
             }
-            async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-                self.validateInstance(instance)?;
-                Ok(json!({"ready":true}))
+            async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+                self.ValidateInstance(Instance)?;
+                Ok(json!({"Ready":true}))
             }
-            fn validate(&self, resolved: &ResolvedCapability) -> Result<()> {
-                self.validateInstance(&resolved.instance)?;
-                checkCapability(resolved)
+            fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
+                self.ValidateInstance(&Resolved.Instance)?;
+                CheckCapability(Resolved)
             }
-            fn preflight(&self, resolved: &ResolvedCapability, input: &Value) -> Result<String> {
-                self.validate(resolved)?;
-                let generation = generation(&resolved.binding.parameters, input)?;
-                if Self::ID == OpenAiImages::ID {
-                    openAiSize(generation.size)?;
+            fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
+                self.Validate(Resolved)?;
+                let Generation = ParseGeneration(&Resolved.Binding.Parameters, Input)?;
+                if Self::Id == OpenAiImages::Id {
+                    OpenAiSize(Generation.Size)?;
                 }
-                Ok(ArmillaryCore::StableJson::digest(&json!({
-                    "driver":Self::ID,"endpoint":resolved.instance.endpoint,"model":resolved.binding.model,
-                    "input":input,"parameters":resolved.binding.parameters
+                Ok(ArmillaryCore::StableJson::Digest(&json!({
+                    "Driver":Self::Id,"Endpoint":Resolved.Instance.Endpoint,"Model":Resolved.Binding.Model,
+                    "Input":Input,"Parameters":Resolved.Binding.Parameters
                 })))
             }
-            async fn validateSessionInput(&self, context: Option<&SessionContext>, input: &Value) -> Result<()> {
-                checkReferences(self.artifacts.as_ref(), context, input).await
+            async fn ValidateSessionInput(&self, Context: Option<&SessionContext>, Input: &Value) -> Result<()> {
+                CheckReferences(self.Artifacts.as_ref(), Context, Input).await
             }
-            fn nativeUsage(&self, usage: &Value) -> GatewayUsage { $usage(usage) }
-            fn quotaBounds(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Vec<QuotaBound>> {
-                let bound = self.costBound(resolved, input)?.expect("image bound");
-                Ok(bounds(bound.inputTokens, bound.outputTokens))
+            fn NativeUsage(&self, Usage: &Value) -> GatewayUsage { $Usage(Usage) }
+            fn QuotaBounds(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Vec<QuotaBound>> {
+                let Bound = self.CostBound(Resolved, Input)?.expect("image bound");
+                Ok(Bounds(Bound.InputTokens, Bound.OutputTokens))
             }
-            fn costBound(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Option<CostBound>> {
-                let generation = generation(&resolved.binding.parameters, input)?;
-                let perImage: fn(&Generation) -> u64 = $perImage;
-                let prompt = generation.prompt.len() as u64
-                    + generation.references.len() as u64 * REFERENCE_TOKENS;
+            fn CostBound(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Option<CostBound>> {
+                let Generation = ParseGeneration(&Resolved.Binding.Parameters, Input)?;
+                let PerImage: fn(&Generation) -> u64 = $PerImage;
+                let Prompt = Generation.Prompt.len() as u64
+                    + Generation.References.len() as u64 * ReferenceTokens;
                 // Gemini sends the prompt once per image; OpenAI once for all.
-                let input = if Self::ID == GeminiImages::ID { prompt * generation.count } else { prompt };
+                let Input = if Self::Id == GeminiImages::Id { Prompt * Generation.Count } else { Prompt };
                 Ok(Some(CostBound {
-                    inputTokens: input,
-                    outputTokens: generation.count * perImage(&generation),
-                    requests: Default::default(),
+                    InputTokens: Input,
+                    OutputTokens: Generation.Count * PerImage(&Generation),
+                    Requests: Default::default(),
                     ..Default::default()
                 }))
             }
-            async fn invoke(&self, context: &SessionContext, resolved: &ResolvedCapability, callId: &str, input: &Value)
+            async fn Invoke(&self, Context: &SessionContext, Resolved: &ResolvedCapability, CallId: &str, Input: &Value)
                 -> Result<CapabilityOutput> {
-                self.validate(resolved)?;
-                self.generate(context, resolved, callId, input).await
+                self.Validate(Resolved)?;
+                self.Generate(Context, Resolved, CallId, Input).await
             }
         }
     };
 }
 
-imageDriver!(
+ImageDriver!(
     OpenAiImages,
     "openai",
-    crate::Usage::openAiImages,
-    |generation| { openAiImageTokens(generation.size, generation.quality) }
+    crate::Usage::OpenAiImages,
+    |Generation| { OpenAiImageTokens(Generation.Size, Generation.Quality) }
 );
-imageDriver!(GeminiImages, "gemini", crate::Usage::geminiImages, |_| {
-    GEMINI_IMAGE_TOKENS
+ImageDriver!(GeminiImages, "Gemini", crate::Usage::GeminiImages, |_| {
+    GeminiImageTokens
 });

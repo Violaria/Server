@@ -1,77 +1,77 @@
 use super::*;
 
-pub(super) async fn controlReceipt(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    keyValue: &str,
-    request: &Value,
+pub(super) async fn ControlReceipt(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    KeyValue: &str,
+    Request: &Value,
 ) -> Result<Option<Value>> {
-    key(keyValue)?;
+    Key(KeyValue)?;
     if sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM AgentAcceptances WHERE SessionId=? AND IdemKey=?)",
     )
-    .bind(session)
-    .bind(keyValue)
-    .fetch_one(&mut **transaction)
+    .bind(Session)
+    .bind(KeyValue)
+    .fetch_one(&mut **Transaction)
     .await
-    .map_err(database)?
+    .map_err(Database)?
     {
-        return Err(Fault::new(
-            "agent.idempotencyConflict",
+        return Err(Fault::New(
+            "Agent.IdempotencyConflict",
             "Key already belongs to an Agent acceptance",
         ));
     }
-    let row =
+    let Row =
         sqlx::query("SELECT RequestHash,Body FROM AgentControls WHERE SessionId=? AND IdemKey=?")
-            .bind(session)
-            .bind(keyValue)
-            .fetch_optional(&mut **transaction)
+            .bind(Session)
+            .bind(KeyValue)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    row.map(|row| {
-        if row.get::<String, _>("RequestHash") != digest(encode(request)?.as_bytes()) {
-            return Err(Fault::new(
-                "agent.idempotencyConflict",
+            .map_err(Database)?;
+    Row.map(|Row| {
+        if Row.get::<String, _>("RequestHash") != Digest(Encode(Request)?.as_bytes()) {
+            return Err(Fault::New(
+                "Agent.IdempotencyConflict",
                 "Control key has another operation or payload",
             ));
         }
-        decode(row.get("Body"))
+        Decode(Row.get("Body"))
     })
     .transpose()
 }
-pub(super) async fn saveControl(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    key: &str,
-    request: &Value,
-    result: &Value,
+pub(super) async fn SaveControl(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Key: &str,
+    Request: &Value,
+    Result: &Value,
 ) -> Result<()> {
     sqlx::query("INSERT INTO AgentControls(SessionId,IdemKey,RequestHash,Body) VALUES(?,?,?,?)")
-        .bind(session)
-        .bind(key)
-        .bind(digest(encode(request)?.as_bytes()))
-        .bind(encode(result)?)
-        .execute(&mut **transaction)
+        .bind(Session)
+        .bind(Key)
+        .bind(Digest(Encode(Request)?.as_bytes()))
+        .bind(Encode(Result)?)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
     Ok(())
 }
 
-pub(super) async fn originLive(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    origin: &AgentOrigin,
+pub(super) async fn OriginLive(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Origin: &AgentOrigin,
 ) -> Result<()> {
-    let permitted = match origin {
+    let Permitted = match Origin {
         AgentOrigin::Host(_) => true,
-        AgentOrigin::Run(origin) => sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM Runs WHERE Id=? AND SessionId=? AND State IN ('running','completed','awaitingPermission') AND NOT EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=Runs.Id))")
-            .bind(&origin.runId).bind(session).fetch_one(&mut **transaction).await.map_err(database)?,
-        AgentOrigin::Execution(origin) => sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM AgentExecutions WHERE Id=? AND SessionId=? AND State IN ('running','completed','waitingApproval') AND NOT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=AgentExecutions.Id))")
-            .bind(&origin.executionId).bind(session).fetch_one(&mut **transaction).await.map_err(database)?,
+        AgentOrigin::Run(Origin) => sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM Runs WHERE Id=? AND SessionId=? AND State IN ('Running','Completed','AwaitingPermission') AND NOT EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=Runs.Id))")
+            .bind(&Origin.RunId).bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?,
+        AgentOrigin::Execution(Origin) => sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM AgentExecutions WHERE Id=? AND SessionId=? AND State IN ('Running','Completed','WaitingApproval') AND NOT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=AgentExecutions.Id))")
+            .bind(&Origin.ExecutionId).bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?,
     };
-    if !permitted {
-        return Err(Fault::new(
-            "agent.state",
+    if !Permitted {
+        return Err(Fault::New(
+            "Agent.State",
             "Origin no longer permits child execution",
         ));
     }
@@ -79,203 +79,203 @@ pub(super) async fn originLive(
 }
 
 impl Store {
-    pub async fn lookupAgentRecovery(
+    pub async fn LookupAgentRecovery(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        key: &str,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Key: &str,
     ) -> Result<Option<AgentExecution>> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        executionTransaction(&mut transaction, session, agent, execution).await?;
-        controlReceipt(
-            &mut transaction,
-            session,
-            key,
-            &json!({"operation":"recover","agent":agent,"execution":execution}),
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        ExecutionTransaction(&mut Transaction, Session, Agent, Execution).await?;
+        ControlReceipt(
+            &mut Transaction,
+            Session,
+            Key,
+            &json!({"Operation":"Recover","Agent":Agent,"Execution":Execution}),
         )
         .await?
-        .map(|value| serde_json::from_value(value).map_err(database))
+        .map(|Value| serde_json::from_value(Value).map_err(Database))
         .transpose()
     }
     /// Explicit recovery reuses the execution/account. It never treats a message
     /// as permission to clear interruption, a stop intent or an unknown effect.
-    pub async fn recoverAgentExecution(
+    pub async fn RecoverAgentExecution(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        key: &str,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Key: &str,
     ) -> Result<AgentExecution> {
-        let request = json!({"operation":"recover","agent":agent,"execution":execution});
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        executionTransaction(&mut transaction, session, agent, execution).await?;
-        if let Some(receipt) = controlReceipt(&mut transaction, session, key, &request).await? {
-            return serde_json::from_value(receipt).map_err(database);
+        let Request = json!({"Operation":"Recover","Agent":Agent,"Execution":Execution});
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        ExecutionTransaction(&mut Transaction, Session, Agent, Execution).await?;
+        if let Some(Receipt) = ControlReceipt(&mut Transaction, Session, Key, &Request).await? {
+            return serde_json::from_value(Receipt).map_err(Database);
         }
-        sessionTransaction(&mut transaction, session, true).await?;
-        let mut view = executionTransaction(&mut transaction, session, agent, execution).await?;
-        if view.state == AgentExecutionState::ReconcileRequired {
-            return Err(Fault::new(
-                "agent.reconcileRequired",
+        SessionTransaction(&mut Transaction, Session, true).await?;
+        let mut View = ExecutionTransaction(&mut Transaction, Session, Agent, Execution).await?;
+        if View.State == AgentExecutionState::ReconcileRequired {
+            return Err(Fault::New(
+                "Agent.ReconcileRequired",
                 "Reconcile unknown effects before recovery",
             ));
         }
-        if view.state != AgentExecutionState::Interrupted {
-            return Err(Fault::new(
-                "agent.state",
+        if View.State != AgentExecutionState::Interrupted {
+            return Err(Fault::New(
+                "Agent.State",
                 "Only an interrupted execution can be recovered",
             ));
         }
-        originLive(&mut transaction, session, &view.origin).await?;
-        let stopped: bool =
+        OriginLive(&mut Transaction, Session, &View.Origin).await?;
+        let Stopped: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=?)")
-                .bind(execution)
-                .fetch_one(&mut **transaction)
+                .bind(Execution)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        if stopped {
-            return Err(Fault::new(
-                "agent.state",
+                .map_err(Database)?;
+        if Stopped {
+            return Err(Fault::New(
+                "Agent.State",
                 "Stopped execution cannot be recovered",
             ));
         }
-        let budget = crate::Budgets::state(&mut transaction, &format!("agent:{execution}")).await?;
-        budget.deadline()?;
+        let Budget = crate::Budgets::State(&mut Transaction, &format!("agent:{Execution}")).await?;
+        Budget.Deadline()?;
         // Confirmed final replies/tools may finish even when all tokens were used.
-        view.state = AgentExecutionState::Queued;
-        view.updatedAt = now();
-        sqlx::query("UPDATE AgentExecutions SET State='queued',Body=?,Epoch=Epoch+1 WHERE Id=?")
-            .bind(encode(&view)?)
-            .bind(execution)
-            .execute(&mut **transaction)
+        View.State = AgentExecutionState::Queued;
+        View.UpdatedAt = Now();
+        sqlx::query("UPDATE AgentExecutions SET State='Queued',Body=?,Epoch=Epoch+1 WHERE Id=?")
+            .bind(Encode(&View)?)
+            .bind(Execution)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        saveControl(&mut transaction, session, key, &request, &json!(view)).await?;
-        notice(
-            &mut transaction,
-            session,
-            "state",
-            json!({"agentId":agent,"executionId":execution,"state":view.state}),
+            .map_err(Database)?;
+        SaveControl(&mut Transaction, Session, Key, &Request, &json!(View)).await?;
+        Notice(
+            &mut Transaction,
+            Session,
+            "State",
+            json!({"AgentId":Agent,"ExecutionId":Execution,"State":View.State}),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(view)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(View)
     }
 
     /// Record the entire execution tree before touching in-memory controls.
     /// Failed/closed origins remain fenced across process exit.
-    pub async fn requestAgentStop(
+    pub async fn RequestAgentStop(
         &self,
-        session: &str,
-        agent: &str,
-        key: &str,
+        Session: &str,
+        Agent: &str,
+        Key: &str,
     ) -> Result<Vec<String>> {
-        let request = json!({"operation":"stop","agent":agent});
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        agentTransaction(&mut transaction, session, agent).await?;
-        if let Some(receipt) = controlReceipt(&mut transaction, session, key, &request).await? {
-            return serde_json::from_value(receipt).map_err(database);
+        let Request = json!({"Operation":"Stop","Agent":Agent});
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        AgentTransaction(&mut Transaction, Session, Agent).await?;
+        if let Some(Receipt) = ControlReceipt(&mut Transaction, Session, Key, &Request).await? {
+            return serde_json::from_value(Receipt).map_err(Database);
         }
-        let roots: Vec<String> =
+        let Roots: Vec<String> =
             sqlx::query_scalar("SELECT Id FROM AgentExecutions WHERE AgentId=?")
-                .bind(agent)
-                .fetch_all(&mut **transaction)
+                .bind(Agent)
+                .fetch_all(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        let mut affected = Vec::new();
-        for root in roots {
-            affected.extend(stopTree(&mut transaction, session, "execution", &root, true).await?);
+                .map_err(Database)?;
+        let mut Affected = Vec::new();
+        for Root in Roots {
+            Affected.extend(StopTree(&mut Transaction, Session, "Execution", &Root, true).await?);
         }
-        affected.sort();
-        affected.dedup();
-        saveControl(&mut transaction, session, key, &request, &json!(affected)).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(affected)
+        Affected.sort();
+        Affected.dedup();
+        SaveControl(&mut Transaction, Session, Key, &Request, &json!(Affected)).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Affected)
     }
-    pub async fn stopOriginAgents(
+    pub async fn StopOriginAgents(
         &self,
-        session: &str,
-        kind: &str,
-        origin: &str,
+        Session: &str,
+        Kind: &str,
+        Origin: &str,
     ) -> Result<Vec<String>> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let ids = stopTree(&mut transaction, session, kind, origin, false).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(ids)
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Ids = StopTree(&mut Transaction, Session, Kind, Origin, false).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Ids)
     }
-    pub async fn stopSessionAgents(&self, session: &str) -> Result<Vec<String>> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        self.session(session).await?;
-        let ids: Vec<String> = sqlx::query_scalar("SELECT Id FROM AgentExecutions WHERE SessionId=? AND State NOT IN ('completed','failed','cancelled')")
-            .bind(session).fetch_all(&mut **transaction).await.map_err(database)?;
-        for id in &ids {
-            recordStop(&mut transaction, id).await?;
+    pub async fn StopSessionAgents(&self, Session: &str) -> Result<Vec<String>> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        self.Session(Session).await?;
+        let Ids: Vec<String> = sqlx::query_scalar("SELECT Id FROM AgentExecutions WHERE SessionId=? AND State NOT IN ('Completed','Failed','Cancelled')")
+            .bind(Session).fetch_all(&mut **Transaction).await.map_err(Database)?;
+        for Id in &Ids {
+            RecordStop(&mut Transaction, Id).await?;
         }
-        transaction.commit().await.map_err(database)?;
-        Ok(ids)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Ids)
     }
-    pub async fn agentExecutionStopped(&self, execution: &str) -> Result<bool> {
+    pub async fn AgentExecutionStopped(&self, Execution: &str) -> Result<bool> {
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=?)")
-            .bind(execution)
-            .fetch_one(&self.pool)
+            .bind(Execution)
+            .fetch_one(&self.Pool)
             .await
-            .map_err(database)
+            .map_err(Database)
     }
     /// Queued executions in admission order, keyed by execution ID.
-    pub async fn queuedAgents(&self) -> Result<Vec<ScanRow<AgentExecution>>> {
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT Id,Body FROM AgentExecutions WHERE State='queued' ORDER BY Ordinal LIMIT 128",
+    pub async fn QueuedAgents(&self) -> Result<Vec<ScanRow<AgentExecution>>> {
+        let Rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT Id,Body FROM AgentExecutions WHERE State='Queued' ORDER BY Ordinal LIMIT 128",
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&self.Pool)
         .await
-        .map_err(database)?;
-        Ok(rows
+        .map_err(Database)?;
+        Ok(Rows
             .into_iter()
-            .map(|(key, body)| ScanRow {
-                key,
-                record: decode(&body),
+            .map(|(Key, Body)| ScanRow {
+                Key,
+                Record: Decode(&Body),
             })
             .collect())
     }
-    pub async fn agentExecutionSnapshot(
+    pub async fn AgentExecutionSnapshot(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
     ) -> Result<SessionSnapshot> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let (_, mut snapshot) = agentTransaction(&mut transaction, session, agent).await?;
-        let view = executionTransaction(&mut transaction, session, agent, execution).await?;
-        snapshot.recipe.budget = Budget {
-            maxTurns: view.budget.maxTurns,
-            maxOutputTokens: view.budget.maxOutputTokens,
-            timeoutSeconds: view.budget.timeoutSeconds,
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let (_, mut Snapshot) = AgentTransaction(&mut Transaction, Session, Agent).await?;
+        let View = ExecutionTransaction(&mut Transaction, Session, Agent, Execution).await?;
+        Snapshot.Recipe.Budget = Budget {
+            MaxTurns: View.Budget.MaxTurns,
+            MaxOutputTokens: View.Budget.MaxOutputTokens,
+            TimeoutSeconds: View.Budget.TimeoutSeconds,
         };
-        ArmillaryCore::MemoryAccessRules::agent(&mut snapshot, agent, execution);
-        Ok(snapshot)
+        ArmillaryCore::MemoryAccessRules::Agent(&mut Snapshot, Agent, Execution);
+        Ok(Snapshot)
     }
 }
-async fn recordStop(transaction: &mut Transaction<'_, Sqlite>, execution: &str) -> Result<()> {
+async fn RecordStop(Transaction: &mut Transaction<'_, Sqlite>, Execution: &str) -> Result<()> {
     sqlx::query("INSERT OR IGNORE INTO AgentStopIntents(ExecutionId) VALUES(?)")
-        .bind(execution)
-        .execute(&mut **transaction)
+        .bind(Execution)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
     Ok(())
 }
-async fn stopTree(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    kind: &str,
-    root: &str,
-    includeRoot: bool,
+async fn StopTree(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Kind: &str,
+    Root: &str,
+    IncludeRoot: bool,
 ) -> Result<Vec<String>> {
-    let ids: Vec<String> = sqlx::query_scalar("WITH RECURSIVE tree(Id) AS (SELECT Id FROM AgentExecutions WHERE SessionId=? AND ((OriginKind=? AND OriginId=?) OR (? AND Id=?)) UNION SELECT e.Id FROM AgentExecutions e JOIN tree t ON e.OriginKind='execution' AND e.OriginId=t.Id WHERE e.SessionId=?) SELECT e.Id FROM AgentExecutions e JOIN tree t ON e.Id=t.Id WHERE e.State NOT IN ('completed','failed','cancelled')")
-        .bind(session).bind(kind).bind(root).bind(includeRoot).bind(root).bind(session)
-        .fetch_all(&mut **transaction).await.map_err(database)?;
-    for id in &ids {
-        recordStop(transaction, id).await?;
+    let Ids: Vec<String> = sqlx::query_scalar("WITH RECURSIVE tree(Id) AS (SELECT Id FROM AgentExecutions WHERE SessionId=? AND ((OriginKind=? AND OriginId=?) OR (? AND Id=?)) UNION SELECT e.Id FROM AgentExecutions e JOIN tree t ON e.OriginKind='Execution' AND e.OriginId=t.Id WHERE e.SessionId=?) SELECT e.Id FROM AgentExecutions e JOIN tree t ON e.Id=t.Id WHERE e.State NOT IN ('Completed','Failed','Cancelled')")
+        .bind(Session).bind(Kind).bind(Root).bind(IncludeRoot).bind(Root).bind(Session)
+        .fetch_all(&mut **Transaction).await.map_err(Database)?;
+    for Id in &Ids {
+        RecordStop(Transaction, Id).await?;
     }
-    Ok(ids)
+    Ok(Ids)
 }

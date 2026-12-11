@@ -1,156 +1,156 @@
 use super::*;
 use ArmillaryCore::Gateway::Operations::RemoteStreamFrame;
-fn frame(
-    operation: &ModelOperationResult,
-    cursor: &str,
-    previous: Option<&str>,
-    text: &str,
+fn Frame(
+    Operation: &ModelOperationResult,
+    Cursor: &str,
+    Previous: Option<&str>,
+    Text: &str,
 ) -> RemoteStreamFrame {
-    let mut operation = operation.clone();
-    operation.cursor = Some(cursor.into());
+    let mut Operation = Operation.clone();
+    Operation.Cursor = Some(Cursor.into());
     RemoteStreamFrame {
-        operation,
-        previousCursor: previous.map(str::to_owned),
-        event: serde_json::from_value(
-            json!({"event":"response.function_call_arguments.delta","data":text}),
+        Operation,
+        PreviousCursor: Previous.map(str::to_owned),
+        Event: serde_json::from_value(
+            json!({"Event":"response.function_call_arguments.delta","Data":Text}),
         )
         .unwrap(),
     }
 }
 #[tokio::test]
-async fn nativeFramesAndCursorCommitAtomicallyAndSurviveRestart() {
-    let (dir, store, attempt, operation) = fixture().await;
-    let id = &attempt.attemptId;
-    let first = frame(&operation, "0", None, "{\"delta\":\"{\\\"path\\\":\"}");
+async fn NativeFramesAndCursorCommitAtomicallyAndSurviveRestart() {
+    let (Dir, Store, Attempt, Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
+    let First = Frame(&Operation, "0", None, "{\"Delta\":\"{\\\"path\\\":\"}");
     assert!(
-        store
-            .checkpointGatewayFrame(id, &first, 1051)
+        Store
+            .CheckpointGatewayFrame(Id, &First, 1051)
             .await
             .is_err()
     );
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    let pool = database(dir.path()).await;
-    sqlx::query("CREATE TRIGGER frameFailure BEFORE INSERT ON GatewayOperationFrames BEGIN SELECT RAISE(ABORT,'injected frame persistence failure'); END").execute(&pool).await.unwrap();
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    let Pool = Database(Dir.path()).await;
+    sqlx::query("CREATE TRIGGER frameFailure BEFORE INSERT ON GatewayOperationFrames BEGIN SELECT RAISE(ABORT,'injected frame persistence failure'); END").execute(&Pool).await.unwrap();
     assert!(
-        store
-            .checkpointGatewayFrame(id, &first, 1051)
+        Store
+            .CheckpointGatewayFrame(Id, &First, 1051)
             .await
             .is_err()
     );
-    assert!(store.gatewayOperation(id).await.unwrap().is_none());
+    assert!(Store.GatewayOperation(Id).await.unwrap().is_none());
     sqlx::query("DROP TRIGGER frameFailure")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    store
-        .checkpointGatewayFrame(id, &first, 1051)
+    Pool.close().await;
+    Store
+        .CheckpointGatewayFrame(Id, &First, 1051)
         .await
         .unwrap();
-    store
-        .checkpointGatewayFrame(id, &first, 1052)
+    Store
+        .CheckpointGatewayFrame(Id, &First, 1052)
         .await
         .unwrap();
-    let mut changed = first.clone();
-    changed.event.data = "altered".into();
+    let mut Changed = First.clone();
+    Changed.Event.Data = "altered".into();
     assert!(
-        store
-            .checkpointGatewayFrame(id, &changed, 1053)
+        Store
+            .CheckpointGatewayFrame(Id, &Changed, 1053)
             .await
             .is_err()
     );
-    let mut cursorOnly = operation.clone();
-    cursorOnly.cursor = Some("1".into());
+    let mut CursorOnly = Operation.clone();
+    CursorOnly.Cursor = Some("1".into());
     assert!(
-        store
-            .checkpointGatewayOperation(id, &cursorOnly, 1053)
+        Store
+            .CheckpointGatewayOperation(Id, &CursorOnly, 1053)
             .await
             .is_err()
     );
-    let next = frame(
-        &operation,
+    let Next = Frame(
+        &Operation,
         "1",
         Some("0"),
-        "{\"delta\":\"\\\"evidence.txt\\\"}\"}",
+        "{\"Delta\":\"\\\"evidence.txt\\\"}\"}",
     );
-    store.checkpointGatewayFrame(id, &next, 1053).await.unwrap();
+    Store.CheckpointGatewayFrame(Id, &Next, 1053).await.unwrap();
     assert!(
-        store
-            .gatewayOperationFrames(id, &first.operation)
+        Store
+            .GatewayOperationFrames(Id, &First.Operation)
             .await
             .is_err()
     );
-    store
-        .checkpointGatewayFrame(id, &first, 1054)
+    Store
+        .CheckpointGatewayFrame(Id, &First, 1054)
         .await
         .unwrap();
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
     assert_eq!(
-        store
-            .gatewayOperationFrames(id, &next.operation)
+        Store
+            .GatewayOperationFrames(Id, &Next.Operation)
             .await
             .unwrap(),
-        vec![first.event, next.event]
+        vec![First.Event, Next.Event]
     );
-    assert!(store.gatewayResponse(id).await.unwrap().is_none());
+    assert!(Store.GatewayResponse(Id).await.unwrap().is_none());
     assert_eq!(
-        store.gatewayAttempt(id).await.unwrap().executionBudget,
-        attempt.executionBudget
+        Store.GatewayAttempt(Id).await.unwrap().ExecutionBudget,
+        Attempt.ExecutionBudget
     );
 }
 #[tokio::test]
-async fn nativeFramesRejectForksLimitsAndForeignIdentityButRetainLateCancelledEvidence() {
-    let (_dir, store, attempt, operation) = fixture().await;
-    let id = &attempt.attemptId;
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    let first = frame(&operation, "0", None, "first");
-    store
-        .checkpointGatewayFrame(id, &first, 1051)
+async fn NativeFramesRejectForksLimitsAndForeignIdentityButRetainLateCancelledEvidence() {
+    let (_Dir, Store, Attempt, Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    let First = Frame(&Operation, "0", None, "First");
+    Store
+        .CheckpointGatewayFrame(Id, &First, 1051)
         .await
         .unwrap();
-    let fork = frame(&operation, "2", None, "fork");
-    assert!(store.checkpointGatewayFrame(id, &fork, 1052).await.is_err());
-    let mut foreign = frame(&operation, "1", Some("0"), "foreign");
-    foreign.operation.remoteId = "other".into();
+    let Fork = Frame(&Operation, "2", None, "Fork");
+    assert!(Store.CheckpointGatewayFrame(Id, &Fork, 1052).await.is_err());
+    let mut Foreign = Frame(&Operation, "1", Some("0"), "foreign");
+    Foreign.Operation.RemoteId = "other".into();
     assert!(
-        store
-            .checkpointGatewayFrame(id, &foreign, 1052)
+        Store
+            .CheckpointGatewayFrame(Id, &Foreign, 1052)
             .await
             .is_err()
     );
-    let huge = frame(&operation, "1", Some("0"), &"x".repeat(8 * 1024 * 1024));
-    assert!(store.checkpointGatewayFrame(id, &huge, 1052).await.is_err());
-    store
-        .cancelGatewayOperation(id, "ownerCancelled", 1052)
+    let Huge = Frame(&Operation, "1", Some("0"), &"x".repeat(8 * 1024 * 1024));
+    assert!(Store.CheckpointGatewayFrame(Id, &Huge, 1052).await.is_err());
+    Store
+        .CancelGatewayOperation(Id, "OwnerCancelled", 1052)
         .await
         .unwrap();
-    let late = frame(&operation, "1", Some("0"), "late");
-    store.checkpointGatewayFrame(id, &late, 1053).await.unwrap();
+    let Late = Frame(&Operation, "1", Some("0"), "late");
+    Store.CheckpointGatewayFrame(Id, &Late, 1053).await.unwrap();
     assert_eq!(
-        store
-            .gatewayOperation(id)
+        Store
+            .GatewayOperation(Id)
             .await
             .unwrap()
             .unwrap()
-            .cancelReason
+            .CancelReason
             .as_deref(),
-        Some("ownerCancelled")
+        Some("OwnerCancelled")
     );
-    store
-        .terminateGatewayOperation(id, &termination(&operation, Some(7)), 1054)
+    Store
+        .TerminateGatewayOperation(Id, &Termination(&Operation, Some(7)), 1054)
         .await
         .unwrap();
-    let after = frame(&operation, "2", Some("1"), "after terminal");
+    let After = Frame(&Operation, "2", Some("1"), "after terminal");
     assert!(
-        store
-            .checkpointGatewayFrame(id, &after, 1055)
+        Store
+            .CheckpointGatewayFrame(Id, &After, 1055)
             .await
             .is_err()
     );
     assert_eq!(
-        store
-            .gatewayOperationFrames(id, &late.operation)
+        Store
+            .GatewayOperationFrames(Id, &Late.Operation)
             .await
             .unwrap()
             .len(),
@@ -159,50 +159,50 @@ async fn nativeFramesRejectForksLimitsAndForeignIdentityButRetainLateCancelledEv
 }
 
 #[tokio::test]
-async fn initialReplyAndIdentityAreAtomicImmutableAndReplayableAfterRestart() {
+async fn InitialReplyAndIdentityAreAtomicImmutableAndReplayableAfterRestart() {
     use ArmillaryCore::Gateway::Operations::RemoteInitialResponse;
-    let (dir, store, attempt, operation) = fixture().await;
-    let id = &attempt.attemptId;
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    let initial = RemoteInitialResponse { operation: operation.clone(), response: json!({"object":"response","id":"resp_original","status":"completed","usage":{"outputTokens":7},"future":false}).to_string() };
-    let pool = database(dir.path()).await;
-    sqlx::query("CREATE TRIGGER initialFailure BEFORE INSERT ON GatewayOperationInitial BEGIN SELECT RAISE(ABORT,'injected initial response failure'); END").execute(&pool).await.unwrap();
+    let (Dir, Store, Attempt, Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    let Initial = RemoteInitialResponse { Operation: Operation.clone(), Response: json!({"object":"response","Id":"resp_original","Status":"Completed","Usage":{"OutputTokens":7},"future":false}).to_string() };
+    let Pool = Database(Dir.path()).await;
+    sqlx::query("CREATE TRIGGER initialFailure BEFORE INSERT ON GatewayOperationInitial BEGIN SELECT RAISE(ABORT,'injected initial response failure'); END").execute(&Pool).await.unwrap();
     assert!(
-        store
-            .checkpointGatewayInitial(id, &initial, 1051)
+        Store
+            .CheckpointGatewayInitial(Id, &Initial, 1051)
             .await
             .is_err()
     );
-    assert!(store.gatewayOperation(id).await.unwrap().is_none());
+    assert!(Store.GatewayOperation(Id).await.unwrap().is_none());
     sqlx::query("DROP TRIGGER initialFailure")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    store
-        .checkpointGatewayInitial(id, &initial, 1051)
+    Pool.close().await;
+    Store
+        .CheckpointGatewayInitial(Id, &Initial, 1051)
         .await
         .unwrap();
-    store
-        .checkpointGatewayInitial(id, &initial, 1052)
+    Store
+        .CheckpointGatewayInitial(Id, &Initial, 1052)
         .await
         .unwrap();
-    let mut changed = initial.clone();
-    changed.response.push(' ');
+    let mut Changed = Initial.clone();
+    Changed.Response.push(' ');
     assert!(
-        store
-            .checkpointGatewayInitial(id, &changed, 1052)
+        Store
+            .CheckpointGatewayInitial(Id, &Changed, 1052)
             .await
             .is_err()
     );
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
     assert_eq!(
-        store.gatewayInitialResponse(id, &operation).await.unwrap(),
-        Some(initial.response)
+        Store.GatewayInitialResponse(Id, &Operation).await.unwrap(),
+        Some(Initial.Response)
     );
-    let mut foreign = operation.clone();
-    foreign.remoteId = "other".into();
-    assert!(store.gatewayInitialResponse(id, &foreign).await.is_err());
-    assert!(store.gatewayResponse(id).await.unwrap().is_none());
+    let mut Foreign = Operation.clone();
+    Foreign.RemoteId = "other".into();
+    assert!(Store.GatewayInitialResponse(Id, &Foreign).await.is_err());
+    assert!(Store.GatewayResponse(Id).await.unwrap().is_none());
 }

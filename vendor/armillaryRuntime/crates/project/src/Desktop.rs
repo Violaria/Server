@@ -3,31 +3,31 @@ use super::*;
 use tokio::process::Command;
 
 /// Bytes of a page's document that a Session reads.
-const DOCUMENT: usize = 65_536;
+const Document: usize = 65_536;
 
 struct Page {
-    url: url::Url,
+    Url: url::Url,
 }
 impl Page {
-    fn new(url: &str) -> io::Result<Self> {
-        let url = url::Url::parse(url).map_err(io::Error::other)?;
-        if !matches!(url.scheme(), "http" | "https")
-            || !url.username().is_empty()
-            || url.password().is_some()
+    fn New(Url: &str) -> io::Result<Self> {
+        let Url = url::Url::parse(Url).map_err(io::Error::other)?;
+        if !matches!(Url.scheme(), "http" | "https")
+            || !Url.username().is_empty()
+            || Url.password().is_some()
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Expected an HTTP(S) development page without embedded credentials",
             ));
         }
-        Ok(Self { url })
+        Ok(Self { Url })
     }
-    async fn render(self) -> io::Result<Value> {
-        let profile = tempfile::tempdir()?;
-        let mut command = Command::new(browser()?);
-        let mut profileArg = std::ffi::OsString::from("--user-data-dir=");
-        profileArg.push(profile.path());
-        command
-            .current_dir(profile.path())
+    async fn Render(self) -> io::Result<Value> {
+        let Profile = tempfile::tempdir()?;
+        let mut Command = Command::new(Browser()?);
+        let mut ProfileArg = std::ffi::OsString::from("--user-data-dir=");
+        ProfileArg.push(Profile.path());
+        Command
+            .current_dir(Profile.path())
             .args([
                 "--headless",
                 "--no-first-run",
@@ -39,75 +39,75 @@ impl Page {
                 "--timeout=20000",
                 "--dump-dom",
             ])
-            .arg(profileArg);
-        command.arg(self.url.as_str());
-        let result = super::Shell::output(command).await?;
-        if result["stderr"]
+            .arg(ProfileArg);
+        Command.arg(self.Url.as_str());
+        let Result = super::Shell::Output(Command).await?;
+        if Result["Stderr"]
             .as_str()
-            .is_some_and(|said| said.contains("No usable sandbox"))
+            .is_some_and(|Said| Said.contains("No usable sandbox"))
         {
             return Err(io::Error::other(
                 "The system gives this browser no sandbox. Install Chromium or Chrome as a package of the system, or name one with ARMILLARY_BROWSER",
             ));
         }
-        if result["exitCode"] != 0 {
+        if Result["ExitCode"] != 0 {
             return Err(io::Error::other(format!(
                 "Browser exited with {}: {}",
-                result["exitCode"], result["stderr"]
+                Result["ExitCode"], Result["Stderr"]
             )));
         }
         // The browser answers with an empty document when the time is over.
-        if result["stdout"].as_str().is_none_or(|dom| {
-            let dom = dom.trim();
-            dom.is_empty() || dom == "<html><head></head><body></body></html>"
+        if Result["Stdout"].as_str().is_none_or(|Dom| {
+            let Dom = Dom.trim();
+            Dom.is_empty() || Dom == "<html><head></head><body></body></html>"
         }) {
             return Err(io::Error::other("The page did not load"));
         }
-        Ok(json!({"url":self.url.as_str(),"dom":result["stdout"],"truncated":result["truncated"]}))
+        Ok(json!({"Url":self.Url.as_str(),"Dom":Result["Stdout"],"Truncated":Result["Truncated"]}))
     }
 }
 /// The document of a page, as a Session in a folder reads it.
-pub(crate) async fn read(args: &Value) -> io::Result<Value> {
-    let mut read = Page::new(arg(args, "url")?)?.render().await?;
+pub(crate) async fn Read(Args: &Value) -> io::Result<Value> {
+    let mut Read = Page::New(Arg(Args, "Url")?)?.Render().await?;
     // The model reads the first part of a long document.
-    if let Some(dom) = read["dom"].as_str()
-        && dom.len() > DOCUMENT
+    if let Some(Dom) = Read["Dom"].as_str()
+        && Dom.len() > Document
     {
-        let mut end = DOCUMENT;
-        while !dom.is_char_boundary(end) {
-            end -= 1;
+        let mut End = Document;
+        while !Dom.is_char_boundary(End) {
+            End -= 1;
         }
-        read["dom"] = json!(&dom[..end]);
-        read["truncated"] = json!(true);
+        Read["Dom"] = json!(&Dom[..End]);
+        Read["Truncated"] = json!(true);
     }
-    Ok(read)
+    Ok(Read)
 }
-pub(crate) async fn told(args: &Value) -> io::Result<Value> {
-    notify(arg(args, "message")?).await
+pub(crate) async fn Told(Args: &Value) -> io::Result<Value> {
+    Notify(Arg(Args, "Message")?).await
 }
-fn browser() -> io::Result<PathBuf> {
-    if let Some(path) = std::env::var_os("ARMILLARY_BROWSER") {
-        let path = PathBuf::from(path);
-        if path.is_absolute() && path.is_file() {
-            return Ok(path);
+fn Browser() -> io::Result<PathBuf> {
+    if let Some(Path) = std::env::var_os("ARMILLARY_BROWSER") {
+        let Path = PathBuf::from(Path);
+        if Path.is_absolute() && Path.is_file() {
+            return Ok(Path);
         }
-        return Err(invalid(
+        return Err(Invalid(
             "ARMILLARY_BROWSER must name an installed browser by absolute path",
         ));
     }
     #[cfg(windows)]
-    let candidates = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+    let Candidates = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
         .into_iter()
         .filter_map(std::env::var_os)
-        .flat_map(|base| {
+        .flat_map(|Base| {
             [
                 "Google/Chrome/Application/chrome.exe",
                 "Microsoft/Edge/Application/msedge.exe",
             ]
-            .map(|rel| Path::new(&base).join(rel))
+            .map(|Rel| Path::new(&Base).join(Rel))
         });
     #[cfg(not(windows))]
-    let candidates = [
+    let Candidates = [
         "/usr/bin/chromium",
         "/usr/bin/chromium-browser",
         "/usr/bin/google-chrome",
@@ -117,16 +117,16 @@ fn browser() -> io::Result<PathBuf> {
     ]
     .into_iter()
     .map(PathBuf::from);
-    candidates
+    Candidates
         .into_iter()
-        .find(|path| path.is_file())
-        .ok_or_else(|| invalid("Install Chromium, Chrome or Edge, or set ARMILLARY_BROWSER"))
+        .find(|Path| Path.is_file())
+        .ok_or_else(|| Invalid("Install Chromium, Chrome or Edge, or set ARMILLARY_BROWSER"))
 }
 
 /// Shows a notification that stays in the notification center. Windows asks for the name of the
 /// program that shows one, which the registry holds.
 #[cfg(windows)]
-const NOTICE: &str = r#"
+const Notice: &str = r#"
 $ErrorActionPreference='Stop'
 $id='Armillary'; $key="HKCU:\Software\Classes\AppUserModelId\$id"
 if(-not(Test-Path $key)){New-Item -Path $key -Force|Out-Null}
@@ -141,11 +141,11 @@ Start-Sleep -Milliseconds 300
 if("$($n.Setting)" -ne 'Enabled'){throw "Windows does not show notifications: $($n.Setting)"}
 "#;
 
-async fn notify(text: &str) -> io::Result<Value> {
+async fn Notify(Text: &str) -> io::Result<Value> {
     #[cfg(target_os = "macos")]
-    let mut cmd = Command::new("/usr/bin/osascript");
+    let mut Cmd = Command::new("/usr/bin/osascript");
     #[cfg(target_os = "macos")]
-    cmd.args([
+    Cmd.args([
         "-e",
         "on run argv",
         "-e",
@@ -153,27 +153,27 @@ async fn notify(text: &str) -> io::Result<Value> {
         "-e",
         "end run",
         "--",
-        text,
+        Text,
     ]);
     #[cfg(windows)]
-    let mut cmd = super::Shell::powershell()?;
+    let mut Cmd = super::Shell::Powershell()?;
     #[cfg(windows)]
-    cmd.env("ARMILLARY_NOTICE_TEXT", text).args([
+    Cmd.env("ARMILLARY_NOTICE_TEXT", Text).args([
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        NOTICE,
+        Notice,
     ]);
     #[cfg(not(any(windows, target_os = "macos")))]
-    let mut cmd = Command::new("notify-send");
+    let mut Cmd = Command::new("notify-send");
     #[cfg(not(any(windows, target_os = "macos")))]
-    cmd.args(["--", "Armillary", text]);
-    let result = super::Shell::output(cmd).await?;
-    if result["exitCode"] != 0 {
+    Cmd.args(["--", "Armillary", Text]);
+    let Result = super::Shell::Output(Cmd).await?;
+    if Result["ExitCode"] != 0 {
         return Err(io::Error::other(format!(
             "Desktop notification failed: {}",
-            result["stderr"]
+            Result["Stderr"]
         )));
     }
-    Ok(json!({"submitted":true}))
+    Ok(json!({"Submitted":true}))
 }

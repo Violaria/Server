@@ -7,103 +7,103 @@ use rustix::{
 use std::{fs::File, sync::Arc};
 
 pub(super) struct Prepared {
-    pub workspace: Workspace,
-    pub lease: MutationLease,
-    pub command: crate::Worktree::Sandboxed,
-    pub master: Arc<File>,
-    pub timeoutSeconds: u64,
-    pub expiresAt: Option<u64>,
-    pub outputLimitBytes: usize,
+    pub Workspace: Workspace,
+    pub Lease: MutationLease,
+    pub Command: crate::Worktree::Sandboxed,
+    pub Master: Arc<File>,
+    pub TimeoutSeconds: u64,
+    pub ExpiresAt: Option<u64>,
+    pub OutputLimitBytes: usize,
 }
 
-pub(super) fn prepare(config: &PtyLaunchConfig) -> Result<Prepared> {
-    config.validate()?;
-    let workspace = super::PtyWorktree::open(config.worktree.as_ref(), &config.workspace)?;
-    let lease = workspace.mutationLease()?;
-    let executor = Execution::new(config.execution.clone(), &Default::default())?;
-    let current = executor.prepare(&workspace, &config.workspaceId, &config.call)?;
-    if current != config.preview {
-        return Err(fault("pty.previewChanged"));
+pub(super) fn Prepare(Config: &PtyLaunchConfig) -> Result<Prepared> {
+    Config.Validate()?;
+    let Workspace = super::PtyWorktree::Open(Config.Worktree.as_ref(), &Config.Workspace)?;
+    let Lease = Workspace.MutationLease()?;
+    let Executor = Execution::New(Config.Execution.clone(), &Default::default())?;
+    let Current = Executor.Prepare(&Workspace, &Config.WorkspaceId, &Config.Call)?;
+    if Current != Config.Preview {
+        return Err(Fault("Pty.PreviewChanged"));
     }
-    let ToolPreview::Command(preview) = &current else {
-        return Err(fault("pty.config"));
+    let ToolPreview::Command(Preview) = &Current else {
+        return Err(Fault("Pty.Config"));
     };
-    let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
-    let master = openpt(flags).map_err(ioFault)?;
-    grantpt(&master).map_err(ioFault)?;
-    unlockpt(&master).map_err(ioFault)?;
-    let slave = File::from(ioctl_tiocgptpeer(&master, flags).map_err(ioFault)?);
-    resize(&master, &config.size)?;
-    let command =
-        executor.sandboxCommand(&workspace, &preview.command, Some((slave, &config.setsid)))?;
-    let master = File::from(master);
-    let flags = fcntl_getfl(&master).map_err(ioFault)?;
-    fcntl_setfl(&master, flags | OFlags::NONBLOCK).map_err(ioFault)?;
+    let Flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
+    let Master = openpt(Flags).map_err(IoFault)?;
+    grantpt(&Master).map_err(IoFault)?;
+    unlockpt(&Master).map_err(IoFault)?;
+    let Slave = File::from(ioctl_tiocgptpeer(&Master, Flags).map_err(IoFault)?);
+    Resize(&Master, &Config.Size)?;
+    let Command =
+        Executor.SandboxCommand(&Workspace, &Preview.Command, Some((Slave, &Config.Setsid)))?;
+    let Master = File::from(Master);
+    let Flags = fcntl_getfl(&Master).map_err(IoFault)?;
+    fcntl_setfl(&Master, Flags | OFlags::NONBLOCK).map_err(IoFault)?;
     Ok(Prepared {
-        workspace,
-        lease,
-        command,
-        master: Arc::new(master),
-        timeoutSeconds: preview.command.timeoutSeconds,
-        expiresAt: config.ticket.as_ref().map(|ticket| ticket.expiresAt),
-        outputLimitBytes: preview.command.outputLimitBytes as usize,
+        Workspace,
+        Lease,
+        Command,
+        Master: Arc::new(Master),
+        TimeoutSeconds: Preview.Command.TimeoutSeconds,
+        ExpiresAt: Config.Ticket.as_ref().map(|Ticket| Ticket.ExpiresAt),
+        OutputLimitBytes: Preview.Command.OutputLimitBytes as usize,
     })
 }
 
-pub(super) fn resize(fd: impl std::os::fd::AsFd, size: &PtySize) -> Result<()> {
+pub(super) fn Resize(Fd: impl std::os::fd::AsFd, Size: &PtySize) -> Result<()> {
     rustix::termios::tcsetwinsize(
-        fd,
+        Fd,
         rustix::termios::Winsize {
-            ws_row: size.rows as u16,
-            ws_col: size.columns as u16,
+            ws_row: Size.Rows as u16,
+            ws_col: Size.Columns as u16,
             ws_xpixel: 0,
             ws_ypixel: 0,
         },
     )
-    .map_err(ioFault)
+    .map_err(IoFault)
 }
 
-pub(super) fn ready(
-    master: &File,
-    interest: rustix::event::PollFlags,
-    deadline: std::time::Instant,
+pub(super) fn Ready(
+    Master: &File,
+    Interest: rustix::event::PollFlags,
+    Deadline: std::time::Instant,
 ) -> Result<()> {
     use rustix::event::{PollFd, Timespec, poll};
     loop {
-        let remaining = deadline
+        let Remaining = Deadline
             .checked_duration_since(std::time::Instant::now())
-            .ok_or_else(|| fault("pty.timeout"))?;
-        let timeout = Timespec::try_from(remaining).map_err(|_| fault("pty.timeout"))?;
-        match poll(&mut [PollFd::new(master, interest)], Some(&timeout)) {
-            Ok(0) => return Err(fault("pty.timeout")),
+            .ok_or_else(|| Fault("Pty.Timeout"))?;
+        let Timeout = Timespec::try_from(Remaining).map_err(|_| Fault("Pty.Timeout"))?;
+        match poll(&mut [PollFd::new(Master, Interest)], Some(&Timeout)) {
+            Ok(0) => return Err(Fault("Pty.Timeout")),
             Ok(_) => return Ok(()),
             Err(rustix::io::Errno::INTR) => continue,
-            Err(_) => return Err(fault("pty.io")),
+            Err(_) => return Err(Fault("Pty.Io")),
         }
     }
 }
 
-pub(super) async fn write(master: Arc<File>, bytes: Vec<u8>) -> Result<()> {
+pub(super) async fn Write(Master: Arc<File>, Bytes: Vec<u8>) -> Result<()> {
     tokio::task::spawn_blocking(move || {
-        let deadline = std::time::Instant::now()
+        let Deadline = std::time::Instant::now()
             + std::time::Duration::from_millis(ArmillaryProtocol::LimitPtyRequestMilliseconds);
-        let mut pending = bytes.as_slice();
-        while !pending.is_empty() {
-            ready(&master, rustix::event::PollFlags::OUT, deadline)
-                .map_err(|_| fault("pty.inputUnknown"))?;
-            match rustix::io::write(&master, pending) {
-                Ok(0) => return Err(fault("pty.inputUnknown")),
-                Ok(count) => pending = &pending[count..],
+        let mut Pending = Bytes.as_slice();
+        while !Pending.is_empty() {
+            Ready(&Master, rustix::event::PollFlags::OUT, Deadline)
+                .map_err(|_| Fault("Pty.InputUnknown"))?;
+            match rustix::io::write(&Master, Pending) {
+                Ok(0) => return Err(Fault("Pty.InputUnknown")),
+                Ok(Count) => Pending = &Pending[Count..],
                 Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INTR) => continue,
-                Err(_) => return Err(fault("pty.inputUnknown")),
+                Err(_) => return Err(Fault("Pty.InputUnknown")),
             }
         }
         Ok(())
     })
     .await
-    .map_err(|_| fault("pty.inputUnknown"))?
+    .map_err(|_| Fault("Pty.InputUnknown"))?
 }
 
-fn ioFault(_: rustix::io::Errno) -> Fault {
-    fault("pty.io")
+fn IoFault(_: rustix::io::Errno) -> Fault {
+    Fault("Pty.Io")
 }

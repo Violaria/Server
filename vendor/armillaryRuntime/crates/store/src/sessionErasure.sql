@@ -2,13 +2,13 @@
 -- their accounting with an anonymous owner, and lose their results, recovery projections
 -- and model selections.
 -- Statements are split on semicolons, so comments here hold none.
-UPDATE gatewayResponses SET body=json_set(body,'$.payload',json('{}')) WHERE attemptId IN (SELECT a.id FROM gatewayAttempts a JOIN gatewayCalls c ON c.id=a.callId WHERE json_extract(c.body,'$.spec.intent.owner.sessionId')=?1);
-DELETE FROM gatewayOperationFrames WHERE attemptId IN (SELECT a.id FROM gatewayAttempts a JOIN gatewayCalls c ON c.id=a.callId WHERE json_extract(c.body,'$.spec.intent.owner.sessionId')=?1);
-DELETE FROM gatewayOperationInitial WHERE attemptId IN (SELECT a.id FROM gatewayAttempts a JOIN gatewayCalls c ON c.id=a.callId WHERE json_extract(c.body,'$.spec.intent.owner.sessionId')=?1);
-DELETE FROM gatewayOperationRequests WHERE attemptId IN (SELECT a.id FROM gatewayAttempts a JOIN gatewayCalls c ON c.id=a.callId WHERE json_extract(c.body,'$.spec.intent.owner.sessionId')=?1);
-DELETE FROM gatewayOperationContexts WHERE attemptId IN (SELECT a.id FROM gatewayAttempts a JOIN gatewayCalls c ON c.id=a.callId WHERE json_extract(c.body,'$.spec.intent.owner.sessionId')=?1);
-DELETE FROM gatewayOperationCleanup WHERE attemptId IN (SELECT a.id FROM gatewayAttempts a JOIN gatewayCalls c ON c.id=a.callId WHERE json_extract(c.body,'$.spec.intent.owner.sessionId')=?1);
-DELETE FROM gatewayRemoteOperations WHERE attemptId IN (SELECT a.id FROM gatewayAttempts a JOIN gatewayCalls c ON c.id=a.callId WHERE json_extract(c.body,'$.spec.intent.owner.sessionId')=?1);
-DELETE FROM gatewayModelSelections WHERE json_extract(body,'$.intent.owner.sessionId')=?1;
-DELETE FROM gatewayAccountingOwners WHERE callId IN (SELECT id FROM gatewayCalls WHERE json_extract(body,'$.spec.intent.owner.sessionId')=?1);
-UPDATE gatewayCalls SET accountingPrincipal=NULL,request=json_set(request,'$.intent.owner',json('{"kind":"anonymous"}')), body=json_set(body,'$.spec.intent.owner',json('{"kind":"anonymous"}')) WHERE json_extract(body,'$.spec.intent.owner.sessionId')=?1;
+UPDATE GatewayResponses SET Body=json_set(Body,'$.Payload',json('{}')) WHERE AttemptId IN (SELECT a.Id FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE json_extract(c.Body,'$.Spec.Intent.Owner.SessionId')=?1);
+DELETE FROM GatewayOperationFrames WHERE AttemptId IN (SELECT a.Id FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE json_extract(c.Body,'$.Spec.Intent.Owner.SessionId')=?1);
+DELETE FROM GatewayOperationInitial WHERE AttemptId IN (SELECT a.Id FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE json_extract(c.Body,'$.Spec.Intent.Owner.SessionId')=?1);
+DELETE FROM GatewayOperationRequests WHERE AttemptId IN (SELECT a.Id FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE json_extract(c.Body,'$.Spec.Intent.Owner.SessionId')=?1);
+DELETE FROM GatewayOperationContexts WHERE AttemptId IN (SELECT a.Id FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE json_extract(c.Body,'$.Spec.Intent.Owner.SessionId')=?1);
+DELETE FROM GatewayOperationCleanup WHERE AttemptId IN (SELECT a.Id FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE json_extract(c.Body,'$.Spec.Intent.Owner.SessionId')=?1);
+DELETE FROM GatewayRemoteOperations WHERE AttemptId IN (SELECT a.Id FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE json_extract(c.Body,'$.Spec.Intent.Owner.SessionId')=?1);
+DELETE FROM GatewayModelSelections WHERE json_extract(Body,'$.Intent.Owner.SessionId')=?1;
+DELETE FROM GatewayAccountingOwners WHERE CallId IN (SELECT Id FROM GatewayCalls WHERE json_extract(Body,'$.Spec.Intent.Owner.SessionId')=?1);
+UPDATE GatewayCalls SET AccountingPrincipal=NULL,Request=json_set(Request,'$.Intent.Owner',json('{"Kind":"Anonymous"}')), Body=json_set(Body,'$.Spec.Intent.Owner',json('{"Kind":"Anonymous"}')) WHERE json_extract(Body,'$.Spec.Intent.Owner.SessionId')=?1;

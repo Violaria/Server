@@ -2,195 +2,195 @@
 use crate::*;
 
 impl Store {
-    pub async fn collectResearchPage(
+    pub async fn CollectResearchPage(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        request: &ResearchCollectRequest,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        Request: &ResearchCollectRequest,
     ) -> Result<ResearchCollectReceipt> {
-        ValidateDocument("ResearchCollectRequest", &json!(request))
-            .map_err(|error| Fault::new("research.collection", error))?;
-        if archive.id != request.archive.id || archive.revision != request.archive.revision {
-            return Err(Fault::new(
-                "research.collection",
+        ValidateDocument("ResearchCollectRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Research.Collection", Error))?;
+        if Archive.Id != Request.Archive.Id || Archive.Revision != Request.Archive.Revision {
+            return Err(Fault::New(
+                "Research.Collection",
                 "Archive does not match the selected revision",
             ));
         }
         // Artifact metadata can be supplied by an ordinary tool. It does not
         // establish that a network request or an accepted page ever existed.
-        let record = sqlx::query("SELECT Result,Owner FROM ResearchRequests WHERE SessionId=? AND State='settled' AND json_extract(Result,'$.receipt.research.evidence.id')=?")
-            .bind(&request.sessionId).bind(&request.evidenceArtifactId)
-            .fetch_optional(&self.pool).await.map_err(database)?
-            .ok_or_else(|| Fault::new("research.evidenceMissing", "No confirmed research receipt owns this evidence"))?;
-        let result: ToolResult = decode(record.get("Result"))?;
-        let Some(EffectReceipt::Research(receipt)) = &result.receipt else {
-            return Err(Fault::new(
-                "research.evidenceInvalid",
+        let Record = sqlx::query("SELECT Result,Owner FROM ResearchRequests WHERE SessionId=? AND State='Settled' AND json_extract(Result,'$.Receipt.Research.Evidence.Id')=?")
+            .bind(&Request.SessionId).bind(&Request.EvidenceArtifactId)
+            .fetch_optional(&self.Pool).await.map_err(Database)?
+            .ok_or_else(|| Fault::New("Research.EvidenceMissing", "No confirmed research receipt owns this evidence"))?;
+        let Result: ToolResult = Decode(Record.get("Result"))?;
+        let Some(EffectReceipt::Research(Receipt)) = &Result.Receipt else {
+            return Err(Fault::New(
+                "Research.EvidenceInvalid",
                 "Evidence has no research receipt",
             ));
         };
-        let ToolPreview::Research(preview) = &receipt.research.preview else {
-            return Err(Fault::new(
-                "research.evidenceInvalid",
+        let ToolPreview::Research(Preview) = &Receipt.Research.Preview else {
+            return Err(Fault::New(
+                "Research.EvidenceInvalid",
                 "Evidence has no research preview",
             ));
         };
-        if result.isError || !matches!(preview.research.action, ResearchAction::Fetch(_)) {
-            return Err(Fault::new(
-                "research.notCollectable",
+        if Result.IsError || !matches!(Preview.Research.Action, ResearchAction::Fetch(_)) {
+            return Err(Fault::New(
+                "Research.NotCollectable",
                 "Only a successful fetched page can be collected",
             ));
         }
-        let (reference, bytes) = self
-            .artifact(&request.sessionId, &request.evidenceArtifactId)
+        let (Reference, Bytes) = self
+            .Artifact(&Request.SessionId, &Request.EvidenceArtifactId)
             .await?;
-        if reference != receipt.research.evidence {
-            return Err(Fault::new(
-                "research.evidenceInvalid",
+        if Reference != Receipt.Research.Evidence {
+            return Err(Fault::New(
+                "Research.EvidenceInvalid",
                 "Evidence differs from the accepted receipt",
             ));
         }
-        let value: Value = serde_json::from_slice(&bytes).map_err(database)?;
-        ValidateDocument("ResearchPageEvidence", &value)
-            .map_err(|error| Fault::new("research.evidenceInvalid", error))?;
-        let evidence: ResearchPageEvidence = serde_json::from_value(value).map_err(database)?;
-        let owner: ResearchCallOwner = decode(record.get("Owner"))?;
-        if evidence.sessionId != request.sessionId
-            || evidence.callId != result.callId
-            || evidence.id != receipt.research.requestId
-            || evidence.owner.as_ref() != Some(&owner)
+        let Value: Value = serde_json::from_slice(&Bytes).map_err(Database)?;
+        ValidateDocument("ResearchPageEvidence", &Value)
+            .map_err(|Error| Fault::New("Research.EvidenceInvalid", Error))?;
+        let Evidence: ResearchPageEvidence = serde_json::from_value(Value).map_err(Database)?;
+        let Owner: ResearchCallOwner = Decode(Record.get("Owner"))?;
+        if Evidence.SessionId != Request.SessionId
+            || Evidence.CallId != Result.CallId
+            || Evidence.Id != Receipt.Research.RequestId
+            || Evidence.Owner.as_ref() != Some(&Owner)
         {
-            return Err(Fault::new(
-                "research.evidenceInvalid",
+            return Err(Fault::New(
+                "Research.EvidenceInvalid",
                 "Page ownership differs from its journal",
             ));
         }
-        if !(200..300).contains(&evidence.status) || evidence.unsupportedReason.is_some() {
-            return Err(Fault::new(
-                "research.notCollectable",
+        if !(200..300).contains(&Evidence.Status) || Evidence.UnsupportedReason.is_some() {
+            return Err(Fault::New(
+                "Research.NotCollectable",
                 "Page does not contain supported source text",
             ));
         }
-        let textRef = evidence.textArtifact.as_ref().ok_or_else(|| {
-            Fault::new(
-                "research.notCollectable",
+        let TextRef = Evidence.TextArtifact.as_ref().ok_or_else(|| {
+            Fault::New(
+                "Research.NotCollectable",
                 "Page has no extracted text artifact",
             )
         })?;
-        let (actualText, text) = self.artifact(&request.sessionId, &textRef.id).await?;
-        if &actualText != textRef
-            || evidence.text.start != 0
-            || evidence.text.end != text.len() as u64
-            || evidence.text.text.as_bytes() != text
-            || text.is_empty()
+        let (ActualText, Text) = self.Artifact(&Request.SessionId, &TextRef.Id).await?;
+        if &ActualText != TextRef
+            || Evidence.Text.Start != 0
+            || Evidence.Text.End != Text.len() as u64
+            || Evidence.Text.Text.as_bytes() != Text
+            || Text.is_empty()
         {
-            return Err(Fault::new(
-                "research.evidenceInvalid",
+            return Err(Fault::New(
+                "Research.EvidenceInvalid",
                 "Full page text differs from its accepted artifact",
             ));
         }
-        let input = MemorySourceWrite {
-            operationId: format!(
+        let Input = MemorySourceWrite {
+            OperationId: format!(
                 "research:{}",
-                digest(encode(&json!([request.sessionId, request.operationId]))?.as_bytes())
+                Digest(Encode(&json!([Request.SessionId, Request.OperationId]))?.as_bytes())
             ),
-            sourceId: format!(
+            SourceId: format!(
                 "research:{}",
-                digest(encode(&json!([request.sessionId, request.evidenceArtifactId]))?.as_bytes())
+                Digest(Encode(&json!([Request.SessionId, Request.EvidenceArtifactId]))?.as_bytes())
             ),
-            expectedRevision: 0,
-            actor: MemorySourceActor::External,
-            provenance: MemorySourceProvenance {
-                kind: MemorySourceKind::Document,
-                recordId: evidence.id.clone(),
-                sessionId: Some(request.sessionId.clone()),
-                runId: match &owner {
-                    ResearchCallOwner::Run(owner) => Some(owner.runId.clone()),
+            ExpectedRevision: 0,
+            Actor: MemorySourceActor::External,
+            Provenance: MemorySourceProvenance {
+                Kind: MemorySourceKind::Document,
+                RecordId: Evidence.Id.clone(),
+                SessionId: Some(Request.SessionId.clone()),
+                RunId: match &Owner {
+                    ResearchCallOwner::Run(Owner) => Some(Owner.RunId.clone()),
                     _ => None,
                 },
-                callId: Some(result.callId),
-                origin: None,
-                blockIndex: None,
-                execution: match &owner {
+                CallId: Some(Result.CallId),
+                Origin: None,
+                BlockIndex: None,
+                Execution: match &Owner {
                     ResearchCallOwner::Run(_) => None,
-                    ResearchCallOwner::Agent(owner) => {
+                    ResearchCallOwner::Agent(Owner) => {
                         Some(MemoryExecutionScope::Agent(AgentMemoryExecution {
-                            kind: "agent".into(),
-                            agentId: owner.agentId.clone(),
-                            executionId: owner.executionId.clone(),
+                            Kind: "Agent".into(),
+                            AgentId: Owner.AgentId.clone(),
+                            ExecutionId: Owner.ExecutionId.clone(),
                         }))
                     }
-                    ResearchCallOwner::Workflow(owner) => {
+                    ResearchCallOwner::Workflow(Owner) => {
                         Some(MemoryExecutionScope::Workflow(WorkflowMemoryExecution {
-                            kind: "workflow".into(),
-                            jobId: owner.jobId.clone(),
-                            stepPath: owner.stepId.clone(),
+                            Kind: "Workflow".into(),
+                            JobId: Owner.JobId.clone(),
+                            StepPath: Owner.StepId.clone(),
                         }))
                     }
                 },
-                web: Some(ResearchPageProvenance {
-                    evidenceArtifactId: request.evidenceArtifactId.clone(),
-                    originalUrl: evidence.originalUrl,
-                    finalUrl: evidence.finalUrl,
-                    retrievedAt: evidence.retrievedAt,
-                    mediaType: evidence.mediaType,
-                    parser: evidence.parser,
-                    rawSha256: evidence.raw.sha256,
-                    textSha256: textRef.sha256.clone(),
-                    truncated: evidence.truncated,
-                    contentEncoding: evidence.contentEncoding,
+                Web: Some(ResearchPageProvenance {
+                    EvidenceArtifactId: Request.EvidenceArtifactId.clone(),
+                    OriginalUrl: Evidence.OriginalUrl,
+                    FinalUrl: Evidence.FinalUrl,
+                    RetrievedAt: Evidence.RetrievedAt,
+                    MediaType: Evidence.MediaType,
+                    Parser: Evidence.Parser,
+                    RawSha256: Evidence.Raw.Sha256,
+                    TextSha256: TextRef.Sha256.clone(),
+                    Truncated: Evidence.Truncated,
+                    ContentEncoding: Evidence.ContentEncoding,
                 }),
             },
-            mediaType: "text/plain".into(),
-            content: evidence.text.text,
+            MediaType: "text/plain".into(),
+            Content: Evidence.Text.Text,
         };
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let belongs: bool = sqlx::query_scalar(
+            .map_err(Database)?;
+        let Belongs: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM Sessions WHERE Id=? AND WorkspaceId=?)",
         )
-        .bind(&request.sessionId)
-        .bind(workspace)
-        .fetch_one(&mut **transaction)
+        .bind(&Request.SessionId)
+        .bind(Workspace)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if !belongs {
-            return Err(Fault::new(
-                "research.workspace",
+        .map_err(Database)?;
+        if !Belongs {
+            return Err(Fault::New(
+                "Research.Workspace",
                 "Research Session belongs to another workspace",
             ));
         }
         // Collection keys belong to the Session operation, not to a chosen
         // archive. The archive writer's own receipts are space-scoped, so also
         // reject moving an accepted operation to another archive space.
-        let moved: bool = sqlx::query_scalar(
+        let Moved: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM MemorySourceReceipts WHERE Authority=? AND OperationId=? AND SpaceId!=?)",
         )
-        .bind(&archive.identity.authority)
-        .bind(&input.operationId)
-        .bind(&archive.identity.spaceId)
-        .fetch_one(&mut **transaction)
+        .bind(&Archive.Identity.Authority)
+        .bind(&Input.OperationId)
+        .bind(&Archive.Identity.SpaceId)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if moved {
-            return Err(Fault::new(
-                "memory.receiptConflict",
+        .map_err(Database)?;
+        if Moved {
+            return Err(Fault::New(
+                "Memory.ReceiptConflict",
                 "Research collection key already selected another archive",
             ));
         }
         // Existing archive writes recheck current ACL/quotas and atomically
         // persist content, immutable provenance, index work and idempotency.
-        let version =
-            MemoryArchive::writeTransaction(&mut transaction, archive, workspace, &input).await?;
-        transaction.commit().await.map_err(database)?;
+        let Version =
+            MemoryArchive::WriteTransaction(&mut Transaction, Archive, Workspace, &Input).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(ResearchCollectReceipt {
-            operationId: request.operationId.clone(),
-            sessionId: request.sessionId.clone(),
-            evidenceArtifactId: request.evidenceArtifactId.clone(),
-            source: version.source,
+            OperationId: Request.OperationId.clone(),
+            SessionId: Request.SessionId.clone(),
+            EvidenceArtifactId: Request.EvidenceArtifactId.clone(),
+            Source: Version.Source,
         })
     }
 }

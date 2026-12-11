@@ -7,146 +7,147 @@
 use ArmillaryCore::Gateway::Ledger::{
     Admission, CallSpec, ExecutionReservation, GatewayLedger, QuotaEstimate,
 };
-use ArmillaryCore::Gateway::Snapshot::{instancePolicy, version};
-pub use ArmillaryCore::Gateway::Snapshot::{targetId, targetIdentity, validateSnapshot};
+use ArmillaryCore::Gateway::Snapshot::{InstancePolicy, Version};
+pub use ArmillaryCore::Gateway::Snapshot::{TargetId, TargetIdentity, ValidateSnapshot};
 use ArmillaryCore::{
-    Fault, Result,
-    Gateway::{GatewayConfigurationStore, invalid, Kinds, validateRoute},
+    Fault,
+    Gateway::{GatewayConfigurationStore, Invalid, Kinds, ValidateRoute},
+    Result,
 };
 use ArmillaryProtocol::*;
 use serde_json::json;
 use std::collections::BTreeMap;
-pub mod RouteAdmission;
 pub mod Dispatch;
+pub mod RouteAdmission;
 
 pub struct RoutedAdmission<'a> {
-    pub attemptId: &'a str,
-    pub candidates: &'a [CandidateAdmission],
-    pub estimates: Vec<QuotaEstimate>,
+    pub AttemptId: &'a str,
+    pub Candidates: &'a [CandidateAdmission],
+    pub Estimates: Vec<QuotaEstimate>,
     /// The call's largest consumption, from which cost limits are reserved.
-    pub bound: Option<ArmillaryCore::Gateway::Ledger::CostBound>,
-    pub execution: Option<ExecutionReservation>,
-    pub nowUnixMs: u64,
+    pub Bound: Option<ArmillaryCore::Gateway::Ledger::CostBound>,
+    pub Execution: Option<ExecutionReservation>,
+    pub NowUnixMs: u64,
     /// Adapter-rendered digests keyed by candidate ID. Selection happens only
     /// after accepting the durable call ordinal, so no single hash is known yet.
     /// Empty is allowed for ledger-only callers; it never authorizes dispatch.
-    pub effectiveRequestDigests: BTreeMap<String, String>,
+    pub EffectiveRequestDigests: BTreeMap<String, String>,
 }
 
 /// Accept the frozen call before selecting. A replay uses the durable decision and
 /// verifies the same admission request; it never rotates to another backend.
-pub async fn prepareRoutedCall(
-    ledger: &dyn GatewayLedger,
-    spec: &CallSpec,
-    request: RoutedAdmission<'_>,
+pub async fn PrepareRoutedCall(
+    Ledger: &dyn GatewayLedger,
+    Spec: &CallSpec,
+    Request: RoutedAdmission<'_>,
 ) -> Result<GatewayAttempt> {
-    prepareSelected(ledger, spec, request, None).await
+    PrepareSelected(Ledger, Spec, Request, None).await
 }
 
 /// A new physical attempt is always explicit. The target must pass the same
 /// current native/capacity checks, and storage atomically proves retry eligibility.
-pub async fn prepareRoutedRetry(
-    ledger: &dyn GatewayLedger,
-    spec: &CallSpec,
-    request: RoutedAdmission<'_>,
-    candidateId: &str,
+pub async fn PrepareRoutedRetry(
+    Ledger: &dyn GatewayLedger,
+    Spec: &CallSpec,
+    Request: RoutedAdmission<'_>,
+    CandidateId: &str,
 ) -> Result<GatewayAttempt> {
-    prepareSelected(ledger, spec, request, Some(candidateId)).await
+    PrepareSelected(Ledger, Spec, Request, Some(CandidateId)).await
 }
-async fn prepareSelected(
-    ledger: &dyn GatewayLedger,
-    spec: &CallSpec,
-    request: RoutedAdmission<'_>,
-    retryTarget: Option<&str>,
+async fn PrepareSelected(
+    Ledger: &dyn GatewayLedger,
+    Spec: &CallSpec,
+    Request: RoutedAdmission<'_>,
+    RetryTarget: Option<&str>,
 ) -> Result<GatewayAttempt> {
-    let call = ledger.acceptGatewayCall(spec).await?;
-    let decision = match ledger.gatewayAttempt(request.attemptId).await {
-        Ok(saved) => saved.decision,
-        Err(error) if error.code == "gateway.attemptMissing" => {
-            let snapshot = call
-                .spec
-                .route
+    let Call = Ledger.AcceptGatewayCall(Spec).await?;
+    let Decision = match Ledger.GatewayAttempt(Request.AttemptId).await {
+        Ok(Saved) => Saved.Decision,
+        Err(Error) if Error.Code == "Gateway.AttemptMissing" => {
+            let Snapshot = Call
+                .Spec
+                .Route
                 .as_ref()
-                .ok_or_else(|| invalid("Routed admission requires a frozen route"))?;
-            let prior = ledger
-                .latestGatewayAttempt(&call.spec.intent.callId)
+                .ok_or_else(|| Invalid("Routed admission requires a frozen route"))?;
+            let Prior = Ledger
+                .LatestGatewayAttempt(&Call.Spec.Intent.CallId)
                 .await?;
-            if prior.is_some() != retryTarget.is_some() {
-                return Err(Fault::new(
-                    "gateway.retryNotAdmitted",
+            if Prior.is_some() != RetryTarget.is_some() {
+                return Err(Fault::New(
+                    "Gateway.RetryNotAdmitted",
                     "New attempts require the explicit retry entry point",
                 ));
             }
-            let mut candidates = request
-                .candidates
+            let mut Candidates = Request
+                .Candidates
                 .iter()
-                .map(|candidate| CandidateAdmission {
-                    id: candidate.id.clone(),
-                    rejection: candidate.rejection.clone(),
+                .map(|Candidate| CandidateAdmission {
+                    Id: Candidate.Id.clone(),
+                    Rejection: Candidate.Rejection.clone(),
                 })
                 .collect::<Vec<_>>();
-            for candidate in &mut candidates {
-                if candidate.rejection.is_some() {
+            for Candidate in &mut Candidates {
+                if Candidate.Rejection.is_some() {
                     continue;
                 }
-                let target = snapshot
-                    .targets
+                let Target = Snapshot
+                    .Targets
                     .iter()
-                    .find(|target| targetId(target) == candidate.id)
-                    .ok_or_else(|| invalid("Unknown admission candidate"))?;
-                let health = ledger
-                    .gatewayHealth(&targetIdentity(target).instance, request.nowUnixMs)
+                    .find(|Target| TargetId(Target) == Candidate.Id)
+                    .ok_or_else(|| Invalid("Unknown admission candidate"))?;
+                let Health = Ledger
+                    .GatewayHealth(&TargetIdentity(Target).Instance, Request.NowUnixMs)
                     .await?;
-                if health
-                    .cooldownUntilMs
-                    .is_some_and(|until| until > request.nowUnixMs)
+                if Health
+                    .CooldownUntilMs
+                    .is_some_and(|Until| Until > Request.NowUnixMs)
                 {
-                    candidate.rejection = Some(GatewayRejection::Cooldown);
-                } else if call.spec.intent.purpose != GatewayPurpose::Probe
-                    && health.circuitEnabled
-                    && (health.state.trial.is_some()
-                        || health
-                            .state
-                            .openUntilMs
-                            .is_some_and(|until| until > request.nowUnixMs))
+                    Candidate.Rejection = Some(GatewayRejection::Cooldown);
+                } else if Call.Spec.Intent.Purpose != GatewayPurpose::Probe
+                    && Health.CircuitEnabled
+                    && (Health.State.Trial.is_some()
+                        || Health
+                            .State
+                            .OpenUntilMs
+                            .is_some_and(|Until| Until > Request.NowUnixMs))
                 {
-                    candidate.rejection = Some(GatewayRejection::Circuit);
+                    Candidate.Rejection = Some(GatewayRejection::Circuit);
                 }
             }
-            let mut decision = selectTarget(
-                snapshot,
-                &candidates,
+            let mut Decision = SelectTarget(
+                Snapshot,
+                &Candidates,
                 DecisionContext {
-                    callId: &call.spec.intent.callId,
-                    attemptId: request.attemptId,
-                    consumer: &call.spec.intent.consumer,
-                    ordinal: call.ordinal,
-                    nowUnixMs: request.nowUnixMs,
+                    CallId: &Call.Spec.Intent.CallId,
+                    AttemptId: Request.AttemptId,
+                    Consumer: &Call.Spec.Intent.Consumer,
+                    Ordinal: Call.Ordinal,
+                    NowUnixMs: Request.NowUnixMs,
                 },
             )?;
-            if let Some(id) = retryTarget {
-                if !decision
-                    .candidates
+            if let Some(Id) = RetryTarget {
+                if !Decision
+                    .Candidates
                     .iter()
-                    .any(|candidate| candidate.candidateId == id && candidate.reason.is_none())
+                    .any(|Candidate| Candidate.CandidateId == Id && Candidate.Reason.is_none())
                 {
-                    return Err(Fault::new(
-                        "gateway.retryTargetRejected",
+                    return Err(Fault::New(
+                        "Gateway.RetryTargetRejected",
                         "Explicit retry target is not admissible",
                     )
-                    .param("candidates", json!(decision.candidates)));
+                    .Param("Candidates", json!(Decision.Candidates)));
                 }
-                let target = snapshot
-                    .targets
+                let Target = Snapshot
+                    .Targets
                     .iter()
-                    .find(|target| targetId(target) == id)
+                    .find(|Target| TargetId(Target) == Id)
                     .expect("validated candidate");
-                decision.target = targetIdentity(target);
-                let policy = instancePolicy(target);
-                decision.instancePolicy = Some(version(&policy.id, policy.revision));
-                for candidate in &mut decision.candidates {
-                    if candidate.reason.is_none() {
-                        candidate.state = if candidate.candidateId == id {
+                Decision.Target = TargetIdentity(Target);
+                let Policy = InstancePolicy(Target);
+                Decision.InstancePolicy = Some(Version(&Policy.Id, Policy.Revision));
+                for Candidate in &mut Decision.Candidates {
+                    if Candidate.Reason.is_none() {
+                        Candidate.State = if Candidate.CandidateId == Id {
                             GatewayCandidateState::Selected
                         } else {
                             GatewayCandidateState::Eligible
@@ -154,36 +155,36 @@ async fn prepareSelected(
                     }
                 }
             }
-            decision
+            Decision
         }
-        Err(error) => return Err(error),
+        Err(Error) => return Err(Error),
     };
-    if decision.callId != call.spec.intent.callId {
-        return Err(invalid("Attempt belongs to another call"));
+    if Decision.CallId != Call.Spec.Intent.CallId {
+        return Err(Invalid("Attempt belongs to another call"));
     }
-    let effectiveRequestDigest = if request.effectiveRequestDigests.is_empty() {
+    let EffectiveRequestDigest = if Request.EffectiveRequestDigests.is_empty() {
         None
     } else {
-        let selected = decision
-            .candidates
+        let Selected = Decision
+            .Candidates
             .iter()
-            .find(|candidate| candidate.state == GatewayCandidateState::Selected)
-            .ok_or_else(|| invalid("Decision has no selected candidate"))?;
+            .find(|Candidate| Candidate.State == GatewayCandidateState::Selected)
+            .ok_or_else(|| Invalid("Decision has no selected candidate"))?;
         Some(
-            request
-                .effectiveRequestDigests
-                .get(&selected.candidateId)
-                .ok_or_else(|| invalid("Selected candidate has no compiled native request"))?
+            Request
+                .EffectiveRequestDigests
+                .get(&Selected.CandidateId)
+                .ok_or_else(|| Invalid("Selected candidate has no compiled native request"))?
                 .clone(),
         )
     };
-    ledger
-        .prepareGatewayAttempt(&Admission {
-            decision,
-            effectiveRequestDigest,
-            estimates: request.estimates,
-            bound: request.bound,
-            execution: request.execution,
+    Ledger
+        .PrepareGatewayAttempt(&Admission {
+            Decision,
+            EffectiveRequestDigest,
+            Estimates: Request.Estimates,
+            Bound: Request.Bound,
+            Execution: Request.Execution,
         })
         .await
 }
@@ -202,189 +203,189 @@ pub enum ResolutionSource {
 
 #[derive(Debug)]
 pub struct ResolvedRoute {
-    pub route: GatewayRoute,
-    pub source: ResolutionSource,
+    pub Route: GatewayRoute,
+    pub Source: ResolutionSource,
 }
 
-async fn versioned(
-    store: &dyn GatewayConfigurationStore,
-    reference: &VersionRef,
+async fn Versioned(
+    Store: &dyn GatewayConfigurationStore,
+    Reference: &VersionRef,
 ) -> Result<GatewayRoute> {
     // Current disablement overrides an old consumer revision; it never redirects it.
-    let latest = store.gatewayRouteNamed(&reference.id).await?;
-    if !latest.enabled {
-        return Err(Fault::new(
-            "gateway.routeDisabled",
+    let Latest = Store.GatewayRouteNamed(&Reference.Id).await?;
+    if !Latest.Enabled {
+        return Err(Fault::New(
+            "Gateway.RouteDisabled",
             "Route is currently disabled",
         ));
     }
-    match store.gatewayConfiguration(Kinds::ROUTES, reference).await? {
-        GatewayConfiguration::Routes(config) => Ok(config.value),
-        _ => Err(invalid("Expected route configuration")),
+    match Store.GatewayConfiguration(Kinds::Routes, Reference).await? {
+        GatewayConfiguration::Routes(Config) => Ok(Config.Value),
+        _ => Err(Invalid("Expected route configuration")),
     }
 }
 
 /// Astra's explicit -> consumer -> configured default order; errors never fall through.
-pub async fn resolveRoute(
-    store: &dyn GatewayConfigurationStore,
-    explicit: Option<RouteSelector<'_>>,
-    consumer: &str,
-    default: Option<&VersionRef>,
+pub async fn ResolveRoute(
+    Store: &dyn GatewayConfigurationStore,
+    Explicit: Option<RouteSelector<'_>>,
+    Consumer: &str,
+    Default: Option<&VersionRef>,
 ) -> Result<ResolvedRoute> {
-    let (route, source) = if let Some(explicit) = explicit {
-        let route = match explicit {
-            RouteSelector::Name(name) => store.gatewayRouteNamed(name).await?,
-            RouteSelector::Revision(reference) => versioned(store, reference).await?,
+    let (Route, Source) = if let Some(Explicit) = Explicit {
+        let Route = match Explicit {
+            RouteSelector::Name(Name) => Store.GatewayRouteNamed(Name).await?,
+            RouteSelector::Revision(Reference) => Versioned(Store, Reference).await?,
         };
-        (route, ResolutionSource::Explicit)
-    } else if let Some(binding) = store.gatewayConsumer(consumer).await? {
-        if !binding.enabled {
-            return Err(Fault::new(
-                "gateway.consumerDisabled",
+        (Route, ResolutionSource::Explicit)
+    } else if let Some(Binding) = Store.GatewayConsumer(Consumer).await? {
+        if !Binding.Enabled {
+            return Err(Fault::New(
+                "Gateway.ConsumerDisabled",
                 "Consumer binding is disabled",
             ));
         }
         (
-            versioned(store, &binding.route).await?,
+            Versioned(Store, &Binding.Route).await?,
             ResolutionSource::Consumer,
         )
-    } else if let Some(default) = default {
-        (versioned(store, default).await?, ResolutionSource::Default)
+    } else if let Some(Default) = Default {
+        (Versioned(Store, Default).await?, ResolutionSource::Default)
     } else {
-        return Err(Fault::new(
-            "gateway.routeUnknown",
+        return Err(Fault::New(
+            "Gateway.RouteUnknown",
             "No explicit, consumer or default route is configured",
         ));
     };
-    validateRoute(&route)?;
-    if !route.enabled {
-        return Err(Fault::new(
-            "gateway.routeDisabled",
+    ValidateRoute(&Route)?;
+    if !Route.Enabled {
+        return Err(Fault::New(
+            "Gateway.RouteDisabled",
             "Route revision is disabled",
         ));
     }
-    Ok(ResolvedRoute { route, source })
+    Ok(ResolvedRoute { Route, Source })
 }
 
 /// Admission results for *every* candidate. The dispatcher must provide current
 /// authorization, native, capacity, quota, health and resource checks before calling
 /// selection; this pure routine does not acquire permits or send provider requests.
 pub struct CandidateAdmission {
-    pub id: String,
-    pub rejection: Option<GatewayRejection>,
+    pub Id: String,
+    pub Rejection: Option<GatewayRejection>,
 }
 
 pub struct DecisionContext<'a> {
-    pub callId: &'a str,
-    pub attemptId: &'a str,
-    pub consumer: &'a str,
-    pub ordinal: u64,
-    pub nowUnixMs: u64,
+    pub CallId: &'a str,
+    pub AttemptId: &'a str,
+    pub Consumer: &'a str,
+    pub Ordinal: u64,
+    pub NowUnixMs: u64,
 }
 
 /// Deterministic selection. Ordinals belong to durable admission, not this module;
 /// recovery loads the persisted decision rather than calling selection a second time.
-pub fn selectTarget(
-    snapshot: &GatewayRouteSnapshot,
-    admissions: &[CandidateAdmission],
-    context: DecisionContext<'_>,
+pub fn SelectTarget(
+    Snapshot: &GatewayRouteSnapshot,
+    Admissions: &[CandidateAdmission],
+    Context: DecisionContext<'_>,
 ) -> Result<GatewayRouteDecision> {
-    validateSnapshot(snapshot)?;
-    if !snapshot.route.enabled {
-        return Err(Fault::new(
-            "gateway.routeDisabled",
+    ValidateSnapshot(Snapshot)?;
+    if !Snapshot.Route.Enabled {
+        return Err(Fault::New(
+            "Gateway.RouteDisabled",
             "Route revision is disabled",
         ));
     }
-    let byId: BTreeMap<_, _> = admissions
+    let ById: BTreeMap<_, _> = Admissions
         .iter()
-        .map(|admission| (admission.id.as_str(), admission.rejection.clone()))
+        .map(|Admission| (Admission.Id.as_str(), Admission.Rejection.clone()))
         .collect();
-    if byId.len() != admissions.len()
-        || byId.len() != snapshot.targets.len()
-        || snapshot
-            .targets
+    if ById.len() != Admissions.len()
+        || ById.len() != Snapshot.Targets.len()
+        || Snapshot
+            .Targets
             .iter()
-            .any(|target| !byId.contains_key(targetId(target)))
+            .any(|Target| !ById.contains_key(TargetId(Target)))
     {
-        return Err(invalid("Every candidate requires one admission result"));
+        return Err(Invalid("Every candidate requires one admission result"));
     }
-    let targets: BTreeMap<_, _> = snapshot
-        .targets
+    let Targets: BTreeMap<_, _> = Snapshot
+        .Targets
         .iter()
-        .map(|target| (targetId(target), target))
+        .map(|Target| (TargetId(Target), Target))
         .collect();
-    let mut decisions = Vec::new();
-    let mut eligible = Vec::new();
-    for candidate in &snapshot.route.candidates {
-        let target = targets[candidate.id.as_str()];
-        let policy = instancePolicy(target);
-        let rejection = if !policy.enabled {
+    let mut Decisions = Vec::new();
+    let mut Eligible = Vec::new();
+    for Candidate in &Snapshot.Route.Candidates {
+        let Target = Targets[Candidate.Id.as_str()];
+        let Policy = InstancePolicy(Target);
+        let Rejection = if !Policy.Enabled {
             Some(GatewayRejection::Disabled)
         } else {
-            byId[candidate.id.as_str()].clone()
+            ById[Candidate.Id.as_str()].clone()
         };
-        if rejection.is_none() {
-            eligible.push(candidate);
+        if Rejection.is_none() {
+            Eligible.push(Candidate);
         }
-        decisions.push(GatewayCandidateDecision {
-            candidateId: candidate.id.clone(),
-            state: if rejection.is_some() {
+        Decisions.push(GatewayCandidateDecision {
+            CandidateId: Candidate.Id.clone(),
+            State: if Rejection.is_some() {
                 GatewayCandidateState::Rejected
             } else {
                 GatewayCandidateState::Eligible
             },
-            reason: rejection,
+            Reason: Rejection,
         });
     }
-    if eligible.is_empty() {
-        return Err(Fault::new(
-            "gateway.noAdmissibleTarget",
+    if Eligible.is_empty() {
+        return Err(Fault::New(
+            "Gateway.NoAdmissibleTarget",
             "Every route candidate was rejected",
         )
-        .param("candidates", json!(decisions)));
+        .Param("Candidates", json!(Decisions)));
     }
-    let selected = match snapshot.route.strategy {
-        GatewayStrategy::Priority => *eligible
+    let Selected = match Snapshot.Route.Strategy {
+        GatewayStrategy::Priority => *Eligible
             .iter()
-            .min_by_key(|candidate| candidate.priority)
+            .min_by_key(|Candidate| Candidate.Priority)
             .expect("nonempty"),
-        GatewayStrategy::RoundRobin => eligible[(context.ordinal % eligible.len() as u64) as usize],
+        GatewayStrategy::RoundRobin => Eligible[(Context.Ordinal % Eligible.len() as u64) as usize],
         GatewayStrategy::Weighted => {
-            let total: u64 = eligible.iter().map(|candidate| candidate.weight).sum();
-            let mut index = context.ordinal % total;
-            *eligible
+            let Total: u64 = Eligible.iter().map(|Candidate| Candidate.Weight).sum();
+            let mut Index = Context.Ordinal % Total;
+            *Eligible
                 .iter()
-                .find(|candidate| {
-                    if index < candidate.weight {
+                .find(|Candidate| {
+                    if Index < Candidate.Weight {
                         true
                     } else {
-                        index -= candidate.weight;
+                        Index -= Candidate.Weight;
                         false
                     }
                 })
                 .expect("positive weights")
         }
     };
-    for decision in &mut decisions {
-        if decision.candidateId == selected.id {
-            decision.state = GatewayCandidateState::Selected;
+    for Decision in &mut Decisions {
+        if Decision.CandidateId == Selected.Id {
+            Decision.State = GatewayCandidateState::Selected;
         }
     }
-    let policy = instancePolicy(targets[selected.id.as_str()]);
-    let decision = GatewayRouteDecision {
-        selectionId: None,
-        callId: context.callId.into(),
-        attemptId: context.attemptId.into(),
-        consumer: context.consumer.into(),
-        route: Some(version(&snapshot.route.id, snapshot.route.revision)),
-        policy: Some(version(&snapshot.policy.id, snapshot.policy.revision)),
-        instancePolicy: Some(version(&policy.id, policy.revision)),
-        target: targetIdentity(targets[selected.id.as_str()]),
-        selectionOrdinal: context.ordinal,
-        candidates: decisions,
-        decidedAtUnixMs: context.nowUnixMs,
+    let Policy = InstancePolicy(Targets[Selected.Id.as_str()]);
+    let Decision = GatewayRouteDecision {
+        SelectionId: None,
+        CallId: Context.CallId.into(),
+        AttemptId: Context.AttemptId.into(),
+        Consumer: Context.Consumer.into(),
+        Route: Some(Version(&Snapshot.Route.Id, Snapshot.Route.Revision)),
+        Policy: Some(Version(&Snapshot.Policy.Id, Snapshot.Policy.Revision)),
+        InstancePolicy: Some(Version(&Policy.Id, Policy.Revision)),
+        Target: TargetIdentity(Targets[Selected.Id.as_str()]),
+        SelectionOrdinal: Context.Ordinal,
+        Candidates: Decisions,
+        DecidedAtUnixMs: Context.NowUnixMs,
     };
-    ValidateDocument("GatewayRouteDecision", &json!(decision)).map_err(invalid)?;
-    Ok(decision)
+    ValidateDocument("GatewayRouteDecision", &json!(Decision)).map_err(Invalid)?;
+    Ok(Decision)
 }

@@ -5,87 +5,87 @@ use ArmillaryCore::{
     Gateway::{Ledger::CallRecord, Operations::RemoteModelRequest},
 };
 impl PreparedModel {
-    pub fn restoreRemote(
-        backend: Arc<dyn ModelDispatch>,
-        saved: &RemoteModelRequest,
-        call: &CallRecord,
-        attempt: &GatewayAttempt,
-        control: Arc<Control>,
+    pub fn RestoreRemote(
+        Backend: Arc<dyn ModelDispatch>,
+        Saved: &RemoteModelRequest,
+        Call: &CallRecord,
+        Attempt: &GatewayAttempt,
+        Control: Arc<Control>,
     ) -> Result<Self> {
-        let context = saved.context(control);
-        let fixed;
-        let fixedPolicy;
-        let fixedRequirements;
-        let (target, policy, requirements) = if let Some(route) = &call.spec.route {
-            let target = route
-                .targets
+        let Context = Saved.Context(Control);
+        let Fixed;
+        let FixedPolicy;
+        let FixedRequirements;
+        let (Target, Policy, Requirements) = if let Some(Route) = &Call.Spec.Route {
+            let Target = Route
+                .Targets
                 .iter()
-                .find(|target| targetIdentity(target) == attempt.decision.target)
+                .find(|Target| TargetIdentity(Target) == Attempt.Decision.Target)
                 .ok_or_else(|| {
-                    invalid("Original remote target is missing from its frozen route")
+                    Invalid("Original remote target is missing from its frozen route")
                 })?;
-            let GatewayFrozenTarget::Model(target) = target else {
-                return Err(invalid("Remote model requires a model target"));
+            let GatewayFrozenTarget::Model(Target) = Target else {
+                return Err(Invalid("Remote model requires a model target"));
             };
-            (target, &route.policy, &route.route.requirements)
+            (Target, &Route.Policy, &Route.Route.Requirements)
         } else {
-            if call.spec.fixedTarget.as_ref() != Some(&attempt.decision.target)
-                || saved.gatewaySelection.is_some()
+            if Call.Spec.FixedTarget.as_ref() != Some(&Attempt.Decision.Target)
+                || Saved.GatewaySelection.is_some()
             {
-                return Err(invalid("Original fixed remote target changed"));
+                return Err(Invalid("Original fixed remote target changed"));
             }
             // Reconstruction covers only the already accepted endpoint, so the
             // unpublished terms suffice; active retrieval checks the current
             // instance policy in the ledger.
-            let terms = fixedAdmission(
-                &attempt.decision.target.instance,
+            let Terms = FixedAdmission(
+                &Attempt.Decision.Target.Instance,
                 None,
                 FixedQueue {
-                    maxQueueMs: 30000,
-                    maxQueued: 64,
+                    MaxQueueMs: 30000,
+                    MaxQueued: 64,
                 },
             );
-            fixed = GatewayFrozenModelTarget {
-                kind: "model".into(),
-                id: context.snapshot.binding.id.clone(),
-                model: ResolvedModel {
-                    binding: context.snapshot.binding.clone(),
-                    instance: context.snapshot.instance.clone(),
+            Fixed = GatewayFrozenModelTarget {
+                Kind: "Model".into(),
+                Id: Context.Snapshot.Binding.Id.clone(),
+                Model: ResolvedModel {
+                    Binding: Context.Snapshot.Binding.clone(),
+                    Instance: Context.Snapshot.Instance.clone(),
                 },
-                driverDigest: attempt.decision.target.driverDigest.clone(),
-                instancePolicy: terms.instancePolicy,
+                DriverDigest: Attempt.Decision.Target.DriverDigest.clone(),
+                InstancePolicy: Terms.InstancePolicy,
             };
-            fixedPolicy = terms.policy;
-            fixedRequirements = GatewayNativeRequirements {
-                capabilities: vec!["chat".into()],
-                profiles: vec![],
-                continuationFormats: vec![],
-                minimumContextTokens: None,
-                embeddingFingerprint: None,
+            FixedPolicy = Terms.Policy;
+            FixedRequirements = GatewayNativeRequirements {
+                Capabilities: vec!["Chat".into()],
+                Profiles: vec![],
+                ContinuationFormats: vec![],
+                MinimumContextTokens: None,
+                EmbeddingFingerprint: None,
             };
-            (&fixed, &fixedPolicy, &fixedRequirements)
+            (&Fixed, &FixedPolicy, &FixedRequirements)
         };
-        let prepared = Self::admit(
-            backend,
-            target,
-            policy,
-            requirements,
+        let Prepared = Self::Admit(
+            Backend,
+            Target,
+            Policy,
+            Requirements,
             ModelInput {
-                owner: InferenceOwner::Session(&context),
-                messages: &saved.messages,
-                tools: &saved.tools,
-                remaining: saved.remainingTokens,
+                Owner: InferenceOwner::Session(&Context),
+                Messages: &Saved.Messages,
+                Tools: &Saved.Tools,
+                Remaining: Saved.RemainingTokens,
             },
         )?;
-        if prepared.target != attempt.decision.target
-            || prepared.inputDigest != call.spec.intent.requestDigest
-            || attempt.effectiveRequestDigest.as_deref() != Some(prepared.check.digest.as_str())
-            || prepared.originalRequest.as_ref() != Some(saved)
+        if Prepared.Target != Attempt.Decision.Target
+            || Prepared.InputDigest != Call.Spec.Intent.RequestDigest
+            || Attempt.EffectiveRequestDigest.as_deref() != Some(Prepared.Check.Digest.as_str())
+            || Prepared.OriginalRequest.as_ref() != Some(Saved)
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Reconstructed remote request differs from its original admission",
             ));
         }
-        Ok(prepared)
+        Ok(Prepared)
     }
 }

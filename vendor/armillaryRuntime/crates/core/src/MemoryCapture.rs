@@ -1,56 +1,57 @@
 //! Deterministic projection of authorized visible records into original sources.
 //! Native response envelopes, reasoning blocks and artifact bytes are not sampled.
-use crate::{Result, digest, MemoryArchiveAccess};
+use crate::{Digest, MemoryArchiveAccess, Result};
 use ArmillaryProtocol::*;
 use serde_json::json;
 use std::collections::BTreeSet;
 
-pub fn validatePolicy(
-    snapshot: &SessionSnapshot,
-    workspace: Option<&str>,
-    authority: Option<&str>,
+pub fn ValidatePolicy(
+    Snapshot: &SessionSnapshot,
+    Workspace: Option<&str>,
+    Authority: Option<&str>,
 ) -> Result<()> {
-    let Some(policy) = &snapshot.recipe.sourceMemory else {
-        if snapshot.memoryArchives.is_some() {
-            return Err(MemoryArchiveAccess::invalid("Unbound source archives"));
+    let Some(Policy) = &Snapshot.Recipe.SourceMemory else {
+        if Snapshot.MemoryArchives.is_some() {
+            return Err(MemoryArchiveAccess::Invalid("Unbound source archives"));
         }
         return Ok(());
     };
-    ValidateDocument("SourceMemoryPolicy", &json!(policy)).map_err(MemoryArchiveAccess::invalid)?;
-    let archives = snapshot
-        .memoryArchives
+    ValidateDocument("SourceMemoryPolicy", &json!(Policy)).map_err(MemoryArchiveAccess::Invalid)?;
+    let Archives = Snapshot
+        .MemoryArchives
         .as_ref()
-        .ok_or_else(|| MemoryArchiveAccess::invalid("Missing source archive snapshot"))?;
-    if archives.len() != policy.bindings.len() {
-        return Err(MemoryArchiveAccess::invalid(
+        .ok_or_else(|| MemoryArchiveAccess::Invalid("Missing source archive snapshot"))?;
+    if Archives.len() != Policy.Bindings.len() {
+        return Err(MemoryArchiveAccess::Invalid(
             "Source archive bindings differ from snapshot",
         ));
     }
-    let mut identities = BTreeSet::new();
-    for (alias, binding) in &policy.bindings {
-        let archive = archives
-            .get(alias)
-            .ok_or_else(|| MemoryArchiveAccess::invalid("Source archive alias is unresolved"))?;
-        ValidateDocument("MemoryArchiveDefinition", &json!(archive)).map_err(MemoryArchiveAccess::invalid)?;
-        if archive.id != binding.archive.id
-            || archive.revision != binding.archive.revision
-            || binding.policy.maxRecordBytes > archive.maxSourceBytes
-            || archive.maxSourceBytes > archive.maxTotalBytes
+    let mut Identities = BTreeSet::new();
+    for (Alias, Binding) in &Policy.Bindings {
+        let Archive = Archives
+            .get(Alias)
+            .ok_or_else(|| MemoryArchiveAccess::Invalid("Source archive alias is unresolved"))?;
+        ValidateDocument("MemoryArchiveDefinition", &json!(Archive))
+            .map_err(MemoryArchiveAccess::Invalid)?;
+        if Archive.Id != Binding.Archive.Id
+            || Archive.Revision != Binding.Archive.Revision
+            || Binding.Policy.MaxRecordBytes > Archive.MaxSourceBytes
+            || Archive.MaxSourceBytes > Archive.MaxTotalBytes
         {
-            return Err(MemoryArchiveAccess::invalid(
+            return Err(MemoryArchiveAccess::Invalid(
                 "Source archive revision or limits do not match binding",
             ));
         }
-        if !identities.insert((&archive.identity.authority, &archive.identity.spaceId)) {
-            return Err(MemoryArchiveAccess::invalid(
+        if !Identities.insert((&Archive.Identity.Authority, &Archive.Identity.SpaceId)) {
+            return Err(MemoryArchiveAccess::Invalid(
                 "An archive cannot have duplicate collection bindings",
             ));
         }
-        if let Some(workspace) = workspace {
-            MemoryArchiveAccess::authorize(archive, workspace)?;
+        if let Some(Workspace) = Workspace {
+            MemoryArchiveAccess::Authorize(Archive, Workspace)?;
         }
-        if authority.is_some_and(|host| host != archive.identity.authority) {
-            return Err(MemoryArchiveAccess::invalid(
+        if Authority.is_some_and(|Host| Host != Archive.Identity.Authority) {
+            return Err(MemoryArchiveAccess::Invalid(
                 "Automatic collection requires a local authoritative archive",
             ));
         }
@@ -59,114 +60,114 @@ pub fn validatePolicy(
 }
 
 /// Source kinds of automatic journal capture; a source identity starts with its kind and a colon.
-pub const MESSAGE_SOURCE: &str = "message";
-pub const TOOL_RESULT_SOURCE: &str = "toolResult";
+pub const MessageSourceKind: &str = "Message";
+pub const ToolResultSource: &str = "ToolResult";
 
 /// Whether a source identity belongs to automatic journal capture.
-pub fn captured(sourceId: &str) -> bool {
-    [MESSAGE_SOURCE, TOOL_RESULT_SOURCE].iter().any(|kind| {
-        sourceId
-            .strip_prefix(kind)
-            .is_some_and(|rest| rest.starts_with(':'))
+pub fn Captured(SourceId: &str) -> bool {
+    [MessageSourceKind, ToolResultSource].iter().any(|Kind| {
+        SourceId
+            .strip_prefix(Kind)
+            .is_some_and(|Rest| Rest.starts_with(':'))
     })
 }
 
-pub fn sourceId(session: &str, run: &str, kind: &str, record: &str, block: Option<u64>) -> String {
+pub fn SourceId(Session: &str, Run: &str, Kind: &str, Record: &str, Block: Option<u64>) -> String {
     format!(
-        "{kind}:{}",
-        digest(
-            json!([session, run, kind, record, block])
+        "{Kind}:{}",
+        Digest(
+            json!([Session, Run, Kind, Record, Block])
                 .to_string()
                 .as_bytes()
         )
     )
 }
 
-pub fn messageSource(
-    session: &str,
-    run: &str,
-    message: &Message,
-    index: usize,
+pub fn MessageSource(
+    Session: &str,
+    Run: &str,
+    Message: &Message,
+    Index: usize,
 ) -> Option<MemorySourceWrite> {
-    let actor = match message.role.as_str() {
-        "user" => MemorySourceActor::User,
-        "assistant" => MemorySourceActor::Assistant,
+    let Actor = match Message.Role.as_str() {
+        "User" => MemorySourceActor::User,
+        "Assistant" => MemorySourceActor::Assistant,
         _ => return None,
     };
-    if crate::Hooks::wroteMessage(message) {
+    if crate::Hooks::WroteMessage(Message) {
         return None;
     }
-    let block = message.blocks.get(index)?;
-    if block.kind != "text" {
+    let Block = Message.Blocks.get(Index)?;
+    if Block.Kind != "Text" {
         return None;
     }
-    let content = block.text.as_ref()?.clone();
-    if content.is_empty() {
+    let Content = Block.Text.as_ref()?.clone();
+    if Content.is_empty() {
         return None;
     }
-    let sourceId = sourceId(
-        session,
-        run,
-        MESSAGE_SOURCE,
-        &message.id,
-        Some(index as u64),
+    let SourceId = SourceId(
+        Session,
+        Run,
+        MessageSourceKind,
+        &Message.Id,
+        Some(Index as u64),
     );
     Some(MemorySourceWrite {
-        operationId: format!("capture:{sourceId}"),
-        sourceId,
-        expectedRevision: 0,
-        actor,
-        provenance: MemorySourceProvenance {
-            web: None,
-            execution: None,
-            kind: MemorySourceKind::Message,
-            recordId: message.id.clone(),
-            sessionId: Some(session.into()),
-            runId: Some(run.into()),
-            callId: None,
-            origin: None,
-            blockIndex: Some(index as u64),
+        OperationId: format!("capture:{SourceId}"),
+        SourceId,
+        ExpectedRevision: 0,
+        Actor,
+        Provenance: MemorySourceProvenance {
+            Web: None,
+            Execution: None,
+            Kind: MemorySourceKind::Message,
+            RecordId: Message.Id.clone(),
+            SessionId: Some(Session.into()),
+            RunId: Some(Run.into()),
+            CallId: None,
+            Origin: None,
+            BlockIndex: Some(Index as u64),
         },
-        mediaType: "text/plain".into(),
-        content,
+        MediaType: "text/plain".into(),
+        Content,
     })
 }
 
-pub fn toolSource(
-    session: &str,
-    run: &str,
-    call: &ToolCall,
-    result: &ToolResult,
+pub fn ToolSource(
+    Session: &str,
+    Run: &str,
+    Call: &ToolCall,
+    Result: &ToolResult,
 ) -> Result<MemorySourceWrite> {
-    if call.id != result.callId || call.name != result.name {
-        return Err(MemoryArchiveAccess::invalid(
+    if Call.Id != Result.CallId || Call.Name != Result.Name {
+        return Err(MemoryArchiveAccess::Invalid(
             "Tool group has mismatched call and result",
         ));
     }
-    let sourceId = sourceId(session, run, TOOL_RESULT_SOURCE, &call.id, None);
+    let SourceId = SourceId(Session, Run, ToolResultSource, &Call.Id, None);
     Ok(MemorySourceWrite {
-        operationId: format!("capture:{sourceId}"),
-        sourceId,
-        expectedRevision: 0,
-        actor: MemorySourceActor::Tool,
-        provenance: MemorySourceProvenance {
-            web: None,
-            execution: None,
-            kind: MemorySourceKind::ToolResult,
-            recordId: call.id.clone(),
-            sessionId: Some(session.into()),
-            runId: Some(run.into()),
-            callId: Some(call.id.clone()),
-            origin: None,
-            blockIndex: None,
+        OperationId: format!("capture:{SourceId}"),
+        SourceId,
+        ExpectedRevision: 0,
+        Actor: MemorySourceActor::Tool,
+        Provenance: MemorySourceProvenance {
+            Web: None,
+            Execution: None,
+            Kind: MemorySourceKind::ToolResult,
+            RecordId: Call.Id.clone(),
+            SessionId: Some(Session.into()),
+            RunId: Some(Run.into()),
+            CallId: Some(Call.Id.clone()),
+            Origin: None,
+            BlockIndex: None,
         },
-        mediaType: "text/plain".into(),
+        MediaType: "text/plain".into(),
         // Keep the whole structured group. A later chunker can produce child
         // spans without turning an orphan tool result into stand-alone evidence.
-        content: crate::StableJson::toString(&toolGroup(call, result)).expect("tool evidence"),
+        Content: crate::StableJson::ToString(&ToolGroup(Call, Result)).expect("tool evidence"),
     })
 }
 /// The original archived for one tool call.
-pub fn toolGroup(call: &ToolCall, result: &ToolResult) -> serde_json::Value {
-    json!({"call":call,"result":result})
+pub fn ToolGroup(Call: &ToolCall, Result: &ToolResult) -> serde_json::Value {
+    json!({"Call":Call,"Result":Result})
 }

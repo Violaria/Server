@@ -12,36 +12,36 @@ pub enum SamplingKind {
 
 #[derive(Clone, Debug)]
 pub struct SamplingReservation {
-    pub id: String,
-    pub tokens: u64,
+    pub Id: String,
+    pub Tokens: u64,
 }
 
 #[derive(Clone, Debug)]
 pub struct BudgetState {
-    pub limitTokens: u64,
-    pub ownTokens: u64,
-    pub reservedTokens: u64,
+    pub LimitTokens: u64,
+    pub OwnTokens: u64,
+    pub ReservedTokens: u64,
     /// Live child allowances plus settled child costs, never their sum twice.
-    pub delegatedTokens: u64,
-    pub turns: u64,
-    pub maxTurns: u64,
-    pub deadlineAt: DateTime<Utc>,
+    pub DelegatedTokens: u64,
+    pub Turns: u64,
+    pub MaxTurns: u64,
+    pub DeadlineAt: DateTime<Utc>,
 }
 impl BudgetState {
-    pub fn chargedTokens(&self) -> u64 {
-        self.ownTokens + self.reservedTokens + self.delegatedTokens
+    pub fn ChargedTokens(&self) -> u64 {
+        self.OwnTokens + self.ReservedTokens + self.DelegatedTokens
     }
-    pub fn remainingTokens(&self) -> u64 {
-        self.limitTokens.saturating_sub(self.chargedTokens())
+    pub fn RemainingTokens(&self) -> u64 {
+        self.LimitTokens.saturating_sub(self.ChargedTokens())
     }
-    pub fn deadline(&self) -> Result<tokio::time::Instant> {
-        let now: DateTime<Utc> = std::time::SystemTime::now().into();
-        let remaining = (self.deadlineAt - now).to_std().map_err(|_| {
-            Fault::new(
-                "budget.timeout",
+    pub fn Deadline(&self) -> Result<tokio::time::Instant> {
+        let Now: DateTime<Utc> = std::time::SystemTime::now().into();
+        let Remaining = (self.DeadlineAt - Now).to_std().map_err(|_| {
+            Fault::New(
+                "Budget.Timeout",
                 "Execution's original deadline has expired",
             )
         })?;
-        Ok(tokio::time::Instant::now() + remaining)
+        Ok(tokio::time::Instant::now() + Remaining)
     }
 }

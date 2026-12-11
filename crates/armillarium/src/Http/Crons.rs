@@ -1,69 +1,69 @@
 use super::*;
-pub(crate) async fn listSessionCrons(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn ListSessionCrons(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<SessionCronList> {
-    Ok(Json(service.crons(&caller, &session).await?))
+    Ok(Json(Service.Crons(&Caller, &Session).await?))
 }
-pub(crate) async fn getSessionCron(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, task)): RoutePath<(String, String)>,
+pub(crate) async fn GetSessionCron(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Task)): RoutePath<(String, String)>,
 ) -> Api<SessionCronView> {
-    Ok(Json(service.cron(&caller, &session, &task).await?))
+    Ok(Json(Service.Cron(&Caller, &Session, &Task).await?))
 }
-pub(crate) async fn createSessionCron(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn CreateSessionCron(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<SessionCronView> {
-    let key = idempotencyKey(&headers)?;
+    let Key = IdempotencyKey(&Headers)?;
     Ok(Json(
-        service
-            .createCron(&caller, &session, key, parse(body, "SessionCronRequest")?)
+        Service
+            .CreateCron(&Caller, &Session, Key, Parse(Body, "SessionCronRequest")?)
             .await?,
     ))
 }
-pub(crate) async fn deleteSessionCron(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, task)): RoutePath<(String, String)>,
+pub(crate) async fn DeleteSessionCron(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Task)): RoutePath<(String, String)>,
 ) -> Api<SessionCronView> {
-    Ok(Json(service.deleteCron(&caller, &session, &task).await?))
+    Ok(Json(Service.DeleteCron(&Caller, &Session, &Task).await?))
 }
-pub(crate) async fn decideSessionCron(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, task)): RoutePath<(String, String)>,
-    body: Body,
+pub(crate) async fn DecideSessionCron(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Task)): RoutePath<(String, String)>,
+    Body: Body,
 ) -> Api<SessionCronView> {
     Ok(Json(
-        service
-            .decideCron(
-                &caller,
-                &session,
-                &task,
-                parse(body, "SessionCronDecision")?,
+        Service
+            .DecideCron(
+                &Caller,
+                &Session,
+                &Task,
+                Parse(Body, "SessionCronDecision")?,
             )
             .await?,
     ))
 }
-pub(crate) async fn sessionCronHistory(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, task)): RoutePath<(String, String)>,
-    Query(cursor): Query<PageCursor>,
+pub(crate) async fn SessionCronHistory(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Task)): RoutePath<(String, String)>,
+    Query(Cursor): Query<PageCursor>,
 ) -> Api<SessionCronFirePage> {
     Ok(Json(
-        service
-            .cronFires(
-                &caller,
-                &session,
-                &task,
-                cursor.before.as_deref().map(decimalCursor).transpose()?,
+        Service
+            .CronFires(
+                &Caller,
+                &Session,
+                &Task,
+                Cursor.Before.as_deref().map(DecimalCursor).transpose()?,
             )
             .await?,
     ))

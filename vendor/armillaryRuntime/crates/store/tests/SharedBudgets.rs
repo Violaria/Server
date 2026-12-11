@@ -1,365 +1,365 @@
-use ArmillaryCore::{AgentJournal, Journal, ModelOutput, SamplingKind, textMessage};
+use ArmillaryCore::{AgentJournal, Journal, ModelOutput, SamplingKind, TextMessage};
 use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-fn snapshot(tokens: u64) -> SessionSnapshot {
-    let mut snapshot: SessionSnapshot =
+fn Snapshot(Tokens: u64) -> SessionSnapshot {
+    let mut Snapshot: SessionSnapshot =
         serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
-    snapshot.recipe.budget.maxOutputTokens = tokens;
-    let policy = snapshot.recipe.agents.as_mut().unwrap();
-    policy.maxAgents = 8;
-    policy.maxActiveExecutions = 4;
-    snapshot
-        .agentDefinitions
+    Snapshot.Recipe.Budget.MaxOutputTokens = Tokens;
+    let Policy = Snapshot.Recipe.Agents.as_mut().unwrap();
+    Policy.MaxAgents = 8;
+    Policy.MaxActiveExecutions = 4;
+    Snapshot
+        .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("research")
+        .get_mut("Research")
         .unwrap()
-        .definition
-        .delegates = vec!["research".into()];
-    snapshot
+        .Definition
+        .Delegates = vec!["Research".into()];
+    Snapshot
 }
-fn start(origin: serde_json::Value, tokens: u64) -> AgentStartRequest {
-    serde_json::from_value(json!({"agent":"research","input":"work","origin":origin,
-        "budget":{"maxTurns":8,"maxOutputTokens":tokens,"maxTokensPerTurn":tokens.min(100),"timeoutSeconds":300},
-        "contextMode":"empty","mode":"background"})).unwrap()
+fn Start(Origin: serde_json::Value, Tokens: u64) -> AgentStartRequest {
+    serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":Origin,
+        "Budget":{"MaxTurns":8,"MaxOutputTokens":Tokens,"MaxTokensPerTurn":Tokens.min(100),"TimeoutSeconds":300},
+        "ContextMode":"Empty","Mode":"Background"})).unwrap()
 }
-fn output(tokens: u64) -> ModelOutput {
+fn Output(Tokens: u64) -> ModelOutput {
     ModelOutput {
-        message: textMessage("assistant", "confirmed answer"),
-        outputTokens: tokens,
+        Message: TextMessage("Assistant", "confirmed answer"),
+        OutputTokens: Tokens,
     }
 }
-async fn seed(snapshot: &SessionSnapshot) -> (tempfile::TempDir, Store, RunView) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    store
-        .createSession(
+async fn Seed(Snapshot: &SessionSnapshot) -> (tempfile::TempDir, Store, RunView) {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store
+        .CreateSession(
             "s",
             "w",
-            snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "s",
             "root",
-            &serde_json::from_value(json!({"input":"root"})).unwrap(),
+            &serde_json::from_value(json!({"Input":"root"})).unwrap(),
         )
         .await
         .unwrap();
-    store
-        .journal("s", &run.id)
-        .transition(RunState::Running, None)
+    Store
+        .Journal("s", &Run.Id)
+        .Transition(RunState::Running, None)
         .await
         .unwrap();
-    (dir, store, run)
+    (Dir, Store, Run)
 }
 
 #[tokio::test]
-async fn concurrentParentSamplingAndDelegationCannotSpendTheSameBalance() {
-    let (_dir, store, run) = seed(&snapshot(100)).await;
-    let journal = store.journal("s", &run.id);
-    let request = start(json!({"kind":"run","runId":run.id}), 60);
-    let (sampling, child) = tokio::join!(
-        journal.reserveSampling(SamplingKind::Main, 80),
-        store.acceptAgent("s", "child", &request)
+async fn ConcurrentParentSamplingAndDelegationCannotSpendTheSameBalance() {
+    let (_Dir, Store, Run) = Seed(&Snapshot(100)).await;
+    let Journal = Store.Journal("s", &Run.Id);
+    let Request = Start(json!({"Kind":"Run","RunId":Run.Id}), 60);
+    let (Sampling, Child) = tokio::join!(
+        Journal.ReserveSampling(SamplingKind::Main, 80),
+        Store.AcceptAgent("s", "Child", &Request)
     );
     assert_eq!(
-        usize::from(sampling.is_ok()) + usize::from(child.is_ok()),
+        usize::from(Sampling.is_ok()) + usize::from(Child.is_ok()),
         1
     );
-    if let Ok(reservation) = sampling {
-        assert_eq!(journal.budgetState().await.unwrap().remainingTokens(), 20);
-        journal
-            .commitSampling(&reservation, &output(10))
+    if let Ok(Reservation) = Sampling {
+        assert_eq!(Journal.BudgetState().await.unwrap().RemainingTokens(), 20);
+        Journal
+            .CommitSampling(&Reservation, &Output(10))
             .await
             .unwrap();
-        assert!(store.agents("s").await.unwrap().items.is_empty());
+        assert!(Store.Agents("s").await.unwrap().Items.is_empty());
     } else {
-        let acceptance = child.unwrap();
-        assert_eq!(journal.budgetState().await.unwrap().remainingTokens(), 40);
-        store
-            .claimAgentExecution("s", &acceptance.agentId, &acceptance.executionId)
+        let Acceptance = Child.unwrap();
+        assert_eq!(Journal.BudgetState().await.unwrap().RemainingTokens(), 40);
+        Store
+            .ClaimAgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
             .await
             .unwrap();
-        let journal = store
-            .agentJournal(
+        let Journal = Store
+            .AgentJournal(
                 "s",
-                &acceptance.agentId,
-                &acceptance.executionId,
+                &Acceptance.AgentId,
+                &Acceptance.ExecutionId,
                 CancellationToken::new(),
             )
             .await
             .unwrap();
-        let reservation = journal.reserveModel(50).await.unwrap();
-        journal
-            .commitModel(&reservation, &output(10))
+        let Reservation = Journal.ReserveModel(50).await.unwrap();
+        Journal
+            .CommitModel(&Reservation, &Output(10))
             .await
             .unwrap();
-        journal
-            .finishExecution(AgentExecutionState::Completed, None)
+        Journal
+            .FinishExecution(AgentExecutionState::Completed, None)
             .await
             .unwrap();
     }
-    assert_eq!(journal.budgetState().await.unwrap().chargedTokens(), 10);
-    assert_eq!(journal.budgetState().await.unwrap().remainingTokens(), 90);
+    assert_eq!(Journal.BudgetState().await.unwrap().ChargedTokens(), 10);
+    assert_eq!(Journal.BudgetState().await.unwrap().RemainingTokens(), 90);
 }
 
 #[tokio::test]
-async fn nestedRefundsWaitForBackgroundChildrenAndKeepUnknownCostsOnce() {
-    let (_dir, store, run) = seed(&snapshot(500)).await;
-    let root = store.journal("s", &run.id);
-    let acceptance = store
-        .acceptAgent(
+async fn NestedRefundsWaitForBackgroundChildrenAndKeepUnknownCostsOnce() {
+    let (_Dir, Store, Run) = Seed(&Snapshot(500)).await;
+    let Root = Store.Journal("s", &Run.Id);
+    let Acceptance = Store
+        .AcceptAgent(
             "s",
-            "parent",
-            &start(json!({"kind":"run","runId":run.id}), 300),
+            "Parent",
+            &Start(json!({"Kind":"Run","RunId":Run.Id}), 300),
         )
         .await
         .unwrap();
-    store
-        .claimAgentExecution("s", &acceptance.agentId, &acceptance.executionId)
+    Store
+        .ClaimAgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
-    let parent = store
-        .agentJournal(
+    let Parent = Store
+        .AgentJournal(
             "s",
-            &acceptance.agentId,
-            &acceptance.executionId,
+            &Acceptance.AgentId,
+            &Acceptance.ExecutionId,
             CancellationToken::new(),
         )
         .await
         .unwrap();
-    let grandchildAcceptance = store
-        .acceptAgent(
+    let GrandchildAcceptance = Store
+        .AcceptAgent(
             "s",
             "grandchild",
-            &start(
-                json!({"kind":"execution","executionId":acceptance.executionId}),
+            &Start(
+                json!({"Kind":"Execution","ExecutionId":Acceptance.ExecutionId}),
                 100,
             ),
         )
         .await
         .unwrap();
-    store
-        .claimAgentExecution(
+    Store
+        .ClaimAgentExecution(
             "s",
-            &grandchildAcceptance.agentId,
-            &grandchildAcceptance.executionId,
+            &GrandchildAcceptance.AgentId,
+            &GrandchildAcceptance.ExecutionId,
         )
         .await
         .unwrap();
-    let child = store
-        .agentJournal(
+    let Child = Store
+        .AgentJournal(
             "s",
-            &grandchildAcceptance.agentId,
-            &grandchildAcceptance.executionId,
+            &GrandchildAcceptance.AgentId,
+            &GrandchildAcceptance.ExecutionId,
             CancellationToken::new(),
         )
         .await
         .unwrap();
-    let unknown = child.reserveModel(50).await.unwrap();
-    let reservation = parent.reserveModel(60).await.unwrap();
-    parent.commitModel(&reservation, &output(20)).await.unwrap();
-    parent
-        .finishExecution(AgentExecutionState::Completed, None)
+    let Unknown = Child.ReserveModel(50).await.unwrap();
+    let Reservation = Parent.ReserveModel(60).await.unwrap();
+    Parent.CommitModel(&Reservation, &Output(20)).await.unwrap();
+    Parent
+        .FinishExecution(AgentExecutionState::Completed, None)
         .await
         .unwrap();
     // Normal completion does not steal a live child's allowance.
-    assert_eq!(root.budgetState().await.unwrap().delegatedTokens, 300);
+    assert_eq!(Root.BudgetState().await.unwrap().DelegatedTokens, 300);
     assert_eq!(
-        parent
-            .finishExecution(AgentExecutionState::Completed, None)
+        Parent
+            .FinishExecution(AgentExecutionState::Completed, None)
             .await
             .unwrap()
-            .usage
-            .delegatedTokens,
+            .Usage
+            .DelegatedTokens,
         100
     );
-    let reservation = root.reserveSampling(SamplingKind::Main, 150).await.unwrap();
-    root.commitSampling(&reservation, &output(30))
+    let Reservation = Root.ReserveSampling(SamplingKind::Main, 150).await.unwrap();
+    Root.CommitSampling(&Reservation, &Output(30))
         .await
         .unwrap();
-    let sibling = store
-        .acceptAgent(
+    let Sibling = Store
+        .AcceptAgent(
             "s",
             "sibling",
-            &start(json!({"kind":"run","runId":run.id}), 60),
+            &Start(json!({"Kind":"Run","RunId":Run.Id}), 60),
         )
         .await
         .unwrap();
-    store
-        .claimAgentExecution("s", &sibling.agentId, &sibling.executionId)
+    Store
+        .ClaimAgentExecution("s", &Sibling.AgentId, &Sibling.ExecutionId)
         .await
         .unwrap();
-    let sessionJournal = store
-        .agentJournal(
+    let SessionJournal = Store
+        .AgentJournal(
             "s",
-            &sibling.agentId,
-            &sibling.executionId,
+            &Sibling.AgentId,
+            &Sibling.ExecutionId,
             CancellationToken::new(),
         )
         .await
         .unwrap();
-    let reservation = sessionJournal.reserveModel(20).await.unwrap();
-    sessionJournal
-        .commitModel(&reservation, &output(5))
+    let Reservation = SessionJournal.ReserveModel(20).await.unwrap();
+    SessionJournal
+        .CommitModel(&Reservation, &Output(5))
         .await
         .unwrap();
-    sessionJournal
-        .finishExecution(AgentExecutionState::Completed, None)
+    SessionJournal
+        .FinishExecution(AgentExecutionState::Completed, None)
         .await
         .unwrap();
-    assert_eq!(root.budgetState().await.unwrap().remainingTokens(), 165);
-    let done = child
-        .finishExecution(AgentExecutionState::Cancelled, None)
+    assert_eq!(Root.BudgetState().await.unwrap().RemainingTokens(), 165);
+    let Done = Child
+        .FinishExecution(AgentExecutionState::Cancelled, None)
         .await
         .unwrap();
-    assert_eq!(done.usage.reservedTokens, 50);
-    child
-        .finishExecution(AgentExecutionState::Cancelled, None)
+    assert_eq!(Done.Usage.ReservedTokens, 50);
+    Child
+        .FinishExecution(AgentExecutionState::Cancelled, None)
         .await
         .unwrap();
     assert_eq!(
-        child
-            .commitModel(&unknown, &output(1))
+        Child
+            .CommitModel(&Unknown, &Output(1))
             .await
             .unwrap_err()
-            .code,
-        "agent.staleExecution"
+            .Code,
+        "Agent.StaleExecution"
     );
-    let budget = root.budgetState().await.unwrap();
+    let Budget = Root.BudgetState().await.unwrap();
     assert_eq!(
         (
-            budget.ownTokens,
-            budget.delegatedTokens,
-            budget.remainingTokens()
+            Budget.OwnTokens,
+            Budget.DelegatedTokens,
+            Budget.RemainingTokens()
         ),
         (30, 75, 395)
     );
-    let parent = store
-        .agentExecution("s", &acceptance.agentId, &acceptance.executionId)
+    let Parent = Store
+        .AgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
     assert_eq!(
-        (parent.usage.ownTokens, parent.usage.delegatedTokens),
+        (Parent.Usage.OwnTokens, Parent.Usage.DelegatedTokens),
         (20, 50)
     );
-    assert!(done.deadlineAt <= parent.deadlineAt);
+    assert!(Done.DeadlineAt <= Parent.DeadlineAt);
     // Original main task completion permits a background child to finish later.
-    root.transition(RunState::Completed, None).await.unwrap();
-    assert_eq!(root.budgetState().await.unwrap().remainingTokens(), 395);
+    Root.Transition(RunState::Completed, None).await.unwrap();
+    assert_eq!(Root.BudgetState().await.unwrap().RemainingTokens(), 395);
 }
 
 #[tokio::test]
-async fn retryAndReopenKeepUnknownSamplesTurnsAndTheOriginalDeadline() {
-    let mut snapshot = snapshot(100);
-    snapshot.recipe.budget.maxTurns = 2;
-    snapshot.recipe.budget.timeoutSeconds = 2;
-    let (dir, store, run) = seed(&snapshot).await;
-    let journal = store.journal("s", &run.id);
-    journal
-        .reserveSampling(SamplingKind::Main, 60)
+async fn RetryAndReopenKeepUnknownSamplesTurnsAndTheOriginalDeadline() {
+    let mut Snapshot = Snapshot(100);
+    Snapshot.Recipe.Budget.MaxTurns = 2;
+    Snapshot.Recipe.Budget.TimeoutSeconds = 2;
+    let (Dir, Store, Run) = Seed(&Snapshot).await;
+    let Journal = Store.Journal("s", &Run.Id);
+    Journal
+        .ReserveSampling(SamplingKind::Main, 60)
         .await
         .unwrap();
-    let deadline = journal.budgetState().await.unwrap().deadlineAt;
-    journal
-        .transition(RunState::Interrupted, None)
+    let Deadline = Journal.BudgetState().await.unwrap().DeadlineAt;
+    Journal
+        .Transition(RunState::Interrupted, None)
         .await
         .unwrap();
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    store.recover().await.unwrap();
-    let request = serde_json::from_value(json!({"input":"retry","attemptOf":run.id})).unwrap();
-    let (retry, _) = store.acceptRun("s", "retry", &request).await.unwrap();
-    let journal = store.journal("s", &retry.id);
-    journal.transition(RunState::Running, None).await.unwrap();
-    let budget = journal.budgetState().await.unwrap();
-    assert_eq!(budget.deadlineAt, deadline);
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store.Recover().await.unwrap();
+    let Request = serde_json::from_value(json!({"Input":"Retry","AttemptOf":Run.Id})).unwrap();
+    let (Retry, _) = Store.AcceptRun("s", "Retry", &Request).await.unwrap();
+    let Journal = Store.Journal("s", &Retry.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
+    let Budget = Journal.BudgetState().await.unwrap();
+    assert_eq!(Budget.DeadlineAt, Deadline);
     assert_eq!(
         (
-            budget.turns,
-            budget.reservedTokens,
-            budget.remainingTokens()
+            Budget.Turns,
+            Budget.ReservedTokens,
+            Budget.RemainingTokens()
         ),
         (1, 60, 40)
     );
-    let reservation = journal
-        .reserveSampling(SamplingKind::Main, 40)
+    let Reservation = Journal
+        .ReserveSampling(SamplingKind::Main, 40)
         .await
         .unwrap();
-    let receipt = output(10);
-    journal
-        .commitSampling(&reservation, &receipt)
+    let Receipt = Output(10);
+    Journal
+        .CommitSampling(&Reservation, &Receipt)
         .await
         .unwrap();
-    journal
-        .commitSampling(&reservation, &receipt)
+    Journal
+        .CommitSampling(&Reservation, &Receipt)
         .await
         .unwrap();
     assert_eq!(
-        journal
-            .commitSampling(&reservation, &output(11))
+        Journal
+            .CommitSampling(&Reservation, &Output(11))
             .await
             .unwrap_err()
-            .code,
-        "budget.receiptConflict"
+            .Code,
+        "Budget.ReceiptConflict"
     );
-    assert_eq!(journal.budgetState().await.unwrap().remainingTokens(), 30);
+    assert_eq!(Journal.BudgetState().await.unwrap().RemainingTokens(), 30);
     assert_eq!(
-        journal
-            .reserveSampling(SamplingKind::Main, 1)
+        Journal
+            .ReserveSampling(SamplingKind::Main, 1)
             .await
             .unwrap_err()
-            .code,
-        "budget.turns"
+            .Code,
+        "Budget.Turns"
     );
     assert_eq!(
-        journal
-            .messages()
+        Journal
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .filter(|message| message.role == "assistant")
+            .filter(|Message| Message.Role == "Assistant")
             .count(),
         1
     );
     tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
     assert_eq!(
-        journal
-            .reserveSampling(SamplingKind::Summary, 1)
+        Journal
+            .ReserveSampling(SamplingKind::Summary, 1)
             .await
             .unwrap_err()
-            .code,
-        "compaction.disabled"
+            .Code,
+        "Compaction.Disabled"
     );
     assert_eq!(
-        journal
-            .reserveSampling(SamplingKind::Main, 1)
+        Journal
+            .ReserveSampling(SamplingKind::Main, 1)
             .await
             .unwrap_err()
-            .code,
-        "budget.timeout"
+            .Code,
+        "Budget.Timeout"
     );
-    journal.transition(RunState::Failed, None).await.unwrap();
-    let request =
-        serde_json::from_value(json!({"input":"expired retry","attemptOf":retry.id})).unwrap();
+    Journal.Transition(RunState::Failed, None).await.unwrap();
+    let Request =
+        serde_json::from_value(json!({"Input":"expired retry","AttemptOf":Retry.Id})).unwrap();
     assert_eq!(
-        store
-            .acceptRun("s", "expired", &request)
+        Store
+            .AcceptRun("s", "Expired", &Request)
             .await
             .unwrap_err()
-            .code,
-        "budget.timeout"
+            .Code,
+        "Budget.Timeout"
     );
     assert!(
-        store
-            .lookupRun("s", "expired", &request)
+        Store
+            .LookupRun("s", "Expired", &Request)
             .await
             .unwrap()
             .is_none()
@@ -367,88 +367,88 @@ async fn retryAndReopenKeepUnknownSamplesTurnsAndTheOriginalDeadline() {
 }
 
 #[tokio::test]
-async fn partialSummaryUsageAndUnknownChunkShareTheMainAccountAcrossRetry() {
-    let mut snapshot = snapshot(100);
-    snapshot.recipe.compaction =
-        Some(serde_json::from_value(json!({"keepRecentRounds":1,"maxSummaryTokens":100})).unwrap());
-    let (_dir, store, run) = seed(&snapshot).await;
-    let journal = store.journal("s", &run.id);
-    let reservation = journal
-        .reserveSampling(SamplingKind::Summary, 50)
+async fn PartialSummaryUsageAndUnknownChunkShareTheMainAccountAcrossRetry() {
+    let mut Snapshot = Snapshot(100);
+    Snapshot.Recipe.Compaction =
+        Some(serde_json::from_value(json!({"KeepRecentRounds":1,"MaxSummaryTokens":100})).unwrap());
+    let (_Dir, Store, Run) = Seed(&Snapshot).await;
+    let Journal = Store.Journal("s", &Run.Id);
+    let Reservation = Journal
+        .ReserveSampling(SamplingKind::Summary, 50)
         .await
         .unwrap();
-    journal
-        .commitSampling(&reservation, &output(12))
+    Journal
+        .CommitSampling(&Reservation, &Output(12))
         .await
         .unwrap();
-    journal
-        .reserveSampling(SamplingKind::Summary, 60)
+    Journal
+        .ReserveSampling(SamplingKind::Summary, 60)
         .await
         .unwrap();
     assert!(
-        journal
-            .messages()
+        Journal
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .all(|message| message.role != "assistant")
+            .all(|Message| Message.Role != "Assistant")
     );
-    journal
-        .transition(RunState::Interrupted, None)
+    Journal
+        .Transition(RunState::Interrupted, None)
         .await
         .unwrap();
-    let (retry, _) = store
-        .acceptRun(
+    let (Retry, _) = Store
+        .AcceptRun(
             "s",
-            "retry",
-            &serde_json::from_value(json!({"input":"continue","attemptOf":run.id})).unwrap(),
+            "Retry",
+            &serde_json::from_value(json!({"Input":"Continue","AttemptOf":Run.Id})).unwrap(),
         )
         .await
         .unwrap();
-    let journal = store.journal("s", &retry.id);
-    journal.transition(RunState::Running, None).await.unwrap();
+    let Journal = Store.Journal("s", &Retry.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
     assert_eq!(
-        journal
-            .reserveSampling(SamplingKind::Main, 29)
+        Journal
+            .ReserveSampling(SamplingKind::Main, 29)
             .await
             .unwrap_err()
-            .code,
-        "budget.output"
+            .Code,
+        "Budget.Output"
     );
-    let reservation = journal
-        .reserveSampling(SamplingKind::Main, 20)
+    let Reservation = Journal
+        .ReserveSampling(SamplingKind::Main, 20)
         .await
         .unwrap();
-    journal
-        .commitSampling(&reservation, &output(8))
+    Journal
+        .CommitSampling(&Reservation, &Output(8))
         .await
         .unwrap();
-    let budget = journal.budgetState().await.unwrap();
+    let Budget = Journal.BudgetState().await.unwrap();
     assert_eq!(
         (
-            budget.ownTokens,
-            budget.reservedTokens,
-            budget.turns,
-            budget.remainingTokens()
+            Budget.OwnTokens,
+            Budget.ReservedTokens,
+            Budget.Turns,
+            Budget.RemainingTokens()
         ),
         (20, 60, 1, 20)
     );
     // Samples cannot be attached to another Run, even in the same Session.
     assert_eq!(
-        store
-            .journal("s", &run.id)
-            .commitSampling(&reservation, &output(8))
+        Store
+            .Journal("s", &Run.Id)
+            .CommitSampling(&Reservation, &Output(8))
             .await
             .unwrap_err()
-            .code,
-        "budget.owner"
+            .Code,
+        "Budget.Owner"
     );
 }
 
 struct HangingModel;
 #[async_trait::async_trait]
 impl ArmillaryCore::LanguageModel for HangingModel {
-    async fn generate(
+    async fn Generate(
         &self,
         _: &ArmillaryCore::SessionContext,
         _: &[Message],
@@ -462,13 +462,13 @@ impl ArmillaryCore::LanguageModel for HangingModel {
 struct NoTools;
 #[async_trait::async_trait]
 impl ArmillaryCore::ToolHost for NoTools {
-    fn describe(&self) -> Vec<ArmillaryCore::ToolSpec> {
+    fn Describe(&self) -> Vec<ArmillaryCore::ToolSpec> {
         vec![]
     }
-    fn validate(&self, _: &ToolCall) -> ArmillaryCore::Result<ArmillaryCore::ToolSpec> {
+    fn Validate(&self, _: &ToolCall) -> ArmillaryCore::Result<ArmillaryCore::ToolSpec> {
         unreachable!()
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
         _: &ArmillaryCore::SessionContext,
         _: &ToolCall,
@@ -478,88 +478,88 @@ impl ArmillaryCore::ToolHost for NoTools {
     }
 }
 #[tokio::test]
-async fn agentInferenceObeysItsPersistedDeadlineInsideTheSharedLoop() {
-    let (_dir, store, run) = seed(&snapshot(100)).await;
-    let mut request = start(json!({"kind":"run","runId":run.id}), 80);
-    request.budget.timeoutSeconds = 1;
-    let acceptance = store.acceptAgent("s", "child", &request).await.unwrap();
-    store
-        .claimAgentExecution("s", &acceptance.agentId, &acceptance.executionId)
+async fn AgentInferenceObeysItsPersistedDeadlineInsideTheSharedLoop() {
+    let (_Dir, Store, Run) = Seed(&Snapshot(100)).await;
+    let mut Request = Start(json!({"Kind":"Run","RunId":Run.Id}), 80);
+    Request.Budget.TimeoutSeconds = 1;
+    let Acceptance = Store.AcceptAgent("s", "Child", &Request).await.unwrap();
+    Store
+        .ClaimAgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
-    let journal = store
-        .agentJournal(
+    let Journal = Store
+        .AgentJournal(
             "s",
-            &acceptance.agentId,
-            &acceptance.executionId,
+            &Acceptance.AgentId,
+            &Acceptance.ExecutionId,
             CancellationToken::new(),
         )
         .await
         .unwrap();
     // A caller's much longer context budget must not extend the persisted deadline.
-    let context = ArmillaryCore::SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: "s".into(),
-        runId: acceptance.executionId.clone(),
-        workspaceId: "w".into(),
-        snapshot: snapshot(80),
-        control: std::sync::Arc::new(ArmillaryCore::Control::default()),
+    let Context = ArmillaryCore::SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: "s".into(),
+        RunId: Acceptance.ExecutionId.clone(),
+        WorkspaceId: "w".into(),
+        Snapshot: Snapshot(80),
+        Control: std::sync::Arc::new(ArmillaryCore::Control::default()),
     };
-    let runtime = ArmillaryCore::Runtime {
-        model: std::sync::Arc::new(HangingModel),
-        tools: std::sync::Arc::new(NoTools),
-        hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+    let Runtime = ArmillaryCore::Runtime {
+        Model: std::sync::Arc::new(HangingModel),
+        Tools: std::sync::Arc::new(NoTools),
+        Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
     };
-    let result = tokio::time::timeout(
+    let Result = tokio::time::timeout(
         std::time::Duration::from_secs(3),
-        runtime.runAgent(&context, journal.as_ref(), 20),
+        Runtime.RunAgent(&Context, Journal.as_ref(), 20),
     )
     .await
     .unwrap();
-    assert_eq!(result.unwrap_err().code, "budget.timeout");
-    journal
-        .finishExecution(AgentExecutionState::Failed, None)
+    assert_eq!(Result.unwrap_err().Code, "Budget.Timeout");
+    Journal
+        .FinishExecution(AgentExecutionState::Failed, None)
         .await
         .unwrap();
-    let budget = store.journal("s", &run.id).budgetState().await.unwrap();
-    assert_eq!((budget.delegatedTokens, budget.remainingTokens()), (20, 80));
+    let Budget = Store.Journal("s", &Run.Id).BudgetState().await.unwrap();
+    assert_eq!((Budget.DelegatedTokens, Budget.RemainingTokens()), (20, 80));
 }
 
 #[tokio::test]
-async fn budgetCrashChild() {
-    let Ok(path) = std::env::var("ARMILLARY_BUDGET_CRASH_PATH") else {
+async fn BudgetCrashChild() {
+    let Ok(Path) = std::env::var("ARMILLARY_BUDGET_CRASH_PATH") else {
         return;
     };
-    let store = Store::open(std::path::Path::new(&path)).await.unwrap();
-    store
-        .createSession(
+    let Store = Store::Open(std::path::Path::new(&Path)).await.unwrap();
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot(100),
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot(100),
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "s",
             "root",
-            &serde_json::from_value(json!({"input":"root"})).unwrap(),
+            &serde_json::from_value(json!({"Input":"root"})).unwrap(),
         )
         .await
         .unwrap();
-    let journal = store.journal("s", &run.id);
-    journal.transition(RunState::Running, None).await.unwrap();
-    let reservation = journal
-        .reserveSampling(SamplingKind::Main, 80)
+    let Journal = Store.Journal("s", &Run.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
+    let Reservation = Journal
+        .ReserveSampling(SamplingKind::Main, 80)
         .await
         .unwrap();
-    if std::env::var("ARMILLARY_BUDGET_CRASH_MODE").unwrap() == "confirmed" {
-        journal
-            .commitSampling(&reservation, &output(12))
+    if std::env::var("ARMILLARY_BUDGET_CRASH_MODE").unwrap() == "Confirmed" {
+        Journal
+            .CommitSampling(&Reservation, &Output(12))
             .await
             .unwrap();
         std::process::exit(86);
@@ -567,40 +567,40 @@ async fn budgetCrashChild() {
     std::process::exit(85);
 }
 #[tokio::test]
-async fn actualExitAfterReservationOrConfirmationPreservesTheRetryAccount() {
-    for (mode, code, spent) in [("unknown", 85, 80), ("confirmed", 86, 12)] {
-        let dir = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
+async fn ActualExitAfterReservationOrConfirmationPreservesTheRetryAccount() {
+    for (Mode, Code, Spent) in [("Unknown", 85, 80), ("Confirmed", 86, 12)] {
+        let Dir = tempfile::tempdir().unwrap();
+        let Status = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("--exact")
-            .arg("budgetCrashChild")
+            .arg("BudgetCrashChild")
             .arg("--nocapture")
-            .env("ARMILLARY_BUDGET_CRASH_PATH", dir.path())
-            .env("ARMILLARY_BUDGET_CRASH_MODE", mode)
+            .env("ARMILLARY_BUDGET_CRASH_PATH", Dir.path())
+            .env("ARMILLARY_BUDGET_CRASH_MODE", Mode)
             .status()
             .unwrap();
-        assert_eq!(status.code(), Some(code));
-        let store = Store::open(dir.path()).await.unwrap();
-        let runs = store.recover().await.unwrap();
-        let prior = &runs[0];
-        let original = store.journal("s", &prior.id).budgetState().await.unwrap();
-        let request =
-            serde_json::from_value(json!({"input":"retry","attemptOf":prior.id})).unwrap();
-        let (next, _) = store.acceptRun("s", "retry", &request).await.unwrap();
-        let journal = store.journal("s", &next.id);
-        let current = journal.budgetState().await.unwrap();
-        assert_eq!(current.deadlineAt, original.deadlineAt);
-        assert_eq!(current.chargedTokens(), spent);
-        assert_eq!(current.remainingTokens(), 100 - spent);
-        assert_eq!(current.turns, 1);
+        assert_eq!(Status.code(), Some(Code));
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        let Runs = Store.Recover().await.unwrap();
+        let Prior = &Runs[0];
+        let Original = Store.Journal("s", &Prior.Id).BudgetState().await.unwrap();
+        let Request =
+            serde_json::from_value(json!({"Input":"Retry","AttemptOf":Prior.Id})).unwrap();
+        let (Next, _) = Store.AcceptRun("s", "Retry", &Request).await.unwrap();
+        let Journal = Store.Journal("s", &Next.Id);
+        let Current = Journal.BudgetState().await.unwrap();
+        assert_eq!(Current.DeadlineAt, Original.DeadlineAt);
+        assert_eq!(Current.ChargedTokens(), Spent);
+        assert_eq!(Current.RemainingTokens(), 100 - Spent);
+        assert_eq!(Current.Turns, 1);
         assert_eq!(
-            journal
-                .messages()
+            Journal
+                .Messages()
                 .await
                 .unwrap()
                 .iter()
-                .filter(|message| message.role == "assistant")
+                .filter(|Message| Message.Role == "Assistant")
                 .count(),
-            usize::from(mode == "confirmed")
+            usize::from(Mode == "Confirmed")
         );
     }
 }

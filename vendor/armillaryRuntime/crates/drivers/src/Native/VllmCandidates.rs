@@ -10,103 +10,103 @@ use std::collections::{BTreeMap, BTreeSet};
 struct Silent;
 #[async_trait::async_trait]
 impl EventSink for Silent {
-    async fn emit(&self, _: &str, _: Value) -> Result<()> {
+    async fn Emit(&self, _: &str, _: Value) -> Result<()> {
         Ok(())
     }
 }
-const FORMAT: &str = <VllmDriver as NativeApi>::FORMAT;
+const Format: &str = <VllmDriver as NativeApi>::Format;
 pub(super) struct Candidates {
-    binding: ModelBinding,
-    count: u64,
-    branches: BTreeMap<u64, Stream::Chat>,
-    payload: NativeResponsePayload,
-    usage: Value,
-    size: usize,
-    done: bool,
-    namedTool: Option<String>,
+    Binding: ModelBinding,
+    Count: u64,
+    Branches: BTreeMap<u64, Stream::Chat>,
+    Payload: NativeResponsePayload,
+    Usage: Value,
+    Size: usize,
+    Done: bool,
+    NamedTool: Option<String>,
 }
 impl Candidates {
-    pub fn new(binding: &ModelBinding, count: u64, namedTool: Option<String>) -> Self {
+    pub fn New(Binding: &ModelBinding, Count: u64, NamedTool: Option<String>) -> Self {
         Self {
-            binding: binding.clone(),
-            count,
-            namedTool,
-            branches: BTreeMap::new(),
-            payload: NativeResponsePayload {
-                version: "1".into(),
-                response: None,
-                events: vec![],
-                continuation: Value::Null,
+            Binding: Binding.clone(),
+            Count,
+            NamedTool,
+            Branches: BTreeMap::new(),
+            Payload: NativeResponsePayload {
+                Version: "1".into(),
+                Response: None,
+                Events: vec![],
+                Continuation: Value::Null,
             },
-            usage: Value::Null,
-            size: 0,
-            done: false,
+            Usage: Value::Null,
+            Size: 0,
+            Done: false,
         }
     }
-    fn identity(&self, value: &Value) -> Result<()> {
-        if value.get("error").is_some()
-            || value
+    fn Identity(&self, Value: &Value) -> Result<()> {
+        if Value.get("error").is_some()
+            || Value
                 .get("model")
-                .is_some_and(|model| model != &self.binding.providerModel)
+                .is_some_and(|Model| Model != &self.Binding.ProviderModel)
         {
-            return Err(error("Candidate response model or outcome changed"));
+            return Err(Error("Candidate response model or outcome changed"));
         }
         Ok(())
     }
-    async fn event(&mut self, event: NativeStreamEvent, sink: &dyn EventSink) -> Result<()> {
-        if self.done {
-            return Err(error("Candidate data followed completion"));
+    async fn Event(&mut self, Event: NativeStreamEvent, Sink: &dyn EventSink) -> Result<()> {
+        if self.Done {
+            return Err(Error("Candidate data followed completion"));
         }
-        self.size += event.data.len();
-        if self.size > MAX_BYTES
-            || self.payload.events.len() >= ArmillaryCore::Limits::NATIVE_STREAM_EVENTS
+        self.Size += Event.Data.len();
+        if self.Size > MaxBytes
+            || self.Payload.Events.len() >= ArmillaryCore::Limits::NativeStreamEvents
         {
-            return Err(error("Candidate history exceeds its limit"));
+            return Err(Error("Candidate history exceeds its limit"));
         }
-        let raw = event.data.clone();
-        self.payload.events.push(event.clone());
-        if raw == "[DONE]" {
-            for branch in self.branches.values_mut() {
-                branch.event(event.clone(), &Silent).await?;
+        let Raw = Event.Data.clone();
+        self.Payload.Events.push(Event.clone());
+        if Raw == "[DONE]" {
+            for Branch in self.Branches.values_mut() {
+                Branch.Event(Event.clone(), &Silent).await?;
             }
-            self.done = true;
+            self.Done = true;
             return Ok(());
         }
-        let value: Value =
-            serde_json::from_str(&raw).map_err(|_| error("Invalid candidate event"))?;
-        self.identity(&value)?;
-        let choices = value["choices"]
+        let Value: Value =
+            serde_json::from_str(&Raw).map_err(|_| Error("Invalid candidate event"))?;
+        self.Identity(&Value)?;
+        let Choices = Value["choices"]
             .as_array()
-            .ok_or_else(|| error("Missing candidate choices"))?;
-        if choices.is_empty() && value["usage"].is_object() {
+            .ok_or_else(|| Error("Missing candidate choices"))?;
+        if Choices.is_empty() && Value["usage"].is_object() {
             // Continuous usage on a branch is per choice; only the empty-choice
             // final usage frame represents the complete vLLM request.
-            self.usage = value["usage"].clone();
-            sink.usage(&crate::Usage::chat(&self.usage)).await?;
+            self.Usage = Value["usage"].clone();
+            Sink.Usage(&crate::Usage::Chat(&self.Usage)).await?;
         }
-        let mut seen = BTreeSet::new();
-        for choice in choices {
-            let index = choice["index"]
+        let mut Seen = BTreeSet::new();
+        for Choice in Choices {
+            let Index = Choice["index"]
                 .as_u64()
-                .filter(|index| *index < self.count)
-                .ok_or_else(|| error("Invalid candidate index"))?;
-            if !seen.insert(index) {
-                return Err(error("Duplicate candidate in one frame"));
+                .filter(|Index| *Index < self.Count)
+                .ok_or_else(|| Error("Invalid candidate index"))?;
+            if !Seen.insert(Index) {
+                return Err(Error("Duplicate candidate in one frame"));
             }
-            let mut frame = value.clone();
-            let mut choice = choice.clone();
-            choice["index"] = json!(0);
-            frame["choices"] = json!([choice]);
-            frame.as_object_mut().expect("frame").remove("usage");
-            let branch = self.branches.entry(index).or_insert_with(|| {
-                Stream::Chat::new(&self.binding, &Vllm::WIRE).forcing(self.namedTool.clone())
+            let mut Frame = Value.clone();
+            let mut Choice = Choice.clone();
+            Choice["index"] = json!(0);
+            Frame["choices"] = json!([Choice]);
+            Frame.as_object_mut().expect("frame").remove("usage");
+            let Branch = self.Branches.entry(Index).or_insert_with(|| {
+                Stream::Chat::New(&self.Binding, &Vllm::Wire).Forcing(self.NamedTool.clone())
             });
-            branch
-                .event(
+            Branch
+                .Event(
                     NativeStreamEvent {
-                        data: frame.to_string(),
-                        event: event.event.clone(),
-                        id: event.id.clone(),
+                        Data: Frame.to_string(),
+                        Event: Event.Event.clone(),
+                        Id: Event.Id.clone(),
                     },
                     &Silent,
                 )
@@ -114,116 +114,116 @@ impl Candidates {
         }
         Ok(())
     }
-    pub async fn read(
+    pub async fn Read(
         &mut self,
-        context: &InferenceContext<'_>,
-        response: reqwest::Response,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Response: reqwest::Response,
+        Sink: &dyn EventSink,
     ) -> Result<()> {
-        let mut frames = Frames::new(context, response, MAX_FRAME);
-        while !self.done {
-            let Some(events) = frames.next().await? else {
+        let mut Frames = Frames::New(Context, Response, MaxFrame);
+        while !self.Done {
+            let Some(Events) = Frames.Next().await? else {
                 break;
             };
-            for event in events {
-                self.event(event, sink).await?;
+            for Event in Events {
+                self.Event(Event, Sink).await?;
             }
         }
-        if !self.done {
-            return Err(error("Candidate stream ended without completion"));
+        if !self.Done {
+            return Err(Error("Candidate stream ended without completion"));
         }
-        frames.finish()?;
+        Frames.Finish()?;
         Ok(())
     }
-    pub async fn response(&mut self, raw: String, sink: &dyn EventSink) -> Result<()> {
-        let value: Value =
-            serde_json::from_str(&raw).map_err(|_| error("Invalid candidate response"))?;
-        self.identity(&value)?;
-        let choices = value["choices"]
+    pub async fn Response(&mut self, Raw: String, Sink: &dyn EventSink) -> Result<()> {
+        let Value: Value =
+            serde_json::from_str(&Raw).map_err(|_| Error("Invalid candidate response"))?;
+        self.Identity(&Value)?;
+        let Choices = Value["choices"]
             .as_array()
-            .filter(|items| items.len() == self.count as usize)
-            .ok_or_else(|| error("Incomplete candidate set"))?;
-        for choice in choices {
-            let index = choice["index"]
+            .filter(|Items| Items.len() == self.Count as usize)
+            .ok_or_else(|| Error("Incomplete candidate set"))?;
+        for Choice in Choices {
+            let Index = Choice["index"]
                 .as_u64()
-                .filter(|index| *index < self.count)
-                .ok_or_else(|| error("Invalid candidate index"))?;
-            if self.branches.contains_key(&index) {
-                return Err(error("Duplicate candidate index"));
+                .filter(|Index| *Index < self.Count)
+                .ok_or_else(|| Error("Invalid candidate index"))?;
+            if self.Branches.contains_key(&Index) {
+                return Err(Error("Duplicate candidate index"));
             }
-            let mut frame = value.clone();
-            let mut choice = choice.clone();
-            choice["index"] = json!(0);
-            frame["choices"] = json!([choice]);
-            frame.as_object_mut().expect("response").remove("usage");
-            let mut branch =
-                Stream::Chat::new(&self.binding, &Vllm::WIRE).forcing(self.namedTool.clone());
-            branch.response(frame.to_string(), &Silent).await?;
-            self.branches.insert(index, branch);
+            let mut Frame = Value.clone();
+            let mut Choice = Choice.clone();
+            Choice["index"] = json!(0);
+            Frame["choices"] = json!([Choice]);
+            Frame.as_object_mut().expect("response").remove("usage");
+            let mut Branch =
+                Stream::Chat::New(&self.Binding, &Vllm::Wire).Forcing(self.NamedTool.clone());
+            Branch.Response(Frame.to_string(), &Silent).await?;
+            self.Branches.insert(Index, Branch);
         }
-        self.usage = value["usage"].clone();
-        sink.usage(&crate::Usage::chat(&self.usage)).await?;
-        self.payload.response = Some(raw);
-        self.done = true;
+        self.Usage = Value["usage"].clone();
+        Sink.Usage(&crate::Usage::Chat(&self.Usage)).await?;
+        self.Payload.Response = Some(Raw);
+        self.Done = true;
         Ok(())
     }
-    pub async fn finish(
+    pub async fn Finish(
         self,
-        context: &InferenceContext<'_>,
-        responses: &NativeResponses,
+        Context: &InferenceContext<'_>,
+        Responses: &NativeResponses,
     ) -> Result<ModelOutcome> {
-        if !self.done || self.branches.len() != self.count as usize {
-            return Err(error("Incomplete candidate set"));
+        if !self.Done || self.Branches.len() != self.Count as usize {
+            return Err(Error("Incomplete candidate set"));
         }
         // The provider's verbatim stream is stored once. Each candidate keeps only
         // its own choice frames and names the shared artifact it was cut from.
-        let shared = serde_json::to_vec(&NativeResponsePayload {
-            continuation: json!({"candidates":self.count}),
-            ..self.payload
+        let Shared = serde_json::to_vec(&NativeResponsePayload {
+            Continuation: json!({"Candidates":self.Count}),
+            ..self.Payload
         })
-        .map_err(|_| error("Cannot encode the shared candidate stream"))?;
-        let stream = responses
-            .publishMedia(
-                context,
-                &shared,
-                ArmillaryCore::Native::MEDIA_TYPE,
-                FORMAT,
-                &json!("candidates"),
+        .map_err(|_| Error("Cannot encode the shared candidate stream"))?;
+        let Stream = Responses
+            .PublishMedia(
+                Context,
+                &Shared,
+                ArmillaryCore::Native::ModelResponseMediaType,
+                Format,
+                &json!("Candidates"),
             )
             .await?;
-        let mut outputs = vec![];
-        let mut estimate = 0;
-        for (index, branch) in self.branches {
-            let (message, tokens, mut payload) = branch.finish()?;
-            estimate += tokens;
-            payload.continuation["candidateIndex"] = json!(index);
-            payload.continuation["stream"] =
-                json!({"artifactId":stream.id,"sha256":stream.sha256,"size":stream.size});
-            outputs.push((index, message, payload));
+        let mut Outputs = vec![];
+        let mut Estimate = 0;
+        for (Index, Branch) in self.Branches {
+            let (Message, Tokens, mut Payload) = Branch.Finish()?;
+            Estimate += Tokens;
+            Payload.Continuation["CandidateIndex"] = json!(Index);
+            Payload.Continuation["Stream"] =
+                json!({"ArtifactId":Stream.Id,"Sha256":Stream.Sha256,"Size":Stream.Size});
+            Outputs.push((Index, Message, Payload));
         }
-        let tokens = match self.usage.get("completion_tokens") {
-            None | Some(Value::Null) => estimate,
-            Some(value) => value
+        let Tokens = match self.Usage.get("completion_tokens") {
+            None | Some(Value::Null) => Estimate,
+            Some(Value) => Value
                 .as_u64()
-                .ok_or_else(|| error("Invalid aggregate candidate usage"))?,
+                .ok_or_else(|| Error("Invalid aggregate candidate usage"))?,
         };
-        let mut candidates = vec![];
-        for (index, message, payload) in outputs {
-            candidates.push(ModelCandidate {
-                id: format!("choice-{index}"),
-                index,
-                message: responses
-                    .capture(context, message, FORMAT, &payload)
+        let mut Candidates = vec![];
+        for (Index, Message, Payload) in Outputs {
+            Candidates.push(ModelCandidate {
+                Id: format!("choice-{Index}"),
+                Index,
+                Message: Responses
+                    .Capture(Context, Message, Format, &Payload)
                     .await?,
             });
         }
         Ok(ModelOutcome {
-            result: ModelInferenceResult::Candidates(ModelCandidatesResult {
-                kind: "candidates".into(),
-                id: ArmillaryCore::id(),
-                candidates,
+            Result: ModelInferenceResult::Candidates(ModelCandidatesResult {
+                Kind: "Candidates".into(),
+                Id: ArmillaryCore::Id(),
+                Candidates,
             }),
-            outputTokens: tokens,
+            OutputTokens: Tokens,
         })
     }
 }

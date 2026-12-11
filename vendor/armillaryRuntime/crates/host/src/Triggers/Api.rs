@@ -1,214 +1,214 @@
 use super::*;
 
 impl Host {
-    pub async fn triggers(&self) -> Result<TriggerList> {
-        self.triggerService()?;
-        self.store.triggers().await
+    pub async fn Triggers(&self) -> Result<TriggerList> {
+        self.TriggerService()?;
+        self.Store.Triggers().await
     }
-    pub async fn trigger(&self, id: &str) -> Result<TriggerView> {
-        self.triggerService()?;
-        self.store.trigger(id).await
+    pub async fn Trigger(&self, Id: &str) -> Result<TriggerView> {
+        self.TriggerService()?;
+        self.Store.Trigger(Id).await
     }
-    pub async fn triggerHistory(&self, id: &str, before: Option<u64>) -> Result<TriggerHistory> {
-        self.triggerService()?;
-        self.store.triggerHistory(id, before).await
+    pub async fn TriggerHistory(&self, Id: &str, Before: Option<u64>) -> Result<TriggerHistory> {
+        self.TriggerService()?;
+        self.Store.TriggerHistory(Id, Before).await
     }
-    pub async fn triggerFire(&self, id: &str, fire: &str) -> Result<TriggerFireView> {
-        self.triggerService()?;
-        self.store.triggerFire(id, fire).await
+    pub async fn TriggerFire(&self, Id: &str, Fire: &str) -> Result<TriggerFireView> {
+        self.TriggerService()?;
+        self.Store.TriggerFire(Id, Fire).await
     }
-    pub async fn previewTrigger(&self, request: &TriggerPreviewRequest) -> Result<TriggerPreview> {
-        self.triggerService()?;
-        ValidateDocument("TriggerPreviewRequest", &json!(request))
-            .map_err(|error| Fault::new("trigger.invalid", error))?;
-        Validation::definition(&self.schemas, &request.definition, request.afterUnixMs)?;
-        let mut after = request.afterUnixMs;
-        let mut occurrences = vec![];
+    pub async fn PreviewTrigger(&self, Request: &TriggerPreviewRequest) -> Result<TriggerPreview> {
+        self.TriggerService()?;
+        ValidateDocument("TriggerPreviewRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Trigger.Invalid", Error))?;
+        Validation::Definition(&self.Schemas, &Request.Definition, Request.AfterUnixMs)?;
+        let mut After = Request.AfterUnixMs;
+        let mut Occurrences = vec![];
         for _ in 0..5 {
-            let Some((nominal, due)) = Validation::next(&request.definition, after)? else {
+            let Some((Nominal, Due)) = Validation::Next(&Request.Definition, After)? else {
                 break;
             };
-            if request.definition.expiresAtUnixMs != 0 && due >= request.definition.expiresAtUnixMs
+            if Request.Definition.ExpiresAtUnixMs != 0 && Due >= Request.Definition.ExpiresAtUnixMs
             {
                 break;
             }
-            occurrences.push(TriggerOccurrence {
-                nominalUnixMs: nominal,
-                dueUnixMs: due,
+            Occurrences.push(TriggerOccurrence {
+                NominalUnixMs: Nominal,
+                DueUnixMs: Due,
             });
-            after = due;
-            if matches!(&request.definition.schedule,TriggerSchedule::Cron(schedule) if !schedule.recurring)
+            After = Due;
+            if matches!(&Request.Definition.Schedule,TriggerSchedule::Cron(Schedule) if !Schedule.Recurring)
             {
                 break;
             }
         }
         Ok(TriggerPreview {
-            occurrences,
-            timezoneDatabaseVersion: Calendar::TZDB_VERSION.into(),
+            Occurrences,
+            TimezoneDatabaseVersion: Calendar::TzdbVersion.into(),
         })
     }
     /// Publishes a trigger whose Recipe and workspace the caller holds grants
     /// for; its Sessions belong to the caller.
-    pub async fn publishTrigger(
+    pub async fn PublishTrigger(
         &self,
-        caller: &Caller,
-        request: &TriggerPublishRequest,
+        Caller: &Caller,
+        Request: &TriggerPublishRequest,
     ) -> Result<TriggerView> {
-        self.authorizeTrigger(caller, &request.definition).await?;
-        let publisher = match caller {
+        self.AuthorizeTrigger(Caller, &Request.Definition).await?;
+        let Publisher = match Caller {
             Caller::LocalOwner => TriggerPublisher::LocalOwner,
             Caller::Principal {
-                id,
-                keyId: Some(key),
+                Id,
+                KeyId: Some(Key),
                 ..
             } => TriggerPublisher::Key {
-                principalId: id.clone(),
-                keyId: key.clone(),
+                PrincipalId: Id.clone(),
+                KeyId: Key.clone(),
             },
             Caller::Principal { .. } => {
-                return Err(Fault::new(
-                    "auth.keyInvalid",
+                return Err(Fault::New(
+                    "Auth.KeyInvalid",
                     "Trigger publication requires an authenticated key",
                 ));
             }
         };
-        let manager = self.triggerService()?;
-        let _gate = manager.gate.lock().await;
-        self.triggerService()?;
-        ValidateDocument("TriggerPublishRequest", &json!(request))
-            .map_err(|error| Fault::new("trigger.invalid", error))?;
-        Validation::definition(&self.schemas, &request.definition, nowMs()?)?;
-        let (_, hash) = self
-            .triggerSnapshot(&request.definition, "triggerDependency")
+        let Manager = self.TriggerService()?;
+        let _Gate = Manager.Gate.lock().await;
+        self.TriggerService()?;
+        ValidateDocument("TriggerPublishRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Trigger.Invalid", Error))?;
+        Validation::Definition(&self.Schemas, &Request.Definition, NowMs()?)?;
+        let (_, Hash) = self
+            .TriggerSnapshot(&Request.Definition, "triggerDependency")
             .await?;
-        self.store
-            .publishTrigger(request, &hash, Calendar::TZDB_VERSION, &publisher)
+        self.Store
+            .PublishTrigger(Request, &Hash, Calendar::TzdbVersion, &Publisher)
             .await
     }
-    pub(super) async fn authorizeTrigger(
+    pub(super) async fn AuthorizeTrigger(
         &self,
-        caller: &Caller,
-        definition: &TriggerDefinition,
+        Caller: &Caller,
+        Definition: &TriggerDefinition,
     ) -> Result<()> {
         use ArmillaryCore::Principals::Resource;
-        if !caller.hasScope(&Scope::TriggersWrite) || !caller.hasScope(&Scope::SessionsWrite) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        if !Caller.HasScope(&Scope::TriggersWrite) || !Caller.HasScope(&Scope::SessionsWrite) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Trigger execution requires trigger and Session write scopes",
             ));
         }
-        let (recipeId, _) = self.store.recipeNames(&definition.recipe.id).await?;
-        caller.require(Resource::Recipes, recipeId, || {
-            Fault::new("recipe.notFound", "Agent Recipe does not exist")
+        let (RecipeId, _) = self.Store.RecipeNames(&Definition.Recipe.Id).await?;
+        Caller.Require(Resource::Recipes, RecipeId, || {
+            Fault::New("Recipe.NotFound", "Agent Recipe does not exist")
         })?;
-        caller.require(Resource::Workspaces, &definition.workspaceId, || {
-            Fault::new("workspace.notFound", "Workspace does not exist")
+        Caller.Require(Resource::Workspaces, &Definition.WorkspaceId, || {
+            Fault::New("Workspace.NotFound", "Workspace does not exist")
         })?;
         Ok(())
     }
-    pub async fn setTriggerState(
+    pub async fn SetTriggerState(
         &self,
-        caller: &Caller,
-        id: &str,
-        request: &TriggerStateRequest,
+        Caller: &Caller,
+        Id: &str,
+        Request: &TriggerStateRequest,
     ) -> Result<TriggerView> {
-        ValidateDocument("TriggerStateRequest", &json!(request))
-            .map_err(|error| Fault::new("trigger.invalid", error))?;
-        caller.requireScope(&Scope::TriggersWrite)?;
-        let manager = self.triggerService()?;
-        let _gate = manager.gate.lock().await;
-        self.triggerService()?;
-        self.store.requireTriggerOwner(id, caller).await?;
-        let current = self.store.trigger(id).await?;
-        if current.version == request.expectedVersion + 1 && current.state == request.state {
-            return Ok(current);
+        ValidateDocument("TriggerStateRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Trigger.Invalid", Error))?;
+        Caller.RequireScope(&Scope::TriggersWrite)?;
+        let Manager = self.TriggerService()?;
+        let _Gate = Manager.Gate.lock().await;
+        self.TriggerService()?;
+        self.Store.RequireTriggerOwner(Id, Caller).await?;
+        let Current = self.Store.Trigger(Id).await?;
+        if Current.Version == Request.ExpectedVersion + 1 && Current.State == Request.State {
+            return Ok(Current);
         }
-        let next = if request.state == "enabled" {
-            if current.timezoneDatabaseVersion != Calendar::TZDB_VERSION {
-                return Err(Fault::new(
-                    "trigger.timezoneChanged",
+        let Next = if Request.State == "Enabled" {
+            if Current.TimezoneDatabaseVersion != Calendar::TzdbVersion {
+                return Err(Fault::New(
+                    "Trigger.TimezoneChanged",
                     "Timezone database changed; publish a reviewed revision",
                 ));
             }
-            Validation::notExpired(&current.definition, nowMs()?)?;
-            let (_, hash) = self
-                .triggerSnapshot(&current.definition, "triggerDependency")
+            Validation::NotExpired(&Current.Definition, NowMs()?)?;
+            let (_, Hash) = self
+                .TriggerSnapshot(&Current.Definition, "triggerDependency")
                 .await?;
-            if hash != current.dependencyDigest {
-                return Err(Fault::new(
-                    "trigger.dependencyChanged",
+            if Hash != Current.DependencyDigest {
+                return Err(Fault::New(
+                    "Trigger.DependencyChanged",
                     "Published dependencies changed; publish a reviewed revision",
                 ));
             }
-            if current.nextNominalUnixMs.is_none() {
-                if matches!(&current.definition.schedule,TriggerSchedule::Cron(schedule) if !schedule.recurring)
+            if Current.NextNominalUnixMs.is_none() {
+                if matches!(&Current.Definition.Schedule,TriggerSchedule::Cron(Schedule) if !Schedule.Recurring)
                     && self
-                        .store
-                        .triggerHistory(id, None)
+                        .Store
+                        .TriggerHistory(Id, None)
                         .await?
-                        .items
+                        .Items
                         .iter()
-                        .any(|fire| fire.revision == current.definition.revision)
+                        .any(|Fire| Fire.Revision == Current.Definition.Revision)
                 {
-                    return Err(Fault::new(
-                        "trigger.exhausted",
+                    return Err(Fault::New(
+                        "Trigger.Exhausted",
                         "One-shot occurrence already exists; publish a new revision",
                     ));
                 }
-                Validation::next(&current.definition, nowMs()?)?
+                Validation::Next(&Current.Definition, NowMs()?)?
             } else {
                 None
             }
         } else {
             None
         };
-        self.store.setTriggerState(id, request, next).await
+        self.Store.SetTriggerState(Id, Request, Next).await
     }
-    pub async fn deliverTriggerEvent(
+    pub async fn DeliverTriggerEvent(
         &self,
-        caller: &Caller,
-        id: &str,
-        request: &TriggerEventRequest,
+        Caller: &Caller,
+        Id: &str,
+        Request: &TriggerEventRequest,
     ) -> Result<TriggerFireView> {
-        caller.requireScope(&Scope::TriggersWrite)?;
-        let manager = self.triggerService()?;
-        let _gate = manager.gate.lock().await;
-        self.triggerService()?;
-        self.store.requireTriggerOwner(id, caller).await?;
-        ValidateDocument("TriggerEventRequest", &json!(request))
-            .map_err(|error| Fault::new("trigger.invalid", error))?;
-        let hash = digest(&ArmillaryCore::StableJson::toVec(request).expect("JSON"));
-        let key = format!("event:{}", request.idempotencyKey);
-        if let Some(receipt) = self.store.triggerRetry(id, &key, &hash).await? {
-            return self.store.triggerFire(id, &receipt.id).await;
+        Caller.RequireScope(&Scope::TriggersWrite)?;
+        let Manager = self.TriggerService()?;
+        let _Gate = Manager.Gate.lock().await;
+        self.TriggerService()?;
+        self.Store.RequireTriggerOwner(Id, Caller).await?;
+        ValidateDocument("TriggerEventRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Trigger.Invalid", Error))?;
+        let Hash = Digest(&ArmillaryCore::StableJson::ToVec(Request).expect("JSON"));
+        let Key = format!("event:{}", Request.IdempotencyKey);
+        if let Some(Receipt) = self.Store.TriggerRetry(Id, &Key, &Hash).await? {
+            return self.Store.TriggerFire(Id, &Receipt.Id).await;
         }
-        let trigger = self.store.trigger(id).await?;
-        Validation::payload(&self.schemas, &trigger.definition, request)?;
-        let now = nowMs()?;
-        self.store.admitTrigger(TriggerAdmission {trigger:&trigger,occurrenceKey:&key,requestHash:&hash,payload:&request.payload,nominalMs:now,nowMs:now,state:"pending",next:None,maxActive:manager.config.maxActive}).await?
-            .ok_or_else(||Fault::new("trigger.busy","Previous owned work or service capacity blocks this delivery; retry the same key"))
+        let Trigger = self.Store.Trigger(Id).await?;
+        Validation::Payload(&self.Schemas, &Trigger.Definition, Request)?;
+        let Now = NowMs()?;
+        self.Store.AdmitTrigger(TriggerAdmission {Trigger:&Trigger,OccurrenceKey:&Key,RequestHash:&Hash,Payload:&Request.Payload,NominalMs:Now,NowMs:Now,State:"Pending",Next:None,MaxActive:Manager.Config.MaxActive}).await?
+            .ok_or_else(||Fault::New("Trigger.Busy","Previous owned work or service capacity blocks this delivery; retry the same key"))
     }
-    pub async fn decideTriggerFire(
+    pub async fn DecideTriggerFire(
         &self,
-        caller: &Caller,
-        id: &str,
-        fire: &str,
-        request: &TriggerFireDecision,
+        Caller: &Caller,
+        Id: &str,
+        Fire: &str,
+        Request: &TriggerFireDecision,
     ) -> Result<TriggerFireView> {
-        caller.requireScope(&Scope::ApprovalsWrite)?;
-        let manager = self.triggerService()?;
-        let _gate = manager.gate.lock().await;
-        self.triggerService()?;
-        self.store.requireTriggerOwner(id, caller).await?;
-        ValidateDocument("TriggerFireDecision", &json!(request))
-            .map_err(|error| Fault::new("trigger.invalid", error))?;
-        if request.decision == "run" && self.store.triggerFire(id, fire).await?.state == "missed" {
+        Caller.RequireScope(&Scope::ApprovalsWrite)?;
+        let Manager = self.TriggerService()?;
+        let _Gate = Manager.Gate.lock().await;
+        self.TriggerService()?;
+        self.Store.RequireTriggerOwner(Id, Caller).await?;
+        ValidateDocument("TriggerFireDecision", &json!(Request))
+            .map_err(|Error| Fault::New("Trigger.Invalid", Error))?;
+        if Request.Decision == "Run" && self.Store.TriggerFire(Id, Fire).await?.State == "Missed" {
             // Expired definitions never gain new execution authority through review.
-            let original = self.store.triggerFireDefinition(id, fire).await?;
-            Validation::notExpired(&original, nowMs()?)?;
+            let Original = self.Store.TriggerFireDefinition(Id, Fire).await?;
+            Validation::NotExpired(&Original, NowMs()?)?;
         }
-        self.store
-            .decideTriggerFire(id, fire, &request.decision, manager.config.maxActive)
+        self.Store
+            .DecideTriggerFire(Id, Fire, &Request.Decision, Manager.Config.MaxActive)
             .await
     }
 }

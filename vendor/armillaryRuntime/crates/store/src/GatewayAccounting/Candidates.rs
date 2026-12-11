@@ -4,207 +4,208 @@ mod Api;
 mod Recovery;
 use ArmillaryCore::{
     ModelOutcome, ModelOutput,
-    ModelResults::Selection::{CandidateSelection, conflict},
+    ModelResults::Selection::{CandidateSelection, Conflict},
 };
 
-pub(super) async fn load(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &str,
+pub(super) async fn Load(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &str,
 ) -> Result<Option<CandidateSelection>> {
-    let body: Option<String> =
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM ModelCandidateSelections WHERE AttemptId=?")
-            .bind(attempt)
-            .fetch_optional(&mut **transaction)
+            .bind(Attempt)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    body.as_deref().map(decode).transpose()
+            .map_err(Database)?;
+    Body.as_deref().map(Decode).transpose()
 }
 
-pub(super) async fn receipt(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &str,
+pub(super) async fn Receipt(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &str,
 ) -> Result<ModelOutcome> {
-    let body: Option<String> =
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayResponses WHERE AttemptId=?")
-            .bind(attempt)
-            .fetch_optional(&mut **transaction)
+            .bind(Attempt)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let response: AcceptedResponse = decode(&body.ok_or_else(|| {
-        Fault::new(
-            "model.resultMissing",
+            .map_err(Database)?;
+    let Response: AcceptedResponse = Decode(&Body.ok_or_else(|| {
+        Fault::New(
+            "Model.ResultMissing",
             "Candidate selection requires an accepted response",
         )
     })?)?;
-    if response.settlement.resultDigest.as_deref()
-        != Some(responseDigest(&response.payload)?.as_str())
+    if Response.Settlement.ResultDigest.as_deref()
+        != Some(ResponseDigest(&Response.Payload)?.as_str())
     {
-        return Err(conflict());
+        return Err(Conflict());
     }
-    let outcome = ModelOutcome::fromReceipt(&response.payload)?;
-    if outcome.receipt() != response.payload {
-        return Err(conflict());
+    let Outcome = ModelOutcome::FromReceipt(&Response.Payload)?;
+    if Outcome.Receipt() != Response.Payload {
+        return Err(Conflict());
     }
-    ValidateDocument("ModelInferenceResult", &json!(outcome.result)).map_err(invalid)?;
-    if !matches!(outcome.result, ModelInferenceResult::Candidates(_)) {
-        return Err(conflict());
+    ValidateDocument("ModelInferenceResult", &json!(Outcome.Result)).map_err(Invalid)?;
+    if !matches!(Outcome.Result, ModelInferenceResult::Candidates(_)) {
+        return Err(Conflict());
     }
-    Ok(outcome)
+    Ok(Outcome)
 }
 
-async fn authorize(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attemptId: &str,
-    authority: &DispatchAuthority,
+async fn Authorize(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    AttemptId: &str,
+    Authority: &DispatchAuthority,
 ) -> Result<GatewayAttempt> {
-    let attempt = attemptTransaction(transaction, attemptId).await?;
-    let mut call = callTransaction(transaction, &attempt.callId).await?;
-    if call.spec.intent.owner != authority.owner {
-        return Err(Fault::new(
-            "gateway.owner",
+    let Attempt = AttemptTransaction(Transaction, AttemptId).await?;
+    let mut Call = CallTransaction(Transaction, &Attempt.CallId).await?;
+    if Call.Spec.Intent.Owner != Authority.Owner {
+        return Err(Fault::New(
+            "Gateway.Owner",
             "Candidate result belongs to another execution",
         ));
     }
     // Recovery may replace the worker epoch, but only its current journal can act.
-    call.spec.intent.executionFence = authority.fence.clone();
-    Execution::authorizeCall(transaction, &call.spec).await?;
-    Execution::checkWorkspace(transaction, &call).await?;
-    Ok(attempt)
+    Call.Spec.Intent.ExecutionFence = Authority.Fence.clone();
+    Execution::AuthorizeCall(Transaction, &Call.Spec).await?;
+    Execution::CheckWorkspace(Transaction, &Call).await?;
+    Ok(Attempt)
 }
 
-pub(super) async fn notice(
-    transaction: &mut Transaction<'_, Sqlite>,
-    owner: &GatewayCallOwner,
-    kind: &str,
-    payload: Value,
+pub(super) async fn Notice(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Owner: &GatewayCallOwner,
+    Kind: &str,
+    Payload: Value,
 ) -> Result<()> {
-    let (session, run) = match owner {
-        GatewayCallOwner::Run(owner) => (&owner.sessionId, Some(owner.runId.as_str())),
-        GatewayCallOwner::Agent(owner) => (&owner.sessionId, None),
-        GatewayCallOwner::Workflow(owner) => (&owner.sessionId, None),
+    let (Session, Run) = match Owner {
+        GatewayCallOwner::Run(Owner) => (&Owner.SessionId, Some(Owner.RunId.as_str())),
+        GatewayCallOwner::Agent(Owner) => (&Owner.SessionId, None),
+        GatewayCallOwner::Workflow(Owner) => (&Owner.SessionId, None),
         _ => return Ok(()),
     };
-    eventTransaction(transaction, session, run, None, kind, payload).await?;
+    EventTransaction(Transaction, Session, Run, None, Kind, Payload).await?;
     Ok(())
 }
 
 /// The response, pending decision and recovery source anchor share one commit.
-pub(super) async fn ensure(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &GatewayAttempt,
-    acceptingResponse: bool,
+pub(super) async fn Ensure(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &GatewayAttempt,
+    AcceptingResponse: bool,
 ) -> Result<CandidateSelection> {
-    let attemptId = attempt.attemptId.as_str();
-    let owner = callTransaction(transaction, &attempt.callId)
+    let AttemptId = Attempt.AttemptId.as_str();
+    let Owner = CallTransaction(Transaction, &Attempt.CallId)
         .await?
-        .spec
-        .intent
-        .owner;
-    if let Some(saved) = load(transaction, attemptId).await? {
-        return Ok(saved);
+        .Spec
+        .Intent
+        .Owner;
+    if let Some(Saved) = Load(Transaction, AttemptId).await? {
+        return Ok(Saved);
     }
-    let outcome = receipt(transaction, attemptId).await?;
-    let ModelInferenceResult::Candidates(result) = &outcome.result else {
+    let Outcome = Receipt(Transaction, AttemptId).await?;
+    let ModelInferenceResult::Candidates(Result) = &Outcome.Result else {
         unreachable!()
     };
-    let GatewayTargetRef::Model(target) = &attempt.decision.target.target else {
-        return Err(conflict());
+    let GatewayTargetRef::Model(Target) = &Attempt.Decision.Target.Target else {
+        return Err(Conflict());
     };
-    let body: Option<String> = sqlx::query_scalar(
-        "SELECT Body FROM Configs WHERE Kind='bindings' AND Id=? AND Revision=?",
+    let Body: Option<String> = sqlx::query_scalar(
+        "SELECT Body FROM Configs WHERE Kind='Bindings' AND Id=? AND Revision=?",
     )
-    .bind(&target.reference.id)
-    .bind(target.reference.revision as i64)
-    .fetch_optional(&mut **transaction)
+    .bind(&Target.Reference.Id)
+    .bind(Target.Reference.Revision as i64)
+    .fetch_optional(&mut **Transaction)
     .await
-    .map_err(database)?;
-    let binding: ModelBinding = decode(&body.ok_or_else(conflict)?)?;
-    let recipe = binding.recipe.as_ref().ok_or_else(conflict)?;
-    let policy = recipe.candidateSelection.as_ref().ok_or_else(conflict)?;
-    if ArmillaryCore::singleMessageProfile(&recipe.profile)
-        || attempt.decision.target.profile.as_ref() != Some(&recipe.profile)
-        || binding.instance != attempt.decision.target.instance
-        || attempt.decision.target.model.as_ref() != Some(&binding.providerModel)
+    .map_err(Database)?;
+    let Binding: ModelBinding = Decode(&Body.ok_or_else(Conflict)?)?;
+    let Recipe = Binding.Recipe.as_ref().ok_or_else(Conflict)?;
+    let Policy = Recipe.CandidateSelection.as_ref().ok_or_else(Conflict)?;
+    if ArmillaryCore::SingleMessageProfile(&Recipe.Profile)
+        || Attempt.Decision.Target.Profile.as_ref() != Some(&Recipe.Profile)
+        // A stored binding names its instance by ID; the decision records the revision it used.
+        || Binding.Instance.Id != Attempt.Decision.Target.Instance.Id
+        || Attempt.Decision.Target.Model.as_ref() != Some(&Binding.ProviderModel)
     {
-        return Err(conflict());
+        return Err(Conflict());
     }
     // Ambiguous candidate identities must not be made executable by a choice.
-    let mut ids = std::collections::BTreeSet::new();
-    let mut indices = std::collections::BTreeSet::new();
-    let mut messages = std::collections::BTreeSet::new();
-    for candidate in &result.candidates {
-        if !ids.insert(&candidate.id)
-            || !indices.insert(candidate.index)
-            || !messages.insert(&candidate.message.id)
+    let mut Ids = std::collections::BTreeSet::new();
+    let mut Indices = std::collections::BTreeSet::new();
+    let mut Messages = std::collections::BTreeSet::new();
+    for Candidate in &Result.Candidates {
+        if !Ids.insert(&Candidate.Id)
+            || !Indices.insert(Candidate.Index)
+            || !Messages.insert(&Candidate.Message.Id)
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
     }
-    let saved = CandidateSelection {
-        attemptId: attemptId.into(),
-        resultId: result.id.clone(),
-        resultDigest: responseDigest(&outcome.receipt())?,
-        policy: policy.clone(),
-        candidateId: None,
+    let Saved = CandidateSelection {
+        AttemptId: AttemptId.into(),
+        ResultId: Result.Id.clone(),
+        ResultDigest: ResponseDigest(&Outcome.Receipt())?,
+        Policy: Policy.clone(),
+        CandidateId: None,
     };
     sqlx::query("INSERT INTO ModelCandidateSelections(AttemptId,Body) VALUES(?,?)")
-        .bind(attemptId)
-        .bind(bounded(
-            &saved,
-            crate::Limits::GATEWAY_CANDIDATE_SELECTION_BYTES,
+        .bind(AttemptId)
+        .bind(Bounded(
+            &Saved,
+            crate::Limits::GatewayCandidateSelectionBytes,
         )?)
-        .execute(&mut **transaction)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    if acceptingResponse && let GatewayCallOwner::Run(owner) = &owner {
-        let source = crate::Compaction::projection(transaction, &owner.sessionId).await?;
+        .map_err(Database)?;
+    if AcceptingResponse && let GatewayCallOwner::Run(Owner) = &Owner {
+        let Source = crate::Compaction::Projection(Transaction, &Owner.SessionId).await?;
         sqlx::query(
             "INSERT INTO ModelCandidateRunAnchors(AttemptId,RunId,SourceDigest) VALUES(?,?,?)",
         )
-        .bind(attemptId)
-        .bind(&owner.runId)
-        .bind(ArmillaryCore::Compaction::sourceDigest(&source))
-        .execute(&mut **transaction)
+        .bind(AttemptId)
+        .bind(&Owner.RunId)
+        .bind(ArmillaryCore::Compaction::SourceDigest(&Source))
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
     }
-    if matches!(policy, ModelCandidateSelection::Manual(_)) {
-        notice(transaction, &owner, "extension.model.selectionRequired", json!({
-            "owner":owner,"attemptId":attemptId,"resultId":saved.resultId,"resultDigest":saved.resultDigest,
-            "candidates":result.candidates.iter().map(|candidate| json!({"id":candidate.id,"index":candidate.index})).collect::<Vec<_>>()
+    if matches!(Policy, ModelCandidateSelection::Manual(_)) {
+        Notice(Transaction, &Owner, "Extension.Model.SelectionRequired", json!({
+            "Owner":Owner,"AttemptId":AttemptId,"ResultId":Saved.ResultId,"ResultDigest":Saved.ResultDigest,
+            "Candidates":Result.Candidates.iter().map(|Candidate| json!({"Id":Candidate.Id,"Index":Candidate.Index})).collect::<Vec<_>>()
         })).await?;
     }
-    Ok(saved)
+    Ok(Saved)
 }
 
 impl Store {
     /// Internal execution port; public commands resolve ownership and authority on the server.
-    pub async fn acceptCandidateSelection(
+    pub async fn AcceptCandidateSelection(
         &self,
-        attemptId: &str,
-        authority: &DispatchAuthority,
+        AttemptId: &str,
+        Authority: &DispatchAuthority,
     ) -> Result<CandidateSelection> {
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let attempt = authorize(&mut transaction, attemptId, authority).await?;
-        let saved = ensure(&mut transaction, &attempt, false).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(saved)
+            .map_err(Database)?;
+        let Attempt = Authorize(&mut Transaction, AttemptId, Authority).await?;
+        let Saved = Ensure(&mut Transaction, &Attempt, false).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Saved)
     }
 
-    pub async fn candidateSelection(
+    pub async fn CandidateSelection(
         &self,
-        attemptId: &str,
-        authority: &DispatchAuthority,
+        AttemptId: &str,
+        Authority: &DispatchAuthority,
     ) -> Result<CandidateSelection> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        authorize(&mut transaction, attemptId, authority).await?;
-        load(&mut transaction, attemptId).await?.ok_or_else(|| {
-            Fault::new(
-                "model.selectionMissing",
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        Authorize(&mut Transaction, AttemptId, Authority).await?;
+        Load(&mut Transaction, AttemptId).await?.ok_or_else(|| {
+            Fault::New(
+                "Model.SelectionMissing",
                 "Candidate selection is not accepted",
             )
         })
@@ -212,81 +213,81 @@ impl Store {
 
     /// Compare-and-set against the full result digest. Exact retries are idempotent;
     /// concurrent, stale and different choices never overwrite the first decision.
-    pub async fn chooseCandidate(
+    pub async fn ChooseCandidate(
         &self,
-        attemptId: &str,
-        resultDigest: &str,
-        candidateId: &str,
-        authority: &DispatchAuthority,
+        AttemptId: &str,
+        ResultDigest: &str,
+        CandidateId: &str,
+        Authority: &DispatchAuthority,
     ) -> Result<CandidateSelection> {
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        authorize(&mut transaction, attemptId, authority).await?;
-        let mut saved = load(&mut transaction, attemptId).await?.ok_or_else(|| {
-            Fault::new(
-                "model.selectionMissing",
+            .map_err(Database)?;
+        Authorize(&mut Transaction, AttemptId, Authority).await?;
+        let mut Saved = Load(&mut Transaction, AttemptId).await?.ok_or_else(|| {
+            Fault::New(
+                "Model.SelectionMissing",
                 "Candidate selection is not accepted",
             )
         })?;
-        if saved.resultDigest != resultDigest
-            || saved
-                .candidateId
+        if Saved.ResultDigest != ResultDigest
+            || Saved
+                .CandidateId
                 .as_deref()
-                .is_some_and(|id| id != candidateId)
+                .is_some_and(|Id| Id != CandidateId)
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        if matches!(saved.policy, ModelCandidateSelection::Model(_)) {
-            return Err(Fault::new(
-                "model.selectorEvidenceRequired",
+        if matches!(Saved.Policy, ModelCandidateSelection::Model(_)) {
+            return Err(Fault::New(
+                "Model.SelectorEvidenceRequired",
                 "Model selection requires a durable admitted selector result",
             ));
         }
-        if saved.candidateId.is_some() {
-            return Ok(saved);
+        if Saved.CandidateId.is_some() {
+            return Ok(Saved);
         }
-        saved.candidateId = Some(candidateId.into());
-        saved.output(&receipt(&mut transaction, attemptId).await?)?;
+        Saved.CandidateId = Some(CandidateId.into());
+        Saved.Output(&Receipt(&mut Transaction, AttemptId).await?)?;
         sqlx::query("UPDATE ModelCandidateSelections SET Body=? WHERE AttemptId=?")
-            .bind(bounded(
-                &saved,
-                crate::Limits::GATEWAY_CANDIDATE_SELECTION_BYTES,
+            .bind(Bounded(
+                &Saved,
+                crate::Limits::GatewayCandidateSelectionBytes,
             )?)
-            .bind(attemptId)
-            .execute(&mut **transaction)
+            .bind(AttemptId)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        notice(&mut transaction, &authority.owner, "extension.model.candidateSelected", json!({
-            "owner":authority.owner,"attemptId":attemptId,"resultId":saved.resultId,"resultDigest":saved.resultDigest,"candidateId":candidateId
+            .map_err(Database)?;
+        Notice(&mut Transaction, &Authority.Owner, "Extension.Model.CandidateSelected", json!({
+            "Owner":Authority.Owner,"AttemptId":AttemptId,"ResultId":Saved.ResultId,"ResultDigest":Saved.ResultDigest,"CandidateId":CandidateId
         })).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(saved)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Saved)
     }
 }
 
 /// Inside the same transaction that publishes the chosen message and settles its
 /// reservation. A forged branch or discounted token charge rolls back everything.
-pub(super) async fn confirm(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &str,
-    outcome: &ModelOutcome,
-    output: &ModelOutput,
+pub(super) async fn Confirm(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &str,
+    Outcome: &ModelOutcome,
+    Output: &ModelOutput,
 ) -> Result<()> {
-    let saved = load(transaction, attempt).await?.ok_or_else(|| {
-        Fault::new(
-            "model.selectionRequired",
+    let Saved = Load(Transaction, Attempt).await?.ok_or_else(|| {
+        Fault::New(
+            "Model.SelectionRequired",
             "Candidate result has no durable decision",
         )
     })?;
-    if saved.attemptId != attempt {
-        return Err(conflict());
+    if Saved.AttemptId != Attempt {
+        return Err(Conflict());
     }
-    let selected = saved.output(outcome)?;
-    if selected.message != output.message || selected.outputTokens != output.outputTokens {
-        return Err(conflict());
+    let Selected = Saved.Output(Outcome)?;
+    if Selected.Message != Output.Message || Selected.OutputTokens != Output.OutputTokens {
+        return Err(Conflict());
     }
     Ok(())
 }

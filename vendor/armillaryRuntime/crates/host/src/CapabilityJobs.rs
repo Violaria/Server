@@ -1,18 +1,18 @@
 use crate::*;
 use ArmillaryCore::Gateway::Ledger::GatewayLedger;
-use ArmillaryCore::{JobExecutor, JobExecutorSpec, JobOutput, digest};
+use ArmillaryCore::{Digest, JobExecutor, JobExecutorSpec, JobOutput};
 use async_trait::async_trait;
 pub(crate) struct CapabilityJob(pub Arc<CapabilityRouting::Capabilities>);
 
 impl CapabilityJob {
-    async fn attempt(&self, context: &ArmillaryCore::JobContext) -> Result<Option<GatewayAttempt>> {
-        let owner = GatewayCallOwner::Job(GatewayJobOwner {
-            kind: "job".into(),
-            sessionId: context.sessionId.clone(),
-            jobId: context.jobId.clone(),
+    async fn Attempt(&self, Context: &ArmillaryCore::JobContext) -> Result<Option<GatewayAttempt>> {
+        let Owner = GatewayCallOwner::Job(GatewayJobOwner {
+            Kind: "Job".into(),
+            SessionId: Context.SessionId.clone(),
+            JobId: Context.JobId.clone(),
         });
-        let id = ArmillaryCore::Gateway::Ledger::capabilityCallId(&owner, &context.callId);
-        self.0.store.latestGatewayAttempt(&id).await
+        let Id = ArmillaryCore::Gateway::Ledger::CapabilityCallId(&Owner, &Context.CallId);
+        self.0.Store.LatestGatewayAttempt(&Id).await
     }
 }
 #[async_trait]
@@ -20,165 +20,165 @@ impl JobExecutor for CapabilityJob {
     fn RegisteredClass(&self) -> ArmillaryCore::ExecutionClass {
         ArmillaryCore::ExecutionClass::Capability
     }
-    fn specification(&self) -> JobExecutorSpec {
+    fn Specification(&self) -> JobExecutorSpec {
         JobExecutorSpec {
-            kind: "capability".into(),
-            inputSchema: CapabilityRouting::genericInput(),
-            implementationDigest: digest(b"armillaryCapabilityJob"),
+            Kind: "Capability".into(),
+            InputSchema: CapabilityRouting::GenericInput(),
+            ImplementationDigest: Digest(b"armillaryCapabilityJob"),
         }
     }
-    fn specificationFor(&self, snapshot: &SessionSnapshot) -> Option<JobExecutorSpec> {
-        if snapshot.capabilityBindings.as_ref().is_none_or(|bindings| {
-            bindings
+    fn SpecificationFor(&self, Snapshot: &SessionSnapshot) -> Option<JobExecutorSpec> {
+        if Snapshot.CapabilityBindings.as_ref().is_none_or(|Bindings| {
+            Bindings
                 .values()
-                .all(|binding| binding.capability.sideEffect != SideEffect::None)
+                .all(|Binding| Binding.Capability.SideEffect != SideEffect::None)
         }) {
             return None;
         }
         Some(JobExecutorSpec {
-            inputSchema: CapabilityRouting::inputSchema(snapshot),
-            ..self.specification()
+            InputSchema: CapabilityRouting::JobInputSchema(Snapshot),
+            ..self.Specification()
         })
     }
-    async fn prepare(&self, context: &SessionContext, input: &Value) -> Result<JobPlan> {
-        let request: CapabilityCall = serde_json::from_value(input.clone())
-            .map_err(|error| Fault::new("capability.input", error.to_string()))?;
-        let resolved = self.0.resolve(context, &request)?;
-        if resolved.capability.sideEffect != SideEffect::None {
-            return Err(Fault::new(
-                "capability.jobRequired",
+    async fn Prepare(&self, Context: &SessionContext, Input: &Value) -> Result<JobPlan> {
+        let Request: CapabilityCall = serde_json::from_value(Input.clone())
+            .map_err(|Error| Fault::New("Capability.Input", Error.to_string()))?;
+        let Resolved = self.0.Resolve(Context, &Request)?;
+        if Resolved.Capability.SideEffect != SideEffect::None {
+            return Err(Fault::New(
+                "Capability.JobRequired",
                 "Select the binding's tracked rendering Job",
             ));
         }
         Ok(JobPlan {
-            kind: "capability".into(),
-            executorDigest: self.specification().implementationDigest,
-            sideEffect: if self.0.driver(&resolved.instance.driver)?.remote().is_some() {
+            Kind: "Capability".into(),
+            ExecutorDigest: self.Specification().ImplementationDigest,
+            SideEffect: if self.0.Driver(&Resolved.Instance.Driver)?.Remote().is_some() {
                 SideEffect::Reconcile
             } else {
                 SideEffect::None
             },
-            input: input.clone(),
-            prepared: json!(resolved),
-            timeoutSeconds: resolved.binding.timeoutSeconds,
-            outputLimitBytes: crate::Limits::JOB_OUTPUT_BYTES,
+            Input: Input.clone(),
+            Prepared: json!(Resolved),
+            TimeoutSeconds: Resolved.Binding.TimeoutSeconds,
+            OutputLimitBytes: crate::Limits::JobOutputBytes,
         })
     }
-    fn resource(&self, plan: &JobPlan) -> Result<Option<ArmillaryCore::JobResource>> {
-        let resolved: ResolvedCapability = serde_json::from_value(plan.prepared.clone())
-            .map_err(|error| Fault::new("job.plan", error.to_string()))?;
+    fn Resource(&self, Plan: &JobPlan) -> Result<Option<ArmillaryCore::JobResource>> {
+        let Resolved: ResolvedCapability = serde_json::from_value(Plan.Prepared.clone())
+            .map_err(|Error| Fault::New("Job.Plan", Error.to_string()))?;
         Ok(Some(ArmillaryCore::JobResource {
-            scheduler: self.0.scheduler.clone(),
-            group: resolved.instance.resourceGroup,
-            capacity: resolved.instance.maxConcurrency,
+            Scheduler: self.0.Scheduler.clone(),
+            Group: Resolved.Instance.ResourceGroup,
+            Capacity: Resolved.Instance.MaxConcurrency,
         }))
     }
 
-    fn recoverable(&self) -> bool {
+    fn Recoverable(&self) -> bool {
         true
     }
-    async fn bind(
+    async fn Bind(
         &self,
-        _context: &ArmillaryCore::JobContext,
-        plan: &JobPlan,
+        _Context: &ArmillaryCore::JobContext,
+        Plan: &JobPlan,
     ) -> Result<Option<JobBinding>> {
-        if plan.sideEffect != SideEffect::Reconcile {
+        if Plan.SideEffect != SideEffect::Reconcile {
             return Ok(None);
         }
         Ok(Some(JobBinding {
-            executorDigest: plan.executorDigest.clone(),
-            expiresAt: crate::MemoryIndexMaintenance::now() + plan.timeoutSeconds * 1000,
-            value: plan.input.clone(),
+            ExecutorDigest: Plan.ExecutorDigest.clone(),
+            ExpiresAt: crate::MemoryIndexMaintenance::Now() + Plan.TimeoutSeconds * 1000,
+            Value: Plan.Input.clone(),
         }))
     }
-    async fn observe(
+    async fn Observe(
         &self,
-        context: &ArmillaryCore::JobContext,
-        _after: &str,
+        Context: &ArmillaryCore::JobContext,
+        _After: &str,
     ) -> Result<JobObservation> {
-        let attempt = self.attempt(context).await?.ok_or_else(|| {
-            Fault::new(
-                "job.bindingMissing",
+        let Attempt = self.Attempt(Context).await?.ok_or_else(|| {
+            Fault::New(
+                "Job.BindingMissing",
                 "No gateway attempt is recorded for this Job",
             )
         })?;
-        let RemoteId = attempt.remoteCapabilityId.ok_or_else(|| {
-            Fault::new(
-                "gateway.reconcileRequired",
+        let RemoteId = Attempt.RemoteCapabilityId.ok_or_else(|| {
+            Fault::New(
+                "Gateway.ReconcileRequired",
                 "No confirmed remote task ID to adopt",
             )
         })?;
         Ok(JobObservation {
-            value: json!({"remoteId": RemoteId, "gatewayState": attempt.state}),
-            text: RemoteId,
-            truncated: false,
+            Value: json!({"RemoteId": RemoteId, "GatewayState": Attempt.State}),
+            Text: RemoteId,
+            Truncated: false,
         })
     }
-    async fn stop(&self, context: &ArmillaryCore::JobContext) -> Result<()> {
-        let Some(checkpoint) = &context.binding else {
+    async fn Stop(&self, Context: &ArmillaryCore::JobContext) -> Result<()> {
+        let Some(Checkpoint) = &Context.Binding else {
             return Ok(());
         };
-        let request: CapabilityCall = serde_json::from_value(checkpoint.value.clone())
-            .map_err(|_| Fault::new("job.bindingConflict", "Invalid capability checkpoint"))?;
-        let resolved = self.0.resolve(context, &request)?;
-        if let Some(attempt) = self.attempt(context).await? {
-            if let Some(remoteId) = attempt.remoteCapabilityId {
-                let remote = self
+        let Request: CapabilityCall = serde_json::from_value(Checkpoint.Value.clone())
+            .map_err(|_| Fault::New("Job.BindingConflict", "Invalid capability checkpoint"))?;
+        let Resolved = self.0.Resolve(Context, &Request)?;
+        if let Some(Attempt) = self.Attempt(Context).await? {
+            if let Some(RemoteId) = Attempt.RemoteCapabilityId {
+                let Remote = self
                     .0
-                    .driver(&resolved.instance.driver)?
-                    .remote()
+                    .Driver(&Resolved.Instance.Driver)?
+                    .Remote()
                     .ok_or_else(|| {
-                        Fault::new(
-                            "binding.driverChanged",
+                        Fault::New(
+                            "Binding.DriverChanged",
                             "Remote capability driver is unavailable",
                         )
                     })?;
-                remote.cancel(resolved, &remoteId).await?;
-            } else if attempt.dispatchedAtUnixMs.is_some()
-                && attempt.state != GatewayAttemptState::Settled
+                Remote.Cancel(Resolved, &RemoteId).await?;
+            } else if Attempt.DispatchedAtUnixMs.is_some()
+                && Attempt.State != GatewayAttemptState::Settled
             {
-                return Err(Fault::new(
-                    "gateway.reconcileRequired",
+                return Err(Fault::New(
+                    "Gateway.ReconcileRequired",
                     "A submitted task has no confirmed remote ID",
                 ));
             }
         }
         Ok(())
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        context: &ArmillaryCore::JobContext,
-        plan: &JobPlan,
-        _output: Arc<dyn JobOutput>,
+        Context: &ArmillaryCore::JobContext,
+        Plan: &JobPlan,
+        _Output: Arc<dyn JobOutput>,
     ) -> Result<JobOutcome> {
-        let current = self.prepare(context, &plan.input).await?;
-        if &current != plan {
-            return Err(Fault::new(
-                "job.previewChanged",
+        let Current = self.Prepare(Context, &Plan.Input).await?;
+        if &Current != Plan {
+            return Err(Fault::New(
+                "Job.PreviewChanged",
                 "Capability plan differs from approved bindings",
             ));
         }
-        let request: CapabilityCall = serde_json::from_value(plan.input.clone())
-            .map_err(|error| Fault::new("capability.input", error.to_string()))?;
-        let authority = ArmillaryCore::Gateway::Ledger::DispatchAuthority {
-            owner: GatewayCallOwner::Job(GatewayJobOwner {
-                kind: "job".into(),
-                sessionId: context.sessionId.clone(),
-                jobId: context.jobId.clone(),
+        let Request: CapabilityCall = serde_json::from_value(Plan.Input.clone())
+            .map_err(|Error| Fault::New("Capability.Input", Error.to_string()))?;
+        let Authority = ArmillaryCore::Gateway::Ledger::DispatchAuthority {
+            Owner: GatewayCallOwner::Job(GatewayJobOwner {
+                Kind: "Job".into(),
+                SessionId: Context.SessionId.clone(),
+                JobId: Context.JobId.clone(),
             }),
-            fence: None,
+            Fence: None,
         };
-        let result = self
+        let Result = self
             .0
-            .callOwned(context, &context.callId, &request, &authority)
+            .CallOwned(Context, &Context.CallId, &Request, &Authority)
             .await?;
         Ok(JobOutcome {
-            artifacts: std::iter::once(result.output.clone())
-                .chain(result.artifacts.iter().flatten().cloned())
+            Artifacts: std::iter::once(Result.Output.clone())
+                .chain(Result.Artifacts.iter().flatten().cloned())
                 .collect(),
-            content: json!(result),
-            isError: false,
-            receipt: None,
+            Content: json!(Result),
+            IsError: false,
+            Receipt: None,
         })
     }
 }

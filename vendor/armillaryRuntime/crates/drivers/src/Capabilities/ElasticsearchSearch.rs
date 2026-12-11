@@ -2,226 +2,226 @@
 use super::*;
 
 pub struct Elasticsearch {
-    pub transport: Arc<HttpTransport>,
+    pub Transport: Arc<HttpTransport>,
 }
 /// Characters of one highlighted part of a document, and parts taken from it.
-const FRAGMENT_CHARACTERS: u64 = 800;
-const FRAGMENTS: u64 = 3;
+const FragmentCharacters: u64 = 800;
+const Fragments: u64 = 3;
 
-fn field(value: &Value) -> bool {
-    value.as_str().is_some_and(|name| {
-        !name.is_empty()
-            && name.len() <= 256
-            && name
+fn Field(Value: &Value) -> bool {
+    Value.as_str().is_some_and(|Name| {
+        !Name.is_empty()
+            && Name.len() <= 256
+            && Name
                 .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"_.@-".contains(&byte))
+                .all(|Byte| Byte.is_ascii_alphanumeric() || b"_.@-".contains(&Byte))
     })
 }
 /// An index name or pattern; a path separator would reach another API.
-fn index(value: &Value) -> bool {
-    value.as_str().is_some_and(|name| {
-        !name.is_empty()
-            && name.len() <= 255
-            && !name.starts_with(['_', '-', '.'])
-            && name.bytes().all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_.*,-".contains(&byte)
+fn Index(Value: &Value) -> bool {
+    Value.as_str().is_some_and(|Name| {
+        !Name.is_empty()
+            && Name.len() <= 255
+            && !Name.starts_with(['_', '-', '.'])
+            && Name.bytes().all(|Byte| {
+                Byte.is_ascii_lowercase() || Byte.is_ascii_digit() || b"_.*,-".contains(&Byte)
             })
     })
 }
-fn plain(value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Array(items) => Some(
-            items
+fn Plain(Value: &Value) -> Option<String> {
+    match Value {
+        Value::String(Text) => Some(Text.clone()),
+        Value::Array(Items) => Some(
+            Items
                 .iter()
-                .filter_map(plain)
+                .filter_map(Plain)
                 .collect::<Vec<_>>()
                 .join("\n"),
         ),
-        Value::Number(number) => Some(number.to_string()),
+        Value::Number(Number) => Some(Number.to_string()),
         _ => None,
     }
 }
 /// A document's value at a field, stored under its path or nested along it.
-fn at<'a>(source: &'a Value, name: &str) -> Option<&'a Value> {
-    source.get(name).or_else(|| {
-        let mut value = source;
-        for part in name.split('.') {
-            value = value.get(part)?;
+fn At<'a>(Source: &'a Value, Name: &str) -> Option<&'a Value> {
+    Source.get(Name).or_else(|| {
+        let mut Value = Source;
+        for Part in Name.split('.') {
+            Value = Value.get(Part)?;
         }
-        Some(value)
+        Some(Value)
     })
 }
 impl Provider for Elasticsearch {
-    const ID: &'static str = "Elasticsearch";
-    const CAPABILITY: &'static str = "text.retrieve";
-    const FAMILY: &'static str = "elasticsearch";
-    const MODEL: bool = false;
+    const Id: &'static str = "Elasticsearch";
+    const Capability: &'static str = "Text.Retrieve";
+    const Family: &'static str = "Elasticsearch";
+    const Model: bool = false;
     /// 401 and 403 refuse a credential, 429 a full search queue.
-    const REFUSALS: &'static [u16] = &[401, 403, 429];
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Refusals: &'static [u16] = &[401, 403, 429];
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
     /// A secret with a colon is a user and password, any other an API key.
-    fn authorize(
+    fn Authorize(
         &self,
-        request: reqwest::RequestBuilder,
-        secret: String,
+        Request: reqwest::RequestBuilder,
+        Secret: String,
     ) -> reqwest::RequestBuilder {
-        match secret.split_once(':') {
-            Some((user, password)) => request.basic_auth(user, Some(password)),
-            None => request.header("authorization", format!("ApiKey {secret}")),
+        match Secret.split_once(':') {
+            Some((User, Password)) => Request.basic_auth(User, Some(Password)),
+            None => Request.header("authorization", format!("ApiKey {Secret}")),
         }
     }
-    fn probeEndpoint(&self, instance: &BackendInstance) -> Option<String> {
-        Some(instance.endpoint.clone())
+    fn ProbeEndpoint(&self, Instance: &BackendInstance) -> Option<String> {
+        Some(Instance.Endpoint.clone())
     }
-    fn parameters(&self, parameters: &serde_json::Map<String, Value>) -> Result<()> {
-        for required in ["index", "textFields"] {
-            if !parameters.contains_key(required) {
-                return Err(Fault::new(
-                    "binding.parameters",
+    fn Parameters(&self, Parameters: &serde_json::Map<String, Value>) -> Result<()> {
+        for Required in ["Index", "TextFields"] {
+            if !Parameters.contains_key(Required) {
+                return Err(Fault::New(
+                    "Binding.Parameters",
                     "An Elasticsearch knowledge base names its index and the text fields to search",
                 )
-                .param("parameter", required));
+                .Param("Parameter", Required));
             }
         }
-        for (key, value) in parameters {
-            let valid = match key.as_str() {
-                "index" => index(value),
+        for (Key, Value) in Parameters {
+            let Valid = match Key.as_str() {
+                "Index" => Index(Value),
                 // A field, or a field and the weight of its matches.
-                "textFields" => value.as_array().is_some_and(|items| {
-                    (1..=32).contains(&items.len())
-                        && items.iter().all(|item| {
-                            item.as_str().is_some_and(|text| {
-                                let (name, weight) = text.split_once('^').unwrap_or((text, "1"));
-                                field(&json!(name))
-                                    && weight
+                "TextFields" => Value.as_array().is_some_and(|Items| {
+                    (1..=32).contains(&Items.len())
+                        && Items.iter().all(|Item| {
+                            Item.as_str().is_some_and(|Text| {
+                                let (Name, Weight) = Text.split_once('^').unwrap_or((Text, "1"));
+                                Field(&json!(Name))
+                                    && Weight
                                         .parse::<f64>()
-                                        .is_ok_and(|weight| weight > 0.0 && weight <= 1000.0)
+                                        .is_ok_and(|Weight| Weight > 0.0 && Weight <= 1000.0)
                             })
                         })
                 }),
-                "titleField" | "locationField" | "urlField" => field(value),
-                "filter" => value.is_object(),
-                _ => knowledgeParameter(key, value),
+                "TitleField" | "LocationField" | "UrlField" => Field(Value),
+                "Filter" => Value.is_object(),
+                _ => KnowledgeParameter(Key, Value),
             };
-            if !valid {
-                return Err(unsupportedParameter(key));
+            if !Valid {
+                return Err(UnsupportedParameter(Key));
             }
         }
         Ok(())
     }
-    fn request(
+    fn Request(
         &self,
-        resolved: &ResolvedCapability,
-        _model: &str,
-        input: &Value,
+        Resolved: &ResolvedCapability,
+        _Model: &str,
+        Input: &Value,
     ) -> Result<(String, Value)> {
-        let parameters = &resolved.binding.parameters;
-        let (query, limit) = retrieval(input, parameters)?;
-        let fields = textFields(parameters);
-        let mut search = json!({"bool":{"must":[{"multi_match":{
-            "query": query,
-            "fields": parameters["textFields"],
+        let Parameters = &Resolved.Binding.Parameters;
+        let (Query, Limit) = Retrieval(Input, Parameters)?;
+        let Fields = TextFields(Parameters);
+        let mut Search = json!({"bool":{"must":[{"multi_match":{
+            "query": Query,
+            "fields": Parameters["TextFields"],
             "type": "best_fields",
             "tie_breaker": 0.3,
         }}]}});
-        if let Some(filter) = parameters.get("filter") {
-            search["bool"]["filter"] = json!([filter]);
+        if let Some(Filter) = Parameters.get("Filter") {
+            Search["bool"]["filter"] = json!([Filter]);
         }
-        let mut source = fields.clone();
-        for name in ["titleField", "locationField", "urlField"] {
-            source.extend(parameters[name].as_str().map(str::to_owned));
+        let mut Source = Fields.clone();
+        for Name in ["TitleField", "LocationField", "UrlField"] {
+            Source.extend(Parameters[Name].as_str().map(str::to_owned));
         }
-        let highlighted: serde_json::Map<_, _> =
-            fields.into_iter().map(|name| (name, json!({}))).collect();
-        let body = json!({
-            "size": limit,
-            "query": search,
-            "_source": source,
+        let Highlighted: serde_json::Map<_, _> =
+            Fields.into_iter().map(|Name| (Name, json!({}))).collect();
+        let Body = json!({
+            "size": Limit,
+            "query": Search,
+            "_source": Source,
             "highlight": {
                 "pre_tags": [""],
                 "post_tags": [""],
-                "fragment_size": FRAGMENT_CHARACTERS,
-                "number_of_fragments": FRAGMENTS,
-                "fields": highlighted,
+                "fragment_size": FragmentCharacters,
+                "number_of_fragments": Fragments,
+                "fields": Highlighted,
             },
         });
         Ok((
             format!(
                 "{}/{}/_search",
-                resolved.instance.endpoint.trim_end_matches('/'),
-                parameters["index"].as_str().expect("validated index")
+                Resolved.Instance.Endpoint.trim_end_matches('/'),
+                Parameters["Index"].as_str().expect("validated index")
             ),
-            body,
+            Body,
         ))
     }
-    fn usage(&self, _body: &Value) -> Value {
+    fn Usage(&self, _Body: &Value) -> Value {
         json!({})
     }
-    fn output(
+    fn Output(
         &self,
-        resolved: &ResolvedCapability,
-        input: &Value,
-        body: &Value,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
+        Body: &Value,
     ) -> Result<(Value, Value)> {
-        let parameters = &resolved.binding.parameters;
-        let (_, limit) = retrieval(input, parameters)?;
-        let fields = textFields(parameters);
-        let hits = body["hits"]["hits"]
+        let Parameters = &Resolved.Binding.Parameters;
+        let (_, Limit) = Retrieval(Input, Parameters)?;
+        let Fields = TextFields(Parameters);
+        let Hits = Body["hits"]["hits"]
             .as_array()
-            .ok_or_else(|| invalidOutput("Elasticsearch returned no hit list"))?;
-        let passages: Vec<_> = hits
+            .ok_or_else(|| InvalidOutput("Elasticsearch returned no hit list"))?;
+        let Passages: Vec<_> = Hits
             .iter()
-            .filter_map(|hit| {
-                let source = &hit["_source"];
-                let stated = |name: &str| {
-                    parameters[name]
+            .filter_map(|Hit| {
+                let Source = &Hit["_source"];
+                let Stated = |Name: &str| {
+                    Parameters[Name]
                         .as_str()
-                        .and_then(|name| at(source, name))
-                        .and_then(plain)
+                        .and_then(|Name| At(Source, Name))
+                        .and_then(Plain)
                 };
                 // The parts that match, or the document's own text.
-                let content = fields
+                let Content = Fields
                     .iter()
-                    .filter(|name| parameters["titleField"].as_str() != Some(name.as_str()))
-                    .find_map(|name| plain(&hit["highlight"][name]))
+                    .filter(|Name| Parameters["TitleField"].as_str() != Some(Name.as_str()))
+                    .find_map(|Name| Plain(&Hit["highlight"][Name]))
                     .or_else(|| {
-                        fields
+                        Fields
                             .iter()
                             .rev()
-                            .find_map(|name| at(source, name).and_then(plain))
+                            .find_map(|Name| At(Source, Name).and_then(Plain))
                     })?;
-                passage(
-                    &content,
-                    stated("titleField")
-                        .or_else(|| plain(&hit["_id"]))
+                Passage(
+                    &Content,
+                    Stated("TitleField")
+                        .or_else(|| Plain(&Hit["_id"]))
                         .as_deref(),
-                    stated("locationField").as_deref(),
-                    stated("urlField").as_deref(),
-                    hit["_score"].as_f64(),
+                    Stated("LocationField").as_deref(),
+                    Stated("UrlField").as_deref(),
+                    Hit["_score"].as_f64(),
                 )
             })
-            .take(limit as usize)
+            .take(Limit as usize)
             .collect();
-        let summary = json!({"passages":passages.len()});
-        Ok((json!({"passages":passages}), summary))
+        let Summary = json!({"Passages":Passages.len()});
+        Ok((json!({"Passages":Passages}), Summary))
     }
 }
 /// The names of the fields searched, without their weights.
-fn textFields(parameters: &Value) -> Vec<String> {
-    parameters["textFields"]
+fn TextFields(Parameters: &Value) -> Vec<String> {
+    Parameters["TextFields"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .map(|name| name.split('^').next().unwrap_or(name).to_owned())
+        .map(|Name| Name.split('^').next().unwrap_or(Name).to_owned())
         .collect()
 }
-capabilityDriver!(
+ImplementCapabilityDriver!(
     Elasticsearch,
-    ArmillaryCore::Gateway::Accounting::opaqueUsage
+    ArmillaryCore::Gateway::Accounting::OpaqueUsage
 );
 
 #[cfg(test)]
@@ -229,62 +229,62 @@ mod Tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    fn resolved(parameters: Value) -> ResolvedCapability {
+    fn Resolved(Parameters: Value) -> ResolvedCapability {
         serde_json::from_value(json!({
-            "capability":{"id":"text.retrieve","revision":1,"version":"1.0.0","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"parametersSchema":{"type":"object"},"streaming":false,"sideEffect":"none"},
-            "binding":{"id":"Notes","revision":1,"capability":{"id":"text.retrieve","revision":1},"instance":{"id":"i","revision":1},"parameters":parameters,"timeoutSeconds":5,"maxOutputBytes":65536},
+            "capability":{"id":"Text.Retrieve","revision":1,"version":"1.0.0","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"parametersSchema":{"type":"object"},"streaming":false,"sideEffect":"none"},
+            "binding":{"id":"Notes","revision":1,"capability":{"id":"Text.Retrieve","revision":1},"instance":{"id":"i","revision":1},"parameters":Parameters,"timeoutSeconds":5,"maxOutputBytes":65536},
             "instance":{"id":"i","revision":1,"driver":"Elasticsearch","endpoint":"http://127.0.0.1:1/","resourceGroup":"g","maxConcurrency":1,"parameters":{}},
             "driverDigest":"0".repeat(64)
         }))
         .unwrap()
     }
-    fn driver() -> Elasticsearch {
+    fn Driver() -> Elasticsearch {
         Elasticsearch {
-            transport: Arc::new(HttpTransport::new(BTreeMap::new()).unwrap()),
+            Transport: Arc::new(HttpTransport::New(BTreeMap::new()).unwrap()),
         }
     }
 
     #[test]
-    fn aQuerySearchesTheWeightedFieldsAndTheMatchingPartsBecomePassages() {
-        let base = resolved(json!({
-            "index":"notes","textFields":["title^2","meta.body"],
-            "titleField":"title","urlField":"link",
+    fn AQuerySearchesTheWeightedFieldsAndTheMatchingPartsBecomePassages() {
+        let Base = Resolved(json!({
+            "Index":"Notes","TextFields":["title^2","Meta.Body"],
+            "TitleField":"Title","UrlField":"Link",
         }));
-        validate(&driver(), &base).unwrap();
-        let (url, body) = request(&driver(), &base, &json!({"query":"backup","limit":3})).unwrap();
-        assert_eq!(url, "http://127.0.0.1:1/notes/_search");
-        assert_eq!(body["size"], 3);
+        Validate(&Driver(), &Base).unwrap();
+        let (Url, Body) = Request(&Driver(), &Base, &json!({"query":"backup","limit":3})).unwrap();
+        assert_eq!(Url, "http://127.0.0.1:1/notes/_search");
+        assert_eq!(Body["size"], 3);
         assert_eq!(
-            body["query"]["bool"]["must"][0]["multi_match"]["fields"],
+            Body["query"]["bool"]["must"][0]["multi_match"]["fields"],
             json!(["title^2", "meta.body"])
         );
-        let answer = json!({"hits":{"hits":[
+        let Answer = json!({"hits":{"hits":[
             {"_id":"1","_score":4.5,"_source":{"title":"Backups","link":"https://n/1","meta":{"body":"whole"}},
              "highlight":{"title":["Backups"],"meta.body":["daily backup"]}},
             {"_id":"2","_score":1.0,"_source":{"meta":{"body":"whole text"}}},
         ]}});
-        let (data, _) = driver()
-            .output(&base, &json!({"query":"backup"}), &answer)
+        let (Data, _) = Driver()
+            .Output(&Base, &json!({"query":"backup"}), &Answer)
             .unwrap();
         assert_eq!(
-            data,
-            json!({"passages":[
+            Data,
+            json!({"Passages":[
                 {"text":"daily backup","title":"Backups","url":"https://n/1","score":4.5},
                 {"text":"whole text","title":"2","score":1.0},
             ]})
         );
     }
     #[test]
-    fn anIndexNameCannotReachAnotherPath() {
-        for index in ["../_cluster", "_all", "a/b", "A", ""] {
+    fn AnIndexNameCannotReachAnotherPath() {
+        for Index in ["../_cluster", "_all", "a/b", "A", ""] {
             assert_eq!(
-                validate(
-                    &driver(),
-                    &resolved(json!({"index":index,"textFields":["body"]}))
+                Validate(
+                    &Driver(),
+                    &Resolved(json!({"index":Index,"textFields":["body"]}))
                 )
                 .unwrap_err()
-                .code,
-                "binding.parameters"
+                .Code,
+                "Binding.Parameters"
             );
         }
     }

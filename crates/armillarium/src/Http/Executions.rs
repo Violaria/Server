@@ -1,44 +1,44 @@
 //! Dedicated machine-to-machine execution routes.
 use super::*;
 
-pub(crate) async fn prepareExecution(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    body: Body,
+pub(crate) async fn PrepareExecution(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
 ) -> Api<ExecutionPreparation> {
-    let draft = parse(body, "ExecutionDraft")?;
-    Ok(Json(service.host.prepareExecution(&caller, &draft).await?))
+    let Draft = Parse(Body, "ExecutionDraft")?;
+    Ok(Json(Service.Host.PrepareExecution(&Caller, &Draft).await?))
 }
 
-pub(crate) async fn acceptExecution(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    body: Body,
+pub(crate) async fn AcceptExecution(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
 ) -> Api<ExecutionView> {
-    let ticket = parse(body, "ExecutionTicket")?;
-    Ok(Json(service.host.acceptExecution(&caller, &ticket).await?))
+    let Ticket = Parse(Body, "ExecutionTicket")?;
+    Ok(Json(Service.Host.AcceptExecution(&Caller, &Ticket).await?))
 }
 
-pub(crate) async fn getExecution(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(id): RoutePath<String>,
+pub(crate) async fn GetExecution(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
 ) -> Api<ExecutionView> {
-    Ok(Json(service.host.getExecution(&caller, &id).await?))
+    Ok(Json(Service.Host.GetExecution(&Caller, &Id).await?))
 }
 
-pub(crate) async fn renewExecution(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(id): RoutePath<String>,
+pub(crate) async fn RenewExecution(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
 ) -> Api<ExecutionView> {
-    Ok(Json(service.host.renewExecution(&caller, &id).await?))
+    Ok(Json(Service.Host.RenewExecution(&Caller, &Id).await?))
 }
 
-pub(crate) async fn cancelExecution(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(id): RoutePath<String>,
+pub(crate) async fn CancelExecution(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
 ) -> Api<ExecutionView> {
-    Ok(Json(service.host.cancelExecution(&caller, &id).await?))
+    Ok(Json(Service.Host.CancelExecution(&Caller, &Id).await?))
 }

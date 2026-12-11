@@ -1,48 +1,48 @@
 use super::*;
 
-pub(crate) async fn discover(State(service): State<Arc<Service>>) -> Json<ProtocolMeta> {
-    Json(service.host.meta())
+pub(crate) async fn Discover(State(Service): State<Arc<Service>>) -> Json<ProtocolMeta> {
+    Json(Service.Host.Meta())
 }
-pub(crate) async fn health(
-    State(service): State<Arc<Service>>,
-    Extension(caller): Extension<ArmillaryHost::Caller>,
+pub(crate) async fn Health(
+    State(Service): State<Arc<Service>>,
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
 ) -> Json<HostHealth> {
-    let resourceGroups = if caller.hasScope(&Scope::GatewayRead) {
-        Some(service.host.resourceObservations().await)
+    let ResourceGroups = if Caller.HasScope(&Scope::GatewayRead) {
+        Some(Service.Host.ResourceObservations().await)
     } else {
         None
     };
     Json(HostHealth {
-        alive: true,
-        storageReady: service.host.ready().await,
-        modelAvailability: "notProbed".into(),
-        webAvailable: service.config.webDirectory.is_some(),
-        resourceGroups,
+        Alive: true,
+        StorageReady: Service.Host.Ready().await,
+        ModelAvailability: "NotProbed".into(),
+        WebAvailable: Service.Config.WebDirectory.is_some(),
+        ResourceGroups,
     })
 }
-pub(crate) async fn listWorkspaces(State(service): State<Arc<Service>>) -> Json<Value> {
-    Json(json!({"workspaces":service.host.workspaces(),"executionLocation":"server"}))
+pub(crate) async fn ListWorkspaces(State(Service): State<Arc<Service>>) -> Json<Value> {
+    Json(json!({"Workspaces":Service.Host.Workspaces(),"ExecutionLocation":"Server"}))
 }
-pub(crate) async fn toolDefinitions(State(service): State<Arc<Service>>) -> Json<Value> {
-    Json(json!(service.host.toolDefinitions()))
+pub(crate) async fn ToolDefinitions(State(Service): State<Arc<Service>>) -> Json<Value> {
+    Json(json!(Service.Host.ToolDefinitions()))
 }
-pub(crate) async fn listWorkflowNodes(
-    State(service): State<Arc<Service>>,
+pub(crate) async fn ListWorkflowNodes(
+    State(Service): State<Arc<Service>>,
 ) -> Api<WorkflowNodeList> {
-    Ok(Json(service.host.workflowNodes()))
+    Ok(Json(Service.Host.WorkflowNodes()))
 }
-pub(crate) async fn checkWorkflow(
-    State(service): State<Arc<Service>>,
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    body: Body,
+pub(crate) async fn CheckWorkflow(
+    State(Service): State<Arc<Service>>,
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    Body: Body,
 ) -> Api<WorkflowCheckResult> {
     Ok(Json(
-        service
-            .host
-            .checkWorkflow(&caller, &parse(body, "WorkflowCheckRequest")?)
+        Service
+            .Host
+            .CheckWorkflow(&Caller, &Parse(Body, "WorkflowCheckRequest")?)
             .await?,
     ))
 }
-pub(crate) async fn listDrivers(State(service): State<Arc<Service>>) -> Api<DriverCatalog> {
-    Ok(Json(service.host.drivers()))
+pub(crate) async fn ListDrivers(State(Service): State<Arc<Service>>) -> Api<DriverCatalog> {
+    Ok(Json(Service.Host.Drivers()))
 }

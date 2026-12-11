@@ -4,17 +4,17 @@ use ArmillaryProtocol::*;
 use serde_json::json;
 use std::time::Duration;
 
-async fn indexReady(host: &Host, archive: &VersionRef, id: &str) -> IndexSnapshot {
+async fn IndexReady(Host: &Host, Archive: &VersionRef, Id: &str) -> IndexSnapshot {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
-            let builds = host.memoryIndexBuilds(archive, "w").await.unwrap();
-            let build = builds
+            let Builds = Host.MemoryIndexBuilds(Archive, "w").await.unwrap();
+            let Build = Builds
                 .iter()
-                .find(|build| build.target.generation == id)
+                .find(|Build| Build.Target.Generation == Id)
                 .unwrap();
-            assert_ne!(build.state, "failed", "{:?}", build.errorCode);
-            if let Some(snapshot) = &build.snapshot {
-                break snapshot.clone();
+            assert_ne!(Build.State, "Failed", "{:?}", Build.ErrorCode);
+            if let Some(Snapshot) = &Build.Snapshot {
+                break Snapshot.clone();
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -22,18 +22,18 @@ async fn indexReady(host: &Host, archive: &VersionRef, id: &str) -> IndexSnapsho
     .await
     .unwrap()
 }
-async fn queryReady(host: &Host, archive: &VersionRef, id: &str) -> MemoryQueryReceipt {
+async fn QueryReady(Host: &Host, Archive: &VersionRef, Id: &str) -> MemoryQueryReceipt {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
-            let query = host.memoryQuery(archive, "w", id).await.unwrap();
+            let Query = Host.MemoryQuery(Archive, "w", Id).await.unwrap();
             assert_ne!(
-                query.state,
+                Query.State,
                 MemoryQueryState::Failed,
                 "{:?}",
-                query.errorCode
+                Query.ErrorCode
             );
-            if let Some(receipt) = query.receipt {
-                break receipt;
+            if let Some(Receipt) = Query.Receipt {
+                break Receipt;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -41,248 +41,248 @@ async fn queryReady(host: &Host, archive: &VersionRef, id: &str) -> MemoryQueryR
     .await
     .unwrap()
 }
-fn request(operation: &str, parent: bool, neighbors: u64, bytes: u64) -> MemoryRecallRequest {
-    serde_json::from_value(json!({"operationId":operation,"query":"9721","plan":{"lexicalCandidates":20,"denseCandidates":0,"resultLimit":20,"rankConstant":60,"lexicalWeight":1,"denseWeight":0,"vectorFailure":"error","rerankFailure":"error","rerankCandidates":0,"expandParent":parent,"neighborChunks":neighbors,"maxEvidenceBytes":bytes}})).unwrap()
+fn Request(Operation: &str, Parent: bool, Neighbors: u64, Bytes: u64) -> MemoryRecallRequest {
+    serde_json::from_value(json!({"OperationId":Operation,"Query":"9721","Plan":{"LexicalCandidates":20,"DenseCandidates":0,"ResultLimit":20,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":Parent,"NeighborChunks":Neighbors,"MaxEvidenceBytes":Bytes}})).unwrap()
 }
-async fn assertChildExpansionStaysWithinTheByteLimit(host: &Host, revision: &VersionRef) {
-    let childQuery = host
-        .recallMemory(revision, "w", request("child", true, 0, 128))
+async fn AssertChildExpansionStaysWithinTheByteLimit(Host: &Host, Revision: &VersionRef) {
+    let ChildQuery = Host
+        .RecallMemory(Revision, "w", Request("Child", true, 0, 128))
         .await
         .unwrap();
-    queryReady(host, revision, &childQuery.id).await;
-    let child = host
-        .memoryQueryPage(
-            revision,
+    QueryReady(Host, Revision, &ChildQuery.Id).await;
+    let Child = Host
+        .MemoryQueryPage(
+            Revision,
             "w",
             MemoryQueryPageRequest {
-                queryId: childQuery.id,
-                offset: 0,
-                limit: 20,
+                QueryId: ChildQuery.Id,
+                Offset: 0,
+                Limit: 20,
             },
         )
         .await
         .unwrap();
-    assert!(!child.items.is_empty());
-    assert!(child.items.iter().all(|item| item.expansion == "child"));
+    assert!(!Child.Items.is_empty());
+    assert!(Child.Items.iter().all(|Item| Item.Expansion == "Child"));
     assert!(
-        child
-            .items
+        Child
+            .Items
             .iter()
-            .map(|item| item.content.len())
+            .map(|Item| Item.Content.len())
             .sum::<usize>()
             <= 128
     );
-    assert!(child.nextOffset.is_some());
+    assert!(Child.NextOffset.is_some());
 }
-async fn assertNeighborExpansionIsReturned(host: &Host, revision: &VersionRef) {
-    let neighborsQuery = host
-        .recallMemory(revision, "w", request("neighbors", false, 2, 4096))
+async fn AssertNeighborExpansionIsReturned(Host: &Host, Revision: &VersionRef) {
+    let NeighborsQuery = Host
+        .RecallMemory(Revision, "w", Request("neighbors", false, 2, 4096))
         .await
         .unwrap();
-    queryReady(host, revision, &neighborsQuery.id).await;
-    let neighbors = host
-        .memoryQueryPage(
-            revision,
+    QueryReady(Host, Revision, &NeighborsQuery.Id).await;
+    let Neighbors = Host
+        .MemoryQueryPage(
+            Revision,
             "w",
             MemoryQueryPageRequest {
-                queryId: neighborsQuery.id,
-                offset: 0,
-                limit: 1,
+                QueryId: NeighborsQuery.Id,
+                Offset: 0,
+                Limit: 1,
             },
         )
         .await
         .unwrap();
     assert!(
-        neighbors
-            .items
+        Neighbors
+            .Items
             .iter()
-            .any(|item| item.expansion == "neighbor")
+            .any(|Item| Item.Expansion == "Neighbor")
     );
 }
-async fn assertCitationReadsFollowScalarBoundaries(
-    host: &Host,
-    revision: &VersionRef,
-    source: &MemorySourceRef,
+async fn AssertCitationReadsFollowScalarBoundaries(
+    Host: &Host,
+    Revision: &VersionRef,
+    Source: &MemorySourceRef,
 ) {
-    let mut bad = MemoryCitationRead {
-        citation: MemorySourceCitation {
-            source: source.clone(),
-            range: MemorySourceRange { start: 3, end: 5 },
-            chunkId: None,
+    let mut Bad = MemoryCitationRead {
+        Citation: MemorySourceCitation {
+            Source: Source.clone(),
+            Range: MemorySourceRange { Start: 3, End: 5 },
+            ChunkId: None,
         },
-        maxBytes: 100,
+        MaxBytes: 100,
     };
     assert!(
-        host.readMemoryCitation(revision, "w", bad.clone())
+        Host.ReadMemoryCitation(Revision, "w", Bad.clone())
             .await
             .is_err()
     ); // inside a Chinese UTF-8 scalar
-    bad.citation.range = MemorySourceRange { start: 2, end: 8 };
+    Bad.Citation.Range = MemorySourceRange { Start: 2, End: 8 };
     assert_eq!(
-        host.readMemoryCitation(revision, "w", bad)
+        Host.ReadMemoryCitation(Revision, "w", Bad)
             .await
             .unwrap()
             .unwrap()
-            .content,
+            .Content,
         "星月"
     );
 }
 #[tokio::test]
-async fn sourceRecallExpandsOriginalsWithByteLimitsAndSurvivesIndexLossAndRestore() {
-    let dir = tempfile::tempdir().unwrap();
-    let config: HostConfig = serde_json::from_value(
-        json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path()}}),
+async fn SourceRecallExpandsOriginalsWithByteLimitsAndSurvivesIndexLossAndRestore() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Config: HostConfig = serde_json::from_value(
+        json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()}}),
     )
     .unwrap();
-    let host = Host::open(config.clone(), ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config.clone(), ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    let archive:MemoryArchiveDefinition=serde_json::from_value(json!({"id":"a","identity":{"authority":host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"project"},"workspaceIds":["w"],"maxSourceBytes":65536,"maxTotalBytes":1048576,"maxVersions":100})).unwrap();
-    host.publishConfig(
+    let Archive:MemoryArchiveDefinition=serde_json::from_value(json!({"Id":"a","Identity":{"Authority":Host.HostId,"SpaceId":"Project"},"Revision":1,"Scope":{"Kind":"Project","Key":"Project"},"WorkspaceIds":["w"],"MaxSourceBytes":65536,"MaxTotalBytes":1048576,"MaxVersions":100})).unwrap();
+    Host.PublishConfig(
         &ArmillaryHost::Caller::LocalOwner,
-        "memoryArchives",
+        "MemoryArchives",
         0,
-        json!(archive),
+        json!(Archive),
     )
     .await
     .unwrap();
-    let revision = VersionRef {
-        id: "a".into(),
-        revision: 1,
+    let Revision = VersionRef {
+        Id: "a".into(),
+        Revision: 1,
     };
-    let text = format!(
+    let Text = format!(
         "# 星月\n\n{}\n",
         "Port 9721 原文保持字节范围，Alpha_73 Memoria stellarum. ".repeat(12)
     );
-    let source=host.importMemorySource(&revision,"w",serde_json::from_value(json!({"operationId":"import","sourceId":"manual","expectedRevision":0,"actor":"external","provenance":{"kind":"document","recordId":"note"},"mediaType":"text/markdown","content":text})).unwrap()).await.unwrap();
-    let chunking = Chunking {
-        maxBytes: 128,
-        overlapBytes: 16,
-        maxChunks: 100,
+    let Source=Host.ImportMemorySource(&Revision,"w",serde_json::from_value(json!({"OperationId":"Import","SourceId":"Manual","ExpectedRevision":0,"Actor":"External","Provenance":{"Kind":"Document","RecordId":"note"},"MediaType":"text/markdown","Content":Text})).unwrap()).await.unwrap();
+    let Chunking = Chunking {
+        MaxBytes: 128,
+        OverlapBytes: 16,
+        MaxChunks: 100,
     };
-    let build = host
-        .rebuildMemoryIndex(&revision, "w", "build", Some(chunking), None)
+    let Build = Host
+        .RebuildMemoryIndex(&Revision, "w", "build", Some(Chunking), None)
         .await
         .unwrap();
-    indexReady(&host, &revision, &build.target.generation).await;
-    let recallRequest = request("parent", true, 2, 4096);
-    let query = host
-        .recallMemory(&revision, "w", recallRequest.clone())
+    IndexReady(&Host, &Revision, &Build.Target.Generation).await;
+    let RecallRequest = Request("Parent", true, 2, 4096);
+    let Query = Host
+        .RecallMemory(&Revision, "w", RecallRequest.clone())
         .await
         .unwrap();
-    let receipt = queryReady(&host, &revision, &query.id).await;
-    assert!(!receipt.matches.is_empty());
-    assert!(receipt.stages.iter().any(|stage| stage.name == "vector"
-        && stage.state == MemoryIndexStageState::Unavailable
-        && stage.reason.as_deref() == Some("disabled")));
-    let page = MemoryQueryPageRequest {
-        queryId: query.id.clone(),
-        offset: 0,
-        limit: 1,
+    let Receipt = QueryReady(&Host, &Revision, &Query.Id).await;
+    assert!(!Receipt.Matches.is_empty());
+    assert!(Receipt.Stages.iter().any(|Stage| Stage.Name == "Vector"
+        && Stage.State == MemoryIndexStageState::Unavailable
+        && Stage.Reason.as_deref() == Some("Disabled")));
+    let Page = MemoryQueryPageRequest {
+        QueryId: Query.Id.clone(),
+        Offset: 0,
+        Limit: 1,
     };
-    let expanded = host
-        .memoryQueryPage(&revision, "w", page.clone())
+    let Expanded = Host
+        .MemoryQueryPage(&Revision, "w", Page.clone())
         .await
         .unwrap();
-    assert!(expanded.items.iter().any(|item| item.expansion == "parent"));
-    for snippet in &expanded.items {
+    assert!(Expanded.Items.iter().any(|Item| Item.Expansion == "Parent"));
+    for Snippet in &Expanded.Items {
         assert_eq!(
-            snippet.content,
-            text[snippet.citation.range.start as usize..snippet.citation.range.end as usize]
+            Snippet.Content,
+            Text[Snippet.Citation.Range.Start as usize..Snippet.Citation.Range.End as usize]
         );
-        assert_eq!(snippet.actor, MemorySourceActor::External);
-        assert_eq!(snippet.kind, MemorySourceKind::Document);
+        assert_eq!(Snippet.Actor, MemorySourceActor::External);
+        assert_eq!(Snippet.Kind, MemorySourceKind::Document);
     }
-    assertChildExpansionStaysWithinTheByteLimit(&host, &revision).await;
-    assertNeighborExpansionIsReturned(&host, &revision).await;
-    assertCitationReadsFollowScalarBoundaries(&host, &revision, &source.source).await;
+    AssertChildExpansionStaysWithinTheByteLimit(&Host, &Revision).await;
+    AssertNeighborExpansionIsReturned(&Host, &Revision).await;
+    AssertCitationReadsFollowScalarBoundaries(&Host, &Revision, &Source.Source).await;
     assert!(
-        host.sessions(&ArmillaryHost::Caller::LocalOwner)
+        Host.Sessions(&ArmillaryHost::Caller::LocalOwner)
             .await
             .unwrap()
             .is_empty()
     );
-    let backup = dir.path().join("backup");
-    host.store.backup(&backup).await.unwrap();
-    host.stop().await;
-    host.store.close().await;
-    drop(host);
-    tokio::fs::remove_dir_all(config.dataDir.join("memory-index"))
+    let Backup = Dir.path().join("backup");
+    Host.Store.Backup(&Backup).await.unwrap();
+    Host.Stop().await;
+    Host.Store.Close().await;
+    drop(Host);
+    tokio::fs::remove_dir_all(Config.DataDir.join("memory-index"))
         .await
         .unwrap();
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
     assert_eq!(
-        host.inspectMemoryIndex(&revision, "w")
+        Host.InspectMemoryIndex(&Revision, "w")
             .await
             .unwrap_err()
-            .code,
-        "memory.indexCorrupt"
+            .Code,
+        "Memory.IndexCorrupt"
     );
     assert!(
-        host.inspectMemoryIndex(&revision, "w")
+        Host.InspectMemoryIndex(&Revision, "w")
             .await
             .unwrap()
             .is_none()
     );
     assert_eq!(
-        host.memoryIndexBuilds(&revision, "w").await.unwrap()[0]
-            .errorCode
+        Host.MemoryIndexBuilds(&Revision, "w").await.unwrap()[0]
+            .ErrorCode
             .as_deref(),
-        Some("memory.indexCorrupt")
+        Some("Memory.IndexCorrupt")
     );
 
     // Frozen pages need authoritative archive and checkpoints, not an index or model.
     assert_eq!(
-        host.memoryQueryPage(&revision, "w", page.clone())
+        Host.MemoryQueryPage(&Revision, "w", Page.clone())
             .await
             .unwrap(),
-        expanded
+        Expanded
     );
     assert_eq!(
-        host.recallMemory(&revision, "w", recallRequest)
+        Host.RecallMemory(&Revision, "w", RecallRequest)
             .await
             .unwrap()
-            .receipt
+            .Receipt
             .unwrap(),
-        receipt
+        Receipt
     );
-    host.stop().await;
-    host.store.close().await;
-    drop(host);
-    let restored = dir.path().join("restored");
-    ArmillaryStore::Store::restore(&backup, &restored)
+    Host.Stop().await;
+    Host.Store.Close().await;
+    drop(Host);
+    let Restored = Dir.path().join("restored");
+    ArmillaryStore::Store::Restore(&Backup, &Restored)
         .await
         .unwrap();
-    let config: HostConfig =
-        serde_json::from_value(json!({"dataDir":restored,"workspaces":{"w":dir.path()}})).unwrap();
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Config: HostConfig =
+        serde_json::from_value(json!({"DataDir":Restored,"Workspaces":{"w":Dir.path()}})).unwrap();
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
     assert_eq!(
-        host.memoryQueryPage(&revision, "w", page).await.unwrap(),
-        expanded
+        Host.MemoryQueryPage(&Revision, "w", Page).await.unwrap(),
+        Expanded
     );
-    host.deleteMemorySource(
-        &revision,
+    Host.DeleteMemorySource(
+        &Revision,
         "w",
         MemorySourceDelete {
-            operationId: "delete".into(),
-            sourceId: "manual".into(),
-            expectedRevision: 1,
+            OperationId: "delete".into(),
+            SourceId: "Manual".into(),
+            ExpectedRevision: 1,
         },
     )
     .await
     .unwrap();
     assert!(
-        host.memoryQuery(&revision, "w", &query.id)
+        Host.MemoryQuery(&Revision, "w", &Query.Id)
             .await
             .unwrap()
-            .receipt
+            .Receipt
             .unwrap()
-            .matches
+            .Matches
             .is_empty()
     );
-    host.stop().await;
+    Host.Stop().await;
 }

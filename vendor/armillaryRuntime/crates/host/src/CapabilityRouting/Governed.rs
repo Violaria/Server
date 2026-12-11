@@ -5,214 +5,214 @@ use ArmillaryCore::{
     Gateway::{GatewayConfigurationStore, Ledger::*},
 };
 use ArmillaryGateway::RouteAdmission::{
-    CapabilityInput, FixedQueue, PreparedCapability, fixedAdmission,
+    CapabilityInput, FixedAdmission, FixedQueue, PreparedCapability,
 };
 
 pub(crate) struct CapabilityInvocation<'a> {
-    pub context: Option<&'a SessionContext>,
-    pub authority: &'a DispatchAuthority,
-    pub consumer: &'a str,
-    pub operation: &'a str,
-    pub fingerprint: Option<&'a str>,
+    pub Context: Option<&'a SessionContext>,
+    pub Authority: &'a DispatchAuthority,
+    pub Consumer: &'a str,
+    pub Operation: &'a str,
+    pub Fingerprint: Option<&'a str>,
 }
 impl Capabilities {
-    pub(crate) async fn callGoverned(
+    pub(crate) async fn CallGoverned(
         &self,
-        call: CapabilityInvocation<'_>,
-        resolved: &ResolvedCapability,
-        input: &Value,
-        cancel: &CancellationToken,
+        Call: CapabilityInvocation<'_>,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
+        Cancel: &CancellationToken,
     ) -> Result<CapabilityOutput> {
         tokio::select! {
             biased;
-            _ = cancel.cancelled() => Err(Fault::cancelled()),
-            result = tokio::time::timeout(Duration::from_secs(resolved.binding.timeoutSeconds), self.callGovernedInner(call, resolved, input, cancel)) =>
-                result.map_err(|_| Fault::new("capability.timeout", "Capability queue or execution exceeded its deadline"))?,
+            _ = Cancel.cancelled() => Err(Fault::Cancelled()),
+            Result = tokio::time::timeout(Duration::from_secs(Resolved.Binding.TimeoutSeconds), self.CallGovernedInner(Call, Resolved, Input, Cancel)) =>
+                Result.map_err(|_| Fault::New("Capability.Timeout", "Capability queue or execution exceeded its deadline"))?,
         }
     }
-    async fn callGovernedInner(
+    async fn CallGovernedInner(
         &self,
-        call: CapabilityInvocation<'_>,
-        resolved: &ResolvedCapability,
-        input: &Value,
-        cancel: &CancellationToken,
+        Call: CapabilityInvocation<'_>,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
+        Cancel: &CancellationToken,
     ) -> Result<CapabilityOutput> {
-        if call.operation.is_empty() || call.operation.len() > 256 {
-            return Err(Fault::new(
-                "capability.inputLimit",
+        if Call.Operation.is_empty() || Call.Operation.len() > 256 {
+            return Err(Fault::New(
+                "Capability.InputLimit",
                 "Invalid operation identity",
             ));
         }
-        if cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+        if Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        self.store.authorizeGatewayOwner(call.authority).await?;
-        let reference = VersionRef {
-            id: resolved.instance.id.clone(),
-            revision: resolved.instance.revision,
+        self.Store.AuthorizeGatewayOwner(Call.Authority).await?;
+        let Reference = VersionRef {
+            Id: Resolved.Instance.Id.clone(),
+            Revision: Resolved.Instance.Revision,
         };
-        let terms = fixedAdmission(
-            &reference,
-            self.store.gatewayInstancePolicy(&reference).await?,
+        let Terms = FixedAdmission(
+            &Reference,
+            self.Store.GatewayInstancePolicy(&Reference).await?,
             FixedQueue {
-                maxQueueMs: 30000,
-                maxQueued: 64,
+                MaxQueueMs: 30000,
+                MaxQueued: 64,
             },
         );
-        let policyRef = terms.published;
-        let frozen = GatewayFrozenCapabilityTarget {
-            kind: "capability".into(),
-            id: resolved.binding.id.clone(),
-            capability: resolved.clone(),
-            instancePolicy: terms.instancePolicy,
+        let PolicyRef = Terms.Published;
+        let Frozen = GatewayFrozenCapabilityTarget {
+            Kind: "Capability".into(),
+            Id: Resolved.Binding.Id.clone(),
+            Capability: Resolved.clone(),
+            InstancePolicy: Terms.InstancePolicy,
         };
-        let requirements = GatewayNativeRequirements {
-            capabilities: vec![resolved.capability.id.clone()],
-            profiles: vec![],
-            continuationFormats: vec![],
-            minimumContextTokens: None,
-            embeddingFingerprint: call.fingerprint.map(str::to_owned),
+        let Requirements = GatewayNativeRequirements {
+            Capabilities: vec![Resolved.Capability.Id.clone()],
+            Profiles: vec![],
+            ContinuationFormats: vec![],
+            MinimumContextTokens: None,
+            EmbeddingFingerprint: Call.Fingerprint.map(str::to_owned),
         };
-        let prepared = PreparedCapability::admit(
+        let Prepared = PreparedCapability::Admit(
             Arc::new(self.clone()),
-            &frozen,
-            &terms.policy,
-            &requirements,
+            &Frozen,
+            &Terms.Policy,
+            &Requirements,
             CapabilityInput {
-                context: call.context,
-                cancel,
-                value: input,
+                Context: Call.Context,
+                Cancel,
+                Value: Input,
             },
         )?;
-        self.driver(&resolved.instance.driver)?
-            .validateSessionInput(call.context, input)
+        self.Driver(&Resolved.Instance.Driver)?
+            .ValidateSessionInput(Call.Context, Input)
             .await?;
-        let purpose = match resolved.capability.id.as_str() {
-            "text.embedding" => GatewayPurpose::Embed,
-            "text.rerank" => GatewayPurpose::Rerank,
+        let Purpose = match Resolved.Capability.Id.as_str() {
+            "Text.Embedding" => GatewayPurpose::Embed,
+            "Text.Rerank" => GatewayPurpose::Rerank,
             _ => GatewayPurpose::Capability,
         };
-        let id = capabilityCallId(&call.authority.owner, call.operation);
-        let attemptId = format!("{id}:1");
-        if let Some(response) = self.store.gatewayResponse(&attemptId).await? {
-            let old = self.store.gatewayCall(&id).await?;
-            let attempt = self.store.gatewayAttempt(&attemptId).await?;
-            if old.spec.intent.owner != call.authority.owner
-                || old.spec.intent.consumer != call.consumer
-                || old.spec.intent.purpose != purpose
-                || old.spec.intent.requestDigest != prepared.requestDigest()
-                || attempt.decision.target != *prepared.target()
-                || attempt.effectiveRequestDigest.as_deref()
-                    != Some(prepared.effectiveRequestDigest())
+        let Id = CapabilityCallId(&Call.Authority.Owner, Call.Operation);
+        let AttemptId = format!("{Id}:1");
+        if let Some(Response) = self.Store.GatewayResponse(&AttemptId).await? {
+            let Old = self.Store.GatewayCall(&Id).await?;
+            let Attempt = self.Store.GatewayAttempt(&AttemptId).await?;
+            if Old.Spec.Intent.Owner != Call.Authority.Owner
+                || Old.Spec.Intent.Consumer != Call.Consumer
+                || Old.Spec.Intent.Purpose != Purpose
+                || Old.Spec.Intent.RequestDigest != Prepared.RequestDigest()
+                || Attempt.Decision.Target != *Prepared.Target()
+                || Attempt.EffectiveRequestDigest.as_deref()
+                    != Some(Prepared.EffectiveRequestDigest())
             {
-                return Err(Fault::new(
-                    "gateway.resultConflict",
+                return Err(Fault::New(
+                    "Gateway.ResultConflict",
                     "Accepted capability result belongs to another request",
                 ));
             }
-            let output = CapabilityOutput {
-                data: response.payload["data"].clone(),
-                summary: response.payload["summary"].clone(),
-                usage: response.payload["usage"].clone(),
-                artifacts: match response.payload.get("artifacts") {
-                    Some(artifacts) => serde_json::from_value(artifacts.clone()).map_err(|_| {
-                        Fault::new("capability.output", "Stored media references are invalid")
+            let Output = CapabilityOutput {
+                Data: Response.Payload["Data"].clone(),
+                Summary: Response.Payload["Summary"].clone(),
+                Usage: Response.Payload["Usage"].clone(),
+                Artifacts: match Response.Payload.get("Artifacts") {
+                    Some(Artifacts) => serde_json::from_value(Artifacts.clone()).map_err(|_| {
+                        Fault::New("Capability.Output", "Stored media references are invalid")
                     })?,
                     None => vec![],
                 },
             };
-            self.validateDispatchOutput(resolved, &output)?;
-            self.store
-                .settleGatewayAttempt(&response.settlement)
+            self.ValidateDispatchOutput(Resolved, &Output)?;
+            self.Store
+                .SettleGatewayAttempt(&Response.Settlement)
                 .await?;
-            return Ok(output);
+            return Ok(Output);
         }
-        let now = crate::MemoryIndexMaintenance::now();
-        let mut spec = CallSpec {
-            selectionId: None,
-            intent: GatewayCallIntent {
-                callId: id.clone(),
-                owner: call.authority.owner.clone(),
-                consumer: call.consumer.into(),
-                purpose,
-                requestDigest: prepared.requestDigest().into(),
-                createdAtUnixMs: now,
-                executionFence: call.authority.fence.clone(),
+        let Now = crate::MemoryIndexMaintenance::Now();
+        let mut Spec = CallSpec {
+            SelectionId: None,
+            Intent: GatewayCallIntent {
+                CallId: Id.clone(),
+                Owner: Call.Authority.Owner.clone(),
+                Consumer: Call.Consumer.into(),
+                Purpose,
+                RequestDigest: Prepared.RequestDigest().into(),
+                CreatedAtUnixMs: Now,
+                ExecutionFence: Call.Authority.Fence.clone(),
             },
-            route: None,
-            fixedTarget: Some(prepared.target().clone()),
+            Route: None,
+            FixedTarget: Some(Prepared.Target().clone()),
         };
-        match self.store.gatewayCall(&id).await {
-            Ok(prior) => {
+        match self.Store.GatewayCall(&Id).await {
+            Ok(Prior) => {
                 // A new worker cannot re-authorize an old send by replacing its fence.
-                if prior.spec.intent.executionFence != spec.intent.executionFence {
-                    return Err(Fault::new(
-                        "gateway.reconcileRequired",
+                if Prior.Spec.Intent.ExecutionFence != Spec.Intent.ExecutionFence {
+                    return Err(Fault::New(
+                        "Gateway.ReconcileRequired",
                         "Previous capability execution requires reconciliation",
                     ));
                 }
-                spec.intent.createdAtUnixMs = prior.spec.intent.createdAtUnixMs;
+                Spec.Intent.CreatedAtUnixMs = Prior.Spec.Intent.CreatedAtUnixMs;
             }
-            Err(error) if error.code == "gateway.callMissing" => {}
-            Err(error) => return Err(error),
+            Err(Error) if Error.Code == "Gateway.CallMissing" => {}
+            Err(Error) => return Err(Error),
         }
-        self.store.acceptGatewayCall(&spec).await?;
-        let attempt = match self.store.latestGatewayAttempt(&id).await? {
-            Some(prior)
-                if prior.state == GatewayAttemptState::Prepared
-                    || prior.remoteCapabilityId.is_some() =>
+        self.Store.AcceptGatewayCall(&Spec).await?;
+        let Attempt = match self.Store.LatestGatewayAttempt(&Id).await? {
+            Some(Prior)
+                if Prior.State == GatewayAttemptState::Prepared
+                    || Prior.RemoteCapabilityId.is_some() =>
             {
-                prior
+                Prior
             }
             Some(_) => {
-                return Err(Fault::new(
-                    "gateway.reconcileRequired",
+                return Err(Fault::New(
+                    "Gateway.ReconcileRequired",
                     "Capability outcome requires reconciliation; do not resend",
                 ));
             }
             None => {
-                let decision = GatewayRouteDecision {
-                    selectionId: None,
-                    callId: id,
-                    attemptId,
-                    consumer: call.consumer.into(),
-                    route: None,
-                    policy: None,
-                    target: prepared.target().clone(),
-                    instancePolicy: policyRef,
-                    selectionOrdinal: 0,
-                    candidates: vec![GatewayCandidateDecision {
-                        candidateId: "fixed".into(),
-                        state: GatewayCandidateState::Selected,
-                        reason: None,
+                let Decision = GatewayRouteDecision {
+                    SelectionId: None,
+                    CallId: Id,
+                    AttemptId,
+                    Consumer: Call.Consumer.into(),
+                    Route: None,
+                    Policy: None,
+                    Target: Prepared.Target().clone(),
+                    InstancePolicy: PolicyRef,
+                    SelectionOrdinal: 0,
+                    Candidates: vec![GatewayCandidateDecision {
+                        CandidateId: "fixed".into(),
+                        State: GatewayCandidateState::Selected,
+                        Reason: None,
                     }],
-                    decidedAtUnixMs: now,
+                    DecidedAtUnixMs: Now,
                 };
-                let driver = self.driver(&resolved.instance.driver)?;
-                let bounds = driver.quotaBounds(resolved, input)?;
-                let bound = driver.costBound(resolved, input)?;
-                let estimates = quotaEstimates(
-                    &self.store.gatewayQuotaRequirements(&decision).await?,
-                    &bounds,
+                let Driver = self.Driver(&Resolved.Instance.Driver)?;
+                let Bounds = Driver.QuotaBounds(Resolved, Input)?;
+                let Bound = Driver.CostBound(Resolved, Input)?;
+                let Estimates = QuotaEstimates(
+                    &self.Store.GatewayQuotaRequirements(&Decision).await?,
+                    &Bounds,
                 )?;
-                self.store
-                    .prepareGatewayAttempt(&Admission {
-                        decision,
-                        effectiveRequestDigest: Some(prepared.effectiveRequestDigest().into()),
-                        estimates,
-                        bound,
-                        execution: None,
+                self.Store
+                    .PrepareGatewayAttempt(&Admission {
+                        Decision,
+                        EffectiveRequestDigest: Some(Prepared.EffectiveRequestDigest().into()),
+                        Estimates,
+                        Bound,
+                        Execution: None,
                     })
                     .await?
             }
         };
-        let grant = prepared
-            .grantFor(
-                Arc::new(self.store.clone()),
-                &attempt.attemptId,
-                call.authority,
+        let Grant = Prepared
+            .GrantFor(
+                Arc::new(self.Store.clone()),
+                &Attempt.AttemptId,
+                Call.Authority,
             )
             .await?;
-        prepared.invoke(grant).await
+        Prepared.Invoke(Grant).await
     }
 }

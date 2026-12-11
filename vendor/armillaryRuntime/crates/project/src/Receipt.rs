@@ -7,67 +7,67 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) fn replace(path: &Path, data: &[u8]) -> io::Result<()> {
-    let parent = path
+pub(crate) fn Replace(Path: &Path, Data: &[u8]) -> io::Result<()> {
+    let Parent = Path
         .parent()
-        .ok_or_else(|| super::invalid("Receipt directory missing"))?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    file.write_all(data)?;
-    file.as_file().sync_all()?;
-    file.persist(path).map_err(|e| e.error)?;
+        .ok_or_else(|| super::Invalid("Receipt directory missing"))?;
+    let mut File = tempfile::NamedTempFile::new_in(Parent)?;
+    File.write_all(Data)?;
+    File.as_file().sync_all()?;
+    File.persist(Path).map_err(|E| E.error)?;
     #[cfg(unix)]
-    fs::File::open(parent)?.sync_all()?;
+    fs::File::open(Parent)?.sync_all()?;
     Ok(())
 }
 
 pub(super) struct Receipt {
-    directory: PathBuf,
-    record: Value,
+    Directory: PathBuf,
+    Record: Value,
 }
 
 impl Receipt {
-    pub(super) fn begin(
-        home: &Path,
-        scope: &str,
-        modelCall: &str,
-        tool: &ArmillaryProtocol::ToolCall,
-        project: &Path,
-        preview: &Value,
-        decision: super::Decision,
+    pub(super) fn Begin(
+        Home: &Path,
+        Scope: &str,
+        ModelCall: &str,
+        Tool: &ArmillaryProtocol::ToolCall,
+        Project: &Path,
+        Preview: &Value,
+        Decision: super::Decision,
     ) -> io::Result<Self> {
-        let identity = serde_json::to_vec(&(scope, modelCall, &tool.id))?;
-        let id = format!("{:x}", Sha256::digest(identity));
-        let ledger = home.join("projectEffects");
-        fs::create_dir_all(&ledger)?;
-        let directory = ledger.join(id);
+        let Identity = serde_json::to_vec(&(Scope, ModelCall, &Tool.Id))?;
+        let Id = format!("{:x}", Sha256::digest(Identity));
+        let Ledger = Home.join("projectEffects");
+        fs::create_dir_all(&Ledger)?;
+        let Directory = Ledger.join(Id);
         // This is the cross-process claim. A crash here leaves a claim which cannot be replayed.
-        fs::create_dir(&directory)?;
+        fs::create_dir(&Directory)?;
         #[cfg(unix)]
-        fs::File::open(&ledger)?.sync_all()?;
-        let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(preview)?));
-        let record = json!({"modelCall":modelCall,"toolCall":tool.id,"tool":tool.name,
-                            "project":project,"previewDigest":digest,"decision":decision.name(),
-                            "status":if decision == super::Decision::Denied { "denied" } else { "started" }});
-        replace(
-            &directory.join("receipt.json"),
-            &serde_json::to_vec(&record)?,
+        fs::File::open(&Ledger)?.sync_all()?;
+        let Digest = format!("{:x}", Sha256::digest(serde_json::to_vec(Preview)?));
+        let Record = json!({"ModelCall":ModelCall,"ToolCall":Tool.Id,"Tool":Tool.Name,
+                            "Project":Project,"PreviewDigest":Digest,"Decision":Decision.Name(),
+                            "Status":if Decision == super::Decision::Denied { "Denied" } else { "Started" }});
+        Replace(
+            &Directory.join("receipt.json"),
+            &serde_json::to_vec(&Record)?,
         )?;
-        Ok(Self { directory, record })
+        Ok(Self { Directory, Record })
     }
 
-    pub(super) fn finish(mut self, outcome: &io::Result<Value>) -> io::Result<()> {
-        self.record["status"] = json!(if outcome.is_ok() {
-            "completed"
+    pub(super) fn Finish(mut self, Outcome: &io::Result<Value>) -> io::Result<()> {
+        self.Record["Status"] = json!(if Outcome.is_ok() {
+            "Completed"
         } else {
-            "failed"
+            "Failed"
         });
-        if let Ok(value) = outcome {
-            self.record["resultDigest"] =
-                json!(format!("{:x}", Sha256::digest(serde_json::to_vec(value)?)));
+        if let Ok(Value) = Outcome {
+            self.Record["ResultDigest"] =
+                json!(format!("{:x}", Sha256::digest(serde_json::to_vec(Value)?)));
         }
-        replace(
-            &self.directory.join("receipt.json"),
-            &serde_json::to_vec(&self.record)?,
+        Replace(
+            &self.Directory.join("receipt.json"),
+            &serde_json::to_vec(&self.Record)?,
         )
     }
 }

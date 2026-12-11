@@ -1,110 +1,119 @@
 use super::*;
 use ArmillaryCore::{
-    EventSink, Result,
+    EventSink,
     Gateway::Operations::{RemoteOperationResult, RemoteStreamFrame},
+    Result,
 };
 use ArmillaryProtocol::{ModelOperationResult, NativeStreamEvent};
 use tokio::sync::Mutex;
 #[derive(Default)]
 struct FrameSink {
-    saved: Mutex<Vec<RemoteStreamFrame>>,
-    visible: Sink,
+    Saved: Mutex<Vec<RemoteStreamFrame>>,
+    Visible: Sink,
 }
 #[async_trait::async_trait]
 impl EventSink for FrameSink {
-    fn supportsRemoteStream(&self) -> bool {
+    fn SupportsRemoteStream(&self) -> bool {
         true
     }
-    async fn remoteFrames(
+    async fn RemoteFrames(
         &self,
-        operation: &ModelOperationResult,
+        Operation: &ModelOperationResult,
     ) -> Result<Vec<NativeStreamEvent>> {
-        let saved = self.saved.lock().await;
-        assert_eq!(saved.last().unwrap().operation.cursor, operation.cursor);
-        Ok(saved.iter().map(|frame| frame.event.clone()).collect())
+        let Saved = self.Saved.lock().await;
+        assert_eq!(Saved.last().unwrap().Operation.Cursor, Operation.Cursor);
+        Ok(Saved.iter().map(|Frame| Frame.Event.clone()).collect())
     }
-    async fn remoteFrame(&self, frame: &RemoteStreamFrame) -> Result<()> {
-        let mut saved = self.saved.lock().await;
+    async fn RemoteFrame(&self, Frame: &RemoteStreamFrame) -> Result<()> {
+        let mut Saved = self.Saved.lock().await;
         assert_eq!(
-            saved
+            Saved
                 .last()
-                .and_then(|frame| frame.operation.cursor.clone()),
-            frame.previousCursor
+                .and_then(|Frame| Frame.Operation.Cursor.clone()),
+            Frame.PreviousCursor
         );
-        saved.push(frame.clone());
+        Saved.push(Frame.clone());
         Ok(())
     }
-    async fn emit(&self, kind: &str, value: Value) -> Result<()> {
-        self.visible.emit(kind, value).await
+    async fn Emit(&self, Kind: &str, Value: Value) -> Result<()> {
+        self.Visible.Emit(Kind, Value).await
     }
-    async fn usage(&self, usage: &ArmillaryProtocol::GatewayUsage) -> Result<()> {
-        self.visible.usage(usage).await
+    async fn Usage(&self, Usage: &ArmillaryProtocol::GatewayUsage) -> Result<()> {
+        self.Visible.Usage(Usage).await
     }
 }
-fn event(value: Value) -> NativeStreamEvent {
+fn Event(Value: Value) -> NativeStreamEvent {
     NativeStreamEvent {
-        event: value["type"].as_str().map(str::to_owned),
-        data: value.to_string(),
-        id: None,
+        Event: Value["type"].as_str().map(str::to_owned),
+        Data: Value.to_string(),
+        Id: None,
     }
 }
-async fn prefix(fixture: &Fixture) -> (ModelOperationResult, FrameSink) {
-    let mut operation = pendingOperation(fixture);
-    operation.state = "running".into();
-    let sink = FrameSink::default();
-    for value in [
+async fn Prefix(Fixture: &Fixture) -> (ModelOperationResult, FrameSink) {
+    let mut Operation = PendingOperation(Fixture);
+    Operation.State = "running".into();
+    let Recorder = FrameSink::default();
+    for Value in [
         json!({"type":"response.created","sequence_number":0,"response":{"object":"response","id":"resp_fixture","status":"in_progress"}}),
         json!({"type":"response.function_call_arguments.delta","sequence_number":1,"output_index":0,"delta":"{\"path\":"}),
     ] {
-        let previousCursor = operation
-            .cursor
-            .replace(value["sequence_number"].to_string());
-        sink.remoteFrame(&RemoteStreamFrame {
-            operation: operation.clone(),
-            previousCursor,
-            event: event(value),
-        })
-        .await
-        .unwrap();
+        let PreviousCursor = Operation
+            .Cursor
+            .replace(Value["sequence_number"].to_string());
+        Recorder
+            .RemoteFrame(&RemoteStreamFrame {
+                Operation: Operation.clone(),
+                PreviousCursor,
+                Event: Event(Value),
+            })
+            .await
+            .unwrap();
     }
-    (operation, sink)
+    (Operation, Recorder)
 }
-fn completed(arguments: &str) -> Value {
-    json!({"type":"response.completed","sequence_number":3,"response":response(json!([
-        {"type":"function_call","id":"fc1","call_id":"call1","name":"Read","arguments":arguments,"status":"completed","future":null}
+fn Completed(Arguments: &str) -> Value {
+    json!({"type":"response.completed","sequence_number":3,"response":Response(json!([
+        {"type":"function_call","id":"fc1","call_id":"call1","name":"Read","arguments":Arguments,"status":"completed","future":null}
     ]))})
 }
 #[tokio::test]
-async fn resumedStreamRetainsPartialArgumentsAcrossLossAndReplaysTerminalWithoutNetwork() {
-    let (mut fixture, driver) = fixture().await;
-    fixture.context.snapshot.binding.parameters["stream"] = json!(true);
-    let (operation, sink) = prefix(&fixture).await;
-    let second = json!({"type":"response.function_call_arguments.delta","sequence_number":2,"output_index":0,"delta":"\"evidence.txt\"}"});
-    *fixture.backend.chat.lock().await = (200, stream(&[second]));
+async fn ResumedStreamRetainsPartialArgumentsAcrossLossAndReplaysTerminalWithoutNetwork() {
+    let (mut Fixture, Driver) = Fixture().await;
+    Fixture.Context.Snapshot.Binding.Parameters["Stream"] = json!(true);
+    let (Operation, Recorder) = Prefix(&Fixture).await;
+    let Second = json!({"type":"response.function_call_arguments.delta","sequence_number":2,"output_index":0,"delta":"\"evidence.txt\"}"});
+    *Fixture.Backend.Chat.lock().await = (200, Stream(&[Second]));
     assert_eq!(
-        driver
-            .retrieveOperation(
-                &fixture.context.inference(),
-                &operation,
-                &[tool()],
+        Driver
+            .RetrieveOperation(
+                &Fixture.Context.Inference(),
+                &Operation,
+                &[Tool()],
                 64,
-                &sink
+                &Recorder
             )
             .await
             .unwrap_err()
-            .code,
-        "model.transport"
+            .Code,
+        "Model.Transport"
     );
-    let operation = sink.saved.lock().await.last().unwrap().operation.clone();
-    assert_eq!(operation.cursor.as_deref(), Some("2"));
-    *fixture.backend.chat.lock().await = (200, stream(&[completed("{\"path\":\"evidence.txt\"}")]));
-    let RemoteOperationResult::Completed(output) = driver
-        .retrieveOperation(
-            &fixture.context.inference(),
-            &operation,
-            &[tool()],
+    let Operation = Recorder
+        .Saved
+        .lock()
+        .await
+        .last()
+        .unwrap()
+        .Operation
+        .clone();
+    assert_eq!(Operation.Cursor.as_deref(), Some("2"));
+    *Fixture.Backend.Chat.lock().await = (200, Stream(&[Completed("{\"path\":\"evidence.txt\"}")]));
+    let RemoteOperationResult::Completed(Output) = Driver
+        .RetrieveOperation(
+            &Fixture.Context.Inference(),
+            &Operation,
+            &[Tool()],
             64,
-            &sink,
+            &Recorder,
         )
         .await
         .unwrap()
@@ -112,139 +121,151 @@ async fn resumedStreamRetainsPartialArgumentsAcrossLossAndReplaysTerminalWithout
         panic!()
     };
     assert_eq!(
-        output.output.message.blocks[0]
-            .toolCall
+        Output.Output.Message.Blocks[0]
+            .ToolCall
             .as_ref()
             .unwrap()
-            .arguments,
+            .Arguments,
         json!({"path":"evidence.txt"})
     );
-    let payload = fixture
-        .driver
-        .responses
-        .replay(
-            &fixture.context.inference(),
-            &output.output.message,
+    let Payload = Fixture
+        .Driver
+        .Responses
+        .Replay(
+            &Fixture.Context.Inference(),
+            &Output.Output.Message,
             "openai.responses",
         )
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(payload.events.len(), 4);
+    assert_eq!(Payload.Events.len(), 4);
     assert!(
-        payload.continuation["output"][0]
+        Payload.Continuation["output"][0]
             .get("future")
             .unwrap()
             .is_null()
     );
-    let operation = sink.saved.lock().await.last().unwrap().operation.clone();
+    let Operation = Recorder
+        .Saved
+        .lock()
+        .await
+        .last()
+        .unwrap()
+        .Operation
+        .clone();
     assert!(matches!(
-        driver
-            .retrieveOperation(
-                &fixture.context.inference(),
-                &operation,
-                &[tool()],
+        Driver
+            .RetrieveOperation(
+                &Fixture.Context.Inference(),
+                &Operation,
+                &[Tool()],
                 64,
-                &sink
+                &Recorder
             )
             .await
             .unwrap(),
         RemoteOperationResult::Completed(_)
     ));
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 2);
-    for (index, request) in requests.iter().enumerate() {
-        assert_eq!(request["method"], "GET");
-        assert_eq!(request["path"], "/prefix/v1/responses/resp_fixture");
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 2);
+    for (Index, Request) in Requests.iter().enumerate() {
+        assert_eq!(Request["method"], "GET");
+        assert_eq!(Request["path"], "/prefix/v1/responses/resp_fixture");
         assert_eq!(
-            request["query"],
-            format!("stream=true&starting_after={}", index + 1)
+            Request["query"],
+            format!("stream=true&starting_after={}", Index + 1)
         );
     }
     assert!(
-        sink.visible
+        Recorder
+            .Visible
             .0
             .lock()
             .await
             .iter()
-            .all(|(kind, _)| kind == "usage")
+            .all(|(Kind, _)| Kind == "usage")
     );
 }
 #[tokio::test]
-async fn resumedStreamRejectsMissingJournalForeignIdConflictingQueryAndChangedArguments() {
-    for mode in ["journal", "query", "identity", "arguments"] {
-        let (mut fixture, driver) = fixture().await;
-        fixture.context.snapshot.binding.parameters["stream"] = json!(true);
-        let (operation, sink) = prefix(&fixture).await;
-        if mode == "query" {
-            fixture
-                .context
-                .snapshot
-                .binding
-                .recipe
+async fn ResumedStreamRejectsMissingJournalForeignIdConflictingQueryAndChangedArguments() {
+    for Mode in ["journal", "query", "identity", "arguments"] {
+        let (mut Fixture, Driver) = Fixture().await;
+        Fixture.Context.Snapshot.Binding.Parameters["Stream"] = json!(true);
+        let (Operation, Recorder) = Prefix(&Fixture).await;
+        if Mode == "query" {
+            Fixture
+                .Context
+                .Snapshot
+                .Binding
+                .Recipe
                 .as_mut()
                 .unwrap()
-                .requestOptions = Some(
+                .RequestOptions = Some(
                 serde_json::from_value(
                     json!({"query":[{"name":"starting_after","value":{"value":"999"}}]}),
                 )
                 .unwrap(),
             );
         }
-        let mut terminal = completed("{\"path\":\"changed.txt\"}");
-        if mode == "identity" {
-            terminal["response"]["id"] = json!("foreign");
+        let mut Terminal = Completed("{\"path\":\"changed.txt\"}");
+        if Mode == "identity" {
+            Terminal["response"]["id"] = json!("foreign");
         }
-        *fixture.backend.chat.lock().await = (200, stream(&[terminal]));
-        let ordinary = Sink::default();
-        let target: &dyn EventSink = if mode == "journal" { &ordinary } else { &sink };
+        *Fixture.Backend.Chat.lock().await = (200, Stream(&[Terminal]));
+        let Ordinary = Sink::default();
+        let Target: &dyn EventSink = if Mode == "journal" {
+            &Ordinary
+        } else {
+            &Recorder
+        };
         assert!(
-            driver
-                .retrieveOperation(
-                    &fixture.context.inference(),
-                    &operation,
-                    &[tool()],
+            Driver
+                .RetrieveOperation(
+                    &Fixture.Context.Inference(),
+                    &Operation,
+                    &[Tool()],
                     64,
-                    target
+                    Target
                 )
                 .await
                 .is_err(),
-            "{mode}"
+            "{Mode}"
         );
         assert_eq!(
-            fixture.backend.requests.lock().await.len(),
-            usize::from(!matches!(mode, "journal" | "query"))
+            Fixture.Backend.Requests.lock().await.len(),
+            usize::from(!matches!(Mode, "journal" | "query"))
         );
-        assert_eq!(sink.saved.lock().await.len(), 2);
-        assert!(fixture.artifacts.0.lock().await.is_empty());
+        assert_eq!(Recorder.Saved.lock().await.len(), 2);
+        assert!(Fixture.Artifacts.0.lock().await.is_empty());
     }
 }
 #[tokio::test]
-async fn failedStreamPreservesTerminalFrameAndUsageWithoutExecutableOutput() {
-    let (mut fixture, driver) = fixture().await;
-    fixture.context.snapshot.binding.parameters["stream"] = json!(true);
-    let (operation, sink) = prefix(&fixture).await;
-    let failure = json!({"type":"response.failed","sequence_number":2,"response":{"object":"response","id":"resp_fixture","status":"failed","usage":{"output_tokens":4},"error":{"code":"fixture"}}});
-    *fixture.backend.chat.lock().await = (200, stream(&[failure]));
-    let RemoteOperationResult::Terminated { state, usage, .. } = driver
-        .retrieveOperation(
-            &fixture.context.inference(),
-            &operation,
-            &[tool()],
+async fn FailedStreamPreservesTerminalFrameAndUsageWithoutExecutableOutput() {
+    let (mut Fixture, Driver) = Fixture().await;
+    Fixture.Context.Snapshot.Binding.Parameters["Stream"] = json!(true);
+    let (Operation, Recorder) = Prefix(&Fixture).await;
+    let Failure = json!({"type":"response.failed","sequence_number":2,"response":{"object":"response","id":"resp_fixture","status":"failed","usage":{"output_tokens":4},"error":{"code":"fixture"}}});
+    *Fixture.Backend.Chat.lock().await = (200, Stream(&[Failure]));
+    let RemoteOperationResult::Terminated { State, Usage, .. } = Driver
+        .RetrieveOperation(
+            &Fixture.Context.Inference(),
+            &Operation,
+            &[Tool()],
             64,
-            &sink,
+            &Recorder,
         )
         .await
         .unwrap()
     else {
         panic!()
     };
-    assert_eq!(state, "failed");
+    assert_eq!(State, "failed");
     assert!(
-        usage.quantities.iter().any(
-            |quantity| quantity.metric == "output" && quantity.quantity.as_deref() == Some("4")
+        Usage.Quantities.iter().any(
+            |Quantity| Quantity.Metric == "Output" && Quantity.Quantity.as_deref() == Some("4")
         )
     );
-    assert_eq!(sink.saved.lock().await.len(), 3);
-    assert!(fixture.artifacts.0.lock().await.is_empty());
+    assert_eq!(Recorder.Saved.lock().await.len(), 3);
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
 }

@@ -1,8 +1,8 @@
 use super::*;
 use ArmillaryCore::ModelOutcome;
 
-async fn fixture(
-    policy: Value,
+async fn Fixture(
+    Policy: Value,
 ) -> (
     tempfile::TempDir,
     Store,
@@ -10,449 +10,449 @@ async fn fixture(
     SamplingReservation,
     ModelOutcome,
 ) {
-    let (dir, store, mut route) = setup("priority", false).await;
+    let (Dir, Store, mut Route) = Setup("Priority", false).await;
     // A binding names only published prompts.
-    if let Some(prompt) = policy.get("prompt") {
-        store
-            .publishConfig(
-                "prompts",
+    if let Some(Prompt) = Policy.get("Prompt") {
+        Store
+            .PublishConfig(
+                "Prompts",
                 0,
-                json!({"id":prompt["id"],"revision":prompt["revision"],"content":"Choose a candidate.","variables":[]}),
+                json!({"Id":Prompt["Id"],"Revision":Prompt["Revision"],"Content":"Choose a candidate.","Variables":[]}),
             )
             .await
             .unwrap();
     }
-    for target in &mut route.targets {
-        let GatewayFrozenTarget::Model(target) = target else {
+    for Target in &mut Route.Targets {
+        let GatewayFrozenTarget::Model(Target) = Target else {
             unreachable!()
         };
-        target.model.binding.revision = 2;
-        target.model.binding.recipe = Some(
+        Target.Model.Binding.Revision = 2;
+        Target.Model.Binding.Recipe = Some(
             serde_json::from_value(
-                json!({"version":"1","profile":"candidates","candidateSelection":policy}),
+                json!({"Version":"1","Profile":"Candidates","CandidateSelection":Policy}),
             )
             .unwrap(),
         );
-        store
-            .publishConfig("bindings", 1, json!(target.model.binding))
+        Store
+            .PublishConfig("Bindings", 1, json!(Target.Model.Binding))
             .await
             .unwrap();
     }
-    route.route.revision = 2;
-    for candidate in &mut route.route.candidates {
-        let GatewayTargetRef::Model(target) = &mut candidate.target else {
+    Route.Route.Revision = 2;
+    for Candidate in &mut Route.Route.Candidates {
+        let GatewayTargetRef::Model(Target) = &mut Candidate.Target else {
             unreachable!()
         };
-        target.reference.revision = 2;
+        Target.Reference.Revision = 2;
     }
-    store
-        .publishGatewayConfiguration(&publish("candidate-route", "routes", json!(route.route)))
+    Store
+        .PublishGatewayConfiguration(&Publish("candidate-route", "Routes", json!(Route.Route)))
         .await
         .unwrap();
-    let run = run(&store).await;
-    let attempt = prepare(
-        &store,
-        &runSpec(&route, &run, "candidates"),
+    let Run = Run(&Store).await;
+    let Attempt = Prepare(
+        &Store,
+        &RunSpec(&Route, &Run, "Candidates"),
         None,
         Some(ExecutionReservation::ReserveRun {
-            kind: SamplingKind::Main,
-            tokens: 60,
+            Kind: SamplingKind::Main,
+            Tokens: 60,
         }),
     )
     .await
     .unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
         .await
         .unwrap();
-    let outcome = ModelOutcome {
-        result: ModelInferenceResult::Candidates(ModelCandidatesResult {
-            kind: "candidates".into(),
-            id: "candidate-set".into(),
+    let Outcome = ModelOutcome {
+        Result: ModelInferenceResult::Candidates(ModelCandidatesResult {
+            Kind: "Candidates".into(),
+            Id: "candidate-set".into(),
             // Deliberately out of order: policy refers to the native index, not position.
-            candidates: [1, 0]
+            Candidates: [1, 0]
                 .into_iter()
-                .map(|index| ModelCandidate {
-                    id: format!("branch-{index}"),
-                    index,
-                    message: textMessage("assistant", format!("branch {index}")),
+                .map(|Index| ModelCandidate {
+                    Id: format!("branch-{Index}"),
+                    Index,
+                    Message: TextMessage("Assistant", format!("branch {Index}")),
                 })
                 .collect(),
         }),
-        outputTokens: 14,
+        OutputTokens: 14,
     };
-    store
-        .acceptGatewayResponse(&response(&attempt, outcome.receipt(), Some("14")))
+    Store
+        .AcceptGatewayResponse(&Response(&Attempt, Outcome.Receipt(), Some("14")))
         .await
         .unwrap();
-    let sample = SamplingReservation {
-        id: attempt
-            .executionBudget
+    let Sample = SamplingReservation {
+        Id: Attempt
+            .ExecutionBudget
             .as_ref()
             .unwrap()
-            .reservationId
+            .ReservationId
             .clone(),
-        tokens: 60,
+        Tokens: 60,
     };
-    (dir, store, attempt, sample, outcome)
+    (Dir, Store, Attempt, Sample, Outcome)
 }
 
-async fn owner(store: &Store, attempt: &GatewayAttempt) -> DispatchAuthority {
+async fn Owner(Store: &Store, Attempt: &GatewayAttempt) -> DispatchAuthority {
     DispatchAuthority {
-        owner: store
-            .gatewayCall(&attempt.callId)
+        Owner: Store
+            .GatewayCall(&Attempt.CallId)
             .await
             .unwrap()
-            .spec
-            .intent
-            .owner,
-        fence: None,
+            .Spec
+            .Intent
+            .Owner,
+        Fence: None,
     }
 }
 
 #[tokio::test]
-async fn onlyADurableChosenBranchCanCommitAndAllCandidateTokensAreCharged() {
-    let (_dir, store, attempt, sample, outcome) = fixture(json!({"kind":"index","index":1})).await;
-    let authority = owner(&store, &attempt).await;
-    let GatewayCallOwner::Run(owner) = &authority.owner else {
+async fn OnlyADurableChosenBranchCanCommitAndAllCandidateTokensAreCharged() {
+    let (_Dir, Store, Attempt, Sample, Outcome) = Fixture(json!({"Kind":"Index","Index":1})).await;
+    let Authority = Owner(&Store, &Attempt).await;
+    let GatewayCallOwner::Run(Owner) = &Authority.Owner else {
         unreachable!()
     };
-    let journal = store.journal(&owner.sessionId, &owner.runId);
-    let ModelInferenceResult::Candidates(result) = &outcome.result else {
+    let Journal = Store.Journal(&Owner.SessionId, &Owner.RunId);
+    let ModelInferenceResult::Candidates(Result) = &Outcome.Result else {
         unreachable!()
     };
-    let selected = ModelOutput {
-        message: result.candidates[0].message.clone(),
-        outputTokens: 14,
+    let Selected = ModelOutput {
+        Message: Result.Candidates[0].Message.clone(),
+        OutputTokens: 14,
     };
     assert_eq!(
-        journal
-            .commitSampling(&sample, &selected)
+        Journal
+            .CommitSampling(&Sample, &Selected)
             .await
             .unwrap_err()
-            .code,
-        "model.selectionRequired"
+            .Code,
+        "Model.SelectionRequired"
     );
-    let pending = store
-        .acceptCandidateSelection(&attempt.attemptId, &authority)
+    let Pending = Store
+        .AcceptCandidateSelection(&Attempt.AttemptId, &Authority)
         .await
         .unwrap();
-    assert!(pending.candidateId.is_none());
+    assert!(Pending.CandidateId.is_none());
     assert_eq!(
-        store
-            .chooseCandidate(
-                &attempt.attemptId,
-                &pending.resultDigest,
+        Store
+            .ChooseCandidate(
+                &Attempt.AttemptId,
+                &Pending.ResultDigest,
                 "branch-0",
-                &authority
+                &Authority
             )
             .await
             .unwrap_err()
-            .code,
-        "model.selectionConflict"
+            .Code,
+        "Model.SelectionConflict"
     );
     assert_eq!(
-        store
-            .chooseCandidate(&attempt.attemptId, &"f".repeat(64), "branch-1", &authority)
+        Store
+            .ChooseCandidate(&Attempt.AttemptId, &"f".repeat(64), "branch-1", &Authority)
             .await
             .unwrap_err()
-            .code,
-        "model.selectionConflict"
+            .Code,
+        "Model.SelectionConflict"
     );
-    let saved = store
-        .chooseCandidate(
-            &attempt.attemptId,
-            &pending.resultDigest,
+    let Saved = Store
+        .ChooseCandidate(
+            &Attempt.AttemptId,
+            &Pending.ResultDigest,
             "branch-1",
-            &authority,
+            &Authority,
         )
         .await
         .unwrap();
     assert_eq!(
-        store
-            .chooseCandidate(
-                &attempt.attemptId,
-                &pending.resultDigest,
+        Store
+            .ChooseCandidate(
+                &Attempt.AttemptId,
+                &Pending.ResultDigest,
                 "branch-1",
-                &authority
+                &Authority
             )
             .await
             .unwrap(),
-        saved
+        Saved
     );
-    let wrong = ModelOutput {
-        message: result.candidates[1].message.clone(),
-        outputTokens: 14,
+    let Wrong = ModelOutput {
+        Message: Result.Candidates[1].Message.clone(),
+        OutputTokens: 14,
     };
     assert_eq!(
-        journal
-            .commitSampling(&sample, &wrong)
+        Journal
+            .CommitSampling(&Sample, &Wrong)
             .await
             .unwrap_err()
-            .code,
-        "model.selectionConflict"
+            .Code,
+        "Model.SelectionConflict"
     );
-    let discounted = ModelOutput {
-        message: selected.message.clone(),
-        outputTokens: 7,
+    let Discounted = ModelOutput {
+        Message: Selected.Message.clone(),
+        OutputTokens: 7,
     };
     assert_eq!(
-        journal
-            .commitSampling(&sample, &discounted)
+        Journal
+            .CommitSampling(&Sample, &Discounted)
             .await
             .unwrap_err()
-            .code,
-        "model.selectionConflict"
+            .Code,
+        "Model.SelectionConflict"
     );
-    assert_eq!(journal.budgetState().await.unwrap().chargedTokens(), 60);
+    assert_eq!(Journal.BudgetState().await.unwrap().ChargedTokens(), 60);
     assert!(
-        !journal
-            .messages()
+        !Journal
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .any(|message| message.role == "assistant")
+            .any(|Message| Message.Role == "Assistant")
     );
-    journal.commitSampling(&sample, &selected).await.unwrap();
-    journal.commitSampling(&sample, &selected).await.unwrap();
-    assert_eq!(journal.budgetState().await.unwrap().chargedTokens(), 14);
-    let messages = journal.messages().await.unwrap();
+    Journal.CommitSampling(&Sample, &Selected).await.unwrap();
+    Journal.CommitSampling(&Sample, &Selected).await.unwrap();
+    assert_eq!(Journal.BudgetState().await.unwrap().ChargedTokens(), 14);
+    let Messages = Journal.Messages().await.unwrap();
     assert_eq!(
-        messages
+        Messages
             .iter()
-            .filter(|message| message.role == "assistant")
+            .filter(|Message| Message.Role == "Assistant")
             .count(),
         1
     );
     assert!(
-        messages
+        Messages
             .iter()
-            .any(|message| message.blocks == selected.message.blocks)
+            .any(|Message| Message.Blocks == Selected.Message.Blocks)
     );
     assert!(
-        !messages
+        !Messages
             .iter()
-            .any(|message| message.blocks == wrong.message.blocks)
+            .any(|Message| Message.Blocks == Wrong.Message.Blocks)
     );
     assert_eq!(
-        store
-            .gatewayResponse(&attempt.attemptId)
+        Store
+            .GatewayResponse(&Attempt.AttemptId)
             .await
             .unwrap()
             .unwrap()
-            .payload,
-        outcome.receipt()
+            .Payload,
+        Outcome.Receipt()
     );
     assert_eq!(
-        store
-            .gatewayAttempt(&attempt.attemptId)
+        Store
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Settled
     );
 }
 
 #[tokio::test]
-async fn pendingAndSelectedResultsSurviveReopenWithoutRedispatchOrFirstCandidateFallback() {
-    let (dir, store, attempt, sample, outcome) = fixture(json!({"kind":"manual"})).await;
-    let authority = owner(&store, &attempt).await;
-    let pending = store
-        .acceptCandidateSelection(&attempt.attemptId, &authority)
+async fn PendingAndSelectedResultsSurviveReopenWithoutRedispatchOrFirstCandidateFallback() {
+    let (Dir, Store, Attempt, Sample, Outcome) = Fixture(json!({"Kind":"Manual"})).await;
+    let Authority = Owner(&Store, &Attempt).await;
+    let Pending = Store
+        .AcceptCandidateSelection(&Attempt.AttemptId, &Authority)
         .await
         .unwrap();
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    store.recoverGatewayAttempts(1200).await.unwrap();
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store.RecoverGatewayAttempts(1200).await.unwrap();
     assert_eq!(
-        store
-            .candidateSelection(&attempt.attemptId, &authority)
+        Store
+            .CandidateSelection(&Attempt.AttemptId, &Authority)
             .await
             .unwrap(),
-        pending
+        Pending
     );
     assert!(
-        !store
-            .dispatchGatewayAttempt(&attempt.attemptId, 1300)
+        !Store
+            .DispatchGatewayAttempt(&Attempt.AttemptId, 1300)
             .await
             .unwrap()
     );
     assert_eq!(
-        pending.output(&outcome).unwrap_err().code,
-        "model.selectionRequired"
+        Pending.Output(&Outcome).unwrap_err().Code,
+        "Model.SelectionRequired"
     );
-    let selected = store
-        .chooseCandidate(
-            &attempt.attemptId,
-            &pending.resultDigest,
+    let Selected = Store
+        .ChooseCandidate(
+            &Attempt.AttemptId,
+            &Pending.ResultDigest,
             "branch-0",
-            &authority,
+            &Authority,
         )
         .await
         .unwrap();
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
     assert_eq!(
-        store
-            .acceptCandidateSelection(&attempt.attemptId, &authority)
+        Store
+            .AcceptCandidateSelection(&Attempt.AttemptId, &Authority)
             .await
             .unwrap(),
-        selected
+        Selected
     );
-    let GatewayCallOwner::Run(owner) = &authority.owner else {
+    let GatewayCallOwner::Run(Owner) = &Authority.Owner else {
         unreachable!()
     };
-    store
-        .journal(&owner.sessionId, &owner.runId)
-        .commitSampling(&sample, &selected.output(&outcome).unwrap())
+    Store
+        .Journal(&Owner.SessionId, &Owner.RunId)
+        .CommitSampling(&Sample, &Selected.Output(&Outcome).unwrap())
         .await
         .unwrap();
     assert_eq!(
-        store
-            .gatewayResponse(&attempt.attemptId)
+        Store
+            .GatewayResponse(&Attempt.AttemptId)
             .await
             .unwrap()
             .unwrap()
-            .payload,
-        outcome.receipt()
+            .Payload,
+        Outcome.Receipt()
     );
 }
 
 #[tokio::test]
-async fn concurrentManualChoicesHaveOneWinnerAndForeignOrCancelledOwnersCannotChoose() {
-    let (dir, store, attempt, _sample, _) = fixture(json!({"kind":"manual"})).await;
-    let authority = owner(&store, &attempt).await;
-    let pending = store
-        .acceptCandidateSelection(&attempt.attemptId, &authority)
+async fn ConcurrentManualChoicesHaveOneWinnerAndForeignOrCancelledOwnersCannotChoose() {
+    let (Dir, Store, Attempt, _Sample, _) = Fixture(json!({"Kind":"Manual"})).await;
+    let Authority = Owner(&Store, &Attempt).await;
+    let Pending = Store
+        .AcceptCandidateSelection(&Attempt.AttemptId, &Authority)
         .await
         .unwrap();
-    let mut foreign = authority.clone();
-    let GatewayCallOwner::Run(owner) = &mut foreign.owner else {
+    let mut Foreign = Authority.clone();
+    let GatewayCallOwner::Run(Owner) = &mut Foreign.Owner else {
         unreachable!()
     };
-    owner.runId = "foreign".into();
+    Owner.RunId = "foreign".into();
     assert_eq!(
-        store
-            .chooseCandidate(
-                &attempt.attemptId,
-                &pending.resultDigest,
+        Store
+            .ChooseCandidate(
+                &Attempt.AttemptId,
+                &Pending.ResultDigest,
                 "branch-0",
-                &foreign
+                &Foreign
             )
             .await
             .unwrap_err()
-            .code,
-        "gateway.owner"
+            .Code,
+        "Gateway.Owner"
     );
-    let other = Store::open(dir.path()).await.unwrap();
-    let (first, second) = tokio::join!(
-        store.chooseCandidate(
-            &attempt.attemptId,
-            &pending.resultDigest,
+    let Other = Store::Open(Dir.path()).await.unwrap();
+    let (First, Second) = tokio::join!(
+        Store.ChooseCandidate(
+            &Attempt.AttemptId,
+            &Pending.ResultDigest,
             "branch-0",
-            &authority
+            &Authority
         ),
-        other.chooseCandidate(
-            &attempt.attemptId,
-            &pending.resultDigest,
+        Other.ChooseCandidate(
+            &Attempt.AttemptId,
+            &Pending.ResultDigest,
             "branch-1",
-            &authority
+            &Authority
         )
     );
-    assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+    assert_eq!(usize::from(First.is_ok()) + usize::from(Second.is_ok()), 1);
     assert_eq!(
-        first.err().or(second.err()).unwrap().code,
-        "model.selectionConflict"
+        First.err().or(Second.err()).unwrap().Code,
+        "Model.SelectionConflict"
     );
-    let GatewayCallOwner::Run(owner) = &authority.owner else {
+    let GatewayCallOwner::Run(Owner) = &Authority.Owner else {
         unreachable!()
     };
-    store
-        .journal(&owner.sessionId, &owner.runId)
-        .transition(RunState::Cancelled, None)
+    Store
+        .Journal(&Owner.SessionId, &Owner.RunId)
+        .Transition(RunState::Cancelled, None)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .chooseCandidate(
-                &attempt.attemptId,
-                &pending.resultDigest,
+        Store
+            .ChooseCandidate(
+                &Attempt.AttemptId,
+                &Pending.ResultDigest,
                 "branch-0",
-                &authority
+                &Authority
             )
             .await
             .unwrap_err()
-            .code,
-        "gateway.owner"
+            .Code,
+        "Gateway.Owner"
     );
 }
 
 #[tokio::test]
-async fn selectorPolicyCannotBeDowngradedToAnUnverifiedManualDecision() {
-    let (_dir, store, attempt, _, _) = fixture(json!({"kind":"model","binding":{"id":"selector","revision":1},"prompt":{"id":"select","revision":1}})).await;
-    let authority = owner(&store, &attempt).await;
-    let pending = store
-        .acceptCandidateSelection(&attempt.attemptId, &authority)
+async fn SelectorPolicyCannotBeDowngradedToAnUnverifiedManualDecision() {
+    let (_Dir, Store, Attempt, _, _) = Fixture(json!({"Kind":"Model","Binding":{"Id":"selector","Revision":1},"Prompt":{"Id":"Select","Revision":1}})).await;
+    let Authority = Owner(&Store, &Attempt).await;
+    let Pending = Store
+        .AcceptCandidateSelection(&Attempt.AttemptId, &Authority)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .chooseCandidate(
-                &attempt.attemptId,
-                &pending.resultDigest,
+        Store
+            .ChooseCandidate(
+                &Attempt.AttemptId,
+                &Pending.ResultDigest,
                 "branch-0",
-                &authority
+                &Authority
             )
             .await
             .unwrap_err()
-            .code,
-        "model.selectorEvidenceRequired"
+            .Code,
+        "Model.SelectorEvidenceRequired"
     );
     assert!(
-        store
-            .candidateSelection(&attempt.attemptId, &authority)
+        Store
+            .CandidateSelection(&Attempt.AttemptId, &Authority)
             .await
             .unwrap()
-            .candidateId
+            .CandidateId
             .is_none()
     );
 }
 
 #[tokio::test]
-async fn responseAcceptanceAtomicallyPublishesPendingSelectionAndRecoveryAnchor() {
-    let (dir, store, attempt, _, _) = fixture(json!({"kind":"manual"})).await;
-    let authority = owner(&store, &attempt).await;
-    let GatewayCallOwner::Run(owner) = &authority.owner else {
+async fn ResponseAcceptanceAtomicallyPublishesPendingSelectionAndRecoveryAnchor() {
+    let (Dir, Store, Attempt, _, _) = Fixture(json!({"Kind":"Manual"})).await;
+    let Authority = Owner(&Store, &Attempt).await;
+    let GatewayCallOwner::Run(Owner) = &Authority.Owner else {
         unreachable!()
     };
     // No accept_candidate_selection call: simulate a crash immediately after receipt acceptance.
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    let pending = store
-        .modelCandidateSelections(&owner.sessionId, 0)
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Pending = Store
+        .ModelCandidateSelections(&Owner.SessionId, 0)
         .await
         .unwrap();
-    assert_eq!(pending.items.len(), 1);
-    assert_eq!(pending.items[0].attemptId, attempt.attemptId);
-    assert!(pending.items[0].candidateId.is_none());
-    let pool = sqlx::SqlitePool::connect_with(
-        sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("armillarium.sqlite3")),
+    assert_eq!(Pending.Items.len(), 1);
+    assert_eq!(Pending.Items[0].AttemptId, Attempt.AttemptId);
+    assert!(Pending.Items[0].CandidateId.is_none());
+    let Pool = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(Dir.path().join("armillarium.sqlite3")),
     )
     .await
     .unwrap();
-    let anchors: i64 =
+    let Anchors: i64 =
         sqlx::query_scalar("SELECT count(*) FROM ModelCandidateRunAnchors WHERE AttemptId=?")
-            .bind(&attempt.attemptId)
-            .fetch_one(&pool)
+            .bind(&Attempt.AttemptId)
+            .fetch_one(&Pool)
             .await
             .unwrap();
-    assert_eq!(anchors, 1);
-    pool.close().await;
-    let events = store.events(&owner.sessionId, 0, 256).await.unwrap();
+    assert_eq!(Anchors, 1);
+    Pool.close().await;
+    let Events = Store.Events(&Owner.SessionId, 0, 256).await.unwrap();
     assert_eq!(
-        events
+        Events
             .iter()
-            .filter(|event| event.r#type == "extension.model.selectionRequired")
+            .filter(|Event| Event.Type == "Extension.Model.SelectionRequired")
             .count(),
         1
     );

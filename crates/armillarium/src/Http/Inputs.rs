@@ -1,38 +1,38 @@
 use super::*;
-pub(crate) async fn listSessionInputs(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn ListSessionInputs(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<SessionInputList> {
-    Ok(Json(service.inputs(&caller, &session).await?))
+    Ok(Json(Service.Inputs(&Caller, &Session).await?))
 }
-pub(crate) async fn getSessionInput(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, input)): RoutePath<(String, String)>,
+pub(crate) async fn GetSessionInput(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Input)): RoutePath<(String, String)>,
 ) -> Api<SessionInput> {
-    Ok(Json(service.input(&caller, &session, &input).await?))
+    Ok(Json(Service.Input(&Caller, &Session, &Input).await?))
 }
-pub(crate) async fn withdrawSessionInput(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, input)): RoutePath<(String, String)>,
+pub(crate) async fn WithdrawSessionInput(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Input)): RoutePath<(String, String)>,
 ) -> Api<SessionInput> {
     Ok(Json(
-        service.withdrawInput(&caller, &session, &input).await?,
+        Service.WithdrawInput(&Caller, &Session, &Input).await?,
     ))
 }
-pub(crate) async fn enqueueSessionInput(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn EnqueueSessionInput(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<SessionInput> {
-    let key = idempotencyKey(&headers)?;
+    let Key = IdempotencyKey(&Headers)?;
     Ok(Json(
-        service
-            .enqueueInput(&caller, &session, key, parse(body, "SessionInputRequest")?)
+        Service
+            .EnqueueInput(&Caller, &Session, Key, Parse(Body, "SessionInputRequest")?)
             .await?,
     ))
 }

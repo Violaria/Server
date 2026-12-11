@@ -1,56 +1,56 @@
 //! Check exact selections before publishing a recipe, agent or selector.
 use super::*;
 
-use ArmillaryCore::Configuration::referencePaths;
+use ArmillaryCore::Configuration::ReferencePaths;
 
 impl Store {
-    async fn checkSelections(&self, kind: &str, body: &mut Value) -> Result<()> {
-        for path in referencePaths(kind, body, "prompts") {
-            let purpose = path
-                .trim_end_matches("/reference")
+    async fn CheckSelections(&self, Kind: &str, Body: &mut Value) -> Result<()> {
+        for Path in ReferencePaths(Kind, Body, "Prompts") {
+            let Purpose = Path
+                .trim_end_matches("/Reference")
                 .rsplit('/')
                 .next()
                 .expect("registered configuration path")
                 .replace("~1", "/")
                 .replace("~0", "~");
-            let slot = body.pointer_mut(&path).expect("reference path");
-            let reference: PromptRef = serde_json::from_value(slot.clone()).map_err(database)?;
-            let prompt = self
-                .promptDefinition(&reference)
+            let Slot = Body.pointer_mut(&Path).expect("reference path");
+            let Reference: PromptRef = serde_json::from_value(Slot.clone()).map_err(Database)?;
+            let Prompt = self
+                .PromptDefinition(&Reference)
                 .await
-                .map_err(|e| e.param("purpose", purpose.clone()))?;
-            let (language, _) =
-                ArmillaryCore::Prompts::select(&prompt, reference.language.as_deref())
-                    .map_err(|e| e.param("purpose", purpose))?;
-            if let Some(language) = language {
-                slot["language"] = language.into();
+                .map_err(|E| E.Param("Purpose", Purpose.clone()))?;
+            let (Language, _) =
+                ArmillaryCore::Prompts::Select(&Prompt, Reference.Language.as_deref())
+                    .map_err(|E| E.Param("Purpose", Purpose))?;
+            if let Some(Language) = Language {
+                Slot["Language"] = Language.into();
             }
         }
         Ok(())
     }
 
-    pub(super) async fn validatePromptSelections(
+    pub(super) async fn ValidatePromptSelections(
         &self,
-        kind: &str,
-        body: &mut Value,
+        Kind: &str,
+        Body: &mut Value,
     ) -> Result<()> {
-        if kind != "recipeFamilies" {
-            return self.checkSelections(kind, body).await;
+        if Kind != "RecipeFamilies" {
+            return self.CheckSelections(Kind, Body).await;
         }
-        self.checkSelections("recipes", &mut body["root"]).await?;
-        for (member, mut effective) in familyRecipes(body)? {
-            self.checkSelections("recipes", &mut effective)
+        self.CheckSelections("Recipes", &mut Body["Root"]).await?;
+        for (Member, mut Effective) in FamilyRecipes(Body)? {
+            self.CheckSelections("Recipes", &mut Effective)
                 .await
-                .map_err(|e| e.param("recipe", member.clone()))?;
-            if let Some((_, branch)) = member.split_once('@') {
-                for path in referencePaths("recipes", &effective, "prompts") {
-                    let tag = format!("{path}/language");
-                    if let Some(language) = body["branches"][branch]
-                        .pointer_mut(&tag)
-                        .filter(|v| !v.is_null())
+                .map_err(|E| E.Param("Recipe", Member.clone()))?;
+            if let Some((_, Branch)) = Member.split_once('@') {
+                for Path in ReferencePaths("Recipes", &Effective, "Prompts") {
+                    let Tag = format!("{Path}/language");
+                    if let Some(Language) = Body["Branches"][Branch]
+                        .pointer_mut(&Tag)
+                        .filter(|V| !V.is_null())
                     {
-                        *language = effective
-                            .pointer(&tag)
+                        *Language = Effective
+                            .pointer(&Tag)
                             .expect("validated branch language")
                             .clone();
                     }

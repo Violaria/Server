@@ -9,168 +9,168 @@ use tokio::sync::Mutex;
 mod Support;
 #[derive(Default)]
 struct Journal {
-    initial: Mutex<Option<RemoteInitialResponse>>,
-    frames: Mutex<Vec<RemoteStreamFrame>>,
+    Initial: Mutex<Option<RemoteInitialResponse>>,
+    Frames: Mutex<Vec<RemoteStreamFrame>>,
 }
 #[async_trait::async_trait]
 impl EventSink for Journal {
-    fn supportsRemoteStream(&self) -> bool {
+    fn SupportsRemoteStream(&self) -> bool {
         true
     }
-    async fn emit(&self, _: &str, _: Value) -> Result<()> {
+    async fn Emit(&self, _: &str, _: Value) -> Result<()> {
         Ok(())
     }
-    async fn remoteInitial(&self, value: &RemoteInitialResponse) -> Result<()> {
-        *self.initial.lock().await = Some(value.clone());
+    async fn RemoteInitial(&self, Value: &RemoteInitialResponse) -> Result<()> {
+        *self.Initial.lock().await = Some(Value.clone());
         Ok(())
     }
-    async fn remoteInitialResponse(&self, _: &ModelOperationResult) -> Result<Option<String>> {
+    async fn RemoteInitialResponse(&self, _: &ModelOperationResult) -> Result<Option<String>> {
         Ok(self
-            .initial
+            .Initial
             .lock()
             .await
             .as_ref()
-            .map(|initial| initial.response.clone()))
+            .map(|Initial| Initial.Response.clone()))
     }
-    async fn remoteFrame(&self, frame: &RemoteStreamFrame) -> Result<()> {
-        self.frames.lock().await.push(frame.clone());
+    async fn RemoteFrame(&self, Frame: &RemoteStreamFrame) -> Result<()> {
+        self.Frames.lock().await.push(Frame.clone());
         Ok(())
     }
-    async fn remoteFrames(&self, _: &ModelOperationResult) -> Result<Vec<NativeStreamEvent>> {
+    async fn RemoteFrames(&self, _: &ModelOperationResult) -> Result<Vec<NativeStreamEvent>> {
         Ok(self
-            .frames
+            .Frames
             .lock()
             .await
             .iter()
-            .map(|frame| frame.event.clone())
+            .map(|Frame| Frame.Event.clone())
             .collect())
     }
 }
-fn response(status: &str) -> Value {
-    json!({"object":"response","id":"resp_fixture","status":status,"output":[{"type":"message","id":"m","role":"assistant","content":[{"type":"output_text","text":"done"}]}],"usage":{"output_tokens":7},"future":null})
+fn Response(Status: &str) -> Value {
+    json!({"object":"response","id":"resp_fixture","status":Status,"output":[{"type":"message","id":"m","role":"assistant","content":[{"type":"output_text","text":"done"}]}],"usage":{"output_tokens":7},"future":null})
 }
-async fn setup(stream: bool) -> (Support::Fixture, ResponsesDriver, EffectiveRequest) {
-    let mut fixture = Support::Fixture::new().await;
-    fixture.context.snapshot.instance.driver = "OpenAI".into();
-    fixture.context.snapshot.instance.parameters["contextMeter"] = json!("utf8Estimate");
-    fixture.context.snapshot.binding.parameters["stream"] = json!(stream);
-    fixture.context.snapshot.binding.parameters["store"] = json!(false);
-    fixture.context.snapshot.binding.parameters["future"] = json!([null, false, 0]);
-    let driver = ResponsesDriver {
-        transport: fixture.driver.transport.clone(),
-        responses: fixture.driver.responses.clone(),
+async fn Setup(Stream: bool) -> (Support::Fixture, ResponsesDriver, EffectiveRequest) {
+    let mut Fixture = Support::Fixture::New().await;
+    Fixture.Context.Snapshot.Instance.Driver = "OpenAI".into();
+    Fixture.Context.Snapshot.Instance.Parameters["ContextMeter"] = json!("Utf8Estimate");
+    Fixture.Context.Snapshot.Binding.Parameters["Stream"] = json!(Stream);
+    Fixture.Context.Snapshot.Binding.Parameters["Store"] = json!(false);
+    Fixture.Context.Snapshot.Binding.Parameters["Future"] = json!([null, false, 0]);
+    let Driver = ResponsesDriver {
+        Transport: Fixture.Driver.Transport.clone(),
+        Responses: Fixture.Driver.Responses.clone(),
     };
-    fixture
-        .context
-        .snapshot
-        .binding
-        .recipe
+    Fixture
+        .Context
+        .Snapshot
+        .Binding
+        .Recipe
         .as_mut()
         .unwrap()
-        .profile = "background".into();
-    let request = driver
-        .prepare(
-            &fixture.context.snapshot.instance,
-            &fixture.context.snapshot.binding,
+        .Profile = "background".into();
+    let Request = Driver
+        .Prepare(
+            &Fixture.Context.Snapshot.Instance,
+            &Fixture.Context.Snapshot.Binding,
             None,
-            &[Support::tool()],
+            &[Support::Tool()],
             64,
-            Some(&fixture.context.inference()),
+            Some(&Fixture.Context.Inference()),
         )
         .unwrap();
-    assert_eq!(request.body["background"], true);
-    assert_eq!(request.body["stream"], stream);
-    assert_eq!(request.body["store"], false);
-    assert_eq!(request.body["future"], json!([null, false, 0]));
-    (fixture, driver, request)
+    assert_eq!(Request.Body["background"], true);
+    assert_eq!(Request.Body["stream"], Stream);
+    assert_eq!(Request.Body["store"], false);
+    assert_eq!(Request.Body["future"], json!([null, false, 0]));
+    (Fixture, Driver, Request)
 }
 #[tokio::test]
-async fn nonstreamCreationPersistsImmediateCompletionAndRecoversWithoutGet() {
-    for status in ["completed", "failed", "cancelled"] {
-        let (fixture, driver, request) = setup(false).await;
-        let raw = response(status).to_string();
-        *fixture.backend.chat.lock().await = (200, raw.clone());
-        let sink = Journal::default();
-        let output = driver
-            .createBackground(&fixture.context.inference(), request, &sink)
+async fn NonstreamCreationPersistsImmediateCompletionAndRecoversWithoutGet() {
+    for Status in ["completed", "failed", "cancelled"] {
+        let (Fixture, Driver, Request) = Setup(false).await;
+        let Raw = Response(Status).to_string();
+        *Fixture.Backend.Chat.lock().await = (200, Raw.clone());
+        let Sink = Journal::default();
+        let Output = Driver
+            .CreateBackground(&Fixture.Context.Inference(), Request, &Sink)
             .await
             .unwrap();
-        let ModelInferenceResult::Operation(operation) = output.result else {
+        let ModelInferenceResult::Operation(Operation) = Output.Result else {
             panic!()
         };
-        assert_eq!(sink.initial.lock().await.as_ref().unwrap().response, raw);
-        assert_eq!(output.outputTokens, 0);
-        assert!(fixture.artifacts.0.lock().await.is_empty());
-        let result = driver
-            .operationRequest(
-                &fixture.context.inference(),
-                &operation,
+        assert_eq!(Sink.Initial.lock().await.as_ref().unwrap().Response, Raw);
+        assert_eq!(Output.OutputTokens, 0);
+        assert!(Fixture.Artifacts.0.lock().await.is_empty());
+        let Result = Driver
+            .OperationRequest(
+                &Fixture.Context.Inference(),
+                &Operation,
                 &[],
                 64,
-                &sink,
+                &Sink,
                 false,
             )
             .await
             .unwrap();
         assert_eq!(
-            matches!(result, RemoteOperationResult::Completed(_)),
-            status == "completed"
+            matches!(Result, RemoteOperationResult::Completed(_)),
+            Status == "completed"
         );
-        assert_eq!(fixture.backend.requests.lock().await.len(), 1);
-        let cancel = driver
-            .operationRequest(
-                &fixture.context.inference(),
-                &operation,
+        assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
+        let Cancel = Driver
+            .OperationRequest(
+                &Fixture.Context.Inference(),
+                &Operation,
                 &[],
                 64,
-                &sink,
+                &Sink,
                 true,
             )
             .await
             .unwrap();
-        assert!(matches!(cancel, RemoteOperationResult::Terminated { .. }));
-        assert_eq!(fixture.backend.requests.lock().await.len(), 1);
+        assert!(matches!(Cancel, RemoteOperationResult::Terminated { .. }));
+        assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
     }
 }
 #[tokio::test]
-async fn streamingCreationPersistsIdentityAndAllCompleteFramesBeforeReturning() {
-    let (fixture, driver, request) = setup(true).await;
-    let values = [
-        json!({"type":"response.created","sequence_number":0,"response":response("in_progress")}),
-        json!({"type":"response.completed","sequence_number":1,"response":response("completed")}),
+async fn StreamingCreationPersistsIdentityAndAllCompleteFramesBeforeReturning() {
+    let (Fixture, Driver, Request) = Setup(true).await;
+    let Values = [
+        json!({"type":"response.created","sequence_number":0,"response":Response("in_progress")}),
+        json!({"type":"response.completed","sequence_number":1,"response":Response("completed")}),
     ];
-    *fixture.backend.chat.lock().await = (
+    *Fixture.Backend.Chat.lock().await = (
         200,
-        values
+        Values
             .iter()
-            .map(|value| {
+            .map(|Value| {
                 format!(
                     "event: {}\ndata: {}\n\n",
-                    value["type"].as_str().unwrap(),
-                    value
+                    Value["type"].as_str().unwrap(),
+                    Value
                 )
             })
             .collect(),
     );
-    let sink = Journal::default();
-    let ModelInferenceResult::Operation(operation) = driver
-        .createBackground(&fixture.context.inference(), request, &sink)
+    let Sink = Journal::default();
+    let ModelInferenceResult::Operation(Operation) = Driver
+        .CreateBackground(&Fixture.Context.Inference(), Request, &Sink)
         .await
         .unwrap()
-        .result
+        .Result
     else {
         panic!()
     };
-    assert_eq!(operation.cursor.as_deref(), Some("1"));
-    assert_eq!(sink.frames.lock().await.len(), 2);
+    assert_eq!(Operation.Cursor.as_deref(), Some("1"));
+    assert_eq!(Sink.Frames.lock().await.len(), 2);
     assert!(matches!(
-        driver
-            .operationRequest(
-                &fixture.context.inference(),
-                &operation,
+        Driver
+            .OperationRequest(
+                &Fixture.Context.Inference(),
+                &Operation,
                 &[],
                 64,
-                &sink,
+                &Sink,
                 false
             )
             .await
@@ -178,78 +178,78 @@ async fn streamingCreationPersistsIdentityAndAllCompleteFramesBeforeReturning() 
         RemoteOperationResult::Completed(_)
     ));
     assert!(matches!(
-        driver
-            .operationRequest(
-                &fixture.context.inference(),
-                &operation,
+        Driver
+            .OperationRequest(
+                &Fixture.Context.Inference(),
+                &Operation,
                 &[],
                 64,
-                &sink,
+                &Sink,
                 true
             )
             .await
             .unwrap(),
         RemoteOperationResult::Terminated { .. }
     ));
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0]["body"]["stream"], true);
-    assert_eq!(requests[0]["body"]["background"], true);
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 1);
+    assert_eq!(Requests[0]["body"]["stream"], true);
+    assert_eq!(Requests[0]["body"]["background"], true);
 }
 #[tokio::test]
-async fn unsupportedCreationIsRejectedBeforePostAndUnknownCreationIsNotRetried() {
-    let (fixture, driver, request) = setup(false).await;
+async fn UnsupportedCreationIsRejectedBeforePostAndUnknownCreationIsNotRetried() {
+    let (Fixture, Driver, Request) = Setup(false).await;
     assert_eq!(
-        driver
-            .createBackground(
-                &fixture.context.inference(),
-                request,
+        Driver
+            .CreateBackground(
+                &Fixture.Context.Inference(),
+                Request,
                 &Support::Sink::default()
             )
             .await
             .unwrap_err()
-            .code,
-        "model.operationUnsupported"
+            .Code,
+        "Model.OperationUnsupported"
     );
-    assert!(fixture.backend.requests.lock().await.is_empty());
-    let (fixture, driver, request) = setup(true).await;
-    *fixture.backend.chat.lock().await = (200, String::new());
-    let sink = Journal::default();
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
+    let (Fixture, Driver, Request) = Setup(true).await;
+    *Fixture.Backend.Chat.lock().await = (200, String::new());
+    let Sink = Journal::default();
     assert_eq!(
-        driver
-            .createBackground(&fixture.context.inference(), request, &sink)
+        Driver
+            .CreateBackground(&Fixture.Context.Inference(), Request, &Sink)
             .await
             .unwrap_err()
-            .code,
-        "model.transport"
+            .Code,
+        "Model.Transport"
     );
-    assert_eq!(fixture.backend.requests.lock().await.len(), 1);
-    assert!(sink.initial.lock().await.is_none());
-    assert!(sink.frames.lock().await.is_empty());
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
+    assert!(Sink.Initial.lock().await.is_none());
+    assert!(Sink.Frames.lock().await.is_empty());
 }
 
 #[tokio::test]
-async fn idleLimitRejectsAMistypedInstanceParameterInsteadOfDefaulting() {
-    let mut fixture = Support::Fixture::new().await;
+async fn IdleLimitRejectsAMistypedInstanceParameterInsteadOfDefaulting() {
+    let mut Fixture = Support::Fixture::New().await;
     assert_eq!(
-        idle(&fixture.context.inference()).unwrap(),
+        Idle(&Fixture.Context.Inference()).unwrap(),
         Duration::from_secs(1)
     );
-    fixture
-        .context
-        .snapshot
-        .instance
-        .parameters
+    Fixture
+        .Context
+        .Snapshot
+        .Instance
+        .Parameters
         .as_object_mut()
         .unwrap()
-        .remove("idleTimeoutSeconds");
+        .remove("IdleTimeoutSeconds");
     assert_eq!(
-        idle(&fixture.context.inference()).unwrap(),
+        Idle(&Fixture.Context.Inference()).unwrap(),
         Duration::from_secs(60)
     );
-    fixture.context.snapshot.instance.parameters["idleTimeoutSeconds"] = json!("soon");
+    Fixture.Context.Snapshot.Instance.Parameters["IdleTimeoutSeconds"] = json!("soon");
     assert_eq!(
-        idle(&fixture.context.inference()).unwrap_err().code,
-        "instance.parameters"
+        Idle(&Fixture.Context.Inference()).unwrap_err().Code,
+        "Instance.Parameters"
     );
 }

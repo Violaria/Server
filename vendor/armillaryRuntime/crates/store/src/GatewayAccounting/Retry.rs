@@ -1,67 +1,67 @@
 use super::*;
 use ArmillaryCore::Gateway::Health::*;
 
-pub(super) async fn latest(
-    transaction: &mut Transaction<'_, Sqlite>,
-    call: &str,
+pub(super) async fn Latest(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Call: &str,
 ) -> Result<Option<GatewayAttempt>> {
-    let body: Option<String> = sqlx::query_scalar(
+    let Body: Option<String> = sqlx::query_scalar(
         "SELECT Body FROM GatewayAttempts WHERE CallId=? ORDER BY Number DESC LIMIT 1",
     )
-    .bind(call)
-    .fetch_optional(&mut **transaction)
+    .bind(Call)
+    .fetch_optional(&mut **Transaction)
     .await
-    .map_err(database)?;
-    body.as_deref().map(decode).transpose()
+    .map_err(Database)?;
+    Body.as_deref().map(Decode).transpose()
 }
 /// Enforced in the reservation transaction, including against two Store connections.
-pub(super) async fn admit(
-    transaction: &mut Transaction<'_, Sqlite>,
-    call: &CallRecord,
-    decision: &GatewayRouteDecision,
+pub(super) async fn Admit(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Call: &CallRecord,
+    Decision: &GatewayRouteDecision,
 ) -> Result<u64> {
-    let Some(prior) = latest(transaction, &decision.callId).await? else {
+    let Some(Prior) = Latest(Transaction, &Decision.CallId).await? else {
         return Ok(1);
     };
-    let denied = || {
-        Fault::new(
-            "gateway.retryNotAdmitted",
+    let Denied = || {
+        Fault::New(
+            "Gateway.RetryNotAdmitted",
             "Retry requires explicit policy and a proven safe terminal attempt",
         )
     };
-    let policy = &call.spec.route.as_ref().ok_or_else(denied)?.policy.retry;
-    if prior.number >= policy.maxAttempts
-        || prior.state != GatewayAttemptState::Settled
-        || prior.resultDigest.is_some()
-        || prior.streamStartedAtUnixMs.is_some()
+    let Policy = &Call.Spec.Route.as_ref().ok_or_else(Denied)?.Policy.Retry;
+    if Prior.Number >= Policy.MaxAttempts
+        || Prior.State != GatewayAttemptState::Settled
+        || Prior.ResultDigest.is_some()
+        || Prior.StreamStartedAtUnixMs.is_some()
         || !matches!(
-            prior.dispatchEvidence,
+            Prior.DispatchEvidence,
             GatewayDispatchEvidence::NotSent | GatewayDispatchEvidence::ProviderRejected
         )
     {
-        return Err(denied());
+        return Err(Denied());
     }
-    let body: Option<String> =
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayFailures WHERE AttemptId=?")
-            .bind(&prior.attemptId)
-            .fetch_optional(&mut **transaction)
+            .bind(&Prior.AttemptId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let fact: FailureRecord = decode(&body.ok_or_else(denied)?)?;
-    if fact.evidence.kind == FailureKind::Unknown || fact.errorCode == "run.cancelled" {
-        return Err(denied());
+            .map_err(Database)?;
+    let Fact: FailureRecord = Decode(&Body.ok_or_else(Denied)?)?;
+    if Fact.Evidence.Kind == FailureKind::Unknown || Fact.ErrorCode == "Run.Cancelled" {
+        return Err(Denied());
     }
-    if decision.target != prior.decision.target && !policy.allowFallback {
-        return Err(denied());
+    if Decision.Target != Prior.Decision.Target && !Policy.AllowFallback {
+        return Err(Denied());
     }
-    let until = fact
-        .atUnixMs
-        .saturating_add(ArmillaryCore::Gateway::retryBackoffMs(policy));
-    if decision.decidedAtUnixMs < until {
+    let Until = Fact
+        .AtUnixMs
+        .saturating_add(ArmillaryCore::Gateway::RetryBackoffMs(Policy));
+    if Decision.DecidedAtUnixMs < Until {
         return Err(
-            Fault::new("gateway.retryBackoff", "Retry backoff has not elapsed")
-                .param("untilUnixMs", until),
+            Fault::New("Gateway.RetryBackoff", "Retry backoff has not elapsed")
+                .Param("UntilUnixMs", Until),
         );
     }
-    Ok(prior.number + 1)
+    Ok(Prior.Number + 1)
 }

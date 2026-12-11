@@ -1,148 +1,150 @@
 use super::*;
 
-const VIDEO_MODEL: &str = "dreamina-seedance-2-5-260628";
+const VideoModel: &str = "dreamina-seedance-2-5-260628";
 
-async fn configureVideo(host: &Host, base: &str) {
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"seed","revision":1,"driver":"Seed","endpoint":format!("{base}/api/v3"),"resourceGroup":"cloud","maxConcurrency":2,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "capabilities",0,json!({"id":"video.generate","revision":1,"version":"1.0.0","streaming":false,"sideEffect":"none","inputSchema":{"type":"object"},"parametersSchema":{"type":"object"},"outputSchema":{"type":"object"}})).await.unwrap();
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "capabilityBindings",0,json!({"id":"clip","revision":1,"instance":{"id":"seed","revision":1},"driver":"Seed-Video","capability":{"id":"video.generate","revision":1},"model":VIDEO_MODEL,"timeoutSeconds":20,"maxOutputBytes":4096,"parameters":{}})).await.unwrap();
-    let mut recipe = host.config("recipes", "agent", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    recipe["capabilityBindings"]["clip"] = json!({"id":"clip","revision":1});
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe).await.unwrap();
+async fn ConfigureVideo(Host: &Host, Base: &str) {
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"seed","Revision":1,"Driver":"Seed","Endpoint":format!("{Base}/api/v3"),"ResourceGroup":"cloud","MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Capabilities",0,json!({"Id":"Video.Generate","Revision":1,"Version":"1.0.0","Streaming":false,"SideEffect":"None","InputSchema":{"type":"object"},"ParametersSchema":{"type":"object"},"OutputSchema":{"type":"object"}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"clip","Revision":1,"Instance":{"Id":"seed","Revision":1},"Driver":"Seed-Video","Capability":{"Id":"Video.Generate","Revision":1},"Model":VideoModel,"TimeoutSeconds":20,"MaxOutputBytes":4096,"Parameters":{}})).await.unwrap();
+    let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    Recipe["CapabilityBindings"]["clip"] = json!({"Id":"clip","Revision":1});
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
-async fn seedMediaRetainsItsAttemptAfterDownloadFailureAndNeverResubmits() {
+async fn SeedMediaRetainsItsAttemptAfterDownloadFailureAndNeverResubmits() {
     use axum::routing::get;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let fixture = Fixture::new().await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let submissions = Arc::new(AtomicUsize::new(0));
-    let created = submissions.clone();
-    let downloads = Arc::new(AtomicUsize::new(0));
-    let served = downloads.clone();
-    let videoUrl = format!("{base}/clip.mp4");
-    let app=Router::new()
-        .route("/api/v3/contents/generations/tasks",post(move |Json(body):Json<Value>|{
-            created.fetch_add(1,Ordering::SeqCst);
+    let Fixture = Fixture::New().await;
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Base = format!("http://{}", Listener.local_addr().unwrap());
+    let Submissions = Arc::new(AtomicUsize::new(0));
+    let Created = Submissions.clone();
+    let Downloads = Arc::new(AtomicUsize::new(0));
+    let Served = Downloads.clone();
+    let VideoUrl = format!("{Base}/clip.mp4");
+    let App=Router::new()
+        .route("/api/v3/contents/generations/tasks",post(move |Json(Body):Json<Value>|{
+            Created.fetch_add(1,Ordering::SeqCst);
             async move {
-                assert_eq!(body["model"],VIDEO_MODEL);
-                assert_eq!(body["ratio"],"16:9");
-                if body["content"][0]["text"]=="lost" {
+                assert_eq!(Body["Model"],VideoModel);
+                assert_eq!(Body["ratio"],"16:9");
+                if Body["Content"][0]["Text"]=="lost" {
                     (StatusCode::OK,"{").into_response()
-                } else {Json(json!({"id":"task-safe"})).into_response()}
+                } else {Json(json!({"Id":"task-safe"})).into_response()}
             }
         }))
         .route("/api/v3/contents/generations/tasks/task-safe",get(move ||{
-            let url=videoUrl.clone();
-            async move{Json(json!({"id":"task-safe","status":"succeeded","model":VIDEO_MODEL,"content":{"video_url":url},"usage":{"completion_tokens":12345}}))}
+            let Url=VideoUrl.clone();
+            async move{Json(json!({"Id":"task-safe","Status":"succeeded","Model":VideoModel,"Content":{"video_url":Url},"Usage":{"completion_tokens":12345}}))}
         }))
-        .route("/clip.mp4",get(move |headers:axum::http::HeaderMap|{
-            let index=served.fetch_add(1,Ordering::SeqCst);
+        .route("/clip.mp4",get(move |Headers:axum::http::HeaderMap|{
+            let Index=Served.fetch_add(1,Ordering::SeqCst);
             async move{
-                assert!(!headers.contains_key(header::AUTHORIZATION));
-                if index==0 {(StatusCode::FORBIDDEN,"expired").into_response()}
+                assert!(!Headers.contains_key(header::AUTHORIZATION));
+                if Index==0 {(StatusCode::FORBIDDEN,"Expired").into_response()}
                 else {include_bytes!("../fixtures/seedClip.mp4").as_slice().into_response()}
             }
         }));
-    let server = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
+    let Server = tokio::spawn(async move {
+        axum::serve(Listener, App).await.unwrap();
     });
-    let host = &fixture.host;
-    configureVideo(host, &base).await;
-    let session = fixture.running(&fixture.sessionAt(2).await).await;
-    let request = |prompt: &str| CapabilityCall {
-        binding: "clip".into(),
-        input: json!({"prompt":prompt,"durationSeconds":5}),
+    let Host = &Fixture.Host;
+    ConfigureVideo(Host, &Base).await;
+    let Session = Fixture.Running(&Fixture.SessionAt(2).await).await;
+    let Request = |Prompt: &str| CapabilityCall {
+        Binding: "clip".into(),
+        Input: json!({"Prompt":Prompt,"durationSeconds":5}),
     };
-    let call = |id: &'static str, input: CapabilityCall| {
-        let session = &session;
-        async move { host.capabilities.call(session, id, &input).await }
+    let Call = |Id: &'static str, Input: CapabilityCall| {
+        let Session = &Session;
+        async move { Host.Capabilities.Call(Session, Id, &Input).await }
     };
     assert_eq!(
-        call("video", request("waves")).await.unwrap_err().code,
-        "capability.download"
+        Call("video", Request("waves")).await.unwrap_err().Code,
+        "Capability.Download"
     );
-    host.store
-        .recoverGatewayAttempts(chrono::Utc::now().timestamp_millis() as u64)
+    Host.Store
+        .RecoverGatewayAttempts(chrono::Utc::now().timestamp_millis() as u64)
         .await
         .unwrap();
-    let result = call("video", request("waves")).await.unwrap();
-    let replay = call("video", request("waves")).await.unwrap();
-    assert_eq!(result.artifacts, replay.artifacts);
-    assert_eq!(result.usage["provider"]["completion_tokens"], 12345);
-    assert_eq!(submissions.load(Ordering::SeqCst), 1);
-    assert_eq!(downloads.load(Ordering::SeqCst), 2);
-    assert!(call("unknown", request("lost")).await.is_err());
+    let Result = Call("video", Request("waves")).await.unwrap();
+    let Replay = Call("video", Request("waves")).await.unwrap();
+    assert_eq!(Result.Artifacts, Replay.Artifacts);
+    assert_eq!(Result.Usage["Provider"]["completion_tokens"], 12345);
+    assert_eq!(Submissions.load(Ordering::SeqCst), 1);
+    assert_eq!(Downloads.load(Ordering::SeqCst), 2);
+    assert!(Call("Unknown", Request("lost")).await.is_err());
     assert_eq!(
-        call("unknown", request("lost")).await.unwrap_err().code,
-        "gateway.reconcileRequired"
+        Call("Unknown", Request("lost")).await.unwrap_err().Code,
+        "Gateway.ReconcileRequired"
     );
-    assert_eq!(submissions.load(Ordering::SeqCst), 2);
-    server.abort();
-    host.stop().await;
+    assert_eq!(Submissions.load(Ordering::SeqCst), 2);
+    Server.abort();
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn seedVideoJobIsAdoptedByAReopenedHost() {
+async fn SeedVideoJobIsAdoptedByAReopenedHost() {
     use ArmillaryHost::Caller::LocalOwner;
     use axum::routing::get;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    let fixture = Fixture::new().await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let submissions = Arc::new(AtomicUsize::new(0));
-    let created = submissions.clone();
-    let polled = Arc::new(tokio::sync::Notify::new());
-    let observed = polled.clone();
-    let ready = Arc::new(AtomicBool::new(false));
-    let finished = ready.clone();
-    let url = format!("{base}/clip.mp4");
-    let app = Router::new().route("/api/v3/contents/generations/tasks", post(move || {
-        created.fetch_add(1, Ordering::SeqCst);
-        async { Json(json!({"id":"task-restart"})) }
+    let Fixture = Fixture::New().await;
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Base = format!("http://{}", Listener.local_addr().unwrap());
+    let Submissions = Arc::new(AtomicUsize::new(0));
+    let Created = Submissions.clone();
+    let Polled = Arc::new(tokio::sync::Notify::new());
+    let Observed = Polled.clone();
+    let Ready = Arc::new(AtomicBool::new(false));
+    let Finished = Ready.clone();
+    let Url = format!("{Base}/clip.mp4");
+    let App = Router::new().route("/api/v3/contents/generations/tasks", post(move || {
+        Created.fetch_add(1, Ordering::SeqCst);
+        async { Json(json!({"Id":"task-restart"})) }
     })).route("/api/v3/contents/generations/tasks/task-restart", get(move || {
-        let result = if finished.load(Ordering::SeqCst) {
-            json!({"id":"task-restart","model":VIDEO_MODEL,"status":"succeeded","content":{"video_url":url},"usage":{"completion_tokens":900}})
+        let Result = if Finished.load(Ordering::SeqCst) {
+            json!({"Id":"task-restart","Model":VideoModel,"Status":"succeeded","Content":{"video_url":Url},"Usage":{"completion_tokens":900}})
         } else {
-            observed.notify_one();
-            json!({"id":"task-restart","model":VIDEO_MODEL,"status":"running"})
+            Observed.notify_one();
+            json!({"Id":"task-restart","Model":VideoModel,"Status":"Running"})
         };
-        async move { Json(result) }
+        async move { Json(Result) }
     })).route("/clip.mp4", get(|| async { include_bytes!("../fixtures/seedClip.mp4").as_slice() }));
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    configureVideo(&fixture.host, &base).await;
-    let session = fixture.sessionAt(2).await.sessionId;
-    let request = json!({"tool":"StartJob","arguments":{"kind":"capability","input":{"binding":"clip","input":{"prompt":"waves","durationSeconds":5}}}});
-    fixture
-        .host
-        .startRun(
+    let Server = tokio::spawn(async move { axum::serve(Listener, App).await.unwrap() });
+    ConfigureVideo(&Fixture.Host, &Base).await;
+    let Session = Fixture.SessionAt(2).await.SessionId;
+    let Request = json!({"Tool":"StartJob","Arguments":{"Kind":"Capability","Input":{"Binding":"clip","Input":{"Prompt":"waves","durationSeconds":5}}}});
+    Fixture
+        .Host
+        .StartRun(
             &LocalOwner,
-            &session,
-            &id(),
-            serde_json::from_value(json!({"input":request.to_string()})).unwrap(),
+            &Session,
+            &Id(),
+            serde_json::from_value(json!({"Input":Request.to_string()})).unwrap(),
         )
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
-            let snapshot = fixture.host.snapshot(&LocalOwner, &session).await.unwrap();
-            if let Some(approval) = snapshot["approvals"]
+            let Snapshot = Fixture.Host.Snapshot(&LocalOwner, &Session).await.unwrap();
+            if let Some(Approval) = Snapshot["Approvals"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|item| item["status"] == "pending")
+                .find(|Item| Item["Status"] == "Pending")
             {
-                fixture
-                    .host
-                    .decidePreparedApproval(
+                Fixture
+                    .Host
+                    .DecidePreparedApproval(
                         &LocalOwner,
-                        approval["id"].as_str().unwrap(),
-                        "approve",
-                        approval["preview"]["digest"].as_str(),
+                        Approval["Id"].as_str().unwrap(),
+                        "Approve",
+                        Approval["Preview"]["Digest"].as_str(),
                     )
                     .await
                     .unwrap();
@@ -150,29 +152,29 @@ async fn seedVideoJobIsAdoptedByAReopenedHost() {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        polled.notified().await;
+        Polled.notified().await;
     })
     .await
     .expect("the original Host must checkpoint and poll the remote task");
-    let job = fixture
-        .host
-        .jobs(&LocalOwner, &session, None)
+    let Job = Fixture
+        .Host
+        .Jobs(&LocalOwner, &Session, None)
         .await
         .unwrap()
-        .items
+        .Items
         .remove(0);
     // Take a consistent snapshot while the upstream task is still running.
-    let data = fixture._dir.path().join("interrupted");
-    fixture.host.store.backup(&data).await.unwrap();
-    fixture.host.stop().await;
-    ready.store(true, Ordering::SeqCst);
-    let reopened = Host::open(
+    let Data = Fixture._Dir.path().join("interrupted");
+    Fixture.Host.Store.Backup(&Data).await.unwrap();
+    Fixture.Host.Stop().await;
+    Ready.store(true, Ordering::SeqCst);
+    let Reopened = Host::Open(
         HostConfig {
-            dataDir: data,
-            ..fixture.host.config.clone()
+            DataDir: Data,
+            ..Fixture.Host.Config.clone()
         },
         ArmillaryHost::HostExtensions {
-            capabilityDrivers: vec![Arc::new(Custom)],
+            CapabilityDrivers: vec![Arc::new(Custom)],
             ..Default::default()
         },
     )
@@ -180,187 +182,189 @@ async fn seedVideoJobIsAdoptedByAReopenedHost() {
     .unwrap();
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
-            let view = reopened.job(&LocalOwner, &session, &job.id).await.unwrap();
-            if view.summary.state == JobState::Completed {
-                let output: CapabilityResult =
-                    serde_json::from_value(view.outcome.unwrap().content).unwrap();
-                assert_eq!(output.artifacts.unwrap().len(), 1);
-                assert_eq!(output.usage["provider"]["completion_tokens"], 900);
+            let View = Reopened.Job(&LocalOwner, &Session, &Job.Id).await.unwrap();
+            if View.Summary.State == JobState::Completed {
+                let Output: CapabilityResult =
+                    serde_json::from_value(View.Outcome.unwrap().Content).unwrap();
+                assert_eq!(Output.Artifacts.unwrap().len(), 1);
+                assert_eq!(Output.Usage["Provider"]["completion_tokens"], 900);
                 break;
             }
             assert!(
-                matches!(view.summary.state, JobState::Running | JobState::Queued),
+                matches!(View.Summary.State, JobState::Running | JobState::Queued),
                 "{:?}: {:?}",
-                view.summary.state,
-                view.error
+                View.Summary.State,
+                View.Error
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .expect("the reopened Host must finish the original Job");
-    assert_eq!(submissions.load(Ordering::SeqCst), 1);
-    reopened.stop().await;
-    server.abort();
+    assert_eq!(Submissions.load(Ordering::SeqCst), 1);
+    Reopened.Stop().await;
+    Server.abort();
 }
 
 #[tokio::test]
-async fn seedImageEditChargesTheReferenceAndOutputTierOnce() {
+async fn SeedImageEditChargesTheReferenceAndOutputTierOnce() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let fixture = Fixture::new().await;
-    let requests = Arc::new(AtomicUsize::new(0));
-    let seen = requests.clone();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/api/v3", listener.local_addr().unwrap());
-    let app=Router::new().route("/api/v3/images/generations",post(move |Json(body):Json<Value>| {
-        seen.fetch_add(1,Ordering::SeqCst);
+    let Fixture = Fixture::New().await;
+    let Requests = Arc::new(AtomicUsize::new(0));
+    let Seen = Requests.clone();
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}/api/v3", Listener.local_addr().unwrap());
+    let App=Router::new().route("/api/v3/images/generations",post(move |Json(Body):Json<Value>| {
+        Seen.fetch_add(1,Ordering::SeqCst);
         async move {
-            assert_eq!(body["background"],"transparent");
-            assert_eq!(body["size"],"1280x720");
-            assert_eq!(body["output_format"],"png");
-            let original=body["image"][0].as_str().unwrap().strip_prefix("data:image/png;base64,").unwrap();
-            Json(json!({"data":[{"b64_json":if body["prompt"]=="invalid"{"broken!"}else{original}}],"usage":{"generated_images":1}}))
+            assert_eq!(Body["background"],"transparent");
+            assert_eq!(Body["Size"],"1280x720");
+            assert_eq!(Body["output_format"],"png");
+            let Original=Body["image"][0].as_str().unwrap().strip_prefix("data:image/png;base64,").unwrap();
+            Json(json!({"Data":[{"b64_json":if Body["Prompt"]=="invalid"{"broken!"}else{Original}}],"Usage":{"generated_images":1}}))
         }
     }));
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let host = &fixture.host;
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"seed","revision":1,"driver":"Seed","endpoint":endpoint,"resourceGroup":"cloud","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "capabilities",0,json!({"id":"image.generate","revision":1,"version":"1.0.0","streaming":false,"sideEffect":"none","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"parametersSchema":{"type":"object"}})).await.unwrap();
-    let model = "dola-seedream-5-5-261028";
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "capabilityBindings",0,json!({"id":"image","revision":1,"instance":{"id":"seed","revision":1},"driver":"Seed-Images","capability":{"id":"image.generate","revision":1},"model":model,"timeoutSeconds":20,"maxOutputBytes":65536,"parameters":{}})).await.unwrap();
-    let mut recipe = host.config("recipes", "agent", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    recipe["capabilityBindings"]["image"] = json!({"id":"image","revision":1});
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe).await.unwrap();
-    let session = fixture.running(&fixture.sessionAt(2).await).await;
-    let png = include_bytes!("../fixtures/seedImage.png");
-    let reference = host
-        .importSessionAttachment(
+    let Server = tokio::spawn(async move { axum::serve(Listener, App).await.unwrap() });
+    let Host = &Fixture.Host;
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"seed","Revision":1,"Driver":"Seed","Endpoint":Endpoint,"ResourceGroup":"cloud","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Capabilities",0,json!({"Id":"Image.Generate","Revision":1,"Version":"1.0.0","Streaming":false,"SideEffect":"None","InputSchema":{"type":"object"},"OutputSchema":{"type":"object"},"ParametersSchema":{"type":"object"}})).await.unwrap();
+    let Model = "dola-seedream-5-5-261028";
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"Image","Revision":1,"Instance":{"Id":"seed","Revision":1},"Driver":"Seed-Images","Capability":{"Id":"Image.Generate","Revision":1},"Model":Model,"TimeoutSeconds":20,"MaxOutputBytes":65536,"Parameters":{}})).await.unwrap();
+    let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    Recipe["CapabilityBindings"]["image"] = json!({"Id":"Image","Revision":1});
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
+        .await
+        .unwrap();
+    let Session = Fixture.Running(&Fixture.SessionAt(2).await).await;
+    let Png = include_bytes!("../fixtures/seedImage.png");
+    let Reference = Host
+        .ImportSessionAttachment(
             &ArmillaryHost::Caller::LocalOwner,
-            &session.sessionId,
-            png.to_vec(),
+            &Session.SessionId,
+            Png.to_vec(),
         )
         .await
         .unwrap();
-    let edit = CapabilityCall {
-        binding: "image".into(),
-        input: json!({"prompt":"edit","references":[reference.id],"size":"1280x720","background":"transparent"}),
+    let Edit = CapabilityCall {
+        Binding: "Image".into(),
+        Input: json!({"Prompt":"Edit","references":[Reference.Id],"Size":"1280x720","background":"transparent"}),
     };
-    let ForeignSession = fixture.sessionAt(2).await;
-    let foreign = host
-        .importSessionAttachment(
+    let ForeignSession = Fixture.SessionAt(2).await;
+    let Foreign = Host
+        .ImportSessionAttachment(
             &ArmillaryHost::Caller::LocalOwner,
-            &ForeignSession.sessionId,
-            png.to_vec(),
+            &ForeignSession.SessionId,
+            Png.to_vec(),
         )
         .await
         .unwrap();
-    for changes in [
-        json!({"references":[foreign.id]}),
-        json!({"references":(0..11).map(|n|format!("ref-{n}")).collect::<Vec<_>>()}),
-        json!({"format":"jpeg"}),
+    for Changes in [
+        json!({"references":[Foreign.Id]}),
+        json!({"references":(0..11).map(|N|format!("ref-{N}")).collect::<Vec<_>>()}),
+        json!({"Format":"jpeg"}),
     ] {
-        let mut invalid = edit.clone();
-        invalid
-            .input
+        let mut Invalid = Edit.clone();
+        Invalid
+            .Input
             .as_object_mut()
             .unwrap()
-            .extend(changes.as_object().unwrap().clone());
+            .extend(Changes.as_object().unwrap().clone());
         assert!(
-            host.capabilities
-                .call(&session, "bad-reference", &invalid)
+            Host.Capabilities
+                .Call(&Session, "bad-reference", &Invalid)
                 .await
                 .is_err()
         );
     }
-    assert_eq!(requests.load(Ordering::SeqCst), 0);
-    let inst = json!({"id":"seed","revision":1});
-    let quota = json!({"kind":"quotas","value":{"id":"image-cost","revision":1,"enabled":true,"scope":{"kind":"consumer","consumer":"deferent.capability"},"limits":[{"id":"usd","metric":"cost","unit":"currency","currency":"USD","limit":"0.030","periodSeconds":86400,"periodAnchorUnixMs":0,"timeZone":"UTC"}]}});
-    let publish = |id: &'static str, value: Value| async move {
-        host.store
-            .publishGatewayConfiguration(
+    assert_eq!(Requests.load(Ordering::SeqCst), 0);
+    let Inst = json!({"Id":"seed","Revision":1});
+    let Quota = json!({"Kind":"Quotas","Value":{"Id":"image-cost","Revision":1,"Enabled":true,"Scope":{"Kind":"Consumer","Consumer":"Deferent.Capability"},"Limits":[{"Id":"usd","Metric":"Cost","Unit":"Currency","Currency":"USD","Limit":"0.030","PeriodSeconds":86400,"PeriodAnchorUnixMs":0,"TimeZone":"UTC"}]}});
+    let Publish = |Id: &'static str, Value: Value| async move {
+        Host.Store
+            .PublishGatewayConfiguration(
                 &serde_json::from_value(
-                    json!({"operationId":id,"expectedRevision":0,"configuration":value}),
+                    json!({"OperationId":Id,"ExpectedRevision":0,"Configuration":Value}),
                 )
                 .unwrap(),
             )
             .await
             .unwrap();
     };
-    publish("quota", quota.clone()).await;
-    for (metric, rate) in [
+    Publish("Quota", Quota.clone()).await;
+    for (Metric, Rate) in [
         ("imageOutputSmall", "0.020"),
         ("imageOutputMedium", "0.035"),
         ("imageOutputLarge", "0.079"),
-        ("imageInput", "0.008"),
+        ("ImageInput", "0.008"),
     ] {
-        if metric == "imageInput" {
+        if Metric == "ImageInput" {
             assert!(
-                host.capabilities
-                    .call(&session, "unpriced", &edit)
+                Host.Capabilities
+                    .Call(&Session, "unpriced", &Edit)
                     .await
                     .is_err()
             );
-            assert_eq!(requests.load(Ordering::SeqCst), 0);
+            assert_eq!(Requests.load(Ordering::SeqCst), 0);
         }
-        publish(metric,json!({"kind":"prices","value":{"id":metric,"revision":1,"instance":inst,"model":model,"metric":metric,"unit":"image","currency":"USD","pricePerUnit":rate,"effectiveFromUnixMs":0}})).await;
+        Publish(Metric,json!({"Kind":"Prices","Value":{"Id":Metric,"Revision":1,"Instance":Inst,"Model":Model,"Metric":Metric,"Unit":"Image","Currency":"USD","PricePerUnit":Rate,"EffectiveFromUnixMs":0}})).await;
     }
-    let result = host
-        .capabilities
-        .call(&session, "paid", &edit)
+    let Result = Host
+        .Capabilities
+        .Call(&Session, "paid", &Edit)
         .await
         .unwrap();
-    let replay = host
-        .capabilities
-        .call(&session, "paid", &edit)
+    let Replay = Host
+        .Capabilities
+        .Call(&Session, "paid", &Edit)
         .await
         .unwrap();
-    assert_eq!(result.artifacts, replay.artifacts);
-    let artifact = &result.artifacts.as_ref().unwrap()[0];
-    assert_eq!(artifact.owner.id, session.sessionId);
-    assert_eq!(artifact.sha256, reference.sha256);
-    assert_ne!(artifact.id, reference.id);
-    assert_eq!(result.usage["images"]["imageOutputSmall"], 1);
-    assert_eq!(result.usage["images"]["imageInput"], 1);
+    assert_eq!(Result.Artifacts, Replay.Artifacts);
+    let Artifact = &Result.Artifacts.as_ref().unwrap()[0];
+    assert_eq!(Artifact.Owner.Id, Session.SessionId);
+    assert_eq!(Artifact.Sha256, Reference.Sha256);
+    assert_ne!(Artifact.Id, Reference.Id);
+    assert_eq!(Result.Usage["Images"]["imageOutputSmall"], 1);
+    assert_eq!(Result.Usage["Images"]["imageInput"], 1);
     assert!(
-        host.capabilities
-            .call(&session, "over-budget", &edit)
+        Host.Capabilities
+            .Call(&Session, "over-budget", &Edit)
             .await
             .is_err()
     );
-    assert_eq!(requests.load(Ordering::SeqCst), 1);
-    let owner = GatewayCallOwner::Run(GatewayRunOwner {
-        kind: "run".into(),
-        sessionId: session.sessionId.clone(),
-        runId: session.runId.clone(),
-        agentExecutionId: None,
+    assert_eq!(Requests.load(Ordering::SeqCst), 1);
+    let Owner = GatewayCallOwner::Run(GatewayRunOwner {
+        Kind: "Run".into(),
+        SessionId: Session.SessionId.clone(),
+        RunId: Session.RunId.clone(),
+        AgentExecutionId: None,
     });
-    let id = ArmillaryCore::Gateway::Ledger::capabilityCallId(&owner, "paid");
-    let attempt = host.store.gatewayAttempt(&format!("{id}:1")).await.unwrap();
-    assert_eq!(attempt.costs.unwrap()[0].amount.as_deref(), Some("0.028"));
-    let mut raised = quota;
-    raised["value"]["limits"][0]["limit"] = json!("1");
-    raised["value"]["revision"] = json!(2);
-    host.store
-        .publishGatewayConfiguration(
+    let Id = ArmillaryCore::Gateway::Ledger::CapabilityCallId(&Owner, "paid");
+    let Attempt = Host.Store.GatewayAttempt(&format!("{Id}:1")).await.unwrap();
+    assert_eq!(Attempt.Costs.unwrap()[0].Amount.as_deref(), Some("0.028"));
+    let mut Raised = Quota;
+    Raised["Value"]["Limits"][0]["Limit"] = json!("1");
+    Raised["Value"]["Revision"] = json!(2);
+    Host.Store
+        .PublishGatewayConfiguration(
             &serde_json::from_value(
-                json!({"operationId":"raise-quota","configuration":raised,"expectedRevision":1}),
+                json!({"OperationId":"raise-quota","Configuration":Raised,"ExpectedRevision":1}),
             )
             .unwrap(),
         )
         .await
         .unwrap();
-    let mut invalid = edit.clone();
-    invalid.input["prompt"] = json!("invalid");
+    let mut Invalid = Edit.clone();
+    Invalid.Input["Prompt"] = json!("Invalid");
     assert_eq!(
-        host.capabilities
-            .call(&session, "bad-output", &invalid)
+        Host.Capabilities
+            .Call(&Session, "bad-output", &Invalid)
             .await
             .unwrap_err()
-            .code,
-        "capability.output"
+            .Code,
+        "Capability.Output"
     );
-    assert_eq!(requests.load(Ordering::SeqCst), 2);
-    server.abort();
-    host.stop().await;
+    assert_eq!(Requests.load(Ordering::SeqCst), 2);
+    Server.abort();
+    Host.Stop().await;
 }

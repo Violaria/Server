@@ -3,140 +3,140 @@ use ArmillaryCore::Gateway::Dispatch::ProbeDispatch;
 
 /// Instance discovery is a real Host operation, not a manufactured model Recipe.
 pub struct PreparedProbe {
-    backend: Arc<dyn ProbeDispatch>,
-    instance: BackendInstance,
-    target: GatewayTargetIdentity,
-    policy: GatewayPolicy,
-    digest: String,
-    cancel: CancellationToken,
+    Backend: Arc<dyn ProbeDispatch>,
+    Instance: BackendInstance,
+    Target: GatewayTargetIdentity,
+    Policy: GatewayPolicy,
+    Digest: String,
+    Cancel: CancellationToken,
 }
 impl PreparedProbe {
-    pub fn admit(
-        backend: Arc<dyn ProbeDispatch>,
-        instance: &BackendInstance,
-        policy: &GatewayPolicy,
-        instancePolicy: &GatewayInstancePolicy,
-        cancel: &CancellationToken,
+    pub fn Admit(
+        Backend: Arc<dyn ProbeDispatch>,
+        Instance: &BackendInstance,
+        Policy: &GatewayPolicy,
+        InstancePolicy: &GatewayInstancePolicy,
+        Cancel: &CancellationToken,
     ) -> Result<Self> {
-        ValidateDocument("BackendInstance", &json!(instance)).map_err(invalid)?;
-        ValidateDocument("GatewayPolicy", &json!(policy)).map_err(invalid)?;
-        ValidateDocument("GatewayInstancePolicy", &json!(instancePolicy)).map_err(invalid)?;
-        let reference = version(&instance.id, instance.revision);
+        ValidateDocument("BackendInstance", &json!(Instance)).map_err(Invalid)?;
+        ValidateDocument("GatewayPolicy", &json!(Policy)).map_err(Invalid)?;
+        ValidateDocument("GatewayInstancePolicy", &json!(InstancePolicy)).map_err(Invalid)?;
+        let Reference = Version(&Instance.Id, Instance.Revision);
         // A policy belongs to an instance ID and serves every revision of it.
-        if instancePolicy.instance.id != reference.id || !instancePolicy.enabled {
-            return Err(invalid("Probe instance is disabled"));
+        if InstancePolicy.Instance.Id != Reference.Id || !InstancePolicy.Enabled {
+            return Err(Invalid("Probe instance is disabled"));
         }
-        if !instancePolicy
-            .probe
+        if !InstancePolicy
+            .Probe
             .as_ref()
-            .is_some_and(|probe| probe.enabled)
+            .is_some_and(|Probe| Probe.Enabled)
         {
-            return Err(Fault::new(
-                "gateway.probeDisabled",
+            return Err(Fault::New(
+                "Gateway.ProbeDisabled",
                 "Probe requires explicit instance configuration",
             ));
         }
-        backend.validateInstance(instance)?;
-        let info = backend.driverInfo(&instance.driver)?;
-        let target = GatewayTargetIdentity {
-            target: GatewayTargetRef::Instance(GatewayInstanceTargetRef {
-                kind: "instance".into(),
-                reference: reference.clone(),
+        Backend.ValidateInstance(Instance)?;
+        let Info = Backend.DriverInfo(&Instance.Driver)?;
+        let Target = GatewayTargetIdentity {
+            Target: GatewayTargetRef::Instance(GatewayInstanceTargetRef {
+                Kind: "Instance".into(),
+                Reference: Reference.clone(),
             }),
-            instance: reference,
-            driver: instance.driver.clone(),
-            driverDigest: info.digest,
-            model: None,
-            profile: None,
-            embeddingFingerprint: None,
+            Instance: Reference,
+            Driver: Instance.Driver.clone(),
+            DriverDigest: Info.Digest,
+            Model: None,
+            Profile: None,
+            EmbeddingFingerprint: None,
         };
-        let digest = ArmillaryCore::StableJson::digest(&json!([
+        let Digest = ArmillaryCore::StableJson::Digest(&json!([
             "instanceProbe",
-            instance,
-            target.driverDigest
+            Instance,
+            Target.DriverDigest
         ]));
         Ok(Self {
-            backend,
-            instance: instance.clone(),
-            target,
-            policy: policy.clone(),
-            digest,
-            cancel: cancel.clone(),
+            Backend,
+            Instance: Instance.clone(),
+            Target,
+            Policy: Policy.clone(),
+            Digest,
+            Cancel: Cancel.clone(),
         })
     }
-    pub fn target(&self) -> &GatewayTargetIdentity {
-        &self.target
+    pub fn Target(&self) -> &GatewayTargetIdentity {
+        &self.Target
     }
-    pub fn requestDigest(&self) -> &str {
-        &self.digest
+    pub fn RequestDigest(&self) -> &str {
+        &self.Digest
     }
-    pub fn quotaBounds(&self) -> Result<Vec<ArmillaryCore::Gateway::Ledger::QuotaBound>> {
-        self.backend.quotaBounds(&self.instance)
+    pub fn QuotaBounds(&self) -> Result<Vec<ArmillaryCore::Gateway::Ledger::QuotaBound>> {
+        self.Backend.QuotaBounds(&self.Instance)
     }
-    pub fn usage(&self) -> Result<GatewayUsage> {
-        self.backend.usage(&self.instance)
+    pub fn Usage(&self) -> Result<GatewayUsage> {
+        self.Backend.Usage(&self.Instance)
     }
-    fn recheck(&self) -> Result<()> {
-        self.backend.validateInstance(&self.instance)?;
-        if self.backend.driverInfo(&self.instance.driver)?.digest != self.target.driverDigest {
-            return Err(Fault::new(
-                "gateway.requestChanged",
+    fn Recheck(&self) -> Result<()> {
+        self.Backend.ValidateInstance(&self.Instance)?;
+        if self.Backend.DriverInfo(&self.Instance.Driver)?.Digest != self.Target.DriverDigest {
+            return Err(Fault::New(
+                "Gateway.RequestChanged",
                 "Probe driver changed after admission",
             ));
         }
         Ok(())
     }
-    pub async fn invoke(&self, ledger: Arc<dyn GatewayLedger>, attemptId: &str) -> Result<Value> {
-        self.recheck()?;
-        let requirements = GatewayNativeRequirements {
-            capabilities: vec![],
-            profiles: vec![],
-            continuationFormats: vec![],
-            minimumContextTokens: None,
-            embeddingFingerprint: None,
+    pub async fn Invoke(&self, Ledger: Arc<dyn GatewayLedger>, AttemptId: &str) -> Result<Value> {
+        self.Recheck()?;
+        let Requirements = GatewayNativeRequirements {
+            Capabilities: vec![],
+            Profiles: vec![],
+            ContinuationFormats: vec![],
+            MinimumContextTokens: None,
+            EmbeddingFingerprint: None,
         };
-        let grant = grant(
-            ledger,
-            attemptId,
+        let Grant = Grant(
+            Ledger,
+            AttemptId,
             Request {
-                target: &self.target,
-                digest: &self.digest,
-                inputDigest: &self.digest,
-                owner: None,
-                instance: &self.instance,
-                policy: &self.policy,
-                frozen: None,
-                requirements: &requirements,
-                cancel: &self.cancel,
-                scheduler: self.backend.scheduler(),
-                purposes: &[GatewayPurpose::Probe],
-                outputTokens: None,
-                authority: None,
+                Target: &self.Target,
+                Digest: &self.Digest,
+                InputDigest: &self.Digest,
+                Owner: None,
+                Instance: &self.Instance,
+                Policy: &self.Policy,
+                Frozen: None,
+                Requirements: &Requirements,
+                Cancel: &self.Cancel,
+                Scheduler: self.Backend.Scheduler(),
+                Purposes: &[GatewayPurpose::Probe],
+                OutputTokens: None,
+                Authority: None,
             },
         )
         .await?;
-        let result = async {
-            grant.ledger.checkGatewayDispatch(&grant.attempt.attemptId).await?;
-            self.recheck()?;
-            self.backend.scheduler().validatePermit(&grant.permit, &self.instance.resourceGroup, self.instance.maxConcurrency).await?;
-            let output = tokio::select! {
+        let Result = async {
+            Grant.Ledger.CheckGatewayDispatch(&Grant.Attempt.AttemptId).await?;
+            self.Recheck()?;
+            self.Backend.Scheduler().ValidatePermit(&Grant.Permit, &self.Instance.ResourceGroup, self.Instance.MaxConcurrency).await?;
+            let Output = tokio::select! {
                 biased;
-                _ = self.cancel.cancelled() => return Err(Fault::cancelled()),
-                result = tokio::time::timeout(std::time::Duration::from_secs(10), self.backend.probe(&self.instance)) => result.map_err(|_| Fault::new("gateway.probeTimeout", "Instance probe exceeded its deadline"))??,
+                _ = self.Cancel.cancelled() => return Err(Fault::Cancelled()),
+                Result = tokio::time::timeout(std::time::Duration::from_secs(10), self.Backend.Probe(&self.Instance)) => Result.map_err(|_| Fault::New("Gateway.ProbeTimeout", "Instance probe exceeded its deadline"))??,
             };
-            if ArmillaryCore::StableJson::toVec(&output).map_err(invalid)?.len() > 131072 {
-                return Err(Fault::new("gateway.probeOutput", "Probe result exceeds its bounded response limit"));
+            if ArmillaryCore::StableJson::ToVec(&Output).map_err(Invalid)?.len() > 131072 {
+                return Err(Fault::New("Gateway.ProbeOutput", "Probe result exceeds its bounded response limit"));
             }
-            Ok((output, self.usage()?))
+            Ok((Output, self.Usage()?))
         }.await;
-        match result {
-            Ok((output, usage)) => {
-                grant.accept(output.clone(), usage).await?;
-                Ok(output)
+        match Result {
+            Ok((Output, Usage)) => {
+                Grant.Accept(Output.clone(), Usage).await?;
+                Ok(Output)
             }
-            Err(error) => {
-                grant.failed(&error).await?;
-                Err(error)
+            Err(Error) => {
+                Grant.Failed(&Error).await?;
+                Err(Error)
             }
         }
     }

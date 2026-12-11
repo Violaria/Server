@@ -1,142 +1,142 @@
 use super::*;
 impl Host {
-    pub async fn agents(&self, caller: &Caller, session: &str) -> Result<AgentList> {
-        self.reach(caller, session).await?;
-        self.store.agents(session).await
+    pub async fn Agents(&self, Caller: &Caller, Session: &str) -> Result<AgentList> {
+        self.Reach(Caller, Session).await?;
+        self.Store.Agents(Session).await
     }
-    pub async fn agent(&self, caller: &Caller, session: &str, agent: &str) -> Result<AgentView> {
-        self.reach(caller, session).await?;
-        self.store.agent(session, agent).await
+    pub async fn Agent(&self, Caller: &Caller, Session: &str, Agent: &str) -> Result<AgentView> {
+        self.Reach(Caller, Session).await?;
+        self.Store.Agent(Session, Agent).await
     }
-    pub async fn acceptedAgent(
+    pub async fn AcceptedAgent(
         &self,
-        caller: &Caller,
-        session: &str,
-        key: &str,
+        Caller: &Caller,
+        Session: &str,
+        Key: &str,
     ) -> Result<Option<AgentAcceptance>> {
-        self.reach(caller, session).await?;
-        self.store.acceptedAgent(session, key).await
+        self.Reach(Caller, Session).await?;
+        self.Store.AcceptedAgent(Session, Key).await
     }
-    pub async fn agentExecution(
+    pub async fn AgentExecution(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        execution: &str,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
     ) -> Result<AgentExecution> {
-        self.reach(caller, session).await?;
-        self.store.agentExecution(session, agent, execution).await
+        self.Reach(Caller, Session).await?;
+        self.Store.AgentExecution(Session, Agent, Execution).await
     }
-    pub async fn agentExecutions(
+    pub async fn AgentExecutions(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        after: u64,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        After: u64,
     ) -> Result<AgentExecutionPage> {
-        self.reach(caller, session).await?;
-        self.store.agentExecutions(session, agent, after).await
+        self.Reach(Caller, Session).await?;
+        self.Store.AgentExecutions(Session, Agent, After).await
     }
-    pub async fn agentInbox(
+    pub async fn AgentInbox(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        after: u64,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        After: u64,
     ) -> Result<AgentInboxPage> {
-        self.reach(caller, session).await?;
-        self.store.agentInbox(session, agent, after).await
+        self.Reach(Caller, Session).await?;
+        self.Store.AgentInbox(Session, Agent, After).await
     }
-    pub async fn acceptedAgentMessage(
+    pub async fn AcceptedAgentMessage(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        key: &str,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Key: &str,
     ) -> Result<Option<AgentInboxMessage>> {
-        self.reach(caller, session).await?;
-        self.store.acceptedAgentMessage(session, agent, key).await
+        self.Reach(Caller, Session).await?;
+        self.Store.AcceptedAgentMessage(Session, Agent, Key).await
     }
-    pub async fn agentActivities(
+    pub async fn AgentActivities(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        after: u64,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        After: u64,
     ) -> Result<AgentActivityPage> {
-        self.reach(caller, session).await?;
-        self.store
-            .agentActivities(session, agent, execution, after)
+        self.Reach(Caller, Session).await?;
+        self.Store
+            .AgentActivities(Session, Agent, Execution, After)
             .await
     }
-    pub async fn agentTranscript(
+    pub async fn AgentTranscript(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        after: u64,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        After: u64,
     ) -> Result<AgentTranscriptPage> {
-        self.reach(caller, session).await?;
-        self.store
-            .agentTranscript(session, agent, execution, after)
+        self.Reach(Caller, Session).await?;
+        self.Store
+            .AgentTranscript(Session, Agent, Execution, After)
             .await
     }
-    pub async fn reconcileAgent(
+    pub async fn ReconcileAgent(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        key: &str,
-        request: &AgentReconcileRequest,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Key: &str,
+        Request: &AgentReconcileRequest,
     ) -> Result<AgentExecution> {
-        self.reach(caller, session).await?;
-        ArmillaryStore::withCommandActor(caller.actor(), async {
-            self.store
-                .reconcileAgentActivityKeyed(session, agent, execution, key, request)
+        self.Reach(Caller, Session).await?;
+        ArmillaryStore::WithCommandActor(Caller.Actor(), async {
+            self.Store
+                .ReconcileAgentActivityKeyed(Session, Agent, Execution, Key, Request)
                 .await?;
-            self.store.agentExecution(session, agent, execution).await
+            self.Store.AgentExecution(Session, Agent, Execution).await
         })
         .await
     }
-    pub async fn agentApproval(
+    pub async fn AgentApproval(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        id: &str,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Id: &str,
     ) -> Result<AgentApprovalView> {
-        self.reach(caller, session).await?;
-        self.store
-            .agentApproval(session, agent, execution, id)
+        self.Reach(Caller, Session).await?;
+        self.Store
+            .AgentApproval(Session, Agent, Execution, Id)
             .await
     }
-    pub async fn decideAgentApproval(
+    pub async fn DecideAgentApproval(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        id: &str,
-        request: &ApprovalDecision,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Id: &str,
+        Request: &ApprovalDecision,
     ) -> Result<AgentApprovalView> {
-        if !caller.hasScope(&Scope::ApprovalsWrite) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        if !Caller.HasScope(&Scope::ApprovalsWrite) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Deciding an approval requires approvals:write",
             ));
         }
-        self.reach(caller, session).await?;
-        ArmillaryProtocol::ValidateDocument("ApprovalDecision", &json!(request))
-            .map_err(|error| Fault::new("request.invalid", error))?;
-        let grant = crate::PermissionRules::grant(caller, request)?;
-        ArmillaryStore::withCommandActor(
-            caller.actor(),
-            self.store
-                .decideAgentApproval(session, agent, execution, id, request, grant.as_ref()),
+        self.Reach(Caller, Session).await?;
+        ArmillaryProtocol::ValidateDocument("ApprovalDecision", &json!(Request))
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        let Grant = crate::PermissionRules::Grant(Caller, Request)?;
+        ArmillaryStore::WithCommandActor(
+            Caller.Actor(),
+            self.Store
+                .DecideAgentApproval(Session, Agent, Execution, Id, Request, Grant.as_ref()),
         )
         .await
     }

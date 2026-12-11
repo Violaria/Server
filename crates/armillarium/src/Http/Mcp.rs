@@ -1,13 +1,13 @@
 use super::*;
 
-pub(crate) async fn listMcpConnections(
-    State(service): State<Arc<Service>>,
+pub(crate) async fn ListMcpConnections(
+    State(Service): State<Arc<Service>>,
 ) -> Json<McpConnectionList> {
-    Json(service.mcpConnections())
+    Json(Service.McpConnections())
 }
-pub(crate) async fn probeMcpConnection(
-    State(service): State<Arc<Service>>,
-    RoutePath(server): RoutePath<String>,
+pub(crate) async fn ProbeMcpConnection(
+    State(Service): State<Arc<Service>>,
+    RoutePath(Server): RoutePath<String>,
 ) -> Api<McpDiscovery> {
-    Ok(Json(service.probeMcp(&server).await?))
+    Ok(Json(Service.ProbeMcp(&Server).await?))
 }

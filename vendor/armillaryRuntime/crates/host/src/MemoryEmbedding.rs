@@ -1,29 +1,29 @@
 use crate::CapabilityRouting::CapabilityInvocation;
 use crate::*;
 use ArmillaryCore::Gateway::Ledger::DispatchAuthority;
-use ArmillaryCore::MemoryIndexContracts::{EmbeddingSpec, invalid};
+use ArmillaryCore::MemoryIndexContracts::{EmbeddingSpec, Invalid};
 
 /// Texts and bytes of one embedding request.
-const TEXTS: usize = 64;
-const BYTES: usize = 120_000;
+const TextCount: usize = 64;
+const ByteCount: usize = 120_000;
 /// The most bytes one number of a vector takes in an answer.
-const NUMBER_BYTES: usize = 26;
+const NumberBytes: usize = 26;
 
 /// How many of the texts, from the first, one embedding request takes: no more
 /// than its answer, as long as the binding lets it be, holds the vectors of.
-pub(crate) fn embeddingBatch<'a>(
-    binding: &ResolvedCapability,
-    spec: &EmbeddingSpec,
-    texts: impl IntoIterator<Item = &'a String>,
+pub(crate) fn EmbeddingBatch<'a>(
+    Binding: &ResolvedCapability,
+    Spec: &EmbeddingSpec,
+    Texts: impl IntoIterator<Item = &'a String>,
 ) -> usize {
-    let answer = binding.binding.maxOutputBytes as usize / (spec.dimensions * NUMBER_BYTES).max(1);
-    let mut bytes = 0;
-    texts
+    let Answer = Binding.Binding.MaxOutputBytes as usize / (Spec.Dimensions * NumberBytes).max(1);
+    let mut Bytes = 0;
+    Texts
         .into_iter()
-        .take(answer.clamp(1, TEXTS))
-        .take_while(|text| {
-            bytes += text.len();
-            bytes <= BYTES
+        .take(Answer.clamp(1, TextCount))
+        .take_while(|Text| {
+            Bytes += Text.len();
+            Bytes <= ByteCount
         })
         .count()
         .max(1)
@@ -31,91 +31,94 @@ pub(crate) fn embeddingBatch<'a>(
 
 impl Host {
     /// Resolve space-owned work without creating a Session. Secrets stay indirect.
-    pub async fn memoryEmbeddingBinding(
+    pub async fn MemoryEmbeddingBinding(
         &self,
-        reference: &VersionRef,
-        dimensions: usize,
+        Reference: &VersionRef,
+        Dimensions: usize,
     ) -> Result<(ResolvedCapability, EmbeddingSpec)> {
-        let resolved = self.memoryCapabilityBinding(reference).await?;
-        let spec = EmbeddingSpec::fromResolved(&resolved, dimensions)?;
-        Ok((resolved, spec))
+        let Resolved = self.MemoryCapabilityBinding(Reference).await?;
+        let Spec = EmbeddingSpec::FromResolved(&Resolved, Dimensions)?;
+        Ok((Resolved, Spec))
     }
-    pub(crate) async fn memoryCapabilityBinding(
+    pub(crate) async fn MemoryCapabilityBinding(
         &self,
-        reference: &VersionRef,
+        Reference: &VersionRef,
     ) -> Result<ResolvedCapability> {
-        let binding: CapabilityBinding = serde_json::from_value(
-            self.config("capabilityBindings", &reference.id, reference.revision)
+        // The binding names its capability and instance by ID; the index
+        // fingerprint covers the revisions they resolve to.
+        let Binding: CapabilityBinding = serde_json::from_value(
+            self.Store
+                .ResolvedConfig("CapabilityBindings", Reference)
                 .await?,
         )
-        .map_err(invalid)?;
-        let capability: CapabilityDefinition = serde_json::from_value(
-            self.config(
-                "capabilities",
-                &binding.capability.id,
-                binding.capability.revision,
+        .map_err(Invalid)?;
+        let Capability: CapabilityDefinition = serde_json::from_value(
+            self.Config(
+                "Capabilities",
+                &Binding.Capability.Id,
+                Binding.Capability.Revision,
             )
             .await?,
         )
-        .map_err(invalid)?;
-        let instance: BackendInstance = serde_json::from_value(
-            self.config("instances", &binding.instance.id, binding.instance.revision)
+        .map_err(Invalid)?;
+        let Instance: BackendInstance = serde_json::from_value(
+            self.Config("Instances", &Binding.Instance.Id, Binding.Instance.Revision)
                 .await?,
         )
-        .map_err(invalid)?;
-        let instance =
-            ArmillaryCore::Configuration::bindingInstance(instance, binding.driver.as_ref());
-        self.capabilities.pinService(binding, capability, instance)
+        .map_err(Invalid)?;
+        let Instance =
+            ArmillaryCore::Configuration::BindingInstance(Instance, Binding.Driver.as_ref());
+        self.Capabilities.PinService(Binding, Capability, Instance)
     }
-    pub async fn embedMemoryTexts(
+    pub async fn EmbedMemoryTexts(
         &self,
-        binding: &ResolvedCapability,
-        spec: &EmbeddingSpec,
-        workId: &str,
-        texts: &[String],
-        cancel: &CancellationToken,
+        Binding: &ResolvedCapability,
+        Spec: &EmbeddingSpec,
+        WorkId: &str,
+        Texts: &[String],
+        Cancel: &CancellationToken,
     ) -> Result<Vec<Vec<f32>>> {
-        let authority = DispatchAuthority {
-            owner: GatewayCallOwner::Host(GatewayHostOwner {
-                kind: "host".into(),
-                operationId: ArmillaryCore::digest(workId.as_bytes()),
+        let Authority = DispatchAuthority {
+            Owner: GatewayCallOwner::Host(GatewayHostOwner {
+                Kind: "Host".into(),
+                OperationId: ArmillaryCore::Digest(WorkId.as_bytes()),
             }),
-            fence: None,
+            Fence: None,
         };
-        self.embedMemoryOwned(
-            binding,
-            spec,
+        self.EmbedMemoryOwned(
+            Binding,
+            Spec,
             CapabilityInvocation {
-                context: None,
-                authority: &authority,
-                consumer: "host.embedding",
-                operation: workId,
-                fingerprint: Some(&spec.fingerprint),
+                Context: None,
+                Authority: &Authority,
+                Consumer: "Host.Embedding",
+                Operation: WorkId,
+                Fingerprint: Some(&Spec.Fingerprint),
             },
-            texts,
-            cancel,
+            Texts,
+            Cancel,
         )
         .await
     }
-    pub(crate) async fn embedMemoryOwned(
+    pub(crate) async fn EmbedMemoryOwned(
         &self,
-        binding: &ResolvedCapability,
-        spec: &EmbeddingSpec,
-        call: CapabilityInvocation<'_>,
-        texts: &[String],
-        cancel: &CancellationToken,
+        Binding: &ResolvedCapability,
+        Spec: &EmbeddingSpec,
+        Call: CapabilityInvocation<'_>,
+        Texts: &[String],
+        Cancel: &CancellationToken,
     ) -> Result<Vec<Vec<f32>>> {
-        spec.validateResolved(binding)?;
-        if texts.is_empty()
-            || texts.len() > TEXTS
-            || texts.iter().map(String::len).sum::<usize>() > BYTES
+        Spec.ValidateResolved(Binding)?;
+        if Texts.is_empty()
+            || Texts.len() > TextCount
+            || Texts.iter().map(String::len).sum::<usize>() > ByteCount
         {
-            return Err(invalid("Embedding batch exceeds supported input bounds"));
+            return Err(Invalid("Embedding batch exceeds supported input bounds"));
         }
-        let output = self
-            .capabilities
-            .callGoverned(call, binding, &json!({"texts":texts}), cancel)
+        let Output = self
+            .Capabilities
+            .CallGoverned(Call, Binding, &json!({"Texts":Texts}), Cancel)
             .await?;
-        spec.vectors(&output.data, texts.len())
+        Spec.Vectors(&Output.Data, Texts.len())
     }
 }

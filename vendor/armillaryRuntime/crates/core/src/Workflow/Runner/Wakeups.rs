@@ -3,49 +3,49 @@ use super::*;
 impl Runner {
     /// Read after a notification, node completion or the saved earliest wake time.
     /// This coordinator owns one timer; waiting leaves own no task or permit.
-    pub(super) async fn wakeParked(
+    pub(super) async fn WakeParked(
         &self,
-        prefix: &str,
-        parked: &mut BTreeSet<String>,
-        scheduled: &mut BTreeSet<String>,
+        Prefix: &str,
+        Parked: &mut BTreeSet<String>,
+        Scheduled: &mut BTreeSet<String>,
     ) -> Result<Option<Instant>> {
-        let now = std::time::SystemTime::now()
+        let Now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| Fault::new("workflow.clock", error.to_string()))?
+            .map_err(|Error| Fault::New("Workflow.Clock", Error.to_string()))?
             .as_millis() as u64;
-        let mut next = None;
-        for wait in self.journal.waits().await? {
-            if !matches!(wait.state.as_str(), "waiting" | "ready") {
+        let mut Next = None;
+        for Wait in self.Journal.Waits().await? {
+            if !matches!(Wait.State.as_str(), "Waiting" | "Ready") {
                 continue;
             }
-            let local = if prefix.is_empty() {
-                wait.stepPath.as_str()
+            let Local = if Prefix.is_empty() {
+                Wait.StepPath.as_str()
             } else {
-                let Some(local) = wait.stepPath.strip_prefix(&format!("{prefix}/")) else {
+                let Some(Local) = Wait.StepPath.strip_prefix(&format!("{Prefix}/")) else {
                     continue;
                 };
-                local
+                Local
             }
             .split('/')
             .next()
-            .ok_or_else(|| Fault::new("workflow.checkpoint", "Wait path is empty"))?;
-            if !parked.contains(local) {
+            .ok_or_else(|| Fault::New("Workflow.Checkpoint", "Wait path is empty"))?;
+            if !Parked.contains(Local) {
                 continue;
             }
-            let wake = wait
-                .wakeUnixMs
+            let Wake = Wait
+                .WakeUnixMs
                 // A wait that schedules no wake-up is due at its deadline.
-                .unwrap_or(wait.deadlineUnixMs)
-                .min(wait.deadlineUnixMs);
-            if wait.state == "ready" || wake <= now {
-                parked.remove(local);
-                scheduled.remove(local);
+                .unwrap_or(Wait.DeadlineUnixMs)
+                .min(Wait.DeadlineUnixMs);
+            if Wait.State == "Ready" || Wake <= Now {
+                Parked.remove(Local);
+                Scheduled.remove(Local);
             } else {
-                next = Some(next.map_or(wake, |value: u64| value.min(wake)));
+                Next = Some(Next.map_or(Wake, |Value: u64| Value.min(Wake)));
             }
         }
-        Ok(next.map(|wake| {
-            Instant::now() + std::time::Duration::from_millis(wake.saturating_sub(now))
+        Ok(Next.map(|Wake| {
+            Instant::now() + std::time::Duration::from_millis(Wake.saturating_sub(Now))
         }))
     }
 }

@@ -1,307 +1,363 @@
-use ArmillaryCore::{AgentJournal, Journal, ModelOutput, textMessage};
+use ArmillaryCore::{AgentJournal, Journal, ModelOutput, TextMessage};
 use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-fn snapshot() -> SessionSnapshot {
-    let mut snapshot: SessionSnapshot =
+fn Snapshot() -> SessionSnapshot {
+    let mut Snapshot: SessionSnapshot =
         serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
-    snapshot.recipe.permissions.requireApproval.clear();
-    snapshot
+    Snapshot.Recipe.Permissions.RequireApproval.clear();
+    Snapshot
 }
-fn request() -> AgentStartRequest {
-    serde_json::from_value(json!({"agent":"research","input":"task","origin":{"kind":"host"},"budget":{"maxTurns":8,"maxOutputTokens":4096,"maxTokensPerTurn":512,"timeoutSeconds":300},"contextMode":"empty","mode":"background"})).unwrap()
+fn Request() -> AgentStartRequest {
+    serde_json::from_value(json!({"Agent":"Research","Input":"task","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap()
 }
-async fn seed() -> (tempfile::TempDir, Store, AgentAcceptance) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    store
-        .createSession(
+async fn Seed() -> (tempfile::TempDir, Store, AgentAcceptance) {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot(),
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot(),
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let acceptance = store.acceptAgent("s", "start", &request()).await.unwrap();
-    store
-        .claimAgentExecution("s", &acceptance.agentId, &acceptance.executionId)
+    let Acceptance = Store.AcceptAgent("s", "start", &Request()).await.unwrap();
+    Store
+        .ClaimAgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
-    (dir, store, acceptance)
+    (Dir, Store, Acceptance)
 }
-async fn send(store: &Store, agentAcceptance: &AgentAcceptance, key: &str) -> AgentInboxMessage {
-    store
-        .sendAgentMessage(
+async fn Send(Store: &Store, AgentAcceptance: &AgentAcceptance, Key: &str) -> AgentInboxMessage {
+    Store
+        .SendAgentMessage(
             "s",
-            &agentAcceptance.agentId,
-            key,
-            &request().origin,
-            &AgentMessageRequest { input: key.into() },
+            &AgentAcceptance.AgentId,
+            Key,
+            &Request().Origin,
+            &AgentMessageRequest { Input: Key.into() },
         )
         .await
         .unwrap()
 }
 #[tokio::test]
-async fn consumerCannotSplitAToolBatchOrLeavePartialReceipts() {
-    let (dir, store, acceptance) = seed().await;
-    let journal = store
-        .agentJournal(
+async fn ConsumerCannotSplitAToolBatchOrLeavePartialReceipts() {
+    let (Dir, Store, Acceptance) = Seed().await;
+    let Journal = Store
+        .AgentJournal(
             "s",
-            &acceptance.agentId,
-            &acceptance.executionId,
+            &Acceptance.AgentId,
+            &Acceptance.ExecutionId,
             CancellationToken::new(),
         )
         .await
         .unwrap();
-    let call = ToolCall {
-        id: "read".into(),
-        name: "Read".into(),
-        arguments: json!({"path":"x"}),
+    let Call = ToolCall {
+        Id: "Read".into(),
+        Name: "Read".into(),
+        Arguments: json!({"Path":"x"}),
     };
-    let mut message = textMessage("assistant", "");
-    message.blocks[0].kind = "toolCall".into();
-    message.blocks[0].text = None;
-    message.blocks[0].toolCall = Some(call.clone());
-    let sample = journal.reserveModel(32).await.unwrap();
-    journal
-        .commitModel(
-            &sample,
+    let mut Message = TextMessage("Assistant", "");
+    Message.Blocks[0].Kind = "ToolCall".into();
+    Message.Blocks[0].Text = None;
+    Message.Blocks[0].ToolCall = Some(Call.clone());
+    let Sample = Journal.ReserveModel(32).await.unwrap();
+    Journal
+        .CommitModel(
+            &Sample,
             &ModelOutput {
-                message,
-                outputTokens: 4,
+                Message,
+                OutputTokens: 4,
             },
         )
         .await
         .unwrap();
-    let first = send(&store, &acceptance, "one").await;
-    let second = send(&store, &acceptance, "two").await;
+    let First = Send(&Store, &Acceptance, "one").await;
+    let Second = Send(&Store, &Acceptance, "two").await;
     assert_eq!(
-        journal.consumeInputs(false).await.unwrap_err().code,
-        "agent.roundPending"
+        Journal.ConsumeInputs(false).await.unwrap_err().Code,
+        "Agent.RoundPending"
     );
-    let result = ToolResult {
-        skill: None,
-        callId: call.id.clone(),
-        name: call.name.clone(),
-        content: json!("result"),
-        isError: false,
-        artifacts: vec![],
-        receipt: None,
+    let Result = ToolResult {
+        Skill: None,
+        CallId: Call.Id.clone(),
+        Name: Call.Name.clone(),
+        Content: json!("result"),
+        IsError: false,
+        Artifacts: vec![],
+        Receipt: None,
     };
-    journal
-        .beginCall(
-            &call,
+    Journal
+        .BeginCall(
+            &Call,
             &SideEffect::None,
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
         )
         .await
         .unwrap();
-    journal.finishCall(&result).await.unwrap();
-    let pool = sqlx::SqlitePool::connect(&format!(
+    Journal.FinishCall(&Result).await.unwrap();
+    let Pool = sqlx::SqlitePool::connect(&format!(
         "sqlite:{}",
-        dir.path().join("armillarium.sqlite3").display()
+        Dir.path().join("armillarium.sqlite3").display()
     ))
     .await
     .unwrap();
-    let sql = format!(
+    let Sql = format!(
         "CREATE TRIGGER rejectSecond BEFORE UPDATE OF State ON AgentInbox WHEN NEW.Sequence={} BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END",
-        second.sequence
+        Second.Sequence
     );
-    sqlx::raw_sql(&sql).execute(&pool).await.unwrap();
-    assert!(journal.consumeInputs(false).await.is_err());
-    for key in ["one", "two"] {
+    sqlx::raw_sql(&Sql).execute(&Pool).await.unwrap();
+    assert!(Journal.ConsumeInputs(false).await.is_err());
+    for Key in ["one", "two"] {
         assert_eq!(
-            store
-                .acceptedAgentMessage("s", &acceptance.agentId, key)
+            Store
+                .AcceptedAgentMessage("s", &Acceptance.AgentId, Key)
                 .await
                 .unwrap()
                 .unwrap()
-                .state,
+                .State,
             AgentInboxState::Queued
         );
     }
     assert!(
-        !journal
-            .messages()
+        !Journal
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .any(|message| message.id == format!("inbox:{}", first.id))
+            .any(|Message| Message.Id == format!("inbox:{}", First.Id))
     );
     sqlx::raw_sql("DROP TRIGGER rejectSecond")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    journal.consumeInputs(false).await.unwrap();
-    journal.consumeInputs(false).await.unwrap();
+    Journal.ConsumeInputs(false).await.unwrap();
+    Journal.ConsumeInputs(false).await.unwrap();
     assert_eq!(
-        journal
-            .messages()
+        Journal
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .filter(|message| message.id.starts_with("inbox:"))
+            .filter(|Message| Message.Id.starts_with("inbox:"))
             .count(),
         2
     );
-    pool.close().await;
+    Pool.close().await;
 }
 #[tokio::test]
-async fn inboxExitChild() {
-    let Ok(path) = std::env::var("ARMILLARY_INBOX_EXIT_DIR") else {
+async fn InboxExitChild() {
+    let Ok(Path) = std::env::var("ARMILLARY_INBOX_EXIT_DIR") else {
         return;
     };
-    let phase = std::env::var("ARMILLARY_INBOX_EXIT_PHASE").unwrap();
-    let store = Store::open(std::path::Path::new(&path)).await.unwrap();
-    store
-        .createSession(
+    let Phase = std::env::var("ARMILLARY_INBOX_EXIT_PHASE").unwrap();
+    let Store = Store::Open(std::path::Path::new(&Path)).await.unwrap();
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot(),
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot(),
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let acceptance = store.acceptAgent("s", "start", &request()).await.unwrap();
+    let Acceptance = Store.AcceptAgent("s", "start", &Request()).await.unwrap();
     std::fs::write(
-        std::path::Path::new(&path).join("receipt.json"),
-        ArmillaryCore::StableJson::toVec(&acceptance).unwrap(),
+        std::path::Path::new(&Path).join("receipt.json"),
+        ArmillaryCore::StableJson::ToVec(&Acceptance).unwrap(),
     )
     .unwrap();
-    if phase == "accepted" {
+    if Phase == "Accepted" {
         std::process::exit(73);
     }
-    store
-        .claimAgentExecution("s", &acceptance.agentId, &acceptance.executionId)
+    Store
+        .ClaimAgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
-    send(&store, &acceptance, "message").await;
-    let journal = store
-        .agentJournal(
+    Send(&Store, &Acceptance, "Message").await;
+    let Journal = Store
+        .AgentJournal(
             "s",
-            &acceptance.agentId,
-            &acceptance.executionId,
+            &Acceptance.AgentId,
+            &Acceptance.ExecutionId,
             CancellationToken::new(),
         )
         .await
         .unwrap();
-    if phase == "queued" {
+    if Phase == "Queued" {
         std::process::exit(73);
     }
-    journal.consumeInputs(false).await.unwrap();
-    if phase == "consumed" {
+    Journal.ConsumeInputs(false).await.unwrap();
+    if Phase == "Consumed" {
         std::process::exit(73);
     }
-    let reservation = journal.reserveModel(32).await.unwrap();
-    journal
-        .commitModel(
-            &reservation,
+    let Reservation = Journal.ReserveModel(32).await.unwrap();
+    Journal
+        .CommitModel(
+            &Reservation,
             &ModelOutput {
-                message: textMessage("assistant", "done"),
-                outputTokens: 8,
+                Message: TextMessage("Assistant", "Done"),
+                OutputTokens: 8,
             },
         )
         .await
         .unwrap();
-    journal
-        .finishExecution(AgentExecutionState::Completed, None)
+    Journal
+        .FinishExecution(AgentExecutionState::Completed, None)
         .await
         .unwrap();
     std::process::exit(73);
 }
 #[tokio::test]
-async fn realProcessExitRetainsAcceptanceInputProjectionAndOneNotification() {
-    for phase in ["accepted", "queued", "consumed", "notified"] {
-        let dir = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "inboxExitChild", "--nocapture"])
-            .env("ARMILLARY_INBOX_EXIT_DIR", dir.path())
-            .env("ARMILLARY_INBOX_EXIT_PHASE", phase)
+async fn RealProcessExitRetainsAcceptanceInputProjectionAndOneNotification() {
+    for Phase in ["Accepted", "Queued", "Consumed", "notified"] {
+        let Dir = tempfile::tempdir().unwrap();
+        let Status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "InboxExitChild", "--nocapture"])
+            .env("ARMILLARY_INBOX_EXIT_DIR", Dir.path())
+            .env("ARMILLARY_INBOX_EXIT_PHASE", Phase)
             .status()
             .unwrap();
-        assert_eq!(status.code(), Some(73));
-        let agentAcceptance: AgentAcceptance =
-            serde_json::from_slice(&std::fs::read(dir.path().join("receipt.json")).unwrap())
+        assert_eq!(Status.code(), Some(73));
+        let AgentAcceptance: AgentAcceptance =
+            serde_json::from_slice(&std::fs::read(Dir.path().join("receipt.json")).unwrap())
                 .unwrap();
-        let store = Store::open(dir.path()).await.unwrap();
-        store.recover().await.unwrap();
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        Store.Recover().await.unwrap();
         assert_eq!(
-            store.acceptAgent("s", "start", &request()).await.unwrap(),
-            agentAcceptance
+            Store.AcceptAgent("s", "start", &Request()).await.unwrap(),
+            AgentAcceptance
         );
-        if phase != "notified" {
-            store
-                .recoverAgentExecution(
+        if Phase != "notified" {
+            Store
+                .RecoverAgentExecution(
                     "s",
-                    &agentAcceptance.agentId,
-                    &agentAcceptance.executionId,
+                    &AgentAcceptance.AgentId,
+                    &AgentAcceptance.ExecutionId,
                     "recover",
                 )
                 .await
                 .unwrap();
-            store
-                .claimAgentExecution("s", &agentAcceptance.agentId, &agentAcceptance.executionId)
+            Store
+                .ClaimAgentExecution("s", &AgentAcceptance.AgentId, &AgentAcceptance.ExecutionId)
                 .await
                 .unwrap();
-            let journal = store
-                .agentJournal(
+            let Journal = Store
+                .AgentJournal(
                     "s",
-                    &agentAcceptance.agentId,
-                    &agentAcceptance.executionId,
+                    &AgentAcceptance.AgentId,
+                    &AgentAcceptance.ExecutionId,
                     CancellationToken::new(),
                 )
                 .await
                 .unwrap();
-            if phase != "accepted" {
-                send(&store, &agentAcceptance, "message").await;
-                journal.consumeInputs(false).await.unwrap();
+            if Phase != "Accepted" {
+                Send(&Store, &AgentAcceptance, "Message").await;
+                Journal.ConsumeInputs(false).await.unwrap();
             }
-            let reservation = journal.reserveModel(32).await.unwrap();
-            journal
-                .commitModel(
-                    &reservation,
+            let Reservation = Journal.ReserveModel(32).await.unwrap();
+            Journal
+                .CommitModel(
+                    &Reservation,
                     &ModelOutput {
-                        message: textMessage("assistant", "done"),
-                        outputTokens: 8,
+                        Message: TextMessage("Assistant", "Done"),
+                        OutputTokens: 8,
                     },
                 )
                 .await
                 .unwrap();
-            journal
-                .finishExecution(AgentExecutionState::Completed, None)
+            Journal
+                .FinishExecution(AgentExecutionState::Completed, None)
                 .await
                 .unwrap();
-            journal
-                .finishExecution(AgentExecutionState::Completed, None)
+            Journal
+                .FinishExecution(AgentExecutionState::Completed, None)
                 .await
                 .unwrap();
         }
-        let messages = store
-            .agentTranscript(
+        let Messages = Store
+            .AgentTranscript(
                 "s",
-                &agentAcceptance.agentId,
-                &agentAcceptance.executionId,
+                &AgentAcceptance.AgentId,
+                &AgentAcceptance.ExecutionId,
                 0,
             )
             .await
             .unwrap();
         assert_eq!(
-            messages
-                .items
+            Messages
+                .Items
                 .iter()
-                .filter(|message| message.id.starts_with("inbox:"))
+                .filter(|Message| Message.Id.starts_with("inbox:"))
                 .count(),
-            usize::from(phase != "accepted")
+            usize::from(Phase != "Accepted")
         );
-        let events = store.events("s", 0, 256).await.unwrap();
+        let Events = Store.Events("s", 0, 256).await.unwrap();
         assert_eq!(
-            events
+            Events
                 .iter()
-                .filter(|event| event.r#type == "extension.agent.result")
+                .filter(|Event| Event.Type == "Extension.Agent.Result")
                 .count(),
             1
         );
     }
+}
+#[tokio::test]
+async fn AnAgentExecutionReceivesTheNoticeOfItsJobOnce() {
+    let (Dir, Store, Acceptance) = Seed().await;
+    let Pool = sqlx::SqlitePool::connect(&format!(
+        "sqlite:{}",
+        Dir.path().join("armillarium.sqlite3").display()
+    ))
+    .await
+    .unwrap();
+    let Body = json!({"NotificationId":"jobResult:job","JobId":"Job","Kind":"Fixture","State":"Completed","Summary":"Done"});
+    sqlx::raw_sql("INSERT INTO Runs(Id,SessionId,State,Request,Snapshot,IdemKey,RequestHash) VALUES('Owner','s','Completed','{}','{}','Owner','Hash');
+        INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES('Owner','Call','{}','\"none\"',0);
+        INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,State,Preview) VALUES('Job','s','Owner','Call','Fixture','Completed','{}');")
+        .execute(&Pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO JobNotifications(JobId,SessionId,OwnerKind,OwnerId,Body) VALUES('Job','s','Agent',?,?)")
+        .bind(&Acceptance.ExecutionId)
+        .bind(Body.to_string())
+        .execute(&Pool)
+        .await
+        .unwrap();
+    Pool.close().await;
+    let Journal = Store
+        .AgentJournal(
+            "s",
+            &Acceptance.AgentId,
+            &Acceptance.ExecutionId,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    // A running execution's own notice is not the Session's next Run's.
+    assert!(
+        Store
+            .PendingJobNotices("s", "owner")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    Journal.ConsumeInputs(false).await.unwrap();
+    Journal.ConsumeInputs(false).await.unwrap();
+    let Notices: Vec<_> = Journal
+        .Messages()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|Message| Message.Id == "jobResult:job")
+        .collect();
+    assert_eq!(Notices.len(), 1);
+    assert_eq!(Notices[0].Role, "User");
+    assert_eq!(
+        Notices[0].Blocks[0].Text.as_deref(),
+        Some(Body.to_string().as_str())
+    );
 }

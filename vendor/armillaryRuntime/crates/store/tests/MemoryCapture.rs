@@ -1,73 +1,73 @@
-use ArmillaryCore::{Journal, MemoryArchiveAccess::MemoryArchive, textMessage};
+use ArmillaryCore::{Journal, MemoryArchiveAccess::MemoryArchive, TextMessage};
 use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
 use serde_json::json;
 
-fn archive() -> MemoryArchiveDefinition {
-    serde_json::from_value(json!({"id":"a","revision":1,"identity":{"authority":"host","spaceId":"project"},"scope":{"kind":"project","key":"project"},"workspaceIds":["w"],"maxSourceBytes":65536,"maxTotalBytes":1048576,"maxVersions":100})).unwrap()
+fn Archive() -> MemoryArchiveDefinition {
+    serde_json::from_value(json!({"Id":"a","Revision":1,"Identity":{"Authority":"Host","SpaceId":"Project"},"Scope":{"Kind":"Project","Key":"Project"},"WorkspaceIds":["w"],"MaxSourceBytes":65536,"MaxTotalBytes":1048576,"MaxVersions":100})).unwrap()
 }
 
-fn snapshot(archive: &MemoryArchiveDefinition, enabled: bool) -> SessionSnapshot {
-    let mut value = json!({
-        "recipe":{"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":10}},
-        "binding":{"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"m","contextTokens":8192,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}},
-        "instance":{"id":"i","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}},
-        "prompts":{},"toolDefinitions":[]
+fn Snapshot(Archive: &MemoryArchiveDefinition, Enabled: bool) -> SessionSnapshot {
+    let mut Value = json!({
+        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":10}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},
+        "Prompts":{},"ToolDefinitions":[]
     });
-    if enabled {
-        value["recipe"]["sourceMemory"] = json!({"bindings":{"project":{"archive":{"id":archive.id,"revision":archive.revision},"policy":{"revision":1,"visibleMessages":true,"assistantText":true,"toolResults":true,"maxRecordBytes":65536}}}});
-        value["memoryArchives"] = json!({"project":archive});
+    if Enabled {
+        Value["Recipe"]["SourceMemory"] = json!({"Bindings":{"Project":{"Archive":{"Id":Archive.Id,"Revision":Archive.Revision},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":true,"ToolResults":true,"MaxRecordBytes":65536}}}});
+        Value["MemoryArchives"] = json!({"Project":Archive});
     }
-    serde_json::from_value(value).unwrap()
+    serde_json::from_value(Value).unwrap()
 }
 
-async fn seed(store: &Store, archive: &MemoryArchiveDefinition, enabled: bool) -> String {
-    store
-        .createSession(
+async fn Seed(Store: &Store, Archive: &MemoryArchiveDefinition, Enabled: bool) -> String {
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot(archive, enabled),
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot(Archive, Enabled),
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "s",
-            "first",
-            &serde_json::from_value(json!({"input":"原始用户内容 8642"})).unwrap(),
+            "First",
+            &serde_json::from_value(json!({"Input":"原始用户内容 8642"})).unwrap(),
         )
         .await
         .unwrap();
-    store
-        .journal("s", &run.id)
-        .transition(RunState::Running, None)
+    Store
+        .Journal("s", &Run.Id)
+        .Transition(RunState::Running, None)
         .await
         .unwrap();
-    run.id
+    Run.Id
 }
 
-async fn database(dir: &std::path::Path) -> sqlx::SqlitePool {
+async fn Database(Dir: &std::path::Path) -> sqlx::SqlitePool {
     sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(dir.join("armillarium.sqlite3"))
+            .filename(Dir.join("armillarium.sqlite3"))
             .foreign_keys(true),
     )
     .await
     .unwrap()
 }
 
-async fn drain(store: &Store, now: u64) {
+async fn Drain(Store: &Store, Now: u64) {
     for _ in 0..100 {
-        let Some(lease) = store.claimMemoryCapture(now, 1000).await.unwrap() else {
+        let Some(Lease) = Store.ClaimMemoryCapture(Now, 1000).await.unwrap() else {
             return;
         };
         assert_eq!(
-            store
-                .completeMemoryCapture(&lease, now)
+            Store
+                .CompleteMemoryCapture(&Lease, Now)
                 .await
                 .unwrap()
-                .state,
+                .State,
             MemoryCaptureState::Captured
         );
     }
@@ -75,283 +75,286 @@ async fn drain(store: &Store, now: u64) {
 }
 
 #[tokio::test]
-async fn journalCaptureIsOptInAndPreservesVisibleBlocksWithoutModelWrites() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    let run = seed(&store, &archive, true).await;
+async fn JournalCaptureIsOptInAndPreservesVisibleBlocksWithoutModelWrites() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    let Run = Seed(&Store, &Archive, true).await;
     assert_eq!(
-        store
-            .memoryCaptures(&archive, "w")
+        Store
+            .MemoryCaptures(&Archive, "w")
             .await
             .unwrap()
-            .items
+            .Items
             .len(),
         1
     );
-    let message: Message=serde_json::from_value(json!({"id":"reply","role":"assistant","blocks":[{"kind":"text","text":"exact first\n"},{"kind":"text","text":"星月 second"},{"kind":"artifact","artifact":{"id":"opaque","owner":{"kind":"session","id":"s"},"metadata":{},"mediaType":"application/octet-stream","size":"5","sha256":"opaque"}}]})).unwrap();
+    let Message: Message=serde_json::from_value(json!({"Id":"reply","Role":"Assistant","Blocks":[{"Kind":"Text","Text":"exact first\n"},{"Kind":"Text","Text":"星月 second"},{"Kind":"Artifact","Artifact":{"Id":"opaque","Owner":{"Kind":"Session","Id":"s"},"Metadata":{},"MediaType":"application/octet-stream","Size":"5","Sha256":"opaque"}}]})).unwrap();
     // No artifact content is dereferenced or indexed by capture.
-    store
-        .journal("s", &run)
-        .appendMessage(&message)
+    Store
+        .Journal("s", &Run)
+        .AppendMessage(&Message)
         .await
         .unwrap();
-    drain(&store, 0).await;
-    let jobs = store.memoryCaptures(&archive, "w").await.unwrap().items;
-    assert_eq!(jobs.len(), 3);
-    let mut texts = Vec::new();
-    for job in jobs {
-        texts.push(
-            store
-                .readSource(&archive, "w", job.source.as_ref().unwrap())
+    Drain(&Store, 0).await;
+    let Jobs = Store.MemoryCaptures(&Archive, "w").await.unwrap().Items;
+    assert_eq!(Jobs.len(), 3);
+    let mut Texts = Vec::new();
+    for Job in Jobs {
+        Texts.push(
+            Store
+                .ReadSource(&Archive, "w", Job.Source.as_ref().unwrap())
                 .await
                 .unwrap()
                 .unwrap()
-                .content,
+                .Content,
         );
     }
-    assert!(texts.contains(&"原始用户内容 8642".to_string()));
-    assert!(texts.contains(&"exact first\n".to_string()));
-    assert!(texts.contains(&"星月 second".to_string()));
-    let legacy = tempfile::tempdir().unwrap();
-    let old = Store::open(legacy.path()).await.unwrap();
-    seed(&old, &archive, false).await;
-    assert!(old.claimMemoryCapture(0, 1000).await.unwrap().is_none());
+    assert!(Texts.contains(&"原始用户内容 8642".to_string()));
+    assert!(Texts.contains(&"exact first\n".to_string()));
+    assert!(Texts.contains(&"星月 second".to_string()));
+    let Legacy = tempfile::tempdir().unwrap();
+    let Old = Store::Open(Legacy.path()).await.unwrap();
+    Seed(&Old, &Archive, false).await;
+    assert!(Old.ClaimMemoryCapture(0, 1000).await.unwrap().is_none());
 }
 
 #[tokio::test]
-async fn committedToolResultSurvivesRestartAndClosedSessionWithoutReexecution() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    let run = seed(&store, &archive, true).await;
-    let journal = store.journal("s", &run);
-    let call = ToolCall {
-        id: "c".into(),
-        name: "Probe".into(),
-        arguments: json!({"query":"original"}),
+async fn CommittedToolResultSurvivesRestartAndClosedSessionWithoutReexecution() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    let Run = Seed(&Store, &Archive, true).await;
+    let Journal = Store.Journal("s", &Run);
+    let Call = ToolCall {
+        Id: "c".into(),
+        Name: "Probe".into(),
+        Arguments: json!({"Query":"original"}),
     };
-    let result:ToolResult=serde_json::from_value(json!({"callId":"c","name":"Probe","content":{"observed":"tool original 7341"},"isError":false,"artifacts":[]})).unwrap();
+    let Result:ToolResult=serde_json::from_value(json!({"CallId":"c","Name":"Probe","Content":{"observed":"tool original 7341"},"IsError":false,"Artifacts":[]})).unwrap();
     assert!(
-        journal
-            .beginCall(
-                &call,
+        Journal
+            .BeginCall(
+                &Call,
                 &SideEffect::None,
-                &ArmillaryCore::ToolAttributePolicy::plain(&call.name)
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name)
             )
             .await
             .unwrap()
             .is_none()
     );
-    journal.recordCallResult(&result).await.unwrap();
+    Journal.RecordCallResult(&Result).await.unwrap();
     assert_eq!(
-        store
-            .memoryCaptures(&archive, "w")
+        Store
+            .MemoryCaptures(&Archive, "w")
             .await
             .unwrap()
-            .items
+            .Items
             .len(),
         2
     );
-    journal.transition(RunState::Completed, None).await.unwrap();
-    store
-        .setSessionState("s", SessionState::Closing)
+    Journal.Transition(RunState::Completed, None).await.unwrap();
+    Store
+        .SetSessionState("s", SessionState::Closing)
         .await
         .unwrap();
-    store
-        .setSessionState("s", SessionState::Closed)
+    Store
+        .SetSessionState("s", SessionState::Closed)
         .await
         .unwrap();
-    drop(journal);
-    store.close().await;
-    drop(store);
-    let reopened = Store::open(dir.path()).await.unwrap();
-    drain(&reopened, 10).await;
-    let jobs = reopened.memoryCaptures(&archive, "w").await.unwrap().items;
-    let job = jobs
+    drop(Journal);
+    Store.Close().await;
+    drop(Store);
+    let Reopened = Store::Open(Dir.path()).await.unwrap();
+    Drain(&Reopened, 10).await;
+    let Jobs = Reopened.MemoryCaptures(&Archive, "w").await.unwrap().Items;
+    let Job = Jobs
         .iter()
-        .find(|job| job.provenance.kind == MemorySourceKind::ToolResult)
+        .find(|Job| Job.Provenance.Kind == MemorySourceKind::ToolResult)
         .unwrap();
-    let source = reopened
-        .readSource(&archive, "w", job.source.as_ref().unwrap())
+    let Source = Reopened
+        .ReadSource(&Archive, "w", Job.Source.as_ref().unwrap())
         .await
         .unwrap()
         .unwrap();
-    let group: serde_json::Value = serde_json::from_str(&source.content).unwrap();
-    assert_eq!(group["call"]["arguments"]["query"], "original");
-    assert_eq!(group["result"]["content"]["observed"], "tool original 7341");
+    let Group: serde_json::Value = serde_json::from_str(&Source.Content).unwrap();
+    assert_eq!(Group["Call"]["Arguments"]["Query"], "original");
+    assert_eq!(Group["Result"]["Content"]["observed"], "tool original 7341");
     // Recovery reuses a committed result instead of returning a dispatch permit.
     assert_eq!(
-        reopened
-            .journal("s", &run)
-            .beginCall(
-                &call,
+        Reopened
+            .Journal("s", &Run)
+            .BeginCall(
+                &Call,
                 &SideEffect::None,
-                &ArmillaryCore::ToolAttributePolicy::plain(&call.name)
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name)
             )
             .await
             .unwrap(),
-        Some(result)
+        Some(Result)
     );
 }
 
 #[tokio::test]
-async fn onlyResultsOfToolsDeclaringCaptureAreCollected() {
+async fn OnlyResultsOfToolsDeclaringCaptureAreCollected() {
     use ArmillaryCore::ToolAttributeRules;
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    let run = seed(&store, &archive, true).await;
-    let journal = store.journal("s", &run);
-    let result = |name: &str, isError| ToolResult {
-        callId: name.into(),
-        name: name.into(),
-        content: json!({"source":"a payload its tool may keep out of memory"}),
-        isError,
-        artifacts: vec![],
-        receipt: None,
-        skill: None,
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    let Run = Seed(&Store, &Archive, true).await;
+    let Journal = Store.Journal("s", &Run);
+    let Result = |Name: &str, IsError| ToolResult {
+        CallId: Name.into(),
+        Name: Name.into(),
+        Content: json!({"Source":"a payload its tool may keep out of memory"}),
+        IsError,
+        Artifacts: vec![],
+        Receipt: None,
+        Skill: None,
     };
     // The declaration decides in both directions; the tool name decides nothing.
-    for (name, attributes) in [
+    for (Name, Attributes) in [
         (
             "Read",
-            ArmillaryCore::ToolAttributePolicy::plain("Read").uncaptured(),
+            ArmillaryCore::ToolAttributePolicy::Plain("Read").Uncaptured(),
         ),
         (
             "WebSearch",
-            ArmillaryCore::ToolAttributePolicy::plain("WebSearch"),
+            ArmillaryCore::ToolAttributePolicy::Plain("WebSearch"),
         ),
     ] {
-        let call = ToolCall {
-            id: name.into(),
-            name: name.into(),
-            arguments: json!({}),
+        let Call = ToolCall {
+            Id: Name.into(),
+            Name: Name.into(),
+            Arguments: json!({}),
         };
-        let result = result(name, false);
-        journal
-            .beginCall(&call, &SideEffect::None, &attributes)
+        let Result = Result(Name, false);
+        Journal
+            .BeginCall(&Call, &SideEffect::None, &Attributes)
             .await
             .unwrap();
-        journal.recordCallResult(&result).await.unwrap();
-        assert_eq!(journal.savedCall(&call).await.unwrap(), Some(result));
+        Journal.RecordCallResult(&Result).await.unwrap();
+        assert_eq!(Journal.SavedCall(&Call).await.unwrap(), Some(Result));
     }
     // A rejection is recorded under the same declaration as a dispatched call.
-    for (name, attributes) in [
+    for (Name, Attributes) in [
         (
             "Edit",
-            ArmillaryCore::ToolAttributePolicy::plain("Edit").uncaptured(),
+            ArmillaryCore::ToolAttributePolicy::Plain("Edit").Uncaptured(),
         ),
-        ("WebFetch", ArmillaryCore::ToolAttributePolicy::plain("WebFetch")),
+        (
+            "WebFetch",
+            ArmillaryCore::ToolAttributePolicy::Plain("WebFetch"),
+        ),
     ] {
-        let call = ToolCall {
-            id: name.into(),
-            name: name.into(),
-            arguments: json!({}),
+        let Call = ToolCall {
+            Id: Name.into(),
+            Name: Name.into(),
+            Arguments: json!({}),
         };
-        journal
-            .recordRejection(&call, &result(name, true), &attributes)
+        Journal
+            .RecordRejection(&Call, &Result(Name, true), &Attributes)
             .await
             .unwrap();
     }
-    let captured = |items: Vec<MemoryCaptureView>| {
-        let mut calls: Vec<_> = items
+    let Captured = |Items: Vec<MemoryCaptureView>| {
+        let mut Calls: Vec<_> = Items
             .into_iter()
-            .filter_map(|item| item.provenance.callId)
+            .filter_map(|Item| Item.Provenance.CallId)
             .collect();
-        calls.sort();
-        calls
+        Calls.sort();
+        Calls
     };
-    let captures = store.memoryCaptures(&archive, "w").await.unwrap().items;
-    assert_eq!(captures.len(), 3); // The initial user message and the two captured results.
-    assert_eq!(captured(captures), ["WebFetch", "WebSearch"]);
+    let Captures = Store.MemoryCaptures(&Archive, "w").await.unwrap().Items;
+    assert_eq!(Captures.len(), 3); // The initial user message and the two captured results.
+    assert_eq!(Captured(Captures), ["WebFetch", "WebSearch"]);
     // Backfill reads the declaration saved with each call: an archive bound
     // later selects the same two results.
-    let later: MemoryArchiveDefinition = serde_json::from_value(json!({"id":"later","revision":1,"identity":{"authority":"host","spaceId":"later"},"scope":{"kind":"project","key":"later"},"workspaceIds":["w"],"maxSourceBytes":65536,"maxTotalBytes":1048576,"maxVersions":100})).unwrap();
-    let request:MemoryBackfillRequest=serde_json::from_value(json!({"operationId":"declared","sessionId":"s","policy":{"revision":1,"visibleMessages":false,"assistantText":false,"toolResults":true,"maxRecordBytes":65536},"limit":20})).unwrap();
-    let backfill = store.backfillMemory(&later, "w", &request).await.unwrap();
-    assert_eq!(backfill.captureIds.len(), 2);
-    assert!(!backfill.remaining);
+    let Later: MemoryArchiveDefinition = serde_json::from_value(json!({"Id":"Later","Revision":1,"Identity":{"Authority":"Host","SpaceId":"Later"},"Scope":{"Kind":"Project","Key":"Later"},"WorkspaceIds":["w"],"MaxSourceBytes":65536,"MaxTotalBytes":1048576,"MaxVersions":100})).unwrap();
+    let Request:MemoryBackfillRequest=serde_json::from_value(json!({"OperationId":"declared","SessionId":"s","Policy":{"Revision":1,"VisibleMessages":false,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":65536},"Limit":20})).unwrap();
+    let Backfill = Store.BackfillMemory(&Later, "w", &Request).await.unwrap();
+    assert_eq!(Backfill.CaptureIds.len(), 2);
+    assert!(!Backfill.Remaining);
     assert_eq!(
-        captured(store.memoryCaptures(&later, "w").await.unwrap().items),
+        Captured(Store.MemoryCaptures(&Later, "w").await.unwrap().Items),
         ["WebFetch", "WebSearch"]
     );
 }
 
 #[tokio::test]
-async fn expiredLeaseCannotPublishAndPendingSourceIsRetentionPinned() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    seed(&store, &archive, true).await;
-    let first = store.claimMemoryCapture(0, 100).await.unwrap().unwrap();
-    assert!(store.claimMemoryCapture(99, 100).await.unwrap().is_none());
-    let second = store.claimMemoryCapture(100, 100).await.unwrap().unwrap();
-    assert!(second.epoch > first.epoch);
+async fn ExpiredLeaseCannotPublishAndPendingSourceIsRetentionPinned() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    Seed(&Store, &Archive, true).await;
+    let First = Store.ClaimMemoryCapture(0, 100).await.unwrap().unwrap();
+    assert!(Store.ClaimMemoryCapture(99, 100).await.unwrap().is_none());
+    let Second = Store.ClaimMemoryCapture(100, 100).await.unwrap().unwrap();
+    assert!(Second.Epoch > First.Epoch);
     assert_eq!(
-        store
-            .completeMemoryCapture(&first, 101)
+        Store
+            .CompleteMemoryCapture(&First, 101)
             .await
             .unwrap_err()
-            .code,
-        "memory.captureLease"
+            .Code,
+        "Memory.CaptureLease"
     );
-    let pool = database(dir.path()).await;
+    let Pool = Database(Dir.path()).await;
     assert!(
         sqlx::query("DELETE FROM Messages WHERE SessionId='s'")
-            .execute(&pool)
+            .execute(&Pool)
             .await
             .is_err()
     );
-    let view = store.completeMemoryCapture(&second, 101).await.unwrap();
-    assert_eq!(view.state, MemoryCaptureState::Captured);
+    let View = Store.CompleteMemoryCapture(&Second, 101).await.unwrap();
+    assert_eq!(View.State, MemoryCaptureState::Captured);
     sqlx::query("DELETE FROM Messages WHERE SessionId='s'")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .readSource(&archive, "w", view.source.as_ref().unwrap())
+        Store
+            .ReadSource(&Archive, "w", View.Source.as_ref().unwrap())
             .await
             .unwrap()
             .unwrap()
-            .content,
+            .Content,
         "原始用户内容 8642"
     );
 }
 
 #[tokio::test]
-async fn archiveFailureRollsBackPartialSourceAndRetriesWithoutToolReplay() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    seed(&store, &archive, true).await;
-    let pool = database(dir.path()).await;
-    sqlx::raw_sql("CREATE TRIGGER rejectSource BEFORE INSERT ON MemorySourceVersions BEGIN SELECT RAISE(ABORT,'simulated interrupted archive write'); END;").execute(&pool).await.unwrap();
-    let lease = store.claimMemoryCapture(0, 1000).await.unwrap().unwrap();
-    let failed = store.completeMemoryCapture(&lease, 1).await.unwrap();
-    assert_eq!(failed.state, MemoryCaptureState::Pending);
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM MemorySourceHeads")
-        .fetch_one(&pool)
+async fn ArchiveFailureRollsBackPartialSourceAndRetriesWithoutToolReplay() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    Seed(&Store, &Archive, true).await;
+    let Pool = Database(Dir.path()).await;
+    sqlx::raw_sql("CREATE TRIGGER rejectSource BEFORE INSERT ON MemorySourceVersions BEGIN SELECT RAISE(ABORT,'simulated interrupted archive write'); END;").execute(&Pool).await.unwrap();
+    let Lease = Store.ClaimMemoryCapture(0, 1000).await.unwrap().unwrap();
+    let Failed = Store.CompleteMemoryCapture(&Lease, 1).await.unwrap();
+    assert_eq!(Failed.State, MemoryCaptureState::Pending);
+    let Count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM MemorySourceHeads")
+        .fetch_one(&Pool)
         .await
         .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(Count, 0);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM Messages")
-            .fetch_one(&pool)
+            .fetch_one(&Pool)
             .await
             .unwrap(),
         1
     );
     sqlx::query("DROP TRIGGER rejectSource")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    assert!(store.claimMemoryCapture(10, 1000).await.unwrap().is_none());
-    drain(&store, 3000).await;
+    assert!(Store.ClaimMemoryCapture(10, 1000).await.unwrap().is_none());
+    Drain(&Store, 3000).await;
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM MemorySourceVersions")
-            .fetch_one(&pool)
+            .fetch_one(&Pool)
             .await
             .unwrap(),
         1
@@ -359,65 +362,65 @@ async fn archiveFailureRollsBackPartialSourceAndRetriesWithoutToolReplay() {
 }
 
 #[tokio::test]
-async fn quotaFailureIsObservableAndExplicitRetryUsesCurrentAuthorizedLimits() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let mut archive = archive();
-    archive.maxVersions = 1;
-    let first:MemorySourceWrite=serde_json::from_value(json!({"operationId":"import","sourceId":"prior","expectedRevision":0,"actor":"external","provenance":{"kind":"document","recordId":"prior"},"mediaType":"text/plain","content":"preexisting"})).unwrap();
-    store.writeSource(&archive, "w", &first).await.unwrap();
-    seed(&store, &archive, true).await;
-    let lease = store.claimMemoryCapture(0, 1000).await.unwrap().unwrap();
-    let failed = store.completeMemoryCapture(&lease, 1).await.unwrap();
-    assert_eq!(failed.state, MemoryCaptureState::Failed);
-    assert_eq!(failed.errorCode.as_deref(), Some("memory.quota"));
-    archive.revision = 2;
-    archive.maxVersions = 10;
+async fn QuotaFailureIsObservableAndExplicitRetryUsesCurrentAuthorizedLimits() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let mut Archive = Archive();
+    Archive.MaxVersions = 1;
+    let First:MemorySourceWrite=serde_json::from_value(json!({"OperationId":"Import","SourceId":"prior","ExpectedRevision":0,"Actor":"External","Provenance":{"Kind":"Document","RecordId":"prior"},"MediaType":"text/plain","Content":"preexisting"})).unwrap();
+    Store.WriteSource(&Archive, "w", &First).await.unwrap();
+    Seed(&Store, &Archive, true).await;
+    let Lease = Store.ClaimMemoryCapture(0, 1000).await.unwrap().unwrap();
+    let Failed = Store.CompleteMemoryCapture(&Lease, 1).await.unwrap();
+    assert_eq!(Failed.State, MemoryCaptureState::Failed);
+    assert_eq!(Failed.ErrorCode.as_deref(), Some("Memory.Quota"));
+    Archive.Revision = 2;
+    Archive.MaxVersions = 10;
     assert_eq!(
-        store
-            .retryMemoryCapture(&archive, "other", &failed.id, failed.leaseEpoch)
+        Store
+            .RetryMemoryCapture(&Archive, "other", &Failed.Id, Failed.LeaseEpoch)
             .await
             .unwrap_err()
-            .code,
-        "memory.workspace"
+            .Code,
+        "Memory.Workspace"
     );
-    store
-        .retryMemoryCapture(&archive, "w", &failed.id, failed.leaseEpoch)
+    Store
+        .RetryMemoryCapture(&Archive, "w", &Failed.Id, Failed.LeaseEpoch)
         .await
         .unwrap();
     assert!(
-        store
-            .retryMemoryCapture(&archive, "w", &failed.id, failed.leaseEpoch)
+        Store
+            .RetryMemoryCapture(&Archive, "w", &Failed.Id, Failed.LeaseEpoch)
             .await
             .is_err()
     );
-    drain(&store, 2).await;
+    Drain(&Store, 2).await;
 }
 
 #[tokio::test]
-async fn backupRestoresQueuedEvidenceAndExpiredWorkWithoutResampling() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    seed(&store, &archive, true).await;
-    let old = store.claimMemoryCapture(0, 100).await.unwrap().unwrap();
-    let backup = dir.path().join("backup");
-    store.backup(&backup).await.unwrap();
-    let restored = dir.path().join("restored");
-    Store::restore(&backup, &restored).await.unwrap();
-    let restored = Store::open(&restored).await.unwrap();
-    let lease = restored
-        .claimMemoryCapture(101, 1000)
+async fn BackupRestoresQueuedEvidenceAndExpiredWorkWithoutResampling() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    Seed(&Store, &Archive, true).await;
+    let Old = Store.ClaimMemoryCapture(0, 100).await.unwrap().unwrap();
+    let Backup = Dir.path().join("backup");
+    Store.Backup(&Backup).await.unwrap();
+    let Restored = Dir.path().join("restored");
+    Store::Restore(&Backup, &Restored).await.unwrap();
+    let Restored = Store::Open(&Restored).await.unwrap();
+    let Lease = Restored
+        .ClaimMemoryCapture(101, 1000)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(old.id, lease.id);
-    assert!(lease.epoch > old.epoch);
-    let saved = restored.completeMemoryCapture(&lease, 102).await.unwrap();
-    assert!(saved.source.is_some());
+    assert_eq!(Old.Id, Lease.Id);
+    assert!(Lease.Epoch > Old.Epoch);
+    let Saved = Restored.CompleteMemoryCapture(&Lease, 102).await.unwrap();
+    assert!(Saved.Source.is_some());
     assert!(
-        restored
-            .claimMemoryCapture(103, 1000)
+        Restored
+            .ClaimMemoryCapture(103, 1000)
             .await
             .unwrap()
             .is_none()
@@ -425,195 +428,195 @@ async fn backupRestoresQueuedEvidenceAndExpiredWorkWithoutResampling() {
 }
 
 #[tokio::test]
-async fn duplicateAliasesAndForeignWorkspacesFailBeforeCapture() {
-    let archive = archive();
-    let mut snapshot = snapshot(&archive, true);
+async fn DuplicateAliasesAndForeignWorkspacesFailBeforeCapture() {
+    let Archive = Archive();
+    let mut Snapshot = Snapshot(&Archive, true);
     assert!(
-        ArmillaryCore::MemoryCapture::validatePolicy(&snapshot, Some("w"), Some("other-host"))
+        ArmillaryCore::MemoryCapture::ValidatePolicy(&Snapshot, Some("w"), Some("other-host"))
             .is_err()
     );
     assert!(
-        ArmillaryCore::MemoryCapture::validatePolicy(&snapshot, Some("other-work"), Some("host"))
+        ArmillaryCore::MemoryCapture::ValidatePolicy(&Snapshot, Some("other-work"), Some("Host"))
             .is_err()
     );
-    let binding = snapshot.recipe.sourceMemory.as_ref().unwrap().bindings["project"].clone();
-    snapshot
-        .recipe
-        .sourceMemory
+    let Binding = Snapshot.Recipe.SourceMemory.as_ref().unwrap().Bindings["Project"].clone();
+    Snapshot
+        .Recipe
+        .SourceMemory
         .as_mut()
         .unwrap()
-        .bindings
-        .insert("second".into(), binding);
-    snapshot
-        .memoryArchives
+        .Bindings
+        .insert("Second".into(), Binding);
+    Snapshot
+        .MemoryArchives
         .as_mut()
         .unwrap()
-        .insert("second".into(), archive);
+        .insert("Second".into(), Archive);
     assert!(
-        ArmillaryCore::MemoryCapture::validatePolicy(&snapshot, Some("w"), Some("host")).is_err()
+        ArmillaryCore::MemoryCapture::ValidatePolicy(&Snapshot, Some("w"), Some("Host")).is_err()
     );
     // Extraction itself never uses invisible provider continuation data.
-    let message = textMessage("assistant", "visible");
-    assert!(ArmillaryCore::MemoryCapture::messageSource("s", "r", &message, 1).is_none());
+    let Message = TextMessage("Assistant", "visible");
+    assert!(ArmillaryCore::MemoryCapture::MessageSource("s", "r", &Message, 1).is_none());
 }
 
 #[tokio::test]
-async fn permissionRevocationAndCancellationFenceOldWorkersAndOriginalReads() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    store
-        .publishConfig("memoryArchives", 0, json!(archive))
+async fn PermissionRevocationAndCancellationFenceOldWorkersAndOriginalReads() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    Store
+        .PublishConfig("MemoryArchives", 0, json!(Archive))
         .await
         .unwrap();
-    let mut alias = archive.clone();
-    alias.id = "shadow".into();
+    let mut Alias = Archive.clone();
+    Alias.Id = "shadow".into();
     assert!(
-        store
-            .publishConfig("memoryArchives", 0, json!(alias))
+        Store
+            .PublishConfig("MemoryArchives", 0, json!(Alias))
             .await
             .is_err()
     );
-    let run = seed(&store, &archive, true).await;
-    drain(&store, 0).await;
-    let saved = store.memoryCaptures(&archive, "w").await.unwrap().items[0]
-        .source
+    let Run = Seed(&Store, &Archive, true).await;
+    Drain(&Store, 0).await;
+    let Saved = Store.MemoryCaptures(&Archive, "w").await.unwrap().Items[0]
+        .Source
         .clone()
         .unwrap();
-    store
-        .journal("s", &run)
-        .appendMessage(&textMessage("assistant", "later original"))
+    Store
+        .Journal("s", &Run)
+        .AppendMessage(&TextMessage("Assistant", "later original"))
         .await
         .unwrap();
-    let old = store.claimMemoryCapture(1, 1000).await.unwrap().unwrap();
-    let mut revoked = archive.clone();
-    revoked.revision = 2;
-    revoked.workspaceIds = vec!["new-workspace".into()];
-    store
-        .publishConfig("memoryArchives", 1, json!(revoked))
+    let Old = Store.ClaimMemoryCapture(1, 1000).await.unwrap().unwrap();
+    let mut Revoked = Archive.clone();
+    Revoked.Revision = 2;
+    Revoked.WorkspaceIds = vec!["new-workspace".into()];
+    Store
+        .PublishConfig("MemoryArchives", 1, json!(Revoked))
         .await
         .unwrap();
-    let failed = store.completeMemoryCapture(&old, 2).await.unwrap();
-    assert_eq!(failed.state, MemoryCaptureState::Failed);
-    assert_eq!(failed.errorCode.as_deref(), Some("memory.workspace"));
+    let Failed = Store.CompleteMemoryCapture(&Old, 2).await.unwrap();
+    assert_eq!(Failed.State, MemoryCaptureState::Failed);
+    assert_eq!(Failed.ErrorCode.as_deref(), Some("Memory.Workspace"));
     assert_eq!(
-        store
-            .readSource(&archive, "w", &saved)
+        Store
+            .ReadSource(&Archive, "w", &Saved)
             .await
             .unwrap_err()
-            .code,
-        "memory.workspace"
+            .Code,
+        "Memory.Workspace"
     );
     assert_eq!(
-        store.memoryCaptures(&archive, "w").await.unwrap_err().code,
-        "memory.workspace"
+        Store.MemoryCaptures(&Archive, "w").await.unwrap_err().Code,
+        "Memory.Workspace"
     );
-    let cancelled = store
-        .cancelMemoryCapture(&revoked, "new-workspace", &failed.id, failed.leaseEpoch)
+    let Cancelled = Store
+        .CancelMemoryCapture(&Revoked, "new-workspace", &Failed.Id, Failed.LeaseEpoch)
         .await
         .unwrap();
-    assert_eq!(cancelled.state, MemoryCaptureState::Cancelled);
-    assert!(store.completeMemoryCapture(&old, 3).await.is_err());
-    let mut moved = revoked.clone();
-    moved.revision = 3;
-    moved.identity.spaceId = "new-name".into();
+    assert_eq!(Cancelled.State, MemoryCaptureState::Cancelled);
+    assert!(Store.CompleteMemoryCapture(&Old, 3).await.is_err());
+    let mut Moved = Revoked.clone();
+    Moved.Revision = 3;
+    Moved.Identity.SpaceId = "new-name".into();
     assert!(
-        store
-            .publishConfig("memoryArchives", 2, json!(moved))
+        Store
+            .PublishConfig("MemoryArchives", 2, json!(Moved))
             .await
             .is_err()
     );
 }
 
 #[tokio::test]
-async fn explicitBackfillCheckpointsBatchesAndNeverReselectsCancelledSources() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    let run = seed(&store, &archive, false).await;
-    store
-        .journal("s", &run)
-        .appendMessage(&textMessage("assistant", "historical response"))
+async fn ExplicitBackfillCheckpointsBatchesAndNeverReselectsCancelledSources() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    let Run = Seed(&Store, &Archive, false).await;
+    Store
+        .Journal("s", &Run)
+        .AppendMessage(&TextMessage("Assistant", "historical response"))
         .await
         .unwrap();
-    let call = ToolCall {
-        id: "call-old".into(),
-        name: "Probe".into(),
-        arguments: json!({}),
+    let Call = ToolCall {
+        Id: "call-old".into(),
+        Name: "Probe".into(),
+        Arguments: json!({}),
     };
-    let result:ToolResult=serde_json::from_value(json!({"callId":call.id,"name":call.name,"content":{"exact":73},"isError":false,"artifacts":[]})).unwrap();
-    store
-        .journal("s", &run)
-        .beginCall(
-            &call,
+    let Result:ToolResult=serde_json::from_value(json!({"CallId":Call.Id,"Name":Call.Name,"Content":{"exact":73},"IsError":false,"Artifacts":[]})).unwrap();
+    Store
+        .Journal("s", &Run)
+        .BeginCall(
+            &Call,
             &SideEffect::None,
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
         )
         .await
         .unwrap();
-    store
-        .journal("s", &run)
-        .recordCallResult(&result)
+    Store
+        .Journal("s", &Run)
+        .RecordCallResult(&Result)
         .await
         .unwrap();
-    let mut request:MemoryBackfillRequest=serde_json::from_value(json!({"operationId":"first","sessionId":"s","policy":{"revision":1,"visibleMessages":true,"assistantText":true,"toolResults":true,"maxRecordBytes":65536},"limit":1})).unwrap();
-    let first = store.backfillMemory(&archive, "w", &request).await.unwrap();
-    assert_eq!(first.captureIds.len(), 1);
-    assert!(first.remaining);
+    let mut Request:MemoryBackfillRequest=serde_json::from_value(json!({"OperationId":"First","SessionId":"s","Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":true,"ToolResults":true,"MaxRecordBytes":65536},"Limit":1})).unwrap();
+    let First = Store.BackfillMemory(&Archive, "w", &Request).await.unwrap();
+    assert_eq!(First.CaptureIds.len(), 1);
+    assert!(First.Remaining);
     assert_eq!(
-        store.backfillMemory(&archive, "w", &request).await.unwrap(),
-        first
+        Store.BackfillMemory(&Archive, "w", &Request).await.unwrap(),
+        First
     );
-    request.limit = 2;
+    Request.Limit = 2;
     assert_eq!(
-        store
-            .backfillMemory(&archive, "w", &request)
+        Store
+            .BackfillMemory(&Archive, "w", &Request)
             .await
             .unwrap_err()
-            .code,
-        "memory.receiptConflict"
+            .Code,
+        "Memory.ReceiptConflict"
     );
-    request.limit = 1;
-    store
-        .cancelMemoryCapture(&archive, "w", &first.captureIds[0], 0)
+    Request.Limit = 1;
+    Store
+        .CancelMemoryCapture(&Archive, "w", &First.CaptureIds[0], 0)
         .await
         .unwrap();
-    request.operationId = "second".into();
-    let second = store.backfillMemory(&archive, "w", &request).await.unwrap();
-    assert_eq!(second.captureIds.len(), 1);
-    assert!(second.remaining);
-    request.operationId = "third".into();
-    let third = store.backfillMemory(&archive, "w", &request).await.unwrap();
-    assert_eq!(third.captureIds.len(), 1);
-    assert!(!third.remaining);
-    request.operationId = "fourth".into();
-    let fourth = store.backfillMemory(&archive, "w", &request).await.unwrap();
-    assert!(fourth.captureIds.is_empty());
-    assert!(!fourth.remaining);
+    Request.OperationId = "Second".into();
+    let Second = Store.BackfillMemory(&Archive, "w", &Request).await.unwrap();
+    assert_eq!(Second.CaptureIds.len(), 1);
+    assert!(Second.Remaining);
+    Request.OperationId = "third".into();
+    let Third = Store.BackfillMemory(&Archive, "w", &Request).await.unwrap();
+    assert_eq!(Third.CaptureIds.len(), 1);
+    assert!(!Third.Remaining);
+    Request.OperationId = "fourth".into();
+    let Fourth = Store.BackfillMemory(&Archive, "w", &Request).await.unwrap();
+    assert!(Fourth.CaptureIds.is_empty());
+    assert!(!Fourth.Remaining);
     assert_eq!(
-        store
-            .backfillMemory(&archive, "other", &request)
+        Store
+            .BackfillMemory(&Archive, "other", &Request)
             .await
             .unwrap_err()
-            .code,
-        "memory.workspace"
+            .Code,
+        "Memory.Workspace"
     );
-    store.close().await;
-    drop(store);
-    let reopened = Store::open(dir.path()).await.unwrap();
-    drain(&reopened, 0).await;
-    let items = reopened.memoryCaptures(&archive, "w").await.unwrap().items;
+    Store.Close().await;
+    drop(Store);
+    let Reopened = Store::Open(Dir.path()).await.unwrap();
+    Drain(&Reopened, 0).await;
+    let Items = Reopened.MemoryCaptures(&Archive, "w").await.unwrap().Items;
     assert_eq!(
-        items
+        Items
             .iter()
-            .filter(|items| items.state == MemoryCaptureState::Captured)
+            .filter(|Items| Items.State == MemoryCaptureState::Captured)
             .count(),
         2
     );
     assert_eq!(
-        items
+        Items
             .iter()
-            .filter(|items| items.state == MemoryCaptureState::Cancelled)
+            .filter(|Items| Items.State == MemoryCaptureState::Cancelled)
             .count(),
         1
     );

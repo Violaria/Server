@@ -6,169 +6,169 @@ use serde_json::{Value, json};
 use std::io::Cursor;
 
 pub struct Media {
-    pub contentType: &'static str,
-    pub properties: Value,
+    pub ContentType: &'static str,
+    pub Properties: Value,
 }
 
-/// Admits an imported attachment: an image or WAV as `inspect` does, or a PDF document.
-pub fn inspectAttachment(bytes: &[u8]) -> Result<Media> {
-    if bytes.starts_with(b"%PDF-") {
-        let tail = &bytes[bytes.len().saturating_sub(1024)..];
-        if !tail.windows(5).any(|window| window == b"%%EOF") {
-            return Err(Fault::new(
-                "attachment.invalid",
+/// Admits an imported attachment: an image or WAV as `Inspect` does, or a PDF document.
+pub fn InspectAttachment(Bytes: &[u8]) -> Result<Media> {
+    if Bytes.starts_with(b"%PDF-") {
+        let Tail = &Bytes[Bytes.len().saturating_sub(1024)..];
+        if !Tail.windows(5).any(|Window| Window == b"%%EOF") {
+            return Err(Fault::New(
+                "Attachment.Invalid",
                 "PDF has no end-of-file marker",
             ));
         }
         return Ok(Media {
-            contentType: "application/pdf",
-            properties: json!({}),
+            ContentType: "application/pdf",
+            Properties: json!({}),
         });
     }
-    inspect(bytes)
+    Inspect(Bytes)
 }
 
-pub fn inspect(bytes: &[u8]) -> Result<Media> {
-    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
-        return inspectWave(bytes);
+pub fn Inspect(Bytes: &[u8]) -> Result<Media> {
+    if Bytes.starts_with(b"RIFF") && Bytes.get(8..12) == Some(b"WAVE") {
+        return InspectWave(Bytes);
     }
-    let format = image::guess_format(bytes).map_err(|_| unsupported())?;
-    let contentType = match format {
+    let Format = image::guess_format(Bytes).map_err(|_| Unsupported())?;
+    let ContentType = match Format {
         ImageFormat::Png => "image/png",
         ImageFormat::Jpeg => "image/jpeg",
-        _ => return Err(unsupported()),
+        _ => return Err(Unsupported()),
     };
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(LimitImageAttachmentDimension as u32);
-    limits.max_image_height = Some(LimitImageAttachmentDimension as u32);
-    limits.max_alloc = Some(160 * 1024 * 1024);
-    reader.limits(limits);
-    let image = reader.decode().map_err(|error| match error {
+    let mut Reader = ImageReader::with_format(Cursor::new(Bytes), Format);
+    let mut Limits = Limits::default();
+    Limits.max_image_width = Some(LimitImageAttachmentDimension as u32);
+    Limits.max_image_height = Some(LimitImageAttachmentDimension as u32);
+    Limits.max_alloc = Some(160 * 1024 * 1024);
+    Reader.limits(Limits);
+    let Image = Reader.decode().map_err(|Error| match Error {
         image::ImageError::Limits(_) => {
-            Fault::new("attachment.limit", "Image exceeds its decoded limits")
+            Fault::New("Attachment.Limit", "Image exceeds its decoded limits")
         }
-        _ => Fault::new("attachment.invalid", "Image cannot be decoded"),
+        _ => Fault::New("Attachment.Invalid", "Image cannot be decoded"),
     })?;
-    let (width, height) = image.dimensions();
+    let (Width, Height) = Image.dimensions();
     Ok(Media {
-        contentType,
-        properties: json!({"width":width,"height":height}),
+        ContentType,
+        Properties: json!({"Width":Width,"Height":Height}),
     })
 }
 
-fn unsupported() -> Fault {
-    Fault::new(
-        "attachment.format",
+fn Unsupported() -> Fault {
+    Fault::New(
+        "Attachment.Format",
         "Attachment must be PNG, JPEG, PDF or PCM WAV",
     )
 }
 
 #[derive(Clone, Copy)]
 struct WaveFormat {
-    channels: u64,
-    sampleRate: u64,
-    bits: u64,
-    frameBytes: u64,
+    Channels: u64,
+    SampleRate: u64,
+    Bits: u64,
+    FrameBytes: u64,
 }
 
-fn inspectWave(bytes: &[u8]) -> Result<Media> {
-    let invalid = || {
-        Fault::new(
-            "attachment.invalid",
+fn InspectWave(Bytes: &[u8]) -> Result<Media> {
+    let Invalid = || {
+        Fault::New(
+            "Attachment.Invalid",
             "WAV has an invalid or unsupported PCM structure",
         )
     };
-    let size = read32(bytes, 4).ok_or_else(invalid)? as usize;
-    if size.checked_add(8) != Some(bytes.len()) {
-        return Err(invalid());
+    let Size = Read32(Bytes, 4).ok_or_else(Invalid)? as usize;
+    if Size.checked_add(8) != Some(Bytes.len()) {
+        return Err(Invalid());
     }
-    let mut offset = 12;
-    let mut format = None;
-    let mut dataBytes = None;
-    while offset < bytes.len() {
-        let header = bytes.get(offset..offset + 8).ok_or_else(invalid)?;
-        let size = read32(header, 4).ok_or_else(invalid)? as usize;
-        let start = offset + 8;
-        let end = start.checked_add(size).ok_or_else(invalid)?;
-        let chunk = bytes.get(start..end).ok_or_else(invalid)?;
-        match &header[..4] {
-            b"fmt " if format.is_none() => format = Some(waveFormat(chunk).ok_or_else(invalid)?),
-            b"data" if dataBytes.is_none() => dataBytes = Some(size as u64),
-            b"fmt " | b"data" => return Err(invalid()),
+    let mut Offset = 12;
+    let mut Format = None;
+    let mut DataBytes = None;
+    while Offset < Bytes.len() {
+        let Header = Bytes.get(Offset..Offset + 8).ok_or_else(Invalid)?;
+        let Size = Read32(Header, 4).ok_or_else(Invalid)? as usize;
+        let Start = Offset + 8;
+        let End = Start.checked_add(Size).ok_or_else(Invalid)?;
+        let Chunk = Bytes.get(Start..End).ok_or_else(Invalid)?;
+        match &Header[..4] {
+            b"fmt " if Format.is_none() => Format = Some(WaveFormat(Chunk).ok_or_else(Invalid)?),
+            b"data" if DataBytes.is_none() => DataBytes = Some(Size as u64),
+            b"fmt " | b"data" => return Err(Invalid()),
             _ => {}
         }
-        offset = end + size % 2;
-        if offset > bytes.len() {
-            return Err(invalid());
+        Offset = End + Size % 2;
+        if Offset > Bytes.len() {
+            return Err(Invalid());
         }
     }
-    let spec = format.ok_or_else(invalid)?;
-    let size = dataBytes.ok_or_else(invalid)?;
-    if size == 0 || size % spec.frameBytes != 0 {
-        return Err(invalid());
+    let Spec = Format.ok_or_else(Invalid)?;
+    let Size = DataBytes.ok_or_else(Invalid)?;
+    if Size == 0 || Size % Spec.FrameBytes != 0 {
+        return Err(Invalid());
     }
-    let frames = size / spec.frameBytes;
-    if frames > spec.sampleRate * 300 {
-        return Err(Fault::new(
-            "attachment.limit",
+    let Frames = Size / Spec.FrameBytes;
+    if Frames > Spec.SampleRate * 300 {
+        return Err(Fault::New(
+            "Attachment.Limit",
             "WAV exceeds the five-minute limit",
         ));
     }
     Ok(Media {
-        contentType: "audio/wav",
-        properties: json!({
-            "sampleRate":spec.sampleRate,"channels":spec.channels,
-            "bitsPerSample":spec.bits,"durationMs":frames*1000/spec.sampleRate
+        ContentType: "audio/wav",
+        Properties: json!({
+            "SampleRate":Spec.SampleRate,"Channels":Spec.Channels,
+            "BitsPerSample":Spec.Bits,"DurationMs":Frames*1000/Spec.SampleRate
         }),
     })
 }
 
-fn waveFormat(bytes: &[u8]) -> Option<WaveFormat> {
-    if read16(bytes, 0)? != 1 {
+fn WaveFormat(Bytes: &[u8]) -> Option<WaveFormat> {
+    if Read16(Bytes, 0)? != 1 {
         return None;
     }
-    let channels = u64::from(read16(bytes, 2)?);
-    let sampleRate = u64::from(read32(bytes, 4)?);
-    let bits = u64::from(read16(bytes, 14)?);
-    let frameBytes = channels * bits / 8;
-    if !matches!(channels, 1 | 2)
-        || !(8000..=96000).contains(&sampleRate)
-        || !matches!(bits, 8 | 16 | 24 | 32)
-        || u64::from(read16(bytes, 12)?) != frameBytes
-        || u64::from(read32(bytes, 8)?) != sampleRate * frameBytes
+    let Channels = u64::from(Read16(Bytes, 2)?);
+    let SampleRate = u64::from(Read32(Bytes, 4)?);
+    let Bits = u64::from(Read16(Bytes, 14)?);
+    let FrameBytes = Channels * Bits / 8;
+    if !matches!(Channels, 1 | 2)
+        || !(8000..=96000).contains(&SampleRate)
+        || !matches!(Bits, 8 | 16 | 24 | 32)
+        || u64::from(Read16(Bytes, 12)?) != FrameBytes
+        || u64::from(Read32(Bytes, 8)?) != SampleRate * FrameBytes
     {
         return None;
     }
     Some(WaveFormat {
-        channels,
-        sampleRate,
-        bits,
-        frameBytes,
+        Channels,
+        SampleRate,
+        Bits,
+        FrameBytes,
     })
 }
 
-fn read16(bytes: &[u8], offset: usize) -> Option<u16> {
+fn Read16(Bytes: &[u8], Offset: usize) -> Option<u16> {
     Some(u16::from_le_bytes(
-        bytes.get(offset..offset + 2)?.try_into().ok()?,
+        Bytes.get(Offset..Offset + 2)?.try_into().ok()?,
     ))
 }
 
-fn read32(bytes: &[u8], offset: usize) -> Option<u32> {
+fn Read32(Bytes: &[u8], Offset: usize) -> Option<u32> {
     Some(u32::from_le_bytes(
-        bytes.get(offset..offset + 4)?.try_into().ok()?,
+        Bytes.get(Offset..Offset + 4)?.try_into().ok()?,
     ))
 }
 
-pub(crate) fn require(ref_: &ArtifactRef, types: &[&str]) -> Result<()> {
-    if !types.contains(&ref_.mediaType.as_str())
+pub(crate) fn Require(Ref_: &ArtifactRef, Types: &[&str]) -> Result<()> {
+    if !Types.contains(&Ref_.MediaType.as_str())
         || !matches!(
-            ref_.metadata["kind"].as_str(),
-            Some("imageAttachment" | "audioAttachment" | "mediaResult")
+            Ref_.Metadata["Kind"].as_str(),
+            Some("ImageAttachment" | "AudioAttachment" | "MediaResult")
         )
     {
-        return Err(Fault::new(
-            "capability.input",
+        return Err(Fault::New(
+            "Capability.Input",
             "Artifact is not a supported media input",
         ));
     }
@@ -176,143 +176,143 @@ pub(crate) fn require(ref_: &ArtifactRef, types: &[&str]) -> Result<()> {
 }
 
 /// A mono or stereo PCM WAV of `pcm`, little-endian samples of `bits` bits.
-pub fn wave(pcm: &[u8], sampleRate: u32, channels: u16, bits: u16) -> Vec<u8> {
-    let frameBytes = channels * bits / 8;
-    let mut bytes = Vec::with_capacity(44 + pcm.len());
-    bytes.extend_from_slice(b"RIFF");
-    bytes.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(b"WAVEfmt ");
-    bytes.extend_from_slice(&16u32.to_le_bytes());
-    bytes.extend_from_slice(&1u16.to_le_bytes());
-    bytes.extend_from_slice(&channels.to_le_bytes());
-    bytes.extend_from_slice(&sampleRate.to_le_bytes());
-    bytes.extend_from_slice(&(sampleRate * u32::from(frameBytes)).to_le_bytes());
-    bytes.extend_from_slice(&frameBytes.to_le_bytes());
-    bytes.extend_from_slice(&bits.to_le_bytes());
-    bytes.extend_from_slice(b"data");
-    bytes.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(pcm);
-    if pcm.len() % 2 == 1 {
-        bytes.push(0);
-        let size = 37 + pcm.len() as u32;
-        bytes[4..8].copy_from_slice(&size.to_le_bytes());
+pub fn Wave(Pcm: &[u8], SampleRate: u32, Channels: u16, Bits: u16) -> Vec<u8> {
+    let FrameBytes = Channels * Bits / 8;
+    let mut Bytes = Vec::with_capacity(44 + Pcm.len());
+    Bytes.extend_from_slice(b"RIFF");
+    Bytes.extend_from_slice(&(36 + Pcm.len() as u32).to_le_bytes());
+    Bytes.extend_from_slice(b"WAVEfmt ");
+    Bytes.extend_from_slice(&16u32.to_le_bytes());
+    Bytes.extend_from_slice(&1u16.to_le_bytes());
+    Bytes.extend_from_slice(&Channels.to_le_bytes());
+    Bytes.extend_from_slice(&SampleRate.to_le_bytes());
+    Bytes.extend_from_slice(&(SampleRate * u32::from(FrameBytes)).to_le_bytes());
+    Bytes.extend_from_slice(&FrameBytes.to_le_bytes());
+    Bytes.extend_from_slice(&Bits.to_le_bytes());
+    Bytes.extend_from_slice(b"data");
+    Bytes.extend_from_slice(&(Pcm.len() as u32).to_le_bytes());
+    Bytes.extend_from_slice(Pcm);
+    if Pcm.len() % 2 == 1 {
+        Bytes.push(0);
+        let Size = 37 + Pcm.len() as u32;
+        Bytes[4..8].copy_from_slice(&Size.to_le_bytes());
     }
-    bytes
+    Bytes
 }
 
 /// The PCM samples and format of a WAV whose header sizes may be placeholders,
 /// as streaming encoders write them: the `data` chunk runs to the end then.
-pub fn wavePcm(bytes: &[u8]) -> Option<(&[u8], u32, u16, u16)> {
-    if !bytes.starts_with(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
+pub fn WavePcm(Bytes: &[u8]) -> Option<(&[u8], u32, u16, u16)> {
+    if !Bytes.starts_with(b"RIFF") || Bytes.get(8..12) != Some(b"WAVE") {
         return None;
     }
-    let mut offset = 12;
-    let mut format = None;
-    while offset + 8 <= bytes.len() {
-        let size = read32(bytes, offset + 4)? as usize;
-        let start = offset + 8;
-        match &bytes[offset..offset + 4] {
+    let mut Offset = 12;
+    let mut Format = None;
+    while Offset + 8 <= Bytes.len() {
+        let Size = Read32(Bytes, Offset + 4)? as usize;
+        let Start = Offset + 8;
+        match &Bytes[Offset..Offset + 4] {
             b"fmt " => {
-                let chunk = bytes.get(start..start + 16)?;
-                if read16(chunk, 0)? != 1 {
+                let Chunk = Bytes.get(Start..Start + 16)?;
+                if Read16(Chunk, 0)? != 1 {
                     return None;
                 }
-                format = Some((read32(chunk, 4)?, read16(chunk, 2)?, read16(chunk, 14)?));
+                Format = Some((Read32(Chunk, 4)?, Read16(Chunk, 2)?, Read16(Chunk, 14)?));
             }
             b"data" => {
-                let (rate, channels, bits) = format?;
-                let end = start.saturating_add(size).min(bytes.len());
-                let frame = usize::from(channels * bits / 8).max(1);
-                let end = start + (end - start) / frame * frame;
-                return Some((&bytes[start..end], rate, channels, bits));
+                let (Rate, Channels, Bits) = Format?;
+                let End = Start.saturating_add(Size).min(Bytes.len());
+                let Frame = usize::from(Channels * Bits / 8).max(1);
+                let End = Start + (End - Start) / Frame * Frame;
+                return Some((&Bytes[Start..End], Rate, Channels, Bits));
             }
             _ => {}
         }
-        offset = start.checked_add(size)?.checked_add(size % 2)?;
+        Offset = Start.checked_add(Size)?.checked_add(Size % 2)?;
     }
     None
 }
 
-fn readBe32(bytes: &[u8], offset: usize) -> Option<u32> {
+fn ReadBe32(Bytes: &[u8], Offset: usize) -> Option<u32> {
     Some(u32::from_be_bytes(
-        bytes.get(offset..offset + 4)?.try_into().ok()?,
+        Bytes.get(Offset..Offset + 4)?.try_into().ok()?,
     ))
 }
 
-fn readBe64(bytes: &[u8], offset: usize) -> Option<u64> {
+fn ReadBe64(Bytes: &[u8], Offset: usize) -> Option<u64> {
     Some(u64::from_be_bytes(
-        bytes.get(offset..offset + 8)?.try_into().ok()?,
+        Bytes.get(Offset..Offset + 8)?.try_into().ok()?,
     ))
 }
 
 /// The boxes of an ISO media file between `start` and `end`: type, body start and body end.
-fn boxes(bytes: &[u8], start: usize, end: usize) -> Vec<(&[u8], usize, usize)> {
-    let mut result = Vec::new();
-    let mut offset = start;
-    while offset + 8 <= end {
-        let Some(size) = readBe32(bytes, offset) else {
+fn Boxes(Bytes: &[u8], Start: usize, End: usize) -> Vec<(&[u8], usize, usize)> {
+    let mut Result = Vec::new();
+    let mut Offset = Start;
+    while Offset + 8 <= End {
+        let Some(Size) = ReadBe32(Bytes, Offset) else {
             break;
         };
-        let kind = &bytes[offset + 4..offset + 8];
-        let (header, size) = match size {
-            0 => (8, (end - offset) as u64),
-            1 => match readBe64(bytes, offset + 8) {
-                Some(size) => (16, size),
+        let Kind = &Bytes[Offset + 4..Offset + 8];
+        let (Header, Size) = match Size {
+            0 => (8, (End - Offset) as u64),
+            1 => match ReadBe64(Bytes, Offset + 8) {
+                Some(Size) => (16, Size),
                 None => break,
             },
-            size => (8, u64::from(size)),
+            Size => (8, u64::from(Size)),
         };
-        let Some(next) = offset
-            .checked_add(size as usize)
-            .filter(|next| *next <= end && size >= header as u64)
+        let Some(Next) = Offset
+            .checked_add(Size as usize)
+            .filter(|Next| *Next <= End && Size >= Header as u64)
         else {
             break;
         };
-        result.push((kind, offset + header, next));
-        offset = next;
+        Result.push((Kind, Offset + Header, Next));
+        Offset = Next;
     }
-    result
+    Result
 }
 
 /// An MP4 video: its duration and frame size when the movie header and a video track say so.
-pub fn inspectVideo(bytes: &[u8]) -> Result<Media> {
-    if bytes.get(4..8) != Some(b"ftyp") {
-        return Err(Fault::new("media.format", "Video is not an MP4 file"));
+pub fn InspectVideo(Bytes: &[u8]) -> Result<Media> {
+    if Bytes.get(4..8) != Some(b"ftyp") {
+        return Err(Fault::New("Media.Format", "Video is not an MP4 file"));
     }
-    let mut properties = serde_json::Map::new();
-    if let Some((_, start, end)) = boxes(bytes, 0, bytes.len())
+    let mut Properties = serde_json::Map::new();
+    if let Some((_, Start, End)) = Boxes(Bytes, 0, Bytes.len())
         .into_iter()
-        .find(|(kind, ..)| *kind == b"moov")
+        .find(|(Kind, ..)| *Kind == b"moov")
     {
-        for (kind, body, bodyEnd) in boxes(bytes, start, end) {
-            if kind == b"mvhd" {
-                let header = &bytes[body..bodyEnd];
-                let version = header.first().copied().unwrap_or(0);
-                let (scale, duration) = if version == 1 {
-                    (readBe32(header, 20), readBe64(header, 24))
+        for (Kind, Body, BodyEnd) in Boxes(Bytes, Start, End) {
+            if Kind == b"mvhd" {
+                let Header = &Bytes[Body..BodyEnd];
+                let Version = Header.first().copied().unwrap_or(0);
+                let (Scale, Duration) = if Version == 1 {
+                    (ReadBe32(Header, 20), ReadBe64(Header, 24))
                 } else {
-                    (readBe32(header, 12), readBe32(header, 16).map(u64::from))
+                    (ReadBe32(Header, 12), ReadBe32(Header, 16).map(u64::from))
                 };
-                if let (Some(scale), Some(duration)) = (scale.filter(|scale| *scale > 0), duration)
+                if let (Some(Scale), Some(Duration)) = (Scale.filter(|Scale| *Scale > 0), Duration)
                 {
-                    let millis = u128::from(duration) * 1000 / u128::from(scale);
-                    if let Ok(millis) = u64::try_from(millis) {
-                        properties.insert("durationMs".into(), json!(millis));
+                    let Millis = u128::from(Duration) * 1000 / u128::from(Scale);
+                    if let Ok(Millis) = u64::try_from(Millis) {
+                        Properties.insert("DurationMs".into(), json!(Millis));
                     }
                 }
             }
-            if kind == b"trak" {
-                for (inner, at, end) in boxes(bytes, body, bodyEnd) {
-                    if inner == b"tkhd" && !properties.contains_key("width") {
-                        let header = &bytes[at..end];
-                        let version = header.first().copied().unwrap_or(0);
-                        let offset = if version == 1 { 88 } else { 76 };
-                        if let (Some(width), Some(height)) =
-                            (readBe32(header, offset), readBe32(header, offset + 4))
+            if Kind == b"trak" {
+                for (Inner, At, End) in Boxes(Bytes, Body, BodyEnd) {
+                    if Inner == b"tkhd" && !Properties.contains_key("Width") {
+                        let Header = &Bytes[At..End];
+                        let Version = Header.first().copied().unwrap_or(0);
+                        let Offset = if Version == 1 { 88 } else { 76 };
+                        if let (Some(Width), Some(Height)) =
+                            (ReadBe32(Header, Offset), ReadBe32(Header, Offset + 4))
                         {
-                            if width >> 16 > 0 && height >> 16 > 0 {
-                                properties.insert("width".into(), json!(width >> 16));
-                                properties.insert("height".into(), json!(height >> 16));
+                            if Width >> 16 > 0 && Height >> 16 > 0 {
+                                Properties.insert("Width".into(), json!(Width >> 16));
+                                Properties.insert("Height".into(), json!(Height >> 16));
                             }
                         }
                     }
@@ -321,7 +321,7 @@ pub fn inspectVideo(bytes: &[u8]) -> Result<Media> {
         }
     }
     Ok(Media {
-        contentType: "video/mp4",
-        properties: Value::Object(properties),
+        ContentType: "video/mp4",
+        Properties: Value::Object(Properties),
     })
 }

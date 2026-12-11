@@ -1,250 +1,250 @@
 //! Astra GatewayMetering::priceFor concepts, adapted to versioned exact decimals.
 //! Unlike its floating-point/unpriced-zero path, absent evidence remains unknown.
-use super::{Amount::Amount, invalid};
+use super::{Amount::Amount, Invalid};
 use crate::Result;
 use ArmillaryProtocol::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub fn estimatedOutput(tokens: u64) -> GatewayUsage {
+pub fn EstimatedOutput(Tokens: u64) -> GatewayUsage {
     GatewayUsage {
-        quantities: vec![
+        Quantities: vec![
             GatewayUsageQuantity {
-                metric: "input".into(),
-                unit: "token".into(),
-                quantity: None,
-                provenance: GatewayUsageProvenance::Unavailable,
-                includedIn: None,
+                Metric: "Input".into(),
+                Unit: "Token".into(),
+                Quantity: None,
+                Provenance: GatewayUsageProvenance::Unavailable,
+                IncludedIn: None,
             },
             GatewayUsageQuantity {
-                metric: "output".into(),
-                unit: "token".into(),
-                quantity: Some(tokens.to_string()),
-                provenance: GatewayUsageProvenance::Estimated,
-                includedIn: None,
+                Metric: "Output".into(),
+                Unit: "Token".into(),
+                Quantity: Some(Tokens.to_string()),
+                Provenance: GatewayUsageProvenance::Estimated,
+                IncludedIn: None,
             },
         ],
-        raw: None,
+        Raw: None,
     }
 }
 /// Usage of an execution: what was observed, or no quantities at all when
 /// nothing was reported.
-pub fn observedUsage(observed: Option<GatewayUsage>) -> GatewayUsage {
-    observed.unwrap_or(GatewayUsage {
-        quantities: vec![],
-        raw: None,
+pub fn ObservedUsage(Observed: Option<GatewayUsage>) -> GatewayUsage {
+    Observed.unwrap_or(GatewayUsage {
+        Quantities: vec![],
+        Raw: None,
     })
 }
 /// Bounded raw evidence. Large metadata cannot discard an otherwise valid result.
-pub fn opaqueUsage(value: &serde_json::Value) -> GatewayUsage {
-    let bytes = crate::StableJson::toVec(value).expect("JSON value");
-    let raw = if bytes.len() > 15 * 1024 {
-        serde_json::json!({"omitted":true,"bytes":bytes.len(),"digest":crate::digest(&bytes)})
+pub fn OpaqueUsage(Value: &serde_json::Value) -> GatewayUsage {
+    let Bytes = crate::StableJson::ToVec(Value).expect("JSON value");
+    let Raw = if Bytes.len() > 15 * 1024 {
+        serde_json::json!({"Omitted":true,"Bytes":Bytes.len(),"Digest":crate::Digest(&Bytes)})
     } else {
-        value.clone()
+        Value.clone()
     };
     GatewayUsage {
-        quantities: vec![],
-        raw: Some(BTreeMap::from([("native".into(), raw)])),
+        Quantities: vec![],
+        Raw: Some(BTreeMap::from([("Native".into(), Raw)])),
     }
 }
-pub fn partial(usage: &GatewayUsage) -> GatewayUsage {
-    let mut result = usage.clone();
-    for quantity in &mut result.quantities {
-        if quantity.provenance == GatewayUsageProvenance::Reported {
-            quantity.provenance = GatewayUsageProvenance::Partial;
+pub fn Partial(Usage: &GatewayUsage) -> GatewayUsage {
+    let mut Result = Usage.clone();
+    for Quantity in &mut Result.Quantities {
+        if Quantity.Provenance == GatewayUsageProvenance::Reported {
+            Quantity.Provenance = GatewayUsageProvenance::Partial;
         }
     }
-    result
+    Result
 }
-pub fn unavailable() -> GatewayCost {
+pub fn Unavailable() -> GatewayCost {
     GatewayCost {
-        provenance: "unavailable".into(),
-        currency: None,
-        amount: None,
-        prices: vec![],
-        lines: None,
-        missingMetrics: Some(vec!["price".into()]),
+        Provenance: "Unavailable".into(),
+        Currency: None,
+        Amount: None,
+        Prices: vec![],
+        Lines: None,
+        MissingMetrics: Some(vec!["Price".into()]),
     }
 }
-fn descendant(usage: &GatewayUsage, metric: &str, parent: &str) -> bool {
-    let mut next = Some(metric);
+fn Descendant(Usage: &GatewayUsage, Metric: &str, Parent: &str) -> bool {
+    let mut Next = Some(Metric);
     for _ in 0..=64 {
-        let Some(id) = next else { return false };
-        if id == parent {
+        let Some(Id) = Next else { return false };
+        if Id == Parent {
             return true;
         }
-        next = usage
-            .quantities
+        Next = Usage
+            .Quantities
             .iter()
-            .find(|quantity| quantity.metric == id)
-            .and_then(|quantity| quantity.includedIn.as_deref());
+            .find(|Quantity| Quantity.Metric == Id)
+            .and_then(|Quantity| Quantity.IncludedIn.as_deref());
     }
     false
 }
-fn covers(usage: &GatewayUsage, price: &GatewayPrice, quantity: &GatewayUsageQuantity) -> bool {
-    quantity.unit == price.unit
-        && descendant(usage, &quantity.metric, &price.metric)
-        && !super::excludedMetrics(price)
+fn Covers(Usage: &GatewayUsage, Price: &GatewayPrice, Quantity: &GatewayUsageQuantity) -> bool {
+    Quantity.Unit == Price.Unit
+        && Descendant(Usage, &Quantity.Metric, &Price.Metric)
+        && !super::ExcludedMetrics(Price)
             .iter()
-            .any(|metric| descendant(usage, &quantity.metric, metric))
+            .any(|Metric| Descendant(Usage, &Quantity.Metric, Metric))
 }
-fn currencyCost(
-    prices: &[&GatewayPrice],
-    usage: &GatewayUsage,
-    currency: &str,
+fn CurrencyCost(
+    Prices: &[&GatewayPrice],
+    Usage: &GatewayUsage,
+    Currency: &str,
 ) -> Result<GatewayCost> {
-    let mut missing = BTreeSet::new();
-    let mut lines = Vec::new();
-    let mut total = Amount::ZERO;
-    for quantity in &usage.quantities {
-        let coverage = prices
+    let mut Missing = BTreeSet::new();
+    let mut Lines = Vec::new();
+    let mut Total = Amount::Zero;
+    for Quantity in &Usage.Quantities {
+        let Coverage = Prices
             .iter()
-            .filter(|price| covers(usage, price, quantity))
+            .filter(|Price| Covers(Usage, Price, Quantity))
             .count();
-        if coverage > 1 {
-            return Err(invalid("Price lines overlap included usage"));
+        if Coverage > 1 {
+            return Err(Invalid("Price lines overlap included usage"));
         }
         // A reported zero incurs no cost even when this currency has no price for its tier.
-        let knownZero = quantity.provenance == GatewayUsageProvenance::Reported
-            && quantity
-                .quantity
+        let KnownZero = Quantity.Provenance == GatewayUsageProvenance::Reported
+            && Quantity
+                .Quantity
                 .as_deref()
-                .and_then(|value| value.parse::<Amount>().ok())
-                == Some(Amount::ZERO);
-        if coverage == 0 && !knownZero {
-            missing.insert(quantity.metric.clone());
+                .and_then(|Value| Value.parse::<Amount>().ok())
+                == Some(Amount::Zero);
+        if Coverage == 0 && !KnownZero {
+            Missing.insert(Quantity.Metric.clone());
         }
     }
-    for price in prices {
-        let Some(usageQuantity) = usage
-            .quantities
+    for Price in Prices {
+        let Some(UsageQuantity) = Usage
+            .Quantities
             .iter()
-            .find(|quantity| quantity.metric == price.metric && quantity.unit == price.unit)
+            .find(|Quantity| Quantity.Metric == Price.Metric && Quantity.Unit == Price.Unit)
         else {
-            missing.insert(price.metric.clone());
+            Missing.insert(Price.Metric.clone());
             continue;
         };
-        let Some(value) = &usageQuantity.quantity else {
-            missing.insert(usageQuantity.metric.clone());
+        let Some(Value) = &UsageQuantity.Quantity else {
+            Missing.insert(UsageQuantity.Metric.clone());
             continue;
         };
-        let mut quantity: Amount = value.parse()?;
-        let excluded = super::excludedMetrics(price);
-        let mut known = true;
-        for (index, name) in excluded.iter().enumerate() {
-            if !usage
-                .quantities
+        let mut Quantity: Amount = Value.parse()?;
+        let Excluded = super::ExcludedMetrics(Price);
+        let mut Known = true;
+        for (Index, Name) in Excluded.iter().enumerate() {
+            if !Usage
+                .Quantities
                 .iter()
-                .any(|quantity| &quantity.metric == name)
+                .any(|Quantity| &Quantity.Metric == Name)
             {
-                known = false;
-                missing.insert(name.clone());
+                Known = false;
+                Missing.insert(Name.clone());
                 continue;
             }
-            if name == &price.metric
-                || !descendant(usage, name, &price.metric)
-                || excluded[..index]
+            if Name == &Price.Metric
+                || !Descendant(Usage, Name, &Price.Metric)
+                || Excluded[..Index]
                     .iter()
-                    .any(|other| descendant(usage, name, other) || descendant(usage, other, name))
+                    .any(|Other| Descendant(Usage, Name, Other) || Descendant(Usage, Other, Name))
             {
-                return Err(invalid(
+                return Err(Invalid(
                     "Price exclusions must be disjoint included metrics",
                 ));
             }
-            let excludedQuantity = usage
-                .quantities
+            let ExcludedQuantity = Usage
+                .Quantities
                 .iter()
-                .find(|quantity| &quantity.metric == name)
+                .find(|Quantity| &Quantity.Metric == Name)
                 .expect("checked metric");
-            if excludedQuantity.provenance == GatewayUsageProvenance::Partial {
-                missing.insert(name.clone());
+            if ExcludedQuantity.Provenance == GatewayUsageProvenance::Partial {
+                Missing.insert(Name.clone());
             }
-            match excludedQuantity.quantity.as_ref() {
-                Some(amount) => quantity = quantity.checkedSub(amount.parse()?)?,
+            match ExcludedQuantity.Quantity.as_ref() {
+                Some(Amount) => Quantity = Quantity.CheckedSub(Amount.parse()?)?,
                 None => {
-                    known = false;
-                    missing.insert(name.clone());
+                    Known = false;
+                    Missing.insert(Name.clone());
                 }
             }
         }
-        if !known {
+        if !Known {
             continue;
         }
-        if usageQuantity.provenance == GatewayUsageProvenance::Partial {
-            missing.insert(usageQuantity.metric.clone());
+        if UsageQuantity.Provenance == GatewayUsageProvenance::Partial {
+            Missing.insert(UsageQuantity.Metric.clone());
         }
-        let precision = super::pricePrecision(price);
-        let amount = quantity.mulCeil(price.pricePerUnit.parse()?, precision)?;
-        total = total.checkedAdd(amount)?;
-        lines.push(GatewayCostLine {
-            price: VersionRef {
-                id: price.id.clone(),
-                revision: price.revision,
+        let Precision = super::PricePrecision(Price);
+        let Amount = Quantity.MulCeil(Price.PricePerUnit.parse()?, Precision)?;
+        Total = Total.CheckedAdd(Amount)?;
+        Lines.push(GatewayCostLine {
+            Price: VersionRef {
+                Id: Price.Id.clone(),
+                Revision: Price.Revision,
             },
-            metric: price.metric.clone(),
-            unit: price.unit.clone(),
-            quantity: quantity.to_string(),
-            amount: amount.to_string(),
-            precision,
-            rounding: "ceiling".into(),
+            Metric: Price.Metric.clone(),
+            Unit: Price.Unit.clone(),
+            Quantity: Quantity.to_string(),
+            Amount: Amount.to_string(),
+            Precision,
+            Rounding: "Ceiling".into(),
         });
     }
     Ok(GatewayCost {
-        provenance: if lines.is_empty() {
-            "unavailable"
-        } else if missing.is_empty() {
-            "estimated"
+        Provenance: if Lines.is_empty() {
+            "Unavailable"
+        } else if Missing.is_empty() {
+            "Estimated"
         } else {
-            "partial"
+            "Partial"
         }
         .into(),
-        currency: Some(currency.into()),
-        amount: (!lines.is_empty()).then(|| total.to_string()),
-        prices: prices
+        Currency: Some(Currency.into()),
+        Amount: (!Lines.is_empty()).then(|| Total.to_string()),
+        Prices: Prices
             .iter()
-            .map(|price| VersionRef {
-                id: price.id.clone(),
-                revision: price.revision,
+            .map(|Price| VersionRef {
+                Id: Price.Id.clone(),
+                Revision: Price.Revision,
             })
             .collect(),
-        lines: Some(lines),
-        missingMetrics: Some(missing.into_iter().collect()),
+        Lines: Some(Lines),
+        MissingMetrics: Some(Missing.into_iter().collect()),
     })
 }
 /// Cost of `usage` at the prices an attempt pinned when it was prepared. Every
 /// stored attempt carries that snapshot, so one without it is not valid.
-pub fn attemptEstimate(attempt: &GatewayAttempt, usage: &GatewayUsage) -> Result<Vec<GatewayCost>> {
-    let prices = attempt
-        .priceSnapshot
+pub fn AttemptEstimate(Attempt: &GatewayAttempt, Usage: &GatewayUsage) -> Result<Vec<GatewayCost>> {
+    let Prices = Attempt
+        .PriceSnapshot
         .as_deref()
-        .ok_or_else(|| invalid("Attempt has no pinned price snapshot"))?;
-    Ok(estimate(prices, usage))
+        .ok_or_else(|| Invalid("Attempt has no pinned price snapshot"))?;
+    Ok(Estimate(Prices, Usage))
 }
 /// Pricing cannot destroy an accepted native response. Unpriceable or overlapping
 /// evidence produces an explicit unavailable cost, not a provider execution error.
-pub fn estimate(prices: &[GatewayPrice], usage: &GatewayUsage) -> Vec<GatewayCost> {
-    if prices.is_empty() {
-        return vec![unavailable()];
+pub fn Estimate(Prices: &[GatewayPrice], Usage: &GatewayUsage) -> Vec<GatewayCost> {
+    if Prices.is_empty() {
+        return vec![Unavailable()];
     }
-    let mut currencies = BTreeMap::<&str, Vec<&GatewayPrice>>::new();
-    for price in prices {
-        currencies.entry(&price.currency).or_default().push(price);
+    let mut Currencies = BTreeMap::<&str, Vec<&GatewayPrice>>::new();
+    for Price in Prices {
+        Currencies.entry(&Price.Currency).or_default().push(Price);
     }
-    currencies
+    Currencies
         .into_iter()
-        .map(|(currency, prices)| {
+        .map(|(Currency, Prices)| {
             // Prices that cannot be applied yield an explicit unavailable cost, never a failed settlement.
-            currencyCost(&prices, usage, currency).unwrap_or_else(|_| GatewayCost {
-                currency: Some(currency.into()),
-                prices: prices
+            CurrencyCost(&Prices, Usage, Currency).unwrap_or_else(|_| GatewayCost {
+                Currency: Some(Currency.into()),
+                Prices: Prices
                     .iter()
-                    .map(|price| VersionRef {
-                        id: price.id.clone(),
-                        revision: price.revision,
+                    .map(|Price| VersionRef {
+                        Id: Price.Id.clone(),
+                        Revision: Price.Revision,
                     })
                     .collect(),
-                missingMetrics: Some(vec!["pricing.invalid".into()]),
-                ..unavailable()
+                MissingMetrics: Some(vec!["Pricing.Invalid".into()]),
+                ..Unavailable()
             })
         })
         .collect()

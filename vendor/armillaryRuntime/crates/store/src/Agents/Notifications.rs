@@ -2,59 +2,59 @@ use super::*;
 
 /// A stable result reference, committed with the terminal state. Contents stay
 /// in the child's transcript; a slow parent cannot block child finalization.
-pub(super) async fn publish(
-    transaction: &mut Transaction<'_, Sqlite>,
-    view: &AgentExecution,
+pub(super) async fn Publish(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    View: &AgentExecution,
 ) -> Result<()> {
     if !matches!(
-        view.state,
+        View.State,
         AgentExecutionState::Completed
             | AgentExecutionState::Failed
             | AgentExecutionState::Cancelled
     ) {
         return Ok(());
     }
-    let (kind, origin) = originParts(&view.origin);
-    let body = json!({"notificationId":format!("agentResult:{}", view.id),"agentId":view.agentId,"executionId":view.id,"state":view.state,"origin":view.origin});
-    let inserted = sqlx::query("INSERT OR IGNORE INTO AgentNotifications(ExecutionId,SessionId,OriginKind,OriginId,Body) VALUES(?,?,?,?,?)")
-        .bind(&view.id).bind(&view.sessionId).bind(kind).bind(origin).bind(encode(&body)?)
-        .execute(&mut **transaction).await.map_err(database)?.rows_affected();
-    if inserted == 1 {
-        notice(transaction, &view.sessionId, "result", body).await?;
+    let (Kind, Origin) = OriginParts(&View.Origin);
+    let Body = json!({"NotificationId":format!("agentResult:{}", View.Id),"AgentId":View.AgentId,"ExecutionId":View.Id,"State":View.State,"Origin":View.Origin});
+    let Inserted = sqlx::query("INSERT OR IGNORE INTO AgentNotifications(ExecutionId,SessionId,OriginKind,OriginId,Body) VALUES(?,?,?,?,?)")
+        .bind(&View.Id).bind(&View.SessionId).bind(Kind).bind(Origin).bind(Encode(&Body)?)
+        .execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+    if Inserted == 1 {
+        Notice(Transaction, &View.SessionId, "Result", Body).await?;
     }
     Ok(())
 }
 
-pub(crate) async fn consume(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    kind: &str,
-    recipient: &str,
-    agent: Option<(&str, u64)>,
+pub(crate) async fn Consume(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Kind: &str,
+    Recipient: &str,
+    Agent: Option<(&str, u64)>,
 ) -> Result<usize> {
-    let rows = sqlx::query("SELECT ExecutionId,Body FROM AgentNotifications WHERE SessionId=? AND OriginKind=? AND OriginId=? AND Consumed=0 ORDER BY rowid LIMIT 16")
-        .bind(session).bind(kind).bind(recipient).fetch_all(&mut **transaction).await.map_err(database)?;
-    for row in &rows {
-        let execution: String = row.get("ExecutionId");
-        let mut message = textMessage("user", row.get::<String, _>("Body"));
-        message.id = format!("agentResult:{execution}");
-        if let Some((agent, limit)) = agent {
-            appendMessage(transaction, agent, recipient, &message, limit).await?;
+    let Rows = sqlx::query("SELECT ExecutionId,Body FROM AgentNotifications WHERE SessionId=? AND OriginKind=? AND OriginId=? AND Consumed=0 ORDER BY rowid LIMIT 16")
+        .bind(Session).bind(Kind).bind(Recipient).fetch_all(&mut **Transaction).await.map_err(Database)?;
+    for Row in &Rows {
+        let Execution: String = Row.get("ExecutionId");
+        let mut Message = TextMessage("User", Row.get::<String, _>("Body"));
+        Message.Id = format!("agentResult:{Execution}");
+        if let Some((Agent, Limit)) = Agent {
+            AppendMessage(Transaction, Agent, Recipient, &Message, Limit).await?;
         } else {
-            messageTransaction(transaction, session, recipient, &message).await?;
+            MessageTransaction(Transaction, Session, Recipient, &Message).await?;
         }
         sqlx::query("UPDATE AgentNotifications SET Consumed=1 WHERE ExecutionId=?")
-            .bind(&execution)
-            .execute(&mut **transaction)
+            .bind(&Execution)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        notice(
-            transaction,
-            session,
-            "resultConsumed",
-            json!({"notificationId":message.id,"recipientKind":kind,"recipientId":recipient}),
+            .map_err(Database)?;
+        Notice(
+            Transaction,
+            Session,
+            "ResultConsumed",
+            json!({"NotificationId":Message.Id,"RecipientKind":Kind,"RecipientId":Recipient}),
         )
         .await?;
     }
-    Ok(rows.len())
+    Ok(Rows.len())
 }

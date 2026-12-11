@@ -4,155 +4,155 @@ use ArmillaryHost::{Caller, Host, HostConfig};
 use ArmillaryProtocol::*;
 use serde_json::{Value, json};
 
-fn access(value: Value) -> PrincipalAccess {
-    serde_json::from_value(value).unwrap()
+fn Access(Value: Value) -> PrincipalAccess {
+    serde_json::from_value(Value).unwrap()
 }
 
 #[tokio::test]
-async fn sessionWriteScopeDoesNotGrantJobInteraction() {
-    let (_dir, host) = host().await;
-    let caller = Caller::Principal {
-        keyId: None,
-        id: "writer".into(),
-        access: access(json!({
-            "scopes":["sessions:read","sessions:write"],
-            "grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}
+async fn SessionWriteScopeDoesNotGrantJobInteraction() {
+    let (_Dir, Host) = Host().await;
+    let Caller = Caller::Principal {
+        KeyId: None,
+        Id: "writer".into(),
+        Access: Access(json!({
+            "Scopes":["Sessions:Read","Sessions:Write"],
+            "Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}
         })),
     };
     assert_eq!(
-        host.setPrincipalStatus(&caller, "writer", PrincipalStatus::Disabled)
+        Host.SetPrincipalStatus(&Caller, "writer", PrincipalStatus::Disabled)
             .await
             .unwrap_err()
-            .code,
-        "auth.scopeMissing"
+            .Code,
+        "Auth.ScopeMissing"
     );
-    let request = JobInteractionRequest {
-        sequence: "1".into(),
-        operation: json!({"kind":"input","data":"YQ=="}),
+    let Request = JobInteractionRequest {
+        Sequence: "1".into(),
+        Operation: json!({"Kind":"Input","Data":"YQ=="}),
     };
     assert_eq!(
-        host.interactJob(&caller, "session", "job", &request)
+        Host.InteractJob(&Caller, "Session", "Job", &Request)
             .await
             .unwrap_err()
-            .code,
-        "auth.scopeMissing"
+            .Code,
+        "Auth.ScopeMissing"
     );
-    host.stop().await;
+    Host.Stop().await;
 }
-async fn host() -> (tempfile::TempDir, std::sync::Arc<Host>) {
-    let dir = tempfile::tempdir().unwrap();
-    let config: HostConfig = serde_json::from_value(json!({
-        "dataDir": dir.path().join("data"),
-        "workspaces": {"work": dir.path()},
+async fn Host() -> (tempfile::TempDir, std::sync::Arc<Host>) {
+    let Dir = tempfile::tempdir().unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({
+        "DataDir": Dir.path().join("data"),
+        "Workspaces": {"work": Dir.path()},
         "readDescription": "Read workspace text."
     }))
     .unwrap();
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    (dir, host)
+    (Dir, Host)
 }
 
 #[tokio::test]
-async fn keysAuthenticateWithinTheirPrincipalAndEndByRevocationExpiryOrDisablement() {
-    let (_dir, host) = host().await;
-    let owner = access(
-        json!({"scopes":["principals:read","principals:write","models:read","calls:write"],
-        "grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}}),
+async fn KeysAuthenticateWithinTheirPrincipalAndEndByRevocationExpiryOrDisablement() {
+    let (_Dir, Host) = Host().await;
+    let Owner = Access(
+        json!({"Scopes":["Principals:Read","Principals:Write","Models:Read","Calls:Write"],
+        "Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}}),
     );
-    host.createPrincipal(
+    Host.CreatePrincipal(
         &Caller::LocalOwner,
-        serde_json::from_value(json!({"id":"operator","name":"Operator","access":owner})).unwrap(),
+        serde_json::from_value(json!({"Id":"operator","Name":"Operator","Access":Owner})).unwrap(),
     )
     .await
     .unwrap();
-    let laptop = access(json!({"scopes":["principals:write","models:read"],
-        "grants":{"models":{"kind":"ids","ids":["fast"]},"recipes":{"kind":"ids","ids":[]},"workspaces":{"kind":"ids","ids":[]}}}));
-    let issued = host
-        .createKey(
+    let Laptop = Access(json!({"Scopes":["Principals:Write","Models:Read"],
+        "Grants":{"Models":{"Kind":"Ids","Ids":["fast"]},"Recipes":{"Kind":"Ids","Ids":[]},"Workspaces":{"Kind":"Ids","Ids":[]}}}));
+    let Issued = Host
+        .CreateKey(
             &Caller::LocalOwner,
             "operator",
-            serde_json::from_value(json!({"name":"laptop","access":laptop})).unwrap(),
+            serde_json::from_value(json!({"Name":"laptop","Access":Laptop})).unwrap(),
         )
         .await
         .unwrap();
     assert!(
-        issued
-            .secret
-            .starts_with(&format!("arm_sk_{}_", issued.key.keyId))
+        Issued
+            .Secret
+            .starts_with(&format!("arm_sk_{}_", Issued.Key.KeyId))
     );
-    assert_eq!(issued.key.status, KeyStatus::Active);
-    let (caller, identity) = host.authenticate(&issued.secret).await.unwrap();
-    assert_eq!(caller.principalId(), Some("operator"));
-    assert_eq!(identity.access.scopes, laptop.scopes);
-    assert!(caller.allows(ArmillaryCore::Principals::Resource::Models, "fast"));
-    assert!(!caller.allows(ArmillaryCore::Principals::Resource::Models, "reasoning"));
+    assert_eq!(Issued.Key.Status, KeyStatus::Active);
+    let (Caller, Identity) = Host.Authenticate(&Issued.Secret).await.unwrap();
+    assert_eq!(Caller.PrincipalId(), Some("operator"));
+    assert_eq!(Identity.Access.Scopes, Laptop.Scopes);
+    assert!(Caller.Allows(ArmillaryCore::Principals::Resource::Models, "fast"));
+    assert!(!Caller.Allows(ArmillaryCore::Principals::Resource::Models, "Reasoning"));
     assert!(
-        host.key("operator", &issued.key.keyId)
+        Host.Key("operator", &Issued.Key.KeyId)
             .await
             .unwrap()
-            .lastUsedAt
+            .LastUsedAt
             .is_some()
     );
 
     // A principal holding only `fast` cannot hand out more.
-    let wider = access(json!({"scopes":["models:read"],
-        "grants":{"models":{"kind":"all"},"recipes":{"kind":"ids","ids":[]},"workspaces":{"kind":"ids","ids":[]}}}));
+    let Wider = Access(json!({"Scopes":["Models:Read"],
+        "Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"Ids","Ids":[]},"Workspaces":{"Kind":"Ids","Ids":[]}}}));
     assert_eq!(
-        host.createPrincipal(
-            &caller,
-            serde_json::from_value(json!({"id":"guest","name":"Guest","access":wider})).unwrap()
+        Host.CreatePrincipal(
+            &Caller,
+            serde_json::from_value(json!({"Id":"guest","Name":"Guest","Access":Wider})).unwrap()
         )
         .await
         .unwrap_err()
-        .code,
-        "auth.delegationExceeded"
+        .Code,
+        "Auth.DelegationExceeded"
     );
-    host.createPrincipal(
-        &caller,
-        serde_json::from_value(json!({"id":"guest","name":"Guest","access":laptop})).unwrap(),
+    Host.CreatePrincipal(
+        &Caller,
+        serde_json::from_value(json!({"Id":"guest","Name":"Guest","Access":Laptop})).unwrap(),
     )
     .await
     .unwrap();
     assert_eq!(
-        host.createKey(
+        Host.CreateKey(
             &Caller::LocalOwner,
             "guest",
-            serde_json::from_value(json!({"name":"wide","access":wider})).unwrap()
+            serde_json::from_value(json!({"Name":"wide","Access":Wider})).unwrap()
         )
         .await
         .unwrap_err()
-        .code,
-        "auth.delegationExceeded"
+        .Code,
+        "Auth.DelegationExceeded"
     );
 
-    for (key, code) in [
-        ("sk-not-ours", "auth.keyInvalid"),
+    for (Key, Code) in [
+        ("sk-not-ours", "Auth.KeyInvalid"),
         (
-            &format!("arm_sk_{}_{}", issued.key.keyId, "0".repeat(64)) as &str,
-            "auth.keyInvalid",
+            &format!("arm_sk_{}_{}", Issued.Key.KeyId, "0".repeat(64)) as &str,
+            "Auth.KeyInvalid",
         ),
     ] {
-        assert_eq!(host.authenticate(key).await.unwrap_err().code, code);
+        assert_eq!(Host.Authenticate(Key).await.unwrap_err().Code, Code);
     }
-    let expired = host
-        .createKey(
+    let Expired = Host
+        .CreateKey(
             &Caller::LocalOwner,
             "operator",
             serde_json::from_value(
-                json!({"name":"old","access":laptop,"expiresAt":"2000-01-01T00:00:00Z"}),
+                json!({"Name":"old","Access":Laptop,"ExpiresAt":"2000-01-01T00:00:00Z"}),
             )
             .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(expired.key.status, KeyStatus::Expired);
+    assert_eq!(Expired.Key.Status, KeyStatus::Expired);
     assert_eq!(
-        host.authenticate(&expired.secret).await.unwrap_err().code,
-        "auth.keyExpired"
+        Host.Authenticate(&Expired.Secret).await.unwrap_err().Code,
+        "Auth.KeyExpired"
     );
 
-    host.setPrincipalStatus(
+    Host.SetPrincipalStatus(
         &ArmillaryHost::Caller::LocalOwner,
         "operator",
         PrincipalStatus::Disabled,
@@ -160,97 +160,97 @@ async fn keysAuthenticateWithinTheirPrincipalAndEndByRevocationExpiryOrDisableme
     .await
     .unwrap();
     assert_eq!(
-        host.authenticate(&issued.secret).await.unwrap_err().code,
-        "auth.principalDisabled"
+        Host.Authenticate(&Issued.Secret).await.unwrap_err().Code,
+        "Auth.PrincipalDisabled"
     );
-    host.setPrincipalStatus(
+    Host.SetPrincipalStatus(
         &ArmillaryHost::Caller::LocalOwner,
         "operator",
         PrincipalStatus::Active,
     )
     .await
     .unwrap();
-    host.authenticate(&issued.secret).await.unwrap();
-    let revoked = host
-        .revokeKey(
+    Host.Authenticate(&Issued.Secret).await.unwrap();
+    let Revoked = Host
+        .RevokeKey(
             &ArmillaryHost::Caller::LocalOwner,
             "operator",
-            &issued.key.keyId,
+            &Issued.Key.KeyId,
         )
         .await
         .unwrap();
-    assert_eq!(revoked.status, KeyStatus::Revoked);
+    assert_eq!(Revoked.Status, KeyStatus::Revoked);
     assert_eq!(
-        host.authenticate(&issued.secret).await.unwrap_err().code,
-        "auth.keyRevoked"
+        Host.Authenticate(&Issued.Secret).await.unwrap_err().Code,
+        "Auth.KeyRevoked"
     );
-    let keys = host.keys("operator", None, 10).await.unwrap();
-    assert_eq!(keys.items.len(), 2);
+    let Keys = Host.Keys("operator", None, 10).await.unwrap();
+    assert_eq!(Keys.Items.len(), 2);
     assert!(
-        !serde_json::to_string(&keys)
+        !serde_json::to_string(&Keys)
             .unwrap()
-            .contains(&issued.secret)
+            .contains(&Issued.Secret)
     );
     // Workspace-scoped work needs the workspace grant.
-    let (guest, _) = host
-        .authenticate(
-            &host
-                .createKey(
+    let (Guest, _) = Host
+        .Authenticate(
+            &Host
+                .CreateKey(
                     &Caller::LocalOwner,
                     "guest",
-                    serde_json::from_value(json!({"name":"guest","access":laptop})).unwrap(),
+                    serde_json::from_value(json!({"Name":"guest","Access":Laptop})).unwrap(),
                 )
                 .await
                 .unwrap()
-                .secret,
+                .Secret,
         )
         .await
         .unwrap();
     assert_eq!(
-        host.memoryOperation(
-            &guest,
+        Host.MemoryOperation(
+            &Guest,
             "indexes/list",
-            json!({"archive":{"id":"notes","revision":1},"workspaceId":"work"})
+            json!({"Archive":{"Id":"notes","Revision":1},"WorkspaceId":"work"})
         )
         .await
         .unwrap_err()
-        .code,
-        "workspace.notFound"
+        .Code,
+        "Workspace.NotFound"
     );
-    host.stop().await;
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn aKeyIdReauthenticatesWithoutItsSecretAndEndsWithTheKey() {
-    let (_dir, host) = host().await;
-    let owner = access(json!({"scopes":["models:read"],
-        "grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}}));
-    host.createPrincipal(
+async fn AKeyIdReauthenticatesWithoutItsSecretAndEndsWithTheKey() {
+    let (_Dir, Host) = Host().await;
+    let Owner = Access(json!({"Scopes":["Models:Read"],
+        "Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}}));
+    Host.CreatePrincipal(
         &Caller::LocalOwner,
-        serde_json::from_value(json!({"id":"web","name":"Web","access":owner})).unwrap(),
+        serde_json::from_value(json!({"Id":"web","Name":"Web","Access":Owner})).unwrap(),
     )
     .await
     .unwrap();
-    let issued = host
-        .createKey(
+    let Issued = Host
+        .CreateKey(
             &Caller::LocalOwner,
             "web",
-            serde_json::from_value(json!({"name":"browser","access":owner})).unwrap(),
+            serde_json::from_value(json!({"Name":"Browser","Access":Owner})).unwrap(),
         )
         .await
         .unwrap();
-    let (caller, _) = host.keyCaller(&issued.key.keyId).await.unwrap();
-    assert_eq!(caller.principalId(), Some("web"));
-    host.revokeKey(&ArmillaryHost::Caller::LocalOwner, "web", &issued.key.keyId)
+    let (Caller, _) = Host.KeyCaller(&Issued.Key.KeyId).await.unwrap();
+    assert_eq!(Caller.PrincipalId(), Some("web"));
+    Host.RevokeKey(&ArmillaryHost::Caller::LocalOwner, "web", &Issued.Key.KeyId)
         .await
         .unwrap();
     assert_eq!(
-        host.keyCaller(&issued.key.keyId).await.unwrap_err().code,
-        "auth.keyRevoked"
+        Host.KeyCaller(&Issued.Key.KeyId).await.unwrap_err().Code,
+        "Auth.KeyRevoked"
     );
     assert_eq!(
-        host.keyCaller("unknownkey00").await.unwrap_err().code,
-        "auth.keyInvalid"
+        Host.KeyCaller("unknownkey00").await.unwrap_err().Code,
+        "Auth.KeyInvalid"
     );
-    host.stop().await;
+    Host.Stop().await;
 }

@@ -1,202 +1,202 @@
 use super::*;
 
-fn time() -> u64 {
+fn Time() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64
 }
-fn chatTarget(drivers: &ModelDrivers, id: &str, endpoint: String) -> GatewayFrozenModelTarget {
-    let mut target = target(id, "local-brain");
-    target.model.instance.endpoint = endpoint;
-    vllmTarget(&mut target, drivers);
-    target
+fn ChatTarget(Drivers: &ModelDrivers, Id: &str, Endpoint: String) -> GatewayFrozenModelTarget {
+    let mut Target = Target(Id, "local-brain");
+    Target.Model.Instance.Endpoint = Endpoint;
+    VllmTarget(&mut Target, Drivers);
+    Target
 }
 
 #[tokio::test]
-async fn realConnectFailureRefundsThenExplicitFallbackUsesSameNativePipeline() {
-    let (_dir, store, context, drivers, _) = fixture().await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let closed = format!("http://{}/v1", listener.local_addr().unwrap());
-    drop(listener);
-    let (url, calls, server) = http().await;
-    let targets = vec![
-        chatTarget(&drivers, "closed", closed),
-        chatTarget(&drivers, "working", url),
+async fn RealConnectFailureRefundsThenExplicitFallbackUsesSameNativePipeline() {
+    let (_Dir, Store, Context, Drivers, _) = Fixture().await;
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Closed = format!("http://{}/v1", Listener.local_addr().unwrap());
+    drop(Listener);
+    let (Url, Calls, Server) = Http().await;
+    let Targets = vec![
+        ChatTarget(&Drivers, "Closed", Closed),
+        ChatTarget(&Drivers, "Working", Url),
     ];
-    let mut policy = policy();
-    policy.retry.maxAttempts = 2;
-    policy.retry.allowFallback = true;
-    policy.retry.backoffMs = Some(0);
-    let mut nativeRequirements = requirements();
-    nativeRequirements.profiles.clear();
-    for target in &targets {
-        persistTarget(&store, target, &policy, &nativeRequirements).await;
+    let mut Policy = Policy();
+    Policy.Retry.MaxAttempts = 2;
+    Policy.Retry.AllowFallback = true;
+    Policy.Retry.BackoffMs = Some(0);
+    let mut NativeRequirements = Requirements();
+    NativeRequirements.Profiles.clear();
+    for Target in &Targets {
+        PersistTarget(&Store, Target, &Policy, &NativeRequirements).await;
     }
-    let route: GatewayRoute = serde_json::from_value(json!({"id":"resilience","revision":1,"enabled":true,"aliases":[],"strategy":"priority","policy":{"id":"local","revision":1},"requirements":nativeRequirements,"candidates":targets.iter().enumerate().map(|(index,target)|json!({"id":target.id,"target":{"kind":"model","reference":{"id":target.id,"revision":1}},"priority":index,"weight":1})).collect::<Vec<_>>()})).unwrap();
-    store
-        .publishGatewayConfiguration(&publish("routes", json!(route)))
+    let Route: GatewayRoute = serde_json::from_value(json!({"Id":"resilience","Revision":1,"Enabled":true,"Aliases":[],"Strategy":"Priority","Policy":{"Id":"local","Revision":1},"Requirements":NativeRequirements,"Candidates":Targets.iter().enumerate().map(|(Index,Target)|json!({"Id":Target.Id,"Target":{"Kind":"Model","Reference":{"Id":Target.Id,"Revision":1}},"Priority":Index,"Weight":1})).collect::<Vec<_>>()})).unwrap();
+    Store
+        .PublishGatewayConfiguration(&Publish("Routes", json!(Route)))
         .await
         .unwrap();
-    let snapshot = GatewayRouteSnapshot {
-        route,
-        policy,
-        targets: targets
+    let Snapshot = GatewayRouteSnapshot {
+        Route,
+        Policy,
+        Targets: Targets
             .into_iter()
             .map(GatewayFrozenTarget::Model)
             .collect(),
     };
-    let messages = [textMessage("user", "hello")];
-    let pool = admitModelRoute(
-        drivers,
-        &snapshot,
+    let Messages = [TextMessage("User", "hello")];
+    let Pool = AdmitModelRoute(
+        Drivers,
+        &Snapshot,
         ModelInput {
-            owner: ArmillaryCore::InferenceOwner::Session(&context),
-            messages: &messages,
-            tools: &[],
-            remaining: 20,
+            Owner: ArmillaryCore::InferenceOwner::Session(&Context),
+            Messages: &Messages,
+            Tools: &[],
+            Remaining: 20,
         },
     )
     .unwrap();
-    for (id, prepared) in &pool.prepared {
-        let admitted = admitAttempt(
-            &store,
-            &context,
-            prepared,
-            &format!("m-{id}"),
+    for (Id, Prepared) in &Pool.Prepared {
+        let Admitted = AdmitAttempt(
+            &Store,
+            &Context,
+            Prepared,
+            &format!("m-{Id}"),
             GatewayPurpose::Measure,
             None,
         )
         .await;
-        let grant = prepared
-            .grant(
-                Arc::new(store.clone()),
-                &admitted.attemptId,
+        let Grant = Prepared
+            .Grant(
+                Arc::new(Store.clone()),
+                &Admitted.AttemptId,
                 ModelPhase::Measure,
             )
             .await
             .unwrap();
-        prepared.measure(grant).await.unwrap();
+        Prepared.Measure(Grant).await.unwrap();
     }
-    let call = CallSpec {
-        selectionId: None,
-        intent: GatewayCallIntent {
-            executionFence: None,
-            callId: "connect-fallback".into(),
-            owner: GatewayCallOwner::Run(GatewayRunOwner {
-                kind: "run".into(),
-                sessionId: context.sessionId.clone(),
-                runId: context.runId.clone(),
-                agentExecutionId: None,
+    let Call = CallSpec {
+        SelectionId: None,
+        Intent: GatewayCallIntent {
+            ExecutionFence: None,
+            CallId: "connect-fallback".into(),
+            Owner: GatewayCallOwner::Run(GatewayRunOwner {
+                Kind: "Run".into(),
+                SessionId: Context.SessionId.clone(),
+                RunId: Context.RunId.clone(),
+                AgentExecutionId: None,
             }),
-            consumer: "main".into(),
-            purpose: GatewayPurpose::Generate,
-            requestDigest: pool.prepared["closed"].requestDigest().into(),
-            createdAtUnixMs: time(),
+            Consumer: "main".into(),
+            Purpose: GatewayPurpose::Generate,
+            RequestDigest: Pool.Prepared["closed"].RequestDigest().into(),
+            CreatedAtUnixMs: Time(),
         },
-        route: Some(snapshot),
-        fixedTarget: None,
+        Route: Some(Snapshot),
+        FixedTarget: None,
     };
-    let request = |id: &'static str| RoutedAdmission {
-        bound: None,
-        attemptId: id,
-        candidates: &pool.admissions,
-        estimates: vec![],
-        execution: Some(ExecutionReservation::ReserveRun {
-            kind: SamplingKind::Main,
-            tokens: 20,
+    let Request = |Id: &'static str| RoutedAdmission {
+        Bound: None,
+        AttemptId: Id,
+        Candidates: &Pool.Admissions,
+        Estimates: vec![],
+        Execution: Some(ExecutionReservation::ReserveRun {
+            Kind: SamplingKind::Main,
+            Tokens: 20,
         }),
-        nowUnixMs: time(),
-        effectiveRequestDigests: pool.effectiveRequestDigests(),
+        NowUnixMs: Time(),
+        EffectiveRequestDigests: Pool.EffectiveRequestDigests(),
     };
-    let first = prepareRoutedCall(&store, &call, request("connect-first"))
+    let First = PrepareRoutedCall(&Store, &Call, Request("connect-first"))
         .await
         .unwrap();
-    let prepared = &pool.prepared["closed"];
-    let grant = prepared
-        .grant(
-            Arc::new(store.clone()),
-            &first.attemptId,
+    let Prepared = &Pool.Prepared["closed"];
+    let Grant = Prepared
+        .Grant(
+            Arc::new(Store.clone()),
+            &First.AttemptId,
             ModelPhase::Generate,
         )
         .await
         .unwrap();
-    let error = prepared
-        .generate(
-            grant,
+    let Error = Prepared
+        .Generate(
+            Grant,
             &Events {
-                store: store.clone(),
-                attempt: first.attemptId.clone(),
+                Store: Store.clone(),
+                Attempt: First.AttemptId.clone(),
             },
         )
         .await
         .unwrap_err();
-    assert_eq!(error.code, "model.unavailable");
-    let saved = store.gatewayAttempt(&first.attemptId).await.unwrap();
-    assert_eq!(saved.dispatchEvidence, GatewayDispatchEvidence::NotSent);
-    assert_eq!(calls.chat.load(Ordering::SeqCst), 0);
-    let next = prepareRoutedRetry(&store, &call, request("connect-second"), "working")
+    assert_eq!(Error.Code, "Model.Unavailable");
+    let Saved = Store.GatewayAttempt(&First.AttemptId).await.unwrap();
+    assert_eq!(Saved.DispatchEvidence, GatewayDispatchEvidence::NotSent);
+    assert_eq!(Calls.Chat.load(Ordering::SeqCst), 0);
+    let Next = PrepareRoutedRetry(&Store, &Call, Request("connect-second"), "Working")
         .await
         .unwrap();
-    let prepared = &pool.prepared["working"];
-    let grant = prepared
-        .grant(
-            Arc::new(store.clone()),
-            &next.attemptId,
+    let Prepared = &Pool.Prepared["working"];
+    let Grant = Prepared
+        .Grant(
+            Arc::new(Store.clone()),
+            &Next.AttemptId,
             ModelPhase::Generate,
         )
         .await
         .unwrap();
-    let result = prepared
-        .generate(
-            grant,
+    let Result = Prepared
+        .Generate(
+            Grant,
             &Events {
-                store: store.clone(),
-                attempt: next.attemptId.clone(),
+                Store: Store.clone(),
+                Attempt: Next.AttemptId.clone(),
             },
         )
         .await
         .unwrap();
-    store
-        .journal("s", &context.runId)
-        .commitSampling(
+    Store
+        .Journal("s", &Context.RunId)
+        .CommitSampling(
             &SamplingReservation {
-                id: next.attemptId.clone(),
-                tokens: 20,
+                Id: Next.AttemptId.clone(),
+                Tokens: 20,
             },
-            &result,
+            &Result,
         )
         .await
         .unwrap();
-    assert_eq!(calls.chat.load(Ordering::SeqCst), 1);
+    assert_eq!(Calls.Chat.load(Ordering::SeqCst), 1);
     assert_eq!(
-        store.gatewayAttempt(&next.attemptId).await.unwrap().state,
+        Store.GatewayAttempt(&Next.AttemptId).await.unwrap().State,
         GatewayAttemptState::Settled
     );
     assert!(
-        prepared
-            .grant(
-                Arc::new(store.clone()),
-                &next.attemptId,
+        Prepared
+            .Grant(
+                Arc::new(Store.clone()),
+                &Next.AttemptId,
                 ModelPhase::Generate
             )
             .await
             .is_err()
     );
-    server.abort();
+    Server.abort();
 }
 
 #[tokio::test]
-async fn http429SettlesAsNotExecutedAndPersistsRetryAfterWithoutAnAutomaticSend() {
-    let (_dir, store, context, drivers, _) = fixture().await;
-    let calls = Arc::new(AtomicUsize::new(0));
-    let count = calls.clone();
-    let router = axum::Router::new().route(
+async fn Http429SettlesAsNotExecutedAndPersistsRetryAfterWithoutAnAutomaticSend() {
+    let (_Dir, Store, Context, Drivers, _) = Fixture().await;
+    let Calls = Arc::new(AtomicUsize::new(0));
+    let Count = Calls.clone();
+    let Router = axum::Router::new().route(
         "/v1/chat/completions",
         axum::routing::post(move || {
-            let count = count.clone();
+            let Count = Count.clone();
             async move {
-                count.fetch_add(1, Ordering::SeqCst);
+                Count.fetch_add(1, Ordering::SeqCst);
                 (
                     axum::http::StatusCode::TOO_MANY_REQUESTS,
                     [("retry-after", "30")],
@@ -205,96 +205,96 @@ async fn http429SettlesAsNotExecutedAndPersistsRetryAfterWithoutAnAutomaticSend(
             }
         }),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Url = format!("http://{}/v1", Listener.local_addr().unwrap());
+    let Server = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
     // 429 proves non-execution only for a provider that documents it as a
     // refusal; DeepSeek does.
-    let mut target = chatTarget(&drivers, "limited", url);
-    nativeTarget(&mut target, &drivers, "DeepSeek");
-    let mut nativeRequirements = requirements();
-    nativeRequirements.profiles.clear();
-    persistTarget(&store, &target, &policy(), &nativeRequirements).await;
-    let prepared = PreparedModel::admit(
-        drivers,
-        &target,
-        &policy(),
-        &nativeRequirements,
+    let mut Target = ChatTarget(&Drivers, "limited", Url);
+    NativeTarget(&mut Target, &Drivers, "DeepSeek");
+    let mut NativeRequirements = Requirements();
+    NativeRequirements.Profiles.clear();
+    PersistTarget(&Store, &Target, &Policy(), &NativeRequirements).await;
+    let Prepared = PreparedModel::Admit(
+        Drivers,
+        &Target,
+        &Policy(),
+        &NativeRequirements,
         ModelInput {
-            owner: ArmillaryCore::InferenceOwner::Session(&context),
-            messages: &[],
-            tools: &[],
-            remaining: 20,
+            Owner: ArmillaryCore::InferenceOwner::Session(&Context),
+            Messages: &[],
+            Tools: &[],
+            Remaining: 20,
         },
     )
     .unwrap();
-    let admitted = admitAttempt(
-        &store,
-        &context,
-        &prepared,
+    let Admitted = AdmitAttempt(
+        &Store,
+        &Context,
+        &Prepared,
         "rate-measure",
         GatewayPurpose::Measure,
         None,
     )
     .await;
-    let grant = prepared
-        .grant(
-            Arc::new(store.clone()),
-            &admitted.attemptId,
+    let Grant = Prepared
+        .Grant(
+            Arc::new(Store.clone()),
+            &Admitted.AttemptId,
             ModelPhase::Measure,
         )
         .await
         .unwrap();
-    prepared.measure(grant).await.unwrap();
-    let attempt = admitAttempt(
-        &store,
-        &context,
-        &prepared,
+    Prepared.Measure(Grant).await.unwrap();
+    let Attempt = AdmitAttempt(
+        &Store,
+        &Context,
+        &Prepared,
         "rate-generate",
         GatewayPurpose::Generate,
         Some(20),
     )
     .await;
-    let grant = prepared
-        .grant(
-            Arc::new(store.clone()),
-            &attempt.attemptId,
+    let Grant = Prepared
+        .Grant(
+            Arc::new(Store.clone()),
+            &Attempt.AttemptId,
             ModelPhase::Generate,
         )
         .await
         .unwrap();
-    let before = time();
+    let Before = Time();
     assert_eq!(
-        prepared
-            .generate(
-                grant,
+        Prepared
+            .Generate(
+                Grant,
                 &Events {
-                    store: store.clone(),
-                    attempt: attempt.attemptId.clone()
+                    Store: Store.clone(),
+                    Attempt: Attempt.AttemptId.clone()
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "model.http"
+            .Code,
+        "Model.Http"
     );
     assert_eq!(
-        store
-            .gatewayAttempt(&attempt.attemptId)
+        Store
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Settled
     );
     assert!(
-        store
-            .gatewayHealth(&target.instancePolicy.instance, time())
+        Store
+            .GatewayHealth(&Target.InstancePolicy.Instance, Time())
             .await
             .unwrap()
-            .cooldownUntilMs
+            .CooldownUntilMs
             .unwrap()
-            >= before + 30000
+            >= Before + 30000
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-    server.abort();
+    assert_eq!(Calls.load(Ordering::SeqCst), 1);
+    Server.abort();
 }

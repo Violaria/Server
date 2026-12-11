@@ -4,106 +4,106 @@ use ArmillaryCore::{JobExecutor, JobExecutorSpec, JobOutput};
 use ArmillaryProtocol::{JobOutcome, JobPlan};
 
 pub struct CommandJobExecutor {
-    tools: Arc<Tools>,
+    Tools: Arc<Tools>,
 }
 impl CommandJobExecutor {
-    pub fn new(tools: Arc<Tools>) -> Result<Self> {
-        if tools.execution.is_none() {
-            return Err(Fault::new(
-                "job.executorMissing",
+    pub fn New(Tools: Arc<Tools>) -> Result<Self> {
+        if Tools.Execution.is_none() {
+            return Err(Fault::New(
+                "Job.ExecutorMissing",
                 "command requires configured execution",
             ));
         }
-        Ok(Self { tools })
+        Ok(Self { Tools })
     }
-    fn call(input: &Value) -> ToolCall {
+    fn Call(Input: &Value) -> ToolCall {
         ToolCall {
-            id: "jobCommand".into(),
-            name: "Exec".into(),
-            arguments: input.clone(),
+            Id: "JobCommand".into(),
+            Name: "Exec".into(),
+            Arguments: Input.clone(),
         }
     }
 }
 #[async_trait]
 impl JobExecutor for CommandJobExecutor {
-    fn workspaceGate(
+    fn WorkspaceGate(
         &self,
-        context: &SessionContext,
+        Context: &SessionContext,
     ) -> Result<Option<Arc<dyn ArmillaryCore::WorkspaceGate>>> {
-        self.tools.jobWorkspace(context)
+        self.Tools.JobWorkspace(Context)
     }
-    fn specification(&self) -> JobExecutorSpec {
-        let spec = self
-            .tools
-            .execution
+    fn Specification(&self) -> JobExecutorSpec {
+        let Spec = self
+            .Tools
+            .Execution
             .as_ref()
             .expect("Configured execution")
-            .describe();
+            .Describe();
         JobExecutorSpec {
-            kind: "command".into(),
-            inputSchema: spec.inputSchema,
-            implementationDigest: spec.implementationDigest,
+            Kind: "Command".into(),
+            InputSchema: Spec.InputSchema,
+            ImplementationDigest: Spec.ImplementationDigest,
         }
     }
-    async fn prepare(&self, context: &SessionContext, input: &Value) -> Result<JobPlan> {
-        let prepared = self
-            .tools
-            .prepare(context, &Self::call(input))
+    async fn Prepare(&self, Context: &SessionContext, Input: &Value) -> Result<JobPlan> {
+        let Prepared = self
+            .Tools
+            .Prepare(Context, &Self::Call(Input))
             .await?
-            .ok_or_else(|| Fault::new("job.preview", "Command preparation returned no preview"))?;
-        let ToolPreview::Command(ref command) = prepared else {
-            return Err(Fault::new("job.preview", "Expected command preview"));
+            .ok_or_else(|| Fault::New("Job.Preview", "Command preparation returned no preview"))?;
+        let ToolPreview::Command(ref Command) = Prepared else {
+            return Err(Fault::New("Job.Preview", "Expected command preview"));
         };
         Ok(JobPlan {
-            kind: "command".into(),
-            executorDigest: command.command.executorDigest.clone(),
-            sideEffect: SideEffect::Reconcile,
-            input: input.clone(),
-            timeoutSeconds: command.command.timeoutSeconds,
-            outputLimitBytes: command.command.outputLimitBytes,
-            prepared: json!(prepared),
+            Kind: "Command".into(),
+            ExecutorDigest: Command.Command.ExecutorDigest.clone(),
+            SideEffect: SideEffect::Reconcile,
+            Input: Input.clone(),
+            TimeoutSeconds: Command.Command.TimeoutSeconds,
+            OutputLimitBytes: Command.Command.OutputLimitBytes,
+            Prepared: json!(Prepared),
         })
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        context: &ArmillaryCore::JobContext,
-        plan: &JobPlan,
-        output: Arc<dyn JobOutput>,
+        Context: &ArmillaryCore::JobContext,
+        Plan: &JobPlan,
+        Output: Arc<dyn JobOutput>,
     ) -> Result<JobOutcome> {
-        let preview: ToolPreview = serde_json::from_value(plan.prepared.clone())
-            .map_err(|error| Fault::new("job.preview", error.to_string()))?;
-        ArmillaryCore::validatePreview(&preview)?;
-        // The scheduler holds the workspace for this Job (`workspaceGate`).
-        let workspace = &self.tools.workspace(context)?;
-        if context.control.cancel.is_cancelled() {
-            return Ok(cancelled());
+        let Preview: ToolPreview = serde_json::from_value(Plan.Prepared.clone())
+            .map_err(|Error| Fault::New("Job.Preview", Error.to_string()))?;
+        ArmillaryCore::ValidatePreview(&Preview)?;
+        // The scheduler holds the workspace for this Job (`WorkspaceGate`).
+        let Workspace = &self.Tools.Workspace(Context)?;
+        if Context.Control.Cancel.is_cancelled() {
+            return Ok(Cancelled());
         }
-        let result = self
-            .tools
-            .execution
+        let Result = self
+            .Tools
+            .Execution
             .as_ref()
             .expect("Configured execution")
-            .invokeWithOutput(
-                workspace,
-                context,
-                &Self::call(&plan.input),
-                &preview,
-                Some(output),
+            .InvokeWithOutput(
+                Workspace,
+                Context,
+                &Self::Call(&Plan.Input),
+                &Preview,
+                Some(Output),
             )
             .await?;
         Ok(JobOutcome {
-            content: result.content,
-            isError: result.isError,
-            artifacts: result.artifacts,
-            receipt: result.receipt,
+            Content: Result.Content,
+            IsError: Result.IsError,
+            Artifacts: Result.Artifacts,
+            Receipt: Result.Receipt,
         })
     }
 }
-fn cancelled() -> JobOutcome {
+fn Cancelled() -> JobOutcome {
     JobOutcome {
-        content: json!({"code":"run.cancelled","message":"Cancelled before command dispatch"}),
-        isError: true,
-        artifacts: vec![],
-        receipt: None,
+        Content: json!({"Code":"Run.Cancelled","Message":"Cancelled before command dispatch"}),
+        IsError: true,
+        Artifacts: vec![],
+        Receipt: None,
     }
 }

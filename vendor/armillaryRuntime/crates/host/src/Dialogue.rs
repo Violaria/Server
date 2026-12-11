@@ -1,51 +1,51 @@
 //! `AskUserQuestion`, `EnterPlanMode` and `ExitPlanMode`: the model asks the
 //! person, who answers where the Session's approval requests are shown.
 use crate::*;
-use ArmillaryCore::{ToolSpec, Dialogue, digest, ToolAttributePolicy};
+use ArmillaryCore::{Dialogue, Digest, ToolAttributePolicy, ToolSpec};
 
-fn schema(tool: &str) -> Value {
+fn Schema(Tool: &str) -> Value {
     serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema).expect("JSON")["$defs"]
-        [format!("{tool}Input")]
+        [format!("{Tool}Input")]
     .clone()
 }
 
 /// The tools, as every Session that lists them sees them.
-pub(crate) fn specs() -> Vec<ToolSpec> {
+pub(crate) fn Specs() -> Vec<ToolSpec> {
     [
         (
-            Dialogue::ASK,
-            "dialogue.ask",
+            Dialogue::Ask,
+            "Dialogue.Ask",
             "Ask the operator one to four questions, each with two to four options to choose from. The operator may also answer in their own words. Ask when the work depends on a decision that is the operator's to make.",
         ),
         (
-            Dialogue::ENTER_PLAN,
-            "dialogue.enterPlan",
+            Dialogue::EnterPlan,
+            "Dialogue.EnterPlan",
             "Ask the operator to plan the work before anything is changed. Use it for work with several possible approaches.",
         ),
         (
-            Dialogue::EXIT_PLAN,
-            "dialogue.exitPlan",
+            Dialogue::ExitPlan,
+            "Dialogue.ExitPlan",
             "Present the plan of the work, in Markdown, for the operator's approval. Approval ends plan mode.",
         ),
     ]
     .into_iter()
-    .map(|(name, display, description)| {
-        let schema = schema(name);
+    .map(|(Name, Display, Description)| {
+        let Schema = Schema(Name);
         ToolSpec {
-            name: name.into(),
-            description: description.into(),
-            implementationDigest: digest(
-                &ArmillaryCore::StableJson::toVec(
-                    &json!({"version":"dialogue","name":name,"schema":schema,"description":description}),
+            Name: Name.into(),
+            Description: Description.into(),
+            ImplementationDigest: Digest(
+                &ArmillaryCore::StableJson::ToVec(
+                    &json!({"Version":"dialogue","Name":Name,"Schema":Schema,"Description":Description}),
                 )
                 .expect("JSON"),
             ),
-            inputSchema: schema,
-            outputSchema: json!({"type":"object"}),
-            sideEffect: SideEffect::None,
-            attributes: ToolAttributePolicy::alwaysApproved(
-                display,
-                "permission.dialogueApproval",
+            InputSchema: Schema,
+            OutputSchema: json!({"type":"object"}),
+            SideEffect: SideEffect::None,
+            Attributes: ToolAttributePolicy::AlwaysApproved(
+                Display,
+                "Permission.DialogueApproval",
                 ArmillaryProtocol::ToolScope::Main,
             ),
         }
@@ -53,85 +53,85 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
     .collect()
 }
 
-pub(crate) fn validate(call: &ToolCall) -> Result<ToolSpec> {
-    ArmillaryProtocol::ValidateDocument(&format!("{}Input", call.name), &call.arguments)
-        .map_err(|error| Fault::new("tool.invalidArguments", error))?;
-    specs()
+pub(crate) fn Validate(Call: &ToolCall) -> Result<ToolSpec> {
+    ArmillaryProtocol::ValidateDocument(&format!("{}Input", Call.Name), &Call.Arguments)
+        .map_err(|Error| Fault::New("Tool.InvalidArguments", Error))?;
+    Specs()
         .into_iter()
-        .find(|spec| spec.name == call.name)
-        .ok_or_else(|| Fault::new("tool.missing", "Tool is not available"))
+        .find(|Spec| Spec.Name == Call.Name)
+        .ok_or_else(|| Fault::New("Tool.Missing", "Tool is not available"))
 }
 
 /// The result of a call the person has answered.
-pub(crate) async fn invoke(
-    store: &Store,
-    context: &SessionContext,
-    call: &ToolCall,
+pub(crate) async fn Invoke(
+    Store: &Store,
+    Context: &SessionContext,
+    Call: &ToolCall,
 ) -> Result<ToolResult> {
-    validate(call)?;
-    let decider = store.callDecider(&context.runId, &call.id).await?;
-    let (by, answers) = match decider {
-        Some(decider) => (decider.setBy, decider.answers.unwrap_or_default()),
+    Validate(Call)?;
+    let Decider = Store.CallDecider(&Context.RunId, &Call.Id).await?;
+    let (By, Answers) = match Decider {
+        Some(Decider) => (Decider.SetBy, Decider.Answers.unwrap_or_default()),
         None => {
-            return Err(Fault::new(
-                "permission.dialogueApproval",
+            return Err(Fault::New(
+                "Permission.DialogueApproval",
                 "No person answered this call",
             ));
         }
     };
-    let content =
-        match call.name.as_str() {
-            Dialogue::ASK => {
-                let questions = call.arguments["questions"].as_array();
-                let answered: Vec<_> = questions
+    let Content =
+        match Call.Name.as_str() {
+            Dialogue::Ask => {
+                let Questions = Call.Arguments["Questions"].as_array();
+                let Answered: Vec<_> = Questions
                 .into_iter()
                 .flatten()
-                .zip(answers.iter().map(String::as_str).chain(std::iter::repeat("")))
-                .map(|(question, answer)| json!({"question":question["question"],"answer":answer}))
+                .zip(Answers.iter().map(String::as_str).chain(std::iter::repeat("")))
+                .map(|(Question, Answer)| json!({"Question":Question["Question"],"Answer":Answer}))
                 .collect();
-                json!({ "answers": answered })
+                json!({ "Answers": Answered })
             }
-            Dialogue::ENTER_PLAN => {
-                store
-                    .setApprovalMode(&context.sessionId, "plan", &by)
+            Dialogue::EnterPlan => {
+                Store
+                    .SetApprovalMode(&Context.SessionId, "Plan", &By)
                     .await?;
-                json!({"planMode":true,"instructions":Dialogue::PLANNING})
+                json!({"PlanMode":true,"Instructions":Dialogue::Planning})
             }
-            _ => match answers.into_iter().find(|answer| !answer.trim().is_empty()) {
+            _ => match Answers.into_iter().find(|Answer| !Answer.trim().is_empty()) {
                 // The person wants the plan changed and says how.
-                Some(feedback) => json!({"approved":false,"feedback":feedback}),
+                Some(Feedback) => json!({"Approved":false,"Feedback":Feedback}),
                 None => {
-                    if store.approvalMode(&context.sessionId).await?.mode
+                    if Store.ApprovalMode(&Context.SessionId).await?.Mode
                         == ArmillaryProtocol::ApprovalMode::Plan
                     {
-                        store
-                            .setApprovalMode(&context.sessionId, "ask", &by)
+                        Store
+                            .SetApprovalMode(&Context.SessionId, "Ask", &By)
                             .await?;
                     }
-                    json!({"approved":true})
+                    json!({"Approved":true})
                 }
             },
         };
     Ok(ToolResult {
-        callId: call.id.clone(),
-        name: call.name.clone(),
-        content,
-        isError: false,
-        artifacts: vec![],
-        receipt: None,
-        skill: None,
+        CallId: Call.Id.clone(),
+        Name: Call.Name.clone(),
+        Content,
+        IsError: false,
+        Artifacts: vec![],
+        Receipt: None,
+        Skill: None,
     })
 }
 
 /// Tells a Run that its Session plans.
-pub(crate) async fn describe(store: &Store, context: &mut SessionContext) {
-    let planning = store
-        .approvalMode(&context.sessionId)
+pub(crate) async fn Describe(Store: &Store, Context: &mut SessionContext) {
+    let Planning = Store
+        .ApprovalMode(&Context.SessionId)
         .await
-        .is_ok_and(|mode| mode.mode == ArmillaryProtocol::ApprovalMode::Plan);
-    if planning && let Some(prompt) = context.snapshot.prompts.get_mut("system") {
-        prompt.content.push_str("\n\n");
-        prompt.content.push_str(Dialogue::PLANNING);
-        prompt.sha256 = digest(prompt.content.as_bytes());
+        .is_ok_and(|Mode| Mode.Mode == ArmillaryProtocol::ApprovalMode::Plan);
+    if Planning && let Some(Prompt) = Context.Snapshot.Prompts.get_mut("System") {
+        Prompt.Content.push_str("\n\n");
+        Prompt.Content.push_str(Dialogue::Planning);
+        Prompt.Sha256 = Digest(Prompt.Content.as_bytes());
     }
 }

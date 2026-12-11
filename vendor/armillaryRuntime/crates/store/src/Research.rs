@@ -2,32 +2,32 @@
 use crate::*;
 
 impl Store {
-    pub async fn resolveWebSearch(&self, recipe: WebSearchRecipe) -> Result<ResolvedWebSearch> {
-        let instance: WebSearchInstance = self
-            .typedConfig("searchInstances", &recipe.instance)
+    pub async fn ResolveWebSearch(&self, Recipe: WebSearchRecipe) -> Result<ResolvedWebSearch> {
+        let Instance: WebSearchInstance = self
+            .TypedConfig("SearchInstances", &Recipe.Instance)
             .await?;
-        let scope = self.typedConfig("researchScopes", &instance.scope).await?;
+        let Scope = self.TypedConfig("ResearchScopes", &Instance.Scope).await?;
         Ok(ResolvedWebSearch {
-            recipe,
-            instance,
-            scope,
+            Recipe,
+            Instance,
+            Scope,
         })
     }
 
-    pub async fn resolveResearch(&self, binding: &ResearchBinding) -> Result<ResearchSnapshot> {
-        let mut search = BTreeMap::new();
-        for (alias, reference) in &binding.search {
-            let recipe = self.typedConfig("searchRecipes", reference).await?;
-            search.insert(alias.clone(), self.resolveWebSearch(recipe).await?);
+    pub async fn ResolveResearch(&self, Binding: &ResearchBinding) -> Result<ResearchSnapshot> {
+        let mut Search = BTreeMap::new();
+        for (Alias, Reference) in &Binding.Search {
+            let Recipe = self.TypedConfig("SearchRecipes", Reference).await?;
+            Search.insert(Alias.clone(), self.ResolveWebSearch(Recipe).await?);
         }
-        let fetchScope = match &binding.fetchScope {
-            Some(reference) => Some(self.typedConfig("researchScopes", reference).await?),
+        let FetchScope = match &Binding.FetchScope {
+            Some(Reference) => Some(self.TypedConfig("ResearchScopes", Reference).await?),
             None => None,
         };
         Ok(ResearchSnapshot {
-            search,
-            fetchScope,
-            egressDigests: BTreeMap::new(),
+            Search,
+            FetchScope,
+            EgressDigests: BTreeMap::new(),
         })
     }
 }

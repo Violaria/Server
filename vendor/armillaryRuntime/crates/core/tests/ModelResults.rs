@@ -1,306 +1,306 @@
-use ArmillaryCore::{Control, ModelOutcome, ModelOutput, SessionContext, Native, textMessage};
+use ArmillaryCore::{Control, ModelOutcome, ModelOutput, Native, SessionContext, TextMessage};
 use ArmillaryProtocol::*;
 use serde_json::json;
 use std::sync::Arc;
 
-fn context() -> SessionContext {
-    let mut snapshot: SessionSnapshot =
+fn Context() -> SessionContext {
+    let mut Snapshot: SessionSnapshot =
         serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
-    snapshot.binding.recipe = Some(
+    Snapshot.Binding.Recipe = Some(
         serde_json::from_value(
-            json!({"version":"1","profile":"candidates","candidateSelection":{"kind":"manual"}}),
+            json!({"Version":"1","Profile":"Candidates","CandidateSelection":{"Kind":"Manual"}}),
         )
         .unwrap(),
     );
     SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: "s".into(),
-        runId: "r".into(),
-        workspaceId: "w".into(),
-        snapshot,
-        control: Arc::new(Control::default()),
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: "s".into(),
+        RunId: "r".into(),
+        WorkspaceId: "w".into(),
+        Snapshot,
+        Control: Arc::new(Control::default()),
     }
 }
-fn candidate(context: &SessionContext, index: u64) -> ModelCandidate {
-    let mut message = textMessage("assistant", format!("candidate {index}"));
-    let mut reference: NativeResponseRef = serde_json::from_value(json!({
-        "origin":Native::origin(&context.inference(),"fixture.native").unwrap(),
-        "projectionSha256":Native::projectionDigest(&message),"replay":"exact",
-        "artifact":{"id":format!("artifact-{index}"),"owner":{"kind":"session","id":"s"},"mediaType":Native::MEDIA_TYPE,"size":"2","sha256":"a".repeat(64),"metadata":{}}
+fn Candidate(Context: &SessionContext, Index: u64) -> ModelCandidate {
+    let mut Message = TextMessage("Assistant", format!("candidate {Index}"));
+    let mut Reference: NativeResponseRef = serde_json::from_value(json!({
+        "Origin":Native::Origin(&Context.Inference(),"Fixture.Native").unwrap(),
+        "ProjectionSha256":Native::ProjectionDigest(&Message),"Replay":"Exact",
+        "Artifact":{"Id":format!("artifact-{Index}"),"Owner":{"Kind":"Session","Id":"s"},"MediaType":Native::ModelResponseMediaType,"Size":"2","Sha256":"a".repeat(64),"Metadata":{}}
     })).unwrap();
-    reference.artifact.metadata = Native::metadata(&reference);
-    message.native = Some(reference);
+    Reference.Artifact.Metadata = Native::Metadata(&Reference);
+    Message.Native = Some(Reference);
     ModelCandidate {
-        id: format!("candidate-{index}"),
-        index,
-        message,
+        Id: format!("candidate-{Index}"),
+        Index,
+        Message,
     }
 }
-fn candidates(context: &SessionContext) -> ModelOutcome {
+fn Candidates(Context: &SessionContext) -> ModelOutcome {
     ModelOutcome {
-        result: ModelInferenceResult::Candidates(ModelCandidatesResult {
-            kind: "candidates".into(),
-            id: "set-1".into(),
-            candidates: vec![candidate(context, 0), candidate(context, 1)],
+        Result: ModelInferenceResult::Candidates(ModelCandidatesResult {
+            Kind: "Candidates".into(),
+            Id: "set-1".into(),
+            Candidates: vec![Candidate(Context, 0), Candidate(Context, 1)],
         }),
-        outputTokens: 8,
+        OutputTokens: 8,
     }
 }
 #[test]
-fn candidateIdentityAndOriginAreCheckedBeforeAnySelection() {
-    let context = context();
-    candidates(&context)
-        .validate(&context.inference(), 64)
+fn CandidateIdentityAndOriginAreCheckedBeforeAnySelection() {
+    let Context = Context();
+    Candidates(&Context)
+        .Validate(&Context.Inference(), 64)
         .unwrap();
-    for field in ["id", "index", "message"] {
-        let mut outcome = candidates(&context);
-        let ModelInferenceResult::Candidates(result) = &mut outcome.result else {
+    for Field in ["id", "Index", "Message"] {
+        let mut Outcome = Candidates(&Context);
+        let ModelInferenceResult::Candidates(Result) = &mut Outcome.Result else {
             unreachable!()
         };
-        match field {
-            "id" => result.candidates[1].id = result.candidates[0].id.clone(),
-            "index" => result.candidates[1].index = 0,
-            _ => result.candidates[1].message.id = result.candidates[0].message.id.clone(),
+        match Field {
+            "id" => Result.Candidates[1].Id = Result.Candidates[0].Id.clone(),
+            "Index" => Result.Candidates[1].Index = 0,
+            _ => Result.Candidates[1].Message.Id = Result.Candidates[0].Message.Id.clone(),
         }
         assert_eq!(
-            outcome.validate(&context.inference(), 64).unwrap_err().code,
-            "model.candidateIdentity"
+            Outcome.Validate(&Context.Inference(), 64).unwrap_err().Code,
+            "Model.CandidateIdentity"
         );
     }
-    let mut other = context.clone();
-    other.sessionId = "other-session".into();
+    let mut Other = Context.clone();
+    Other.SessionId = "other-session".into();
     assert!(
-        candidates(&context)
-            .validate(&other.inference(), 64)
+        Candidates(&Context)
+            .Validate(&Other.Inference(), 64)
             .is_err()
     );
-    other = context.clone();
-    other.runId = "other-run".into();
+    Other = Context.clone();
+    Other.RunId = "other-run".into();
     assert!(
-        candidates(&context)
-            .validate(&other.inference(), 64)
+        Candidates(&Context)
+            .Validate(&Other.Inference(), 64)
             .is_err()
     );
-    let mut missing = candidates(&context);
-    let ModelInferenceResult::Candidates(result) = &mut missing.result else {
+    let mut Missing = Candidates(&Context);
+    let ModelInferenceResult::Candidates(Result) = &mut Missing.Result else {
         unreachable!()
     };
-    result.candidates[0].message.native = None;
+    Result.Candidates[0].Message.Native = None;
     assert_eq!(
-        missing.validate(&context.inference(), 64).unwrap_err().code,
-        "model.candidateOrigin"
+        Missing.Validate(&Context.Inference(), 64).unwrap_err().Code,
+        "Model.CandidateOrigin"
     );
 }
 #[test]
-fn extendedResultsNeverImplicitlyBecomeTheFirstMessage() {
-    let context = context();
-    let outcome = candidates(&context);
+fn ExtendedResultsNeverImplicitlyBecomeTheFirstMessage() {
+    let Context = Context();
+    let Outcome = Candidates(&Context);
     assert_eq!(
-        outcome.intoMessage().unwrap_err().code,
-        "model.selectionRequired"
+        Outcome.IntoMessage().unwrap_err().Code,
+        "Model.SelectionRequired"
     );
-    let outcome=ModelOutcome{result:serde_json::from_value(json!({"kind":"operation","origin":Native::origin(&context.inference(),"fixture.native").unwrap(),"remoteId":"remote-1","state":"running","cursor":"42"})).unwrap(),outputTokens:0};
-    outcome.validate(&context.inference(), 64).unwrap();
+    let Outcome=ModelOutcome{Result:serde_json::from_value(json!({"Kind":"Operation","Origin":Native::Origin(&Context.Inference(),"Fixture.Native").unwrap(),"RemoteId":"remote-1","State":"Running","Cursor":"42"})).unwrap(),OutputTokens:0};
+    Outcome.Validate(&Context.Inference(), 64).unwrap();
     assert_eq!(
-        outcome.intoMessage().unwrap_err().code,
-        "model.operationPending"
+        Outcome.IntoMessage().unwrap_err().Code,
+        "Model.OperationPending"
     );
-    let mut noPolicy = context.clone();
-    noPolicy
-        .snapshot
-        .binding
-        .recipe
+    let mut NoPolicy = Context.clone();
+    NoPolicy
+        .Snapshot
+        .Binding
+        .Recipe
         .as_mut()
         .unwrap()
-        .candidateSelection = None;
+        .CandidateSelection = None;
     assert_eq!(
-        candidates(&noPolicy)
-            .validate(&noPolicy.inference(), 64)
+        Candidates(&NoPolicy)
+            .Validate(&NoPolicy.Inference(), 64)
             .unwrap_err()
-            .code,
-        "model.selectionRequired"
+            .Code,
+        "Model.SelectionRequired"
     );
-    let mut single = context.clone();
-    single.snapshot.binding.recipe.as_mut().unwrap().profile = "agent".into();
+    let mut Single = Context.clone();
+    Single.Snapshot.Binding.Recipe.as_mut().unwrap().Profile = "Agent".into();
     assert_eq!(
-        candidates(&single)
-            .validate(&single.inference(), 64)
+        Candidates(&Single)
+            .Validate(&Single.Inference(), 64)
             .unwrap_err()
-            .code,
-        "model.profileUnsupported"
+            .Code,
+        "Model.ProfileUnsupported"
     );
 }
 #[test]
-fn durableReceiptsHaveOneShapeForMessagesAndCandidates() {
-    let context = context();
-    let outcome = candidates(&context);
-    let payload = outcome.receipt();
-    let decoded = ModelOutcome::fromReceipt(&payload).unwrap();
-    decoded.validate(&context.inference(), 64).unwrap();
-    assert_eq!(decoded.receipt(), payload);
-    assert_eq!(decoded.messages().len(), 2);
+fn DurableReceiptsHaveOneShapeForMessagesAndCandidates() {
+    let Context = Context();
+    let Outcome = Candidates(&Context);
+    let Payload = Outcome.Receipt();
+    let Decoded = ModelOutcome::FromReceipt(&Payload).unwrap();
+    Decoded.Validate(&Context.Inference(), 64).unwrap();
+    assert_eq!(Decoded.Receipt(), Payload);
+    assert_eq!(Decoded.Messages().len(), 2);
     assert!(
-        decoded.validate(&context.inference(), 7).is_err(),
+        Decoded.Validate(&Context.Inference(), 7).is_err(),
         "all candidates consume one shared allowance"
     );
-    let original = ModelOutput {
-        message: textMessage("assistant", "single"),
-        outputTokens: 3,
+    let Original = ModelOutput {
+        Message: TextMessage("Assistant", "single"),
+        OutputTokens: 3,
     };
-    let expected = json!({"result":{"kind":"message","message":original.message},"outputTokens":3});
-    let bare = json!({"message":original.message,"outputTokens":3});
-    let output: ModelOutcome = original.into();
-    assert_eq!(output.receipt(), expected);
+    let Expected = json!({"Result":{"Kind":"Message","Message":Original.Message},"OutputTokens":3});
+    let Bare = json!({"Message":Original.Message,"OutputTokens":3});
+    let Output: ModelOutcome = Original.into();
+    assert_eq!(Output.Receipt(), Expected);
     assert_eq!(
-        ModelOutcome::fromReceipt(&expected)
+        ModelOutcome::FromReceipt(&Expected)
             .unwrap()
-            .intoMessage()
+            .IntoMessage()
             .unwrap()
-            .message
-            .blocks[0]
-            .text
+            .Message
+            .Blocks[0]
+            .Text
             .as_deref(),
         Some("single")
     );
     assert_eq!(
-        ModelOutcome::fromReceipt(&bare).unwrap_err().code,
-        "gateway.result"
+        ModelOutcome::FromReceipt(&Bare).unwrap_err().Code,
+        "Gateway.Result"
     );
 }
 
-fn withSelector() -> SessionContext {
-    let mut context = context();
-    let mut binding = context.snapshot.binding.clone();
-    binding.id = "selector".into();
-    binding.recipe =
-        Some(serde_json::from_value(json!({"version":"1","profile":"agent"})).unwrap());
-    context.snapshot.binding.recipe.as_mut().unwrap().candidateSelection=Some(serde_json::from_value(json!({"kind":"model","binding":{"id":"selector","revision":binding.revision},"prompt":{"id":"judge","revision":1}})).unwrap());
-    let source = VersionRef {
-        id: context.snapshot.binding.id.clone(),
-        revision: context.snapshot.binding.revision,
+fn WithSelector() -> SessionContext {
+    let mut Context = Context();
+    let mut Binding = Context.Snapshot.Binding.clone();
+    Binding.Id = "selector".into();
+    Binding.Recipe =
+        Some(serde_json::from_value(json!({"Version":"1","Profile":"Agent"})).unwrap());
+    Context.Snapshot.Binding.Recipe.as_mut().unwrap().CandidateSelection=Some(serde_json::from_value(json!({"Kind":"Model","Binding":{"Id":"selector","Revision":Binding.Revision},"Prompt":{"Id":"judge","Revision":1}})).unwrap());
+    let Source = VersionRef {
+        Id: Context.Snapshot.Binding.Id.clone(),
+        Revision: Context.Snapshot.Binding.Revision,
     };
-    let prompt = "Evaluate using the operator's criteria and return a candidateId JSON object.";
+    let Prompt = "Evaluate using the operator's criteria and return a candidateId JSON object.";
     // Inference is routed: the selector model is reached through its own frozen route.
-    let selector = VersionRef {
-        id: binding.id.clone(),
-        revision: binding.revision,
+    let Selector = VersionRef {
+        Id: Binding.Id.clone(),
+        Revision: Binding.Revision,
     };
-    let reference =
-        json!({"id":context.snapshot.instance.id,"revision":context.snapshot.instance.revision});
-    let route: GatewayRouteSnapshot = serde_json::from_value(json!({
-        "route":{"id":"select","revision":1,"enabled":true,"aliases":[],"strategy":"priority","policy":{"id":"local","revision":1},
-            "requirements":{"capabilities":["chat"],"profiles":[],"continuationFormats":[]},
-            "candidates":[{"id":"selector","target":{"kind":"model","reference":selector},"weight":1,"priority":0}]},
-        "policy":{"id":"local","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16},
-        "targets":[{"id":"selector","kind":"model","model":{"binding":binding,"instance":context.snapshot.instance},
-            "driverDigest":"a".repeat(64),"instancePolicy":{"id":"selector","revision":1,"instance":reference,"enabled":true}}]
+    let Reference =
+        json!({"Id":Context.Snapshot.Instance.Id,"Revision":Context.Snapshot.Instance.Revision});
+    let Route: GatewayRouteSnapshot = serde_json::from_value(json!({
+        "Route":{"Id":"Select","Revision":1,"Enabled":true,"Aliases":[],"Strategy":"Priority","Policy":{"Id":"local","Revision":1},
+            "Requirements":{"Capabilities":["Chat"],"Profiles":[],"ContinuationFormats":[]},
+            "Candidates":[{"Id":"selector","Target":{"Kind":"Model","Reference":Selector},"Weight":1,"Priority":0}]},
+        "Policy":{"Id":"local","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":1000,"MaxQueued":16},
+        "Targets":[{"Id":"selector","Kind":"Model","Model":{"Binding":Binding,"Instance":Context.Snapshot.Instance},
+            "DriverDigest":"a".repeat(64),"InstancePolicy":{"Id":"selector","Revision":1,"Instance":Reference,"Enabled":true}}]
     }))
     .unwrap();
-    context.snapshot.gatewayRoutes = Some(std::collections::BTreeMap::from([(
-        ArmillaryCore::Gateway::Selection::modelKey(&selector),
-        route,
+    Context.Snapshot.GatewayRoutes = Some(std::collections::BTreeMap::from([(
+        ArmillaryCore::Gateway::Selection::ModelKey(&Selector),
+        Route,
     )]));
-    context.snapshot.modelSelectors = Some(std::collections::BTreeMap::from([(
-        ArmillaryCore::Gateway::Selection::modelKey(&source),
+    Context.Snapshot.ModelSelectors = Some(std::collections::BTreeMap::from([(
+        ArmillaryCore::Gateway::Selection::ModelKey(&Source),
         ModelSelectorSnapshot {
-            sourceBinding: source,
-            model: ResolvedModel {
-                binding,
-                instance: context.snapshot.instance.clone(),
+            SourceBinding: Source,
+            Model: ResolvedModel {
+                Binding,
+                Instance: Context.Snapshot.Instance.clone(),
             },
-            prompt: PromptSnapshot {
-                reference: ArmillaryProtocol::PromptRef {
-                    language: None,
-                    id: "judge".into(),
-                    revision: 1,
+            Prompt: PromptSnapshot {
+                Reference: ArmillaryProtocol::PromptRef {
+                    Language: None,
+                    Id: "judge".into(),
+                    Revision: 1,
                 },
-                content: prompt.into(),
-                sha256: ArmillaryCore::digest(prompt.as_bytes()),
-                variables: Default::default(),
+                Content: Prompt.into(),
+                Sha256: ArmillaryCore::Digest(Prompt.as_bytes()),
+                Variables: Default::default(),
             },
         },
     )]));
-    context
+    Context
 }
 #[test]
-fn selectorContextUsesOnlyFrozenPromptAndModelWithoutToolsOrRunOverrides() {
+fn SelectorContextUsesOnlyFrozenPromptAndModelWithoutToolsOrRunOverrides() {
     use ArmillaryCore::ModelResults::Selectors;
-    let mut context = withSelector();
-    context.modelControls =
-        Some(serde_json::from_value(json!({"parameters":{"temperature":0.99}})).unwrap());
-    let selected = Selectors::context(&context).unwrap();
-    assert_eq!(selected.snapshot.binding.id, "selector");
-    assert_eq!(selected.snapshot.prompts.len(), 1);
-    assert_eq!(selected.snapshot.prompts["system"].reference.id, "judge");
-    assert!(selected.snapshot.toolDefinitions.is_empty());
-    assert!(selected.snapshot.recipe.permissions.allowedTools.is_empty());
-    assert!(selected.snapshot.modelSelectors.is_none());
-    assert!(selected.modelControls.is_none());
+    let mut Context = WithSelector();
+    Context.ModelControls =
+        Some(serde_json::from_value(json!({"Parameters":{"temperature":0.99}})).unwrap());
+    let Selected = Selectors::Context(&Context).unwrap();
+    assert_eq!(Selected.Snapshot.Binding.Id, "selector");
+    assert_eq!(Selected.Snapshot.Prompts.len(), 1);
+    assert_eq!(Selected.Snapshot.Prompts["System"].Reference.Id, "judge");
+    assert!(Selected.Snapshot.ToolDefinitions.is_empty());
+    assert!(Selected.Snapshot.Recipe.Permissions.AllowedTools.is_empty());
+    assert!(Selected.Snapshot.ModelSelectors.is_none());
+    assert!(Selected.ModelControls.is_none());
     assert!(
-        Selectors::context(&selected).is_err(),
+        Selectors::Context(&Selected).is_err(),
         "selectors cannot recurse"
     );
-    let key = context
-        .snapshot
-        .modelSelectors
+    let Key = Context
+        .Snapshot
+        .ModelSelectors
         .as_ref()
         .unwrap()
         .keys()
         .next()
         .unwrap()
         .clone();
-    context
-        .snapshot
-        .modelSelectors
+    Context
+        .Snapshot
+        .ModelSelectors
         .as_mut()
         .unwrap()
-        .get_mut(&key)
+        .get_mut(&Key)
         .unwrap()
-        .prompt
-        .content
+        .Prompt
+        .Content
         .push_str(" changed");
     assert!(
-        Selectors::context(&context).is_err(),
+        Selectors::Context(&Context).is_err(),
         "external prompt hash must match"
     );
 }
 #[test]
-fn selectorAnswerMustNameAnExistingCandidateAndNeverBecomeToolAuthority() {
+fn SelectorAnswerMustNameAnExistingCandidateAndNeverBecomeToolAuthority() {
     use ArmillaryCore::ModelResults::Selectors;
-    let context = withSelector();
-    let ModelInferenceResult::Candidates(result) = candidates(&context).result else {
+    let Context = WithSelector();
+    let ModelInferenceResult::Candidates(Result) = Candidates(&Context).Result else {
         unreachable!()
     };
-    let input = Selectors::input(&[textMessage("user", "task")], &result).unwrap();
-    assert_eq!(input.role, "user");
-    assert!(input.blocks.iter().all(|block| block.kind == "text"));
+    let Input = Selectors::Input(&[TextMessage("User", "task")], &Result).unwrap();
+    assert_eq!(Input.Role, "User");
+    assert!(Input.Blocks.iter().all(|Block| Block.Kind == "Text"));
     assert!(
-        !input.blocks[0]
-            .text
+        !Input.Blocks[0]
+            .Text
             .as_ref()
             .unwrap()
-            .contains("fixture.native")
+            .contains("Fixture.Native")
     );
-    for text in [
+    for Text in [
         "candidate-0",
         r#"{"candidateId":"missing"}"#,
         r#"{"candidateId":"candidate-1","tools":["Exec"]}"#,
     ] {
-        let output = ModelOutput {
-            message: textMessage("assistant", text),
-            outputTokens: 1,
+        let Output = ModelOutput {
+            Message: TextMessage("Assistant", Text),
+            OutputTokens: 1,
         };
-        assert!(Selectors::selectedId(&output, &result).is_err());
+        assert!(Selectors::SelectedId(&Output, &Result).is_err());
     }
-    let output = ModelOutput {
-        message: textMessage("assistant", r#"{"candidateId":"candidate-1"}"#),
-        outputTokens: 1,
+    let Output = ModelOutput {
+        Message: TextMessage("Assistant", r#"{"candidateId":"candidate-1"}"#),
+        OutputTokens: 1,
     };
     assert_eq!(
-        Selectors::selectedId(&output, &result).unwrap(),
+        Selectors::SelectedId(&Output, &Result).unwrap(),
         "candidate-1"
     );
 }

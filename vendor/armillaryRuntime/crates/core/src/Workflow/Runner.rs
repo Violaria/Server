@@ -1,4 +1,4 @@
-use super::WorkflowComposition::join;
+use super::WorkflowComposition::Join;
 use super::*;
 use futures_util::{FutureExt, future::BoxFuture};
 use tokio::{sync::Semaphore, time::Instant};
@@ -7,280 +7,280 @@ mod Retries;
 mod Wakeups;
 
 struct Runner {
-    registry: Registry,
-    plan: CompositionPlan,
-    slots: Arc<Semaphore>,
-    workflowId: String,
-    journal: Arc<dyn WorkflowJournal>,
+    Registry: Registry,
+    Plan: CompositionPlan,
+    Slots: Arc<Semaphore>,
+    WorkflowId: String,
+    Journal: Arc<dyn WorkflowJournal>,
 }
-pub(super) async fn execute(
-    registry: Registry,
-    plan: CompositionPlan,
-    context: SessionContext,
-    workflowId: String,
-    definition: WorkflowDefinition,
-    input: Value,
-    journal: Arc<dyn WorkflowJournal>,
+pub(super) async fn Execute(
+    Registry: Registry,
+    Plan: CompositionPlan,
+    Context: SessionContext,
+    WorkflowId: String,
+    Definition: WorkflowDefinition,
+    Input: Value,
+    Journal: Arc<dyn WorkflowJournal>,
 ) -> Result<Value> {
-    let deadline = Instant::now() + std::time::Duration::from_secs(definition.timeoutSeconds);
+    let Deadline = Instant::now() + std::time::Duration::from_secs(Definition.TimeoutSeconds);
     Arc::new(Runner {
-        registry,
-        plan,
-        slots: Arc::new(Semaphore::new(definition.maxConcurrent as usize)),
-        workflowId,
-        journal,
+        Registry,
+        Plan,
+        Slots: Arc::new(Semaphore::new(Definition.MaxConcurrent as usize)),
+        WorkflowId,
+        Journal,
     })
-    .scope(context, definition, input, String::new(), deadline)
+    .Scope(Context, Definition, Input, String::new(), Deadline)
     .await
 }
 /// Decides whether a ready node is skipped by its condition and evaluates its input.
-fn nodeArguments(
-    node: &WorkflowNode,
-    input: &Value,
-    outputs: &BTreeMap<String, Value>,
+fn NodeArguments(
+    Node: &WorkflowNode,
+    Input: &Value,
+    Outputs: &BTreeMap<String, Value>,
 ) -> Result<(bool, Value)> {
-    let skip = match &node.when {
+    let Skip = match &Node.When {
         None => false,
-        Some(condition) => !evaluate(condition, input, outputs)?
+        Some(Condition) => !Evaluate(Condition, Input, Outputs)?
             .as_bool()
             .ok_or_else(|| {
-                Fault::new("workflow.condition", "Condition must resolve to a boolean")
+                Fault::New("Workflow.Condition", "Condition must resolve to a boolean")
             })?,
     };
     Ok((
-        skip,
-        if skip {
+        Skip,
+        if Skip {
             Value::Null
         } else {
-            evaluate(&node.input, input, outputs)?
+            Evaluate(&Node.Input, Input, Outputs)?
         },
     ))
 }
 impl Runner {
     /// Rebuilds the outputs of the steps this scope already finished from the journal.
-    async fn restoredOutputs(&self, prefix: &str) -> Result<BTreeMap<String, Value>> {
-        let mut outputs = BTreeMap::new();
-        for step in self.journal.steps().await? {
-            let path = stepPath(&step);
-            let scopePrefix = if prefix.is_empty() {
+    async fn RestoredOutputs(&self, Prefix: &str) -> Result<BTreeMap<String, Value>> {
+        let mut Outputs = BTreeMap::new();
+        for Step in self.Journal.Steps().await? {
+            let Path = StepPath(&Step);
+            let ScopePrefix = if Prefix.is_empty() {
                 String::new()
             } else {
-                format!("{prefix}/")
+                format!("{Prefix}/")
             };
-            let Some(local) = path
-                .strip_prefix(&scopePrefix)
-                .filter(|rest| !rest.contains('/'))
+            let Some(Local) = Path
+                .strip_prefix(&ScopePrefix)
+                .filter(|Rest| !Rest.contains('/'))
             else {
                 continue;
             };
-            match step.state {
+            match Step.State {
                 WorkflowStepState::Completed => {
-                    outputs.insert(
-                        local.to_string(),
-                        step.output.ok_or_else(|| {
-                            Fault::new("workflow.checkpoint", "Completed step lacks output")
+                    Outputs.insert(
+                        Local.to_string(),
+                        Step.Output.ok_or_else(|| {
+                            Fault::New("Workflow.Checkpoint", "Completed step lacks output")
                         })?,
                     );
                 }
                 WorkflowStepState::Skipped => {
-                    outputs.insert(local.to_string(), Value::Null);
+                    Outputs.insert(Local.to_string(), Value::Null);
                 }
                 WorkflowStepState::Running => {
-                    return Err(Fault::new("workflow.busy", "A step is already running"));
+                    return Err(Fault::New("Workflow.Busy", "A step is already running"));
                 }
                 _ => {}
             }
         }
-        Ok(outputs)
+        Ok(Outputs)
     }
     /// Evaluates the output of a scope whose nodes all finished and checks it against its schema.
-    fn scopeOutput(
+    fn ScopeOutput(
         &self,
-        definition: &WorkflowDefinition,
-        input: &Value,
-        outputs: &BTreeMap<String, Value>,
+        Definition: &WorkflowDefinition,
+        Input: &Value,
+        Outputs: &BTreeMap<String, Value>,
     ) -> Result<Value> {
-        let value = evaluate(&definition.output, input, outputs)?;
-        self.registry
-            .schema(&definition.outputSchema)?
-            .validate(&value)
-            .map_err(|error| diagnostic("workflow.output", error))?;
-        Ok(value)
+        let Value = Evaluate(&Definition.Output, Input, Outputs)?;
+        self.Registry
+            .Schema(&Definition.OutputSchema)?
+            .validate(&Value)
+            .map_err(|Error| Diagnostic("Workflow.Output", Error))?;
+        Ok(Value)
     }
-    fn scope(
+    fn Scope(
         self: Arc<Self>,
-        mut session: SessionContext,
-        definition: WorkflowDefinition,
-        input: Value,
-        prefix: String,
-        parentDeadline: Instant,
+        mut Session: SessionContext,
+        Definition: WorkflowDefinition,
+        Input: Value,
+        Prefix: String,
+        ParentDeadline: Instant,
     ) -> BoxFuture<'static, Result<Value>> {
         Box::pin(async move {
-            let graph = self
-                .registry
-                .validate(&definition, Some(&session.snapshot))?;
-            bounded(&input)?;
-            self.registry
-                .schema(&definition.inputSchema)?
-                .validate(&input)
-                .map_err(|error| diagnostic("workflow.input", error))?;
+            let Graph = self
+                .Registry
+                .Validate(&Definition, Some(&Session.Snapshot))?;
+            Bounded(&Input)?;
+            self.Registry
+                .Schema(&Definition.InputSchema)?
+                .validate(&Input)
+                .map_err(|Error| Diagnostic("Workflow.Input", Error))?;
 
-            let control = Arc::new(Control {
-                cancel: session.control.cancel.child_token(),
+            let Control = Arc::new(Control {
+                Cancel: Session.Control.Cancel.child_token(),
                 ..Control::default()
             });
-            session.control = control.clone();
-            let mut outputs = self.restoredOutputs(&prefix).await?;
+            Session.Control = Control.clone();
+            let mut Outputs = self.RestoredOutputs(&Prefix).await?;
             // A completed scope only reconstructs a known result; its elapsed deadline
             // must not invalidate earlier completed foreach items during later wakeups.
-            if outputs.len() == definition.nodes.len() {
-                return self.scopeOutput(&definition, &input, &outputs);
+            if Outputs.len() == Definition.Nodes.len() {
+                return self.ScopeOutput(&Definition, &Input, &Outputs);
             }
-            let remaining = self
-                .journal
-                .scopeRemaining(&prefix, definition.timeoutSeconds)
+            let Remaining = self
+                .Journal
+                .ScopeRemaining(&Prefix, Definition.TimeoutSeconds)
                 .await?;
-            let deadline = parentDeadline.min(Instant::now() + remaining);
-            let mut running = tokio::task::JoinSet::new();
-            let mut scheduled = BTreeSet::new();
-            let mut parked = BTreeSet::new();
-            let mut failure = None;
+            let Deadline = ParentDeadline.min(Instant::now() + Remaining);
+            let mut Running = tokio::task::JoinSet::new();
+            let mut Scheduled = BTreeSet::new();
+            let mut Parked = BTreeSet::new();
+            let mut Failure = None;
             // The scope sleeps until something it reads can differ: a node ends,
             // readiness changes, its owner cancels or its deadline arrives.
-            let mut readiness = self.journal.watch().await?;
+            let mut Readiness = self.Journal.Watch().await?;
             loop {
-                let wake = if failure.is_none() && !parked.is_empty() {
-                    match self.wakeParked(&prefix, &mut parked, &mut scheduled).await {
-                        Ok(wake) => wake,
-                        Err(error) => {
-                            failure = Some(error);
+                let Wake = if Failure.is_none() && !Parked.is_empty() {
+                    match self.WakeParked(&Prefix, &mut Parked, &mut Scheduled).await {
+                        Ok(Wake) => Wake,
+                        Err(Error) => {
+                            Failure = Some(Error);
                             None
                         }
                     }
                 } else {
                     None
                 };
-                if failure.is_none() {
-                    if control.cancel.is_cancelled() {
-                        failure = Some(Fault::cancelled());
-                    } else if Instant::now() >= deadline {
-                        failure = Some(Fault::new(
-                            "workflow.timeout",
+                if Failure.is_none() {
+                    if Control.Cancel.is_cancelled() {
+                        Failure = Some(Fault::Cancelled());
+                    } else if Instant::now() >= Deadline {
+                        Failure = Some(Fault::New(
+                            "Workflow.Timeout",
                             "Workflow execution deadline reached",
                         ));
-                        control.cancel.cancel();
+                        Control.Cancel.cancel();
                     }
                 }
-                if failure.is_none() {
-                    match self.journal.ready().await {
-                        Err(error) => {
-                            failure = Some(error);
-                            control.cancel.cancel();
+                if Failure.is_none() {
+                    match self.Journal.Ready().await {
+                        Err(Error) => {
+                            Failure = Some(Error);
+                            Control.Cancel.cancel();
                         }
                         Ok(false) => {}
                         Ok(true) => {
-                            for node in &definition.nodes {
-                                if running.len() >= definition.maxConcurrent as usize {
+                            for Node in &Definition.Nodes {
+                                if Running.len() >= Definition.MaxConcurrent as usize {
                                     break;
                                 }
-                                if outputs.contains_key(&node.id)
-                                    || scheduled.contains(&node.id)
-                                    || !graph.dependencies[&node.id]
+                                if Outputs.contains_key(&Node.Id)
+                                    || Scheduled.contains(&Node.Id)
+                                    || !Graph.Dependencies[&Node.Id]
                                         .iter()
-                                        .all(|id| outputs.contains_key(id))
+                                        .all(|Id| Outputs.contains_key(Id))
                                 {
                                     continue;
                                 }
-                                let (skip, args) = match nodeArguments(node, &input, &outputs) {
-                                    Ok(value) => value,
-                                    Err(error) => {
-                                        failure = Some(error);
+                                let (Skip, Args) = match NodeArguments(Node, &Input, &Outputs) {
+                                    Ok(Value) => Value,
+                                    Err(Error) => {
+                                        Failure = Some(Error);
                                         break;
                                     }
                                 };
-                                let path = match join(&prefix, &node.id) {
-                                    Ok(path) => path,
-                                    Err(error) => {
-                                        failure = Some(error);
+                                let Path = match Join(&Prefix, &Node.Id) {
+                                    Ok(Path) => Path,
+                                    Err(Error) => {
+                                        Failure = Some(Error);
                                         break;
                                     }
                                 };
-                                let step = match self.journal.begin(&path, node, &args, skip).await
+                                let Step = match self.Journal.Begin(&Path, Node, &Args, Skip).await
                                 {
-                                    Ok(value) => value,
-                                    Err(error) if error.code == "workflow.paused" => break,
-                                    Err(error) if error.code == "workflow.waiting" => {
-                                        scheduled.insert(node.id.clone());
-                                        parked.insert(node.id.clone());
+                                    Ok(Value) => Value,
+                                    Err(Error) if Error.Code == "Workflow.Paused" => break,
+                                    Err(Error) if Error.Code == "Workflow.Waiting" => {
+                                        Scheduled.insert(Node.Id.clone());
+                                        Parked.insert(Node.Id.clone());
                                         continue;
                                     }
-                                    Err(error) => {
-                                        failure = Some(error);
+                                    Err(Error) => {
+                                        Failure = Some(Error);
                                         break;
                                     }
                                 };
-                                if skip {
-                                    outputs.insert(node.id.clone(), Value::Null);
+                                if Skip {
+                                    Outputs.insert(Node.Id.clone(), Value::Null);
                                     continue;
                                 }
-                                scheduled.insert(node.id.clone());
-                                let runner = self.clone();
-                                let session = session.clone();
-                                let node = node.clone();
-                                running.spawn(async move {
-                                    runner
-                                        .node(session, node, path, args, step.attempt, deadline)
+                                Scheduled.insert(Node.Id.clone());
+                                let Runner = self.clone();
+                                let Session = Session.clone();
+                                let Node = Node.clone();
+                                Running.spawn(async move {
+                                    Runner
+                                        .Node(Session, Node, Path, Args, Step.Attempt, Deadline)
                                         .await
                                 });
                             }
                         }
                     }
                 }
-                if failure.is_some() {
-                    control.cancel.cancel();
+                if Failure.is_some() {
+                    Control.Cancel.cancel();
                 }
-                if running.is_empty() {
-                    if let Some(error) = failure {
-                        return Err(error);
+                if Running.is_empty() {
+                    if let Some(Error) = Failure {
+                        return Err(Error);
                     }
-                    if outputs.len() == definition.nodes.len() {
-                        return self.scopeOutput(&definition, &input, &outputs);
+                    if Outputs.len() == Definition.Nodes.len() {
+                        return self.ScopeOutput(&Definition, &Input, &Outputs);
                     }
-                    if !parked.is_empty() {
-                        return Err(Fault::new("workflow.waiting", "Workflow has durable waits"));
+                    if !Parked.is_empty() {
+                        return Err(Fault::New("Workflow.Waiting", "Workflow has durable waits"));
                     }
                     // Paused: nothing runs and nothing may be dispatched.
                     tokio::select! {
-                        _ = readiness.changed() => {}
-                        _ = control.cancel.cancelled() => {}
-                        _ = tokio::time::sleep_until(deadline) => {}
+                        _ = Readiness.Changed() => {}
+                        _ = Control.Cancel.cancelled() => {}
+                        _ = tokio::time::sleep_until(Deadline) => {}
                     }
                 } else {
                     // A failed sibling never ends this loop early: dropping the set would
                     // abort node tasks between an effect and its recorded result.
                     tokio::select! {
-                        finished = running.join_next() => match finished {
-                            Some(Ok((id, Ok(value)))) => {
-                                scheduled.remove(&id);
-                                outputs.insert(id, value);
+                        Finished = Running.join_next() => match Finished {
+                            Some(Ok((Id, Ok(Value)))) => {
+                                Scheduled.remove(&Id);
+                                Outputs.insert(Id, Value);
                             }
-                            Some(Ok((id, Err(error)))) if error.code == "workflow.waiting" => {
-                                parked.insert(id);
+                            Some(Ok((Id, Err(Error)))) if Error.Code == "Workflow.Waiting" => {
+                                Parked.insert(Id);
                             }
-                            Some(Ok((id, Err(error)))) => {
-                                scheduled.remove(&id);
-                                failure.get_or_insert(error);
+                            Some(Ok((Id, Err(Error)))) => {
+                                Scheduled.remove(&Id);
+                                Failure.get_or_insert(Error);
                             }
-                            Some(Err(error)) => {
-                                failure.get_or_insert(diagnostic("workflow.task", error));
+                            Some(Err(Error)) => {
+                                Failure.get_or_insert(Diagnostic("Workflow.Task", Error));
                             }
                             None => {}
                         },
                         // After a failure only the remaining nodes are awaited.
-                        _ = readiness.changed(), if failure.is_none() => {}
-                        _ = control.cancel.cancelled(), if failure.is_none() => {}
-                        _ = tokio::time::sleep_until(deadline), if failure.is_none() => {}
-                        _ = tokio::time::sleep_until(wake.unwrap_or(deadline)), if failure.is_none() && wake.is_some() => {}
+                        _ = Readiness.Changed(), if Failure.is_none() => {}
+                        _ = Control.Cancel.cancelled(), if Failure.is_none() => {}
+                        _ = tokio::time::sleep_until(Deadline), if Failure.is_none() => {}
+                        _ = tokio::time::sleep_until(Wake.unwrap_or(Deadline)), if Failure.is_none() && Wake.is_some() => {}
                     }
                 }
             }
@@ -288,35 +288,35 @@ impl Runner {
     }
     /// Runs one reserved attempt and commits its final state. The step outcome
     /// is the committed one: a result that could not be recorded fails the scope.
-    async fn node(
+    async fn Node(
         self: Arc<Self>,
-        session: SessionContext,
-        node: WorkflowNode,
-        path: String,
-        input: Value,
-        attempt: u64,
-        parentDeadline: Instant,
+        Session: SessionContext,
+        Node: WorkflowNode,
+        Path: String,
+        Input: Value,
+        Attempt: u64,
+        ParentDeadline: Instant,
     ) -> (String, Result<Value>) {
-        let result = self
+        let Result = self
             .clone()
-            .attempt(
-                session.clone(),
-                &node,
-                &path,
-                input,
-                attempt,
-                parentDeadline,
+            .Attempt(
+                Session.clone(),
+                &Node,
+                &Path,
+                Input,
+                Attempt,
+                ParentDeadline,
             )
             .await;
-        if let Err(failure) = &result {
+        if let Err(Failure) = &Result {
             match self
-                .retryFailure(&session, &node, &path, attempt, parentDeadline, failure)
+                .RetryFailure(&Session, &Node, &Path, Attempt, ParentDeadline, Failure)
                 .await
             {
                 Ok(true) => {
                     return (
-                        node.id,
-                        Err(Fault::new("workflow.waiting", "Retry wakeup is durable")),
+                        Node.Id,
+                        Err(Fault::New("Workflow.Waiting", "Retry wakeup is durable")),
                     );
                 }
                 Ok(false) => {}
@@ -324,177 +324,177 @@ impl Runner {
                 // The step keeps its own failure; the rejected retry stays
                 // observable on it. A store that cannot record the failure
                 // either reports that error instead.
-                Err(error) => {
-                    let failure = failure.clone().param("retryRejected", error.code.clone());
-                    let recorded = self
-                        .journal
-                        .finish(&path, attempt, &Err(failure.clone()))
+                Err(Error) => {
+                    let Failure = Failure.clone().Param("RetryRejected", Error.Code.clone());
+                    let Recorded = self
+                        .Journal
+                        .Finish(&Path, Attempt, &Err(Failure.clone()))
                         .await;
-                    return (node.id, recorded.and(Err(failure)));
+                    return (Node.Id, Recorded.and(Err(Failure)));
                 }
             }
         }
-        let recorded = self.journal.finish(&path, attempt, &result).await;
-        (node.id, recorded.and(result))
+        let Recorded = self.Journal.Finish(&Path, Attempt, &Result).await;
+        (Node.Id, Recorded.and(Result))
     }
-    async fn attempt(
+    async fn Attempt(
         self: Arc<Self>,
-        mut session: SessionContext,
-        node: &WorkflowNode,
-        path: &str,
-        input: Value,
-        attempt: u64,
-        parentDeadline: Instant,
+        mut Session: SessionContext,
+        Node: &WorkflowNode,
+        Path: &str,
+        Input: Value,
+        Attempt: u64,
+        ParentDeadline: Instant,
     ) -> Result<Value> {
-        let entry = self.registry.entry(&node.kind)?.clone();
-        let resolved = self.registry.resolve(node)?;
-        let composition = entry.executor.composition(&node.config)?;
-        let control = Arc::new(Control {
-            cancel: session.control.cancel.child_token(),
+        let Entry = self.Registry.Entry(&Node.Kind)?.clone();
+        let Resolved = self.Registry.Resolve(Node)?;
+        let Composition = Entry.Executor.Composition(&Node.Config)?;
+        let Control = Arc::new(Control {
+            Cancel: Session.Control.Cancel.child_token(),
             ..Control::default()
         });
-        session.control = control.clone();
-        let remaining = self.journal.remaining(path, node.timeoutSeconds).await?;
-        let deadline = parentDeadline.min(Instant::now() + remaining);
-        let context = NodeContext {
-            session: session.clone(),
-            workflowId: self.workflowId.clone(),
-            nodeId: node.id.clone(),
-            stepPath: path.to_owned(),
-            attempt,
-            deadline,
+        Session.Control = Control.clone();
+        let Remaining = self.Journal.Remaining(Path, Node.TimeoutSeconds).await?;
+        let Deadline = ParentDeadline.min(Instant::now() + Remaining);
+        let Context = NodeContext {
+            Session: Session.clone(),
+            WorkflowId: self.WorkflowId.clone(),
+            NodeId: Node.Id.clone(),
+            StepPath: Path.to_owned(),
+            Attempt,
+            Deadline,
         };
         // Containers drain their children and effect executors settle their own
         // journal before returning, so both are awaited after cancellation.
-        let drains = composition.is_some() || entry.spec.sideEffect != SideEffect::None;
+        let Drains = Composition.is_some() || Entry.Spec.SideEffect != SideEffect::None;
         // End the operation's lifetime before acquiring journal resources. A
         // cancelled read-only future can still own a pending database write.
-        let operation = async {
-            self.registry
-                .schema(&resolved.inputSchema)?
-                .validate(&input)
-                .map_err(|error| diagnostic("workflow.nodeInput", error))?;
-            let value = match composition {
+        let Operation = async {
+            self.Registry
+                .Schema(&Resolved.InputSchema)?
+                .validate(&Input)
+                .map_err(|Error| Diagnostic("Workflow.NodeInput", Error))?;
+            let Value = match Composition {
                 None => {
                     // Containers never acquire these permits. All descendant leaves share them.
-                    let _permit = tokio::select! {
-                        permit=self.slots.clone().acquire_owned()=>permit.map_err(|_|Fault::new("workflow.stopping","Workflow scheduler stopped"))?,
-                        _=control.cancel.cancelled()=>return Err(Fault::cancelled())
+                    let _Permit = tokio::select! {
+                        Permit=self.Slots.clone().acquire_owned()=>Permit.map_err(|_|Fault::New("Workflow.Stopping","Workflow scheduler stopped"))?,
+                        _=Control.Cancel.cancelled()=>return Err(Fault::Cancelled())
                     };
-                    entry
-                        .executor
-                        .execute(&context, &node.config, &input)
+                    Entry
+                        .Executor
+                        .Execute(&Context, &Node.Config, &Input)
                         .await?
                 }
-                Some(Composition::Subflow { workflow }) => {
-                    let child = self
-                        .plan
-                        .bindings
-                        .get(&workflow)
+                Some(Composition::Subflow { Workflow }) => {
+                    let Child = self
+                        .Plan
+                        .Bindings
+                        .get(&Workflow)
                         .ok_or_else(|| {
-                            Fault::new(
-                                "workflow.notBound",
+                            Fault::New(
+                                "Workflow.NotBound",
                                 "Child workflow is absent from the approved plan",
                             )
                         })?
                         .clone();
                     self.clone()
-                        .scope(
-                            session.clone(),
-                            child,
-                            input.clone(),
-                            path.to_owned(),
-                            deadline,
+                        .Scope(
+                            Session.clone(),
+                            Child,
+                            Input.clone(),
+                            Path.to_owned(),
+                            Deadline,
                         )
                         .await?
                 }
-                Some(Composition::ForEach { workflow, maxItems }) => {
-                    let items = input
+                Some(Composition::ForEach { Workflow, MaxItems }) => {
+                    let Items = Input
                         .as_array()
-                        .filter(|items| items.len() <= maxItems as usize)
+                        .filter(|Items| Items.len() <= MaxItems as usize)
                         .ok_or_else(|| {
-                            Fault::new(
-                                "workflow.items",
+                            Fault::New(
+                                "Workflow.Items",
                                 "Collection input exceeds its item limit or is not an array",
                             )
                         })?;
-                    let child = self
-                        .plan
-                        .bindings
-                        .get(&workflow)
+                    let Child = self
+                        .Plan
+                        .Bindings
+                        .get(&Workflow)
                         .ok_or_else(|| {
-                            Fault::new(
-                                "workflow.notBound",
+                            Fault::New(
+                                "Workflow.NotBound",
                                 "Child workflow is absent from the approved plan",
                             )
                         })?
                         .clone();
-                    let mut outputs = Vec::new();
-                    let mut bytes = 2;
-                    for (index, item) in items.iter().enumerate() {
-                        if control.cancel.is_cancelled() {
-                            return Err(Fault::cancelled());
+                    let mut Outputs = Vec::new();
+                    let mut Bytes = 2;
+                    for (Index, Item) in Items.iter().enumerate() {
+                        if Control.Cancel.is_cancelled() {
+                            return Err(Fault::Cancelled());
                         }
-                        let value = self
+                        let Value = self
                             .clone()
-                            .scope(
-                                session.clone(),
-                                child.clone(),
-                                item.clone(),
-                                join(path, &index.to_string())?,
-                                deadline,
+                            .Scope(
+                                Session.clone(),
+                                Child.clone(),
+                                Item.clone(),
+                                Join(Path, &Index.to_string())?,
+                                Deadline,
                             )
                             .await?;
-                        bytes += crate::StableJson::toVec(&value).expect("JSON").len()
-                            + usize::from(index > 0);
-                        if bytes > VALUE_LIMIT {
-                            return Err(Fault::new(
-                                "workflow.valueLimit",
+                        Bytes += crate::StableJson::ToVec(&Value).expect("JSON").len()
+                            + usize::from(Index > 0);
+                        if Bytes > ValueLimit {
+                            return Err(Fault::New(
+                                "Workflow.ValueLimit",
                                 format!(
                                     "Collection result exceeds {}",
-                                    crate::Limits::byteSize(VALUE_LIMIT)
+                                    crate::Limits::ByteSize(ValueLimit)
                                 ),
                             ));
                         }
-                        outputs.push(value);
+                        Outputs.push(Value);
                     }
-                    Value::Array(outputs)
+                    Value::Array(Outputs)
                 }
                 Some(Composition::Loop {
-                    workflow,
-                    maxIterations,
-                    stateSchema,
+                    Workflow,
+                    MaxIterations,
+                    StateSchema,
                 }) => {
-                    let child = self
-                        .plan
-                        .bindings
-                        .get(&workflow)
+                    let Child = self
+                        .Plan
+                        .Bindings
+                        .get(&Workflow)
                         .ok_or_else(|| {
-                            Fault::new(
-                                "workflow.notBound",
+                            Fault::New(
+                                "Workflow.NotBound",
                                 "Loop body is absent from the approved plan",
                             )
                         })?
                         .clone();
                     self.clone()
-                        .feedback(&context, child, input.clone(), stateSchema, maxIterations)
+                        .Feedback(&Context, Child, Input.clone(), StateSchema, MaxIterations)
                         .await?
                 }
             };
-            bounded(&value)?;
-            self.registry
-                .schema(&resolved.outputSchema)?
-                .validate(&value)
-                .map_err(|error| diagnostic("workflow.nodeOutput", error))?;
-            Ok(value)
+            Bounded(&Value)?;
+            self.Registry
+                .Schema(&Resolved.OutputSchema)?
+                .validate(&Value)
+                .map_err(|Error| Diagnostic("Workflow.NodeOutput", Error))?;
+            Ok(Value)
         };
-        let operation = std::panic::AssertUnwindSafe(operation).catch_unwind();
-        tokio::pin!(operation);
-        let settled = |result: std::thread::Result<Result<Value>>| {
+        let Operation = std::panic::AssertUnwindSafe(Operation).catch_unwind();
+        tokio::pin!(Operation);
+        let Settled = |Result: std::thread::Result<Result<Value>>| {
             // A panic of the node executor becomes the fault of its step.
-            result.unwrap_or_else(|_| {
-                Err(Fault::new(
-                    "workflow.executorPanic",
+            Result.unwrap_or_else(|_| {
+                Err(Fault::New(
+                    "Workflow.ExecutorPanic",
                     "Node executor panicked",
                 ))
             })
@@ -503,22 +503,22 @@ impl Runner {
         // output are facts, whatever interrupted the wait. Only an operation
         // that ended without a value takes the interrupting fault.
         tokio::select! {
-            result = &mut operation => settled(result),
-            _ = control.cancel.cancelled() => {
-                let interrupted = Fault::cancelled();
-                if drains {
-                    settled(operation.await).map_err(|_| interrupted)
+            Result = &mut Operation => Settled(Result),
+            _ = Control.Cancel.cancelled() => {
+                let Interrupted = Fault::Cancelled();
+                if Drains {
+                    Settled(Operation.await).map_err(|_| Interrupted)
                 } else {
-                    Err(interrupted)
+                    Err(Interrupted)
                 }
             }
-            _ = tokio::time::sleep_until(deadline) => {
-                control.cancel.cancel();
-                let interrupted = Fault::new("workflow.stepTimeout", "Step deadline reached");
-                if drains {
-                    settled(operation.await).map_err(|_| interrupted)
+            _ = tokio::time::sleep_until(Deadline) => {
+                Control.Cancel.cancel();
+                let Interrupted = Fault::New("Workflow.StepTimeout", "Step deadline reached");
+                if Drains {
+                    Settled(Operation.await).map_err(|_| Interrupted)
                 } else {
-                    Err(interrupted)
+                    Err(Interrupted)
                 }
             }
         }

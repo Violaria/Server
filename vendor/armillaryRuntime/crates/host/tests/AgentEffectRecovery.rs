@@ -1,6 +1,6 @@
 use ArmillaryCore::{
     AgentJournal, Control, EventSink, Journal, LanguageModel, ModelOutput, Runtime, SessionContext,
-    ToolHost, ToolSpec, textMessage,
+    TextMessage, ToolHost, ToolSpec,
 };
 use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
@@ -11,51 +11,51 @@ use tokio_util::sync::CancellationToken;
 struct FinalModel;
 #[async_trait::async_trait]
 impl LanguageModel for FinalModel {
-    async fn generate(
+    async fn Generate(
         &self,
         _: &SessionContext,
-        messages: &[Message],
+        Messages: &[Message],
         _: &[ToolSpec],
         _: u64,
         _: &dyn EventSink,
     ) -> ArmillaryCore::Result<ModelOutput> {
         assert_eq!(
-            messages
+            Messages
                 .iter()
-                .filter(|message| message.role == "tool")
+                .filter(|Message| Message.Role == "Tool")
                 .count(),
             1
         );
         Ok(ModelOutput {
-            message: textMessage("assistant", "Recovered from the confirmed effect receipt"),
-            outputTokens: 3,
+            Message: TextMessage("Assistant", "Recovered from the confirmed effect receipt"),
+            OutputTokens: 3,
         })
     }
 }
 struct NoDispatch {
-    definitions: Vec<ToolSpec>,
+    Definitions: Vec<ToolSpec>,
 }
 #[async_trait::async_trait]
 impl ToolHost for NoDispatch {
-    fn describe(&self) -> Vec<ToolSpec> {
-        self.definitions.clone()
+    fn Describe(&self) -> Vec<ToolSpec> {
+        self.Definitions.clone()
     }
-    fn validate(&self, call: &ToolCall) -> ArmillaryCore::Result<ToolSpec> {
+    fn Validate(&self, Call: &ToolCall) -> ArmillaryCore::Result<ToolSpec> {
         Ok(self
-            .definitions
+            .Definitions
             .iter()
-            .find(|definition| definition.name == call.name)
+            .find(|Definition| Definition.Name == Call.Name)
             .unwrap()
             .clone())
     }
-    async fn prepare(
+    async fn Prepare(
         &self,
         _: &SessionContext,
         _: &ToolCall,
     ) -> ArmillaryCore::Result<Option<ToolPreview>> {
         panic!("Confirmed tool must bypass preparation")
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
         _: &SessionContext,
         _: &ToolCall,
@@ -64,381 +64,381 @@ impl ToolHost for NoDispatch {
         panic!("Effect must never be executed twice")
     }
 }
-fn roleArchive() -> MemoryArchiveDefinition {
-    serde_json::from_value(json!({"id":"role","revision":1,"identity":{"authority":"fixture","spaceId":"researcher"},"scope":{"kind":"agentRole","key":"researcher"},"workspaceIds":["w"],"maxSourceBytes":65536,"maxTotalBytes":1048576,"maxVersions":100})).unwrap()
+fn RoleArchive() -> MemoryArchiveDefinition {
+    serde_json::from_value(json!({"Id":"role","Revision":1,"Identity":{"Authority":"Fixture","SpaceId":"researcher"},"Scope":{"Kind":"AgentRole","Key":"researcher"},"WorkspaceIds":["w"],"MaxSourceBytes":65536,"MaxTotalBytes":1048576,"MaxVersions":100})).unwrap()
 }
-async fn child(path: &Path, phase: &str) {
-    let workspace = Workspace::open(path).unwrap();
-    let fingerprint = workspace.fingerprint().unwrap();
-    let tools = Tools::new(
-        BTreeMap::from([("w".into(), workspace)]),
+async fn Child(Path: &Path, Phase: &str) {
+    let Workspace = Workspace::Open(Path).unwrap();
+    let Fingerprint = Workspace.Fingerprint().unwrap();
+    let Tools = Tools::New(
+        BTreeMap::from([("w".into(), Workspace)]),
         Workers::default(),
         "Read text".into(),
     )
     .unwrap()
-    .withFileTools(BTreeMap::from([(
+    .WithFileTools(BTreeMap::from([(
         "Write".into(),
         "Write a versioned file".into(),
     )]))
     .unwrap();
-    let store = Store::open(&path.join("data")).await.unwrap();
-    let mut snapshot: SessionSnapshot =
+    let Store = Store::Open(&Path.join("data")).await.unwrap();
+    let mut Snapshot: SessionSnapshot =
         serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
-    snapshot.workspaceFingerprint = Some(fingerprint);
-    snapshot.toolDefinitions = tools.describe();
-    snapshot.recipe.permissions.allowedTools = vec!["Read".into(), "Write".into()];
-    snapshot.recipe.permissions.requireApproval = vec!["Write".into()];
-    snapshot
-        .agentDefinitions
+    Snapshot.WorkspaceFingerprint = Some(Fingerprint);
+    Snapshot.ToolDefinitions = Tools.Describe();
+    Snapshot.Recipe.Permissions.AllowedTools = vec!["Read".into(), "Write".into()];
+    Snapshot.Recipe.Permissions.RequireApproval = vec!["Write".into()];
+    Snapshot
+        .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("research")
+        .get_mut("Research")
         .unwrap()
-        .definition
-        .tools = vec!["Write".into()];
-    let role = snapshot
-        .agentDefinitions
+        .Definition
+        .Tools = vec!["Write".into()];
+    let Role = Snapshot
+        .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("research")
+        .get_mut("Research")
         .unwrap();
-    role.definition.sourceMemory=Some(serde_json::from_value(json!({"bindings":{"role":{"archive":{"id":"role","revision":1},"policy":{"revision":1,"visibleMessages":true,"assistantText":false,"toolResults":true,"maxRecordBytes":65536}}}})).unwrap());
-    role.memoryArchives = Some(BTreeMap::from([("role".into(), roleArchive())]));
-    store
-        .createSession(
+    Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"Role":{"Archive":{"Id":"role","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":65536}}}})).unwrap());
+    Role.MemoryArchives = Some(BTreeMap::from([("role".into(), RoleArchive())]));
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let request=serde_json::from_value(json!({"agent":"research","input":"write proof","origin":{"kind":"host"},"budget":{"maxTurns":8,"maxOutputTokens":4096,"maxTokensPerTurn":512,"timeoutSeconds":300},"contextMode":"empty","mode":"background"})).unwrap();
-    let acceptance = store.acceptAgent("s", "start", &request).await.unwrap();
-    store
-        .claimAgentExecution("s", &acceptance.agentId, &acceptance.executionId)
+    let Request=serde_json::from_value(json!({"Agent":"Research","Input":"write proof","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Acceptance = Store.AcceptAgent("s", "start", &Request).await.unwrap();
+    Store
+        .ClaimAgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
     std::fs::write(
-        path.join("acceptance.json"),
-        ArmillaryCore::StableJson::toVec(&acceptance).unwrap(),
+        Path.join("acceptance.json"),
+        ArmillaryCore::StableJson::ToVec(&Acceptance).unwrap(),
     )
     .unwrap();
-    let control = Arc::new(Control::default());
-    let snapshot = store
-        .agentExecutionSnapshot("s", &acceptance.agentId, &acceptance.executionId)
+    let Control = Arc::new(Control::default());
+    let Snapshot = Store
+        .AgentExecutionSnapshot("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: "s".into(),
-        runId: acceptance.executionId.clone(),
-        workspaceId: "w".into(),
-        snapshot,
-        control: control.clone(),
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: "s".into(),
+        RunId: Acceptance.ExecutionId.clone(),
+        WorkspaceId: "w".into(),
+        Snapshot,
+        Control: Control.clone(),
     };
-    let journal = store
-        .agentJournal(
+    let Journal = Store
+        .AgentJournal(
             "s",
-            &acceptance.agentId,
-            &acceptance.executionId,
-            control.cancel.clone(),
+            &Acceptance.AgentId,
+            &Acceptance.ExecutionId,
+            Control.Cancel.clone(),
         )
         .await
         .unwrap();
-    let call = ToolCall {
-        id: "write".into(),
-        name: "Write".into(),
-        arguments: json!({"path":"proof.txt","expectedVersion":"missing","content":"one durable filesystem effect 星"}),
+    let Call = ToolCall {
+        Id: "write".into(),
+        Name: "Write".into(),
+        Arguments: json!({"Path":"proof.txt","ExpectedVersion":"missing","Content":"one durable filesystem effect 星"}),
     };
-    let mut message = textMessage("assistant", "");
-    message.blocks[0] = ContentBlock {
-        kind: "toolCall".into(),
-        text: None,
-        toolCall: Some(call.clone()),
-        toolResult: None,
-        artifact: None,
-        nativeTool: None,
+    let mut Message = TextMessage("Assistant", "");
+    Message.Blocks[0] = ContentBlock {
+        Kind: "ToolCall".into(),
+        Text: None,
+        ToolCall: Some(Call.clone()),
+        ToolResult: None,
+        Artifact: None,
+        NativeTool: None,
     };
-    let sample = journal.reserveModel(64).await.unwrap();
-    journal
-        .commitModel(
-            &sample,
+    let Sample = Journal.ReserveModel(64).await.unwrap();
+    Journal
+        .CommitModel(
+            &Sample,
             &ModelOutput {
-                message,
-                outputTokens: 8,
+                Message,
+                OutputTokens: 8,
             },
         )
         .await
         .unwrap();
-    let preview = tools.prepare(&context, &call).await.unwrap().unwrap();
-    let spec = tools.validateFor(&context, &call).unwrap();
-    let approvalTask = {
-        let journal = journal.clone();
-        let call = call.clone();
-        let preview = preview.clone();
+    let Preview = Tools.Prepare(&Context, &Call).await.unwrap().unwrap();
+    let Spec = Tools.ValidateFor(&Context, &Call).unwrap();
+    let ApprovalTask = {
+        let Journal = Journal.clone();
+        let Call = Call.clone();
+        let Preview = Preview.clone();
         tokio::spawn(async move {
-            journal
-                .approval(
-                    &call,
-                    Some(&preview),
-                    &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+            Journal
+                .Approval(
+                    &Call,
+                    Some(&Preview),
+                    &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
                     None,
                     &CancellationToken::new(),
                 )
                 .await
         })
     };
-    let approval = tokio::time::timeout(Duration::from_secs(5), async {
+    let Approval = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if let Some(approval) = store
-                .agentActivities("s", &acceptance.agentId, &acceptance.executionId, 0)
+            if let Some(Approval) = Store
+                .AgentActivities("s", &Acceptance.AgentId, &Acceptance.ExecutionId, 0)
                 .await
                 .unwrap()
-                .items
+                .Items
                 .into_iter()
-                .find_map(|value| value.approval)
+                .find_map(|Value| Value.Approval)
             {
-                break approval;
+                break Approval;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    store
-        .decideAgentApproval(
+    Store
+        .DecideAgentApproval(
             "s",
-            &acceptance.agentId,
-            &acceptance.executionId,
-            &approval.id,
+            &Acceptance.AgentId,
+            &Acceptance.ExecutionId,
+            &Approval.Id,
             &ApprovalDecision {
-                decision: "approve".into(),
-                previewDigest: Some(preview.Digest().into()),
-                remember: None,
-                answers: None,
+                Decision: "Approve".into(),
+                PreviewDigest: Some(Preview.Digest().into()),
+                Remember: None,
+                Answers: None,
             },
             None,
         )
         .await
         .unwrap();
-    assert!(approvalTask.await.unwrap().unwrap());
-    journal
-        .beginPreparedCall(
-            &call,
-            &spec.sideEffect,
-            Some(&preview),
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+    assert!(ApprovalTask.await.unwrap().unwrap());
+    Journal
+        .BeginPreparedCall(
+            &Call,
+            &Spec.SideEffect,
+            Some(&Preview),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
         )
         .await
         .unwrap();
-    if phase == "intent" {
+    if Phase == "intent" {
         std::process::exit(73);
     }
-    let result = tools
-        .invokePrepared(&context, &call, Some(&preview), journal.as_ref())
+    let Result = Tools
+        .InvokePrepared(&Context, &Call, Some(&Preview), Journal.as_ref())
         .await
         .unwrap();
-    assert!(!result.isError);
-    assert!(result.receipt.is_some());
+    assert!(!Result.IsError);
+    assert!(Result.Receipt.is_some());
     std::fs::write(
-        path.join("result.json"),
-        ArmillaryCore::StableJson::toVec(&result).unwrap(),
+        Path.join("result.json"),
+        ArmillaryCore::StableJson::ToVec(&Result).unwrap(),
     )
     .unwrap();
-    if phase == "result" {
-        journal.recordCallResult(&result).await.unwrap();
+    if Phase == "result" {
+        Journal.RecordCallResult(&Result).await.unwrap();
     }
     std::process::exit(73);
 }
 #[tokio::test]
-async fn effectExitChild() {
-    if let Some(path) = std::env::var_os("ARMILLARY_AGENT_EFFECT_DIR") {
-        child(
-            Path::new(&path),
+async fn EffectExitChild() {
+    if let Some(Path) = std::env::var_os("ARMILLARY_AGENT_EFFECT_DIR") {
+        Child(
+            Path::new(&Path),
             &std::env::var("ARMILLARY_AGENT_EFFECT_PHASE").unwrap(),
         )
         .await;
     }
 }
 #[tokio::test]
-async fn actualAgentEffectExitRequiresReconciliationOrReusesConfirmedResult() {
-    for phase in ["intent", "dispatch", "result"] {
-        let dir = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "effectExitChild", "--nocapture"])
-            .env("ARMILLARY_AGENT_EFFECT_DIR", dir.path())
-            .env("ARMILLARY_AGENT_EFFECT_PHASE", phase)
+async fn ActualAgentEffectExitRequiresReconciliationOrReusesConfirmedResult() {
+    for Phase in ["intent", "Dispatch", "result"] {
+        let Dir = tempfile::tempdir().unwrap();
+        let Status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "EffectExitChild", "--nocapture"])
+            .env("ARMILLARY_AGENT_EFFECT_DIR", Dir.path())
+            .env("ARMILLARY_AGENT_EFFECT_PHASE", Phase)
             .status()
             .unwrap();
-        assert_eq!(status.code(), Some(73));
-        let agentAcceptance: AgentAcceptance =
-            serde_json::from_slice(&std::fs::read(dir.path().join("acceptance.json")).unwrap())
+        assert_eq!(Status.code(), Some(73));
+        let AgentAcceptance: AgentAcceptance =
+            serde_json::from_slice(&std::fs::read(Dir.path().join("acceptance.json")).unwrap())
                 .unwrap();
-        let store = Store::open(&dir.path().join("data")).await.unwrap();
-        store.recover().await.unwrap();
-        let before = store
-            .agentExecution("s", &agentAcceptance.agentId, &agentAcceptance.executionId)
+        let Store = Store::Open(&Dir.path().join("data")).await.unwrap();
+        Store.Recover().await.unwrap();
+        let Before = Store
+            .AgentExecution("s", &AgentAcceptance.AgentId, &AgentAcceptance.ExecutionId)
             .await
             .unwrap();
-        assert_eq!(before.usage.ownTokens, 8);
-        let bytes = std::fs::read(dir.path().join("proof.txt")).ok();
-        assert_eq!(bytes.is_some(), phase != "intent");
-        if phase != "result" {
-            assert_eq!(before.state, AgentExecutionState::ReconcileRequired);
+        assert_eq!(Before.Usage.OwnTokens, 8);
+        let Bytes = std::fs::read(Dir.path().join("proof.txt")).ok();
+        assert_eq!(Bytes.is_some(), Phase != "intent");
+        if Phase != "result" {
+            assert_eq!(Before.State, AgentExecutionState::ReconcileRequired);
             assert_eq!(
-                store
-                    .recoverAgentExecution(
+                Store
+                    .RecoverAgentExecution(
                         "s",
-                        &agentAcceptance.agentId,
-                        &agentAcceptance.executionId,
+                        &AgentAcceptance.AgentId,
+                        &AgentAcceptance.ExecutionId,
                         "cannot-bypass"
                     )
                     .await
                     .unwrap_err()
-                    .code,
-                "agent.reconcileRequired"
+                    .Code,
+                "Agent.ReconcileRequired"
             );
-            let result = if phase == "intent" {
+            let Result = if Phase == "intent" {
                 ToolResult {
-                    skill: None,
-                    callId: "write".into(),
-                    name: "Write".into(),
-                    content: json!({"verified":"file absent; effect did not happen"}),
-                    isError: true,
-                    artifacts: vec![],
-                    receipt: None,
+                    Skill: None,
+                    CallId: "write".into(),
+                    Name: "Write".into(),
+                    Content: json!({"verified":"file absent; effect did not happen"}),
+                    IsError: true,
+                    Artifacts: vec![],
+                    Receipt: None,
                 }
             } else {
-                serde_json::from_slice(&std::fs::read(dir.path().join("result.json")).unwrap())
+                serde_json::from_slice(&std::fs::read(Dir.path().join("result.json")).unwrap())
                     .unwrap()
             };
-            let request = AgentReconcileRequest {
-                activityId: "write".into(),
-                result,
-                note: "Inspected the filesystem and compared the durable approved preview".into(),
+            let Request = AgentReconcileRequest {
+                ActivityId: "write".into(),
+                Result,
+                Note: "Inspected the filesystem and compared the durable approved preview".into(),
             };
-            let confirmed = store
-                .reconcileAgentActivityKeyed(
+            let Confirmed = Store
+                .ReconcileAgentActivityKeyed(
                     "s",
-                    &agentAcceptance.agentId,
-                    &agentAcceptance.executionId,
+                    &AgentAcceptance.AgentId,
+                    &AgentAcceptance.ExecutionId,
                     "investigated",
-                    &request,
+                    &Request,
                 )
                 .await
                 .unwrap();
             assert_eq!(
-                store
-                    .reconcileAgentActivityKeyed(
+                Store
+                    .ReconcileAgentActivityKeyed(
                         "s",
-                        &agentAcceptance.agentId,
-                        &agentAcceptance.executionId,
+                        &AgentAcceptance.AgentId,
+                        &AgentAcceptance.ExecutionId,
                         "investigated",
-                        &request
+                        &Request
                     )
                     .await
                     .unwrap(),
-                confirmed
+                Confirmed
             );
         } else {
-            assert_eq!(before.state, AgentExecutionState::Interrupted);
+            assert_eq!(Before.State, AgentExecutionState::Interrupted);
         }
-        let recovered = store
-            .recoverAgentExecution(
+        let Recovered = Store
+            .RecoverAgentExecution(
                 "s",
-                &agentAcceptance.agentId,
-                &agentAcceptance.executionId,
+                &AgentAcceptance.AgentId,
+                &AgentAcceptance.ExecutionId,
                 "recover",
             )
             .await
             .unwrap();
-        assert_eq!(recovered.deadlineAt, before.deadlineAt);
-        store
-            .claimAgentExecution("s", &agentAcceptance.agentId, &agentAcceptance.executionId)
+        assert_eq!(Recovered.DeadlineAt, Before.DeadlineAt);
+        Store
+            .ClaimAgentExecution("s", &AgentAcceptance.AgentId, &AgentAcceptance.ExecutionId)
             .await
             .unwrap();
-        let control = Arc::new(Control::default());
-        let journal = store
-            .agentJournal(
+        let Control = Arc::new(Control::default());
+        let Journal = Store
+            .AgentJournal(
                 "s",
-                &agentAcceptance.agentId,
-                &agentAcceptance.executionId,
-                control.cancel.clone(),
+                &AgentAcceptance.AgentId,
+                &AgentAcceptance.ExecutionId,
+                Control.Cancel.clone(),
             )
             .await
             .unwrap();
-        let context = SessionContext {
-            worktreeId: None,
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            modelControls: None,
-            sessionId: "s".into(),
-            runId: agentAcceptance.executionId.clone(),
-            workspaceId: "w".into(),
-            snapshot: store
-                .agentExecutionSnapshot("s", &agentAcceptance.agentId, &agentAcceptance.executionId)
+        let Context = SessionContext {
+            WorktreeId: None,
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            ModelControls: None,
+            SessionId: "s".into(),
+            RunId: AgentAcceptance.ExecutionId.clone(),
+            WorkspaceId: "w".into(),
+            Snapshot: Store
+                .AgentExecutionSnapshot("s", &AgentAcceptance.AgentId, &AgentAcceptance.ExecutionId)
                 .await
                 .unwrap(),
-            control,
+            Control,
         };
         Runtime {
-            model: Arc::new(FinalModel),
-            tools: Arc::new(NoDispatch {
-                definitions: context.snapshot.toolDefinitions.clone(),
+            Model: Arc::new(FinalModel),
+            Tools: Arc::new(NoDispatch {
+                Definitions: Context.Snapshot.ToolDefinitions.clone(),
             }),
-            hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+            Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
         }
-        .runAgent(&context, journal.as_ref(), 64)
+        .RunAgent(&Context, Journal.as_ref(), 64)
         .await
         .unwrap();
-        journal
-            .finishExecution(AgentExecutionState::Completed, None)
+        Journal
+            .FinishExecution(AgentExecutionState::Completed, None)
             .await
             .unwrap();
-        assert_eq!(std::fs::read(dir.path().join("proof.txt")).ok(), bytes);
-        let finalView = store
-            .agentExecution("s", &agentAcceptance.agentId, &agentAcceptance.executionId)
+        assert_eq!(std::fs::read(Dir.path().join("proof.txt")).ok(), Bytes);
+        let FinalView = Store
+            .AgentExecution("s", &AgentAcceptance.AgentId, &AgentAcceptance.ExecutionId)
             .await
             .unwrap();
-        assert_eq!(finalView.usage.ownTokens, 11);
+        assert_eq!(FinalView.Usage.OwnTokens, 11);
         // Capture accepted private input and the confirmed effect without dispatching it again,
         // including the receipt created by post-crash reconciliation.
-        while let Some(lease) = store.claimMemoryCapture(0, 1000).await.unwrap() {
+        while let Some(Lease) = Store.ClaimMemoryCapture(0, 1000).await.unwrap() {
             assert_eq!(
-                store.completeMemoryCapture(&lease, 0).await.unwrap().state,
+                Store.CompleteMemoryCapture(&Lease, 0).await.unwrap().State,
                 MemoryCaptureState::Captured
             );
         }
-        let captures = store.memoryCaptures(&roleArchive(), "w").await.unwrap();
-        assert_eq!(captures.items.len(), 2);
+        let Captures = Store.MemoryCaptures(&RoleArchive(), "w").await.unwrap();
+        assert_eq!(Captures.Items.len(), 2);
         assert_eq!(
-            captures
-                .items
+            Captures
+                .Items
                 .iter()
-                .filter(|capture| capture.provenance.kind == MemorySourceKind::ToolResult)
+                .filter(|Capture| Capture.Provenance.Kind == MemorySourceKind::ToolResult)
                 .count(),
             1
         );
-        assert!(captures.items.iter().all(|capture|matches!(&capture.provenance.execution,Some(MemoryExecutionScope::Agent(scope)) if scope.executionId==agentAcceptance.executionId && scope.agentId==agentAcceptance.agentId)));
-        let backup = dir.path().join("backup");
-        store.backup(&backup).await.unwrap();
-        let restored = dir.path().join("restored");
-        Store::restore(&backup, &restored).await.unwrap();
-        let restored = Store::open(&restored).await.unwrap();
+        assert!(Captures.Items.iter().all(|Capture|matches!(&Capture.Provenance.Execution,Some(MemoryExecutionScope::Agent(Scope)) if Scope.ExecutionId==AgentAcceptance.ExecutionId && Scope.AgentId==AgentAcceptance.AgentId)));
+        let Backup = Dir.path().join("backup");
+        Store.Backup(&Backup).await.unwrap();
+        let Restored = Dir.path().join("restored");
+        Store::Restore(&Backup, &Restored).await.unwrap();
+        let Restored = Store::Open(&Restored).await.unwrap();
         assert_eq!(
-            restored.memoryCaptures(&roleArchive(), "w").await.unwrap(),
-            captures
+            Restored.MemoryCaptures(&RoleArchive(), "w").await.unwrap(),
+            Captures
         );
         assert_eq!(
-            restored
-                .agentExecution("s", &agentAcceptance.agentId, &agentAcceptance.executionId)
+            Restored
+                .AgentExecution("s", &AgentAcceptance.AgentId, &AgentAcceptance.ExecutionId)
                 .await
                 .unwrap(),
-            finalView
+            FinalView
         );
     }
 }

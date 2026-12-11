@@ -1,653 +1,653 @@
 use super::*;
 use ArmillaryCore::Gateway::Health::*;
 
-async fn configured(
-    fallback: bool,
-    quota: bool,
+async fn Configured(
+    Fallback: bool,
+    Quota: bool,
 ) -> (tempfile::TempDir, Store, GatewayRouteSnapshot) {
-    let (dir, store, mut snapshot) = setup("priority", quota).await;
-    snapshot.policy.revision = 2;
-    snapshot.policy.retry.maxAttempts = 3;
-    snapshot.policy.retry.allowFallback = fallback;
-    snapshot.policy.retry.backoffMs = Some(50);
-    snapshot.route.revision = 2;
-    snapshot.route.policy.revision = 2;
-    store
-        .publishGatewayConfiguration(&publish("policy2", "policies", json!(snapshot.policy)))
+    let (Dir, Store, mut Snapshot) = Setup("Priority", Quota).await;
+    Snapshot.Policy.Revision = 2;
+    Snapshot.Policy.Retry.MaxAttempts = 3;
+    Snapshot.Policy.Retry.AllowFallback = Fallback;
+    Snapshot.Policy.Retry.BackoffMs = Some(50);
+    Snapshot.Route.Revision = 2;
+    Snapshot.Route.Policy.Revision = 2;
+    Store
+        .PublishGatewayConfiguration(&Publish("policy2", "Policies", json!(Snapshot.Policy)))
         .await
         .unwrap();
-    store
-        .publishGatewayConfiguration(&publish("route2", "routes", json!(snapshot.route)))
+    Store
+        .PublishGatewayConfiguration(&Publish("route2", "Routes", json!(Snapshot.Route)))
         .await
         .unwrap();
-    for target in &mut snapshot.targets {
-        let GatewayFrozenTarget::Model(target) = target else {
+    for Target in &mut Snapshot.Targets {
+        let GatewayFrozenTarget::Model(Target) = Target else {
             unreachable!()
         };
-        target.instancePolicy.revision = 2;
-        target.instancePolicy.circuit = Some(serde_json::from_value(json!({"enabled":true,"windowSeconds":60,"cooldownMs":100,"minimumSamples":4,"errorPercent":50})).unwrap());
-        target.instancePolicy.probe =
-            Some(serde_json::from_value(json!({"enabled":true,"intervalSeconds":60})).unwrap());
-        store
-            .publishGatewayConfiguration(&publish(
-                &format!("{}-p2", target.id),
-                "instancePolicies",
-                json!(target.instancePolicy),
+        Target.InstancePolicy.Revision = 2;
+        Target.InstancePolicy.Circuit = Some(serde_json::from_value(json!({"Enabled":true,"WindowSeconds":60,"CooldownMs":100,"MinimumSamples":4,"ErrorPercent":50})).unwrap());
+        Target.InstancePolicy.Probe =
+            Some(serde_json::from_value(json!({"Enabled":true,"IntervalSeconds":60})).unwrap());
+        Store
+            .PublishGatewayConfiguration(&Publish(
+                &format!("{}-p2", Target.Id),
+                "InstancePolicies",
+                json!(Target.InstancePolicy),
             ))
             .await
             .unwrap();
     }
-    (dir, store, snapshot)
+    (Dir, Store, Snapshot)
 }
-fn failure(kind: FailureKind, timestamp: u64) -> FailureRecord {
+fn Failure(Kind: FailureKind, Timestamp: u64) -> FailureRecord {
     FailureRecord {
-        evidence: DriverFailure {
-            kind,
-            retryAfterMs: None,
+        Evidence: DriverFailure {
+            Kind,
+            RetryAfterMs: None,
         },
-        errorCode: "model.unavailable".into(),
-        atUnixMs: timestamp,
+        ErrorCode: "Model.Unavailable".into(),
+        AtUnixMs: Timestamp,
     }
 }
-async fn retry(
-    store: &Store,
-    call: &CallSpec,
-    id: &str,
-    target: &str,
-    timestamp: u64,
-    quota: bool,
+async fn Retry(
+    Store: &Store,
+    Call: &CallSpec,
+    Id: &str,
+    Target: &str,
+    Timestamp: u64,
+    Quota: bool,
 ) -> ArmillaryCore::Result<GatewayAttempt> {
-    prepareRoutedRetry(
-        store,
-        call,
+    PrepareRoutedRetry(
+        Store,
+        Call,
         RoutedAdmission {
-            bound: None,
-            attemptId: id,
-            candidates: &admissions(),
-            estimates: if quota {
+            Bound: None,
+            AttemptId: Id,
+            Candidates: &Admissions(),
+            Estimates: if Quota {
                 vec![QuotaEstimate {
-                    group: VersionRef {
-                        id: "shared".into(),
-                        revision: 1,
+                    Group: VersionRef {
+                        Id: "shared".into(),
+                        Revision: 1,
                     },
-                    limitId: "output".into(),
-                    quantity: "20".into(),
+                    LimitId: "Output".into(),
+                    Quantity: "20".into(),
                 }]
             } else {
                 vec![]
             },
-            execution: None,
-            nowUnixMs: timestamp,
-            effectiveRequestDigests: Default::default(),
+            Execution: None,
+            NowUnixMs: Timestamp,
+            EffectiveRequestDigests: Default::default(),
         },
-        target,
+        Target,
     )
     .await
 }
-async fn complete(store: &Store, attempt: &GatewayAttempt, timestamp: u64) {
-    let mut response = response(attempt, json!({"answer":"ok"}), Some("1"));
-    response.settlement.settledAtUnixMs = timestamp;
-    store.acceptGatewayResponse(&response).await.unwrap();
-    store
-        .settleGatewayAttempt(&response.settlement)
+async fn Complete(Store: &Store, Attempt: &GatewayAttempt, Timestamp: u64) {
+    let mut Response = Response(Attempt, json!({"Answer":"Ok"}), Some("1"));
+    Response.Settlement.SettledAtUnixMs = Timestamp;
+    Store.AcceptGatewayResponse(&Response).await.unwrap();
+    Store
+        .SettleGatewayAttempt(&Response.Settlement)
         .await
         .unwrap();
 }
 
 #[tokio::test]
-async fn explicitRetryRefundsUnsentAndPreservesFrozenTargetsAndAttemptLimit() {
-    let (_dir, store, snapshot) = configured(true, true).await;
-    let call = spec(&snapshot, "retry");
-    let attempt = prepare(&store, &call, Some("20"), None).await.unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1001)
+async fn ExplicitRetryRefundsUnsentAndPreservesFrozenTargetsAndAttemptLimit() {
+    let (_Dir, Store, Snapshot) = Configured(true, true).await;
+    let Call = Spec(&Snapshot, "Retry");
+    let Attempt = Prepare(&Store, &Call, Some("20"), None).await.unwrap();
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1001)
         .await
         .unwrap();
-    let fact = failure(FailureKind::BeforeRequest, 1100);
-    let done = store
-        .failGatewayAttempt(&attempt.attemptId, &fact)
+    let Fact = Failure(FailureKind::BeforeRequest, 1100);
+    let Done = Store
+        .FailGatewayAttempt(&Attempt.AttemptId, &Fact)
         .await
         .unwrap();
-    assert_eq!(done.state, GatewayAttemptState::Settled);
-    assert_eq!(done.dispatchEvidence, GatewayDispatchEvidence::NotSent);
+    assert_eq!(Done.State, GatewayAttemptState::Settled);
+    assert_eq!(Done.DispatchEvidence, GatewayDispatchEvidence::NotSent);
     assert_eq!(
-        store
-            .failGatewayAttempt(&attempt.attemptId, &fact)
+        Store
+            .FailGatewayAttempt(&Attempt.AttemptId, &Fact)
             .await
             .unwrap(),
-        done
+        Done
     );
     assert_eq!(
-        retry(&store, &call, "too-soon", "b", 1149, true)
+        Retry(&Store, &Call, "too-soon", "b", 1149, true)
             .await
             .unwrap_err()
-            .code,
-        "gateway.retryBackoff"
+            .Code,
+        "Gateway.RetryBackoff"
     );
-    let retried = retry(&store, &call, "second", "a", 1150, true)
+    let Retried = Retry(&Store, &Call, "Second", "a", 1150, true)
         .await
         .unwrap();
-    assert_eq!(retried.number, 2);
-    assert_eq!(retried.decision.target.instance.id, "a");
+    assert_eq!(Retried.Number, 2);
+    assert_eq!(Retried.Decision.Target.Instance.Id, "a");
     assert_eq!(
-        retry(&store, &call, "second", "b", 1150, true)
+        Retry(&Store, &Call, "Second", "b", 1150, true)
             .await
             .unwrap(),
-        retried
+        Retried
     ); // replay freezes the actual decision
-    store
-        .dispatchGatewayAttempt(&retried.attemptId, 1151)
+    Store
+        .DispatchGatewayAttempt(&Retried.AttemptId, 1151)
         .await
         .unwrap();
-    store
-        .failGatewayAttempt(
-            &retried.attemptId,
-            &failure(FailureKind::BeforeRequest, 1200),
+    Store
+        .FailGatewayAttempt(
+            &Retried.AttemptId,
+            &Failure(FailureKind::BeforeRequest, 1200),
         )
         .await
         .unwrap();
-    let third = retry(&store, &call, "third", "a", 1250, true)
+    let Third = Retry(&Store, &Call, "third", "a", 1250, true)
         .await
         .unwrap();
-    store
-        .dispatchGatewayAttempt(&third.attemptId, 1251)
+    Store
+        .DispatchGatewayAttempt(&Third.AttemptId, 1251)
         .await
         .unwrap();
-    store
-        .failGatewayAttempt(&third.attemptId, &failure(FailureKind::BeforeRequest, 1300))
+    Store
+        .FailGatewayAttempt(&Third.AttemptId, &Failure(FailureKind::BeforeRequest, 1300))
         .await
         .unwrap();
     assert_eq!(
-        retry(&store, &call, "fourth", "b", 1400, true)
+        Retry(&Store, &Call, "fourth", "b", 1400, true)
             .await
             .unwrap_err()
-            .code,
-        "gateway.retryNotAdmitted"
+            .Code,
+        "Gateway.RetryNotAdmitted"
     );
-    let totals = pageTotals(&store.gatewayUsage(&query()).await.unwrap()).unwrap();
+    let Totals = PageTotals(&Store.GatewayUsage(&Query()).await.unwrap()).unwrap();
     assert!(
-        totals
+        Totals
             .iter()
-            .all(|total| total.knownQuantity == "0" && total.unknownAttempts == 0)
+            .all(|Total| Total.KnownQuantity == "0" && Total.UnknownAttempts == 0)
     );
 }
 
 #[tokio::test]
-async fn retryRequiresPolicyAndOnlyOneNewAttemptWinsAcrossConnections() {
-    let (dir, store, snapshot) = configured(false, false).await;
-    let call = spec(&snapshot, "race-retry");
-    let attempt = prepare(&store, &call, None, None).await.unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1001)
+async fn RetryRequiresPolicyAndOnlyOneNewAttemptWinsAcrossConnections() {
+    let (Dir, Store, Snapshot) = Configured(false, false).await;
+    let Call = Spec(&Snapshot, "race-retry");
+    let Attempt = Prepare(&Store, &Call, None, None).await.unwrap();
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1001)
         .await
         .unwrap();
-    store
-        .failGatewayAttempt(
-            &attempt.attemptId,
-            &failure(FailureKind::BeforeRequest, 1100),
+    Store
+        .FailGatewayAttempt(
+            &Attempt.AttemptId,
+            &Failure(FailureKind::BeforeRequest, 1100),
         )
         .await
         .unwrap();
     assert_eq!(
-        retry(&store, &call, "illegal-fallback", "a", 1200, false)
+        Retry(&Store, &Call, "illegal-fallback", "a", 1200, false)
             .await
             .unwrap_err()
-            .code,
-        "gateway.retryNotAdmitted"
+            .Code,
+        "Gateway.RetryNotAdmitted"
     );
-    let other = Store::open(dir.path()).await.unwrap();
-    let (left, right) = tokio::join!(
-        retry(&store, &call, "left", "b", 1200, false),
-        retry(&other, &call, "right", "b", 1200, false)
+    let Other = Store::Open(Dir.path()).await.unwrap();
+    let (Left, Right) = tokio::join!(
+        Retry(&Store, &Call, "left", "b", 1200, false),
+        Retry(&Other, &Call, "right", "b", 1200, false)
     );
-    assert_eq!(u8::from(left.is_ok()) + u8::from(right.is_ok()), 1);
+    assert_eq!(u8::from(Left.is_ok()) + u8::from(Right.is_ok()), 1);
     assert_eq!(
-        store
-            .latestGatewayAttempt(&call.intent.callId)
+        Store
+            .LatestGatewayAttempt(&Call.Intent.CallId)
             .await
             .unwrap()
             .unwrap()
-            .number,
+            .Number,
         2
     );
-    let (_dir, fixed, snapshot) = setup("priority", false).await;
-    let noRetry = spec(&snapshot, "no-retry");
-    let first = prepare(&fixed, &noRetry, None, None).await.unwrap();
-    fixed
-        .dispatchGatewayAttempt(&first.attemptId, 1001)
+    let (_Dir, Fixed, Snapshot) = Setup("Priority", false).await;
+    let NoRetry = Spec(&Snapshot, "no-retry");
+    let First = Prepare(&Fixed, &NoRetry, None, None).await.unwrap();
+    Fixed
+        .DispatchGatewayAttempt(&First.AttemptId, 1001)
         .await
         .unwrap();
-    fixed
-        .failGatewayAttempt(&first.attemptId, &failure(FailureKind::BeforeRequest, 1100))
+    Fixed
+        .FailGatewayAttempt(&First.AttemptId, &Failure(FailureKind::BeforeRequest, 1100))
         .await
         .unwrap();
     assert_eq!(
-        retry(&fixed, &noRetry, "not-enabled", "b", 2000, false)
+        Retry(&Fixed, &NoRetry, "not-enabled", "b", 2000, false)
             .await
             .unwrap_err()
-            .code,
-        "gateway.retryNotAdmitted"
+            .Code,
+        "Gateway.RetryNotAdmitted"
     );
 }
 
 #[tokio::test]
-async fn unknownStreamCancelAndUnprovenReceiptsNeverAuthorizeRetry() {
-    for case in ["unknown", "stream", "cancel", "forged"] {
-        let (_dir, store, snapshot) = configured(true, false).await;
-        let call = spec(&snapshot, case);
-        let attempt = prepare(&store, &call, None, None).await.unwrap();
-        store
-            .dispatchGatewayAttempt(&attempt.attemptId, 1001)
+async fn UnknownStreamCancelAndUnprovenReceiptsNeverAuthorizeRetry() {
+    for Case in ["Unknown", "stream", "Cancel", "forged"] {
+        let (_Dir, Store, Snapshot) = Configured(true, false).await;
+        let Call = Spec(&Snapshot, Case);
+        let Attempt = Prepare(&Store, &Call, None, None).await.unwrap();
+        Store
+            .DispatchGatewayAttempt(&Attempt.AttemptId, 1001)
             .await
             .unwrap();
-        if case == "stream" {
-            store
-                .streamGatewayAttempt(&attempt.attemptId, 1002)
+        if Case == "stream" {
+            Store
+                .StreamGatewayAttempt(&Attempt.AttemptId, 1002)
                 .await
                 .unwrap();
         }
-        let mut fact = failure(
-            if case == "unknown" {
+        let mut Fact = Failure(
+            if Case == "Unknown" {
                 FailureKind::Unknown
             } else {
                 FailureKind::BeforeRequest
             },
             1100,
         );
-        if case == "cancel" {
-            fact.errorCode = "run.cancelled".into();
+        if Case == "Cancel" {
+            Fact.ErrorCode = "Run.Cancelled".into();
         }
-        if case == "forged" {
-            let mut receipt = response(&attempt, json!(null), None).settlement;
-            receipt.dispatchEvidence = GatewayDispatchEvidence::NotSent;
-            receipt.resultDigest = None;
+        if Case == "forged" {
+            let mut Receipt = Response(&Attempt, json!(null), None).Settlement;
+            Receipt.DispatchEvidence = GatewayDispatchEvidence::NotSent;
+            Receipt.ResultDigest = None;
             assert_eq!(
-                store.settleGatewayAttempt(&receipt).await.unwrap_err().code,
-                "gateway.evidence"
+                Store.SettleGatewayAttempt(&Receipt).await.unwrap_err().Code,
+                "Gateway.Evidence"
             );
         } else {
-            store
-                .failGatewayAttempt(&attempt.attemptId, &fact)
+            Store
+                .FailGatewayAttempt(&Attempt.AttemptId, &Fact)
                 .await
                 .unwrap();
         }
         assert_eq!(
-            retry(&store, &call, "unsafe", "a", 1200, false)
+            Retry(&Store, &Call, "unsafe", "a", 1200, false)
                 .await
                 .unwrap_err()
-                .code,
-            "gateway.retryNotAdmitted"
+                .Code,
+            "Gateway.RetryNotAdmitted"
         );
     }
 }
 
 #[tokio::test]
-async fn sharedAccountCooldownSurvivesRestartAndBackupWithoutHealthAliasing() {
-    let (dir, store, snapshot) = configured(true, true).await;
-    let call = spec(&snapshot, "cooldown");
-    let attempt = prepare(&store, &call, Some("20"), None).await.unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1001)
+async fn SharedAccountCooldownSurvivesRestartAndBackupWithoutHealthAliasing() {
+    let (Dir, Store, Snapshot) = Configured(true, true).await;
+    let Call = Spec(&Snapshot, "Cooldown");
+    let Attempt = Prepare(&Store, &Call, Some("20"), None).await.unwrap();
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1001)
         .await
         .unwrap();
-    let mut failureRecord = failure(FailureKind::Unknown, 1100);
-    failureRecord.evidence.retryAfterMs = Some(10000);
-    store
-        .failGatewayAttempt(&attempt.attemptId, &failureRecord)
+    let mut FailureRecord = Failure(FailureKind::Unknown, 1100);
+    FailureRecord.Evidence.RetryAfterMs = Some(10000);
+    Store
+        .FailGatewayAttempt(&Attempt.AttemptId, &FailureRecord)
         .await
         .unwrap();
-    for id in ["a", "b"] {
-        let health = store
-            .gatewayHealth(
+    for Id in ["a", "b"] {
+        let Health = Store
+            .GatewayHealth(
                 &VersionRef {
-                    id: id.into(),
-                    revision: 1,
+                    Id: Id.into(),
+                    Revision: 1,
                 },
                 1200,
             )
             .await
             .unwrap();
-        assert_eq!(health.cooldownUntilMs, Some(11100));
-        assert_eq!(health.badge, if id == "b" { "degraded" } else { "unknown" });
+        assert_eq!(Health.CooldownUntilMs, Some(11100));
+        assert_eq!(Health.Badge, if Id == "b" { "Degraded" } else { "Unknown" });
     }
-    let mut fresh = spec(&snapshot, "other-key");
-    fresh.intent.createdAtUnixMs = 1200;
+    let mut Fresh = Spec(&Snapshot, "other-key");
+    Fresh.Intent.CreatedAtUnixMs = 1200;
     assert_eq!(
-        prepare(&store, &fresh, Some("20"), None)
+        Prepare(&Store, &Fresh, Some("20"), None)
             .await
             .unwrap_err()
-            .code,
-        "gateway.noAdmissibleTarget"
+            .Code,
+        "Gateway.NoAdmissibleTarget"
     );
-    let backup = dir.path().join("backup");
-    store.backup(&backup).await.unwrap();
-    store.close().await;
-    let restored = dir.path().join("restored");
-    Store::restore(&backup, &restored).await.unwrap();
-    let recovered = Store::open(&restored).await.unwrap();
+    let Backup = Dir.path().join("backup");
+    Store.Backup(&Backup).await.unwrap();
+    Store.Close().await;
+    let Restored = Dir.path().join("restored");
+    Store::Restore(&Backup, &Restored).await.unwrap();
+    let Recovered = Store::Open(&Restored).await.unwrap();
     assert_eq!(
-        recovered
-            .gatewayHealth(
+        Recovered
+            .GatewayHealth(
                 &VersionRef {
-                    id: "a".into(),
-                    revision: 1
+                    Id: "a".into(),
+                    Revision: 1
                 },
                 1200
             )
             .await
             .unwrap()
-            .cooldownUntilMs,
+            .CooldownUntilMs,
         Some(11100)
     );
     assert_eq!(
-        retry(&recovered, &call, "unsafe-after-cooldown", "b", 12000, true)
+        Retry(&Recovered, &Call, "unsafe-after-cooldown", "b", 12000, true)
             .await
             .unwrap_err()
-            .code,
-        "gateway.retryNotAdmitted"
+            .Code,
+        "Gateway.RetryNotAdmitted"
     );
 }
 
 #[tokio::test]
-async fn circuitHasSampleFloorSingleDurableTrialAndSeparateProbeWindow() {
-    let (dir, store, snapshot) = configured(true, false).await;
-    for index in 0..4 {
-        let call = spec(&snapshot, &format!("fail-{index}"));
-        let attempt = prepare(&store, &call, None, None).await.unwrap();
-        store
-            .dispatchGatewayAttempt(&attempt.attemptId, 1001)
+async fn CircuitHasSampleFloorSingleDurableTrialAndSeparateProbeWindow() {
+    let (Dir, Store, Snapshot) = Configured(true, false).await;
+    for Index in 0..4 {
+        let Call = Spec(&Snapshot, &format!("fail-{Index}"));
+        let Attempt = Prepare(&Store, &Call, None, None).await.unwrap();
+        Store
+            .DispatchGatewayAttempt(&Attempt.AttemptId, 1001)
             .await
             .unwrap();
-        store
-            .failGatewayAttempt(
-                &attempt.attemptId,
-                &failure(FailureKind::BeforeRequest, 1100),
+        Store
+            .FailGatewayAttempt(
+                &Attempt.AttemptId,
+                &Failure(FailureKind::BeforeRequest, 1100),
             )
             .await
             .unwrap();
-        let health = store
-            .gatewayHealth(&attempt.decision.target.instance, 1100)
+        let Health = Store
+            .GatewayHealth(&Attempt.Decision.Target.Instance, 1100)
             .await
             .unwrap();
-        assert_eq!(health.state.openUntilMs.is_some(), index == 3);
+        assert_eq!(Health.State.OpenUntilMs.is_some(), Index == 3);
     }
-    let mut call = spec(&snapshot, "during-open");
-    call.intent.createdAtUnixMs = 1110;
+    let mut Call = Spec(&Snapshot, "during-open");
+    Call.Intent.CreatedAtUnixMs = 1110;
     assert_eq!(
-        prepare(&store, &call, None, None)
+        Prepare(&Store, &Call, None, None)
             .await
             .unwrap()
-            .decision
-            .target
-            .instance
-            .id,
+            .Decision
+            .Target
+            .Instance
+            .Id,
         "a"
     );
-    let mut probe = spec(&snapshot, "probe");
-    probe.intent.purpose = GatewayPurpose::Probe;
+    let mut Probe = Spec(&Snapshot, "Probe");
+    Probe.Intent.Purpose = GatewayPurpose::Probe;
     // Probes use the same dispatch ledger but do not consume/close the traffic trial.
-    let record = store.acceptGatewayCall(&probe).await.unwrap();
-    let decision = selectTarget(
-        &snapshot,
-        &admissions(),
+    let Record = Store.AcceptGatewayCall(&Probe).await.unwrap();
+    let Decision = SelectTarget(
+        &Snapshot,
+        &Admissions(),
         DecisionContext {
-            callId: "probe",
-            attemptId: "probe1",
-            consumer: "main",
-            ordinal: record.ordinal,
-            nowUnixMs: 1110,
+            CallId: "Probe",
+            AttemptId: "probe1",
+            Consumer: "main",
+            Ordinal: Record.Ordinal,
+            NowUnixMs: 1110,
         },
     )
     .unwrap();
-    let probeAttempt = store
-        .prepareGatewayAttempt(&Admission {
-            decision,
-            effectiveRequestDigest: None,
-            estimates: vec![],
-            bound: None,
-            execution: None,
+    let ProbeAttempt = Store
+        .PrepareGatewayAttempt(&Admission {
+            Decision,
+            EffectiveRequestDigest: None,
+            Estimates: vec![],
+            Bound: None,
+            Execution: None,
         })
         .await
         .unwrap();
-    store
-        .dispatchGatewayAttempt(&probeAttempt.attemptId, 1111)
+    Store
+        .DispatchGatewayAttempt(&ProbeAttempt.AttemptId, 1111)
         .await
         .unwrap();
-    complete(&store, &probeAttempt, 1120).await;
-    let health = store
-        .gatewayHealth(&probeAttempt.decision.target.instance, 1120)
+    Complete(&Store, &ProbeAttempt, 1120).await;
+    let Health = Store
+        .GatewayHealth(&ProbeAttempt.Decision.Target.Instance, 1120)
         .await
         .unwrap();
-    assert_eq!(health.state.rates(1120, 60), (0, 4));
-    assert!(health.state.openUntilMs.is_some());
-    assert_eq!(health.state.lastProbeOk, Some(true));
-    let mut first = spec(&snapshot, "trial-one");
-    first.intent.createdAtUnixMs = 1200;
-    let mut second = spec(&snapshot, "trial-two");
-    second.intent.createdAtUnixMs = 1200;
-    let one = prepare(&store, &first, None, None).await.unwrap();
-    let two = prepare(&store, &second, None, None).await.unwrap();
-    let other = Store::open(dir.path()).await.unwrap();
-    store
-        .dispatchGatewayAttempt(&one.attemptId, 1201)
+    assert_eq!(Health.State.Rates(1120, 60), (0, 4));
+    assert!(Health.State.OpenUntilMs.is_some());
+    assert_eq!(Health.State.LastProbeOk, Some(true));
+    let mut First = Spec(&Snapshot, "trial-one");
+    First.Intent.CreatedAtUnixMs = 1200;
+    let mut Second = Spec(&Snapshot, "trial-two");
+    Second.Intent.CreatedAtUnixMs = 1200;
+    let One = Prepare(&Store, &First, None, None).await.unwrap();
+    let Two = Prepare(&Store, &Second, None, None).await.unwrap();
+    let Other = Store::Open(Dir.path()).await.unwrap();
+    Store
+        .DispatchGatewayAttempt(&One.AttemptId, 1201)
         .await
         .unwrap();
     assert_eq!(
-        other
-            .dispatchGatewayAttempt(&two.attemptId, 1201)
+        Other
+            .DispatchGatewayAttempt(&Two.AttemptId, 1201)
             .await
             .unwrap_err()
-            .code,
-        "gateway.circuitOpen"
+            .Code,
+        "Gateway.CircuitOpen"
     );
-    complete(&store, &one, 1250).await;
-    let health = other
-        .gatewayHealth(&one.decision.target.instance, 1250)
+    Complete(&Store, &One, 1250).await;
+    let Health = Other
+        .GatewayHealth(&One.Decision.Target.Instance, 1250)
         .await
         .unwrap();
-    assert_eq!(health.state.openUntilMs, None);
-    assert_eq!(health.state.trial, None);
-    assert_eq!(health.badge, "ok");
+    assert_eq!(Health.State.OpenUntilMs, None);
+    assert_eq!(Health.State.Trial, None);
+    assert_eq!(Health.Badge, "Ok");
 }
 
 #[tokio::test]
-async fn reopenPreservesDispatchedAttemptAndRecoveryReleasesTrialWithoutResending() {
-    let (dir, store, snapshot) = configured(true, false).await;
-    let call = spec(&snapshot, "migration");
-    let attempt = prepare(&store, &call, None, None).await.unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1001)
+async fn ReopenPreservesDispatchedAttemptAndRecoveryReleasesTrialWithoutResending() {
+    let (Dir, Store, Snapshot) = Configured(true, false).await;
+    let Call = Spec(&Snapshot, "migration");
+    let Attempt = Prepare(&Store, &Call, None, None).await.unwrap();
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1001)
         .await
         .unwrap();
-    store.close().await;
-    let reopened = Store::open(dir.path()).await.unwrap();
+    Store.Close().await;
+    let Reopened = Store::Open(Dir.path()).await.unwrap();
     assert_eq!(
-        reopened
-            .gatewayAttempt(&attempt.attemptId)
+        Reopened
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Dispatched
     );
-    reopened.recoverGatewayAttempts(2000).await.unwrap();
+    Reopened.RecoverGatewayAttempts(2000).await.unwrap();
     assert_eq!(
-        retry(&reopened, &call, "recovered-retry", "a", 2100, false)
+        Retry(&Reopened, &Call, "recovered-retry", "a", 2100, false)
             .await
             .unwrap_err()
-            .code,
-        "gateway.retryNotAdmitted"
+            .Code,
+        "Gateway.RetryNotAdmitted"
     );
 }
 
 #[tokio::test]
-async fn failureAndCooldownSurviveProjectionFailureAndRepairNeverSends() {
-    let (dir, store, snapshot) = configured(true, true).await;
-    let call = spec(&snapshot, "failure-accounting");
-    let attempt = prepare(&store, &call, Some("20"), None).await.unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1001)
+async fn FailureAndCooldownSurviveProjectionFailureAndRepairNeverSends() {
+    let (Dir, Store, Snapshot) = Configured(true, true).await;
+    let Call = Spec(&Snapshot, "failure-accounting");
+    let Attempt = Prepare(&Store, &Call, Some("20"), None).await.unwrap();
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1001)
         .await
         .unwrap();
-    let pool = database(dir.path()).await;
-    sqlx::raw_sql("CREATE TRIGGER failHealth BEFORE INSERT ON GatewayHealthOutcomes BEGIN SELECT RAISE(FAIL,'unavailable'); END;").execute(&pool).await.unwrap();
-    let mut failureRecord = failure(FailureKind::BeforeRequest, 1100);
-    failureRecord.evidence.retryAfterMs = Some(5000);
-    let pending = store
-        .failGatewayAttempt(&attempt.attemptId, &failureRecord)
+    let Pool = Database(Dir.path()).await;
+    sqlx::raw_sql("CREATE TRIGGER failHealth BEFORE INSERT ON GatewayHealthOutcomes BEGIN SELECT RAISE(FAIL,'Unavailable'); END;").execute(&Pool).await.unwrap();
+    let mut FailureRecord = Failure(FailureKind::BeforeRequest, 1100);
+    FailureRecord.Evidence.RetryAfterMs = Some(5000);
+    let Pending = Store
+        .FailGatewayAttempt(&Attempt.AttemptId, &FailureRecord)
         .await
         .unwrap();
-    assert_eq!(pending.state, GatewayAttemptState::Dispatched);
+    assert_eq!(Pending.State, GatewayAttemptState::Dispatched);
     assert_eq!(
-        pending.errorCode.as_deref(),
-        Some("gateway.accountingPending")
+        Pending.ErrorCode.as_deref(),
+        Some("Gateway.AccountingPending")
     );
     assert_eq!(
-        store
-            .gatewayHealth(&attempt.decision.target.instance, 1200)
+        Store
+            .GatewayHealth(&Attempt.Decision.Target.Instance, 1200)
             .await
             .unwrap()
-            .cooldownUntilMs,
+            .CooldownUntilMs,
         Some(6100)
     );
-    let visible = store.gatewayUsage(&query()).await.unwrap();
-    let status = visible
-        .items
+    let Visible = Store.GatewayUsage(&Query()).await.unwrap();
+    let Status = Visible
+        .Items
         .iter()
-        .find(|items| items.attempt.attemptId == attempt.attemptId)
+        .find(|Items| Items.Attempt.AttemptId == Attempt.AttemptId)
         .unwrap()
-        .accounting
+        .Accounting
         .as_ref()
         .unwrap();
-    assert!(status.pending);
-    assert!(status.issue.is_some());
+    assert!(Status.Pending);
+    assert!(Status.Issue.is_some());
     sqlx::query("DROP TRIGGER failHealth")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    store.recoverGatewayAttempts(6200).await.unwrap();
-    let done = store.gatewayAttempt(&attempt.attemptId).await.unwrap();
-    assert_eq!(done.state, GatewayAttemptState::Settled);
-    assert_eq!(done.dispatchEvidence, GatewayDispatchEvidence::NotSent);
+    Store.RecoverGatewayAttempts(6200).await.unwrap();
+    let Done = Store.GatewayAttempt(&Attempt.AttemptId).await.unwrap();
+    assert_eq!(Done.State, GatewayAttemptState::Settled);
+    assert_eq!(Done.DispatchEvidence, GatewayDispatchEvidence::NotSent);
     assert_eq!(
-        retry(&store, &call, "repair-retry", "a", 6200, true)
+        Retry(&Store, &Call, "repair-retry", "a", 6200, true)
             .await
             .unwrap()
-            .number,
+            .Number,
         2
     );
 }
 
 #[tokio::test]
-async fn acceptedResultSurvivesFailedHealthProjectionWithoutDuplicateSuccess() {
-    let (dir, store, snapshot) = configured(true, false).await;
-    let call = spec(&snapshot, "health-result");
-    let attempt = prepare(&store, &call, None, None).await.unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1001)
+async fn AcceptedResultSurvivesFailedHealthProjectionWithoutDuplicateSuccess() {
+    let (Dir, Store, Snapshot) = Configured(true, false).await;
+    let Call = Spec(&Snapshot, "health-result");
+    let Attempt = Prepare(&Store, &Call, None, None).await.unwrap();
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1001)
         .await
         .unwrap();
-    let pool = database(dir.path()).await;
-    sqlx::raw_sql("CREATE TRIGGER failHealth BEFORE INSERT ON GatewayHealthOutcomes BEGIN SELECT RAISE(FAIL,'unavailable'); END;").execute(&pool).await.unwrap();
-    let response = response(&attempt, json!({"saved":"original result"}), Some("1"));
-    store.acceptGatewayResponse(&response).await.unwrap();
+    let Pool = Database(Dir.path()).await;
+    sqlx::raw_sql("CREATE TRIGGER failHealth BEFORE INSERT ON GatewayHealthOutcomes BEGIN SELECT RAISE(FAIL,'Unavailable'); END;").execute(&Pool).await.unwrap();
+    let Response = Response(&Attempt, json!({"saved":"original result"}), Some("1"));
+    Store.AcceptGatewayResponse(&Response).await.unwrap();
     assert_eq!(
-        store.gatewayResponse(&attempt.attemptId).await.unwrap(),
-        Some(response.clone())
+        Store.GatewayResponse(&Attempt.AttemptId).await.unwrap(),
+        Some(Response.clone())
     );
     assert_eq!(
-        store
-            .failGatewayAttempt(
-                &attempt.attemptId,
-                &failure(FailureKind::BeforeRequest, 1200)
+        Store
+            .FailGatewayAttempt(
+                &Attempt.AttemptId,
+                &Failure(FailureKind::BeforeRequest, 1200)
             )
             .await
             .unwrap_err()
-            .code,
-        "gateway.resultConflict"
+            .Code,
+        "Gateway.ResultConflict"
     );
     sqlx::query("DROP TRIGGER failHealth")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    store.recoverGatewayAttempts(2000).await.unwrap();
-    store.recoverGatewayAttempts(2001).await.unwrap();
+    Store.RecoverGatewayAttempts(2000).await.unwrap();
+    Store.RecoverGatewayAttempts(2001).await.unwrap();
     assert_eq!(
-        store
-            .gatewayHealth(&attempt.decision.target.instance, 2001)
+        Store
+            .GatewayHealth(&Attempt.Decision.Target.Instance, 2001)
             .await
             .unwrap()
-            .state
-            .rates(2001, 60),
+            .State
+            .Rates(2001, 60),
         (1, 0)
     );
     assert_eq!(
-        store.gatewayResponse(&attempt.attemptId).await.unwrap(),
-        Some(response)
+        Store.GatewayResponse(&Attempt.AttemptId).await.unwrap(),
+        Some(Response)
     );
 }
 
 #[tokio::test]
-async fn probesAreOptInRateBoundedAndRecoveryReleasesOnlyTheOwnedSlot() {
-    let (dir, store, snapshot) = configured(true, false).await;
-    let mut call = spec(&snapshot, "probe-crash");
-    call.intent.purpose = GatewayPurpose::Probe;
-    let attempt = prepare(&store, &call, None, None).await.unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1001)
+async fn ProbesAreOptInRateBoundedAndRecoveryReleasesOnlyTheOwnedSlot() {
+    let (Dir, Store, Snapshot) = Configured(true, false).await;
+    let mut Call = Spec(&Snapshot, "probe-crash");
+    Call.Intent.Purpose = GatewayPurpose::Probe;
+    let Attempt = Prepare(&Store, &Call, None, None).await.unwrap();
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1001)
         .await
         .unwrap();
-    let mut again = spec(&snapshot, "probe-again");
-    again.intent.purpose = GatewayPurpose::Probe;
-    again.intent.createdAtUnixMs = 2000;
+    let mut Again = Spec(&Snapshot, "probe-again");
+    Again.Intent.Purpose = GatewayPurpose::Probe;
+    Again.Intent.CreatedAtUnixMs = 2000;
     assert_eq!(
-        prepare(&store, &again, None, None).await.unwrap_err().code,
-        "gateway.probeInterval"
+        Prepare(&Store, &Again, None, None).await.unwrap_err().Code,
+        "Gateway.ProbeInterval"
     );
-    store.close().await;
-    let reopened = Store::open(dir.path()).await.unwrap();
-    reopened.recoverGatewayAttempts(2001).await.unwrap();
-    let health = reopened
-        .gatewayHealth(&attempt.decision.target.instance, 2001)
+    Store.Close().await;
+    let Reopened = Store::Open(Dir.path()).await.unwrap();
+    Reopened.RecoverGatewayAttempts(2001).await.unwrap();
+    let Health = Reopened
+        .GatewayHealth(&Attempt.Decision.Target.Instance, 2001)
         .await
         .unwrap();
-    assert_eq!(health.state.probe, None);
-    assert_eq!(health.state.lastProbeAtMs, Some(1001));
-    assert_eq!(health.state.rates(2001, 60), (0, 0));
+    assert_eq!(Health.State.Probe, None);
+    assert_eq!(Health.State.LastProbeAtMs, Some(1001));
+    assert_eq!(Health.State.Rates(2001, 60), (0, 0));
     assert_eq!(
-        prepare(&reopened, &again, None, None)
+        Prepare(&Reopened, &Again, None, None)
             .await
             .unwrap_err()
-            .code,
-        "gateway.probeInterval"
+            .Code,
+        "Gateway.ProbeInterval"
     );
-    let mut due = spec(&snapshot, "probe-due");
-    due.intent.purpose = GatewayPurpose::Probe;
-    due.intent.createdAtUnixMs = 61001;
-    assert!(prepare(&reopened, &due, None, None).await.is_ok());
-    let (_dir, disabled, snapshot) = setup("priority", false).await;
-    let mut call = spec(&snapshot, "probe-disabled");
-    call.intent.purpose = GatewayPurpose::Probe;
+    let mut Due = Spec(&Snapshot, "probe-due");
+    Due.Intent.Purpose = GatewayPurpose::Probe;
+    Due.Intent.CreatedAtUnixMs = 61001;
+    assert!(Prepare(&Reopened, &Due, None, None).await.is_ok());
+    let (_Dir, Disabled, Snapshot) = Setup("Priority", false).await;
+    let mut Call = Spec(&Snapshot, "probe-disabled");
+    Call.Intent.Purpose = GatewayPurpose::Probe;
     assert_eq!(
-        prepare(&disabled, &call, None, None)
+        Prepare(&Disabled, &Call, None, None)
             .await
             .unwrap_err()
-            .code,
-        "gateway.probeDisabled"
+            .Code,
+        "Gateway.ProbeDisabled"
     );
 }
 
 #[test]
-fn lateTrafficCannotCloseAnotherTrialsCircuit() {
-    let conf: GatewayCircuitPolicy = serde_json::from_value(json!({"enabled":true,"windowSeconds":60,"cooldownMs":100,"minimumSamples":4,"errorPercent":50})).unwrap();
-    let mut health = HealthState {
-        openUntilMs: Some(100),
-        trial: Some("trial".into()),
+fn LateTrafficCannotCloseAnotherTrialsCircuit() {
+    let Conf: GatewayCircuitPolicy = serde_json::from_value(json!({"Enabled":true,"WindowSeconds":60,"CooldownMs":100,"MinimumSamples":4,"ErrorPercent":50})).unwrap();
+    let mut Health = HealthState {
+        OpenUntilMs: Some(100),
+        Trial: Some("trial".into()),
         ..HealthState::default()
     };
-    health.outcome("old", Some(true), 200, Some(&conf));
-    assert_eq!(health.trial.as_deref(), Some("trial"));
-    assert_eq!(health.openUntilMs, Some(100));
-    health.outcome("trial", Some(false), 201, Some(&conf));
-    assert_eq!(health.trial, None);
-    assert_eq!(health.openUntilMs, Some(301));
+    Health.Outcome("old", Some(true), 200, Some(&Conf));
+    assert_eq!(Health.Trial.as_deref(), Some("trial"));
+    assert_eq!(Health.OpenUntilMs, Some(100));
+    Health.Outcome("trial", Some(false), 201, Some(&Conf));
+    assert_eq!(Health.Trial, None);
+    assert_eq!(Health.OpenUntilMs, Some(301));
 }

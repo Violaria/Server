@@ -4,118 +4,118 @@ use ArmillaryCore::ModelResults::{Selection::CandidateSelection, Selectors};
 struct PrivateEvents;
 #[async_trait]
 impl EventSink for PrivateEvents {
-    async fn emit(&self, _: &str, _: Value) -> Result<()> {
+    async fn Emit(&self, _: &str, _: Value) -> Result<()> {
         Ok(())
     }
 }
 impl GovernedModel {
-    pub(super) async fn runSelector(
+    pub(super) async fn RunSelector(
         &self,
-        request: ModelRequest<'_>,
-        journal: &dyn Journal,
-        parent: &SamplingReservation,
-        selection: &CandidateSelection,
-        result: &ModelCandidatesResult,
+        Request: ModelRequest<'_>,
+        Journal: &dyn Journal,
+        Parent: &SamplingReservation,
+        Selection: &CandidateSelection,
+        Result: &ModelCandidatesResult,
     ) -> Result<()> {
-        let sample = journal.selectorSampling(parent).await?;
-        let authority = journal.inferenceAuthority()?;
-        if authority.owner != sample.owner
-            || Selectors::frozen(&request.context.snapshot)?.as_ref() != Some(&sample.selector)
+        let Sample = Journal.SelectorSampling(Parent).await?;
+        let Authority = Journal.InferenceAuthority()?;
+        if Authority.Owner != Sample.Owner
+            || Selectors::Frozen(&Request.Context.Snapshot)?.as_ref() != Some(&Sample.Selector)
         {
-            return Err(Fault::new(
-                "model.selectorReservation",
+            return Err(Fault::New(
+                "Model.SelectorReservation",
                 "Selector snapshot changed",
             ));
         }
-        let context = Selectors::context(request.context)?;
-        let mut input = Selectors::input(request.messages, result)?;
-        input.id = format!("selectorInput:{}", selection.resultDigest);
-        let mut system = ArmillaryCore::textMessage("system", &sample.selector.prompt.content);
-        system.id = format!("selectorPrompt:{}", sample.selector.prompt.sha256);
-        let messages = vec![system, input];
-        let request = ModelRequest {
-            context: &context,
-            messages: &messages,
-            tools: &[],
-            remainingTokens: sample.tokens,
+        let Context = Selectors::Context(Request.Context)?;
+        let mut Input = Selectors::Input(Request.Messages, Result)?;
+        Input.Id = format!("selectorInput:{}", Selection.ResultDigest);
+        let mut System = ArmillaryCore::TextMessage("System", &Sample.Selector.Prompt.Content);
+        System.Id = format!("selectorPrompt:{}", Sample.Selector.Prompt.Sha256);
+        let Messages = vec![System, Input];
+        let Request = ModelRequest {
+            Context: &Context,
+            Messages: &Messages,
+            Tools: &[],
+            RemainingTokens: Sample.Tokens,
         };
-        let context = self
-            .select(request, journal, &format!("selector:{}", sample.id))
+        let Context = self
+            .Select(Request, Journal, &format!("selector:{}", Sample.Id))
             .await?;
-        let request = ModelRequest {
-            context: &context,
-            ..request
+        let Request = ModelRequest {
+            Context: &Context,
+            ..Request
         };
-        let (prepared, policy) = self.prepare(request).await?;
-        let id = format!(
+        let (Prepared, Policy) = self.Prepare(Request).await?;
+        let Id = format!(
             "selector:{}",
-            ArmillaryCore::StableJson::digest(&json!([sample.owner, sample.id]))
+            ArmillaryCore::StableJson::Digest(&json!([Sample.Owner, Sample.Id]))
         );
-        let attemptId = format!("{id}:1");
-        if let Some(prior) = self.store.latestGatewayAttempt(&id).await? {
+        let AttemptId = format!("{Id}:1");
+        if let Some(Prior) = self.Store.LatestGatewayAttempt(&Id).await? {
             // A received response already commits its cost and decision together.
             // Any other durable attempt needs reconciliation, never an automatic resend.
-            let call = self.store.gatewayCall(&id).await?;
-            if call.spec.intent.owner != authority.owner
-                || call.spec.intent.requestDigest != prepared.requestDigest()
-                || prior.selectorBudget.as_ref()
+            let Call = self.Store.GatewayCall(&Id).await?;
+            if Call.Spec.Intent.Owner != Authority.Owner
+                || Call.Spec.Intent.RequestDigest != Prepared.RequestDigest()
+                || Prior.SelectorBudget.as_ref()
                     != Some(&GatewaySelectorBudgetRef {
-                        reservationId: sample.id.clone(),
-                        reservedOutputTokens: sample.tokens,
-                        candidateAttemptId: selection.attemptId.clone(),
-                        resultDigest: selection.resultDigest.clone(),
+                        ReservationId: Sample.Id.clone(),
+                        ReservedOutputTokens: Sample.Tokens,
+                        CandidateAttemptId: Selection.AttemptId.clone(),
+                        ResultDigest: Selection.ResultDigest.clone(),
                     })
-                || prior.decision.target != *prepared.target()
-                || prior.effectiveRequestDigest.as_deref()
-                    != Some(prepared.effectiveRequestDigest())
+                || Prior.Decision.Target != *Prepared.Target()
+                || Prior.EffectiveRequestDigest.as_deref()
+                    != Some(Prepared.EffectiveRequestDigest())
             {
-                return Err(Fault::new(
-                    "gateway.resultConflict",
+                return Err(Fault::New(
+                    "Gateway.ResultConflict",
                     "Selector replay differs from its frozen request",
                 ));
             }
-            return if self.store.gatewayResponse(&attemptId).await?.is_some() {
+            return if self.Store.GatewayResponse(&AttemptId).await?.is_some() {
                 Ok(())
             } else {
-                Err(Fault::new(
-                    "model.selectorReconciliation",
+                Err(Fault::New(
+                    "Model.SelectorReconciliation",
                     "Existing selector attempt requires reconciliation before further work",
                 ))
             };
         }
-        let measured = self
-            .measure(request, &prepared, policy.clone(), &authority)
+        let Measured = self
+            .Measure(Request, &Prepared, Policy.clone(), &Authority)
             .await?;
-        ArmillaryCore::Context::requireFit(&measured)?;
-        let usage = self.drivers.measurementUsage(&context.inference())?;
-        let attempt = self
-            .admit(
-                &prepared,
-                policy,
-                &authority,
+        ArmillaryCore::Context::RequireFit(&Measured)?;
+        let Usage = self.Drivers.MeasurementUsage(&Context.Inference())?;
+        let Attempt = self
+            .Admit(
+                &Prepared,
+                Policy,
+                &Authority,
                 Operation {
-                    id: &id,
-                    purpose: GatewayPurpose::Generate,
-                    execution: Some(ExecutionReservation::Selector {
-                        id: sample.id,
-                        candidateAttempt: selection.attemptId.clone(),
-                        resultDigest: selection.resultDigest.clone(),
+                    Id: &Id,
+                    Purpose: GatewayPurpose::Generate,
+                    Execution: Some(ExecutionReservation::Selector {
+                        Id: Sample.Id,
+                        CandidateAttempt: Selection.AttemptId.clone(),
+                        ResultDigest: Selection.ResultDigest.clone(),
                     }),
-                    outputLimit: measured.reservedOutputTokens,
-                    contextLimit: measured.effectiveContextTokens,
-                    measurementUsage: &usage,
+                    OutputLimit: Measured.ReservedOutputTokens,
+                    ContextLimit: Measured.EffectiveContextTokens,
+                    MeasurementUsage: &Usage,
                 },
             )
             .await?;
-        let grant = prepared
-            .grantFor(
-                Arc::new(self.store.clone()),
-                &attempt.attemptId,
+        let Grant = Prepared
+            .GrantFor(
+                Arc::new(self.Store.clone()),
+                &Attempt.AttemptId,
                 ModelPhase::Generate,
-                &authority,
+                &Authority,
             )
             .await?;
-        prepared.generateResult(grant, &PrivateEvents).await?;
+        Prepared.GenerateResult(Grant, &PrivateEvents).await?;
         Ok(())
     }
 }

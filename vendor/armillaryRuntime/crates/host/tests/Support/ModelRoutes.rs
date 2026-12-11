@@ -4,20 +4,20 @@ use ArmillaryProtocol::VersionRef;
 use ArmillaryStore::Store;
 use serde_json::{Value, json};
 
-async fn publish(store: &Store, kind: &str, value: Value) {
-    let reference = VersionRef {
-        id: value["id"].as_str().unwrap().into(),
-        revision: value["revision"].as_u64().unwrap(),
+async fn Publish(Store: &Store, Kind: &str, Value: Value) {
+    let Reference = VersionRef {
+        Id: Value["Id"].as_str().unwrap().into(),
+        Revision: Value["Revision"].as_u64().unwrap(),
     };
-    match store.gatewayConfiguration(kind, &reference).await {
+    match Store.GatewayConfiguration(Kind, &Reference).await {
         Ok(_) => return,
-        Err(fault) => assert_eq!(fault.code, "gateway.configMissing"),
+        Err(Fault) => assert_eq!(Fault.Code, "Gateway.ConfigMissing"),
     }
-    store
-        .publishGatewayConfiguration(
+    Store
+        .PublishGatewayConfiguration(
             &serde_json::from_value(json!({
-                "operationId":ArmillaryCore::id(),"expectedRevision":reference.revision-1,
-                "configuration":{"kind":kind,"value":value}
+                "OperationId":ArmillaryCore::Id(),"ExpectedRevision":Reference.Revision-1,
+                "Configuration":{"Kind":Kind,"Value":Value}
             }))
             .unwrap(),
         )
@@ -25,10 +25,15 @@ async fn publish(store: &Store, kind: &str, value: Value) {
         .unwrap();
 }
 
-pub(crate) async fn single(store: &Store, id: &str, revision: u64) {
-    let binding = store.config("bindings", id, revision).await.unwrap();
-    let instance = &binding["instance"];
-    publish(store, "instancePolicies", json!({"id":instance["id"],"revision":1,"instance":instance,"enabled":true})).await;
-    publish(store, "policies", json!({"id":"fixturePolicy","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16})).await;
-    publish(store, "routes", json!({"id":id,"revision":revision,"enabled":true,"aliases":[],"strategy":"priority","policy":{"id":"fixturePolicy","revision":1},"requirements":{"capabilities":["chat"],"profiles":[binding["recipe"]["profile"]],"continuationFormats":[]},"candidates":[{"id":id,"target":{"kind":"model","reference":{"id":id,"revision":revision}},"priority":0,"weight":1}]})).await;
+pub(crate) async fn Single(Store: &Store, Id: &str, Revision: u64) {
+    let Binding = Store.Config("Bindings", Id, Revision).await.unwrap();
+    let Instance = &Binding["Instance"];
+    Publish(
+        Store,
+        "InstancePolicies",
+        json!({"Id":Instance["Id"],"Revision":1,"Instance":Instance,"Enabled":true}),
+    )
+    .await;
+    Publish(Store, "Policies", json!({"Id":"fixturePolicy","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":1000,"MaxQueued":16})).await;
+    Publish(Store, "Routes", json!({"Id":Id,"Revision":Revision,"Enabled":true,"Aliases":[],"Strategy":"Priority","Policy":{"Id":"fixturePolicy","Revision":1},"Requirements":{"Capabilities":["Chat"],"Profiles":[Binding["Recipe"]["Profile"]],"ContinuationFormats":[]},"Candidates":[{"Id":Id,"Target":{"Kind":"Model","Reference":{"Id":Id,"Revision":Revision}},"Priority":0,"Weight":1}]})).await;
 }

@@ -6,135 +6,135 @@ use serde::{Deserialize, Serialize};
 pub use ArmillaryKernel::{DriverFailure, FailureKind};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FailureRecord {
-    pub evidence: DriverFailure,
-    pub errorCode: String,
-    pub atUnixMs: u64,
+    pub Evidence: DriverFailure,
+    pub ErrorCode: String,
+    pub AtUnixMs: u64,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Bucket {
-    pub second: u64,
-    pub ok: u64,
-    pub failed: u64,
+    pub Second: u64,
+    pub Ok: u64,
+    pub Failed: u64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HealthState {
-    pub buckets: Vec<Bucket>,
-    pub openUntilMs: Option<u64>,
-    pub trial: Option<String>,
-    pub probe: Option<String>,
-    pub lastProbeAtMs: Option<u64>,
-    pub lastProbeOk: Option<bool>,
+    pub Buckets: Vec<Bucket>,
+    pub OpenUntilMs: Option<u64>,
+    pub Trial: Option<String>,
+    pub Probe: Option<String>,
+    pub LastProbeAtMs: Option<u64>,
+    pub LastProbeOk: Option<bool>,
     /// Models the last successful probe listed, for the instance revision it probed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub probedModels: Option<ProbedModels>,
+    pub ProbedModels: Option<ProbedModels>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProbedModels {
-    pub instanceRevision: u64,
-    pub models: Vec<String>,
+    pub InstanceRevision: u64,
+    pub Models: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub details:
+    pub Details:
         Option<std::collections::BTreeMap<String, ArmillaryProtocol::GatewayDiscoveredModel>>,
-    pub atMs: u64,
+    pub AtMs: u64,
     /// The provider tools and media the probe reported per model:
     /// `{"<model>": {"nativeTools": {"web_search": true}, "media": {"imageInput": true}}}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capabilities: Option<serde_json::Value>,
+    pub Capabilities: Option<serde_json::Value>,
 }
 impl Default for HealthState {
     fn default() -> Self {
         Self {
-            buckets: vec![Bucket::default(); 60],
-            openUntilMs: None,
-            trial: None,
-            probe: None,
-            lastProbeAtMs: None,
-            lastProbeOk: None,
-            probedModels: None,
+            Buckets: vec![Bucket::default(); 60],
+            OpenUntilMs: None,
+            Trial: None,
+            Probe: None,
+            LastProbeAtMs: None,
+            LastProbeOk: None,
+            ProbedModels: None,
         }
     }
 }
 impl HealthState {
-    pub fn rates(&self, timestamp: u64, window: u64) -> (u64, u64) {
-        self.buckets
+    pub fn Rates(&self, Timestamp: u64, Window: u64) -> (u64, u64) {
+        self.Buckets
             .iter()
-            .filter(|bucket| {
-                bucket.second <= timestamp / 1000 && timestamp / 1000 - bucket.second < window
+            .filter(|Bucket| {
+                Bucket.Second <= Timestamp / 1000 && Timestamp / 1000 - Bucket.Second < Window
             })
-            .fold((0, 0), |(ok, failed), bucket| {
+            .fold((0, 0), |(Succeeded, Failed), Bucket| {
                 (
-                    ok.saturating_add(bucket.ok),
-                    failed.saturating_add(bucket.failed),
+                    Succeeded.saturating_add(Bucket.Ok),
+                    Failed.saturating_add(Bucket.Failed),
                 )
             })
     }
     /// Neutral cancellation releases its own trial, never another caller's.
-    pub fn outcome(
+    pub fn Outcome(
         &mut self,
-        attempt: &str,
-        ok: Option<bool>,
-        timestamp: u64,
-        conf: Option<&GatewayCircuitPolicy>,
+        Attempt: &str,
+        Succeeded: Option<bool>,
+        Timestamp: u64,
+        Conf: Option<&GatewayCircuitPolicy>,
     ) {
-        let trial = self.trial.as_deref() == Some(attempt);
-        if trial {
-            self.trial = None;
+        let Trial = self.Trial.as_deref() == Some(Attempt);
+        if Trial {
+            self.Trial = None;
         }
-        let Some(ok) = ok else { return };
-        if trial {
-            if ok {
-                self.openUntilMs = None;
-                self.buckets.fill(Bucket::default());
+        let Some(Succeeded) = Succeeded else { return };
+        if Trial {
+            if Succeeded {
+                self.OpenUntilMs = None;
+                self.Buckets.fill(Bucket::default());
             } else {
-                self.openUntilMs = Some(
-                    timestamp.saturating_add(conf.map_or(60000, |circuit| circuit.cooldownMs)),
+                self.OpenUntilMs = Some(
+                    Timestamp.saturating_add(Conf.map_or(60000, |Circuit| Circuit.CooldownMs)),
                 );
             }
             return;
         }
-        let second = timestamp / 1000;
-        let bucket = &mut self.buckets[(second % 60) as usize];
-        if bucket.second != second {
-            *bucket = Bucket {
-                second,
+        let Second = Timestamp / 1000;
+        let Bucket = &mut self.Buckets[(Second % 60) as usize];
+        if Bucket.Second != Second {
+            *Bucket = Bucket {
+                Second,
                 ..Bucket::default()
             };
         }
-        if ok {
-            bucket.ok = bucket.ok.saturating_add(1);
+        if Succeeded {
+            Bucket.Ok = Bucket.Ok.saturating_add(1);
         } else {
-            bucket.failed = bucket.failed.saturating_add(1);
+            Bucket.Failed = Bucket.Failed.saturating_add(1);
         }
-        if let Some(circuit) = conf.filter(|circuit| circuit.enabled) {
-            let (oks, fails) = self.rates(timestamp, circuit.windowSeconds);
-            let total = oks.saturating_add(fails);
-            if self.openUntilMs.is_none()
-                && total >= circuit.minimumSamples
-                && u128::from(fails) * 100 >= u128::from(total) * u128::from(circuit.errorPercent)
+        if let Some(Circuit) = Conf.filter(|Circuit| Circuit.Enabled) {
+            let (Oks, Fails) = self.Rates(Timestamp, Circuit.WindowSeconds);
+            let Total = Oks.saturating_add(Fails);
+            if self.OpenUntilMs.is_none()
+                && Total >= Circuit.MinimumSamples
+                && u128::from(Fails) * 100 >= u128::from(Total) * u128::from(Circuit.ErrorPercent)
             {
-                self.openUntilMs = Some(timestamp.saturating_add(circuit.cooldownMs));
+                self.OpenUntilMs = Some(Timestamp.saturating_add(Circuit.CooldownMs));
             }
         }
     }
-    pub fn badge(&self, timestamp: u64) -> &'static str {
-        if self.openUntilMs.is_some() || self.lastProbeOk == Some(false) {
-            return "broken";
+    pub fn Badge(&self, Timestamp: u64) -> &'static str {
+        if self.OpenUntilMs.is_some() || self.LastProbeOk == Some(false) {
+            return "Broken";
         }
-        let (ok, fail) = self.rates(timestamp, 60);
-        if fail > 0 {
-            "degraded"
-        } else if ok > 0 || self.lastProbeOk == Some(true) {
-            "ok"
+        let (Succeeded, Fail) = self.Rates(Timestamp, 60);
+        if Fail > 0 {
+            "Degraded"
+        } else if Succeeded > 0 || self.LastProbeOk == Some(true) {
+            "Ok"
         } else {
-            "unknown"
+            "Unknown"
         }
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HealthView {
-    pub instanceId: String,
-    pub circuitEnabled: bool,
-    pub badge: String,
-    pub state: HealthState,
-    pub cooldownUntilMs: Option<u64>,
+    pub InstanceId: String,
+    pub CircuitEnabled: bool,
+    pub Badge: String,
+    pub State: HealthState,
+    pub CooldownUntilMs: Option<u64>,
 }

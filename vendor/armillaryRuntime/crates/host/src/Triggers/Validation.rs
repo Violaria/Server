@@ -1,234 +1,234 @@
 use super::*;
 
-pub(super) fn notExpired(definition: &TriggerDefinition, now: u64) -> Result<()> {
-    if definition.expiresAtUnixMs != 0 && now >= definition.expiresAtUnixMs {
-        return Err(Fault::new(
-            "trigger.expired",
+pub(super) fn NotExpired(Definition: &TriggerDefinition, Now: u64) -> Result<()> {
+    if Definition.ExpiresAtUnixMs != 0 && Now >= Definition.ExpiresAtUnixMs {
+        return Err(Fault::New(
+            "Trigger.Expired",
             "Trigger expiration has passed",
         ));
     }
     Ok(())
 }
-pub(super) fn next(definition: &TriggerDefinition, after: u64) -> Result<Option<(u64, u64)>> {
-    let TriggerSchedule::Cron(schedule) = &definition.schedule else {
+pub(super) fn Next(Definition: &TriggerDefinition, After: u64) -> Result<Option<(u64, u64)>> {
+    let TriggerSchedule::Cron(Schedule) = &Definition.Schedule else {
         return Ok(None);
     };
-    let nominal = Calendar::next(
-        &schedule.expression,
-        &schedule.timezone,
-        &schedule.fold,
-        after,
+    let Nominal = Calendar::Next(
+        &Schedule.Expression,
+        &Schedule.Timezone,
+        &Schedule.Fold,
+        After,
     )?;
-    nominal
-        .map(|nominal| {
+    Nominal
+        .map(|Nominal| {
             Ok((
-                nominal,
-                Calendar::dueAt(&definition.id, nominal, schedule.jitterSeconds)?,
+                Nominal,
+                Calendar::DueAt(&Definition.Id, Nominal, Schedule.JitterSeconds)?,
             ))
         })
         .transpose()
 }
-fn localSchema(value: &Value, depth: usize) -> Result<()> {
-    if depth > 32 {
-        return Err(Fault::new(
-            "trigger.schema",
+fn LocalSchema(Value: &Value, Depth: usize) -> Result<()> {
+    if Depth > 32 {
+        return Err(Fault::New(
+            "Trigger.Schema",
             "Event schema nesting exceeds 32",
         ));
     }
-    match value {
-        Value::Object(map) => {
-            for (key, value) in map {
-                if (key == "$ref" || key == "$dynamicRef")
-                    && value.as_str().is_none_or(|text| !text.starts_with('#'))
+    match Value {
+        Value::Object(Map) => {
+            for (Key, Value) in Map {
+                if (Key == "$ref" || Key == "$dynamicRef")
+                    && Value.as_str().is_none_or(|Text| !Text.starts_with('#'))
                 {
-                    return Err(Fault::new(
-                        "trigger.schema",
+                    return Err(Fault::New(
+                        "Trigger.Schema",
                         "Event schemas may only reference local definitions",
                     ));
                 }
-                localSchema(value, depth + 1)?;
+                LocalSchema(Value, Depth + 1)?;
             }
         }
-        Value::Array(items) => {
-            for item in items {
-                localSchema(item, depth + 1)?;
+        Value::Array(Items) => {
+            for Item in Items {
+                LocalSchema(Item, Depth + 1)?;
             }
         }
         _ => {}
     }
     Ok(())
 }
-pub(super) fn definition(
-    schemas: &ArmillaryCore::Schemas::SchemaCache,
-    definition: &TriggerDefinition,
-    now: u64,
+pub(super) fn Definition(
+    Schemas: &ArmillaryCore::Schemas::SchemaCache,
+    Definition: &TriggerDefinition,
+    Now: u64,
 ) -> Result<()> {
-    ValidateDocument("TriggerDefinition", &json!(definition))
-        .map_err(|error| Fault::new("trigger.invalid", error))?;
-    if ArmillaryCore::StableJson::toVec(definition)
+    ValidateDocument("TriggerDefinition", &json!(Definition))
+        .map_err(|Error| Fault::New("Trigger.Invalid", Error))?;
+    if ArmillaryCore::StableJson::ToVec(Definition)
         .expect("JSON")
         .len()
-        > crate::Limits::TRIGGER_DEFINITION_BYTES
+        > crate::Limits::TriggerDefinitionBytes
     {
-        return Err(Fault::new(
-            "trigger.limit",
+        return Err(Fault::New(
+            "Trigger.Limit",
             format!(
                 "Trigger definition exceeds {}",
-                ArmillaryCore::Limits::byteSize(crate::Limits::TRIGGER_DEFINITION_BYTES)
+                ArmillaryCore::Limits::ByteSize(crate::Limits::TriggerDefinitionBytes)
             ),
         ));
     }
-    notExpired(definition, now)?;
-    match &definition.schedule {
+    NotExpired(Definition, Now)?;
+    match &Definition.Schedule {
         TriggerSchedule::Cron(_) => {
-            let (nominal, due) = next(definition, now)?.ok_or_else(|| {
-                Fault::new(
-                    "trigger.calendar",
+            let (Nominal, Due) = Next(Definition, Now)?.ok_or_else(|| {
+                Fault::New(
+                    "Trigger.Calendar",
                     format!(
                         "No occurrence within {} days",
-                        ArmillaryCore::Calendar::HORIZON_DAYS
+                        ArmillaryCore::Calendar::HorizonDays
                     ),
                 )
             })?;
-            if definition.expiresAtUnixMs != 0
-                && (nominal >= definition.expiresAtUnixMs || due >= definition.expiresAtUnixMs)
+            if Definition.ExpiresAtUnixMs != 0
+                && (Nominal >= Definition.ExpiresAtUnixMs || Due >= Definition.ExpiresAtUnixMs)
             {
-                return Err(Fault::new(
-                    "trigger.expired",
+                return Err(Fault::New(
+                    "Trigger.Expired",
                     "No occurrence before expiration",
                 ));
             }
         }
-        TriggerSchedule::Event(event) => {
-            let schema = json!(event.payloadSchema);
-            localSchema(&schema, 0)?;
-            schemas
-                .compiled(&schema)
-                .map_err(|error| Fault::new("trigger.schema", error))?;
+        TriggerSchedule::Event(Event) => {
+            let Schema = json!(Event.PayloadSchema);
+            LocalSchema(&Schema, 0)?;
+            Schemas
+                .Compiled(&Schema)
+                .map_err(|Error| Fault::New("Trigger.Schema", Error))?;
         }
     }
     Ok(())
 }
-pub(super) fn payload(
-    schemas: &ArmillaryCore::Schemas::SchemaCache,
-    definition: &TriggerDefinition,
-    request: &TriggerEventRequest,
+pub(super) fn Payload(
+    Schemas: &ArmillaryCore::Schemas::SchemaCache,
+    Definition: &TriggerDefinition,
+    Request: &TriggerEventRequest,
 ) -> Result<()> {
-    ValidateDocument("TriggerEventRequest", &json!(request))
-        .map_err(|error| Fault::new("trigger.invalid", error))?;
-    let TriggerSchedule::Event(event) = &definition.schedule else {
-        return Err(Fault::new(
-            "trigger.kind",
+    ValidateDocument("TriggerEventRequest", &json!(Request))
+        .map_err(|Error| Fault::New("Trigger.Invalid", Error))?;
+    let TriggerSchedule::Event(Event) = &Definition.Schedule else {
+        return Err(Fault::New(
+            "Trigger.Kind",
             "Trigger is not an event receiver",
         ));
     };
-    if definition.revision != request.revision || request.name != event.name {
-        return Err(Fault::new(
-            "trigger.event",
+    if Definition.Revision != Request.Revision || Request.Name != Event.Name {
+        return Err(Fault::New(
+            "Trigger.Event",
             "Event name or revision differs",
         ));
     }
-    if ArmillaryCore::StableJson::toVec(&request.payload)
+    if ArmillaryCore::StableJson::ToVec(&Request.Payload)
         .expect("JSON")
         .len()
-        > crate::Limits::TRIGGER_PAYLOAD_BYTES
+        > crate::Limits::TriggerPayloadBytes
     {
-        return Err(Fault::new(
-            "trigger.payload",
+        return Err(Fault::New(
+            "Trigger.Payload",
             format!(
                 "Event payload exceeds {}",
-                ArmillaryCore::Limits::byteSize(crate::Limits::TRIGGER_PAYLOAD_BYTES)
+                ArmillaryCore::Limits::ByteSize(crate::Limits::TriggerPayloadBytes)
             ),
         ));
     }
-    let validator = schemas
-        .compiled(&json!(event.payloadSchema))
-        .map_err(|error| Fault::new("trigger.schema", error))?;
-    validator
-        .validate(&request.payload)
-        .map_err(|error| Fault::new("trigger.payload", error.to_string()))
+    let Validator = Schemas
+        .Compiled(&json!(Event.PayloadSchema))
+        .map_err(|Error| Fault::New("Trigger.Schema", Error))?;
+    Validator
+        .validate(&Request.Payload)
+        .map_err(|Error| Fault::New("Trigger.Payload", Error.to_string()))
 }
-pub(super) fn runRequest(definition: &TriggerDefinition, payload: &Value) -> Result<RunRequest> {
-    let event = matches!(definition.schedule, TriggerSchedule::Event(_));
-    let (input, workflow) = match &definition.action {
-        TriggerAction::Prompt(action) => (
-            if event && action.eventPayload {
-                format!("{}\n\n{}", action.input, payload)
+pub(super) fn RunRequest(Definition: &TriggerDefinition, Payload: &Value) -> Result<RunRequest> {
+    let Event = matches!(Definition.Schedule, TriggerSchedule::Event(_));
+    let (Input, Workflow) = match &Definition.Action {
+        TriggerAction::Prompt(Action) => (
+            if Event && Action.EventPayload {
+                format!("{}\n\n{}", Action.Input, Payload)
             } else {
-                action.input.clone()
+                Action.Input.clone()
             },
             None,
         ),
-        TriggerAction::Workflow(action) => {
-            let workflow = WorkflowRunInput {
-                confirmationDigest: None,
-                candidate: None,
-                workflow: action.workflow.clone(),
-                input: if event && action.eventPayload {
-                    payload.clone()
+        TriggerAction::Workflow(Action) => {
+            let Workflow = WorkflowRunInput {
+                ConfirmationDigest: None,
+                Candidate: None,
+                Workflow: Action.Workflow.clone(),
+                Input: if Event && Action.EventPayload {
+                    Payload.clone()
                 } else {
-                    action.input.clone()
+                    Action.Input.clone()
                 },
             };
             (
-                ArmillaryCore::StableJson::toString(&workflow).expect("JSON"),
-                Some(workflow),
+                ArmillaryCore::StableJson::ToString(&Workflow).expect("JSON"),
+                Some(Workflow),
             )
         }
     };
-    let request = RunRequest {
-        compactionWindow: None,
-        controls: None,
-        compaction: None,
-        skill: None,
-        input,
-        attemptOf: None,
-        workflow,
-        attachments: None,
+    let Request = RunRequest {
+        CompactionWindow: None,
+        Controls: None,
+        Compaction: None,
+        Skill: None,
+        Input,
+        AttemptOf: None,
+        Workflow,
+        Attachments: None,
     };
-    crate::Api::validateRun(&request)?;
-    Ok(request)
+    crate::Api::ValidateRun(&Request)?;
+    Ok(Request)
 }
 impl Host {
-    pub(crate) async fn triggerSnapshot(
+    pub(crate) async fn TriggerSnapshot(
         &self,
-        definition: &TriggerDefinition,
-        session: &str,
+        Definition: &TriggerDefinition,
+        Session: &str,
     ) -> Result<(SessionSnapshot, String)> {
-        let workspace = self
-            .tools
-            .workspaces
-            .get(&definition.workspaceId)
+        let Workspace = self
+            .Tools
+            .Workspaces
+            .get(&Definition.WorkspaceId)
             .ok_or_else(|| {
-                Fault::new(
-                    "workspace.notAuthorized",
+                Fault::New(
+                    "Workspace.NotAuthorized",
                     "Trigger workspace is unavailable",
                 )
             })?;
-        let values = BTreeMap::from([
-            ("sessionId".into(), session.into()),
-            ("workspaceId".into(), definition.workspaceId.clone()),
+        let Values = BTreeMap::from([
+            ("sessionId".into(), Session.into()),
+            ("workspaceId".into(), Definition.WorkspaceId.clone()),
         ]);
-        let mut snapshot = self.store.resolve(&definition.recipe, &values).await?;
-        self.capabilities.pin(&mut snapshot).await?;
-        self.pinModelRoutes(&mut snapshot).await?;
-        self.store.pinModelSelectors(&mut snapshot, &values).await?;
-        snapshot.toolDefinitions = self.pinnedTools(&snapshot);
-        snapshot.workspaceFingerprint = Some(workspace.fingerprint()?);
-        self.validateSnapshot(&snapshot)?;
-        if let TriggerAction::Workflow(action) = &definition.action
-            && (!crate::Jobs::submissionAllowed(&snapshot.recipe.permissions)
-                || snapshot
-                    .workflowDefinitions
+        let mut Snapshot = self.Store.Resolve(&Definition.Recipe, &Values).await?;
+        self.Capabilities.Pin(&mut Snapshot).await?;
+        self.PinModelRoutes(&mut Snapshot).await?;
+        self.Store.PinModelSelectors(&mut Snapshot, &Values).await?;
+        Snapshot.ToolDefinitions = self.PinnedTools(&Snapshot);
+        Snapshot.WorkspaceFingerprint = Some(Workspace.Fingerprint()?);
+        self.ValidateSnapshot(&Snapshot)?;
+        if let TriggerAction::Workflow(Action) = &Definition.Action
+            && (!crate::Jobs::SubmissionAllowed(&Snapshot.Recipe.Permissions)
+                || Snapshot
+                    .WorkflowDefinitions
                     .as_ref()
-                    .is_none_or(|defs| !defs.contains_key(&action.workflow)))
+                    .is_none_or(|Defs| !Defs.contains_key(&Action.Workflow)))
         {
-            return Err(Fault::new(
-                "trigger.workflow",
+            return Err(Fault::New(
+                "Trigger.Workflow",
                 "Recipe must authorize StartJob and bind the selected workflow",
             ));
         }
-        let hash = digest(&ArmillaryCore::StableJson::toVec(&snapshot).expect("JSON"));
-        Ok((snapshot, hash))
+        let Hash = Digest(&ArmillaryCore::StableJson::ToVec(&Snapshot).expect("JSON"));
+        Ok((Snapshot, Hash))
     }
 }

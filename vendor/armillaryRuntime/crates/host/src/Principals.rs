@@ -3,169 +3,169 @@
 use crate::*;
 use ArmillaryCore::Principals::{self, Caller};
 
-fn invalidKey() -> Fault {
-    Fault::new("auth.keyInvalid", "The key is malformed, unknown or wrong")
+fn InvalidKey() -> Fault {
+    Fault::New("Auth.KeyInvalid", "The key is malformed, unknown or wrong")
 }
 
 impl Host {
     /// The caller a presented key authenticates, with its identity.
-    pub async fn authenticate(&self, key: &str) -> Result<(Caller, AuthIdentity)> {
-        let (keyId, secret) = Principals::parseKey(key).ok_or_else(invalidKey)?;
-        let stored = self.store.storedKey(keyId).await?.ok_or_else(invalidKey)?;
-        if !Principals::verify(&stored.verifier, keyId, secret) {
-            return Err(invalidKey());
+    pub async fn Authenticate(&self, Key: &str) -> Result<(Caller, AuthIdentity)> {
+        let (KeyId, Secret) = Principals::ParseKey(Key).ok_or_else(InvalidKey)?;
+        let Stored = self.Store.StoredKey(KeyId).await?.ok_or_else(InvalidKey)?;
+        if !Principals::Verify(&Stored.Verifier, KeyId, Secret) {
+            return Err(InvalidKey());
         }
-        self.store.touchKey(keyId).await?;
-        self.standing(stored.key).await
+        self.Store.TouchKey(KeyId).await?;
+        self.Standing(Stored.Key).await
     }
     /// The caller of a key that already proved itself, such as the key a
     /// browser session was opened with: the key and its principal are checked
     /// again, so revocation, expiry and disablement take effect at once.
-    pub async fn keyCaller(&self, keyId: &str) -> Result<(Caller, AuthIdentity)> {
-        let stored = self.store.storedKey(keyId).await?.ok_or_else(invalidKey)?;
-        self.standing(stored.key).await
+    pub async fn KeyCaller(&self, KeyId: &str) -> Result<(Caller, AuthIdentity)> {
+        let Stored = self.Store.StoredKey(KeyId).await?.ok_or_else(InvalidKey)?;
+        self.Standing(Stored.Key).await
     }
-    async fn standing(&self, key: KeyView) -> Result<(Caller, AuthIdentity)> {
-        match key.status {
-            KeyStatus::Revoked => return Err(Fault::new("auth.keyRevoked", "The key was revoked")),
-            KeyStatus::Expired => return Err(Fault::new("auth.keyExpired", "The key has expired")),
+    async fn Standing(&self, Key: KeyView) -> Result<(Caller, AuthIdentity)> {
+        match Key.Status {
+            KeyStatus::Revoked => return Err(Fault::New("Auth.KeyRevoked", "The key was revoked")),
+            KeyStatus::Expired => return Err(Fault::New("Auth.KeyExpired", "The key has expired")),
             KeyStatus::Active => {}
         }
-        let principal = self.store.principal(&key.principalId).await?;
-        if principal.status == PrincipalStatus::Disabled {
-            return Err(Fault::new(
-                "auth.principalDisabled",
+        let Principal = self.Store.Principal(&Key.PrincipalId).await?;
+        if Principal.Status == PrincipalStatus::Disabled {
+            return Err(Fault::New(
+                "Auth.PrincipalDisabled",
                 "The principal is disabled",
             ));
         }
-        let access = Principals::intersect(&principal.access, &key.access);
-        let caller = Caller::Principal {
-            keyId: Some(key.keyId.clone()),
-            id: principal.id.clone(),
-            access: access.clone(),
+        let Access = Principals::Intersect(&Principal.Access, &Key.Access);
+        let Caller = Caller::Principal {
+            KeyId: Some(Key.KeyId.clone()),
+            Id: Principal.Id.clone(),
+            Access: Access.clone(),
         };
         Ok((
-            caller,
+            Caller,
             AuthIdentity {
-                principal,
-                credential: AuthCredential::Key(AuthKeyCredential {
-                    kind: "key".into(),
-                    keyId: key.keyId,
-                    expiresAt: key.expiresAt,
+                Principal,
+                Credential: AuthCredential::Key(AuthKeyCredential {
+                    Kind: "Key".into(),
+                    KeyId: Key.KeyId,
+                    ExpiresAt: Key.ExpiresAt,
                 }),
-                access,
+                Access,
             },
         ))
     }
 
-    async fn normalizeRecipeGrants(&self, access: &mut PrincipalAccess) -> Result<()> {
-        if let ArmillaryProtocol::ResourceGrant::Ids(grant) = &mut access.grants.recipes {
-            for id in &mut grant.ids {
-                if id.ends_with("@root") {
-                    let (stored, _) = self.store.recipeNames(id).await?;
-                    *id = stored.to_owned();
+    async fn NormalizeRecipeGrants(&self, Access: &mut PrincipalAccess) -> Result<()> {
+        if let ArmillaryProtocol::ResourceGrant::Ids(Grant) = &mut Access.Grants.Recipes {
+            for Id in &mut Grant.Ids {
+                if Id.ends_with("@root") {
+                    let (Stored, _) = self.Store.RecipeNames(Id).await?;
+                    *Id = Stored.to_owned();
                 }
             }
-            let mut seen = std::collections::HashSet::new();
-            grant.ids.retain(|id| seen.insert(id.clone()));
+            let mut Seen = std::collections::HashSet::new();
+            Grant.Ids.retain(|Id| Seen.insert(Id.clone()));
         }
         Ok(())
     }
 
-    pub async fn createPrincipal(
+    pub async fn CreatePrincipal(
         &self,
-        caller: &Caller,
-        mut create: PrincipalCreate,
+        Caller: &Caller,
+        mut Create: PrincipalCreate,
     ) -> Result<PrincipalView> {
-        caller.requireScope(&Scope::PrincipalsWrite)?;
-        if create.id == Principals::LOCAL_OWNER {
-            return Err(Fault::new(
-                "principal.idConflict",
+        Caller.RequireScope(&Scope::PrincipalsWrite)?;
+        if Create.Id == Principals::LocalOwner {
+            return Err(Fault::New(
+                "Principal.IdConflict",
                 "This ID names the embedded Host's owner",
             ));
         }
-        self.normalizeRecipeGrants(&mut create.access).await?;
-        caller.delegate(&create.access)?;
-        self.store
-            .createPrincipal(&create, caller.principalId())
+        self.NormalizeRecipeGrants(&mut Create.Access).await?;
+        Caller.Delegate(&Create.Access)?;
+        self.Store
+            .CreatePrincipal(&Create, Caller.PrincipalId())
             .await
     }
-    pub async fn principal(&self, id: &str) -> Result<PrincipalView> {
-        self.store.principal(id).await
+    pub async fn Principal(&self, Id: &str) -> Result<PrincipalView> {
+        self.Store.Principal(Id).await
     }
-    pub async fn principals(&self, after: Option<&str>, limit: u64) -> Result<PrincipalList> {
-        self.store.principals(after, limit).await
+    pub async fn Principals(&self, After: Option<&str>, Limit: u64) -> Result<PrincipalList> {
+        self.Store.Principals(After, Limit).await
     }
-    pub async fn setPrincipalAccess(
+    pub async fn SetPrincipalAccess(
         &self,
-        caller: &Caller,
-        id: &str,
-        mut access: PrincipalAccess,
+        Caller: &Caller,
+        Id: &str,
+        mut Access: PrincipalAccess,
     ) -> Result<PrincipalView> {
-        caller.requireScope(&Scope::PrincipalsWrite)?;
-        self.normalizeRecipeGrants(&mut access).await?;
-        caller.delegate(&access)?;
-        self.store.setPrincipalAccess(id, &access).await
+        Caller.RequireScope(&Scope::PrincipalsWrite)?;
+        self.NormalizeRecipeGrants(&mut Access).await?;
+        Caller.Delegate(&Access)?;
+        self.Store.SetPrincipalAccess(Id, &Access).await
     }
     /// Disables or enables a principal. Disabling refuses its keys and stops
     /// further dispatch of the work it submitted.
-    pub async fn setPrincipalStatus(
+    pub async fn SetPrincipalStatus(
         &self,
-        caller: &Caller,
-        id: &str,
-        status: PrincipalStatus,
+        Caller: &Caller,
+        Id: &str,
+        Status: PrincipalStatus,
     ) -> Result<PrincipalView> {
-        caller.requireScope(&Scope::PrincipalsWrite)?;
-        self.store.setPrincipalStatus(id, status).await
+        Caller.RequireScope(&Scope::PrincipalsWrite)?;
+        self.Store.SetPrincipalStatus(Id, Status).await
     }
 
     /// Issues a key to a principal. Its access lies within the principal's
     /// and the issuer's; the complete key appears only in this response.
-    pub async fn createKey(
+    pub async fn CreateKey(
         &self,
-        caller: &Caller,
-        principal: &str,
-        mut create: KeyCreate,
+        Caller: &Caller,
+        Principal: &str,
+        mut Create: KeyCreate,
     ) -> Result<KeyIssued> {
-        caller.requireScope(&Scope::PrincipalsWrite)?;
-        let owner = self.store.principal(principal).await?;
-        self.normalizeRecipeGrants(&mut create.access).await?;
-        caller.delegate(&create.access)?;
-        if !Principals::within(&create.access, &owner.access) {
-            return Err(Fault::new(
-                "auth.delegationExceeded",
+        Caller.RequireScope(&Scope::PrincipalsWrite)?;
+        let Owner = self.Store.Principal(Principal).await?;
+        self.NormalizeRecipeGrants(&mut Create.Access).await?;
+        Caller.Delegate(&Create.Access)?;
+        if !Principals::Within(&Create.Access, &Owner.Access) {
+            return Err(Fault::New(
+                "Auth.DelegationExceeded",
                 "A key cannot exceed its principal's access",
             ));
         }
-        let issued = Principals::issueKey()?;
-        let key = self
-            .store
-            .createKey(
-                principal,
-                &issued.keyId,
-                &issued.verifier,
-                &create,
-                caller.principalId(),
+        let Issued = Principals::IssueKey()?;
+        let Key = self
+            .Store
+            .CreateKey(
+                Principal,
+                &Issued.KeyId,
+                &Issued.Verifier,
+                &Create,
+                Caller.PrincipalId(),
             )
             .await?;
         Ok(KeyIssued {
-            key,
-            secret: issued.secret,
+            Key,
+            Secret: Issued.Secret,
         })
     }
-    pub async fn key(&self, principal: &str, keyId: &str) -> Result<KeyView> {
-        self.store.key(principal, keyId).await
+    pub async fn Key(&self, Principal: &str, KeyId: &str) -> Result<KeyView> {
+        self.Store.Key(Principal, KeyId).await
     }
-    pub async fn keys(&self, principal: &str, after: Option<&str>, limit: u64) -> Result<KeyList> {
-        self.store.keys(principal, after, limit).await
+    pub async fn Keys(&self, Principal: &str, After: Option<&str>, Limit: u64) -> Result<KeyList> {
+        self.Store.Keys(Principal, After, Limit).await
     }
-    pub async fn revokeKey(
+    pub async fn RevokeKey(
         &self,
-        caller: &Caller,
-        principal: &str,
-        keyId: &str,
+        Caller: &Caller,
+        Principal: &str,
+        KeyId: &str,
     ) -> Result<KeyView> {
-        caller.requireScope(&Scope::PrincipalsWrite)?;
-        self.store.revokeKey(principal, keyId).await
+        Caller.RequireScope(&Scope::PrincipalsWrite)?;
+        self.Store.RevokeKey(Principal, KeyId).await
     }
 }

@@ -1,45 +1,45 @@
 use crate::*;
 
 impl Host {
-    pub async fn inputs(&self, caller: &Caller, session: &str) -> Result<SessionInputList> {
-        self.reach(caller, session).await?;
-        self.store.inputs(session).await
+    pub async fn Inputs(&self, Caller: &Caller, Session: &str) -> Result<SessionInputList> {
+        self.Reach(Caller, Session).await?;
+        self.Store.Inputs(Session).await
     }
-    pub async fn input(&self, caller: &Caller, session: &str, input: &str) -> Result<SessionInput> {
-        self.reach(caller, session).await?;
-        self.store.input(session, input).await
+    pub async fn Input(&self, Caller: &Caller, Session: &str, Input: &str) -> Result<SessionInput> {
+        self.Reach(Caller, Session).await?;
+        self.Store.Input(Session, Input).await
     }
-    pub async fn enqueueInput(
+    pub async fn EnqueueInput(
         &self,
-        caller: &Caller,
-        session: &str,
-        key: &str,
-        request: SessionInputRequest,
+        Caller: &Caller,
+        Session: &str,
+        Key: &str,
+        Request: SessionInputRequest,
     ) -> Result<SessionInput> {
-        self.reach(caller, session).await?;
-        if key.starts_with("cron:") || key.starts_with("job-notice:") {
-            return Err(Fault::new(
-                "idempotency.reserved",
+        self.Reach(Caller, Session).await?;
+        if Key.starts_with("cron:") || Key.starts_with("job-notice:") {
+            return Err(Fault::New(
+                "Idempotency.Reserved",
                 "Notification keys are reserved",
             ));
         }
-        let _command = self.sessions.lock(session).await;
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Host is stopping"));
+        let _Command = self.Sessions.Lock(Session).await;
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Host is stopping"));
         }
-        let item = if let Some(saved) = self.store.lookupInput(session, key, &request).await? {
-            saved
+        let Item = if let Some(Saved) = self.Store.LookupInput(Session, Key, &Request).await? {
+            Saved
         } else {
-            let view = self.store.session(session).await?;
-            let snapshot = if let Some(head) = self.store.familyHead(&view.recipe).await? {
+            let View = self.Store.Session(Session).await?;
+            let Snapshot = if let Some(Head) = self.Store.FamilyHead(&View.Recipe).await? {
                 Some(
-                    self.freezeSession(
-                        caller,
-                        session,
-                        &head,
-                        &view.workspaceId,
-                        view.model.as_ref().map(|m| m.id.as_str()),
-                        view.controls.as_ref(),
+                    self.FreezeSession(
+                        Caller,
+                        Session,
+                        &Head,
+                        &View.WorkspaceId,
+                        View.Model.as_ref().map(|M| M.Id.as_str()),
+                        View.Controls.as_ref(),
                     )
                     .await?
                     .0,
@@ -47,186 +47,186 @@ impl Host {
             } else {
                 None
             };
-            self.store
-                .enqueueInputWithSnapshot(session, key, &request, snapshot.as_ref(), Some(caller))
+            self.Store
+                .EnqueueInputWithSnapshot(Session, Key, &Request, Snapshot.as_ref(), Some(Caller))
                 .await?
         };
-        if item.state == InputState::Pending
-            && item.request.priority == InputPriority::Now
-            && self.store.session(session).await?.state == SessionState::Active
+        if Item.State == InputState::Pending
+            && Item.Request.Priority == InputPriority::Now
+            && self.Store.Session(Session).await?.State == SessionState::Active
         {
-            self.cancelForInput(session).await?;
-        } else if item.state == InputState::Pending
-            && let Some(run) = self.store.unsampledIdleCompaction(session).await?
+            self.CancelForInput(Session).await?;
+        } else if Item.State == InputState::Pending
+            && let Some(Run) = self.Store.UnsampledIdleCompaction(Session).await?
         {
             // An idle compaction only saves work for a later request; one that has not
             // started summarizing yields to the request that arrived.
-            self.store.requestRunCancel(&run).await?;
-            if let Some((_, control)) = self.controls.lock().await.get(&run) {
-                control.cancel.cancel();
+            self.Store.RequestRunCancel(&Run).await?;
+            if let Some((_, Control)) = self.Controls.lock().await.get(&Run) {
+                Control.Cancel.cancel();
             }
         }
-        Ok(item)
+        Ok(Item)
     }
-    pub async fn enqueueJobNotice(
+    pub async fn EnqueueJobNotice(
         &self,
-        caller: &Caller,
-        session: &str,
-        job: &str,
+        Caller: &Caller,
+        Session: &str,
+        Job: &str,
     ) -> Result<SessionInput> {
-        self.reach(caller, session).await?;
-        self.store
-            .enqueueJobNotice(session, job, crate::Triggers::nowMs()?, caller)
+        self.Reach(Caller, Session).await?;
+        self.Store
+            .EnqueueJobNotice(Session, Job, crate::Triggers::NowMs()?, Caller)
             .await
     }
-    pub async fn withdrawInput(
+    pub async fn WithdrawInput(
         &self,
-        caller: &Caller,
-        session: &str,
-        input: &str,
+        Caller: &Caller,
+        Session: &str,
+        Input: &str,
     ) -> Result<SessionInput> {
-        self.reach(caller, session).await?;
-        self.store.withdrawInput(session, input).await
+        self.Reach(Caller, Session).await?;
+        self.Store.WithdrawInput(Session, Input).await
     }
-    async fn cancelForInput(&self, session: &str) -> Result<()> {
-        self.store.requestSessionRunCancel(session).await?;
-        for (owner, control) in self.controls.lock().await.values() {
-            if owner == session {
-                control.cancel.cancel();
+    async fn CancelForInput(&self, Session: &str) -> Result<()> {
+        self.Store.RequestSessionRunCancel(Session).await?;
+        for (Owner, Control) in self.Controls.lock().await.values() {
+            if Owner == Session {
+                Control.Cancel.cancel();
             }
         }
         Ok(())
     }
-    pub(crate) fn startInputDispatch(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        let store = self.store.clone();
-        let wake = self.inputWake.clone();
-        let retry = crate::WakeTimers::period(self.config.intervals.scanRetryMs);
-        self.tasks.spawn(async move {
+    pub(crate) fn StartInputDispatch(self: &Arc<Self>) {
+        let Weak = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        let Store = self.Store.clone();
+        let Wake = self.InputWake.clone();
+        let Retry = crate::WakeTimers::Period(self.Config.Intervals.ScanRetryMs);
+        self.Tasks.spawn(async move {
             // A queue becomes servable when an input arrives, when the Jobs and
             // Agents of an ended Run settle, or when the Host releases or resumes
             // the Session. Subscribed before the first scan, so nothing is missed.
-            let subscribed = async {
+            let Subscribed = async {
                 Ok::<_, Fault>((
-                    store.subscribe(Topic::SessionInputs).await?,
-                    store.subscribe(Topic::Jobs).await?,
-                    store.subscribe(Topic::AgentExecutions).await?,
+                    Store.Subscribe(Topic::SessionInputs).await?,
+                    Store.Subscribe(Topic::Jobs).await?,
+                    Store.Subscribe(Topic::AgentExecutions).await?,
                 ))
             };
-            let (mut inputs, mut jobs, mut agents) = match subscribed.await {
-                Ok(subscribed) => subscribed,
-                Err(error) => {
-                    eprintln!("Input dispatch: {}", error.code);
+            let (mut Inputs, mut Jobs, mut Agents) = match Subscribed.await {
+                Ok(Subscribed) => Subscribed,
+                Err(Error) => {
+                    eprintln!("Input dispatch: {}", Error.Code);
                     return;
                 }
             };
             loop {
-                let Some(host) = weak.upgrade() else { break };
-                let scanned = host.dispatchInputs().await;
-                drop(host);
-                if let Err(error) = &scanned {
-                    eprintln!("Input dispatch: {}", error.code);
+                let Some(Host) = Weak.upgrade() else { break };
+                let Scanned = Host.DispatchInputs().await;
+                drop(Host);
+                if let Err(Error) = &Scanned {
+                    eprintln!("Input dispatch: {}", Error.Code);
                 }
                 tokio::select! {
-                    _ = shutdown.cancelled() => break,
-                    _ = inputs.changed() => {}
-                    _ = jobs.changed() => {}
-                    _ = agents.changed() => {}
-                    _ = wake.notified() => {}
+                    _ = Shutdown.cancelled() => break,
+                    _ = Inputs.Changed() => {}
+                    _ = Jobs.Changed() => {}
+                    _ = Agents.Changed() => {}
+                    _ = Wake.notified() => {}
                     // A failed scan left pending inputs behind that no change announces.
-                    _ = tokio::time::sleep(retry), if scanned.is_err() => {}
+                    _ = tokio::time::sleep(Retry), if Scanned.is_err() => {}
                 }
             }
         });
     }
-    async fn dispatchInputs(self: &Arc<Self>) -> Result<()> {
+    async fn DispatchInputs(self: &Arc<Self>) -> Result<()> {
         // Each Session's queue is dispatched alone: an unreadable queue leaves
         // the others served. The scan reports the last fault so that its caller
         // looks again.
-        let mut outcome = Ok(());
-        for session in self.store.inputSessions().await? {
-            if self.shutdown.is_cancelled() {
+        let mut Outcome = Ok(());
+        for Session in self.Store.InputSessions().await? {
+            if self.Shutdown.is_cancelled() {
                 break;
             }
-            if let Err(error) = self.dispatchSessionInputs(&session).await {
-                eprintln!("Input dispatch for {session}: {}", error.code);
-                outcome = Err(error);
+            if let Err(Error) = self.DispatchSessionInputs(&Session).await {
+                eprintln!("Input dispatch for {Session}: {}", Error.Code);
+                Outcome = Err(Error);
             }
         }
-        outcome
+        Outcome
     }
-    async fn dispatchSessionInputs(self: &Arc<Self>, session: &str) -> Result<()> {
-        let mut items = self.store.inputs(session).await?.pending;
-        if self.store.computerAway(session).await? {
-            items.retain(|input| input.request.whenOnline != Some(true));
+    async fn DispatchSessionInputs(self: &Arc<Self>, Session: &str) -> Result<()> {
+        let mut Items = self.Store.Inputs(Session).await?.Pending;
+        if self.Store.ComputerAway(Session).await? {
+            Items.retain(|Input| Input.Request.WhenOnline != Some(true));
         }
-        if items.is_empty() {
+        if Items.is_empty() {
             return Ok(());
         }
-        if items
+        if Items
             .iter()
-            .any(|input| input.request.priority == InputPriority::Now)
+            .any(|Input| Input.Request.Priority == InputPriority::Now)
         {
-            self.cancelForInput(session).await?;
+            self.CancelForInput(Session).await?;
         }
         // A finishing Run retains ownership until its tools/jobs have settled.
         if self
-            .controls
+            .Controls
             .lock()
             .await
             .values()
-            .any(|(owner, _)| owner == session)
+            .any(|(Owner, _)| Owner == Session)
         {
             return Ok(());
         }
-        let (caller, batch) = match self.store.nextInputBatch(session).await {
-            Ok(Some(batch)) => batch,
+        let (Caller, Batch) = match self.Store.NextInputBatch(Session).await {
+            Ok(Some(Batch)) => Batch,
             Ok(None) => return Ok(()),
-            Err(error) if crate::Supervision::storageFault(&error) => return Err(error),
-            Err(error) => return self.store.blockInputs(session, Some(&error.code)).await,
+            Err(Error) if crate::Supervision::StorageFault(&Error) => return Err(Error),
+            Err(Error) => return self.Store.BlockInputs(Session, Some(&Error.Code)).await,
         };
-        let first = &batch[0];
-        let request = RunRequest {
-            compactionWindow: first.request.compactionWindow.clone(),
-            controls: None,
-            compaction: None,
-            skill: first.request.skill.clone(),
-            input: first.request.input.clone(),
-            attemptOf: None,
-            workflow: None,
-            attachments: None,
+        let First = &Batch[0];
+        let Request = RunRequest {
+            CompactionWindow: First.Request.CompactionWindow.clone(),
+            Controls: None,
+            Compaction: None,
+            Skill: First.Request.Skill.clone(),
+            Input: First.Request.Input.clone(),
+            AttemptOf: None,
+            Workflow: None,
+            Attachments: None,
         };
-        let key = format!("queue:{}", first.id);
+        let Key = format!("queue:{}", First.Id);
         match self
-            .startSelected(
-                &caller,
+            .StartSelected(
+                &Caller,
                 ExecutionActor::Host(HostActor {
-                    kind: "host".into(),
-                    task: "sessionInputs".into(),
+                    Kind: "Host".into(),
+                    Task: "sessionInputs".into(),
                 }),
-                session,
-                &key,
-                request,
-                Some(batch),
+                Session,
+                &Key,
+                Request,
+                Some(Batch),
             )
             .await
         {
             Ok(_) => Ok(()),
-            Err(error)
+            Err(Error)
                 if matches!(
-                    error.code.as_str(),
-                    "input.changedConflict"
-                        | "input.settling"
-                        | "session.notActive"
-                        | "server.stopping"
+                    Error.Code.as_str(),
+                    "Input.ChangedConflict"
+                        | "Input.Settling"
+                        | "Session.NotActive"
+                        | "Server.Stopping"
                 ) =>
             {
                 Ok(())
             }
             // A storage fault decides nothing about the queue: it stays open.
-            Err(error) if crate::Supervision::storageFault(&error) => Err(error),
-            Err(error) => self.store.blockInputs(session, Some(&error.code)).await,
+            Err(Error) if crate::Supervision::StorageFault(&Error) => Err(Error),
+            Err(Error) => self.Store.BlockInputs(Session, Some(&Error.Code)).await,
         }
     }
 }

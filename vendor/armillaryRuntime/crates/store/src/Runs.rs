@@ -3,884 +3,895 @@ use super::*;
 
 #[derive(Default)]
 pub struct RunAdmission<'a> {
-    pub actor: Option<&'a ExecutionActor>,
-    pub caller: Option<&'a ArmillaryCore::Principals::Caller>,
-    pub inputs: Option<&'a [SessionInput]>,
-    pub trial: Option<SessionSnapshot>,
-    pub refreshed: Option<(&'a SessionSnapshot, Option<&'a VersionRef>)>,
+    pub Actor: Option<&'a ExecutionActor>,
+    pub Caller: Option<&'a ArmillaryCore::Principals::Caller>,
+    pub Inputs: Option<&'a [SessionInput]>,
+    pub Trial: Option<SessionSnapshot>,
+    pub Refreshed: Option<(&'a SessionSnapshot, Option<&'a VersionRef>)>,
 }
 
 impl Store {
     /// Query a previously accepted request before consulting mutable dependencies.
-    pub async fn lookupRun(
+    pub async fn LookupRun(
         &self,
-        session: &str,
-        key: &str,
-        request: &RunRequest,
+        Session: &str,
+        Key: &str,
+        Request: &RunRequest,
     ) -> Result<Option<RunView>> {
-        crate::requireIdempotencyKey(key)?;
-        let hash = digest(encode(request)?.as_bytes());
-        let row = sqlx::query(concat!(
+        crate::RequireIdempotencyKey(Key)?;
+        let Hash = Digest(Encode(Request)?.as_bytes());
+        let Row = sqlx::query(concat!(
             "SELECT ",
-            runColumns!(),
+            RunColumns!(),
             ",RequestHash FROM Runs WHERE SessionId=? AND IdemKey=?"
         ))
-        .bind(session)
-        .bind(key)
-        .fetch_optional(&self.pool)
+        .bind(Session)
+        .bind(Key)
+        .fetch_optional(&self.Pool)
         .await
-        .map_err(database)?;
-        row.map(|row| {
-            if row.get::<String, _>("RequestHash") != hash {
-                return Err(Fault::new(
-                    "idempotency.conflict",
+        .map_err(Database)?;
+        Row.map(|Row| {
+            if Row.get::<String, _>("RequestHash") != Hash {
+                return Err(Fault::New(
+                    "Idempotency.Conflict",
                     "Idempotency key was used with a different request",
                 ));
             }
-            runRow(&row)
+            RunRow(&Row)
         })
         .transpose()
     }
-    pub async fn acceptRun(
+    pub async fn AcceptRun(
         &self,
-        session: &str,
-        key: &str,
-        request: &RunRequest,
+        Session: &str,
+        Key: &str,
+        Request: &RunRequest,
     ) -> Result<(RunView, bool)> {
-        self.acceptRunSelected(session, key, request, RunAdmission::default())
+        self.AcceptRunSelected(Session, Key, Request, RunAdmission::default())
             .await
     }
-    pub async fn acceptRunSelected(
+    pub async fn AcceptRunSelected(
         &self,
-        session: &str,
-        key: &str,
-        request: &RunRequest,
-        admission: RunAdmission<'_>,
+        Session: &str,
+        Key: &str,
+        Request: &RunRequest,
+        Admission: RunAdmission<'_>,
     ) -> Result<(RunView, bool)> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let (run, accepted) =
-            acceptRunIn(&mut transaction, session, key, request, admission).await?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        Ok((self.run(&run).await?, accepted))
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let (Run, Accepted) =
+            AcceptRunIn(&mut Transaction, Session, Key, Request, Admission).await?;
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        Ok((self.Run(&Run).await?, Accepted))
     }
     /// Creates a Session whose lifetime is its first Run and accepts that Run
     /// in the same transaction. Repeating the call with the same Session key
     /// and request returns the original Run.
-    pub async fn acceptRunSession(
+    pub async fn AcceptRunSession(
         &self,
-        session: &str,
-        workspace: &str,
-        snapshot: &SessionSnapshot,
-        terms: &crate::SessionTerms,
-        caller: &ArmillaryCore::Principals::Caller,
-        key: &str,
-        request: &RunRequest,
+        Session: &str,
+        Workspace: &str,
+        Snapshot: &SessionSnapshot,
+        Terms: &crate::SessionTerms,
+        Caller: &ArmillaryCore::Principals::Caller,
+        Key: &str,
+        Request: &RunRequest,
     ) -> Result<(RunView, bool)> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Sessions WHERE Id=?)")
-            .bind(session)
-            .fetch_one(&mut **transaction)
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Sessions WHERE Id=?)")
+            .bind(Session)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if !exists {
-            crate::Sessions::insertSession(&mut transaction, session, workspace, snapshot, terms)
+            .map_err(Database)?;
+        if !Exists {
+            crate::Sessions::InsertSession(&mut Transaction, Session, Workspace, Snapshot, Terms)
                 .await?;
         }
-        let (run, accepted) = acceptRunIn(
-            &mut transaction,
-            session,
-            key,
-            request,
+        let (Run, Accepted) = AcceptRunIn(
+            &mut Transaction,
+            Session,
+            Key,
+            Request,
             RunAdmission {
-                actor: Some(&caller.actor()),
-                caller: Some(caller),
+                Actor: Some(&Caller.Actor()),
+                Caller: Some(Caller),
                 ..RunAdmission::default()
             },
         )
         .await?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        Ok((self.run(&run).await?, accepted))
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        Ok((self.Run(&Run).await?, Accepted))
     }
 }
 
 /// Install the validated head only while it still belongs to this admission.
-async fn refreshSession(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    snapshot: &SessionSnapshot,
-    model: Option<&VersionRef>,
+async fn RefreshSession(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Snapshot: &SessionSnapshot,
+    Model: Option<&VersionRef>,
 ) -> Result<()> {
-    let current: Option<i64> = sqlx::query_scalar("SELECT MAX(c.Revision) FROM Configs c JOIN RecipeMembers m ON m.Id=c.Id AND m.Active=1 WHERE c.Kind='recipes' AND c.Id=?")
-                .bind(&snapshot.recipe.id).fetch_one(&mut **transaction).await.map_err(database)?;
-    if current != Some(snapshot.recipe.revision as i64) {
-        return Err(Fault::new(
-            "config.revisionConflict",
+    let Current: Option<i64> = sqlx::query_scalar("SELECT MAX(c.Revision) FROM Configs c JOIN RecipeMembers m ON m.Id=c.Id AND m.Active=1 WHERE c.Kind='Recipes' AND c.Id=?")
+                .bind(&Snapshot.Recipe.Id).fetch_one(&mut **Transaction).await.map_err(Database)?;
+    if Current != Some(Snapshot.Recipe.Revision as i64) {
+        return Err(Fault::New(
+            "Config.RevisionConflict",
             "Recipe changed during admission",
         ));
     }
     sqlx::query("UPDATE Sessions SET Snapshot=?,Model=? WHERE Id=?")
-        .bind(encode(snapshot)?)
-        .bind(model.map(encode).transpose()?)
-        .bind(session)
-        .execute(&mut **transaction)
+        .bind(Encode(Snapshot)?)
+        .bind(Model.map(Encode).transpose()?)
+        .bind(Session)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
     Ok(())
 }
 
 /// Accepts a Run inside the caller's write transaction. Returns the Run ID
 /// and whether this call accepted it; a repeated key with the same request
 /// returns the Run it accepted before.
-async fn acceptRunIn(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    key: &str,
-    request: &RunRequest,
-    admission: RunAdmission<'_>,
+async fn AcceptRunIn(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Key: &str,
+    Request: &RunRequest,
+    Admission: RunAdmission<'_>,
 ) -> Result<(String, bool)> {
     {
         let RunAdmission {
-            actor,
-            caller,
-            inputs,
-            trial,
-            refreshed,
-        } = admission;
-        crate::requireIdempotencyKey(key)?;
-        ArmillaryProtocol::ValidateDocument("RunRequest", &json!(request))
-            .map_err(|error| Fault::new("run.request", error))?;
-        let body = encode(request)?;
-        let hash = digest(body.as_bytes());
-        if let Some(row) = sqlx::query(concat!(
+            Actor,
+            Caller,
+            Inputs,
+            Trial,
+            Refreshed,
+        } = Admission;
+        crate::RequireIdempotencyKey(Key)?;
+        ArmillaryProtocol::ValidateDocument("RunRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Run.Request", Error))?;
+        let Body = Encode(Request)?;
+        let Hash = Digest(Body.as_bytes());
+        if let Some(Row) = sqlx::query(concat!(
             "SELECT ",
-            runColumns!(),
+            RunColumns!(),
             ",RequestHash FROM Runs WHERE SessionId=? AND IdemKey=?"
         ))
-        .bind(session)
-        .bind(key)
-        .fetch_optional(&mut **transaction)
+        .bind(Session)
+        .bind(Key)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?
+        .map_err(Database)?
         {
-            if row.get::<String, _>("RequestHash") != hash {
-                return Err(Fault::new(
-                    "idempotency.conflict",
+            if Row.get::<String, _>("RequestHash") != Hash {
+                return Err(Fault::New(
+                    "Idempotency.Conflict",
                     "Idempotency key was used with a different request",
                 ));
             }
-            return Ok((row.get("Id"), false));
+            return Ok((Row.get("Id"), false));
         }
-        if let Some((snapshot, model)) = refreshed {
-            refreshSession(transaction, session, snapshot, model).await?;
+        if let Some((Snapshot, Model)) = Refreshed {
+            RefreshSession(Transaction, Session, Snapshot, Model).await?;
         }
-        let row = sqlx::query("SELECT State,Snapshot FROM Sessions WHERE Id=?")
-            .bind(session)
-            .fetch_optional(&mut **transaction)
+        let Row = sqlx::query("SELECT State,Snapshot FROM Sessions WHERE Id=?")
+            .bind(Session)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
-            .ok_or_else(|| Fault::new("session.notFound", "Session does not exist"))?;
-        if row.get::<String, _>("State") != "active" {
-            return Err(Fault::new("session.notActive", "Session is not active"));
+            .map_err(Database)?
+            .ok_or_else(|| Fault::New("Session.NotFound", "Session does not exist"))?;
+        if Row.get::<String, _>("State") != "Active" {
+            return Err(Fault::New("Session.NotActive", "Session is not active"));
         }
-        let active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM Runs WHERE SessionId=? AND State IN ('queued','running','awaitingPermission','reconcileRequired')")
-            .bind(session).fetch_one(&mut **transaction).await.map_err(database)?;
-        if active != 0 {
-            return Err(Fault::new(
-                "run.active",
+        let Active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM Runs WHERE SessionId=? AND State IN ('Queued','Running','AwaitingPermission','ReconcileRequired')")
+            .bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if Active != 0 {
+            return Err(Fault::New(
+                "Run.Active",
                 "Session already has an active or unreconciled Run",
             ));
         }
-        let unresolved: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM Jobs WHERE SessionId=? AND State='reconcileRequired'",
+        let Unresolved: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM Jobs WHERE SessionId=? AND State='ReconcileRequired'",
         )
-        .bind(session)
-        .fetch_one(&mut **transaction)
+        .bind(Session)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if unresolved > 0 {
-            return Err(Fault::new(
-                "job.reconcileRequired",
+        .map_err(Database)?;
+        if Unresolved > 0 {
+            return Err(Fault::New(
+                "Job.ReconcileRequired",
                 "Session has unreconciled jobs",
             ));
         }
-        if inputs.is_some() {
-            let settling:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs j JOIN Runs r ON r.Id=j.RunId WHERE j.SessionId=? AND r.State!='completed' AND j.State IN ('queued','running','waiting'))")
-                .bind(session).fetch_one(&mut **transaction).await.map_err(database)?;
-            if settling {
-                return Err(Fault::new(
-                    "input.settling",
+        if Inputs.is_some() {
+            let Settling:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs j JOIN Runs r ON r.Id=j.RunId WHERE j.SessionId=? AND r.State!='Completed' AND j.State IN ('Queued','Running','Waiting'))")
+                .bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
+            if Settling {
+                return Err(Fault::New(
+                    "Input.Settling",
                     "Cancelled Run jobs are still settling",
                 ));
             }
         }
-        if let Some(parent) = &request.attemptOf {
-            let prior: Option<String> =
+        if let Some(Parent) = &Request.AttemptOf {
+            let Prior: Option<String> =
                 sqlx::query_scalar("SELECT Request FROM Runs WHERE Id=? AND SessionId=?")
-                    .bind(parent)
-                    .bind(session)
-                    .fetch_optional(&mut **transaction)
+                    .bind(Parent)
+                    .bind(Session)
+                    .fetch_optional(&mut **Transaction)
                     .await
-                    .map_err(database)?;
-            if let Some(prior) = prior {
-                let prior: RunRequest = decode(&prior)?;
-                if prior.workflow != request.workflow
-                    || prior.skill != request.skill
-                    || prior.compaction != request.compaction
+                    .map_err(Database)?;
+            if let Some(Prior) = Prior {
+                let Prior: RunRequest = Decode(&Prior)?;
+                if Prior.Workflow != Request.Workflow
+                    || Prior.Skill != Request.Skill
+                    || Prior.Compaction != Request.Compaction
                 {
-                    return Err(Fault::new(
-                        "workflow.attemptSelector",
+                    return Err(Fault::New(
+                        "Workflow.AttemptSelector",
                         "A retry must preserve its original workflow, skill or compaction selector",
                     ));
                 }
             }
-            let state: Option<String> =
+            let State: Option<String> =
                 sqlx::query_scalar("SELECT State FROM Runs WHERE Id=? AND SessionId=?")
-                    .bind(parent)
-                    .bind(session)
-                    .fetch_optional(&mut **transaction)
+                    .bind(Parent)
+                    .bind(Session)
+                    .fetch_optional(&mut **Transaction)
                     .await
-                    .map_err(database)?;
+                    .map_err(Database)?;
             if !matches!(
-                state.as_deref(),
-                Some("interrupted" | "failed" | "cancelled")
+                State.as_deref(),
+                Some("Interrupted" | "Failed" | "Cancelled")
             ) {
-                return Err(Fault::new(
-                    "run.invalidAttempt",
+                return Err(Fault::New(
+                    "Run.InvalidAttempt",
                     "Attempt must reference an interrupted, failed or cancelled Run in this Session",
                 ));
             }
         }
-        let latest =
+        let Latest =
             sqlx::query("SELECT Id,State FROM Runs WHERE SessionId=? ORDER BY rowid DESC LIMIT 1")
-                .bind(session)
-                .fetch_optional(&mut **transaction)
+                .bind(Session)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        if let Some(latest) = latest
-            && latest.get::<String, _>("State") == "interrupted"
-            && request.attemptOf.as_deref() != Some(latest.get::<&str, _>("Id"))
+                .map_err(Database)?;
+        if let Some(Latest) = Latest
+            && Latest.get::<String, _>("State") == "Interrupted"
+            && Request.AttemptOf.as_deref() != Some(Latest.get::<&str, _>("Id"))
         {
-            return Err(Fault::new(
-                "run.attemptRequired",
-                "Continuing an interrupted Run requires an explicit attemptOf reference",
+            return Err(Fault::New(
+                "Run.AttemptRequired",
+                "Continuing an interrupted Run requires an explicit AttemptOf reference",
             )
-            .param("runId", latest.get::<String, _>("Id")));
+            .Param("RunId", Latest.get::<String, _>("Id")));
         }
-        let run = id();
-        let settings = crate::StoredSessionSettings::settingsTransaction(transaction, session).await?;
-        let access = match caller {
-            Some(ArmillaryCore::Principals::Caller::Principal { access, .. }) => {
-                Some(encode(access)?)
+        let Run = Id();
+        let Settings =
+            crate::StoredSessionSettings::SettingsTransaction(Transaction, Session).await?;
+        let Access = match Caller {
+            Some(ArmillaryCore::Principals::Caller::Principal { Access, .. }) => {
+                Some(Encode(Access)?)
             }
             _ => None,
         };
-        sqlx::query("INSERT INTO Runs(Id,SessionId,State,Request,Settings,Snapshot,IdemKey,RequestHash,Actor,Authority,AdmittedAccess) VALUES(?,?,'queued',?,?,?,?,?,?,?,?)")
-            .bind(&run).bind(session).bind(body).bind(encode(&settings)?).bind(row.get::<String,_>("Snapshot")).bind(key).bind(hash).bind(actor.map(encode).transpose()?).bind(caller.map(|c| encode(&c.actor())).transpose()?).bind(access).execute(&mut **transaction).await.map_err(database)?;
-        let mut snapshot = match (
-            request.workflow.as_ref().and_then(|w| w.candidate.as_ref()),
-            trial,
+        sqlx::query("INSERT INTO Runs(Id,SessionId,State,Request,Settings,Snapshot,IdemKey,RequestHash,Actor,Authority,AdmittedAccess) VALUES(?,?,'Queued',?,?,?,?,?,?,?,?)")
+            .bind(&Run).bind(Session).bind(Body).bind(Encode(&Settings)?).bind(Row.get::<String,_>("Snapshot")).bind(Key).bind(Hash).bind(Actor.map(Encode).transpose()?).bind(Caller.map(|C| Encode(&C.Actor())).transpose()?).bind(Access).execute(&mut **Transaction).await.map_err(Database)?;
+        let mut Snapshot = match (
+            Request.Workflow.as_ref().and_then(|W| W.Candidate.as_ref()),
+            Trial,
         ) {
-            (None, None) => decode(row.get("Snapshot"))?,
-            (Some(_), Some(frozen)) => frozen,
+            (None, None) => Decode(Row.get("Snapshot"))?,
+            (Some(_), Some(Frozen)) => Frozen,
             _ => {
-                return Err(Fault::new(
-                    "workflow.trialContext",
+                return Err(Fault::New(
+                    "Workflow.TrialContext",
                     "A trial requires a checked Session context",
                 ));
             }
         };
-        MemoryFederation::attachContributions(
-            transaction,
-            session,
-            key,
-            &run,
-            request,
-            &mut snapshot,
+        MemoryFederation::AttachContributions(
+            Transaction,
+            Session,
+            Key,
+            &Run,
+            Request,
+            &mut Snapshot,
         )
         .await?;
         sqlx::query("UPDATE Runs SET Snapshot=? WHERE Id=?")
-            .bind(encode(&snapshot)?)
-            .bind(&run)
-            .execute(&mut **transaction)
+            .bind(Encode(&Snapshot)?)
+            .bind(&Run)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        Budgets::admitRun(
-            transaction,
-            session,
-            &run,
-            &snapshot.recipe.budget,
-            request.attemptOf.as_deref(),
+            .map_err(Database)?;
+        Budgets::AdmitRun(
+            Transaction,
+            Session,
+            &Run,
+            &Snapshot.Recipe.Budget,
+            Request.AttemptOf.as_deref(),
         )
         .await?;
-        eventTransaction(
-            transaction,
-            session,
-            Some(&run),
+        EventTransaction(
+            Transaction,
+            Session,
+            Some(&Run),
             None,
-            "run.accepted",
-            json!({"runId":run,"state":"queued","attemptOf":request.attemptOf,"actor":actor}),
+            "Run.Accepted",
+            json!({"RunId":Run,"State":"Queued","AttemptOf":Request.AttemptOf,"Actor":Actor}),
         )
         .await?;
-        if let Some(items) = inputs {
-            for item in items {
-                Inputs::consumeInputTransaction(transaction, session, &run, item).await?;
+        // Notices of Jobs whose owner has ended come before the new input.
+        if Request.Workflow.is_none() && Request.Compaction.is_none() {
+            crate::JobNotices::Deliver(
+                Transaction,
+                Session,
+                crate::JobNotices::Recipient::Run(&Run),
+                0,
+            )
+            .await?;
+        }
+        if let Some(Items) = Inputs {
+            for Item in Items {
+                Inputs::ConsumeInputTransaction(Transaction, Session, &Run, Item).await?;
             }
-        } else if request.compaction.is_none() {
-            let mut message = textMessage("user", &request.input);
-            message.blocks.extend(
-                crate::Artifacts::attachmentBlocks(
-                    transaction,
-                    session,
-                    request.attachments.as_ref(),
+        } else if Request.Compaction.is_none() {
+            let mut Message = TextMessage("User", &Request.Input);
+            Message.Blocks.extend(
+                crate::Artifacts::AttachmentBlocks(
+                    Transaction,
+                    Session,
+                    Request.Attachments.as_ref(),
                 )
                 .await?,
             );
-            let snapshot: SessionSnapshot = decode(row.get("Snapshot"))?;
-            message.skill = ArmillaryCore::Skills::selected(
-                &snapshot,
-                &request.input,
-                request.skill.as_ref(),
-                session,
+            let Snapshot: SessionSnapshot = Decode(Row.get("Snapshot"))?;
+            Message.Skill = ArmillaryCore::Skills::Selected(
+                &Snapshot,
+                &Request.Input,
+                Request.Skill.as_ref(),
+                Session,
                 false,
             )?;
-            messageTransaction(transaction, session, &run, &message).await?;
+            MessageTransaction(Transaction, Session, &Run, &Message).await?;
         }
-        Ok((run, true))
+        Ok((Run, true))
     }
 }
 
 impl Store {
-    pub async fn run(&self, key: &str) -> Result<RunView> {
-        let row = sqlx::query(concat!("SELECT ", runColumns!(), " FROM Runs WHERE Id=?"))
-            .bind(key)
-            .fetch_optional(&self.pool)
+    pub async fn Run(&self, Key: &str) -> Result<RunView> {
+        let Row = sqlx::query(concat!("SELECT ", RunColumns!(), " FROM Runs WHERE Id=?"))
+            .bind(Key)
+            .fetch_optional(&self.Pool)
             .await
-            .map_err(database)?
-            .ok_or_else(|| Fault::new("run.notFound", "Run does not exist"))?;
-        runRow(&row)
+            .map_err(Database)?
+            .ok_or_else(|| Fault::New("Run.NotFound", "Run does not exist"))?;
+        RunRow(&Row)
     }
-    pub async fn runSnapshot(&self, key: &str) -> Result<SessionSnapshot> {
-        let body: Option<String> = sqlx::query_scalar("SELECT Snapshot FROM Runs WHERE Id=?")
-            .bind(key)
-            .fetch_optional(&self.pool)
+    pub async fn RunSnapshot(&self, Key: &str) -> Result<SessionSnapshot> {
+        let Body: Option<String> = sqlx::query_scalar("SELECT Snapshot FROM Runs WHERE Id=?")
+            .bind(Key)
+            .fetch_optional(&self.Pool)
             .await
-            .map_err(database)?;
-        decode(&body.ok_or_else(|| Fault::new("run.notFound", "Run does not exist"))?)
+            .map_err(Database)?;
+        Decode(&Body.ok_or_else(|| Fault::New("Run.NotFound", "Run does not exist"))?)
     }
     /// The Session's latest context reading when `run` is its latest Run and no compaction
     /// was committed after the reading: what idle compaction decides on.
-    pub async fn idleCompactionReading(
+    pub async fn IdleCompactionReading(
         &self,
-        session: &str,
-        run: &str,
+        Session: &str,
+        Run: &str,
     ) -> Result<Option<ArmillaryProtocol::ContextMeasurement>> {
-        let latest: Option<String> =
+        let Latest: Option<String> =
             sqlx::query_scalar("SELECT Id FROM Runs WHERE SessionId=? ORDER BY rowid DESC LIMIT 1")
-                .bind(session)
-                .fetch_optional(&self.pool)
+                .bind(Session)
+                .fetch_optional(&self.Pool)
                 .await
-                .map_err(database)?;
-        if latest.as_deref() != Some(run) {
+                .map_err(Database)?;
+        if Latest.as_deref() != Some(Run) {
             return Ok(None);
         }
-        let reading: Option<String> = sqlx::query_scalar(
+        let Reading: Option<String> = sqlx::query_scalar(
             "SELECT measured.Payload FROM Events measured
-             WHERE measured.SessionId=?1 AND measured.Kind='extension.context.measured'
+             WHERE measured.SessionId=?1 AND measured.Kind='Extension.Context.Measured'
                AND NOT EXISTS (SELECT 1 FROM Events committed WHERE committed.SessionId=?1
-                 AND committed.Kind='extension.compaction.committed'
+                 AND committed.Kind='Extension.Compaction.Committed'
                  AND committed.Sequence>measured.Sequence)
              ORDER BY measured.Sequence DESC LIMIT 1",
         )
-        .bind(session)
-        .fetch_optional(&self.pool)
+        .bind(Session)
+        .fetch_optional(&self.Pool)
         .await
-        .map_err(database)?;
-        reading.as_deref().map(decode).transpose()
+        .map_err(Database)?;
+        Reading.as_deref().map(Decode).transpose()
     }
     /// The Session's queued or running idle compaction that has not reserved a sampling yet:
     /// a new input cancels it instead of waiting for it.
-    pub async fn unsampledIdleCompaction(&self, session: &str) -> Result<Option<String>> {
+    pub async fn UnsampledIdleCompaction(&self, Session: &str) -> Result<Option<String>> {
         sqlx::query_scalar(
-            "SELECT r.Id FROM Runs r WHERE r.SessionId=? AND r.State IN ('queued','running')
-               AND json_extract(r.Request,'$.compaction.origin')='idle'
+            "SELECT r.Id FROM Runs r WHERE r.SessionId=? AND r.State IN ('Queued','Running')
+               AND json_extract(r.Request,'$.Compaction.Origin')='Idle'
                AND NOT EXISTS (SELECT 1 FROM BudgetSamples s WHERE s.Owner='run:'||r.Id)
              LIMIT 1",
         )
-        .bind(session)
-        .fetch_optional(&self.pool)
+        .bind(Session)
+        .fetch_optional(&self.Pool)
         .await
-        .map_err(database)
+        .map_err(Database)
     }
     /// Freezes the compaction window settings into a Run that has not started.
-    pub async fn setRunCompactionWindow(
+    pub async fn SetRunCompactionWindow(
         &self,
-        key: &str,
-        layers: &ArmillaryProtocol::CompactionWindowLayers,
+        Key: &str,
+        Layers: &ArmillaryProtocol::CompactionWindowLayers,
     ) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let body: Option<String> =
-            sqlx::query_scalar("SELECT Snapshot FROM Runs WHERE Id=? AND State='queued'")
-                .bind(key)
-                .fetch_optional(&mut **transaction)
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Body: Option<String> =
+            sqlx::query_scalar("SELECT Snapshot FROM Runs WHERE Id=? AND State='Queued'")
+                .bind(Key)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        let Some(body) = body else {
+                .map_err(Database)?;
+        let Some(Body) = Body else {
             return Ok(());
         };
-        let mut snapshot: SessionSnapshot = decode(&body)?;
-        snapshot.compactionWindow = Some(layers.clone());
+        let mut Snapshot: SessionSnapshot = Decode(&Body)?;
+        Snapshot.CompactionWindow = Some(Layers.clone());
         sqlx::query("UPDATE Runs SET Snapshot=? WHERE Id=?")
-            .bind(encode(&snapshot)?)
-            .bind(key)
-            .execute(&mut **transaction)
+            .bind(Encode(&Snapshot)?)
+            .bind(Key)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    pub async fn decideApproval(&self, key: &str, decision: &str) -> Result<ApprovalView> {
-        self.decidePreparedApproval(key, decision, None).await
+    pub async fn DecideApproval(&self, Key: &str, Decision: &str) -> Result<ApprovalView> {
+        self.DecidePreparedApproval(Key, Decision, None).await
     }
-    pub async fn decidePreparedApproval(
+    pub async fn DecidePreparedApproval(
         &self,
-        key: &str,
-        decision: &str,
-        previewDigest: Option<&str>,
+        Key: &str,
+        Decision: &str,
+        PreviewDigest: Option<&str>,
     ) -> Result<ApprovalView> {
-        self.decideGrantingApproval(key, decision, previewDigest, None, None)
+        self.DecideGrantingApproval(Key, Decision, PreviewDigest, None, None)
             .await
     }
     /// Decides a request; an approval with a grant also stores the rules the
     /// request suggested.
-    pub async fn decideGrantingApproval(
+    pub async fn DecideGrantingApproval(
         &self,
-        key: &str,
-        decision: &str,
-        previewDigest: Option<&str>,
-        grant: Option<&RuleGrant<'_>>,
-        answers: Option<&Vec<String>>,
+        Key: &str,
+        Decision: &str,
+        PreviewDigest: Option<&str>,
+        Grant: Option<&RuleGrant<'_>>,
+        Answers: Option<&Vec<String>>,
     ) -> Result<ApprovalView> {
         if sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM WorkflowApprovals WHERE Id=?)",
         )
-        .bind(key)
-        .fetch_one(&self.pool)
+        .bind(Key)
+        .fetch_one(&self.Pool)
         .await
-        .map_err(database)?
+        .map_err(Database)?
         {
             return self
-                .decideWorkflowApproval(key, decision, previewDigest, grant)
+                .DecideWorkflowApproval(Key, Decision, PreviewDigest, Grant)
                 .await;
         }
-        if !["approve", "deny"].contains(&decision) {
-            return Err(Fault::new("approval.invalid", "Invalid approval decision"));
+        if !["Approve", "Deny"].contains(&Decision) {
+            return Err(Fault::New("Approval.Invalid", "Invalid approval decision"));
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = sqlx::query("SELECT a.Id,a.SessionId,a.RunId,a.Body,a.State,a.Decider,a.Hook,(r.State='awaitingPermission' OR (r.State IN ('queued','running') AND EXISTS(SELECT 1 FROM RunApprovalTurns t WHERE t.RunId=r.Id AND t.CallId=a.CallId))) AND NOT EXISTS(SELECT 1 FROM RunCancelIntents c WHERE c.RunId=r.Id) AND NOT EXISTS(SELECT 1 FROM RunBudgetLinks l JOIN AgentBudgetAccounts b ON b.Id=l.AccountId WHERE l.RunId=r.Id AND julianday(b.DeadlineAt)<=julianday('now')) AS CanDecide FROM Approvals a JOIN Runs r ON r.Id=a.RunId WHERE a.Id=?")
-            .bind(key).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(|| Fault::new("approval.notFound","Approval does not exist"))?;
-        let mut approval = approvalRow(&row)?;
-        if approval.status != "pending" || !row.get::<bool, _>("CanDecide") {
-            return Err(Fault::new(
-                "approval.expired",
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = sqlx::query("SELECT a.Id,a.SessionId,a.RunId,a.Body,a.State,a.Decider,a.Hook,(r.State='AwaitingPermission' OR (r.State IN ('Queued','Running') AND EXISTS(SELECT 1 FROM RunApprovalTurns t WHERE t.RunId=r.Id AND t.CallId=a.CallId))) AND NOT EXISTS(SELECT 1 FROM RunCancelIntents c WHERE c.RunId=r.Id) AND NOT EXISTS(SELECT 1 FROM RunBudgetLinks l JOIN AgentBudgetAccounts b ON b.Id=l.AccountId WHERE l.RunId=r.Id AND julianday(b.DeadlineAt)<=julianday('now')) AS CanDecide FROM Approvals a JOIN Runs r ON r.Id=a.RunId WHERE a.Id=?")
+            .bind(Key).fetch_optional(&mut **Transaction).await.map_err(Database)?.ok_or_else(|| Fault::New("Approval.NotFound","Approval does not exist"))?;
+        let mut Approval = ApprovalRow(&Row)?;
+        if Approval.Status != "Pending" || !Row.get::<bool, _>("CanDecide") {
+            return Err(Fault::New(
+                "Approval.Expired",
                 "Approval is no longer pending",
             ));
         }
-        if decision == "approve"
-            && let Some(preview) = &approval.preview
-            && previewDigest != Some(preview.Digest())
+        if Decision == "Approve"
+            && let Some(Preview) = &Approval.Preview
+            && PreviewDigest != Some(Preview.Digest())
         {
-            return Err(Fault::new(
-                "approval.previewMismatch",
+            return Err(Fault::New(
+                "Approval.PreviewMismatch",
                 "Approval must acknowledge the displayed preview digest",
             ));
         }
-        let suggestion = approval.suggestedRules.take();
-        approval.status = if decision == "approve" {
-            "approved"
+        let Suggestion = Approval.SuggestedRules.take();
+        Approval.Status = if Decision == "Approve" {
+            "Approved"
         } else {
-            "denied"
+            "Denied"
         }
         .into();
-        approval.decider = crate::ApprovalModes::manualDecider()?;
-        if let Some(decider) = &mut approval.decider
-            && decision == "approve"
-            && ArmillaryCore::Dialogue::personal(&approval.call.name)
+        Approval.Decider = crate::ApprovalModes::ManualDecider()?;
+        if let Some(Decider) = &mut Approval.Decider
+            && Decision == "Approve"
+            && ArmillaryCore::Dialogue::Personal(&Approval.Call.Name)
         {
-            decider.answers = answers.cloned();
+            Decider.Answers = Answers.cloned();
         }
         sqlx::query(
-            "UPDATE ExecutionApprovals SET Decider=?,State=? WHERE OwnerKind='run' AND Id=?",
+            "UPDATE ExecutionApprovals SET Decider=?,State=? WHERE OwnerKind='Run' AND Id=?",
         )
-        .bind(approval.decider.as_ref().map(encode).transpose()?)
-        .bind(&approval.status)
-        .bind(key)
-        .execute(&mut **transaction)
+        .bind(Approval.Decider.as_ref().map(Encode).transpose()?)
+        .bind(&Approval.Status)
+        .bind(Key)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            &approval.sessionId,
-            Some(&approval.runId),
-            Some(&approval.call.id),
-            "approval.decided",
-            json!(approval),
+        .map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            &Approval.SessionId,
+            Some(&Approval.RunId),
+            Some(&Approval.Call.Id),
+            "Approval.Decided",
+            json!(Approval),
         )
         .await?;
-        if let Some(grant) = grant.filter(|_| decision == "approve") {
-            PermissionRules::grantTransaction(
-                &mut transaction,
-                &approval.sessionId,
-                suggestion,
-                grant,
+        if let Some(Grant) = Grant.filter(|_| Decision == "Approve") {
+            PermissionRules::GrantTransaction(
+                &mut Transaction,
+                &Approval.SessionId,
+                Suggestion,
+                Grant,
             )
             .await?;
         }
-        transaction.commit().await.map_err(database)?;
-        Ok(approval)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Approval)
     }
     /// Resolves every call of the Run without a result by what the operator
     /// says about their effects.
-    pub async fn resolveRun(
+    pub async fn ResolveRun(
         &self,
-        run: &str,
-        outcome: &str,
-        note: Option<&str>,
+        Run: &str,
+        Outcome: &str,
+        Note: Option<&str>,
     ) -> Result<RunView> {
-        let (code, message) = match outcome {
-            "applied" => (
-                "tool.effectApplied",
+        let (Code, Message) = match Outcome {
+            "Applied" => (
+                "Tool.EffectApplied",
                 "The operator confirmed that this call took effect; its output is lost",
             ),
-            "notApplied" => (
-                "tool.effectNotApplied",
+            "NotApplied" => (
+                "Tool.EffectNotApplied",
                 "The operator confirmed that this call had no effect",
             ),
             _ => (
-                "tool.effectUnknown",
+                "Tool.EffectUnknown",
                 "This call was interrupted and its outcome is unknown; check what it changed before you repeat it",
             ),
         };
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = sqlx::query("SELECT SessionId,State,(Actor IS NOT NULL AND json_extract(Request,'$.workflow') IS NOT NULL) AS DirectWorkflow FROM Runs WHERE Id=?")
-            .bind(run)
-            .fetch_optional(&mut **transaction)
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = sqlx::query("SELECT SessionId,State,(Actor IS NOT NULL AND json_extract(Request,'$.Workflow') IS NOT NULL) AS DirectWorkflow FROM Runs WHERE Id=?")
+            .bind(Run)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
-            .ok_or_else(|| Fault::new("run.notFound", "Run does not exist"))?;
-        if row.get::<&str, _>("State") != "reconcileRequired" {
-            return Err(Fault::new(
-                "run.reconcileConflict",
+            .map_err(Database)?
+            .ok_or_else(|| Fault::New("Run.NotFound", "Run does not exist"))?;
+        if Row.get::<&str, _>("State") != "ReconcileRequired" {
+            return Err(Fault::New(
+                "Run.ReconcileConflict",
                 "Run does not require effect reconciliation",
             ));
         }
-        let session: String = row.get("SessionId");
-        let intents: Vec<String> = sqlx::query_scalar(
-            "SELECT Request FROM UnresolvedToolAttempts WHERE OwnerKind='run' AND OwnerId=?",
+        let Session: String = Row.get("SessionId");
+        let Intents: Vec<String> = sqlx::query_scalar(
+            "SELECT Request FROM UnresolvedToolAttempts WHERE OwnerKind='Run' AND OwnerId=?",
         )
-        .bind(run)
-        .fetch_all(&mut **transaction)
+        .bind(Run)
+        .fetch_all(&mut **Transaction)
         .await
-        .map_err(database)?;
-        for intent in intents {
-            let call: ToolCall = decode(&intent)?;
-            let mut content = json!({"error":Fault::new(code, message)});
-            if let Some(note) = note {
-                content["note"] = json!(note);
+        .map_err(Database)?;
+        for Intent in Intents {
+            let Call: ToolCall = Decode(&Intent)?;
+            let mut Content = json!({"Error":Fault::New(Code, Message)});
+            if let Some(Note) = Note {
+                Content["Note"] = json!(Note);
             }
-            let result = ToolResult {
-                skill: None,
-                callId: call.id.clone(),
-                name: call.name,
-                content,
-                isError: true,
-                artifacts: vec![],
-                receipt: None,
+            let Result = ToolResult {
+                Skill: None,
+                CallId: Call.Id.clone(),
+                Name: Call.Name,
+                Content,
+                IsError: true,
+                Artifacts: vec![],
+                Receipt: None,
             };
-            if outcome == "unknown" {
+            if Outcome == "Unknown" {
                 sqlx::query("UPDATE Calls SET OutcomeUnknown=1 WHERE RunId=? AND CallId=?")
-                    .bind(run)
-                    .bind(&call.id)
-                    .execute(&mut **transaction)
+                    .bind(Run)
+                    .bind(&Call.Id)
+                    .execute(&mut **Transaction)
                     .await
-                    .map_err(database)?;
+                    .map_err(Database)?;
             }
-            if row.get::<bool, _>("DirectWorkflow")
-                && call.id == ArmillaryCore::Engine::WORKFLOW_SUBMISSION
+            if Row.get::<bool, _>("DirectWorkflow")
+                && Call.Id == ArmillaryCore::Engine::WorkflowSubmission
             {
-                saveResultTransaction(&mut transaction, &session, run, &result).await?;
+                SaveResultTransaction(&mut Transaction, &Session, Run, &Result).await?;
             } else {
-                finishResultTransaction(&mut transaction, &session, run, &result).await?;
+                FinishResultTransaction(&mut Transaction, &Session, Run, &Result).await?;
             }
-            eventTransaction(
-                &mut transaction,
-                &session,
-                Some(run),
-                Some(&call.id),
-                "extension.reconciliation",
-                json!({"callId":call.id,"outcome":outcome,"note":note,"source":"operator"}),
+            EventTransaction(
+                &mut Transaction,
+                &Session,
+                Some(Run),
+                Some(&Call.Id),
+                "Extension.Reconciliation",
+                json!({"CallId":Call.Id,"Outcome":Outcome,"Note":Note,"Source":"Operator"}),
             )
             .await?;
         }
-        endReconciliation(&mut transaction, &session, run).await?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.run(run).await
+        EndReconciliation(&mut Transaction, &Session, Run).await?;
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Run(Run).await
     }
-    pub async fn reconcile(&self, run: &str, result: &ToolResult, note: &str) -> Result<RunView> {
-        if note.trim().is_empty() || note.len() > 4096 {
-            return Err(Fault::new(
-                "run.reconcileNote",
+    pub async fn Reconcile(&self, Run: &str, Result: &ToolResult, Note: &str) -> Result<RunView> {
+        if Note.trim().is_empty() || Note.len() > 4096 {
+            return Err(Fault::New(
+                "Run.ReconcileNote",
                 "A bounded investigation note is required",
             ));
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = sqlx::query(concat!("SELECT ", runColumns!(), " FROM Runs WHERE Id=?"))
-            .bind(run)
-            .fetch_optional(&mut **transaction)
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = sqlx::query(concat!("SELECT ", RunColumns!(), " FROM Runs WHERE Id=?"))
+            .bind(Run)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
-            .ok_or_else(|| Fault::new("run.notFound", "Run does not exist"))?;
-        let view = runRow(&row)?;
-        if view.state != RunState::ReconcileRequired {
-            return Err(Fault::new(
-                "run.reconcileConflict",
+            .map_err(Database)?
+            .ok_or_else(|| Fault::New("Run.NotFound", "Run does not exist"))?;
+        let View = RunRow(&Row)?;
+        if View.State != RunState::ReconcileRequired {
+            return Err(Fault::New(
+                "Run.ReconcileConflict",
                 "Run does not require effect reconciliation",
             ));
         }
-        let intent:Option<String>=sqlx::query_scalar("SELECT Request FROM UnresolvedToolAttempts WHERE OwnerKind='run' AND OwnerId=? AND CallId=?").bind(run).bind(&result.callId).fetch_optional(&mut **transaction).await.map_err(database)?;
-        let call: ToolCall = decode(&intent.ok_or_else(|| {
-            Fault::new(
-                "run.reconcileConflict",
+        let Intent:Option<String>=sqlx::query_scalar("SELECT Request FROM UnresolvedToolAttempts WHERE OwnerKind='Run' AND OwnerId=? AND CallId=?").bind(Run).bind(&Result.CallId).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+        let Call: ToolCall = Decode(&Intent.ok_or_else(|| {
+            Fault::New(
+                "Run.ReconcileConflict",
                 "Call has no unresolved external effect",
             )
         })?)?;
-        if result.name != call.name {
-            return Err(Fault::new(
-                "run.reconcileConflict",
+        if Result.Name != Call.Name {
+            return Err(Fault::New(
+                "Run.ReconcileConflict",
                 "Result does not match the recorded tool",
             ));
         }
-        for artifact in &result.artifacts {
-            self.storedArtifact(&mut **transaction, &view.sessionId, &artifact.id)
+        for Artifact in &Result.Artifacts {
+            self.StoredArtifact(&mut **Transaction, &View.SessionId, &Artifact.Id)
                 .await?;
         }
-        if view.workflow.is_some()
-            && view.actor.is_some()
-            && result.callId == ArmillaryCore::Engine::WORKFLOW_SUBMISSION
+        if View.Workflow.is_some()
+            && View.Actor.is_some()
+            && Result.CallId == ArmillaryCore::Engine::WorkflowSubmission
         {
-            saveResultTransaction(&mut transaction, &view.sessionId, run, result).await?;
+            SaveResultTransaction(&mut Transaction, &View.SessionId, Run, Result).await?;
         } else {
-            finishResultTransaction(&mut transaction, &view.sessionId, run, result).await?;
+            FinishResultTransaction(&mut Transaction, &View.SessionId, Run, Result).await?;
         }
-        eventTransaction(
-            &mut transaction,
-            &view.sessionId,
-            Some(run),
-            Some(&call.id),
-            "extension.reconciliation",
-            json!({"callId":call.id,"note":note,"source":"operator"}),
+        EventTransaction(
+            &mut Transaction,
+            &View.SessionId,
+            Some(Run),
+            Some(&Call.Id),
+            "Extension.Reconciliation",
+            json!({"CallId":Call.Id,"Note":Note,"Source":"Operator"}),
         )
         .await?;
-        let remaining: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM UnresolvedToolAttempts WHERE OwnerKind='run' AND OwnerId=?",
+        let Remaining: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM UnresolvedToolAttempts WHERE OwnerKind='Run' AND OwnerId=?",
         )
-        .bind(run)
-        .fetch_one(&mut **transaction)
+        .bind(Run)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if remaining == 0 {
-            endReconciliation(&mut transaction, &view.sessionId, run).await?;
+        .map_err(Database)?;
+        if Remaining == 0 {
+            EndReconciliation(&mut Transaction, &View.SessionId, Run).await?;
         }
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.run(run).await
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Run(Run).await
     }
-    pub async fn recover(&self) -> Result<Vec<RunView>> {
-        ResearchLedger::recover(self)
+    pub async fn Recover(&self) -> Result<Vec<RunView>> {
+        ResearchLedger::Recover(self)
             .await
-            .map_err(|error| error.param("recoveryPhase", "research"))?;
-        GatewayAccounting::Recovery::recover(self, MemoryFederation::nowMs())
+            .map_err(|Error| Error.Param("RecoveryPhase", "Research"))?;
+        GatewayAccounting::Recovery::Recover(self, MemoryFederation::NowMs())
             .await
-            .map_err(|error| error.param("recoveryPhase", "gateway"))?;
-        self.recoverMemoryContributions()
+            .map_err(|Error| Error.Param("RecoveryPhase", "Gateway"))?;
+        self.RecoverMemoryContributions()
             .await
-            .map_err(|error| error.param("recoveryPhase", "memoryContributions"))?;
-        self.recoverWorkflowSteps()
+            .map_err(|Error| Error.Param("RecoveryPhase", "MemoryContributions"))?;
+        self.RecoverWorkflowSteps()
             .await
-            .map_err(|error| error.param("recoveryPhase", "workflowSteps"))?;
-        self.recoverJobs()
+            .map_err(|Error| Error.Param("RecoveryPhase", "WorkflowSteps"))?;
+        self.RecoverJobs()
             .await
-            .map_err(|error| error.param("recoveryPhase", "jobs"))?;
-        let rows = sqlx::query(concat!(
+            .map_err(|Error| Error.Param("RecoveryPhase", "Jobs"))?;
+        let Rows = sqlx::query(concat!(
             "SELECT ",
-            runColumns!(),
-            " FROM Runs WHERE State IN ('queued','running','awaitingPermission')"
+            RunColumns!(),
+            " FROM Runs WHERE State IN ('Queued','Running','AwaitingPermission')"
         ))
-        .fetch_all(&self.pool)
+        .fetch_all(&self.Pool)
         .await
-        .map_err(database)?;
-        let mut recovered = Vec::new();
-        for row in rows {
-            let run = runRow(&row)?;
-            let unknown: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM UnresolvedToolAttempts WHERE OwnerKind='run' AND OwnerId=?",
+        .map_err(Database)?;
+        let mut Recovered = Vec::new();
+        for Row in Rows {
+            let Run = RunRow(&Row)?;
+            let Unknown: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM UnresolvedToolAttempts WHERE OwnerKind='Run' AND OwnerId=?",
             )
-            .bind(&run.id)
-            .fetch_one(&self.pool)
+            .bind(&Run.Id)
+            .fetch_one(&self.Pool)
             .await
-            .map_err(database)?;
-            let cancelled: bool =
+            .map_err(Database)?;
+            let Cancelled: bool =
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=?)")
-                    .bind(&run.id)
-                    .fetch_one(&self.pool)
+                    .bind(&Run.Id)
+                    .fetch_one(&self.Pool)
                     .await
-                    .map_err(database)?;
-            let state = if unknown > 0 {
+                    .map_err(Database)?;
+            let State = if Unknown > 0 {
                 RunState::ReconcileRequired
-            } else if cancelled {
+            } else if Cancelled {
                 RunState::Cancelled
             } else {
                 RunState::Interrupted
             };
-            self.journal(&run.sessionId, &run.id)
-                .transition(
-                    state,
-                    Some(&Fault::new(
-                        "run.interrupted",
+            self.Journal(&Run.SessionId, &Run.Id)
+                .Transition(
+                    State,
+                    Some(&Fault::New(
+                        "Run.Interrupted",
                         "Server stopped before this Run finished",
                     )),
                 )
                 .await?;
-            let finalView = self.run(&run.id).await?;
+            let FinalView = self.Run(&Run.Id).await?;
             if matches!(
-                finalView.state,
+                FinalView.State,
                 RunState::Interrupted | RunState::ReconcileRequired | RunState::Cancelled
             ) {
-                recovered.push(finalView);
+                Recovered.push(FinalView);
             }
         }
         // A pause request at shutdown is still a pause after recovery.
-        for session in self.sessions().await? {
-            if session.state == SessionState::Pausing {
-                self.setSessionState(&session.id, SessionState::Paused)
+        for Session in self.Sessions().await? {
+            if Session.State == SessionState::Pausing {
+                self.SetSessionState(&Session.Id, SessionState::Paused)
                     .await?;
             }
-            if session.state == SessionState::Closing {
-                self.setSessionState(&session.id, SessionState::Closed)
+            if Session.State == SessionState::Closing {
+                self.SetSessionState(&Session.Id, SessionState::Closed)
                     .await?;
             }
         }
-        self.recoverAgentRecords()
+        self.RecoverAgentRecords()
             .await
-            .map_err(|error| error.param("recoveryPhase", "agents"))?;
-        Budgets::recover(self)
+            .map_err(|Error| Error.Param("RecoveryPhase", "Agents"))?;
+        Budgets::Recover(self)
             .await
-            .map_err(|error| error.param("recoveryPhase", "budgets"))?;
-        self.recoverInputs()
+            .map_err(|Error| Error.Param("RecoveryPhase", "Budgets"))?;
+        self.RecoverInputs()
             .await
-            .map_err(|error| error.param("recoveryPhase", "inputs"))?;
-        self.recoverCrons(
+            .map_err(|Error| Error.Param("RecoveryPhase", "Inputs"))?;
+        self.RecoverCrons(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map_err(database)?
+                .map_err(Database)?
                 .as_millis() as u64,
         )
         .await?;
-        Ok(recovered)
+        Ok(Recovered)
     }
 }
 /// The Run's last unknown effect is resolved: the Run ends as interrupted.
-async fn endReconciliation(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    run: &str,
+async fn EndReconciliation(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Run: &str,
 ) -> Result<()> {
-    repairResultsTransaction(transaction, session, run).await?;
-    sqlx::query("UPDATE Runs SET State='interrupted' WHERE Id=?")
-        .bind(run)
-        .execute(&mut **transaction)
+    RepairResultsTransaction(Transaction, Session, Run).await?;
+    sqlx::query("UPDATE Runs SET State='Interrupted' WHERE Id=?")
+        .bind(Run)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    eventTransaction(
-        transaction,
-        session,
-        Some(run),
+        .map_err(Database)?;
+    EventTransaction(
+        Transaction,
+        Session,
+        Some(Run),
         None,
-        "run.state",
-        json!({"runId":run,"state":"interrupted","reason":"reconciled"}),
+        "Run.State",
+        json!({"RunId":Run,"State":"Interrupted","Reason":"Reconciled"}),
     )
     .await?;
     Ok(())
 }
 /// The dispatched calls of a Run whose outcome is unknown.
-fn unresolvedCalls(row: &SqliteRow) -> Result<Option<Vec<UnresolvedCall>>> {
-    let Some(intents) = row.get::<Option<String>, _>("Unresolved") else {
+fn UnresolvedCalls(Row: &SqliteRow) -> Result<Option<Vec<UnresolvedCall>>> {
+    let Some(Intents) = Row.get::<Option<String>, _>("Unresolved") else {
         return Ok(None);
     };
-    decode::<Vec<Value>>(&intents)?
+    Decode::<Vec<Value>>(&Intents)?
         .iter()
-        .map(|body| {
+        .map(|Body| {
             Ok(UnresolvedCall {
-                call: decode(&body.to_string())?,
-                preview: storedPreview(body)?,
+                Call: Decode(&Body.to_string())?,
+                Preview: StoredPreview(Body)?,
             })
         })
         .collect::<Result<_>>()
         .map(Some)
 }
-pub(crate) fn runRow(row: &SqliteRow) -> Result<RunView> {
-    let error: Option<String> = row.get("Error");
-    let request: RunRequest = decode(row.get("Request"))?;
-    let settings: Option<String> = row.get("Settings");
+pub(crate) fn RunRow(Row: &SqliteRow) -> Result<RunView> {
+    let Error: Option<String> = Row.get("Error");
+    let Request: RunRequest = Decode(Row.get("Request"))?;
+    let Settings: Option<String> = Row.get("Settings");
     Ok(RunView {
-        settings: settings.map(|body| decode(&body)).transpose()?,
-        unresolved: unresolvedCalls(row)?,
-        actor: row
+        Settings: Settings.map(|Body| Decode(&Body)).transpose()?,
+        Unresolved: UnresolvedCalls(Row)?,
+        Actor: Row
             .get::<Option<&str>, _>("Actor")
-            .map(decode)
+            .map(Decode)
             .transpose()?,
-        controls: request.controls,
-        compaction: request.compaction,
-        skill: request.skill,
-        workflow: request.workflow,
-        id: row.get("Id"),
-        sessionId: row.get("SessionId"),
-        state: decode(&encode(&row.get::<String, _>("State"))?)?,
-        createdAt: row.get("CreatedAt"),
-        error: error.map(|encoded| decode(&encoded)).transpose()?,
+        Controls: Request.Controls,
+        Compaction: Request.Compaction,
+        Skill: Request.Skill,
+        Workflow: Request.Workflow,
+        Id: Row.get("Id"),
+        SessionId: Row.get("SessionId"),
+        State: Decode(&Encode(&Row.get::<String, _>("State"))?)?,
+        CreatedAt: Row.get("CreatedAt"),
+        Error: Error.map(|Encoded| Decode(&Encoded)).transpose()?,
     })
 }
-pub(crate) fn approvalRow(row: &SqliteRow) -> Result<ApprovalView> {
-    let body: Value = decode(row.get("Body"))?;
-    let (decider, judgment) = crate::ApprovalModes::rowDecision(row)?;
-    let (call, status) = (decode(row.get("Body"))?, row.get::<String, _>("State"));
-    let (preview, hook) = (storedPreview(&body)?, crate::Hooks::rowNotice(row)?);
-    let request = PermissionRules::Request {
-        call: &call,
-        preview: preview.as_ref(),
-        hook: hook.as_ref(),
+pub(crate) fn ApprovalRow(Row: &SqliteRow) -> Result<ApprovalView> {
+    let Body: Value = Decode(Row.get("Body"))?;
+    let (Decider, Judgment) = crate::ApprovalModes::RowDecision(Row)?;
+    let (Call, Status) = (Decode(Row.get("Body"))?, Row.get::<String, _>("State"));
+    let (Preview, Hook) = (StoredPreview(&Body)?, crate::Hooks::RowNotice(Row)?);
+    let Request = PermissionRules::Request {
+        Call: &Call,
+        Preview: Preview.as_ref(),
+        Hook: Hook.as_ref(),
     };
     Ok(ApprovalView {
-        suggestedRules: request.suggestion(&status),
-        id: row.get("Id"),
-        sessionId: row.get("SessionId"),
-        runId: row.get("RunId"),
-        call,
-        status,
-        preview,
-        workflow: None,
-        decider,
-        judgment,
-        hook,
+        SuggestedRules: Request.Suggestion(&Status),
+        Id: Row.get("Id"),
+        SessionId: Row.get("SessionId"),
+        RunId: Row.get("RunId"),
+        Call,
+        Status,
+        Preview,
+        Workflow: None,
+        Decider,
+        Judgment,
+        Hook,
     })
 }
 
 impl Store {
     /// The Session a Run, workflow or Agent approval belongs to.
-    pub async fn approvalSession(&self, approval: &str) -> Result<String> {
+    pub async fn ApprovalSession(&self, Approval: &str) -> Result<String> {
         sqlx::query_scalar("SELECT SessionId FROM ExecutionApprovals WHERE Id=?1")
-            .bind(approval)
-            .fetch_optional(&self.pool)
+            .bind(Approval)
+            .fetch_optional(&self.Pool)
             .await
-            .map_err(database)?
-            .ok_or_else(|| Fault::new("approval.notFound", "Approval does not exist"))
+            .map_err(Database)?
+            .ok_or_else(|| Fault::New("Approval.NotFound", "Approval does not exist"))
     }
 }

@@ -10,30 +10,30 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 pub struct SearchOutput {
-    pub effectiveParameters: Value,
-    pub results: Vec<ResearchSearchHit>,
-    pub partialErrors: Vec<Value>,
-    pub native: Vec<u8>,
-    pub wireBytes: u64,
-    pub truncated: bool,
+    pub EffectiveParameters: Value,
+    pub Results: Vec<ResearchSearchHit>,
+    pub PartialErrors: Vec<Value>,
+    pub Native: Vec<u8>,
+    pub WireBytes: u64,
+    pub Truncated: bool,
 }
 pub struct PageOutput {
-    pub originalUrl: String,
-    pub finalUrl: String,
-    pub hops: Vec<ResearchRedirect>,
-    pub status: u16,
-    pub mediaType: String,
-    pub contentEncoding: Option<String>,
-    pub etag: Option<String>,
-    pub lastModified: Option<String>,
-    pub raw: Vec<u8>,
+    pub OriginalUrl: String,
+    pub FinalUrl: String,
+    pub Hops: Vec<ResearchRedirect>,
+    pub Status: u16,
+    pub MediaType: String,
+    pub ContentEncoding: Option<String>,
+    pub Etag: Option<String>,
+    pub LastModified: Option<String>,
+    pub Raw: Vec<u8>,
     /// Includes redirect response bodies, for shared request/byte accounting.
-    pub wireBytes: u64,
-    pub decodedBytes: u64,
-    pub text: String,
-    pub parser: String,
-    pub truncated: bool,
-    pub unsupportedReason: Option<String>,
+    pub WireBytes: u64,
+    pub DecodedBytes: u64,
+    pub Text: String,
+    pub Parser: String,
+    pub Truncated: bool,
+    pub UnsupportedReason: Option<String>,
 }
 
 /// Invoked immediately before sending a provider/page request. Host execution
@@ -41,108 +41,108 @@ pub struct PageOutput {
 /// Page redirects invoke it again to recheck the same execution authority.
 #[async_trait]
 pub trait DispatchGuard: Send + Sync {
-    async fn beforeSend(&self) -> Result<()>;
+    async fn BeforeSend(&self) -> Result<()>;
 }
 pub struct ProbeDispatch;
 #[async_trait]
 impl DispatchGuard for ProbeDispatch {
-    async fn beforeSend(&self) -> Result<()> {
+    async fn BeforeSend(&self) -> Result<()> {
         Ok(())
     }
 }
 #[async_trait]
 pub trait WebSearchProvider: Send + Sync {
-    fn id(&self) -> &str;
-    fn parametersSchema(&self) -> Value;
+    fn Id(&self) -> &str;
+    fn ParametersSchema(&self) -> Value;
     /// Pure publication validation; must not contact a provider or consume quota.
-    fn validateInstance(&self, instance: &WebSearchInstance, scope: &ResearchScope) -> Result<()>;
-    fn validate(&self, binding: &ResolvedWebSearch) -> Result<()>;
+    fn ValidateInstance(&self, Instance: &WebSearchInstance, Scope: &ResearchScope) -> Result<()>;
+    fn Validate(&self, Binding: &ResolvedWebSearch) -> Result<()>;
     /// Pure, complete validation of the actual query and authorized overrides.
-    fn validateRequest(
+    fn ValidateRequest(
         &self,
-        binding: &ResolvedWebSearch,
-        input: &ResearchSearchRequest,
+        Binding: &ResolvedWebSearch,
+        Input: &ResearchSearchRequest,
     ) -> Result<Value>;
-    async fn search(
+    async fn Search(
         &self,
-        binding: &ResolvedWebSearch,
-        input: &ResearchSearchRequest,
-        cancel: &CancellationToken,
+        Binding: &ResolvedWebSearch,
+        Input: &ResearchSearchRequest,
+        Cancel: &CancellationToken,
     ) -> Result<SearchOutput> {
-        self.searchWithDispatch(binding, input, cancel, &ProbeDispatch)
+        self.SearchWithDispatch(Binding, Input, Cancel, &ProbeDispatch)
             .await
     }
-    async fn searchWithDispatch(
+    async fn SearchWithDispatch(
         &self,
-        binding: &ResolvedWebSearch,
-        input: &ResearchSearchRequest,
-        cancel: &CancellationToken,
-        dispatch: &dyn DispatchGuard,
+        Binding: &ResolvedWebSearch,
+        Input: &ResearchSearchRequest,
+        Cancel: &CancellationToken,
+        Dispatch: &dyn DispatchGuard,
     ) -> Result<SearchOutput>;
 }
 #[async_trait]
 pub trait WebDocumentReader: Send + Sync {
-    async fn read(
+    async fn Read(
         &self,
-        scope: &ResearchScope,
-        url: &str,
-        cancel: &CancellationToken,
+        Scope: &ResearchScope,
+        Url: &str,
+        Cancel: &CancellationToken,
     ) -> Result<PageOutput> {
-        self.readWithDispatch(scope, url, cancel, &ProbeDispatch)
+        self.ReadWithDispatch(Scope, Url, Cancel, &ProbeDispatch)
             .await
     }
-    async fn readWithDispatch(
+    async fn ReadWithDispatch(
         &self,
-        scope: &ResearchScope,
-        url: &str,
-        cancel: &CancellationToken,
-        dispatch: &dyn DispatchGuard,
+        Scope: &ResearchScope,
+        Url: &str,
+        Cancel: &CancellationToken,
+        Dispatch: &dyn DispatchGuard,
     ) -> Result<PageOutput>;
 }
 
 /// Override individual native fields only. Endpoint, credentials and transport
 /// are not part of this namespace, even when an administrator allows a field.
-pub fn effectiveParameters(
-    binding: &ResolvedWebSearch,
-    input: &ResearchSearchRequest,
+pub fn EffectiveParameters(
+    Binding: &ResolvedWebSearch,
+    Input: &ResearchSearchRequest,
 ) -> Result<Value> {
-    let mut parameters = serde_json::to_value(&binding.recipe.nativeParameters).expect("JSON map");
-    for (section, fields) in &input.nativeOverrides {
-        if !matches!(section.as_str(), "query" | "headers") {
-            return Err(Fault::new(
-                "research.override",
+    let mut Parameters = serde_json::to_value(&Binding.Recipe.NativeParameters).expect("JSON map");
+    for (Section, Fields) in &Input.NativeOverrides {
+        if !matches!(Section.as_str(), "Query" | "Headers") {
+            return Err(Fault::New(
+                "Research.Override",
                 "Unsupported native parameter section",
             ));
         }
-        let fields = fields.as_object().ok_or_else(|| {
-            Fault::new(
-                "research.override",
+        let Fields = Fields.as_object().ok_or_else(|| {
+            Fault::New(
+                "Research.Override",
                 "Native override section must be an object",
             )
         })?;
-        if parameters.get(section).is_none() {
-            parameters[section] = json!({});
+        if Parameters.get(Section).is_none() {
+            Parameters[Section] = json!({});
         }
-        for (field, value) in fields {
-            let path = format!("/{section}/{field}");
-            if field == "q" || !binding.recipe.allowedOverrides.contains(&path) {
+        for (Field, Value) in Fields {
+            let Path = format!("/{Section}/{Field}");
+            if Field == "q" || !Binding.Recipe.AllowedOverrides.contains(&Path) {
                 return Err(
-                    Fault::new("research.override", "Native override is not authorized")
-                        .param("path", path),
+                    Fault::New("Research.Override", "Native override is not authorized")
+                        .Param("Path", Path),
                 );
             }
-            parameters[section][field] = value.clone();
+            Parameters[Section][Field] = Value.clone();
         }
     }
-    if parameters.get("query").is_none() {
-        parameters["query"] = json!({});
+    if Parameters.get("Query").is_none() {
+        Parameters["Query"] = json!({});
     }
-    if !parameters["query"].is_object() {
-        return Err(Fault::new(
-            "research.parameters",
+    if !Parameters["Query"].is_object() {
+        return Err(Fault::New(
+            "Research.Parameters",
             "Native query parameters must be an object",
         ));
     }
-    parameters["query"]["q"] = Value::String(input.query.clone());
-    Ok(parameters)
+    Parameters["Query"]["q"] = Value::String(Input.Query.clone());
+    Ok(Parameters)
 }

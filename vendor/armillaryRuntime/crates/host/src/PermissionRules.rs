@@ -7,65 +7,65 @@ use ArmillaryProtocol::{
 use ArmillaryStore::RuleGrant;
 
 /// The grant a decision asks for.
-pub(crate) fn grant<'a>(
-    caller: &'a Caller,
-    request: &'a ApprovalDecision,
+pub(crate) fn Grant<'a>(
+    Caller: &'a Caller,
+    Request: &'a ApprovalDecision,
 ) -> Result<Option<RuleGrant<'a>>> {
-    let Some(scope) = request.remember.as_deref() else {
+    let Some(Scope) = Request.Remember.as_deref() else {
         return Ok(None);
     };
-    crate::ApprovalModes::requireAutomaticApproval(caller)?;
+    crate::ApprovalModes::RequireAutomaticApproval(Caller)?;
     Ok(Some(RuleGrant {
-        scope,
-        createdBy: caller.owner(),
+        Scope,
+        CreatedBy: Caller.Owner(),
     }))
 }
 
 impl Host {
     /// The rules of the Workspaces the caller may reach.
-    pub async fn permissionRules(&self, caller: &Caller) -> Result<PermissionRuleList> {
-        let mut items = self.store.permissionRules().await?;
-        let places = self.places().await?;
-        items.retain(|view| places.allows(caller, &view.workspaceId));
-        Ok(PermissionRuleList { items })
+    pub async fn PermissionRules(&self, Caller: &Caller) -> Result<PermissionRuleList> {
+        let mut Items = self.Store.PermissionRules().await?;
+        let Places = self.Places().await?;
+        Items.retain(|View| Places.Allows(Caller, &View.WorkspaceId));
+        Ok(PermissionRuleList { Items })
     }
-    pub async fn addPermissionRule(
+    pub async fn AddPermissionRule(
         &self,
-        caller: &Caller,
-        request: &PermissionRuleCreate,
+        Caller: &Caller,
+        Request: &PermissionRuleCreate,
     ) -> Result<PermissionRuleView> {
-        crate::ApprovalModes::requireAutomaticApproval(caller)?;
-        ArmillaryProtocol::ValidateDocument("PermissionRuleCreate", &json!(request))
-            .map_err(|error| Fault::new("request.invalid", error))?;
-        let workspace = &request.workspaceId;
-        self.placed(caller, workspace)
+        crate::ApprovalModes::RequireAutomaticApproval(Caller)?;
+        ArmillaryProtocol::ValidateDocument("PermissionRuleCreate", &json!(Request))
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        let Workspace = &Request.WorkspaceId;
+        self.Placed(Caller, Workspace)
             .await
-            .map_err(|_| Fault::new("workspace.notFound", "Workspace does not exist"))?;
-        if let Some(session) = &request.sessionId
-            && self.reach(caller, session).await?.workspaceId != *workspace
+            .map_err(|_| Fault::New("Workspace.NotFound", "Workspace does not exist"))?;
+        if let Some(Session) = &Request.SessionId
+            && self.Reach(Caller, Session).await?.WorkspaceId != *Workspace
         {
-            return Err(Fault::new(
-                "permissionRule.invalid",
+            return Err(Fault::New(
+                "PermissionRule.Invalid",
                 "The Session belongs to another Workspace",
             ));
         }
-        self.store
-            .addPermissionRule(
-                &request.rule,
-                workspace,
-                request.sessionId.as_deref(),
-                caller.owner(),
+        self.Store
+            .AddPermissionRule(
+                &Request.Rule,
+                Workspace,
+                Request.SessionId.as_deref(),
+                Caller.Owner(),
             )
             .await
     }
-    pub async fn removePermissionRule(&self, caller: &Caller, rule: &str) -> Result<()> {
-        let known = self.permissionRules(caller).await?;
-        if !known.items.iter().any(|view| view.id == rule) {
-            return Err(Fault::new(
-                "permissionRule.notFound",
+    pub async fn RemovePermissionRule(&self, Caller: &Caller, Rule: &str) -> Result<()> {
+        let Known = self.PermissionRules(Caller).await?;
+        if !Known.Items.iter().any(|View| View.Id == Rule) {
+            return Err(Fault::New(
+                "PermissionRule.NotFound",
                 "Permission rule does not exist",
             ));
         }
-        self.store.removePermissionRule(rule).await
+        self.Store.RemovePermissionRule(Rule).await
     }
 }

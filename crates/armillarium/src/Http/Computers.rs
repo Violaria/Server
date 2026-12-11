@@ -4,92 +4,92 @@ use ArmillaryProtocol::{
 };
 
 /// The largest answer of a computer: two captured outputs in JSON.
-pub(crate) const REPLY_BYTES: u64 = 4 * 1024 * 1024;
-const KEEP_ALIVE: Duration =
+pub(crate) const ReplyBytes: u64 = 4 * 1024 * 1024;
+const KeepAlive: Duration =
     Duration::from_millis(ArmillaryProtocol::LimitEventKeepAliveMilliseconds);
 
-pub(crate) async fn listComputers(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
+pub(crate) async fn ListComputers(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
 ) -> Api<ComputerList> {
-    Ok(Json(service.host.computers(&caller).await?))
+    Ok(Json(Service.Host.Computers(&Caller).await?))
 }
-pub(crate) async fn connectComputer(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    body: Body,
+pub(crate) async fn ConnectComputer(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
 ) -> Api<ComputerView> {
-    let request: ComputerConnect = parse(body, "ComputerConnect")?;
-    Ok(Json(service.host.connectComputer(&caller, &request).await?))
+    let Request: ComputerConnect = Parse(Body, "ComputerConnect")?;
+    Ok(Json(Service.Host.ConnectComputer(&Caller, &Request).await?))
 }
-pub(crate) async fn deleteComputer(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(computer): RoutePath<String>,
+pub(crate) async fn DeleteComputer(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Computer): RoutePath<String>,
 ) -> Api<Value> {
-    service.host.deleteComputer(&caller, &computer).await?;
+    Service.Host.DeleteComputer(&Caller, &Computer).await?;
     Ok(Json(json!({})))
 }
-pub(crate) async fn openFolder(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(computer): RoutePath<String>,
-    body: Body,
+pub(crate) async fn OpenFolder(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Computer): RoutePath<String>,
+    Body: Body,
 ) -> Api<Folder> {
-    let request: FolderOpen = parse(body, "FolderOpen")?;
+    let Request: FolderOpen = Parse(Body, "FolderOpen")?;
     Ok(Json(
-        service
-            .host
-            .openFolder(&caller, &computer, &request)
+        Service
+            .Host
+            .OpenFolder(&Caller, &Computer, &Request)
             .await?,
     ))
 }
-pub(crate) async fn replyComputerCall(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((computer, call)): RoutePath<(String, String)>,
-    body: Body,
+pub(crate) async fn ReplyComputerCall(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Computer, Call)): RoutePath<(String, String)>,
+    Body: Body,
 ) -> Api<Value> {
-    let reply: ComputerReply = parse(body, "ComputerReply")?;
-    service
-        .host
-        .replyComputerCall(&caller, &computer, &call, reply)
+    let Reply: ComputerReply = Parse(Body, "ComputerReply")?;
+    Service
+        .Host
+        .ReplyComputerCall(&Caller, &Computer, &Call, Reply)
         .await?;
     Ok(Json(json!({})))
 }
-/// The calls of a computer, for as long as it repeats `connectComputer` and
+/// The calls of a computer, for as long as it repeats `ConnectComputer` and
 /// its key stays valid.
-pub(crate) async fn computerCalls(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    Extension(identity): Extension<AuthIdentity>,
-    State(service): State<Arc<Service>>,
-    RoutePath(computer): RoutePath<String>,
+pub(crate) async fn ComputerCalls(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    Extension(Identity): Extension<AuthIdentity>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Computer): RoutePath<String>,
 ) -> std::result::Result<impl IntoResponse, ApiError> {
-    let mut calls = service.host.computerCalls(&caller, &computer).await?;
-    let (sender, receiver) = mpsc::channel::<std::result::Result<sse::Event, Infallible>>(32);
-    let mut revocations = service.revocationWatch();
+    let mut Calls = Service.Host.ComputerCalls(&Caller, &Computer).await?;
+    let (Sender, Receiver) = mpsc::channel::<std::result::Result<sse::Event, Infallible>>(32);
+    let mut Revocations = Service.RevocationWatch();
     tokio::spawn(async move {
-        let mut beat = tokio::time::interval(KEEP_ALIVE);
+        let mut Beat = tokio::time::interval(KeepAlive);
         loop {
             tokio::select! {
-                _ = sender.closed() => break,
-                _ = service.shutdown.cancelled() => break,
-                _ = beat.tick() => {
-                    if calls.silent() {
+                _ = Sender.closed() => break,
+                _ = Service.Shutdown.cancelled() => break,
+                _ = Beat.tick() => {
+                    if Calls.Silent() {
                         break;
                     }
                 }
-                _ = revocations.changed() => {
-                    if stillAuthenticated(&service, &identity).await.is_err() {
+                _ = Revocations.changed() => {
+                    if StillAuthenticated(&Service, &Identity).await.is_err() {
                         break;
                     }
                 }
-                call = calls.next() => {
-                    let Some(frame) = call.and_then(|call| serde_json::to_string(&call).ok()) else {
+                Call = Calls.Next() => {
+                    let Some(Frame) = Call.and_then(|Call| serde_json::to_string(&Call).ok()) else {
                         break;
                     };
-                    let frame = sse::Event::default().event("armillary").data(frame);
-                    if sender.send(Ok(frame)).await.is_err() {
+                    let Frame = sse::Event::default().event("armillary").data(Frame);
+                    if Sender.send(Ok(Frame)).await.is_err() {
                         break;
                     }
                 }
@@ -97,7 +97,7 @@ pub(crate) async fn computerCalls(
         }
     });
     Ok(
-        Sse::new(tokio_stream::wrappers::ReceiverStream::new(receiver))
-            .keep_alive(sse::KeepAlive::new().interval(KEEP_ALIVE)),
+        Sse::new(tokio_stream::wrappers::ReceiverStream::new(Receiver))
+            .keep_alive(sse::KeepAlive::new().interval(KeepAlive)),
     )
 }

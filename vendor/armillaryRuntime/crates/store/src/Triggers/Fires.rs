@@ -1,147 +1,147 @@
 use super::*;
 
 impl Store {
-    pub async fn triggerFireDefinition(
+    pub async fn TriggerFireDefinition(
         &self,
-        trigger: &str,
-        fire: &str,
+        Trigger: &str,
+        Fire: &str,
     ) -> Result<TriggerDefinition> {
-        let body:String=sqlx::query_scalar("SELECT d.Body FROM TriggerFires f JOIN TriggerDefinitions d ON d.TriggerId=f.TriggerId AND d.Revision=f.Revision WHERE f.Id=? AND f.TriggerId=?")
-            .bind(fire).bind(trigger).fetch_optional(&self.pool).await.map_err(database)?.ok_or_else(missing)?;
-        decode(&body)
+        let Body:String=sqlx::query_scalar("SELECT d.Body FROM TriggerFires f JOIN TriggerDefinitions d ON d.TriggerId=f.TriggerId AND d.Revision=f.Revision WHERE f.Id=? AND f.TriggerId=?")
+            .bind(Fire).bind(Trigger).fetch_optional(&self.Pool).await.map_err(Database)?.ok_or_else(Missing)?;
+        Decode(&Body)
     }
-    pub async fn triggerFire(&self, trigger: &str, fire: &str) -> Result<TriggerFireView> {
-        let row = sqlx::query("SELECT * FROM TriggerFires WHERE TriggerId=? AND Id=?")
-            .bind(trigger)
-            .bind(fire)
-            .fetch_optional(&self.pool)
+    pub async fn TriggerFire(&self, Trigger: &str, Fire: &str) -> Result<TriggerFireView> {
+        let Row = sqlx::query("SELECT * FROM TriggerFires WHERE TriggerId=? AND Id=?")
+            .bind(Trigger)
+            .bind(Fire)
+            .fetch_optional(&self.Pool)
             .await
-            .map_err(database)?
-            .ok_or_else(missing)?;
-        let mut view = fireView(&row)?;
-        if let Some(run) = &view.runId {
-            view.run = Some(self.run(run).await?);
+            .map_err(Database)?
+            .ok_or_else(Missing)?;
+        let mut View = FireView(&Row)?;
+        if let Some(Run) = &View.RunId {
+            View.Run = Some(self.Run(Run).await?);
         }
-        if let Some(session) = &view.sessionId {
-            view.jobs = Some(self.jobs(session, None).await?.items);
+        if let Some(Session) = &View.SessionId {
+            View.Jobs = Some(self.Jobs(Session, None).await?.Items);
         }
-        Ok(view)
+        Ok(View)
     }
-    pub async fn triggerHistory(
+    pub async fn TriggerHistory(
         &self,
-        trigger: &str,
-        before: Option<u64>,
+        Trigger: &str,
+        Before: Option<u64>,
     ) -> Result<TriggerHistory> {
-        self.trigger(trigger).await?;
-        let mut rows=sqlx::query("SELECT * FROM TriggerFires WHERE TriggerId=? AND Ordinal<? ORDER BY Ordinal DESC LIMIT ?")
-            .bind(trigger).bind(beforeBound(before)).bind(crate::Limits::HISTORY_PAGE as i64 + 1).fetch_all(&self.pool).await.map_err(database)?;
-        let more = rows.len() > crate::Limits::HISTORY_PAGE;
-        rows.truncate(crate::Limits::HISTORY_PAGE);
+        self.Trigger(Trigger).await?;
+        let mut Rows=sqlx::query("SELECT * FROM TriggerFires WHERE TriggerId=? AND Ordinal<? ORDER BY Ordinal DESC LIMIT ?")
+            .bind(Trigger).bind(BeforeBound(Before)).bind(crate::Limits::HistoryPage as i64 + 1).fetch_all(&self.Pool).await.map_err(Database)?;
+        let More = Rows.len() > crate::Limits::HistoryPage;
+        Rows.truncate(crate::Limits::HistoryPage);
         Ok(TriggerHistory {
-            nextCursor: if more {
-                rows.last()
-                    .map(|rows| rows.get::<i64, _>("Ordinal").to_string())
+            NextCursor: if More {
+                Rows.last()
+                    .map(|Rows| Rows.get::<i64, _>("Ordinal").to_string())
             } else {
                 None
             },
-            items: rows.iter().map(fireView).collect::<Result<_>>()?,
+            Items: Rows.iter().map(FireView).collect::<Result<_>>()?,
         })
     }
     /// Pending occurrences in admission order, keyed by fire ID.
-    pub async fn pendingTriggerFires(&self) -> Result<Vec<ScanRow<PendingTriggerFire>>> {
-        let rows=sqlx::query("SELECT f.*,d.Body,d.DependencyDigest,d.Publisher FROM TriggerFires f JOIN TriggerDefinitions d ON d.TriggerId=f.TriggerId AND d.Revision=f.Revision WHERE f.State='pending' ORDER BY f.Ordinal LIMIT 64").fetch_all(&self.pool).await.map_err(database)?;
-        Ok(rows
+    pub async fn PendingTriggerFires(&self) -> Result<Vec<ScanRow<PendingTriggerFire>>> {
+        let Rows=sqlx::query("SELECT f.*,d.Body,d.DependencyDigest,d.Publisher FROM TriggerFires f JOIN TriggerDefinitions d ON d.TriggerId=f.TriggerId AND d.Revision=f.Revision WHERE f.State='Pending' ORDER BY f.Ordinal LIMIT 64").fetch_all(&self.Pool).await.map_err(Database)?;
+        Ok(Rows
             .iter()
-            .map(|row| ScanRow {
-                key: row.get("Id"),
-                record: (|| {
+            .map(|Row| ScanRow {
+                Key: Row.get("Id"),
+                Record: (|| {
                     Ok(PendingTriggerFire {
-                        publisher: row
+                        Publisher: Row
                             .get::<Option<&str>, _>("Publisher")
-                            .map(decode)
+                            .map(Decode)
                             .transpose()?,
-                        view: fireView(row)?,
-                        definition: decode(row.get("Body"))?,
-                        dependencyDigest: row.get("DependencyDigest"),
-                        payload: decode(row.get("Payload"))?,
-                        sessionKey: row.get("SessionKey"),
+                        View: FireView(Row)?,
+                        Definition: Decode(Row.get("Body"))?,
+                        DependencyDigest: Row.get("DependencyDigest"),
+                        Payload: Decode(Row.get("Payload"))?,
+                        SessionKey: Row.get("SessionKey"),
                     })
                 })(),
             })
             .collect())
     }
     /// Session and fire linkage are one transaction; retry never creates another owner.
-    pub async fn createTriggerSession(
+    pub async fn CreateTriggerSession(
         &self,
-        fire: &PendingTriggerFire,
-        snapshot: &SessionSnapshot,
+        Fire: &PendingTriggerFire,
+        Snapshot: &SessionSnapshot,
     ) -> Result<String> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = sqlx::query(
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = sqlx::query(
             "SELECT State,SessionId,SessionKey FROM TriggerFires WHERE Id=? AND TriggerId=?",
         )
-        .bind(&fire.view.id)
-        .bind(&fire.view.triggerId)
-        .fetch_optional(&mut **transaction)
+        .bind(&Fire.View.Id)
+        .bind(&Fire.View.TriggerId)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?
-        .ok_or_else(missing)?;
-        if let Some(session) = row.get::<Option<String>, _>("SessionId") {
-            return Ok(session);
+        .map_err(Database)?
+        .ok_or_else(Missing)?;
+        if let Some(Session) = Row.get::<Option<String>, _>("SessionId") {
+            return Ok(Session);
         }
-        if row.get::<&str, _>("State") != "pending"
-            || row.get::<&str, _>("SessionKey") != fire.sessionKey
+        if Row.get::<&str, _>("State") != "Pending"
+            || Row.get::<&str, _>("SessionKey") != Fire.SessionKey
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        let publisher = fire.publisher.as_ref().ok_or_else(|| {
-            Fault::new(
-                "trigger.invalid",
+        let Publisher = Fire.Publisher.as_ref().ok_or_else(|| {
+            Fault::New(
+                "Trigger.Invalid",
                 "Republish this trigger to bind its execution authority",
             )
         })?;
-        let key = &fire.sessionKey;
-        sqlx::query("INSERT INTO Sessions(Id,State,WorkspaceId,Snapshot,PrincipalId) VALUES(?,'active',?,?,?)")
-            .bind(key)
-            .bind(&fire.definition.workspaceId)
-            .bind(encode(snapshot)?)
-            .bind(publisher.principalId())
-            .execute(&mut **transaction)
+        let Key = &Fire.SessionKey;
+        sqlx::query("INSERT INTO Sessions(Id,State,WorkspaceId,Snapshot,PrincipalId) VALUES(?,'Active',?,?,?)")
+            .bind(Key)
+            .bind(&Fire.Definition.WorkspaceId)
+            .bind(Encode(Snapshot)?)
+            .bind(Publisher.PrincipalId())
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            key,
+            .map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            Key,
             None,
             None,
-            "session.state",
-            json!({"state":"active"}),
+            "Session.State",
+            json!({"State":"Active"}),
         )
         .await?;
-        eventTransaction(&mut transaction,key,None,None,"extension.trigger.origin",json!({"triggerId":fire.view.triggerId,"revision":fire.view.revision,"fireId":fire.view.id})).await?;
-        sqlx::query("UPDATE TriggerFires SET SessionId=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=?").bind(key).bind(&fire.view.id).execute(&mut **transaction).await.map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(key.clone())
+        EventTransaction(&mut Transaction,Key,None,None,"Extension.Trigger.Origin",json!({"TriggerId":Fire.View.TriggerId,"Revision":Fire.View.Revision,"FireId":Fire.View.Id})).await?;
+        sqlx::query("UPDATE TriggerFires SET SessionId=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=?").bind(Key).bind(&Fire.View.Id).execute(&mut **Transaction).await.map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Key.clone())
     }
-    pub async fn finishTriggerFire(
+    pub async fn FinishTriggerFire(
         &self,
-        fire: &str,
-        run: Option<&str>,
-        error: Option<&Fault>,
+        Fire: &str,
+        Run: Option<&str>,
+        Error: Option<&Fault>,
     ) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        if let Some(run) = run {
-            let owned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Runs r JOIN TriggerFires f ON f.SessionId=r.SessionId WHERE f.Id=? AND r.Id=? AND r.IdemKey=?)").bind(fire).bind(run).bind(fire).fetch_one(&mut **transaction).await.map_err(database)?;
-            if !owned {
-                return Err(Fault::new(
-                    "trigger.ownership",
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        if let Some(Run) = Run {
+            let Owned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Runs r JOIN TriggerFires f ON f.SessionId=r.SessionId WHERE f.Id=? AND r.Id=? AND r.IdemKey=?)").bind(Fire).bind(Run).bind(Fire).fetch_one(&mut **Transaction).await.map_err(Database)?;
+            if !Owned {
+                return Err(Fault::New(
+                    "Trigger.Ownership",
                     "Run does not belong to this occurrence",
                 ));
             }
         }
-        sqlx::query("UPDATE TriggerFires SET State=?,RunId=?,Error=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=? AND State='pending'")
-            .bind(if run.is_some() {"submitted"} else {"failed"}).bind(run).bind(error.map(|error|encode(&error.errorInfo(fire))).transpose()?).bind(fire).execute(&mut **transaction).await.map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+        sqlx::query("UPDATE TriggerFires SET State=?,RunId=?,Error=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=? AND State='Pending'")
+            .bind(if Run.is_some() {"Submitted"} else {"Failed"}).bind(Run).bind(Error.map(|Error|Encode(&Error.ErrorInfo(Fire))).transpose()?).bind(Fire).execute(&mut **Transaction).await.map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }

@@ -1,101 +1,101 @@
 use super::*;
 
-pub(crate) async fn createRun(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn CreateRun(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<RunView> {
-    let key = idempotencyKey(&headers)?;
+    let Key = IdempotencyKey(&Headers)?;
     Ok(Json(
-        service
-            .startRun(&caller, &session, key, parse(body, "RunRequest")?)
+        Service
+            .StartRun(&Caller, &Session, Key, Parse(Body, "RunRequest")?)
             .await?,
     ))
 }
-pub(crate) async fn getRun(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(run): RoutePath<String>,
+pub(crate) async fn GetRun(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Run): RoutePath<String>,
 ) -> Api<RunView> {
-    Ok(Json(service.host.run(&caller, &run).await?))
+    Ok(Json(Service.Host.Run(&Caller, &Run).await?))
 }
-pub(crate) async fn cancelRun(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(run): RoutePath<String>,
+pub(crate) async fn CancelRun(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Run): RoutePath<String>,
 ) -> Api<RunView> {
-    Ok(Json(service.cancel(&caller, &run).await?))
+    Ok(Json(Service.Cancel(&Caller, &Run).await?))
 }
-pub(crate) async fn runSnapshot(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(run): RoutePath<String>,
+pub(crate) async fn RunSnapshot(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Run): RoutePath<String>,
 ) -> Api<SessionSnapshot> {
-    Ok(Json(service.host.runSnapshot(&caller, &run).await?))
+    Ok(Json(Service.Host.RunSnapshot(&Caller, &Run).await?))
 }
-pub(crate) async fn reconcileRun(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(run): RoutePath<String>,
-    body: Body,
+pub(crate) async fn ReconcileRun(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Run): RoutePath<String>,
+    Body: Body,
 ) -> Api<RunView> {
-    let value = document(body)?;
-    ValidateDocument("ToolResult", &value["result"])
-        .map_err(|error| Fault::new("request.invalid", error))?;
-    let result: ToolResult = serde_json::from_value(value["result"].clone())
-        .map_err(|error| Fault::new("request.invalid", error.to_string()))?;
-    let note = value["note"]
+    let Value = Document(Body)?;
+    ValidateDocument("ToolResult", &Value["Result"])
+        .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+    let Result: ToolResult = serde_json::from_value(Value["Result"].clone())
+        .map_err(|Error| Fault::New("Request.Invalid", Error.to_string()))?;
+    let Note = Value["Note"]
         .as_str()
-        .ok_or_else(|| Fault::new("run.reconcileNote", "An investigation note is required"))?;
+        .ok_or_else(|| Fault::New("Run.ReconcileNote", "An investigation note is required"))?;
     Ok(Json(
-        service.host.reconcile(&caller, &run, &result, note).await?,
+        Service.Host.Reconcile(&Caller, &Run, &Result, Note).await?,
     ))
 }
-pub(crate) async fn resolveRun(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(run): RoutePath<String>,
-    body: Body,
+pub(crate) async fn ResolveRun(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Run): RoutePath<String>,
+    Body: Body,
 ) -> Api<RunView> {
     Ok(Json(
-        service
-            .host
-            .resolveRun(&caller, &run, &parse(body, "RunResolution")?)
+        Service
+            .Host
+            .ResolveRun(&Caller, &Run, &Parse(Body, "RunResolution")?)
             .await?,
     ))
 }
-pub(crate) async fn decideApproval(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(approval): RoutePath<String>,
-    body: Body,
+pub(crate) async fn DecideApproval(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Approval): RoutePath<String>,
+    Body: Body,
 ) -> Api<ApprovalView> {
-    let decision: ApprovalDecision = parse(body, "ApprovalDecision")?;
+    let Decision: ApprovalDecision = Parse(Body, "ApprovalDecision")?;
     Ok(Json(
-        service.host.decide(&caller, &approval, &decision).await?,
+        Service.Host.Decide(&Caller, &Approval, &Decision).await?,
     ))
 }
-pub(crate) async fn previewWorkflowSubmission(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    body: Body,
+pub(crate) async fn PreviewWorkflowSubmission(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Body: Body,
 ) -> Api<WorkflowSubmissionPreview> {
-    let selector = parse(body, "WorkflowRunInput")?;
+    let Selector = Parse(Body, "WorkflowRunInput")?;
     Ok(Json(
-        service
-            .host
-            .previewWorkflowSubmission(&caller, &session, &selector)
+        Service
+            .Host
+            .PreviewWorkflowSubmission(&Caller, &Session, &Selector)
             .await?,
     ))
 }
 
-pub(crate) async fn getRunEffect(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((run, call)): RoutePath<(String, String)>,
+pub(crate) async fn GetRunEffect(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Run, Call)): RoutePath<(String, String)>,
 ) -> Api<RunEffectReceipt> {
-    Ok(Json(service.host.runEffect(&caller, &run, &call).await?))
+    Ok(Json(Service.Host.RunEffect(&Caller, &Run, &Call).await?))
 }

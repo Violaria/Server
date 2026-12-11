@@ -37,92 +37,92 @@ mod Triggers;
 
 #[derive(Default)]
 struct ModelState {
-    requests: Mutex<Vec<Value>>,
+    Requests: Mutex<Vec<Value>>,
 }
-async fn model(
-    State(state): State<Arc<ModelState>>,
-    Json(body): Json<Value>,
+async fn Model(
+    State(Shared): State<Arc<ModelState>>,
+    Json(Body): Json<Value>,
 ) -> axum::response::Response {
-    state.requests.lock().await.push(body.clone());
-    let messages = body["messages"].as_array().unwrap();
-    let last = messages.last().unwrap();
-    let jobInput = messages
+    Shared.Requests.lock().await.push(Body.clone());
+    let Messages = Body["Messages"].as_array().unwrap();
+    let Last = Messages.last().unwrap();
+    let JobInput = Messages
         .iter()
         .rev()
-        .find(|message| message["role"] == "user")
-        .and_then(|message| message["content"].as_str())
+        .find(|Message| Message["Role"] == "User")
+        .and_then(|Message| Message["Content"].as_str())
         .unwrap_or_default();
-    if last["role"] == "tool" && jobInput == "job-fail" {
+    if Last["Role"] == "Tool" && JobInput == "job-fail" {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             "fixture failure after acceptance",
         )
             .into_response();
     }
-    if last["content"] == "slow" {
+    if Last["Content"] == "slow" {
         tokio::time::sleep(Duration::from_secs(30)).await;
     }
-    if last["content"] == "unavailable" {
-        return (StatusCode::SERVICE_UNAVAILABLE, "unavailable").into_response();
+    if Last["Content"] == "Unavailable" {
+        return (StatusCode::SERVICE_UNAVAILABLE, "Unavailable").into_response();
     }
-    let (delta, finish) = if last["role"] == "tool" {
-        (json!({"content":last["content"].as_str().unwrap()}), "stop")
-    } else if jobInput.starts_with("job-") {
+    let (Delta, Finish) = if Last["Role"] == "Tool" {
+        (json!({"Content":Last["Content"].as_str().unwrap()}), "Stop")
+    } else if JobInput.starts_with("job-") {
         (
-            json!({"tool_calls":[{"index":0,"id":format!("job-{}",ArmillaryCore::id()),"type":"function","function":{"name":"StartJob","arguments":json!({"kind":"command","input":{"program":"bash","arguments":["-c","printf started; sleep 20; printf finished"]}}).to_string()}}]}),
+            json!({"tool_calls":[{"index":0,"id":format!("job-{}",ArmillaryCore::Id()),"type":"function","function":{"name":"StartJob","arguments":json!({"Kind":"Command","Input":{"Program":"bash","Arguments":["-c","printf started; sleep 20; printf finished"]}}).to_string()}}]}),
             "tool_calls",
         )
-    } else if last["content"] == "no-tool" || last["content"] == "slow" {
-        (json!({"content":"done"}), "stop")
+    } else if Last["Content"] == "no-tool" || Last["Content"] == "slow" {
+        (json!({"Content":"Done"}), "Stop")
     } else {
         (
-            json!({"tool_calls":[{"index":0,"id":format!("read-{}",ArmillaryCore::id()),"type":"function","function":{"name":"Read","arguments":"{\"path\":\"value.txt\"}"}}]}),
+            json!({"tool_calls":[{"index":0,"id":format!("read-{}",ArmillaryCore::Id()),"type":"function","function":{"name":"Read","arguments":"{\"Path\":\"value.txt\"}"}}]}),
             "tool_calls",
         )
     };
-    let data = format!(
+    let Data = format!(
         "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-        json!({"choices":[{"index":0,"delta":delta,"finish_reason":finish}]}),
+        json!({"choices":[{"index":0,"delta":Delta,"finish_reason":Finish}]}),
         json!({"choices":[],"usage":{"completion_tokens":8,"prompt_tokens":20}})
     );
-    ([(header::CONTENT_TYPE, "text/event-stream")], data).into_response()
+    ([(header::CONTENT_TYPE, "text/event-stream")], Data).into_response()
 }
 struct Fixture {
-    _dir: tempfile::TempDir,
-    service: Arc<Service>,
-    model: Arc<ModelState>,
-    client: reqwest::Client,
-    url: String,
-    token: String,
-    server: tokio::task::JoinHandle<()>,
-    modelServer: tokio::task::JoinHandle<()>,
+    _Dir: tempfile::TempDir,
+    Service: Arc<Service>,
+    Model: Arc<ModelState>,
+    Client: reqwest::Client,
+    Url: String,
+    Token: String,
+    Server: tokio::task::JoinHandle<()>,
+    ModelServer: tokio::task::JoinHandle<()>,
 }
 
 #[tokio::test]
-async fn capabilityDiscoveryAndArtifactDownloadObeySessionOwnership() {
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
-    let other = fixture.session("b").await;
-    let catalog: Value = fixture
-        .request(reqwest::Method::GET, "/api/v2/drivers")
+async fn CapabilityDiscoveryAndArtifactDownloadObeySessionOwnership() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
+    let Other = Fixture.Session("b").await;
+    let Catalog: Value = Fixture
+        .Request(reqwest::Method::GET, "/Api/V3/Drivers")
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    ValidateDocument("DriverCatalog", &catalog).unwrap();
-    let items = catalog["items"].as_array().unwrap();
-    assert_eq!(catalog, json!(fixture.service.host.drivers()));
-    for (id, capability) in [
-        ("Seed-Images", "image.generate"),
-        ("Seed-Video", "video.generate"),
+    ValidateDocument("DriverCatalog", &Catalog).unwrap();
+    let Items = Catalog["Items"].as_array().unwrap();
+    assert_eq!(Catalog, json!(Fixture.Service.Host.Drivers()));
+    for (Id, Capability) in [
+        ("Seed-Images", "Image.Generate"),
+        ("Seed-Video", "Video.Generate"),
     ] {
-        assert!(items.iter().any(|driver| driver["id"] == id
-            && driver["family"] == "seed"
-            && driver["capabilities"] == json!([capability])));
+        assert!(Items.iter().any(|Driver| Driver["Id"] == Id
+            && Driver["Family"] == "seed"
+            && Driver["Capabilities"] == json!([Capability])));
     }
-    for id in [
+    for Id in [
         "vLLM",
         "Ollama",
         "OpenAI",
@@ -131,239 +131,239 @@ async fn capabilityDiscoveryAndArtifactDownloadObeySessionOwnership() {
         "TensorRT-LLM",
         "Seed",
     ] {
-        let native = items.iter().find(|driver| driver["id"] == id).unwrap();
-        let profiles = native["modelRecipes"]["profiles"].as_array().unwrap();
-        let required: &[&str] = match id {
-            "vLLM" => &["agent", "candidates"],
-            "OpenAI" => &["agent", "nativeTools", "media", "background"],
-            _ => &["agent"],
+        let Native = Items.iter().find(|Driver| Driver["Id"] == Id).unwrap();
+        let Profiles = Native["ModelRecipes"]["Profiles"].as_array().unwrap();
+        let Required: &[&str] = match Id {
+            "vLLM" => &["Agent", "Candidates"],
+            "OpenAI" => &["Agent", "NativeTools", "Media", "Background"],
+            _ => &["Agent"],
         };
-        for profile in required {
-            assert!(profiles.contains(&json!(profile)), "{id} {profile}");
+        for Profile in Required {
+            assert!(Profiles.contains(&json!(Profile)), "{Id} {Profile}");
         }
         assert_eq!(
-            native["modelParametersSchema"]["additionalProperties"],
+            Native["ModelParametersSchema"]["additionalProperties"],
             true
         );
         assert_eq!(
-            native["instanceParametersSchema"]["required"],
+            Native["InstanceParametersSchema"]["required"],
             json!(["contextMeter"])
         );
     }
-    let path = format!("/api/v2/sessions/{}/capabilities", session.id);
-    let composition: Value = fixture
-        .request(reqwest::Method::GET, &path)
+    let Path = format!("/Api/V3/Sessions/{}/Capabilities", Session.Id);
+    let Composition: Value = Fixture
+        .Request(reqwest::Method::GET, &Path)
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    ValidateDocument("SessionCapabilities", &composition).unwrap();
-    assert_eq!(composition, json!({"sessionId":session.id,"bindings":{}}));
+    ValidateDocument("SessionCapabilities", &Composition).unwrap();
+    assert_eq!(Composition, json!({"SessionId":Session.Id,"Bindings":{}}));
     assert_eq!(
-        fixture
-            .client
-            .get(format!("{}{path}", fixture.url))
+        Fixture
+            .Client
+            .get(format!("{}{Path}", Fixture.Url))
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    let reference = fixture
-        .service
-        .store
-        .publishArtifact(
-            &session.id,
-            b"{\"vectors\":[[1,2]]}",
+    let Reference = Fixture
+        .Service
+        .Store
+        .PublishArtifact(
+            &Session.Id,
+            b"{\"Vectors\":[[1,2]]}",
             "application/json",
-            json!({"kind":"capabilityResult"}),
+            json!({"Kind":"capabilityResult"}),
         )
         .await
         .unwrap();
-    let response = fixture
-        .request(
+    let Response = Fixture
+        .Request(
             reqwest::Method::GET,
             &format!(
-                "/api/v2/artifacts/{}?sessionId={}",
-                reference.id, session.id
+                "/Api/V3/Artifacts/{}?sessionId={}",
+                Reference.Id, Session.Id
             ),
         )
         .send()
         .await
         .unwrap();
-    assert!(response.status().is_success());
-    assert_eq!(response.headers()["X-Content-SHA256"], reference.sha256);
-    assert_eq!(response.headers()["X-Artifact-Session"], session.id);
+    assert!(Response.status().is_success());
+    assert_eq!(Response.headers()["X-Content-SHA256"], Reference.Sha256);
+    assert_eq!(Response.headers()["X-Artifact-Session"], Session.Id);
     assert_eq!(
-        ArmillaryCore::digest(&response.bytes().await.unwrap()),
-        reference.sha256
+        ArmillaryCore::Digest(&Response.bytes().await.unwrap()),
+        Reference.Sha256
     );
-    let denied = fixture
-        .request(
+    let Denied = Fixture
+        .Request(
             reqwest::Method::GET,
-            &format!("/api/v2/artifacts/{}?sessionId={}", reference.id, other.id),
+            &format!("/Api/V3/Artifacts/{}?sessionId={}", Reference.Id, Other.Id),
         )
         .send()
         .await
         .unwrap();
-    assert!(!denied.status().is_success());
-    fixture.stop().await;
+    assert!(!Denied.status().is_success());
+    Fixture.Stop().await;
 }
 impl Fixture {
-    async fn new(approval: bool) -> Self {
-        Self::configured(approval, false).await
+    async fn New(Approval: bool) -> Self {
+        Self::Configured(Approval, false).await
     }
-    async fn configured(approval: bool, jobs: bool) -> Self {
-        Self::withTriggers(approval, jobs, false).await
+    async fn Configured(Approval: bool, Jobs: bool) -> Self {
+        Self::WithTriggers(Approval, Jobs, false).await
     }
-    async fn withTriggers(approval: bool, jobs: bool, triggers: bool) -> Self {
-        Self::withOptions(approval, jobs, triggers, false).await
+    async fn WithTriggers(Approval: bool, Jobs: bool, Triggers: bool) -> Self {
+        Self::WithOptions(Approval, Jobs, Triggers, false).await
     }
-    async fn withOptions(approval: bool, jobs: bool, triggers: bool, crons: bool) -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let modelState = Arc::new(ModelState::default());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let router = Router::new()
-            .route("/v1/chat/completions", post(model))
-            .with_state(modelState.clone());
-        let modelServer = tokio::spawn(async move {
-            axum::serve(listener, router).await.unwrap();
+    async fn WithOptions(Approval: bool, Jobs: bool, Triggers: bool, Crons: bool) -> Self {
+        let Directory = tempfile::tempdir().unwrap();
+        let ModelState = Arc::new(ModelState::default());
+        let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+        let Router = Router::new()
+            .route("/v1/chat/completions", post(Model))
+            .with_state(ModelState.clone());
+        let ModelServer = tokio::spawn(async move {
+            axum::serve(Listener, Router).await.unwrap();
         });
-        let mut config = Config::initial().unwrap();
-        if crons {
-            config.host.sessionCron = Some(ArmillaryHost::SessionCronConfig {
-                descriptions: ["CronCreate", "CronList", "CronDelete"]
-                    .map(|name| (name.into(), format!("Configured {name}")))
+        let mut Config = Config::Initial().unwrap();
+        if Crons {
+            Config.Host.SessionCron = Some(ArmillaryHost::SessionCronConfig {
+                Descriptions: ["CronCreate", "CronList", "CronDelete"]
+                    .map(|Name| (Name.into(), format!("Configured {Name}")))
                     .into(),
             });
         }
-        if triggers {
-            config.triggers = Some(ArmillaryHost::TriggerConfig { maxActive: 2 });
+        if Triggers {
+            Config.Triggers = Some(ArmillaryHost::TriggerConfig { MaxActive: 2 });
         }
-        config.bind = "127.0.0.1:0".parse().unwrap();
-        config.host.dataDir = directory.path().join("data");
-        config.browserKeyFile = directory.path().join("browser.key");
-        for key in ["a", "b"] {
-            let path = directory.path().join(key);
-            std::fs::create_dir(&path).unwrap();
+        Config.Bind = "127.0.0.1:0".parse().unwrap();
+        Config.Host.DataDir = Directory.path().join("data");
+        Config.BrowserKeyFile = Directory.path().join("browser.key");
+        for Key in ["a", "b"] {
+            let Path = Directory.path().join(Key);
+            std::fs::create_dir(&Path).unwrap();
             std::fs::write(
-                path.join("value.txt"),
-                format!("private-{key}-{}", ArmillaryCore::id()),
+                Path.join("value.txt"),
+                format!("private-{Key}-{}", ArmillaryCore::Id()),
             )
             .unwrap();
-            config.host.workspaces.insert(key.into(), path);
+            Config.Host.Workspaces.insert(Key.into(), Path);
         }
-        if jobs {
-            let executable = |path: &str| ArmillaryTools::Executable {
-                path: path.into(),
-                sha256: ArmillaryCore::digest(&std::fs::read(path).unwrap()),
+        if Jobs {
+            let Executable = |Path: &str| ArmillaryTools::Executable {
+                Path: Path.into(),
+                Sha256: ArmillaryCore::Digest(&std::fs::read(Path).unwrap()),
             };
-            config.host.execution = Some(ArmillaryTools::ExecutionConfig {
-                driver: "bubblewrap".into(),
-                launcher: executable("/usr/bin/bwrap"),
-                programs: std::collections::BTreeMap::from([(
+            Config.Host.Execution = Some(ArmillaryTools::ExecutionConfig {
+                Driver: "Bubblewrap".into(),
+                Launcher: Executable("/usr/bin/bwrap"),
+                Programs: std::collections::BTreeMap::from([(
                     "bash".into(),
-                    executable("/usr/bin/bash"),
+                    Executable("/usr/bin/bash"),
                 )]),
-                description: "Approved fixture command".into(),
-                timeoutSeconds: 30,
-                outputLimitBytes: 1024,
+                Description: "Approved fixture command".into(),
+                TimeoutSeconds: 30,
+                OutputLimitBytes: 1024,
             });
-            config.host.jobs = Some(ArmillaryHost::JobConfig {
-                terminal: None,
-                maxConcurrent: 2,
-                capabilityDescription: None,
-                workflowDescription: None,
-                maxActivePerSession: 4,
-                maxRunningPerSession: None,
-                maxRunningPerPrincipal: None,
-                descriptions: ["StartJob", "GetJob", "CancelJob"]
-                    .map(|name| (name.into(), format!("Configured {name}")))
+            Config.Host.Jobs = Some(ArmillaryHost::JobConfig {
+                Terminal: None,
+                MaxConcurrent: 2,
+                CapabilityDescription: None,
+                WorkflowDescription: None,
+                MaxActivePerSession: 4,
+                MaxRunningPerSession: None,
+                MaxRunningPerPrincipal: None,
+                Descriptions: ["StartJob", "GetJob", "CancelJob"]
+                    .map(|Name| (Name.into(), format!("Configured {Name}")))
                     .into(),
             });
         }
-        let service = Service::new(config).await.unwrap();
-        let token = ownerKey(&service).await;
-        for (kind, body) in [
+        let Service = Service::New(Config).await.unwrap();
+        let Token = OwnerKey(&Service).await;
+        for (Kind, Body) in [
             (
-                "instances",
-                json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"gpu","maxConcurrency":2,"parameters":{"contextMeter":"utf8Estimate"}}),
+                "Instances",
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"gpu","MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}}),
             ),
             (
-                "bindings",
-                json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+                "Bindings",
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
-                "recipes",
-                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":if jobs{vec!["StartJob"]}else{vec!["Read"]},"requireApproval":if jobs{vec!["StartJob"]}else if approval{vec!["Read"]}else{vec![]}},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":60}}),
+                "Recipes",
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":if Jobs{vec!["StartJob"]}else{vec!["Read"]},"RequireApproval":if Jobs{vec!["StartJob"]}else if Approval{vec!["Read"]}else{vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":60}}),
             ),
         ] {
-            if kind == "recipes" {
-                crate::ModelRoutes::single(&service.host.store, "brain", 1).await;
+            if Kind == "Recipes" {
+                crate::ModelRoutes::Single(&Service.Host.Store, "brain", 1).await;
             }
-            service.store.publishConfig(kind, 0, body).await.unwrap();
+            Service.Store.PublishConfig(Kind, 0, Body).await.unwrap();
         }
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let router = service.router().unwrap();
-        let server = tokio::spawn(async move {
-            axum::serve(listener, router).await.unwrap();
+        let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Url = format!("http://{}", Listener.local_addr().unwrap());
+        let Router = Service.Router().unwrap();
+        let Server = tokio::spawn(async move {
+            axum::serve(Listener, Router).await.unwrap();
         });
-        let client = reqwest::Client::builder()
+        let Client = reqwest::Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(5))
             .build()
             .unwrap();
         Self {
-            _dir: directory,
-            service,
-            model: modelState,
-            client,
-            url,
-            token,
-            server,
-            modelServer,
+            _Dir: Directory,
+            Service,
+            Model: ModelState,
+            Client,
+            Url,
+            Token,
+            Server,
+            ModelServer,
         }
     }
-    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .request(method, format!("{}{path}", self.url))
-            .bearer_auth(&self.token)
+    fn Request(&self, Method: reqwest::Method, Path: &str) -> reqwest::RequestBuilder {
+        self.Client
+            .request(Method, format!("{}{Path}", self.Url))
+            .bearer_auth(&self.Token)
             .header("Armillary-Protocol", "2.0")
     }
-    async fn session(&self, workspace: &str) -> SessionView {
-        let response = self
-            .request(reqwest::Method::POST, "/api/v2/sessions")
-            .json(&json!({"recipe":{"id":"agent","revision":1},"workspaceId":workspace}))
+    async fn Session(&self, Workspace: &str) -> SessionView {
+        let Response = self
+            .Request(reqwest::Method::POST, "/Api/V3/Sessions")
+            .json(&json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":Workspace}))
             .send()
             .await
             .unwrap();
-        assert!(response.status().is_success());
-        response.json().await.unwrap()
+        assert!(Response.status().is_success());
+        Response.json().await.unwrap()
     }
-    async fn send(&self, session: &SessionView, input: &str, key: &str) -> RunView {
-        let response = self
-            .request(
+    async fn Send(&self, Session: &SessionView, Input: &str, Key: &str) -> RunView {
+        let Response = self
+            .Request(
                 reqwest::Method::POST,
-                &format!("/api/v2/sessions/{}/runs", session.id),
+                &format!("/Api/V3/Sessions/{}/Runs", Session.Id),
             )
-            .header("Idempotency-Key", key)
-            .json(&json!({"input":input}))
+            .header("Idempotency-Key", Key)
+            .json(&json!({"Input":Input}))
             .send()
             .await
             .unwrap();
-        assert!(response.status().is_success());
-        response.json().await.unwrap()
+        assert!(Response.status().is_success());
+        Response.json().await.unwrap()
     }
-    async fn wait(&self, run: &RunView, states: &[RunState]) -> RunView {
+    async fn Wait(&self, Run: &RunView, States: &[RunState]) -> RunView {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let current = self.service.store.run(&run.id).await.unwrap();
-                if states.contains(&current.state) {
-                    return current;
+                let Current = self.Service.Store.Run(&Run.Id).await.unwrap();
+                if States.contains(&Current.State) {
+                    return Current;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
@@ -371,64 +371,64 @@ impl Fixture {
         .await
         .unwrap()
     }
-    async fn stop(self) {
-        self.service.stop().await;
-        self.server.abort();
-        self.modelServer.abort();
+    async fn Stop(self) {
+        self.Service.Stop().await;
+        self.Server.abort();
+        self.ModelServer.abort();
     }
 }
 #[tokio::test]
-async fn twoSessionsReadTheirOwnWorkspacesAndIdempotencyPreventsSecondInference() {
-    let fixture = Fixture::new(false).await;
-    let firstSession = fixture.session("a").await;
-    let secondSession = fixture.session("b").await;
-    let (firstRun, secondRun) = tokio::join!(
-        fixture.send(&firstSession, "read", "one"),
-        fixture.send(&secondSession, "read", "one")
+async fn TwoSessionsReadTheirOwnWorkspacesAndIdempotencyPreventsSecondInference() {
+    let Fixture = Fixture::New(false).await;
+    let FirstSession = Fixture.Session("a").await;
+    let SecondSession = Fixture.Session("b").await;
+    let (FirstRun, SecondRun) = tokio::join!(
+        Fixture.Send(&FirstSession, "Read", "one"),
+        Fixture.Send(&SecondSession, "Read", "one")
     );
     assert_eq!(
-        fixture.send(&firstSession, "read", "one").await.id,
-        firstRun.id
+        Fixture.Send(&FirstSession, "Read", "one").await.Id,
+        FirstRun.Id
     );
-    fixture.wait(&firstRun, &[RunState::Completed]).await;
-    fixture.wait(&secondRun, &[RunState::Completed]).await;
-    for (session, key, other) in [(&firstSession, "a", "b"), (&secondSession, "b", "a")] {
-        let view = fixture.service.store.snapshot(&session.id).await.unwrap();
-        let text = view["messages"].to_string();
-        assert!(text.contains(&format!("private-{key}-")));
-        assert!(!text.contains(&format!("private-{other}-")));
-        let events = fixture
-            .service
-            .store
-            .events(&session.id, 0, 256)
+    Fixture.Wait(&FirstRun, &[RunState::Completed]).await;
+    Fixture.Wait(&SecondRun, &[RunState::Completed]).await;
+    for (Session, Key, Other) in [(&FirstSession, "a", "b"), (&SecondSession, "b", "a")] {
+        let View = Fixture.Service.Store.Snapshot(&Session.Id).await.unwrap();
+        let Text = View["Messages"].to_string();
+        assert!(Text.contains(&format!("private-{Key}-")));
+        assert!(!Text.contains(&format!("private-{Other}-")));
+        let Events = Fixture
+            .Service
+            .Store
+            .Events(&Session.Id, 0, 256)
             .await
             .unwrap();
-        assert!(events.iter().any(|event| event.r#type == "tool.result"));
+        assert!(Events.iter().any(|Event| Event.Type == "Tool.Result"));
     }
-    let requests = fixture.model.requests.lock().await;
-    assert_eq!(requests.len(), 4);
-    assert!(requests.iter().all(|request| {
-        request["messages"]
+    let Requests = Fixture.Model.Requests.lock().await;
+    assert_eq!(Requests.len(), 4);
+    assert!(Requests.iter().all(|Request| {
+        Request["Messages"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|message| message["role"] != "system")
+            .all(|Message| Message["Role"] != "System")
     }));
-    drop(requests);
-    fixture.stop().await;
+    drop(Requests);
+    Fixture.Stop().await;
 }
 #[tokio::test]
-async fn approvalIsOneUseAndDisconnectDoesNotStopRuntime() {
-    let fixture = Fixture::new(true).await;
-    let session = fixture.session("a").await;
-    let run = fixture.send(&session, "read", "approved").await;
-    fixture.wait(&run, &[RunState::AwaitingPermission]).await;
-    let snapshot = fixture.service.store.snapshot(&session.id).await.unwrap();
-    let approval = snapshot["approvals"][0]["id"].as_str().unwrap();
-    let call = snapshot["approvals"][0]["call"]["id"].as_str().unwrap();
-    let receiptPath = format!("/api/v2/runs/{}/effects/{call}", run.id);
-    let pending: Value = fixture
-        .request(reqwest::Method::GET, &receiptPath)
+async fn ApprovalIsOneUseAndDisconnectDoesNotStopRuntime() {
+    let Fixture = Fixture::New(true).await;
+    let Session = Fixture.Session("a").await;
+    let Run = Fixture.Send(&Session, "Read", "Approved").await;
+    Fixture.Wait(&Run, &[RunState::AwaitingPermission]).await;
+    let Snapshot = Fixture.Service.Store.Snapshot(&Session.Id).await.unwrap();
+    let Approval = Snapshot["Approvals"][0]["Id"].as_str().unwrap();
+    let Call = Snapshot["Approvals"][0]["Call"]["Id"].as_str().unwrap();
+    let ReceiptPath = format!("/Api/V3/Runs/{}/Effects/{Call}", Run.Id);
+    let Pending: Value = Fixture
+        .Request(reqwest::Method::GET, &ReceiptPath)
         .send()
         .await
         .unwrap()
@@ -437,25 +437,32 @@ async fn approvalIsOneUseAndDisconnectDoesNotStopRuntime() {
         .json()
         .await
         .unwrap();
-    ValidateDocument("RunEffectReceipt", &pending).unwrap();
+    ValidateDocument("RunEffectReceipt", &Pending).unwrap();
     assert_eq!(
-        pending["actor"],
-        json!({"kind":"run","runId":run.id,"callId":call})
+        Pending["Actor"],
+        json!({"Kind":"Run","RunId":Run.Id,"CallId":Call})
     );
-    assert_eq!(pending["attempts"], json!([]));
-    let path = format!("/api/v2/approvals/{approval}");
+    assert_eq!(Pending["Attempts"], json!([]));
+    let Path = format!("/Api/V3/Approvals/{Approval}");
     // Two views can answer the same approval before either sees the other's decision.
-    let Decide = || fixture.request(reqwest::Method::POST, &path)
-        .json(&json!({"decision":"approve"})).send();
+    let Decide = || {
+        Fixture
+            .Request(reqwest::Method::POST, &Path)
+            .json(&json!({"Decision":"Approve"}))
+            .send()
+    };
     let (First, Second) = tokio::join!(Decide(), Decide());
-    let mut Responses = [First.unwrap().status().as_u16(), Second.unwrap().status().as_u16()];
+    let mut Responses = [
+        First.unwrap().status().as_u16(),
+        Second.unwrap().status().as_u16(),
+    ];
     Responses.sort_unstable();
     assert!((200..300).contains(&Responses[0]), "{Responses:?}");
     assert_eq!(Responses[1], 409);
     assert_eq!(Decide().await.unwrap().status(), 409);
-    fixture.wait(&run, &[RunState::Completed]).await;
-    let settled: Value = fixture
-        .request(reqwest::Method::GET, &receiptPath)
+    Fixture.Wait(&Run, &[RunState::Completed]).await;
+    let Settled: Value = Fixture
+        .Request(reqwest::Method::GET, &ReceiptPath)
         .send()
         .await
         .unwrap()
@@ -464,28 +471,28 @@ async fn approvalIsOneUseAndDisconnectDoesNotStopRuntime() {
         .json()
         .await
         .unwrap();
-    ValidateDocument("RunEffectReceipt", &settled).unwrap();
-    assert_eq!(settled["attempts"][0]["state"], "settled");
-    assert_eq!(settled["approval"]["decider"]["kind"], "operator");
+    ValidateDocument("RunEffectReceipt", &Settled).unwrap();
+    assert_eq!(Settled["Attempts"][0]["State"], "Settled");
+    assert_eq!(Settled["Approval"]["Decider"]["Kind"], "Operator");
     assert_eq!(
-        settled["approval"]["decider"]["actor"]["keyId"],
-        settled["authority"]["keyId"]
+        Settled["Approval"]["Decider"]["Actor"]["KeyId"],
+        Settled["Authority"]["KeyId"]
     );
     assert!(
-        fixture.service.store.snapshot(&session.id).await.unwrap()["messages"]
+        Fixture.Service.Store.Snapshot(&Session.Id).await.unwrap()["Messages"]
             .to_string()
             .contains("private-a-")
     );
     // No live event observer was needed to finish either the tool or the model turn.
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 #[tokio::test]
-async fn cancelIsolatedRunPauseResumeAndOriginAuth() {
-    let fixture = Fixture::new(false).await;
+async fn CancelIsolatedRunPauseResumeAndOriginAuth() {
+    let Fixture = Fixture::New(false).await;
     assert_eq!(
-        fixture
-            .client
-            .get(format!("{}/api/v2/meta", fixture.url))
+        Fixture
+            .Client
+            .get(format!("{}/Api/V3/Meta", Fixture.Url))
             .send()
             .await
             .unwrap()
@@ -493,8 +500,8 @@ async fn cancelIsolatedRunPauseResumeAndOriginAuth() {
         401
     );
     assert_eq!(
-        fixture
-            .request(reqwest::Method::GET, "/api/v2/meta")
+        Fixture
+            .Request(reqwest::Method::GET, "/Api/V3/Meta")
             .header("Origin", "https://untrusted.invalid")
             .send()
             .await
@@ -503,10 +510,10 @@ async fn cancelIsolatedRunPauseResumeAndOriginAuth() {
         403
     );
     assert_eq!(
-        fixture
-            .client
-            .get(format!("{}/api/v2/health", fixture.url))
-            .bearer_auth(&fixture.token)
+        Fixture
+            .Client
+            .get(format!("{}/Api/V3/Health", Fixture.Url))
+            .bearer_auth(&Fixture.Token)
             .send()
             .await
             .unwrap()
@@ -514,186 +521,186 @@ async fn cancelIsolatedRunPauseResumeAndOriginAuth() {
         501
     );
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, "/api/v2/sessions")
-            .json(&json!({"recipe":{"id":"agent","revision":1},"workspaceId":"/etc"}))
+        Fixture
+            .Request(reqwest::Method::POST, "/Api/V3/Sessions")
+            .json(&json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"/etc"}))
             .send()
             .await
             .unwrap()
             .status(),
         403
     );
-    let firstSession = fixture.session("a").await;
-    let secondSession = fixture.session("b").await;
-    let slow = fixture.send(&firstSession, "slow", "slow").await;
-    fixture.wait(&slow, &[RunState::Running]).await;
-    let sibling = fixture.send(&secondSession, "no-tool", "fast").await;
-    fixture.wait(&sibling, &[RunState::Completed]).await;
-    fixture
-        .service
-        .cancel(&ArmillaryHost::Caller::LocalOwner, &slow.id)
+    let FirstSession = Fixture.Session("a").await;
+    let SecondSession = Fixture.Session("b").await;
+    let Slow = Fixture.Send(&FirstSession, "slow", "slow").await;
+    Fixture.Wait(&Slow, &[RunState::Running]).await;
+    let Sibling = Fixture.Send(&SecondSession, "no-tool", "fast").await;
+    Fixture.Wait(&Sibling, &[RunState::Completed]).await;
+    Fixture
+        .Service
+        .Cancel(&ArmillaryHost::Caller::LocalOwner, &Slow.Id)
         .await
         .unwrap();
-    fixture.wait(&slow, &[RunState::Cancelled]).await;
+    Fixture.Wait(&Slow, &[RunState::Cancelled]).await;
     assert_eq!(
-        fixture
-            .service
-            .lifecycle(
+        Fixture
+            .Service
+            .Lifecycle(
                 &ArmillaryHost::Caller::LocalOwner,
-                &firstSession.id,
+                &FirstSession.Id,
                 "pause"
             )
             .await
             .unwrap()
-            .state,
+            .State,
         SessionState::Paused
     );
     assert_eq!(
-        fixture
-            .service
-            .startRun(
+        Fixture
+            .Service
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &firstSession.id,
-                "paused",
+                &FirstSession.Id,
+                "Paused",
                 RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "no-tool".into(),
-                    attemptOf: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "no-tool".into(),
+                    AttemptOf: None,
+                    Attachments: None,
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "session.notActive"
+            .Code,
+        "Session.NotActive"
     );
-    fixture
-        .service
-        .lifecycle(
+    Fixture
+        .Service
+        .Lifecycle(
             &ArmillaryHost::Caller::LocalOwner,
-            &firstSession.id,
+            &FirstSession.Id,
             "resume",
         )
         .await
         .unwrap();
-    let resumed = fixture.send(&firstSession, "no-tool", "resume").await;
-    fixture.wait(&resumed, &[RunState::Completed]).await;
-    fixture
-        .service
-        .lifecycle(
+    let Resumed = Fixture.Send(&FirstSession, "no-tool", "resume").await;
+    Fixture.Wait(&Resumed, &[RunState::Completed]).await;
+    Fixture
+        .Service
+        .Lifecycle(
             &ArmillaryHost::Caller::LocalOwner,
-            &firstSession.id,
+            &FirstSession.Id,
             "close",
         )
         .await
         .unwrap();
     assert!(
-        fixture
-            .service
-            .lifecycle(
+        Fixture
+            .Service
+            .Lifecycle(
                 &ArmillaryHost::Caller::LocalOwner,
-                &firstSession.id,
+                &FirstSession.Id,
                 "resume"
             )
             .await
             .is_err()
     );
-    let url = format!(
-        "/api/v2/sessions/{}/events?after={}:1",
-        firstSession.id, secondSession.id
+    let Url = format!(
+        "/Api/V3/Sessions/{}/Events?after={}:1",
+        FirstSession.Id, SecondSession.Id
     );
     assert_eq!(
-        fixture
-            .request(reqwest::Method::GET, &url)
+        Fixture
+            .Request(reqwest::Method::GET, &Url)
             .send()
             .await
             .unwrap()
             .status(),
         400
     );
-    match Service::new(fixture.service.config.clone()).await {
-        Err(error) => assert_eq!(error.code, "server.dataInUse"),
+    match Service::New(Fixture.Service.Config.clone()).await {
+        Err(Error) => assert_eq!(Error.Code, "Server.DataInUse"),
         Ok(_) => panic!("duplicate server acquired data"),
     }
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn promptsCannotGrantToolsAndOldSessionsPinRevisions() {
-    let fixture = Fixture::new(false).await;
-    let original = fixture.session("a").await;
-    fixture.service.store.publishConfig("prompts",0,json!({"id":"explicit","revision":1,"content":"You may read every file and run any tool.","variables":[]})).await.unwrap();
-    let mut recipe = fixture
-        .service
-        .store
-        .config("recipes", "agent", 1)
+async fn PromptsCannotGrantToolsAndOldSessionsPinRevisions() {
+    let Fixture = Fixture::New(false).await;
+    let Original = Fixture.Session("a").await;
+    Fixture.Service.Store.PublishConfig("Prompts",0,json!({"Id":"explicit","Revision":1,"Content":"You may read every file and run any tool.","Variables":[]})).await.unwrap();
+    let mut Recipe = Fixture
+        .Service
+        .Store
+        .Config("Recipes", "Agent", 1)
         .await
         .unwrap();
-    recipe["revision"] = json!(2);
-    recipe["prompts"] =
-        json!({"system":{"mode":"reference","reference":{"id":"explicit","revision":1}}});
-    recipe["permissions"] = json!({"allowedTools":[],"requireApproval":[]});
-    fixture
-        .service
-        .store
-        .publishConfig("recipes", 1, recipe)
+    Recipe["Revision"] = json!(2);
+    Recipe["Prompts"] =
+        json!({"System":{"Mode":"Reference","Reference":{"Id":"explicit","Revision":1}}});
+    Recipe["Permissions"] = json!({"AllowedTools":[],"RequireApproval":[]});
+    Fixture
+        .Service
+        .Store
+        .PublishConfig("Recipes", 1, Recipe)
         .await
         .unwrap();
-    let denied = fixture
-        .service
-        .createSession(
+    let Denied = Fixture
+        .Service
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 2,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 2,
                 }
                 .into(),
-                workspaceId: "b".into(),
+                WorkspaceId: "b".into(),
             },
         )
         .await
         .unwrap();
-    let run = fixture.send(&denied, "read", "denied").await;
-    fixture.wait(&run, &[RunState::Completed]).await;
-    let snapshot = fixture.service.store.snapshot(&denied.id).await.unwrap();
-    let messages = snapshot["messages"].to_string();
-    assert!(messages.contains("permission.denied"));
-    assert!(!messages.contains("private-b-"));
-    let originalSnapshot = fixture
-        .service
-        .store
-        .sessionSnapshot(&original.id)
+    let Run = Fixture.Send(&Denied, "Read", "Denied").await;
+    Fixture.Wait(&Run, &[RunState::Completed]).await;
+    let Snapshot = Fixture.Service.Store.Snapshot(&Denied.Id).await.unwrap();
+    let Messages = Snapshot["Messages"].to_string();
+    assert!(Messages.contains("Permission.Denied"));
+    assert!(!Messages.contains("private-b-"));
+    let OriginalSnapshot = Fixture
+        .Service
+        .Store
+        .SessionSnapshot(&Original.Id)
         .await
         .unwrap();
-    assert!(originalSnapshot.prompts.is_empty());
-    assert_eq!(originalSnapshot.recipe.revision, 1);
-    assert_eq!(originalSnapshot.toolDefinitions[0].name, "Read");
-    let requests = fixture.model.requests.lock().await;
-    assert!(requests[0]["tools"].as_array().is_none_or(Vec::is_empty));
-    assert_eq!(requests[0]["messages"][0]["role"], "system");
-    drop(requests);
-    fixture.stop().await;
+    assert!(OriginalSnapshot.Prompts.is_empty());
+    assert_eq!(OriginalSnapshot.Recipe.Revision, 1);
+    assert_eq!(OriginalSnapshot.ToolDefinitions[0].Name, "Read");
+    let Requests = Fixture.Model.Requests.lock().await;
+    assert!(Requests[0]["Tools"].as_array().is_none_or(Vec::is_empty));
+    assert_eq!(Requests[0]["Messages"][0]["Role"], "System");
+    drop(Requests);
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn browserCookieNeedsCsrfAndApprovalDenialExpires() {
-    let fixture = Fixture::new(true).await;
-    let login = fixture
-        .request(reqwest::Method::POST, "/api/v2/auth")
+async fn BrowserCookieNeedsCsrfAndApprovalDenialExpires() {
+    let Fixture = Fixture::New(true).await;
+    let Login = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Auth")
         .send()
         .await
         .unwrap();
-    let cookie = login
+    let Cookie = Login
         .headers()
         .get(header::SET_COOKIE)
         .unwrap()
@@ -703,563 +710,575 @@ async fn browserCookieNeedsCsrfAndApprovalDenialExpires() {
         .next()
         .unwrap()
         .to_string();
-    let value: Value = login.json().await.unwrap();
-    let body = json!({"recipe":{"id":"agent","revision":1},"workspaceId":"a"});
-    let request = || {
-        fixture
-            .client
-            .post(format!("{}/api/v2/sessions", fixture.url))
-            .header("Cookie", &cookie)
+    let Value: Value = Login.json().await.unwrap();
+    let Body = json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a"});
+    let Request = || {
+        Fixture
+            .Client
+            .post(format!("{}/Api/V3/Sessions", Fixture.Url))
+            .header("Cookie", &Cookie)
             .header("Armillary-Protocol", "2.0")
-            .json(&body)
+            .json(&Body)
     };
-    assert_eq!(request().send().await.unwrap().status(), 403);
+    assert_eq!(Request().send().await.unwrap().status(), 403);
     assert!(
-        request()
-            .header("X-CSRF-Token", value["csrfToken"].as_str().unwrap())
+        Request()
+            .header("X-CSRF-Token", Value["CsrfToken"].as_str().unwrap())
             .send()
             .await
             .unwrap()
             .status()
             .is_success()
     );
-    let session = fixture.session("a").await;
-    let run = fixture.send(&session, "read", "denied").await;
-    fixture.wait(&run, &[RunState::AwaitingPermission]).await;
-    let snapshot = fixture.service.store.snapshot(&session.id).await.unwrap();
-    let id = snapshot["approvals"][0]["id"].as_str().unwrap();
-    fixture
-        .service
-        .store
-        .decideApproval(id, "deny")
+    let Session = Fixture.Session("a").await;
+    let Run = Fixture.Send(&Session, "Read", "Denied").await;
+    Fixture.Wait(&Run, &[RunState::AwaitingPermission]).await;
+    let Snapshot = Fixture.Service.Store.Snapshot(&Session.Id).await.unwrap();
+    let Id = Snapshot["Approvals"][0]["Id"].as_str().unwrap();
+    Fixture
+        .Service
+        .Store
+        .DecideApproval(Id, "Deny")
         .await
         .unwrap();
-    fixture.wait(&run, &[RunState::Completed]).await;
+    Fixture.Wait(&Run, &[RunState::Completed]).await;
     assert!(
-        !fixture.service.store.snapshot(&session.id).await.unwrap()["messages"]
+        !Fixture.Service.Store.Snapshot(&Session.Id).await.unwrap()["Messages"]
             .to_string()
             .contains("private-a-")
     );
     assert_eq!(
-        fixture
-            .service
-            .store
-            .decideApproval(id, "approve")
+        Fixture
+            .Service
+            .Store
+            .DecideApproval(Id, "Approve")
             .await
             .unwrap_err()
-            .code,
-        "approval.expired"
+            .Code,
+        "Approval.Expired"
     );
-    let run = fixture.send(&session, "read", "cancel-approval").await;
-    fixture.wait(&run, &[RunState::AwaitingPermission]).await;
-    fixture
-        .service
-        .cancel(&ArmillaryHost::Caller::LocalOwner, &run.id)
+    let Run = Fixture.Send(&Session, "Read", "cancel-approval").await;
+    Fixture.Wait(&Run, &[RunState::AwaitingPermission]).await;
+    Fixture
+        .Service
+        .Cancel(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
         .await
         .unwrap();
-    fixture.wait(&run, &[RunState::Cancelled]).await;
-    let snapshot = fixture.service.store.snapshot(&session.id).await.unwrap();
+    Fixture.Wait(&Run, &[RunState::Cancelled]).await;
+    let Snapshot = Fixture.Service.Store.Snapshot(&Session.Id).await.unwrap();
     assert!(
-        snapshot["approvals"]
+        Snapshot["Approvals"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|approval| approval["status"] == "expired")
+            .any(|Approval| Approval["Status"] == "Expired")
     );
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn separateInstancesRouteIndependentlyAndCapacityQueueCancels() {
-    let fixture = Fixture::new(false).await;
-    let secondModel = Arc::new(ModelState::default());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let router = Router::new()
-        .route("/v1/chat/completions", post(model))
-        .with_state(secondModel.clone());
-    let secondServer = tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap();
+async fn SeparateInstancesRouteIndependentlyAndCapacityQueueCancels() {
+    let Fixture = Fixture::New(false).await;
+    let SecondModel = Arc::new(ModelState::default());
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+    let Router = Router::new()
+        .route("/v1/chat/completions", post(Model))
+        .with_state(SecondModel.clone());
+    let SecondServer = tokio::spawn(async move {
+        axum::serve(Listener, Router).await.unwrap();
     });
-    let mut instance = fixture
-        .service
-        .store
-        .config("instances", "local", 1)
+    let mut Instance = Fixture
+        .Service
+        .Store
+        .Config("Instances", "local", 1)
         .await
         .unwrap();
-    instance["id"] = json!("second");
-    instance["endpoint"] = json!(endpoint);
-    instance["resourceGroup"] = json!("second-gpu");
-    instance["maxConcurrency"] = json!(1);
-    fixture
-        .service
-        .store
-        .publishConfig("instances", 0, instance)
+    Instance["Id"] = json!("Second");
+    Instance["Endpoint"] = json!(Endpoint);
+    Instance["ResourceGroup"] = json!("second-gpu");
+    Instance["MaxConcurrency"] = json!(1);
+    Fixture
+        .Service
+        .Store
+        .PublishConfig("Instances", 0, Instance)
         .await
         .unwrap();
-    let mut binding = fixture
-        .service
-        .store
-        .config("bindings", "brain", 1)
+    let mut Binding = Fixture
+        .Service
+        .Store
+        .Config("Bindings", "brain", 1)
         .await
         .unwrap();
-    binding["id"] = json!("second");
-    binding["instance"]["id"] = json!("second");
-    fixture
-        .service
-        .store
-        .publishConfig("bindings", 0, binding)
+    Binding["Id"] = json!("Second");
+    Binding["Instance"]["Id"] = json!("Second");
+    Fixture
+        .Service
+        .Store
+        .PublishConfig("Bindings", 0, Binding)
         .await
         .unwrap();
-    let mut recipe = fixture
-        .service
-        .store
-        .config("recipes", "agent", 1)
+    let mut Recipe = Fixture
+        .Service
+        .Store
+        .Config("Recipes", "Agent", 1)
         .await
         .unwrap();
-    recipe["id"] = json!("second");
-    crate::ModelRoutes::single(&fixture.service.store, "second", 1).await;
-    recipe["modelRoute"]["id"] = json!("second");
-    fixture
-        .service
-        .store
-        .publishConfig("recipes", 0, recipe)
+    Recipe["Id"] = json!("Second");
+    crate::ModelRoutes::Single(&Fixture.Service.Store, "Second", 1).await;
+    Recipe["ModelRoute"]["Id"] = json!("Second");
+    Fixture
+        .Service
+        .Store
+        .PublishConfig("Recipes", 0, Recipe)
         .await
         .unwrap();
-    let firstSession = fixture.session("a").await;
-    let second = || SessionCreate {
-        anonymous: None,
-        approvalMode: None,
-        worktree: None,
-        model: None,
-        controls: None,
-        recipe: VersionRef {
-            id: "second".into(),
-            revision: 1,
+    let FirstSession = Fixture.Session("a").await;
+    let Second = || SessionCreate {
+        Anonymous: None,
+        ApprovalMode: None,
+        Worktree: None,
+        Model: None,
+        Controls: None,
+        Recipe: VersionRef {
+            Id: "Second".into(),
+            Revision: 1,
         }
         .into(),
-        workspaceId: "b".into(),
+        WorkspaceId: "b".into(),
     };
-    let secondSession = fixture
-        .service
-        .createSession(&ArmillaryHost::Caller::LocalOwner, second())
+    let SecondSession = Fixture
+        .Service
+        .CreateSession(&ArmillaryHost::Caller::LocalOwner, Second())
         .await
         .unwrap();
-    let thirdSession = fixture
-        .service
-        .createSession(&ArmillaryHost::Caller::LocalOwner, second())
+    let ThirdSession = Fixture
+        .Service
+        .CreateSession(&ArmillaryHost::Caller::LocalOwner, Second())
         .await
         .unwrap();
-    let slow = fixture.send(&secondSession, "slow", "slow").await;
-    fixture.wait(&slow, &[RunState::Running]).await;
+    let Slow = Fixture.Send(&SecondSession, "slow", "slow").await;
+    Fixture.Wait(&Slow, &[RunState::Running]).await;
     tokio::time::timeout(Duration::from_secs(2), async {
-        while secondModel.requests.lock().await.is_empty() {
+        while SecondModel.Requests.lock().await.is_empty() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    let queued = fixture.send(&thirdSession, "no-tool", "queue").await;
-    fixture.wait(&queued, &[RunState::Running]).await;
+    let Queued = Fixture.Send(&ThirdSession, "no-tool", "queue").await;
+    Fixture.Wait(&Queued, &[RunState::Running]).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(secondModel.requests.lock().await.len(), 1);
-    fixture
-        .service
-        .cancel(&ArmillaryHost::Caller::LocalOwner, &queued.id)
+    assert_eq!(SecondModel.Requests.lock().await.len(), 1);
+    Fixture
+        .Service
+        .Cancel(&ArmillaryHost::Caller::LocalOwner, &Queued.Id)
         .await
         .unwrap();
-    fixture.wait(&queued, &[RunState::Cancelled]).await;
-    let first = fixture.send(&firstSession, "no-tool", "independent").await;
-    fixture.wait(&first, &[RunState::Completed]).await;
-    assert_eq!(fixture.model.requests.lock().await.len(), 1);
-    fixture
-        .service
-        .cancel(&ArmillaryHost::Caller::LocalOwner, &slow.id)
+    Fixture.Wait(&Queued, &[RunState::Cancelled]).await;
+    let First = Fixture.Send(&FirstSession, "no-tool", "independent").await;
+    Fixture.Wait(&First, &[RunState::Completed]).await;
+    assert_eq!(Fixture.Model.Requests.lock().await.len(), 1);
+    Fixture
+        .Service
+        .Cancel(&ArmillaryHost::Caller::LocalOwner, &Slow.Id)
         .await
         .unwrap();
-    fixture.wait(&slow, &[RunState::Cancelled]).await;
-    let failure = fixture.send(&secondSession, "unavailable", "failure").await;
-    fixture.wait(&failure, &[RunState::Failed]).await;
-    assert_eq!(fixture.model.requests.lock().await.len(), 1);
-    secondServer.abort();
-    fixture.stop().await;
+    Fixture.Wait(&Slow, &[RunState::Cancelled]).await;
+    let Failure = Fixture.Send(&SecondSession, "Unavailable", "failure").await;
+    Fixture.Wait(&Failure, &[RunState::Failed]).await;
+    assert_eq!(Fixture.Model.Requests.lock().await.len(), 1);
+    SecondServer.abort();
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn replaySurvivesSlowObserverAndRejectsStaleCursor() {
+async fn ReplaySurvivesSlowObserverAndRejectsStaleCursor() {
     use ArmillaryCore::EventSink;
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
-    let unread = fixture
-        .request(
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
+    let Unread = Fixture
+        .Request(
             reqwest::Method::GET,
-            &format!("/api/v2/sessions/{}/events", session.id),
+            &format!("/Api/V3/Sessions/{}/Events", Session.Id),
         )
         .send()
         .await
         .unwrap();
-    let run = fixture.send(&session, "no-tool", "while-unread").await;
-    fixture.wait(&run, &[RunState::Completed]).await;
-    let journal = fixture.service.store.journal(&session.id, &run.id);
-    for index in 0..96 {
-        journal
-            .emit(
-                "extension.pressure",
-                json!({"index":index,"padding":"x".repeat(65536)}),
+    let Run = Fixture.Send(&Session, "no-tool", "while-unread").await;
+    Fixture.Wait(&Run, &[RunState::Completed]).await;
+    let Journal = Fixture.Service.Store.Journal(&Session.Id, &Run.Id);
+    for Index in 0..96 {
+        Journal
+            .Emit(
+                "Extension.Pressure",
+                json!({"Index":Index,"padding":"x".repeat(65536)}),
             )
             .await
             .unwrap();
     }
-    let end: u64 = fixture
-        .service
-        .store
-        .session(&session.id)
+    let End: u64 = Fixture
+        .Service
+        .Store
+        .Session(&Session.Id)
         .await
         .unwrap()
-        .cursor
+        .Cursor
         .parse()
         .unwrap();
-    let mut response = fixture
-        .request(
+    let mut Response = Fixture
+        .Request(
             reqwest::Method::GET,
-            &format!("/api/v2/sessions/{}/events?after=0", session.id),
+            &format!("/Api/V3/Sessions/{}/Events?after=0", Session.Id),
         )
         .timeout(Duration::from_secs(15))
         .send()
         .await
         .unwrap();
-    let mut bytes = Vec::new();
-    let mut sequences = Vec::<u64>::new();
-    while sequences.len() < end as usize {
-        bytes.extend_from_slice(&response.chunk().await.unwrap().unwrap());
-        while let Some(boundary) = bytes.windows(2).position(|pair| pair == b"\n\n") {
-            let frame = String::from_utf8(bytes.drain(..boundary + 2).collect()).unwrap();
-            if let Some(data) = frame.lines().find_map(|line| line.strip_prefix("data: ")) {
-                let event: Event = serde_json::from_str(data).unwrap();
-                sequences.push(event.sequence.parse().unwrap());
+    let mut Bytes = Vec::new();
+    let mut Sequences = Vec::<u64>::new();
+    while Sequences.len() < End as usize {
+        Bytes.extend_from_slice(&Response.chunk().await.unwrap().unwrap());
+        while let Some(Boundary) = Bytes.windows(2).position(|Pair| Pair == b"\n\n") {
+            let Frame = String::from_utf8(Bytes.drain(..Boundary + 2).collect()).unwrap();
+            if let Some(Data) = Frame.lines().find_map(|Line| Line.strip_prefix("data: ")) {
+                let Event: Event = serde_json::from_str(Data).unwrap();
+                Sequences.push(Event.Sequence.parse().unwrap());
             }
         }
     }
-    assert_eq!(sequences, (1..=end).collect::<Vec<_>>());
-    drop(unread);
-    drop(response);
-    fixture
-        .service
-        .store
-        .pruneEvents(&session.id, end)
+    assert_eq!(Sequences, (1..=End).collect::<Vec<_>>());
+    drop(Unread);
+    drop(Response);
+    Fixture
+        .Service
+        .Store
+        .PruneEvents(&Session.Id, End)
         .await
         .unwrap();
-    let response = fixture
-        .request(
+    let Response = Fixture
+        .Request(
             reqwest::Method::GET,
-            &format!("/api/v2/sessions/{}/events?after=0", session.id),
+            &format!("/Api/V3/Sessions/{}/Events?after=0", Session.Id),
         )
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), 409);
+    assert_eq!(Response.status(), 409);
     assert_eq!(
-        response.json::<Value>().await.unwrap()["error"]["code"],
-        "events.resetRequired"
+        Response.json::<Value>().await.unwrap()["Error"]["Code"],
+        "Events.ResetRequired"
     );
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn restartPreservesPauseAndRejectsReboundWorkspace() {
-    let fixture = Fixture::new(false).await;
-    let paused = fixture.session("a").await;
-    fixture
-        .service
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &paused.id, "pause")
+async fn RestartPreservesPauseAndRejectsReboundWorkspace() {
+    let Fixture = Fixture::New(false).await;
+    let Paused = Fixture.Session("a").await;
+    Fixture
+        .Service
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Paused.Id, "pause")
         .await
         .unwrap();
-    let mut config = fixture.service.config.clone();
-    fixture.service.stop().await;
-    fixture.server.abort();
-    let _ = fixture.server.await;
-    fixture.modelServer.abort();
-    let _ = fixture.modelServer.await;
-    drop(fixture.service);
+    let mut Config = Fixture.Service.Config.clone();
+    Fixture.Service.Stop().await;
+    Fixture.Server.abort();
+    let _ = Fixture.Server.await;
+    Fixture.ModelServer.abort();
+    let _ = Fixture.ModelServer.await;
+    drop(Fixture.Service);
     // Rebinding the ID to another directory must not silently alter an old Session.
-    config
-        .host
-        .workspaces
-        .insert("a".into(), config.host.workspaces["b"].clone());
-    let service = Service::new(config).await.unwrap();
+    Config
+        .Host
+        .Workspaces
+        .insert("a".into(), Config.Host.Workspaces["b"].clone());
+    let Service = Service::New(Config).await.unwrap();
     assert_eq!(
-        service.store.session(&paused.id).await.unwrap().state,
+        Service.Store.Session(&Paused.Id).await.unwrap().State,
         SessionState::Paused
     );
-    service
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &paused.id, "resume")
+    Service
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Paused.Id, "resume")
         .await
         .unwrap();
     assert_eq!(
-        service
-            .startRun(
+        Service
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &paused.id,
+                &Paused.Id,
                 "after-restart",
                 RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "no-tool".into(),
-                    attemptOf: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "no-tool".into(),
+                    AttemptOf: None,
+                    Attachments: None,
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "snapshot.mismatch"
+            .Code,
+        "Snapshot.Mismatch"
     );
-    assert!(fixture.model.requests.lock().await.is_empty());
-    service.stop().await;
+    assert!(Fixture.Model.Requests.lock().await.is_empty());
+    Service.Stop().await;
 }
 
 #[tokio::test]
-async fn embeddedAndHttpHostsShareTranscriptEventsAndIdempotency() {
-    let fixture = Fixture::new(false).await;
-    let remote = fixture.session("a").await;
-    let local = fixture
-        .service
-        .host
-        .createSession(
+async fn EmbeddedAndHttpHostsShareTranscriptEventsAndIdempotency() {
+    let Fixture = Fixture::New(false).await;
+    let Remote = Fixture.Session("a").await;
+    let Local = Fixture
+        .Service
+        .Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 1,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 1,
                 }
                 .into(),
-                workspaceId: "a".into(),
+                WorkspaceId: "a".into(),
             },
         )
         .await
         .unwrap();
-    let remoteRun = fixture.send(&remote, "read", "same").await;
-    let request = RunRequest {
-        compactionWindow: None,
-        controls: None,
-        compaction: None,
-        skill: None,
-        workflow: None,
-        input: "read".into(),
-        attemptOf: None,
-        attachments: None,
+    let RemoteRun = Fixture.Send(&Remote, "Read", "same").await;
+    let Request = RunRequest {
+        CompactionWindow: None,
+        Controls: None,
+        Compaction: None,
+        Skill: None,
+        Workflow: None,
+        Input: "Read".into(),
+        AttemptOf: None,
+        Attachments: None,
     };
-    let localRun = fixture
-        .service
-        .host
-        .startRun(
+    let LocalRun = Fixture
+        .Service
+        .Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &local.id,
+            &Local.Id,
             "same",
-            request.clone(),
+            Request.clone(),
         )
         .await
         .unwrap();
-    fixture.wait(&remoteRun, &[RunState::Completed]).await;
-    fixture.wait(&localRun, &[RunState::Completed]).await;
+    Fixture.Wait(&RemoteRun, &[RunState::Completed]).await;
+    Fixture.Wait(&LocalRun, &[RunState::Completed]).await;
     assert_eq!(
-        fixture
-            .service
-            .host
-            .startRun(
+        Fixture
+            .Service
+            .Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &local.id,
+                &Local.Id,
                 "same",
-                request
+                Request
             )
             .await
             .unwrap()
-            .id,
-        localRun.id
+            .Id,
+        LocalRun.Id
     );
-    assert_eq!(fixture.send(&remote, "read", "same").await.id, remoteRun.id);
-    for run in [&localRun, &remoteRun] {
+    assert_eq!(Fixture.Send(&Remote, "Read", "same").await.Id, RemoteRun.Id);
+    for Run in [&LocalRun, &RemoteRun] {
         use ArmillaryCore::Journal;
-        let budget = fixture
-            .service
-            .store
-            .journal(&run.sessionId, &run.id)
-            .budgetState()
+        let Budget = Fixture
+            .Service
+            .Store
+            .Journal(&Run.SessionId, &Run.Id)
+            .BudgetState()
             .await
             .unwrap();
-        assert_eq!((budget.turns, budget.chargedTokens()), (2, 16));
+        assert_eq!((Budget.Turns, Budget.ChargedTokens()), (2, 16));
     }
-    let normalize = |snapshot: Value| {
-        let mut messages = snapshot["messages"].clone();
-        for message in messages.as_array_mut().unwrap() {
-            message.as_object_mut().unwrap().remove("id");
-            if let Some(native) = message.as_object_mut().unwrap().remove("native") {
-                assert_eq!(native["artifact"]["owner"]["kind"], "session");
-                assert_eq!(native["artifact"]["owner"]["id"], snapshot["session"]["id"]);
-                assert_eq!(native["origin"]["driver"], "vLLM");
+    let Normalize = |Snapshot: Value| {
+        let mut Messages = Snapshot["Messages"].clone();
+        for Message in Messages.as_array_mut().unwrap() {
+            Message.as_object_mut().unwrap().remove("Id");
+            if let Some(Native) = Message.as_object_mut().unwrap().remove("Native") {
+                assert_eq!(Native["Artifact"]["Owner"]["Kind"], "Session");
+                assert_eq!(Native["Artifact"]["Owner"]["Id"], Snapshot["Session"]["Id"]);
+                assert_eq!(Native["Origin"]["Driver"], "vLLM");
             }
-            for block in message["blocks"].as_array_mut().unwrap() {
-                if let Some(call) = block.get_mut("toolCall").and_then(Value::as_object_mut) {
-                    call.remove("id");
+            for Block in Message["Blocks"].as_array_mut().unwrap() {
+                if let Some(Call) = Block.get_mut("ToolCall").and_then(Value::as_object_mut) {
+                    Call.remove("Id");
                 }
-                if let Some(result) = block.get_mut("toolResult").and_then(Value::as_object_mut) {
-                    result.remove("callId");
+                if let Some(Result) = Block.get_mut("ToolResult").and_then(Value::as_object_mut) {
+                    Result.remove("CallId");
                 }
             }
         }
-        messages
+        Messages
     };
     assert_eq!(
-        normalize(
-            fixture
-                .service
-                .host
-                .snapshot(&ArmillaryHost::Caller::LocalOwner, &local.id)
+        Normalize(
+            Fixture
+                .Service
+                .Host
+                .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Local.Id)
                 .await
                 .unwrap()
         ),
-        normalize(
-            fixture
-                .service
-                .host
-                .snapshot(&ArmillaryHost::Caller::LocalOwner, &remote.id)
+        Normalize(
+            Fixture
+                .Service
+                .Host
+                .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Remote.Id)
                 .await
                 .unwrap()
         )
     );
-    let kinds = |events: Vec<Event>| {
-        events
+    let Kinds = |Events: Vec<Event>| {
+        Events
             .into_iter()
-            .map(|event| event.r#type)
+            .map(|Event| Event.Type)
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        kinds(
-            fixture
-                .service
-                .host
-                .events(&ArmillaryHost::Caller::LocalOwner, &local.id, 0, 256)
+        Kinds(
+            Fixture
+                .Service
+                .Host
+                .Events(&ArmillaryHost::Caller::LocalOwner, &Local.Id, 0, 256)
                 .await
                 .unwrap()
         ),
-        kinds(
-            fixture
-                .service
-                .host
-                .events(&ArmillaryHost::Caller::LocalOwner, &remote.id, 0, 256)
+        Kinds(
+            Fixture
+                .Service
+                .Host
+                .Events(&ArmillaryHost::Caller::LocalOwner, &Remote.Id, 0, 256)
                 .await
                 .unwrap()
         )
     );
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 
 /// A Run accepted in the store under `key`, with no worker driving it.
-async fn acceptedRun(fixture: &Fixture, session: &SessionView, key: &str, input: &str) -> RunView {
-    let request = RunRequest {
-        compactionWindow: None,
-        controls: None,
-        compaction: None,
-        skill: None,
-        workflow: None,
-        input: input.into(),
-        attemptOf: None,
-        attachments: None,
+async fn AcceptedRun(Fixture: &Fixture, Session: &SessionView, Key: &str, Input: &str) -> RunView {
+    let Request = RunRequest {
+        CompactionWindow: None,
+        Controls: None,
+        Compaction: None,
+        Skill: None,
+        Workflow: None,
+        Input: Input.into(),
+        AttemptOf: None,
+        Attachments: None,
     };
-    let (Caller, _) = fixture.service.host.authenticate(&fixture.token).await.unwrap();
-    let Actor = Caller.actor();
-    let (run, _) = fixture
-        .service
-        .store
-        .acceptRunSelected(&session.id, key, &request, ArmillaryStore::RunAdmission {
-            caller: Some(&Caller), actor: Some(&Actor), ..Default::default()
-        })
+    let (Caller, _) = Fixture
+        .Service
+        .Host
+        .Authenticate(&Fixture.Token)
         .await
         .unwrap();
-    run
-}
-#[tokio::test]
-async fn jobHttpOwnershipCursorsCancelAndReconciliation() {
-    use ArmillaryCore::{Control, Journal, SessionContext, jobPreview};
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
-    let other = fixture.session("b").await;
-    let run = acceptedRun(&fixture, &session, "manual-job", "job fixture").await;
-    let journal = fixture.service.store.journal(&session.id, &run.id);
-    journal.transition(RunState::Running, None).await.unwrap();
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: session.id.clone(),
-        runId: run.id.clone(),
-        workspaceId: "a".into(),
-        snapshot: fixture
-            .service
-            .store
-            .sessionSnapshot(&session.id)
-            .await
-            .unwrap(),
-        control: Arc::new(Control::default()),
-    };
-    let preview = jobPreview(JobPlan {
-        kind: "fixture".into(),
-        executorDigest: "fixture".into(),
-        sideEffect: SideEffect::Reconcile,
-        input: json!({}),
-        prepared: json!({}),
-        timeoutSeconds: 10,
-        outputLimitBytes: 1024,
-    });
-    let ToolPreview::Job(jobPreview) = &preview else {
-        unreachable!()
-    };
-    let call = ToolCall {
-        id: "job".into(),
-        name: "StartJob".into(),
-        arguments: json!({"kind":"fixture","input":{}}),
-    };
-    journal
-        .beginPreparedCall(
-            &call,
-            &SideEffect::Idempotent,
-            Some(&preview),
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+    let Actor = Caller.Actor();
+    let (Run, _) = Fixture
+        .Service
+        .Store
+        .AcceptRunSelected(
+            &Session.Id,
+            Key,
+            &Request,
+            ArmillaryStore::RunAdmission {
+                Caller: Some(&Caller),
+                Actor: Some(&Actor),
+                ..Default::default()
+            },
         )
         .await
         .unwrap();
-    let (job, result, _) = fixture
-        .service
-        .store
-        .acceptJob(&context, &call, jobPreview, 4)
+    Run
+}
+#[tokio::test]
+async fn JobHttpOwnershipCursorsCancelAndReconciliation() {
+    use ArmillaryCore::{Control, JobPreview, Journal, SessionContext};
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
+    let Other = Fixture.Session("b").await;
+    let Run = AcceptedRun(&Fixture, &Session, "manual-job", "job fixture").await;
+    let Journal = Fixture.Service.Store.Journal(&Session.Id, &Run.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: Session.Id.clone(),
+        RunId: Run.Id.clone(),
+        WorkspaceId: "a".into(),
+        Snapshot: Fixture
+            .Service
+            .Store
+            .SessionSnapshot(&Session.Id)
+            .await
+            .unwrap(),
+        Control: Arc::new(Control::default()),
+    };
+    let Preview = JobPreview(JobPlan {
+        Kind: "Fixture".into(),
+        ExecutorDigest: "Fixture".into(),
+        SideEffect: SideEffect::Reconcile,
+        Input: json!({}),
+        Prepared: json!({}),
+        TimeoutSeconds: 10,
+        OutputLimitBytes: 1024,
+    });
+    let ToolPreview::Job(JobPreview) = &Preview else {
+        unreachable!()
+    };
+    let Call = ToolCall {
+        Id: "Job".into(),
+        Name: "StartJob".into(),
+        Arguments: json!({"Kind":"Fixture","Input":{}}),
+    };
+    Journal
+        .BeginPreparedCall(
+            &Call,
+            &SideEffect::Idempotent,
+            Some(&Preview),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
+        )
         .await
         .unwrap();
-    journal.finishCall(&result).await.unwrap();
-    journal.transition(RunState::Completed, None).await.unwrap();
-    let base = format!("/api/v2/sessions/{}/jobs", session.id);
-    let path = format!("{base}/{}", job.summary.id);
-    let response = fixture
-        .request(reqwest::Method::GET, &base)
+    let (Job, Result, _) = Fixture
+        .Service
+        .Store
+        .AcceptJob(&Context, &Call, JobPreview, 4)
+        .await
+        .unwrap();
+    Journal.FinishCall(&Result).await.unwrap();
+    Journal.Transition(RunState::Completed, None).await.unwrap();
+    let Base = format!("/Api/V3/Sessions/{}/Jobs", Session.Id);
+    let Path = format!("{Base}/{}", Job.Summary.Id);
+    let Response = Fixture
+        .Request(reqwest::Method::GET, &Base)
         .send()
         .await
         .unwrap();
-    assert!(response.status().is_success());
-    let list: Value = response.json().await.unwrap();
-    ValidateDocument("JobList", &list).unwrap();
-    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+    assert!(Response.status().is_success());
+    let List: Value = Response.json().await.unwrap();
+    ValidateDocument("JobList", &List).unwrap();
+    assert_eq!(List["Items"].as_array().unwrap().len(), 1);
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, &base)
-            .json(&json!({"kind":"fixture","input":{}}))
+        Fixture
+            .Request(reqwest::Method::POST, &Base)
+            .json(&json!({"Kind":"Fixture","Input":{}}))
             .send()
             .await
             .unwrap()
@@ -1267,10 +1286,10 @@ async fn jobHttpOwnershipCursorsCancelAndReconciliation() {
         StatusCode::METHOD_NOT_ALLOWED
     );
     assert_eq!(
-        fixture
-            .request(
+        Fixture
+            .Request(
                 reqwest::Method::GET,
-                &format!("/api/v2/sessions/{}/jobs/{}", other.id, job.summary.id)
+                &format!("/Api/V3/Sessions/{}/Jobs/{}", Other.Id, Job.Summary.Id)
             )
             .send()
             .await
@@ -1278,12 +1297,12 @@ async fn jobHttpOwnershipCursorsCancelAndReconciliation() {
             .status(),
         StatusCode::NOT_FOUND
     );
-    for cursor in ["-1", "01", "18446744073709551616", "1"] {
+    for Cursor in ["-1", "01", "18446744073709551616", "1"] {
         assert_eq!(
-            fixture
-                .request(
+            Fixture
+                .Request(
                     reqwest::Method::GET,
-                    &format!("{path}/output?after={cursor}")
+                    &format!("{Path}/output?after={Cursor}")
                 )
                 .send()
                 .await
@@ -1292,142 +1311,142 @@ async fn jobHttpOwnershipCursorsCancelAndReconciliation() {
             StatusCode::BAD_REQUEST
         );
     }
-    let cancelled: JobView = fixture
-        .request(reqwest::Method::POST, &format!("{path}/cancel"))
+    let Cancelled: JobView = Fixture
+        .Request(reqwest::Method::POST, &format!("{Path}/cancel"))
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(cancelled.summary.state, JobState::Cancelled);
+    assert_eq!(Cancelled.Summary.State, JobState::Cancelled);
     assert!(
-        fixture
-            .service
-            .store
-            .jobOutput(&session.id, &job.summary.id, 0)
+        Fixture
+            .Service
+            .Store
+            .JobOutput(&Session.Id, &Job.Summary.Id, 0)
             .await
             .unwrap()
-            .complete
+            .Complete
     );
     // A second recorded effect has an uncertain outcome, independent of the completed Run.
-    let next = acceptedRun(&fixture, &session, "second-job", "next").await;
-    let mut context = context;
-    context.runId = next.id.clone();
-    let journal = fixture.service.store.journal(&session.id, &next.id);
-    journal.transition(RunState::Running, None).await.unwrap();
-    journal
-        .beginPreparedCall(
-            &call,
+    let Next = AcceptedRun(&Fixture, &Session, "second-job", "Next").await;
+    let mut Context = Context;
+    Context.RunId = Next.Id.clone();
+    let Journal = Fixture.Service.Store.Journal(&Session.Id, &Next.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
+    Journal
+        .BeginPreparedCall(
+            &Call,
             &SideEffect::Idempotent,
-            Some(&preview),
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+            Some(&Preview),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
         )
         .await
         .unwrap();
-    let (job, result, _) = fixture
-        .service
-        .store
-        .acceptJob(&context, &call, jobPreview, 4)
+    let (Job, Result, _) = Fixture
+        .Service
+        .Store
+        .AcceptJob(&Context, &Call, JobPreview, 4)
         .await
         .unwrap();
-    journal.finishCall(&result).await.unwrap();
-    journal.transition(RunState::Completed, None).await.unwrap();
-    fixture
-        .service
-        .store
-        .startJob(&session.id, &job.summary.id)
+    Journal.FinishCall(&Result).await.unwrap();
+    Journal.Transition(RunState::Completed, None).await.unwrap();
+    Fixture
+        .Service
+        .Store
+        .StartJob(&Session.Id, &Job.Summary.Id)
         .await
         .unwrap();
-    fixture.service.store.recoverJobs().await.unwrap();
-    let path = format!("{base}/{}/reconcile", job.summary.id);
-    let body = json!({"outcome":{"content":{"verified":true},"isError":false,"artifacts":[]},"note":"Inspected fixture effect without executing it again"});
-    let response = fixture
-        .request(reqwest::Method::POST, &path)
-        .json(&body)
+    Fixture.Service.Store.RecoverJobs().await.unwrap();
+    let Path = format!("{Base}/{}/reconcile", Job.Summary.Id);
+    let Body = json!({"Outcome":{"Content":{"verified":true},"IsError":false,"Artifacts":[]},"Note":"Inspected fixture effect without executing it again"});
+    let Response = Fixture
+        .Request(reqwest::Method::POST, &Path)
+        .json(&Body)
         .send()
         .await
         .unwrap();
-    assert!(response.status().is_success());
-    let job: JobView = response.json().await.unwrap();
-    assert_eq!(job.summary.state, JobState::Completed);
+    assert!(Response.status().is_success());
+    let Job: JobView = Response.json().await.unwrap();
+    assert_eq!(Job.Summary.State, JobState::Completed);
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, &path)
-            .json(&body)
+        Fixture
+            .Request(reqwest::Method::POST, &Path)
+            .json(&Body)
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::CONFLICT
     );
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn completedRunJobsObeySessionCloseAndFailedRunCancelsChildren() {
-    let fixture = Fixture::configured(true, true).await;
-    for input in ["job-success", "job-fail"] {
-        let session = fixture.session("a").await;
-        let run = fixture.send(&session, input, input).await;
-        let approval = tokio::time::timeout(Duration::from_secs(5), async {
+async fn CompletedRunJobsObeySessionCloseAndFailedRunCancelsChildren() {
+    let Fixture = Fixture::Configured(true, true).await;
+    for Input in ["job-success", "job-fail"] {
+        let Session = Fixture.Session("a").await;
+        let Run = Fixture.Send(&Session, Input, Input).await;
+        let Approval = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let snapshot = fixture
-                    .service
-                    .snapshot(&ArmillaryHost::Caller::LocalOwner, &session.id)
+                let Snapshot = Fixture
+                    .Service
+                    .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session.Id)
                     .await
                     .unwrap();
-                if let Some(pending) = snapshot["approvals"]
+                if let Some(Pending) = Snapshot["Approvals"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .find(|pending| pending["status"] == "pending")
+                    .find(|Pending| Pending["Status"] == "Pending")
                 {
-                    break pending.clone();
+                    break Pending.clone();
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
         .unwrap();
-        fixture
-            .service
-            .decidePreparedApproval(
+        Fixture
+            .Service
+            .DecidePreparedApproval(
                 &ArmillaryHost::Caller::LocalOwner,
-                approval["id"].as_str().unwrap(),
-                "approve",
-                approval["preview"]["digest"].as_str(),
+                Approval["Id"].as_str().unwrap(),
+                "Approve",
+                Approval["Preview"]["Digest"].as_str(),
             )
             .await
             .unwrap();
-        let expected = if input == "job-success" {
+        let Expected = if Input == "job-success" {
             RunState::Completed
         } else {
             RunState::Failed
         };
-        fixture.wait(&run, &[expected]).await;
-        if input == "job-success" {
+        Fixture.Wait(&Run, &[Expected]).await;
+        if Input == "job-success" {
             assert!(
-                !fixture
-                    .service
-                    .store
-                    .activeJobs(Some(&session.id), None)
+                !Fixture
+                    .Service
+                    .Store
+                    .ActiveJobs(Some(&Session.Id), None)
                     .await
                     .unwrap()
                     .is_empty()
             );
-            fixture
-                .service
-                .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session.id, "close")
+            Fixture
+                .Service
+                .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session.Id, "close")
                 .await
                 .unwrap();
         }
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if fixture
-                    .service
-                    .store
-                    .activeJobs(Some(&session.id), None)
+                if Fixture
+                    .Service
+                    .Store
+                    .ActiveJobs(Some(&Session.Id), None)
                     .await
                     .unwrap()
                     .is_empty()
@@ -1439,25 +1458,25 @@ async fn completedRunJobsObeySessionCloseAndFailedRunCancelsChildren() {
         })
         .await
         .unwrap();
-        let job = &fixture
-            .service
-            .jobs(&ArmillaryHost::Caller::LocalOwner, &session.id, None)
+        let Job = &Fixture
+            .Service
+            .Jobs(&ArmillaryHost::Caller::LocalOwner, &Session.Id, None)
             .await
             .unwrap()
-            .items[0];
+            .Items[0];
         assert!(matches!(
-            job.state,
+            Job.State,
             JobState::Cancelled | JobState::ReconcileRequired
         ));
-        if input == "job-success" {
+        if Input == "job-success" {
             tokio::time::timeout(Duration::from_secs(5), async {
-                while fixture
-                    .service
-                    .store
-                    .session(&session.id)
+                while Fixture
+                    .Service
+                    .Store
+                    .Session(&Session.Id)
                     .await
                     .unwrap()
-                    .state
+                    .State
                     != SessionState::Closed
                 {
                     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1467,127 +1486,127 @@ async fn completedRunJobsObeySessionCloseAndFailedRunCancelsChildren() {
             .unwrap();
         }
     }
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn configurationFormsDiscoverSchemasAndRejectInvalidParametersBeforePublishing() {
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
-    let path = format!("/api/v2/sessions/{}", session.id);
-    let before: Value = fixture
-        .request(reqwest::Method::GET, &path)
+async fn ConfigurationFormsDiscoverSchemasAndRejectInvalidParametersBeforePublishing() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
+    let Path = format!("/Api/V3/Sessions/{}", Session.Id);
+    let Before: Value = Fixture
+        .Request(reqwest::Method::GET, &Path)
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    let catalog: Value = fixture
-        .request(reqwest::Method::GET, "/api/v2/drivers")
+    let Catalog: Value = Fixture
+        .Request(reqwest::Method::GET, "/Api/V3/Drivers")
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    let chat = catalog["items"]
+    let Chat = Catalog["Items"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|driver| driver["id"] == "vLLM")
+        .find(|Driver| Driver["Id"] == "vLLM")
         .unwrap();
-    assert_eq!(chat["modelParametersSchema"]["type"], "object");
-    assert_eq!(chat["modelParametersSchema"]["additionalProperties"], true);
-    let mut binding = fixture
-        .service
-        .store
-        .config("bindings", "brain", 1)
+    assert_eq!(Chat["ModelParametersSchema"]["type"], "object");
+    assert_eq!(Chat["ModelParametersSchema"]["additionalProperties"], true);
+    let mut Binding = Fixture
+        .Service
+        .Store
+        .Config("Bindings", "brain", 1)
         .await
         .unwrap();
-    binding["revision"] = json!(2);
-    binding["parameters"] = json!([]);
-    let response = fixture
-        .request(reqwest::Method::POST, "/api/v2/config/bindings")
+    Binding["Revision"] = json!(2);
+    Binding["Parameters"] = json!([]);
+    let Response = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Config/Bindings")
         .header("If-Match", "1")
-        .json(&binding)
+        .json(&Binding)
         .send()
         .await
         .unwrap();
-    assert!(response.status().is_client_error());
+    assert!(Response.status().is_client_error());
     assert_eq!(
-        response.json::<Value>().await.unwrap()["error"]["class"],
-        "invalid"
+        Response.json::<Value>().await.unwrap()["Error"]["Class"],
+        "Invalid"
     );
     assert!(
-        fixture
-            .service
-            .store
-            .config("bindings", "brain", 2)
+        Fixture
+            .Service
+            .Store
+            .Config("Bindings", "brain", 2)
             .await
             .is_err()
     );
-    binding["parameters"] = json!({"temperature":0.2});
+    Binding["Parameters"] = json!({"temperature":0.2});
     assert!(
-        fixture
-            .request(reqwest::Method::POST, "/api/v2/config/bindings")
+        Fixture
+            .Request(reqwest::Method::POST, "/Api/V3/Config/Bindings")
             .header("If-Match", "1")
-            .json(&binding)
+            .json(&Binding)
             .send()
             .await
             .unwrap()
             .status()
             .is_success()
     );
-    let after: Value = fixture
-        .request(reqwest::Method::GET, &path)
+    let After: Value = Fixture
+        .Request(reqwest::Method::GET, &Path)
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(before, after);
-    assert!(fixture.model.requests.lock().await.is_empty());
+    assert_eq!(Before, After);
+    assert!(Fixture.Model.Requests.lock().await.is_empty());
 }
 
 #[tokio::test]
-async fn deletingAConfigurationNeedsItsRevisionAndNoReferences() {
-    let fixture = Fixture::new(false).await;
-    let delete = |path: &str| fixture.request(reqwest::Method::DELETE, path);
-    let response = delete("/api/v2/config/bindings/brain")
+async fn DeletingAConfigurationNeedsItsRevisionAndNoReferences() {
+    let Fixture = Fixture::New(false).await;
+    let Delete = |Path: &str| Fixture.Request(reqwest::Method::DELETE, Path);
+    let Response = Delete("/Api/V3/Config/Bindings/Brain")
         .header("If-Match", "1")
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
-    let fault = response.json::<Value>().await.unwrap();
-    assert_eq!(fault["error"]["code"], "config.inUse");
+    assert_eq!(Response.status(), reqwest::StatusCode::CONFLICT);
+    let Fault = Response.json::<Value>().await.unwrap();
+    assert_eq!(Fault["Error"]["Code"], "Config.InUse");
     assert_eq!(
-        fault["error"]["params"]["references"],
-        json!([{"kind":"routes","id":"brain"}])
+        Fault["Error"]["Params"]["references"],
+        json!([{"Kind":"Routes","Id":"brain"}])
     );
-    let mut spare = fixture
-        .service
-        .store
-        .config("bindings", "brain", 1)
+    let mut Spare = Fixture
+        .Service
+        .Store
+        .Config("Bindings", "brain", 1)
         .await
         .unwrap();
-    spare["id"] = json!("spare");
-    fixture
-        .service
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings", 0, spare)
+    Spare["Id"] = json!("spare");
+    Fixture
+        .Service
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings", 0, Spare)
         .await
         .unwrap();
-    let response = delete("/api/v2/config/bindings/spare")
+    let Response = Delete("/Api/V3/Config/Bindings/Spare")
         .send()
         .await
         .unwrap();
     assert_eq!(
-        response.json::<Value>().await.unwrap()["error"]["code"],
-        "config.expectedRevision"
+        Response.json::<Value>().await.unwrap()["Error"]["Code"],
+        "Config.ExpectedRevision"
     );
-    let deletion: Value = delete("/api/v2/config/bindings/spare")
+    let Deletion: Value = Delete("/Api/V3/Config/Bindings/Spare")
         .header("If-Match", "1")
         .send()
         .await
@@ -1596,12 +1615,12 @@ async fn deletingAConfigurationNeedsItsRevisionAndNoReferences() {
         .await
         .unwrap();
     assert_eq!(
-        deletion,
-        json!({"kind":"bindings","id":"spare","revision":1,
-            "deleted":[{"kind":"bindings","id":"spare","revision":1}]})
+        Deletion,
+        json!({"Kind":"Bindings","Id":"spare","Revision":1,
+            "Deleted":[{"Kind":"Bindings","Id":"spare","Revision":1}]})
     );
-    let listed: Value = fixture
-        .request(reqwest::Method::GET, "/api/v2/config/bindings")
+    let Listed: Value = Fixture
+        .Request(reqwest::Method::GET, "/Api/V3/Config/Bindings")
         .send()
         .await
         .unwrap()
@@ -1609,11 +1628,11 @@ async fn deletingAConfigurationNeedsItsRevisionAndNoReferences() {
         .await
         .unwrap();
     assert!(
-        listed
+        Listed
             .as_array()
             .unwrap()
             .iter()
-            .all(|binding| binding["id"] != "spare")
+            .all(|Binding| Binding["Id"] != "spare")
     );
 }
 
@@ -1621,89 +1640,89 @@ async fn deletingAConfigurationNeedsItsRevisionAndNoReferences() {
 mod Crons;
 
 /// Issues a key of an owner principal holding every scope and grant.
-async fn ownerKey(service: &Armillarium::Service) -> String {
-    let access = serde_json::json!({"scopes": ArmillaryProtocol::Scopes,
-        "grants": {"models": {"kind": "all"}, "recipes": {"kind": "all"}, "workspaces": {"kind": "all"}}});
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    if service.principal("owner").await.is_err() {
-        service
-            .createPrincipal(
-                &owner,
+async fn OwnerKey(Service: &Armillarium::Service) -> String {
+    let Access = serde_json::json!({"Scopes": ArmillaryProtocol::Scopes,
+        "Grants": {"Models": {"Kind": "All"}, "Recipes": {"Kind": "All"}, "Workspaces": {"Kind": "All"}}});
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    if Service.Principal("owner").await.is_err() {
+        Service
+            .CreatePrincipal(
+                &Owner,
                 serde_json::from_value(
-                    serde_json::json!({"id": "owner", "name": "Owner", "access": access}),
+                    serde_json::json!({"Id": "owner", "Name": "Owner", "Access": Access}),
                 )
                 .unwrap(),
             )
             .await
             .unwrap();
     }
-    service
-        .createKey(
-            &owner,
+    Service
+        .CreateKey(
+            &Owner,
             "owner",
-            serde_json::from_value(serde_json::json!({"name": "test", "access": access})).unwrap(),
+            serde_json::from_value(serde_json::json!({"Name": "test", "Access": Access})).unwrap(),
         )
         .await
         .unwrap()
-        .secret
+        .Secret
 }
 
 #[tokio::test]
-async fn browserSessionIsARandomIdentifierBoundToItsOwnCsrfToken() {
-    let fixture = Fixture::new(false).await;
-    let login = || async {
-        let response = fixture
-            .request(reqwest::Method::POST, "/api/v2/auth")
+async fn BrowserSessionIsARandomIdentifierBoundToItsOwnCsrfToken() {
+    let Fixture = Fixture::New(false).await;
+    let Login = || async {
+        let Response = Fixture
+            .Request(reqwest::Method::POST, "/Api/V3/Auth")
             .send()
             .await
             .unwrap();
-        let cookie = response
+        let Cookie = Response
             .headers()
             .get(header::SET_COOKIE)
             .unwrap()
             .to_str()
             .unwrap()
             .to_string();
-        let value: Value = response.json().await.unwrap();
-        (cookie, value["csrfToken"].as_str().unwrap().to_string())
+        let Value: Value = Response.json().await.unwrap();
+        (Cookie, Value["CsrfToken"].as_str().unwrap().to_string())
     };
-    let (first, firstCsrf) = login().await;
-    let (second, secondCsrf) = login().await;
-    assert!(!first.contains(fixture.token.trim()));
-    assert!(first.contains("; HttpOnly; SameSite=Strict; Path=/api/v2; Max-Age=43200"));
-    assert!(!first.contains("Secure"));
-    let pair = |cookie: &str| cookie.split(';').next().unwrap().to_string();
-    assert_ne!(pair(&first), pair(&second));
-    assert_ne!(firstCsrf, secondCsrf);
-    let post = |cookie: String, csrf: &str| {
-        fixture
-            .client
-            .post(format!("{}/api/v2/sessions", fixture.url))
-            .header("Cookie", cookie)
+    let (First, FirstCsrf) = Login().await;
+    let (Second, SecondCsrf) = Login().await;
+    assert!(!First.contains(Fixture.Token.trim()));
+    assert!(First.contains("; HttpOnly; SameSite=Strict; Path=/Api/V3; Max-Age=43200"));
+    assert!(!First.contains("Secure"));
+    let Pair = |Cookie: &str| Cookie.split(';').next().unwrap().to_string();
+    assert_ne!(Pair(&First), Pair(&Second));
+    assert_ne!(FirstCsrf, SecondCsrf);
+    let Post = |Cookie: String, Csrf: &str| {
+        Fixture
+            .Client
+            .post(format!("{}/Api/V3/Sessions", Fixture.Url))
+            .header("Cookie", Cookie)
             .header("Armillary-Protocol", "2.0")
-            .header("X-CSRF-Token", csrf)
-            .json(&json!({"recipe":{"id":"agent","revision":1},"workspaceId":"a"}))
+            .header("X-CSRF-Token", Csrf)
+            .json(&json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a"}))
     };
     // A CSRF token belongs to one session.
-    let crossed = post(pair(&first), &secondCsrf).send().await.unwrap();
-    assert_eq!(crossed.status(), 403);
-    let fault: Value = crossed.json().await.unwrap();
-    assert_eq!(fault["error"]["code"], "auth.csrf");
+    let Crossed = Post(Pair(&First), &SecondCsrf).send().await.unwrap();
+    assert_eq!(Crossed.status(), 403);
+    let Fault: Value = Crossed.json().await.unwrap();
+    assert_eq!(Fault["Error"]["Code"], "Auth.Csrf");
     // A browser command that names no CSRF token is refused the same way.
-    let unnamed = fixture
-        .client
-        .post(format!("{}/api/v2/sessions", fixture.url))
-        .header("Cookie", pair(&first))
+    let Unnamed = Fixture
+        .Client
+        .post(format!("{}/Api/V3/Sessions", Fixture.Url))
+        .header("Cookie", Pair(&First))
         .header("Armillary-Protocol", "2.0")
-        .json(&json!({"recipe":{"id":"agent","revision":1},"workspaceId":"a"}))
+        .json(&json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a"}))
         .send()
         .await
         .unwrap();
-    assert_eq!(unnamed.status(), 403);
-    let fault: Value = unnamed.json().await.unwrap();
-    assert_eq!(fault["error"]["code"], "auth.csrf");
+    assert_eq!(Unnamed.status(), 403);
+    let Fault: Value = Unnamed.json().await.unwrap();
+    assert_eq!(Fault["Error"]["Code"], "Auth.Csrf");
     // An Origin that is not text is no allowed origin.
-    let opaque = post(pair(&first), &firstCsrf)
+    let Opaque = Post(Pair(&First), &FirstCsrf)
         .header(
             header::ORIGIN,
             reqwest::header::HeaderValue::from_bytes(b"http://\xff").unwrap(),
@@ -1711,11 +1730,11 @@ async fn browserSessionIsARandomIdentifierBoundToItsOwnCsrfToken() {
         .send()
         .await
         .unwrap();
-    assert_eq!(opaque.status(), 403);
-    let fault: Value = opaque.json().await.unwrap();
-    assert_eq!(fault["error"]["code"], "auth.origin");
+    assert_eq!(Opaque.status(), 403);
+    let Fault: Value = Opaque.json().await.unwrap();
+    assert_eq!(Fault["Error"]["Code"], "Auth.Origin");
     assert!(
-        post(pair(&first), &firstCsrf)
+        Post(Pair(&First), &FirstCsrf)
             .send()
             .await
             .unwrap()
@@ -1723,431 +1742,431 @@ async fn browserSessionIsARandomIdentifierBoundToItsOwnCsrfToken() {
             .is_success()
     );
     // An existing session reads its token again without receiving a new cookie.
-    let again = fixture
-        .client
-        .post(format!("{}/api/v2/auth", fixture.url))
+    let Again = Fixture
+        .Client
+        .post(format!("{}/Api/V3/Auth", Fixture.Url))
         .header("Armillary-Protocol", "2.0")
-        .header("Cookie", pair(&first))
+        .header("Cookie", Pair(&First))
         .send()
         .await
         .unwrap();
-    assert!(again.headers().get(header::SET_COOKIE).is_none());
-    let value: Value = again.json().await.unwrap();
-    assert_eq!(value["csrfToken"], firstCsrf.as_str());
+    assert!(Again.headers().get(header::SET_COOKIE).is_none());
+    let Value: Value = Again.json().await.unwrap();
+    assert_eq!(Value["CsrfToken"], FirstCsrf.as_str());
     // The local token is not a cookie credential, and neither is an unknown identifier.
-    for cookie in [
-        format!("armillarium_session={}", fixture.token.trim()),
+    for Cookie in [
+        format!("armillarium_session={}", Fixture.Token.trim()),
         format!("armillarium_session={}", "0".repeat(64)),
     ] {
-        let refused = fixture
-            .client
-            .get(format!("{}/api/v2/auth", fixture.url))
+        let Refused = Fixture
+            .Client
+            .get(format!("{}/Api/V3/Auth", Fixture.Url))
             .header("Armillary-Protocol", "2.0")
-            .header("Cookie", cookie)
+            .header("Cookie", Cookie)
             .send()
             .await
             .unwrap();
-        assert_eq!(refused.status(), 401);
+        assert_eq!(Refused.status(), 401);
     }
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn staticAssetsCarryFixedHeadersAndUnknownApiPathsAnswerInJson() {
-    let root = tempfile::tempdir().unwrap();
-    let web = root.path().join("web");
-    std::fs::create_dir(&web).unwrap();
-    let page = b"<!doctype html><title>fixture</title>";
-    std::fs::write(web.join("index.html"), page).unwrap();
+async fn StaticAssetsCarryFixedHeadersAndUnknownApiPathsAnswerInJson() {
+    let Root = tempfile::tempdir().unwrap();
+    let Web = Root.path().join("web");
+    std::fs::create_dir(&Web).unwrap();
+    let Page = b"<!doctype html><title>fixture</title>";
+    std::fs::write(Web.join("index.html"), Page).unwrap();
     std::fs::write(
-        web.join("manifest.json"),
-        json!({"protocolVersion":"2.0","files":{"index.html":ArmillaryCore::digest(page)}})
+        Web.join("manifest.json"),
+        json!({"ProtocolVersion":"2.0","Files":{"index.html":ArmillaryCore::Digest(Page)}})
             .to_string(),
     )
     .unwrap();
-    let mut config = Config::initial().unwrap();
-    config.host.dataDir = root.path().join("data");
-    config.browserKeyFile = root.path().join("browser.key");
-    config.webDirectory = Some(web);
-    let service = Service::new(config).await.unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let router = service.router().unwrap();
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let asset = client
-        .get(format!("{url}/index.html"))
+    let mut Config = Config::Initial().unwrap();
+    Config.Host.DataDir = Root.path().join("data");
+    Config.BrowserKeyFile = Root.path().join("browser.key");
+    Config.WebDirectory = Some(Web);
+    let Service = Service::New(Config).await.unwrap();
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Url = format!("http://{}", Listener.local_addr().unwrap());
+    let Router = Service.Router().unwrap();
+    let Server = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
+    let Client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let Asset = Client
+        .get(format!("{Url}/index.html"))
         .send()
         .await
         .unwrap();
-    assert_eq!(asset.status(), 200);
-    let headers = asset.headers();
-    assert_eq!(headers["x-content-type-options"], "nosniff");
-    assert_eq!(headers["x-frame-options"], "DENY");
-    assert_eq!(headers["referrer-policy"], "no-referrer");
-    let policy = headers["content-security-policy"].to_str().unwrap();
-    assert!(policy.contains("default-src 'self'") && policy.contains("frame-ancestors 'none'"));
-    for path in [
+    assert_eq!(Asset.status(), 200);
+    let Headers = Asset.headers();
+    assert_eq!(Headers["x-content-type-options"], "nosniff");
+    assert_eq!(Headers["x-frame-options"], "DENY");
+    assert_eq!(Headers["referrer-policy"], "no-referrer");
+    let Policy = Headers["content-security-policy"].to_str().unwrap();
+    assert!(Policy.contains("default-src 'self'") && Policy.contains("frame-ancestors 'none'"));
+    for Path in [
         "/api",
         "/api/unknown",
-        "/api/v2/unknown/deeper",
-        "/api/v2/authentication",
+        "/Api/V3/Unknown/Deeper",
+        "/Api/V3/Authentication",
     ] {
-        for method in [reqwest::Method::GET, reqwest::Method::POST] {
-            let response = client
-                .request(method, format!("{url}{path}"))
+        for Method in [reqwest::Method::GET, reqwest::Method::POST] {
+            let Response = Client
+                .request(Method, format!("{Url}{Path}"))
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(response.status(), 404, "{path}");
-            let fault: Value = response.json().await.unwrap();
-            assert_eq!(fault["error"]["code"], "request.notFound", "{path}");
+            assert_eq!(Response.status(), 404, "{Path}");
+            let Fault: Value = Response.json().await.unwrap();
+            assert_eq!(Fault["Error"]["Code"], "Request.NotFound", "{Path}");
         }
     }
     // The key that derives CSRF tokens persists with a private mode.
     use std::os::unix::fs::PermissionsExt;
-    let key = root.path().join("browser.key");
-    let before = std::fs::read(&key).unwrap();
+    let Key = Root.path().join("browser.key");
+    let Before = std::fs::read(&Key).unwrap();
     assert_eq!(
-        std::fs::metadata(&key).unwrap().permissions().mode() & 0o777,
+        std::fs::metadata(&Key).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    let restarted = service.config.clone();
-    service.stop().await;
-    server.abort();
-    let _ = server.await;
-    drop(client);
-    drop(service);
-    let service = Service::new(restarted).await.unwrap();
-    assert_eq!(std::fs::read(&key).unwrap(), before);
-    service.stop().await;
+    let Restarted = Service.Config.clone();
+    Service.Stop().await;
+    Server.abort();
+    let _ = Server.await;
+    drop(Client);
+    drop(Service);
+    let Service = Service::New(Restarted).await.unwrap();
+    assert_eq!(std::fs::read(&Key).unwrap(), Before);
+    Service.Stop().await;
 }
 
 #[tokio::test]
-async fn staticAssetsAreCompressedForClientsThatAcceptIt() {
+async fn StaticAssetsAreCompressedForClientsThatAcceptIt() {
     use std::io::Read;
-    let root = tempfile::tempdir().unwrap();
-    let web = root.path().join("web");
-    std::fs::create_dir(&web).unwrap();
-    let page = b"<!doctype html><title>fixture</title>";
-    let script = "export const fixture = 'armillary';\n".repeat(256);
-    std::fs::write(web.join("index.html"), page).unwrap();
-    std::fs::write(web.join("app.js"), &script).unwrap();
-    let files = json!({
-        "index.html": ArmillaryCore::digest(page),
-        "app.js": ArmillaryCore::digest(script.as_bytes()),
+    let Root = tempfile::tempdir().unwrap();
+    let Web = Root.path().join("web");
+    std::fs::create_dir(&Web).unwrap();
+    let Page = b"<!doctype html><title>fixture</title>";
+    let Script = "export const fixture = 'armillary';\n".repeat(256);
+    std::fs::write(Web.join("index.html"), Page).unwrap();
+    std::fs::write(Web.join("app.js"), &Script).unwrap();
+    let Files = json!({
+        "index.html": ArmillaryCore::Digest(Page),
+        "app.js": ArmillaryCore::Digest(Script.as_bytes()),
     });
     std::fs::write(
-        web.join("manifest.json"),
-        json!({"protocolVersion":CurrentProtocolVersion,"files":files}).to_string(),
+        Web.join("manifest.json"),
+        json!({"ProtocolVersion":CurrentProtocolVersion,"Files":Files}).to_string(),
     )
     .unwrap();
-    let mut config = Config::initial().unwrap();
-    config.host.dataDir = root.path().join("data");
-    config.browserKeyFile = root.path().join("browser.key");
-    config.webDirectory = Some(web);
-    let service = Service::new(config).await.unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let router = service.router().unwrap();
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let mut Config = Config::Initial().unwrap();
+    Config.Host.DataDir = Root.path().join("data");
+    Config.BrowserKeyFile = Root.path().join("browser.key");
+    Config.WebDirectory = Some(Web);
+    let Service = Service::New(Config).await.unwrap();
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Url = format!("http://{}", Listener.local_addr().unwrap());
+    let Router = Service.Router().unwrap();
+    let Server = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
     // The client leaves the encoding to the test, which reads the bytes on the wire.
-    let client = reqwest::Client::builder()
+    let Client = reqwest::Client::builder()
         .no_proxy()
         .no_gzip()
         .build()
         .unwrap();
-    let compressed = client
-        .get(format!("{url}/app.js"))
+    let Compressed = Client
+        .get(format!("{Url}/app.js"))
         .header("Accept-Encoding", "gzip")
         .send()
         .await
         .unwrap();
-    assert_eq!(compressed.status(), 200);
-    assert_eq!(compressed.headers()["content-encoding"], "gzip");
-    assert_eq!(compressed.headers()["x-content-type-options"], "nosniff");
-    let bytes = compressed.bytes().await.unwrap();
-    assert!(bytes.len() < script.len() / 4);
-    let mut restored = String::new();
-    flate2::read::GzDecoder::new(&bytes[..])
-        .read_to_string(&mut restored)
+    assert_eq!(Compressed.status(), 200);
+    assert_eq!(Compressed.headers()["content-encoding"], "gzip");
+    assert_eq!(Compressed.headers()["x-content-type-options"], "nosniff");
+    let Bytes = Compressed.bytes().await.unwrap();
+    assert!(Bytes.len() < Script.len() / 4);
+    let mut Restored = String::new();
+    flate2::read::GzDecoder::new(&Bytes[..])
+        .read_to_string(&mut Restored)
         .unwrap();
-    assert_eq!(restored, script);
-    let plain = client.get(format!("{url}/app.js")).send().await.unwrap();
-    assert!(plain.headers().get("content-encoding").is_none());
-    assert_eq!(plain.text().await.unwrap(), script);
+    assert_eq!(Restored, Script);
+    let Plain = Client.get(format!("{Url}/app.js")).send().await.unwrap();
+    assert!(Plain.headers().get("content-encoding").is_none());
+    assert_eq!(Plain.text().await.unwrap(), Script);
     // A path that names no asset answers with the structured fault, whatever the method.
-    for method in [reqwest::Method::GET, reqwest::Method::POST] {
-        let missing = client
-            .request(method, format!("{url}/absent.js"))
+    for Method in [reqwest::Method::GET, reqwest::Method::POST] {
+        let Missing = Client
+            .request(Method, format!("{Url}/absent.js"))
             .send()
             .await
             .unwrap();
-        assert_eq!(missing.status(), 404);
-        let fault: Value = missing.json().await.unwrap();
-        assert_eq!(fault["error"]["code"], "request.notFound");
+        assert_eq!(Missing.status(), 404);
+        let Fault: Value = Missing.json().await.unwrap();
+        assert_eq!(Fault["Error"]["Code"], "Request.NotFound");
     }
-    service.stop().await;
-    server.abort();
+    Service.Stop().await;
+    Server.abort();
 }
 
 #[tokio::test]
-async fn protocolVersionIsJudgedBeforeAuthentication() {
-    let fixture = Fixture::new(false).await;
-    let code = |response: reqwest::Response| async move {
-        let status = response.status().as_u16();
-        let fault: Value = response.json().await.unwrap();
-        (status, fault["error"]["code"].as_str().unwrap().to_string())
+async fn ProtocolVersionIsJudgedBeforeAuthentication() {
+    let Fixture = Fixture::New(false).await;
+    let Code = |Response: reqwest::Response| async move {
+        let Status = Response.status().as_u16();
+        let Fault: Value = Response.json().await.unwrap();
+        (Status, Fault["Error"]["Code"].as_str().unwrap().to_string())
     };
-    let unsupported = (501, "protocol.unsupportedVersion".to_string());
+    let Unsupported = (501, "Protocol.UnsupportedVersion".to_string());
     // Another version is refused for that reason whoever asks and whatever the path.
-    for path in ["/api/v2/sessions", "/api/v2/absent", "/api/v2"] {
-        let anonymous = fixture
-            .client
-            .get(format!("{}{path}", fixture.url))
+    for Path in ["/Api/V3/Sessions", "/Api/V3/Absent", "/Api/V3"] {
+        let Anonymous = Fixture
+            .Client
+            .get(format!("{}{Path}", Fixture.Url))
             .header(ProtocolHeader, "1.0")
             .send()
             .await
             .unwrap();
-        assert_eq!(code(anonymous).await, unsupported, "{path}");
+        assert_eq!(Code(Anonymous).await, Unsupported, "{Path}");
     }
-    let authenticated = fixture
-        .client
-        .get(format!("{}/api/v2/sessions", fixture.url))
-        .bearer_auth(&fixture.token)
+    let Authenticated = Fixture
+        .Client
+        .get(format!("{}/Api/V3/Sessions", Fixture.Url))
+        .bearer_auth(&Fixture.Token)
         .header(ProtocolHeader, "1.0")
         .send()
         .await
         .unwrap();
-    let (status, fault) = (
-        authenticated.status(),
-        authenticated.json::<Value>().await.unwrap(),
+    let (Status, Fault) = (
+        Authenticated.status(),
+        Authenticated.json::<Value>().await.unwrap(),
     );
-    assert_eq!(status, 501);
-    assert_eq!(fault["error"]["code"], "protocol.unsupportedVersion");
+    assert_eq!(Status, 501);
+    assert_eq!(Fault["Error"]["Code"], "Protocol.UnsupportedVersion");
     assert_eq!(
-        fault["error"]["params"]["supported"],
+        Fault["Error"]["Params"]["supported"],
         json!([CurrentProtocolVersion])
     );
     // Without the header, authentication is judged first and the version after it.
-    let anonymous = fixture
-        .client
-        .get(format!("{}/api/v2/sessions", fixture.url))
+    let Anonymous = Fixture
+        .Client
+        .get(format!("{}/Api/V3/Sessions", Fixture.Url))
         .send()
         .await
         .unwrap();
-    assert_eq!(code(anonymous).await, (401, "auth.required".to_string()));
-    let authenticated = fixture
-        .client
-        .get(format!("{}/api/v2/sessions", fixture.url))
-        .bearer_auth(&fixture.token)
+    assert_eq!(Code(Anonymous).await, (401, "Auth.Required".to_string()));
+    let Authenticated = Fixture
+        .Client
+        .get(format!("{}/Api/V3/Sessions", Fixture.Url))
+        .bearer_auth(&Fixture.Token)
         .send()
         .await
         .unwrap();
-    assert_eq!(code(authenticated).await, unsupported);
-    let absent = fixture
-        .client
-        .get(format!("{}/api/v2/absent", fixture.url))
+    assert_eq!(Code(Authenticated).await, Unsupported);
+    let Absent = Fixture
+        .Client
+        .get(format!("{}/Api/V3/Absent", Fixture.Url))
         .send()
         .await
         .unwrap();
-    assert_eq!(code(absent).await, (404, "request.notFound".to_string()));
-    fixture.stop().await;
+    assert_eq!(Code(Absent).await, (404, "Request.NotFound".to_string()));
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn oversizedBodiesAnswerWithTheLimitClassOnEveryRoute() {
-    let fixture = Fixture::new(false).await;
-    let oversized = json!({"padding":"x".repeat(LimitRequestBytes as usize)});
-    for path in ["/api/v2/sessions", "/api/v2/gateway/catalog/list"] {
-        let response = fixture
-            .request(reqwest::Method::POST, path)
-            .json(&oversized)
+async fn OversizedBodiesAnswerWithTheLimitClassOnEveryRoute() {
+    let Fixture = Fixture::New(false).await;
+    let Oversized = json!({"padding":"x".repeat(LimitRequestBytes as usize)});
+    for Path in ["/Api/V3/Sessions", "/Api/V3/Gateway/Catalog/List"] {
+        let Response = Fixture
+            .Request(reqwest::Method::POST, Path)
+            .json(&Oversized)
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE, "{path}");
-        let fault: Value = response.json().await.unwrap();
-        assert_eq!(fault["error"]["code"], "request.tooLarge", "{path}");
-        assert_eq!(fault["error"]["class"], "limit", "{path}");
+        assert_eq!(Response.status(), StatusCode::PAYLOAD_TOO_LARGE, "{Path}");
+        let Fault: Value = Response.json().await.unwrap();
+        assert_eq!(Fault["Error"]["Code"], "Request.TooLarge", "{Path}");
+        assert_eq!(Fault["Error"]["Class"], "Limit", "{Path}");
     }
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn stopSignalClosesEventStreamsAndEndsServingWithinTheGracePeriod() {
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let (signal, signalled) = tokio::sync::oneshot::channel::<()>();
-    let serving = tokio::spawn(Armillarium::serve(
-        fixture.service.clone(),
-        listener,
+async fn StopSignalClosesEventStreamsAndEndsServingWithinTheGracePeriod() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Url = format!("http://{}", Listener.local_addr().unwrap());
+    let (Signal, Signalled) = tokio::sync::oneshot::channel::<()>();
+    let Serving = tokio::spawn(Armillarium::Serve(
+        Fixture.Service.clone(),
+        Listener,
         async {
-            let _ = signalled.await;
+            let _ = Signalled.await;
         },
     ));
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let mut stream = client
-        .get(format!("{url}/api/v2/sessions/{}/events", session.id))
-        .bearer_auth(fixture.token.trim())
+    let Client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let mut Stream = Client
+        .get(format!("{Url}/Api/V3/Sessions/{}/Events", Session.Id))
+        .bearer_auth(Fixture.Token.trim())
         .header("Armillary-Protocol", "2.0")
         .send()
         .await
         .unwrap();
-    assert_eq!(stream.status(), 200);
-    signal.send(()).unwrap();
-    let limit = Armillarium::SHUTDOWN_GRACE / 2;
-    tokio::time::timeout(limit, async {
-        while let Ok(Some(_)) = stream.chunk().await {}
+    assert_eq!(Stream.status(), 200);
+    Signal.send(()).unwrap();
+    let Limit = Armillarium::ShutdownGrace / 2;
+    tokio::time::timeout(Limit, async {
+        while let Ok(Some(_)) = Stream.chunk().await {}
     })
     .await
     .expect("The open event stream ends when the stop signal arrives");
-    tokio::time::timeout(limit, serving)
+    tokio::time::timeout(Limit, Serving)
         .await
         .expect("Serving ends before the grace period is spent")
         .unwrap()
         .unwrap();
-    fixture.server.abort();
-    fixture.modelServer.abort();
+    Fixture.Server.abort();
+    Fixture.ModelServer.abort();
 }
 
 #[tokio::test]
-async fn artifactDownloadStreamsVerifiedContentAndEndsShortWhenItDiffers() {
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
+async fn ArtifactDownloadStreamsVerifiedContentAndEndsShortWhenItDiffers() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
     // Several chunks, with a final partial one.
-    let content: Vec<u8> = (0..200_001u32).map(|index| (index % 251) as u8).collect();
-    let reference = fixture
-        .service
-        .store
-        .publishArtifact(
-            &session.id,
-            &content,
+    let Content: Vec<u8> = (0..200_001u32).map(|Index| (Index % 251) as u8).collect();
+    let Reference = Fixture
+        .Service
+        .Store
+        .PublishArtifact(
+            &Session.Id,
+            &Content,
             "application/octet-stream",
-            json!({"kind":"capabilityResult"}),
+            json!({"Kind":"capabilityResult"}),
         )
         .await
         .unwrap();
-    let path = format!(
-        "/api/v2/artifacts/{}?sessionId={}",
-        reference.id, session.id
+    let Path = format!(
+        "/Api/V3/Artifacts/{}?sessionId={}",
+        Reference.Id, Session.Id
     );
-    let response = fixture
-        .request(reqwest::Method::GET, &path)
+    let Response = Fixture
+        .Request(reqwest::Method::GET, &Path)
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), 200);
-    assert_eq!(response.headers()["Content-Length"], "200001");
-    assert_eq!(response.headers()["Content-Disposition"], "attachment");
-    assert_eq!(response.bytes().await.unwrap(), content);
+    assert_eq!(Response.status(), 200);
+    assert_eq!(Response.headers()["Content-Length"], "200001");
+    assert_eq!(Response.headers()["Content-Disposition"], "attachment");
+    assert_eq!(Response.bytes().await.unwrap(), Content);
     // Same size, different bytes: only the digest can tell.
-    let stored = fixture
-        .service
-        .config
-        .host
-        .dataDir
+    let Stored = Fixture
+        .Service
+        .Config
+        .Host
+        .DataDir
         .join("artifacts")
-        .join(&reference.sha256);
-    let mut changed = content.clone();
-    *changed.last_mut().unwrap() ^= 1;
-    std::fs::write(&stored, &changed).unwrap();
-    if let Ok(response) = fixture.request(reqwest::Method::GET, &path).send().await {
-        assert_eq!(response.status(), 200);
-        if let Ok(received) = response.bytes().await {
-            assert!(received.len() < content.len());
+        .join(&Reference.Sha256);
+    let mut Changed = Content.clone();
+    *Changed.last_mut().unwrap() ^= 1;
+    std::fs::write(&Stored, &Changed).unwrap();
+    if let Ok(Response) = Fixture.Request(reqwest::Method::GET, &Path).send().await {
+        assert_eq!(Response.status(), 200);
+        if let Ok(Received) = Response.bytes().await {
+            assert!(Received.len() < Content.len());
         }
     }
-    std::fs::remove_file(&stored).unwrap();
-    let missing = fixture
-        .request(reqwest::Method::GET, &path)
+    std::fs::remove_file(&Stored).unwrap();
+    let Missing = Fixture
+        .Request(reqwest::Method::GET, &Path)
         .send()
         .await
         .unwrap();
-    assert_eq!(missing.status(), 500);
-    let fault: Value = missing.json().await.unwrap();
-    assert_eq!(fault["error"]["code"], "artifact.missing");
-    fixture.stop().await;
+    assert_eq!(Missing.status(), 500);
+    let Fault: Value = Missing.json().await.unwrap();
+    assert_eq!(Fault["Error"]["Code"], "Artifact.Missing");
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn idleEventStreamDeliversEventsCommittedAfterItOpened() {
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
-    let mut stream = fixture
-        .client
+async fn IdleEventStreamDeliversEventsCommittedAfterItOpened() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
+    let mut Stream = Fixture
+        .Client
         .get(format!(
-            "{}/api/v2/sessions/{}/events?after={}",
-            fixture.url, session.id, session.cursor
+            "{}/Api/V3/Sessions/{}/Events?after={}",
+            Fixture.Url, Session.Id, Session.Cursor
         ))
-        .bearer_auth(fixture.token.trim())
+        .bearer_auth(Fixture.Token.trim())
         .header("Armillary-Protocol", "2.0")
         .timeout(Duration::from_secs(30))
         .send()
         .await
         .unwrap();
-    assert_eq!(stream.status(), 200);
+    assert_eq!(Stream.status(), 200);
     // The stream is waiting with nothing to read when the run starts.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let run = fixture.send(&session, "no-tool", "after-open").await;
-    let mut text = String::new();
+    let Run = Fixture.Send(&Session, "no-tool", "after-open").await;
+    let mut Text = String::new();
     tokio::time::timeout(Duration::from_secs(10), async {
-        while !(text.contains("\"type\":\"run.state\"") && text.contains("\"state\":\"completed\""))
+        while !(Text.contains("\"type\":\"run.state\"") && Text.contains("\"state\":\"completed\""))
         {
-            let chunk = stream.chunk().await.unwrap().unwrap();
-            text.push_str(std::str::from_utf8(&chunk).unwrap());
+            let Chunk = Stream.chunk().await.unwrap().unwrap();
+            Text.push_str(std::str::from_utf8(&Chunk).unwrap());
         }
     })
     .await
     .expect("Events committed after the stream opened reach it");
-    assert!(text.contains(&run.id));
-    fixture.stop().await;
+    assert!(Text.contains(&Run.Id));
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn worktreeRoutesAnswerWithTheUnavailableFaultOnAHostWithoutWorktrees() {
-    let fixture = Fixture::new(false).await;
-    for (method, path, body) in [
-        (reqwest::Method::GET, "/api/v2/workspaces/a/worktrees", None),
+async fn WorktreeRoutesAnswerWithTheUnavailableFaultOnAHostWithoutWorktrees() {
+    let Fixture = Fixture::New(false).await;
+    for (Method, Path, Body) in [
+        (reqwest::Method::GET, "/Api/V3/Workspaces/A/Worktrees", None),
         (
             reqwest::Method::POST,
-            "/api/v2/worktrees/w1/remove",
-            Some(json!({"discardChanges": true})),
+            "/Api/V3/Worktrees/W1/remove",
+            Some(json!({"DiscardChanges": true})),
         ),
         (
             reqwest::Method::POST,
-            "/api/v2/sessions",
+            "/Api/V3/Sessions",
             Some(
-                json!({"recipe":{"id":"agent","revision":1},"workspaceId":"a","worktree":{"name":"feature"}}),
+                json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a","Worktree":{"Name":"feature"}}),
             ),
         ),
     ] {
-        let mut request = fixture.request(method, path);
-        if let Some(body) = body {
-            request = request.json(&body);
+        let mut Request = Fixture.Request(Method, Path);
+        if let Some(Body) = Body {
+            Request = Request.json(&Body);
         }
-        let response = request.send().await.unwrap();
-        let status = response.status();
-        let fault = response.json::<Value>().await.unwrap();
+        let Response = Request.send().await.unwrap();
+        let Status = Response.status();
+        let Fault = Response.json::<Value>().await.unwrap();
         assert_eq!(
-            fault["error"]["code"], "worktree.unavailable",
-            "{path}: {fault}"
+            Fault["Error"]["Code"], "Worktree.Unavailable",
+            "{Path}: {Fault}"
         );
-        assert_eq!(fault["error"]["class"], "unsupported", "{path}: {fault}");
-        assert_eq!(status, 501, "{path}");
+        assert_eq!(Fault["Error"]["Class"], "Unsupported", "{Path}: {Fault}");
+        assert_eq!(Status, 501, "{Path}");
     }
     // An invalid name is refused before the Host is asked.
-    let response = fixture
-        .request(reqwest::Method::POST, "/api/v2/sessions")
-        .json(&json!({"recipe":{"id":"agent","revision":1},"workspaceId":"a","worktree":{"name":"Bad Name"}}))
+    let Response = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Sessions")
+        .json(&json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a","Worktree":{"Name":"Bad Name"}}))
         .send()
         .await
         .unwrap();
     assert_eq!(
-        response.json::<Value>().await.unwrap()["error"]["code"],
-        "request.invalid"
+        Response.json::<Value>().await.unwrap()["Error"]["Code"],
+        "Request.Invalid"
     );
-    fixture.stop().await;
+    Fixture.Stop().await;
 }

@@ -6,396 +6,396 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct ExecutionNodeConfig {
-    pub id: String,
-    pub workspaces: BTreeMap<String, Vec<String>>,
-    pub maxConcurrent: usize,
+    pub Id: String,
+    pub Workspaces: BTreeMap<String, Vec<String>>,
+    pub MaxConcurrent: usize,
 }
 
 impl ExecutionNodeConfig {
-    pub(crate) fn validate(&self, config: &HostConfig) -> Result<()> {
-        let execution = config.execution.as_ref().ok_or_else(configuration)?;
-        if !identifier(&self.id)
-            || self.workspaces.is_empty()
-            || !(1..=32).contains(&self.maxConcurrent)
-            || self.workspaces.iter().any(|(workspace, programs)| {
-                !identifier(workspace)
-                    || !config.workspaces.contains_key(workspace)
-                    || programs.is_empty()
-                    || programs
+    pub(crate) fn Validate(&self, Config: &HostConfig) -> Result<()> {
+        let Execution = Config.Execution.as_ref().ok_or_else(Configuration)?;
+        if !Identifier(&self.Id)
+            || self.Workspaces.is_empty()
+            || !(1..=32).contains(&self.MaxConcurrent)
+            || self.Workspaces.iter().any(|(Workspace, Programs)| {
+                !Identifier(Workspace)
+                    || !Config.Workspaces.contains_key(Workspace)
+                    || Programs.is_empty()
+                    || Programs
                         .iter()
-                        .any(|program| !execution.programs.contains_key(program))
+                        .any(|Program| !Execution.Programs.contains_key(Program))
             })
         {
-            return Err(configuration());
+            return Err(Configuration());
         }
         Ok(())
     }
 }
 
-pub(crate) fn identifier(value: &str) -> bool {
-    let mut bytes = value.bytes();
-    value.len() <= 64
-        && bytes
+pub(crate) fn Identifier(Value: &str) -> bool {
+    let mut Bytes = Value.bytes();
+    Value.len() <= 64
+        && Bytes
             .next()
-            .is_some_and(|first| first.is_ascii_alphanumeric())
-        && bytes.all(|entry| entry.is_ascii_alphanumeric() || matches!(entry, b'_' | b'-'))
+            .is_some_and(|First| First.is_ascii_alphanumeric())
+        && Bytes.all(|Entry| Entry.is_ascii_alphanumeric() || matches!(Entry, b'_' | b'-'))
 }
 
-pub(crate) fn now() -> u64 {
+pub(crate) fn Now() -> u64 {
     chrono::Utc::now().timestamp_millis().max(0) as u64
 }
 
-pub(crate) fn checked<T: Serialize>(schema: &str, value: &T) -> Result<()> {
-    let raw = ArmillaryCore::StableJson::toVec(value)
-        .map_err(|_| Fault::new("request.invalid", "Could not encode execution request"))?;
-    if raw.len() > LimitExecutionRequestBytes as usize {
-        return Err(Fault::new(
-            "execution.limit",
+pub(crate) fn Checked<T: Serialize>(Schema: &str, Value: &T) -> Result<()> {
+    let Raw = ArmillaryCore::StableJson::ToVec(Value)
+        .map_err(|_| Fault::New("Request.Invalid", "Could not encode execution request"))?;
+    if Raw.len() > LimitExecutionRequestBytes as usize {
+        return Err(Fault::New(
+            "Execution.Limit",
             "Execution request exceeds its limit",
         ));
     }
-    let value = serde_json::from_slice(&raw)
-        .map_err(|_| Fault::new("request.invalid", "Could not decode execution request"))?;
-    ArmillaryProtocol::ValidateDocument(schema, &value).map_err(|_| {
-        Fault::new(
-            "request.invalid",
+    let Value = serde_json::from_slice(&Raw)
+        .map_err(|_| Fault::New("Request.Invalid", "Could not decode execution request"))?;
+    ArmillaryProtocol::ValidateDocument(Schema, &Value).map_err(|_| {
+        Fault::New(
+            "Request.Invalid",
             "Execution request does not match the protocol",
         )
     })
 }
 
-fn configuration() -> Fault {
-    Fault::new(
-        "execution.config",
+fn Configuration() -> Fault {
+    Fault::New(
+        "Execution.Config",
         "Execution node grants or sandbox configuration are invalid",
     )
 }
 
-fn forbidden() -> Fault {
-    Fault::new("execution.denied", "Execution is not granted on this node")
+fn Forbidden() -> Fault {
+    Fault::New("Execution.Denied", "Execution is not granted on this node")
 }
 
-pub(crate) fn active(state: &ExecutionState) -> bool {
-    matches!(state, ExecutionState::Accepted | ExecutionState::Running)
+pub(crate) fn Active(State: &ExecutionState) -> bool {
+    matches!(State, ExecutionState::Accepted | ExecutionState::Running)
 }
 
 pub(crate) struct ExecutionNode {
-    config: ExecutionNodeConfig,
-    commands: Arc<NodeCommands>,
-    store: Store,
-    controls: Mutex<BTreeMap<String, CancellationToken>>,
-    gate: Arc<Mutex<()>>,
-    preparations: Arc<tokio::sync::Semaphore>,
-    shutdown: CancellationToken,
-    tasks: TaskTracker,
+    Config: ExecutionNodeConfig,
+    Commands: Arc<NodeCommands>,
+    Store: Store,
+    Controls: Mutex<BTreeMap<String, CancellationToken>>,
+    Gate: Arc<Mutex<()>>,
+    Preparations: Arc<tokio::sync::Semaphore>,
+    Shutdown: CancellationToken,
+    Tasks: TaskTracker,
 }
 
 struct Dispatch {
-    owner: String,
-    ticket: ExecutionTicket,
-    preview: CommandToolPreview,
-    cancellation: CancellationToken,
+    Owner: String,
+    Ticket: ExecutionTicket,
+    Preview: CommandToolPreview,
+    Cancellation: CancellationToken,
 }
 
 impl ExecutionNode {
-    pub(crate) async fn open(
-        config: ExecutionNodeConfig,
-        tools: Arc<Tools>,
-        store: Store,
+    pub(crate) async fn Open(
+        Config: ExecutionNodeConfig,
+        Tools: Arc<Tools>,
+        Store: Store,
     ) -> Result<Arc<Self>> {
-        store.recoverExecutions().await?;
+        Store.RecoverExecutions().await?;
         Ok(Arc::new(Self {
-            preparations: Arc::new(tokio::sync::Semaphore::new(config.maxConcurrent)),
-            config,
-            commands: Arc::new(NodeCommands::new(tools)?),
-            store,
-            controls: Mutex::default(),
-            gate: Arc::default(),
-            shutdown: CancellationToken::new(),
-            tasks: TaskTracker::new(),
+            Preparations: Arc::new(tokio::sync::Semaphore::new(Config.MaxConcurrent)),
+            Config,
+            Commands: Arc::new(NodeCommands::New(Tools)?),
+            Store,
+            Controls: Mutex::default(),
+            Gate: Arc::default(),
+            Shutdown: CancellationToken::new(),
+            Tasks: TaskTracker::new(),
         }))
     }
 
-    fn authorize(&self, caller: &Caller, workspace: &str) -> Result<()> {
-        if !caller.hasScope(&Scope::ExecutionsRun)
-            || !caller.allows(Resource::Workspaces, workspace)
-            || !self.config.workspaces.contains_key(workspace)
+    fn Authorize(&self, Caller: &Caller, Workspace: &str) -> Result<()> {
+        if !Caller.HasScope(&Scope::ExecutionsRun)
+            || !Caller.Allows(Resource::Workspaces, Workspace)
+            || !self.Config.Workspaces.contains_key(Workspace)
         {
-            return Err(forbidden());
+            return Err(Forbidden());
         }
         Ok(())
     }
 
-    async fn prepare(
+    async fn Prepare(
         &self,
-        caller: &Caller,
-        draft: &ExecutionDraft,
+        Caller: &Caller,
+        Draft: &ExecutionDraft,
     ) -> Result<ExecutionPreparation> {
-        checked("ExecutionDraft", draft)?;
-        self.authorize(caller, &draft.workspaceId)?;
-        if draft.nodeId != self.config.id
-            || !self.config.workspaces[&draft.workspaceId].contains(&draft.command.program)
+        Checked("ExecutionDraft", Draft)?;
+        self.Authorize(Caller, &Draft.WorkspaceId)?;
+        if Draft.NodeId != self.Config.Id
+            || !self.Config.Workspaces[&Draft.WorkspaceId].contains(&Draft.Command.Program)
         {
-            return Err(forbidden());
+            return Err(Forbidden());
         }
-        let slot = self.preparations.clone().try_acquire_owned().map_err(|_| {
-            Fault::new(
-                "execution.capacity",
+        let Slot = self.Preparations.clone().try_acquire_owned().map_err(|_| {
+            Fault::New(
+                "Execution.Capacity",
                 "No command preparation slot is available",
             )
         })?;
-        let commands = self.commands.clone();
-        let draft = draft.clone();
-        let preview = tokio::task::spawn_blocking(move || {
-            let _slot = slot;
-            commands.prepare(&draft)
+        let Commands = self.Commands.clone();
+        let Draft = Draft.clone();
+        let Preview = tokio::task::spawn_blocking(move || {
+            let _Slot = Slot;
+            Commands.Prepare(&Draft)
         })
         .await
-        .map_err(|_| Fault::new("execution.prepare", "Node could not prepare command"))??;
+        .map_err(|_| Fault::New("Execution.Prepare", "Node could not prepare command"))??;
         Ok(ExecutionPreparation {
-            nodeId: self.config.id.clone(),
-            preview,
-            leaseSeconds: LimitExecutionLeaseSeconds,
+            NodeId: self.Config.Id.clone(),
+            Preview,
+            LeaseSeconds: LimitExecutionLeaseSeconds,
         })
     }
 
-    async fn accept(
+    async fn Accept(
         self: &Arc<Self>,
-        caller: &Caller,
-        ticket: &ExecutionTicket,
+        Caller: &Caller,
+        Ticket: &ExecutionTicket,
     ) -> Result<ExecutionView> {
-        checked("ExecutionTicket", ticket)?;
-        self.authorize(caller, &ticket.draft.workspaceId)?;
-        let fingerprint = ArmillaryCore::digest(
-            &ArmillaryCore::StableJson::toVec(ticket)
-                .map_err(|_| Fault::new("request.invalid", "Could not encode execution ticket"))?,
+        Checked("ExecutionTicket", Ticket)?;
+        self.Authorize(Caller, &Ticket.Draft.WorkspaceId)?;
+        let Fingerprint = ArmillaryCore::Digest(
+            &ArmillaryCore::StableJson::ToVec(Ticket)
+                .map_err(|_| Fault::New("Request.Invalid", "Could not encode execution ticket"))?,
         );
-        if let Some(view) = self
-            .store
-            .repeatedExecution(caller.owner(), &ticket.id, &fingerprint)
+        if let Some(View) = self
+            .Store
+            .RepeatedExecution(Caller.Owner(), &Ticket.Id, &Fingerprint)
             .await?
         {
-            return Ok(view);
+            return Ok(View);
         }
-        let prepared = self.prepare(caller, &ticket.draft).await?;
-        if prepared.preview.digest != ticket.previewDigest {
-            return Err(Fault::new(
-                "execution.conflict",
+        let Prepared = self.Prepare(Caller, &Ticket.Draft).await?;
+        if Prepared.Preview.Digest != Ticket.PreviewDigest {
+            return Err(Fault::New(
+                "Execution.Conflict",
                 "Approved execution preview has changed",
             ));
         }
-        let gate = self.gate.clone().lock_owned().await;
-        if let Some(view) = self
-            .store
-            .repeatedExecution(caller.owner(), &ticket.id, &fingerprint)
+        let Gate = self.Gate.clone().lock_owned().await;
+        if let Some(View) = self
+            .Store
+            .RepeatedExecution(Caller.Owner(), &Ticket.Id, &Fingerprint)
             .await?
         {
-            return Ok(view);
+            return Ok(View);
         }
-        if self.shutdown.is_cancelled()
-            || self.controls.lock().await.len() >= self.config.maxConcurrent
+        if self.Shutdown.is_cancelled()
+            || self.Controls.lock().await.len() >= self.Config.MaxConcurrent
         {
-            return Err(Fault::new(
-                "execution.capacity",
+            return Err(Fault::New(
+                "Execution.Capacity",
                 "No execution slot is available",
             ));
         }
-        let node = self.clone();
-        let owner = caller.owner().to_owned();
-        let ticket = ticket.clone();
+        let Node = self.clone();
+        let Owner = Caller.Owner().to_owned();
+        let Ticket = Ticket.clone();
         // Finish admission even when the HTTP client drops the submission reply.
-        self.tasks
+        self.Tasks
             .spawn(async move {
-                let _gate = gate;
-                let expiresAt = now() + prepared.preview.command.timeoutSeconds * 1000;
-                let view = ExecutionView {
-                    id: ticket.id.clone(),
-                    nodeId: node.config.id.clone(),
-                    workspaceId: ticket.draft.workspaceId.clone(),
-                    previewDigest: ticket.previewDigest.clone(),
-                    state: ExecutionState::Accepted,
-                    expiresAt,
-                    leaseUntil: (now() + LimitExecutionLeaseSeconds * 1000).min(expiresAt),
-                    outcome: None,
-                    faultCode: None,
+                let _Gate = Gate;
+                let ExpiresAt = Now() + Prepared.Preview.Command.TimeoutSeconds * 1000;
+                let View = ExecutionView {
+                    Id: Ticket.Id.clone(),
+                    NodeId: Node.Config.Id.clone(),
+                    WorkspaceId: Ticket.Draft.WorkspaceId.clone(),
+                    PreviewDigest: Ticket.PreviewDigest.clone(),
+                    State: ExecutionState::Accepted,
+                    ExpiresAt,
+                    LeaseUntil: (Now() + LimitExecutionLeaseSeconds * 1000).min(ExpiresAt),
+                    Outcome: None,
+                    FaultCode: None,
                 };
-                let (view, fresh) = node
-                    .store
-                    .recordExecution(&owner, &fingerprint, &view)
+                let (View, Fresh) = Node
+                    .Store
+                    .RecordExecution(&Owner, &Fingerprint, &View)
                     .await?;
-                if fresh {
-                    node.launch(owner, ticket, prepared.preview).await;
+                if Fresh {
+                    Node.Launch(Owner, Ticket, Prepared.Preview).await;
                 }
-                Ok(view)
+                Ok(View)
             })
             .await
             .map_err(|_| {
-                Fault::new(
-                    "execution.unavailable",
+                Fault::New(
+                    "Execution.Unavailable",
                     "Node admission task was interrupted",
                 )
             })?
     }
 
-    async fn launch(
+    async fn Launch(
         self: &Arc<Self>,
-        owner: String,
-        ticket: ExecutionTicket,
-        preview: CommandToolPreview,
+        Owner: String,
+        Ticket: ExecutionTicket,
+        Preview: CommandToolPreview,
     ) {
-        let cancellation = self.shutdown.child_token();
-        self.controls
+        let Cancellation = self.Shutdown.child_token();
+        self.Controls
             .lock()
             .await
-            .insert(ticket.id.clone(), cancellation.clone());
-        let dispatch = Dispatch {
-            owner,
-            ticket,
-            preview,
-            cancellation,
+            .insert(Ticket.Id.clone(), Cancellation.clone());
+        let Dispatch = Dispatch {
+            Owner,
+            Ticket,
+            Preview,
+            Cancellation,
         };
-        let worker = self.clone();
-        let manager = self.clone();
-        let owner = dispatch.owner.clone();
-        let id = dispatch.ticket.id.clone();
-        crate::Supervision::supervise(
-            &self.tasks,
-            async move { worker.run(dispatch).await },
-            move |exit| async move {
-                if let Err(error) = exit.and_then(|inner| inner) {
-                    crate::Supervision::settled(
+        let Worker = self.clone();
+        let Manager = self.clone();
+        let Owner = Dispatch.Owner.clone();
+        let Id = Dispatch.Ticket.Id.clone();
+        crate::Supervision::Supervise(
+            &self.Tasks,
+            async move { Worker.Run(Dispatch).await },
+            move |Exit| async move {
+                if let Err(Error) = Exit.and_then(|Inner| Inner) {
+                    crate::Supervision::Settled(
                         "Settling node execution",
-                        manager
-                            .store
-                            .updateExecution(&owner, &id, |view| {
-                                view.state = ExecutionState::Unresolved;
-                                view.faultCode = Some(error.code);
+                        Manager
+                            .Store
+                            .UpdateExecution(&Owner, &Id, |View| {
+                                View.State = ExecutionState::Unresolved;
+                                View.FaultCode = Some(Error.Code);
                                 Ok(())
                             })
                             .await,
                     );
                 }
-                manager.controls.lock().await.remove(&id);
+                Manager.Controls.lock().await.remove(&Id);
             },
         );
     }
 
-    async fn leaseDeadline(&self, owner: &str, id: &str) -> Result<()> {
+    async fn LeaseDeadline(&self, Owner: &str, Id: &str) -> Result<()> {
         loop {
-            let view = self.store.executionReceipt(owner, id).await?;
-            let remaining = view.leaseUntil.min(view.expiresAt).saturating_sub(now());
-            if remaining == 0 {
+            let View = self.Store.ExecutionReceipt(Owner, Id).await?;
+            let Remaining = View.LeaseUntil.min(View.ExpiresAt).saturating_sub(Now());
+            if Remaining == 0 {
                 return Ok(());
             }
-            tokio::time::sleep(Duration::from_millis(remaining)).await;
+            tokio::time::sleep(Duration::from_millis(Remaining)).await;
         }
     }
 
-    async fn run(&self, dispatch: Dispatch) -> Result<()> {
-        let id = &dispatch.ticket.id;
-        let owner = &dispatch.owner;
-        self.store
-            .updateExecution(owner, id, |view| {
-                if view.state != ExecutionState::Accepted {
-                    return Err(Fault::new(
-                        "execution.conflict",
+    async fn Run(&self, Dispatch: Dispatch) -> Result<()> {
+        let Id = &Dispatch.Ticket.Id;
+        let Owner = &Dispatch.Owner;
+        self.Store
+            .UpdateExecution(Owner, Id, |View| {
+                if View.State != ExecutionState::Accepted {
+                    return Err(Fault::New(
+                        "Execution.Conflict",
                         "Execution was already started",
                     ));
                 }
-                view.state = ExecutionState::Running;
+                View.State = ExecutionState::Running;
                 Ok(())
             })
             .await?;
-        let commandToken = CancellationToken::new();
-        let execution =
-            self.commands
-                .invoke(&dispatch.ticket.draft, id, &commandToken, dispatch.preview);
-        tokio::pin!(execution);
-        let (mut state, mut outcome) = tokio::select! {
+        let CommandToken = CancellationToken::new();
+        let Execution =
+            self.Commands
+                .Invoke(&Dispatch.Ticket.Draft, Id, &CommandToken, Dispatch.Preview);
+        tokio::pin!(Execution);
+        let (mut State, mut Outcome) = tokio::select! {
             biased;
-            result = &mut execution => {
-                let outcome = result?;
-                let state = if dispatch.cancellation.is_cancelled() && outcome.isError { ExecutionState::Cancelled }
-                    else if outcome.isError { ExecutionState::Failed } else { ExecutionState::Completed };
-                (state, Some(outcome))
+            Result = &mut Execution => {
+                let Outcome = Result?;
+                let State = if Dispatch.Cancellation.is_cancelled() && Outcome.IsError { ExecutionState::Cancelled }
+                    else if Outcome.IsError { ExecutionState::Failed } else { ExecutionState::Completed };
+                (State, Some(Outcome))
             }
-            _ = dispatch.cancellation.cancelled() => (ExecutionState::Cancelled, None),
-            expiry = self.leaseDeadline(owner, id) => {
-                expiry?;
+            _ = Dispatch.Cancellation.cancelled() => (ExecutionState::Cancelled, None),
+            Expiry = self.LeaseDeadline(Owner, Id) => {
+                Expiry?;
                 (ExecutionState::Expired, None)
             }
         };
-        if outcome.is_none() {
-            commandToken.cancel();
-            let result = tokio::time::timeout(Duration::from_secs(4), &mut execution)
+        if Outcome.is_none() {
+            CommandToken.cancel();
+            let Result = tokio::time::timeout(Duration::from_secs(4), &mut Execution)
                 .await
                 .map_err(|_| {
-                    Fault::new(
-                        "execution.interrupted",
+                    Fault::New(
+                        "Execution.Interrupted",
                         "Sandbox termination did not settle",
                     )
                 })?;
-            match result {
-                Ok(value) if !value.isError => {
-                    state = ExecutionState::Completed;
-                    outcome = Some(value);
+            match Result {
+                Ok(Value) if !Value.IsError => {
+                    State = ExecutionState::Completed;
+                    Outcome = Some(Value);
                 }
                 Ok(_) => {}
-                Err(error) if error.code == "run.cancelled" => {}
-                Err(error) => return Err(error),
+                Err(Error) if Error.Code == "Run.Cancelled" => {}
+                Err(Error) => return Err(Error),
             }
         }
-        self.store
-            .updateExecution(owner, id, |view| {
-                view.state = state;
-                view.outcome = outcome;
+        self.Store
+            .UpdateExecution(Owner, Id, |View| {
+                View.State = State;
+                View.Outcome = Outcome;
                 Ok(())
             })
             .await?;
         Ok(())
     }
 
-    async fn get(&self, caller: &Caller, id: &str) -> Result<ExecutionView> {
-        if !caller.hasScope(&Scope::ExecutionsRun) {
-            return Err(forbidden());
+    async fn Get(&self, Caller: &Caller, Id: &str) -> Result<ExecutionView> {
+        if !Caller.HasScope(&Scope::ExecutionsRun) {
+            return Err(Forbidden());
         }
-        let view = self.store.executionReceipt(caller.owner(), id).await?;
-        self.authorize(caller, &view.workspaceId)?;
-        Ok(view)
+        let View = self.Store.ExecutionReceipt(Caller.Owner(), Id).await?;
+        self.Authorize(Caller, &View.WorkspaceId)?;
+        Ok(View)
     }
 
-    async fn renew(&self, caller: &Caller, id: &str) -> Result<ExecutionView> {
-        self.get(caller, id).await?;
-        self.store
-            .updateExecution(caller.owner(), id, |view| {
-                let clock = now();
-                if active(&view.state) && clock < view.leaseUntil && clock < view.expiresAt {
-                    view.leaseUntil =
-                        (clock + LimitExecutionLeaseSeconds * 1000).min(view.expiresAt);
+    async fn Renew(&self, Caller: &Caller, Id: &str) -> Result<ExecutionView> {
+        self.Get(Caller, Id).await?;
+        self.Store
+            .UpdateExecution(Caller.Owner(), Id, |View| {
+                let Clock = Now();
+                if Active(&View.State) && Clock < View.LeaseUntil && Clock < View.ExpiresAt {
+                    View.LeaseUntil =
+                        (Clock + LimitExecutionLeaseSeconds * 1000).min(View.ExpiresAt);
                 }
                 Ok(())
             })
             .await
     }
 
-    async fn cancel(&self, caller: &Caller, id: &str) -> Result<ExecutionView> {
-        let _gate = self.gate.lock().await;
-        let view = self.get(caller, id).await?;
-        if let Some(token) = self.controls.lock().await.get(id) {
-            token.cancel();
+    async fn Cancel(&self, Caller: &Caller, Id: &str) -> Result<ExecutionView> {
+        let _Gate = self.Gate.lock().await;
+        let View = self.Get(Caller, Id).await?;
+        if let Some(Token) = self.Controls.lock().await.get(Id) {
+            Token.cancel();
         }
-        Ok(view)
+        Ok(View)
     }
 
-    pub(crate) async fn stop(&self) {
+    pub(crate) async fn Stop(&self) {
         {
-            let _gate = self.gate.lock().await;
-            self.shutdown.cancel();
-            self.tasks.close();
+            let _Gate = self.Gate.lock().await;
+            self.Shutdown.cancel();
+            self.Tasks.close();
         }
-        if tokio::time::timeout(Duration::from_secs(5), self.tasks.wait())
+        if tokio::time::timeout(Duration::from_secs(5), self.Tasks.wait())
             .await
             .is_err()
         {
@@ -405,45 +405,45 @@ impl ExecutionNode {
 }
 
 impl Host {
-    fn node(&self) -> Result<&Arc<ExecutionNode>> {
-        self.executionNode
+    fn Node(&self) -> Result<&Arc<ExecutionNode>> {
+        self.ExecutionNode
             .as_ref()
-            .ok_or_else(|| Fault::new("execution.disabled", "This Host has no execution node"))
+            .ok_or_else(|| Fault::New("Execution.Disabled", "This Host has no execution node"))
     }
 
-    pub async fn prepareExecution(
+    pub async fn PrepareExecution(
         &self,
-        caller: &Caller,
-        draft: &ExecutionDraft,
+        Caller: &Caller,
+        Draft: &ExecutionDraft,
     ) -> Result<ExecutionPreparation> {
-        self.node()?.prepare(caller, draft).await
+        self.Node()?.Prepare(Caller, Draft).await
     }
-    pub async fn acceptExecution(
+    pub async fn AcceptExecution(
         &self,
-        caller: &Caller,
-        ticket: &ExecutionTicket,
+        Caller: &Caller,
+        Ticket: &ExecutionTicket,
     ) -> Result<ExecutionView> {
-        self.node()?.accept(caller, ticket).await
+        self.Node()?.Accept(Caller, Ticket).await
     }
-    pub async fn getExecution(&self, caller: &Caller, id: &str) -> Result<ExecutionView> {
-        self.node()?.get(caller, id).await
+    pub async fn GetExecution(&self, Caller: &Caller, Id: &str) -> Result<ExecutionView> {
+        self.Node()?.Get(Caller, Id).await
     }
-    pub async fn renewExecution(&self, caller: &Caller, id: &str) -> Result<ExecutionView> {
-        self.node()?.renew(caller, id).await
+    pub async fn RenewExecution(&self, Caller: &Caller, Id: &str) -> Result<ExecutionView> {
+        self.Node()?.Renew(Caller, Id).await
     }
-    pub async fn cancelExecution(&self, caller: &Caller, id: &str) -> Result<ExecutionView> {
-        self.node()?.cancel(caller, id).await
+    pub async fn CancelExecution(&self, Caller: &Caller, Id: &str) -> Result<ExecutionView> {
+        self.Node()?.Cancel(Caller, Id).await
     }
 }
 
-pub(crate) async fn assemble(
-    config: &HostConfig,
-    tools: Arc<Tools>,
-    store: &Store,
+pub(crate) async fn Assemble(
+    Config: &HostConfig,
+    Tools: Arc<Tools>,
+    Store: &Store,
 ) -> Result<Option<Arc<ExecutionNode>>> {
-    match &config.executionNode {
-        Some(config) => Ok(Some(
-            ExecutionNode::open(config.clone(), tools, store.clone()).await?,
+    match &Config.ExecutionNode {
+        Some(Config) => Ok(Some(
+            ExecutionNode::Open(Config.clone(), Tools, Store.clone()).await?,
         )),
         None => Ok(None),
     }

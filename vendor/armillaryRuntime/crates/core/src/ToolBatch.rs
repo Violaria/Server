@@ -3,7 +3,7 @@ use crate::Hooks::HookVerdict;
 use crate::*;
 use ArmillaryKernel::ToolDispatch::{Completion, ExecutionPort, FailureResult, PreparedCall};
 
-const MAX_PARALLEL_READS: usize = 8;
+const MaxParallelReads: usize = 8;
 
 enum Admitted {
     Saved(Box<ToolResult>),
@@ -13,338 +13,338 @@ enum Admitted {
 
 /// A call's durable result, with the failure behind it and what its hooks say.
 struct Invoked {
-    result: ToolResult,
-    failure: Option<Fault>,
-    notices: Vec<HookNotice>,
+    Result: ToolResult,
+    Failure: Option<Fault>,
+    Notices: Vec<HookNotice>,
 }
 impl Invoked {
     /// A result this batch did not produce by invoking the tool.
-    fn settled(result: ToolResult) -> Self {
+    fn Settled(Result: ToolResult) -> Self {
         Self {
-            result,
-            failure: None,
-            notices: vec![],
+            Result,
+            Failure: None,
+            Notices: vec![],
         }
     }
 }
 
 impl Runtime {
-    fn pinnedSpec(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        if !context
-            .snapshot
-            .recipe
-            .permissions
-            .allowedTools
-            .contains(&call.name)
+    fn PinnedSpec(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        if !Context
+            .Snapshot
+            .Recipe
+            .Permissions
+            .AllowedTools
+            .contains(&Call.Name)
         {
-            return Err(Fault::new(
-                "permission.denied",
+            return Err(Fault::New(
+                "Permission.Denied",
                 "Tool is not allowed by the recipe",
             ));
         }
-        let pinned = pinnedDefinition(context, call);
-        if let Some(pinned) = pinned {
-            pinned.attributes.requireApproval(
-                &call.name,
-                &context.snapshot.recipe.permissions.requireApproval,
+        let Pinned = PinnedDefinition(Context, Call);
+        if let Some(Pinned) = Pinned {
+            Pinned.Attributes.RequireApproval(
+                &Call.Name,
+                &Context.Snapshot.Recipe.Permissions.RequireApproval,
             )?;
         }
-        let current = self.tools.validateFor(context, call)?;
-        if pinned != Some(&current) {
-            return Err(Fault::new(
-                "tool.definitionChanged",
+        let Current = self.Tools.ValidateFor(Context, Call)?;
+        if Pinned != Some(&Current) {
+            return Err(Fault::New(
+                "Tool.DefinitionChanged",
                 "Tool no longer matches the Session snapshot",
             ));
         }
-        Ok(current)
+        Ok(Current)
     }
 
-    pub(crate) async fn executeCalls(
+    pub(crate) async fn ExecuteCalls(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        calls: &[ToolCall],
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Calls: &[ToolCall],
     ) -> Result<()> {
-        self.executeCallsWithFailures(context, journal, calls)
+        self.ExecuteCallsWithFailures(Context, Journal, Calls)
             .await
             .map(|_| ())
     }
-    pub(crate) async fn executeCallsWithFailures(
+    pub(crate) async fn ExecuteCallsWithFailures(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        calls: &[ToolCall],
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Calls: &[ToolCall],
     ) -> Result<Vec<Fault>> {
-        self.executeBatch(context, journal, calls, None, None).await
+        self.ExecuteBatch(Context, Journal, Calls, None, None).await
     }
-    pub(crate) async fn executeWorkflowCall(
+    pub(crate) async fn ExecuteWorkflowCall(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        call: &ToolCall,
-        workflow: &WorkflowRunInput,
-        parkedCall: Option<&str>,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Call: &ToolCall,
+        Workflow: &WorkflowRunInput,
+        ParkedCall: Option<&str>,
     ) -> Result<()> {
-        self.executeBatch(
-            context,
-            journal,
-            std::slice::from_ref(call),
-            Some(workflow),
-            parkedCall,
+        self.ExecuteBatch(
+            Context,
+            Journal,
+            std::slice::from_ref(Call),
+            Some(Workflow),
+            ParkedCall,
         )
         .await
         .map(|_| ())
     }
-    pub(crate) async fn executeBatch(
+    pub(crate) async fn ExecuteBatch(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        calls: &[ToolCall],
-        submission: Option<&WorkflowRunInput>,
-        parkedCall: Option<&str>,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Calls: &[ToolCall],
+        Submission: Option<&WorkflowRunInput>,
+        ParkedCall: Option<&str>,
     ) -> Result<Vec<Fault>> {
-        let mut failures = Vec::new();
-        let mut notices = Vec::new();
-        let mut next = 0;
-        while next < calls.len() {
-            context.control.safePoint(journal).await?;
-            let start = next;
-            let readOnly = |call: &ToolCall| {
-                self.pinnedSpec(context, call)
-                    .is_ok_and(|spec| spec.sideEffect == SideEffect::None)
+        let mut Failures = Vec::new();
+        let mut Notices = Vec::new();
+        let mut Next = 0;
+        while Next < Calls.len() {
+            Context.Control.SafePoint(Journal).await?;
+            let Start = Next;
+            let ReadOnly = |Call: &ToolCall| {
+                self.PinnedSpec(Context, Call)
+                    .is_ok_and(|Spec| Spec.SideEffect == SideEffect::None)
             };
-            next += 1;
-            if readOnly(&calls[start]) {
-                while next < calls.len()
-                    && next - start < MAX_PARALLEL_READS
-                    && readOnly(&calls[next])
+            Next += 1;
+            if ReadOnly(&Calls[Start]) {
+                while Next < Calls.len()
+                    && Next - Start < MaxParallelReads
+                    && ReadOnly(&Calls[Next])
                 {
-                    next += 1;
+                    Next += 1;
                 }
             }
-            let mut admitted = Vec::new();
-            for call in &calls[start..next] {
-                context.control.safePoint(journal).await?;
-                if let Some(result) = journal.savedCall(call).await? {
-                    admitted.push(Admitted::Saved(Box::new(result)));
+            let mut Admitted = Vec::new();
+            for Call in &Calls[Start..Next] {
+                Context.Control.SafePoint(Journal).await?;
+                if let Some(Result) = Journal.SavedCall(Call).await? {
+                    Admitted.push(Admitted::Saved(Box::new(Result)));
                     continue;
                 }
-                let attributes = recordedAttributes(context, call);
-                let prepared = match self.pinnedSpec(context, call) {
-                    Err(error) => Err(error),
-                    Ok(spec)
-                        if spec.sideEffect != SideEffect::None && journal.planning().await? =>
+                let Attributes = RecordedAttributes(Context, Call);
+                let Prepared = match self.PinnedSpec(Context, Call) {
+                    Err(Error) => Err(Error),
+                    Ok(Spec)
+                        if Spec.SideEffect != SideEffect::None && Journal.Planning().await? =>
                     {
-                        Err(Fault::new(
-                            "permission.planMode",
+                        Err(Fault::New(
+                            "Permission.PlanMode",
                             "Plan mode is on; present the plan with ExitPlanMode first",
                         ))
                     }
-                    Ok(_) => self.prepareCall(context, call).await?,
+                    Ok(_) => self.PrepareCall(Context, Call).await?,
                 };
-                let decision = match prepared {
-                    Err(error) => Err(error),
-                    Ok((preview, hook)) => {
-                        if let Some(value) = &preview {
-                            validatePreview(value)?;
+                let Decision = match Prepared {
+                    Err(Error) => Err(Error),
+                    Ok((Preview, Hook)) => {
+                        if let Some(Value) = &Preview {
+                            ValidatePreview(Value)?;
                         }
-                        let confirmation = submission.and_then(|w| w.confirmationDigest.as_ref());
-                        if let Some(expected) = confirmation {
-                            let Some(ToolPreview::Job(plan)) = &preview else {
-                                return Err(Fault::new(
-                                    "job.preview",
+                        let Confirmation = Submission.and_then(|W| W.ConfirmationDigest.as_ref());
+                        if let Some(Expected) = Confirmation {
+                            let Some(ToolPreview::Job(Plan)) = &Preview else {
+                                return Err(Fault::New(
+                                    "Job.Preview",
                                     "Workflow confirmation requires a Job plan",
                                 ));
                             };
-                            let current = crate::Engine::workflowConfirmation(
-                                &context.sessionId,
-                                &context.workspaceId,
-                                context.snapshot.workspaceFingerprint.as_deref(),
-                                plan,
+                            let Current = crate::Engine::WorkflowConfirmation(
+                                &Context.SessionId,
+                                &Context.WorkspaceId,
+                                Context.Snapshot.WorkspaceFingerprint.as_deref(),
+                                Plan,
                             );
-                            crate::Engine::checkWorkflowConfirmation(expected, &current)?;
+                            crate::Engine::CheckWorkflowConfirmation(Expected, &Current)?;
                         }
-                        let approved = context
-                            .snapshot
-                            .recipe
-                            .permissions
-                            .requireApproval
-                            .contains(&call.name);
-                        if (approved && confirmation.is_none())
-                            || hook.is_some()
-                            || parkedCall == Some(call.id.as_str())
+                        let Approved = Context
+                            .Snapshot
+                            .Recipe
+                            .Permissions
+                            .RequireApproval
+                            .contains(&Call.Name);
+                        if (Approved && Confirmation.is_none())
+                            || Hook.is_some()
+                            || ParkedCall == Some(Call.Id.as_str())
                         {
-                            let mut reviewed = preview;
+                            let mut Reviewed = Preview;
                             loop {
-                                let hook = hook.as_ref();
-                                let judgment =
-                                    if journal.judges(call, reviewed.as_ref(), hook).await? {
+                                let Hook = Hook.as_ref();
+                                let Judgment =
+                                    if Journal.Judges(Call, Reviewed.as_ref(), Hook).await? {
                                         Some(
-                                            self.judge(context, journal, call, reviewed.as_ref())
+                                            self.Judge(Context, Journal, Call, Reviewed.as_ref())
                                                 .await?,
                                         )
                                     } else {
                                         None
                                     };
-                                if !journal
-                                    .approvalForTurn(
-                                        context,
-                                        calls,
-                                        call,
-                                        reviewed.as_ref(),
-                                        &attributes,
+                                if !Journal
+                                    .ApprovalForTurn(
+                                        Context,
+                                        Calls,
+                                        Call,
+                                        Reviewed.as_ref(),
+                                        &Attributes,
                                         ApprovalNotes {
-                                            hook,
-                                            judgment: judgment.as_ref(),
+                                            Hook,
+                                            Judgment: Judgment.as_ref(),
                                         },
                                     )
                                     .await?
                                 {
-                                    break Err(Fault::new(
-                                        "permission.denied",
+                                    break Err(Fault::New(
+                                        "Permission.Denied",
                                         "Tool approval was denied",
                                     ));
                                 }
-                                if reviewed.is_none() {
+                                if Reviewed.is_none() {
                                     break Ok(None);
                                 }
-                                match self.tools.prepare(context, call).await {
-                                    Ok(fresh) if fresh == reviewed => break Ok(fresh),
-                                    Ok(Some(fresh)) => {
-                                        validatePreview(&fresh)?;
-                                        reviewed = Some(fresh);
+                                match self.Tools.Prepare(Context, Call).await {
+                                    Ok(Fresh) if Fresh == Reviewed => break Ok(Fresh),
+                                    Ok(Some(Fresh)) => {
+                                        ValidatePreview(&Fresh)?;
+                                        Reviewed = Some(Fresh);
                                     }
                                     Ok(None) => {
-                                        break Err(Fault::new(
-                                            "approval.previewMismatch",
+                                        break Err(Fault::New(
+                                            "Approval.PreviewMismatch",
                                             "Approved preview is no longer available",
                                         ));
                                     }
-                                    Err(error) => break Err(error),
+                                    Err(Error) => break Err(Error),
                                 }
                             }
                         } else {
-                            Ok(preview)
+                            Ok(Preview)
                         }
                     }
                 };
-                admitted.push(match decision {
-                    Ok(preview) => Admitted::Invoke(preview.map(Box::new)),
-                    Err(error) => Admitted::Rejected(Box::new(
-                        reject(journal, call, error, &attributes).await?,
+                Admitted.push(match Decision {
+                    Ok(Preview) => Admitted::Invoke(Preview.map(Box::new)),
+                    Err(Error) => Admitted::Rejected(Box::new(
+                        Reject(Journal, Call, Error, &Attributes).await?,
                     )),
                 });
             }
             // Each future saves its result before join_all waits for slower siblings.
             // Only this read batch overlaps; effects each occupy their own batch.
-            let jobs =
-                calls[start..next]
+            let Jobs =
+                Calls[Start..Next]
                     .iter()
-                    .zip(admitted)
-                    .map(|(call, admission)| async move {
-                        match admission {
-                            Admitted::Rejected(result) | Admitted::Saved(result) => {
-                                Ok(Invoked::settled(*result))
+                    .zip(Admitted)
+                    .map(|(Call, Admission)| async move {
+                        match Admission {
+                            Admitted::Rejected(Result) | Admitted::Saved(Result) => {
+                                Ok(Invoked::Settled(*Result))
                             }
-                            Admitted::Invoke(preview) => {
-                                self.invokeOne(context, journal, call, preview.as_deref())
+                            Admitted::Invoke(Preview) => {
+                                self.InvokeOne(Context, Journal, Call, Preview.as_deref())
                                     .await
                             }
                         }
                     });
-            let outcomes = futures_util::future::join_all(jobs).await;
-            if let Some(error) = outcomes.iter().find_map(|outcome| outcome.as_ref().err()) {
+            let Outcomes = futures_util::future::join_all(Jobs).await;
+            if let Some(Error) = Outcomes.iter().find_map(|Outcome| Outcome.as_ref().err()) {
                 // Recovery must fill the missing result before later siblings enter
                 // the transcript. Their confirmed results are already durable.
-                return Err(error.clone());
+                return Err(Error.clone());
             }
-            for outcome in outcomes {
-                let outcome = outcome?;
-                if submission.is_none() {
-                    journal.finishCall(&outcome.result).await?;
+            for Outcome in Outcomes {
+                let Outcome = Outcome?;
+                if Submission.is_none() {
+                    Journal.FinishCall(&Outcome.Result).await?;
                 }
-                failures.extend(outcome.failure);
-                notices.extend(outcome.notices);
+                Failures.extend(Outcome.Failure);
+                Notices.extend(Outcome.Notices);
             }
         }
         // Results stay contiguous after the calls; what hooks say follows them.
-        self.appendNotices(context, journal, &notices).await?;
-        Ok(failures)
+        self.AppendNotices(Context, Journal, &Notices).await?;
+        Ok(Failures)
     }
 
     /// Puts an allowed call to the hooks, then prepares it. The outer error ends
     /// the execution; the inner one is the call's result.
-    async fn prepareCall(
+    async fn PrepareCall(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<Result<(Option<ToolPreview>, Option<HookNotice>)>> {
-        let hook = match self.hooks.preToolUse(context, call).await? {
-            HookVerdict::Refuse(fault) => return Ok(Err(fault)),
-            HookVerdict::Ask(notice) => Some(notice),
+        let Hook = match self.Hooks.PreToolUse(Context, Call).await? {
+            HookVerdict::Refuse(Fault) => return Ok(Err(Fault)),
+            HookVerdict::Ask(Notice) => Some(Notice),
             HookVerdict::Proceed => None,
         };
         Ok(self
-            .tools
-            .prepare(context, call)
+            .Tools
+            .Prepare(Context, Call)
             .await
-            .map(|preview| (preview, hook)))
+            .map(|Preview| (Preview, Hook)))
     }
 
-    async fn invokeOne(
+    async fn InvokeOne(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
     ) -> Result<Invoked> {
-        context.control.safePoint(journal).await?;
+        Context.Control.SafePoint(Journal).await?;
         // Approval and pause can take arbitrarily long: never trust earlier validation.
-        let spec = match self.pinnedSpec(context, call) {
-            Ok(spec) => spec,
-            Err(error) => {
-                return reject(journal, call, error, &recordedAttributes(context, call))
+        let Spec = match self.PinnedSpec(Context, Call) {
+            Ok(Spec) => Spec,
+            Err(Error) => {
+                return Reject(Journal, Call, Error, &RecordedAttributes(Context, Call))
                     .await
-                    .map(Invoked::settled);
+                    .map(Invoked::Settled);
             }
         };
-        let port = JournalDispatch {
+        let Port = JournalDispatch {
             Runtime: self,
-            Context: context,
-            Journal: journal,
+            Context: Context,
+            Journal: Journal,
         };
-        let prepared = PreparedCall {
-            Call: call,
-            Definition: &spec,
-            Preview: preview,
+        let Prepared = PreparedCall {
+            Call: Call,
+            Definition: &Spec,
+            Preview: Preview,
         };
-        let (result, failure) = match prepared.Dispatch(&port).await? {
-            Completion::Replay(saved) => return Ok(Invoked::settled(saved)),
+        let (Result, Failure) = match Prepared.Dispatch(&Port).await? {
+            Completion::Replay(Saved) => return Ok(Invoked::Settled(Saved)),
             Completion::Executed { Result, Failure } => (Result, Failure),
         };
-        let notices = self.hooks.postToolUse(context, call, &result).await?;
+        let Notices = self.Hooks.PostToolUse(Context, Call, &Result).await?;
         Ok(Invoked {
-            result,
-            failure,
-            notices,
+            Result,
+            Failure,
+            Notices,
         })
     }
 }
 
-fn pinnedDefinition<'a>(context: &'a SessionContext, call: &ToolCall) -> Option<&'a ToolSpec> {
-    context
-        .snapshot
-        .toolDefinitions
+fn PinnedDefinition<'a>(Context: &'a SessionContext, Call: &ToolCall) -> Option<&'a ToolSpec> {
+    Context
+        .Snapshot
+        .ToolDefinitions
         .iter()
-        .find(|spec| spec.name == call.name)
+        .find(|Spec| Spec.Name == Call.Name)
 }
 
 /// The attributes a call is recorded with: those of its pinned definition, or
 /// the plain ones under its own name when the Session pins no such tool.
-fn recordedAttributes(context: &SessionContext, call: &ToolCall) -> ToolAttributes {
-    pinnedDefinition(context, call).map_or_else(
-        || ToolAttributePolicy::plain(&call.name),
-        |spec| spec.attributes.clone(),
+fn RecordedAttributes(Context: &SessionContext, Call: &ToolCall) -> ToolAttributes {
+    PinnedDefinition(Context, Call).map_or_else(
+        || ToolAttributePolicy::Plain(&Call.Name),
+        |Spec| Spec.Attributes.clone(),
     )
 }
 
@@ -356,39 +356,39 @@ struct JournalDispatch<'a> {
 impl ExecutionPort for JournalDispatch<'_> {
     async fn Begin(&self, Prepared: &PreparedCall<'_>) -> Result<Option<ToolResult>> {
         self.Journal
-            .beginPreparedCall(
+            .BeginPreparedCall(
                 Prepared.Call,
-                &Prepared.Definition.sideEffect,
+                &Prepared.Definition.SideEffect,
                 Prepared.Preview,
-                &Prepared.Definition.attributes,
+                &Prepared.Definition.Attributes,
             )
             .await
     }
     async fn BeforeDriver(&self) -> Result<()> {
-        self.Context.control.safePoint(self.Journal).await
+        self.Context.Control.SafePoint(self.Journal).await
     }
     async fn Invoke(&self, Prepared: &PreparedCall<'_>) -> Result<ToolResult> {
         self.Runtime
-            .tools
-            .invokePrepared(self.Context, Prepared.Call, Prepared.Preview, self.Journal)
+            .Tools
+            .InvokePrepared(self.Context, Prepared.Call, Prepared.Preview, self.Journal)
             .await
     }
     fn RequiresReconciliation(&self, Definition: &ToolSpec) -> bool {
         self.Journal
-            .requiresEffectReconciliation(&Definition.sideEffect)
+            .RequiresEffectReconciliation(&Definition.SideEffect)
     }
     async fn Record(&self, Result: &ToolResult) -> crate::Result<()> {
-        self.Journal.recordCallResult(Result).await
+        self.Journal.RecordCallResult(Result).await
     }
 }
 
-async fn reject(
-    journal: &dyn Journal,
-    call: &ToolCall,
-    error: Fault,
-    attributes: &ToolAttributes,
+async fn Reject(
+    Journal: &dyn Journal,
+    Call: &ToolCall,
+    Error: Fault,
+    Attributes: &ToolAttributes,
 ) -> Result<ToolResult> {
-    let result = FailureResult(call, error);
-    journal.recordRejection(call, &result, attributes).await?;
-    Ok(result)
+    let Result = FailureResult(Call, Error);
+    Journal.RecordRejection(Call, &Result, Attributes).await?;
+    Ok(Result)
 }

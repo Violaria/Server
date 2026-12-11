@@ -2,389 +2,389 @@
 //! every candidate before resource admission. Rendering stays with the adapter.
 use crate::*;
 use ArmillaryCore::{
-    InferenceOwner, InferenceScope, SessionContext, ToolSpec,
     Gateway::Dispatch::{CapabilityDispatch, ModelDispatch, ModelRequestCheck},
+    InferenceOwner, InferenceScope, SessionContext, ToolSpec,
 };
 mod Remote;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
-fn refused(reason: GatewayRejection, code: &str) -> Fault {
-    Fault::new(
-        "gateway.candidateRejected",
+fn Refused(Reason: GatewayRejection, Code: &str) -> Fault {
+    Fault::New(
+        "Gateway.CandidateRejected",
         "Candidate does not support this inference request",
     )
-    .param("reason", json!(reason))
-    .param("cause", code)
+    .Param("Reason", json!(Reason))
+    .Param("Cause", Code)
 }
-pub fn rejection(error: &Fault) -> GatewayRejection {
+pub fn Rejection(Error: &Fault) -> GatewayRejection {
     // A fault that carries no rejection reason did not come from a candidate check: the candidate counts as unready.
-    serde_json::from_value(error.params["reason"].clone()).unwrap_or(GatewayRejection::Unready)
+    serde_json::from_value(Error.Params["Reason"].clone()).unwrap_or(GatewayRejection::Unready)
 }
-fn nativeFailure(error: Fault) -> Fault {
-    let reason = if error.code.starts_with("model.native") {
+fn NativeFailure(Error: Fault) -> Fault {
+    let Reason = if Error.Code.starts_with("Model.Native") {
         GatewayRejection::Continuation
-    } else if error.code.contains("profile") {
+    } else if Error.Code.contains("Profile") {
         GatewayRejection::NativeProfile
-    } else if error.code.contains("context") || error.code.starts_with("budget.") {
+    } else if Error.Code.contains("Context") || Error.Code.starts_with("Budget.") {
         GatewayRejection::Context
-    } else if error.code.ends_with(".preflightUnsupported")
-        || error.code == "driver.missing"
-        || error.code.ends_with(".driverChanged")
+    } else if Error.Code.ends_with(".PreflightUnsupported")
+        || Error.Code == "Driver.Missing"
+        || Error.Code.ends_with(".DriverChanged")
     {
         GatewayRejection::Unready
-    } else if error.code.contains("capability") {
+    } else if Error.Code.contains("Capability") {
         GatewayRejection::Capability
     } else {
         GatewayRejection::Parameters
     };
-    refused(reason, &error.code)
+    Refused(Reason, &Error.Code)
 }
-fn common(
-    target: &GatewayFrozenTarget,
-    policy: &GatewayPolicy,
-    requirements: &GatewayNativeRequirements,
+fn Common(
+    Target: &GatewayFrozenTarget,
+    Policy: &GatewayPolicy,
+    Requirements: &GatewayNativeRequirements,
 ) -> Result<()> {
-    ValidateDocument("GatewayFrozenTarget", &json!(target))
-        .map_err(|_| invalid("Frozen candidate does not match the protocol"))?;
-    ValidateDocument("GatewayNativeRequirements", &json!(requirements)).map_err(invalid)?;
-    ValidateDocument("GatewayPolicy", &json!(policy)).map_err(invalid)?;
-    let instance = instancePolicy(target);
-    if !instance.enabled {
-        return Err(refused(
+    ValidateDocument("GatewayFrozenTarget", &json!(Target))
+        .map_err(|_| Invalid("Frozen candidate does not match the protocol"))?;
+    ValidateDocument("GatewayNativeRequirements", &json!(Requirements)).map_err(Invalid)?;
+    ValidateDocument("GatewayPolicy", &json!(Policy)).map_err(Invalid)?;
+    let Instance = InstancePolicy(Target);
+    if !Instance.Enabled {
+        return Err(Refused(
             GatewayRejection::Disabled,
-            "gateway.instanceDisabled",
+            "Gateway.InstanceDisabled",
         ));
     }
     // A policy belongs to an instance ID and serves every revision of it.
-    if instance.instance.id != targetIdentity(target).instance.id {
-        return Err(invalid("Candidate policy does not own its instance"));
+    if Instance.Instance.Id != TargetIdentity(Target).Instance.Id {
+        return Err(Invalid("Candidate policy does not own its instance"));
     }
     Ok(())
 }
 
 /// Queue bounds of one fixed-target admission.
 pub struct FixedQueue {
-    pub maxQueueMs: u64,
-    pub maxQueued: u64,
+    pub MaxQueueMs: u64,
+    pub MaxQueued: u64,
 }
 /// Admission terms of a fixed target: a binding, capability or instance that
 /// no Route maps.
 pub struct FixedAdmission {
-    pub instancePolicy: GatewayInstancePolicy,
-    pub policy: GatewayPolicy,
+    pub InstancePolicy: GatewayInstancePolicy,
+    pub Policy: GatewayPolicy,
     /// The published instance policy revision, recorded in the route decision.
-    pub published: Option<VersionRef>,
+    pub Published: Option<VersionRef>,
 }
 /// The fixed-target rule. The call is admitted to exactly its own instance:
 /// one attempt and no alternative endpoint. An instance without a published
 /// policy is enabled.
-pub fn fixedAdmission(
-    instance: &VersionRef,
-    published: Option<GatewayInstancePolicy>,
-    queue: FixedQueue,
+pub fn FixedAdmission(
+    Instance: &VersionRef,
+    Published: Option<GatewayInstancePolicy>,
+    Queue: FixedQueue,
 ) -> FixedAdmission {
-    let reference = published
+    let Reference = Published
         .as_ref()
-        .map(|policy| version(&policy.id, policy.revision));
+        .map(|Policy| Version(&Policy.Id, Policy.Revision));
     // An instance without a published policy is admitted under the fixed rule stated above.
-    let instancePolicy = published.unwrap_or_else(|| GatewayInstancePolicy {
-        id: "fixed".into(),
-        revision: 1,
-        instance: instance.clone(),
-        enabled: true,
-        quotaGroup: None,
-        circuit: None,
-        probe: None,
+    let InstancePolicy = Published.unwrap_or_else(|| GatewayInstancePolicy {
+        Id: "fixed".into(),
+        Revision: 1,
+        Instance: Instance.clone(),
+        Enabled: true,
+        QuotaGroup: None,
+        Circuit: None,
+        Probe: None,
     });
-    let policy = GatewayPolicy {
-        id: "fixed".into(),
-        revision: 1,
-        retry: GatewayRetryPolicy {
-            maxAttempts: 1,
-            allowFallback: false,
-            backoffMs: None,
+    let Policy = GatewayPolicy {
+        Id: "fixed".into(),
+        Revision: 1,
+        Retry: GatewayRetryPolicy {
+            MaxAttempts: 1,
+            AllowFallback: false,
+            BackoffMs: None,
         },
-        maxQueueMs: queue.maxQueueMs,
-        maxQueued: queue.maxQueued,
+        MaxQueueMs: Queue.MaxQueueMs,
+        MaxQueued: Queue.MaxQueued,
     };
     FixedAdmission {
-        instancePolicy,
-        policy,
-        published: reference,
+        InstancePolicy,
+        Policy,
+        Published: Reference,
     }
 }
 
 /// An owned request cannot be edited between measurement and generation.
 /// Uses of a provider tool assumed for a cost quota when its declaration sets no limit.
-pub const PROVIDER_TOOL_USES: u64 = 5;
+pub const ProviderToolUses: u64 = 5;
 pub struct PreparedModel {
-    pub(crate) backend: Arc<dyn ModelDispatch>,
-    pub(crate) scope: InferenceScope,
-    pub(crate) originalRequest: Option<ArmillaryCore::Gateway::Operations::RemoteModelRequest>,
-    pub(crate) messages: Vec<Message>,
-    pub(crate) tools: Vec<ToolSpec>,
-    pub(crate) check: ModelRequestCheck,
-    pub(crate) inputDigest: String,
-    pub(crate) target: GatewayTargetIdentity,
-    pub(crate) policy: GatewayPolicy,
-    pub(crate) frozen: GatewayFrozenTarget,
-    pub(crate) requirements: GatewayNativeRequirements,
-    pub(crate) measurement: std::sync::Mutex<Option<ContextMeasurement>>,
+    pub(crate) Backend: Arc<dyn ModelDispatch>,
+    pub(crate) Scope: InferenceScope,
+    pub(crate) OriginalRequest: Option<ArmillaryCore::Gateway::Operations::RemoteModelRequest>,
+    pub(crate) Messages: Vec<Message>,
+    pub(crate) Tools: Vec<ToolSpec>,
+    pub(crate) Check: ModelRequestCheck,
+    pub(crate) InputDigest: String,
+    pub(crate) Target: GatewayTargetIdentity,
+    pub(crate) Policy: GatewayPolicy,
+    pub(crate) Frozen: GatewayFrozenTarget,
+    pub(crate) Requirements: GatewayNativeRequirements,
+    pub(crate) Measurement: std::sync::Mutex<Option<ContextMeasurement>>,
 }
 pub struct ModelInput<'a> {
-    pub owner: InferenceOwner<'a>,
-    pub messages: &'a [Message],
-    pub tools: &'a [ToolSpec],
-    pub remaining: u64,
+    pub Owner: InferenceOwner<'a>,
+    pub Messages: &'a [Message],
+    pub Tools: &'a [ToolSpec],
+    pub Remaining: u64,
 }
 
 /// Every candidate is checked by the same adapter-backed path. Rejections carry
 /// stable reasons; raw provider parameters are never copied into error messages.
 pub struct ModelPool {
-    pub admissions: Vec<CandidateAdmission>,
-    pub prepared: BTreeMap<String, PreparedModel>,
+    pub Admissions: Vec<CandidateAdmission>,
+    pub Prepared: BTreeMap<String, PreparedModel>,
 }
 impl ModelPool {
-    pub fn effectiveRequestDigests(&self) -> BTreeMap<String, String> {
-        self.prepared
+    pub fn EffectiveRequestDigests(&self) -> BTreeMap<String, String> {
+        self.Prepared
             .iter()
-            .map(|(id, prepared)| (id.clone(), prepared.check.digest.clone()))
+            .map(|(Id, Prepared)| (Id.clone(), Prepared.Check.Digest.clone()))
             .collect()
     }
 }
-pub fn admitModelRoute(
-    backend: Arc<dyn ModelDispatch>,
-    snapshot: &GatewayRouteSnapshot,
-    input: ModelInput<'_>,
+pub fn AdmitModelRoute(
+    Backend: Arc<dyn ModelDispatch>,
+    Snapshot: &GatewayRouteSnapshot,
+    Input: ModelInput<'_>,
 ) -> Result<ModelPool> {
-    validateSnapshot(snapshot)?;
-    let mut pool = ModelPool {
-        admissions: vec![],
-        prepared: BTreeMap::new(),
+    ValidateSnapshot(Snapshot)?;
+    let mut Pool = ModelPool {
+        Admissions: vec![],
+        Prepared: BTreeMap::new(),
     };
-    for target in &snapshot.targets {
-        let id = targetId(target).to_owned();
-        let outcome = match target {
-            GatewayFrozenTarget::Model(target) => PreparedModel::admit(
-                backend.clone(),
-                target,
-                &snapshot.policy,
-                &snapshot.route.requirements,
+    for Target in &Snapshot.Targets {
+        let Id = TargetId(Target).to_owned();
+        let Outcome = match Target {
+            GatewayFrozenTarget::Model(Target) => PreparedModel::Admit(
+                Backend.clone(),
+                Target,
+                &Snapshot.Policy,
+                &Snapshot.Route.Requirements,
                 ModelInput {
-                    owner: input.owner,
-                    messages: input.messages,
-                    tools: input.tools,
-                    remaining: input.remaining,
+                    Owner: Input.Owner,
+                    Messages: Input.Messages,
+                    Tools: Input.Tools,
+                    Remaining: Input.Remaining,
                 },
             ),
-            _ => Err(refused(GatewayRejection::Capability, "model.targetKind")),
+            _ => Err(Refused(GatewayRejection::Capability, "Model.TargetKind")),
         };
-        let reason = match outcome {
-            Ok(value) => {
-                pool.prepared.insert(id.clone(), value);
+        let Reason = match Outcome {
+            Ok(Value) => {
+                Pool.Prepared.insert(Id.clone(), Value);
                 None
             }
-            Err(error) => Some(rejection(&error)),
+            Err(Error) => Some(Rejection(&Error)),
         };
-        pool.admissions.push(CandidateAdmission {
-            id,
-            rejection: reason,
+        Pool.Admissions.push(CandidateAdmission {
+            Id,
+            Rejection: Reason,
         });
     }
-    Ok(pool)
+    Ok(Pool)
 }
 impl PreparedModel {
-    pub fn admit(
-        backend: Arc<dyn ModelDispatch>,
-        target: &GatewayFrozenModelTarget,
-        policy: &GatewayPolicy,
-        requirements: &GatewayNativeRequirements,
-        input: ModelInput<'_>,
+    pub fn Admit(
+        Backend: Arc<dyn ModelDispatch>,
+        Target: &GatewayFrozenModelTarget,
+        Policy: &GatewayPolicy,
+        Requirements: &GatewayNativeRequirements,
+        Input: ModelInput<'_>,
     ) -> Result<Self> {
-        let frozen = GatewayFrozenTarget::Model(target.clone());
-        common(&frozen, policy, requirements)?;
-        let identity = targetIdentity(&frozen);
-        let info = backend
-            .driverInfo(&identity.driver)
-            .map_err(nativeFailure)?;
-        if info.digest != target.driverDigest {
-            return Err(refused(GatewayRejection::Unready, "model.driverChanged"));
+        let Frozen = GatewayFrozenTarget::Model(Target.clone());
+        Common(&Frozen, Policy, Requirements)?;
+        let Identity = TargetIdentity(&Frozen);
+        let Info = Backend
+            .DriverInfo(&Identity.Driver)
+            .map_err(NativeFailure)?;
+        if Info.Digest != Target.DriverDigest {
+            return Err(Refused(GatewayRejection::Unready, "Model.DriverChanged"));
         }
-        if requirements.embeddingFingerprint.is_some()
-            || requirements.capabilities.iter().any(|capability| {
-                !target.model.binding.capabilities.contains(capability)
-                    || !info.manifest.capabilities.contains(capability)
+        if Requirements.EmbeddingFingerprint.is_some()
+            || Requirements.Capabilities.iter().any(|Capability| {
+                !Target.Model.Binding.Capabilities.contains(Capability)
+                    || !Info.Manifest.Capabilities.contains(Capability)
             })
         {
-            return Err(refused(GatewayRejection::Capability, "model.capability"));
+            return Err(Refused(GatewayRejection::Capability, "Model.Capability"));
         }
-        if !requirements.profiles.is_empty()
-            && identity
-                .profile
+        if !Requirements.Profiles.is_empty()
+            && Identity
+                .Profile
                 .as_ref()
-                .is_none_or(|profile| !requirements.profiles.contains(profile))
+                .is_none_or(|Profile| !Requirements.Profiles.contains(Profile))
         {
-            return Err(refused(GatewayRejection::NativeProfile, "model.profile"));
+            return Err(Refused(GatewayRejection::NativeProfile, "Model.Profile"));
         }
-        if requirements
-            .continuationFormats
+        if Requirements
+            .ContinuationFormats
             .iter()
-            .any(|format| !info.nativeFormats.contains(format))
+            .any(|Format| !Info.NativeFormats.contains(Format))
         {
-            return Err(refused(
+            return Err(Refused(
                 GatewayRejection::Continuation,
-                "model.nativeFormat",
+                "Model.NativeFormat",
             ));
         }
-        if requirements
-            .minimumContextTokens
-            .is_some_and(|tokens| target.model.binding.contextTokens < tokens)
+        if Requirements
+            .MinimumContextTokens
+            .is_some_and(|Tokens| Target.Model.Binding.ContextTokens < Tokens)
         {
-            return Err(refused(GatewayRejection::Context, "model.contextCapacity"));
+            return Err(Refused(GatewayRejection::Context, "Model.ContextCapacity"));
         }
-        if matches!(input.owner, InferenceOwner::Call(_))
-            && identity.profile.as_deref() == Some("background")
+        if matches!(Input.Owner, InferenceOwner::Call(_))
+            && Identity.Profile.as_deref() == Some("Background")
         {
             // A direct call has no Session to recover a background operation into.
-            return Err(refused(GatewayRejection::NativeProfile, "model.profile"));
+            return Err(Refused(GatewayRejection::NativeProfile, "Model.Profile"));
         }
-        let scope = input
-            .owner
-            .withModel(&target.model.binding, &target.model.instance);
-        let check = backend
-            .checkRequest(
-                &scope.inference(),
-                input.messages,
-                input.tools,
-                input.remaining,
+        let Scope = Input
+            .Owner
+            .WithModel(&Target.Model.Binding, &Target.Model.Instance);
+        let Check = Backend
+            .CheckRequest(
+                &Scope.Inference(),
+                Input.Messages,
+                Input.Tools,
+                Input.Remaining,
             )
-            .map_err(nativeFailure)?;
-        check.validate(input.remaining.min(target.model.binding.maxOutputTokens))?;
-        if check.contextOutputTokens() > target.model.binding.contextTokens {
-            return Err(refused(GatewayRejection::Context, "model.contextCapacity"));
+            .map_err(NativeFailure)?;
+        Check.Validate(Input.Remaining.min(Target.Model.Binding.MaxOutputTokens))?;
+        if Check.ContextOutputTokens() > Target.Model.Binding.ContextTokens {
+            return Err(Refused(GatewayRejection::Context, "Model.ContextCapacity"));
         }
-        let (originalRequest, inputDigest) = match input.owner {
-            InferenceOwner::Session(context) => {
-                let request = ArmillaryCore::Inference::ModelRequest {
-                    context,
-                    messages: input.messages,
-                    tools: input.tools,
-                    remainingTokens: input.remaining,
+        let (OriginalRequest, InputDigest) = match Input.Owner {
+            InferenceOwner::Session(Context) => {
+                let Request = ArmillaryCore::Inference::ModelRequest {
+                    Context,
+                    Messages: Input.Messages,
+                    Tools: Input.Tools,
+                    RemainingTokens: Input.Remaining,
                 };
                 (
-                    (identity.profile.as_deref() == Some("background")).then(|| {
-                        ArmillaryCore::Gateway::Operations::RemoteModelRequest::capture(request)
+                    (Identity.Profile.as_deref() == Some("Background")).then(|| {
+                        ArmillaryCore::Gateway::Operations::RemoteModelRequest::Capture(Request)
                     }),
-                    request.digest(),
+                    Request.Digest(),
                 )
             }
-            InferenceOwner::Call(call) => (
+            InferenceOwner::Call(Call) => (
                 None,
-                ArmillaryCore::StableJson::digest(&serde_json::json!({
-                    "call": call.callId, "principal": call.principalId, "system": call.system,
-                    "controls": call.controls, "messages": input.messages, "tools": input.tools,
-                    "remaining": input.remaining,
+                ArmillaryCore::StableJson::Digest(&serde_json::json!({
+                    "Call": Call.CallId, "Principal": Call.PrincipalId, "System": Call.System,
+                    "Controls": Call.Controls, "Messages": Input.Messages, "Tools": Input.Tools,
+                    "Remaining": Input.Remaining,
                 })),
             ),
         };
-        let prepared = Self {
-            backend,
-            scope,
-            originalRequest,
-            messages: input.messages.to_vec(),
-            tools: input.tools.to_vec(),
-            check,
-            inputDigest,
-            target: identity,
-            policy: policy.clone(),
-            frozen,
-            requirements: requirements.clone(),
-            measurement: std::sync::Mutex::new(None),
+        let Prepared = Self {
+            Backend,
+            Scope,
+            OriginalRequest,
+            Messages: Input.Messages.to_vec(),
+            Tools: Input.Tools.to_vec(),
+            Check,
+            InputDigest,
+            Target: Identity,
+            Policy: Policy.clone(),
+            Frozen,
+            Requirements: Requirements.clone(),
+            Measurement: std::sync::Mutex::new(None),
         };
-        prepared.recheck()?;
-        Ok(prepared)
+        Prepared.Recheck()?;
+        Ok(Prepared)
     }
-    pub fn modelSelection(&self) -> Option<&ArmillaryCore::Gateway::Selection::ModelSelection> {
-        self.scope.inference().gatewaySelection
+    pub fn ModelSelection(&self) -> Option<&ArmillaryCore::Gateway::Selection::ModelSelection> {
+        self.Scope.Inference().GatewaySelection
     }
     /// The Session of a background operation; only a Session can own one.
-    pub(crate) fn remoteSession(&self) -> Result<&SessionContext> {
-        self.scope.session().ok_or_else(|| {
-            Fault::new(
-                "model.operationUnsupported",
+    pub(crate) fn RemoteSession(&self) -> Result<&SessionContext> {
+        self.Scope.BoundSession().ok_or_else(|| {
+            Fault::New(
+                "Model.OperationUnsupported",
                 "Only a Session owns a background model operation",
             )
         })
     }
-    pub fn target(&self) -> &GatewayTargetIdentity {
-        &self.target
+    pub fn Target(&self) -> &GatewayTargetIdentity {
+        &self.Target
     }
-    pub fn requestDigest(&self) -> &str {
-        &self.inputDigest
+    pub fn RequestDigest(&self) -> &str {
+        &self.InputDigest
     }
-    pub fn effectiveRequestDigest(&self) -> &str {
-        &self.check.digest
+    pub fn EffectiveRequestDigest(&self) -> &str {
+        &self.Check.Digest
     }
-    pub fn outputTokens(&self) -> u64 {
-        self.check.outputTokens
+    pub fn OutputTokens(&self) -> u64 {
+        self.Check.OutputTokens
     }
     /// The most uses of each priced kind of provider tool this request
     /// declares, by usage metric: the declaration's `max_uses`, or
-    /// `PROVIDER_TOOL_USES` where the provider takes no limit.
-    pub fn providerToolUses(&self) -> std::collections::BTreeMap<String, u64> {
-        let context = self.scope.inference();
-        let mut uses = std::collections::BTreeMap::new();
-        if context.modelTools == ArmillaryCore::NativeTools::ModelToolMode::Disabled {
-            return uses;
+    /// `ProviderToolUses` where the provider takes no limit.
+    pub fn ProviderToolUses(&self) -> std::collections::BTreeMap<String, u64> {
+        let Context = self.Scope.Inference();
+        let mut Uses = std::collections::BTreeMap::new();
+        if Context.ModelTools == ArmillaryCore::NativeTools::ModelToolMode::Disabled {
+            return Uses;
         }
-        for tool in context.binding.parameters["tools"]
+        for Tool in Context.Binding.Parameters["tools"]
             .as_array()
             .into_iter()
             .flatten()
         {
-            let Some(fields) = tool.as_object() else {
+            let Some(Fields) = Tool.as_object() else {
                 continue;
             };
-            let name = fields
+            let Name = Fields
                 .get("name")
-                .or_else(|| fields.get("type"))
+                .or_else(|| Fields.get("type"))
                 .and_then(serde_json::Value::as_str)
-                .or_else(|| fields.keys().next().map(String::as_str))
+                .or_else(|| Fields.keys().next().map(String::as_str))
                 .unwrap_or_default();
-            let metric = if name.starts_with("web_search")
-                || ["googleSearch", "google_search", "deepseek_web_search"].contains(&name)
+            let Metric = if Name.starts_with("web_search")
+                || ["googleSearch", "google_search", "deepseek_web_search"].contains(&Name)
             {
-                "webSearch"
-            } else if name.starts_with("web_fetch")
-                || ["urlContext", "url_context", "deepseek_read_url"].contains(&name)
+                "WebSearch"
+            } else if Name.starts_with("web_fetch")
+                || ["urlContext", "url_context", "deepseek_read_url"].contains(&Name)
             {
-                "webFetch"
-            } else if name == "code_interpreter" {
+                "WebFetch"
+            } else if Name == "code_interpreter" {
                 // OpenAI bills each container session the code interpreter opens.
-                "codeContainers"
+                "CodeContainers"
             } else {
                 continue;
             };
-            let limit = fields
+            let Limit = Fields
                 .get("max_uses")
                 .and_then(serde_json::Value::as_u64)
-                .unwrap_or(PROVIDER_TOOL_USES);
-            *uses.entry(metric.to_owned()).or_default() += limit;
+                .unwrap_or(ProviderToolUses);
+            *Uses.entry(Metric.to_owned()).or_default() += Limit;
         }
-        uses
+        Uses
     }
-    pub(crate) fn recheck(&self) -> Result<()> {
-        if self.backend.driverInfo(&self.target.driver)?.digest != self.target.driverDigest
-            || self.backend.checkRequest(
-                &self.scope.inference(),
-                &self.messages,
-                &self.tools,
-                self.check.outputTokens,
-            )? != self.check
+    pub(crate) fn Recheck(&self) -> Result<()> {
+        if self.Backend.DriverInfo(&self.Target.Driver)?.Digest != self.Target.DriverDigest
+            || self.Backend.CheckRequest(
+                &self.Scope.Inference(),
+                &self.Messages,
+                &self.Tools,
+                self.Check.OutputTokens,
+            )? != self.Check
         {
-            return Err(Fault::new(
-                "gateway.requestChanged",
+            return Err(Fault::New(
+                "Gateway.RequestChanged",
                 "Native request or driver changed after admission",
             ));
         }
@@ -393,165 +393,165 @@ impl PreparedModel {
 }
 
 pub struct PreparedCapability {
-    pub(crate) backend: Arc<dyn CapabilityDispatch>,
-    pub(crate) resolved: ResolvedCapability,
-    pub(crate) context: Option<SessionContext>,
-    pub(crate) cancel: CancellationToken,
-    pub(crate) input: serde_json::Value,
-    pub(crate) digest: String,
-    pub(crate) inputDigest: String,
-    pub(crate) target: GatewayTargetIdentity,
-    pub(crate) policy: GatewayPolicy,
-    pub(crate) frozen: GatewayFrozenTarget,
-    pub(crate) requirements: GatewayNativeRequirements,
+    pub(crate) Backend: Arc<dyn CapabilityDispatch>,
+    pub(crate) Resolved: ResolvedCapability,
+    pub(crate) Context: Option<SessionContext>,
+    pub(crate) Cancel: CancellationToken,
+    pub(crate) Input: serde_json::Value,
+    pub(crate) Digest: String,
+    pub(crate) InputDigest: String,
+    pub(crate) Target: GatewayTargetIdentity,
+    pub(crate) Policy: GatewayPolicy,
+    pub(crate) Frozen: GatewayFrozenTarget,
+    pub(crate) Requirements: GatewayNativeRequirements,
 }
 pub struct CapabilityInput<'a> {
-    pub context: Option<&'a SessionContext>,
-    pub cancel: &'a CancellationToken,
-    pub value: &'a serde_json::Value,
+    pub Context: Option<&'a SessionContext>,
+    pub Cancel: &'a CancellationToken,
+    pub Value: &'a serde_json::Value,
 }
 pub struct CapabilityPool {
-    pub admissions: Vec<CandidateAdmission>,
-    pub prepared: BTreeMap<String, PreparedCapability>,
+    pub Admissions: Vec<CandidateAdmission>,
+    pub Prepared: BTreeMap<String, PreparedCapability>,
 }
 impl CapabilityPool {
-    pub fn effectiveRequestDigests(&self) -> BTreeMap<String, String> {
-        self.prepared
+    pub fn EffectiveRequestDigests(&self) -> BTreeMap<String, String> {
+        self.Prepared
             .iter()
-            .map(|(id, prepared)| (id.clone(), prepared.digest.clone()))
+            .map(|(Id, Prepared)| (Id.clone(), Prepared.Digest.clone()))
             .collect()
     }
 }
-pub fn admitCapabilityRoute(
-    backend: Arc<dyn CapabilityDispatch>,
-    snapshot: &GatewayRouteSnapshot,
-    input: CapabilityInput<'_>,
+pub fn AdmitCapabilityRoute(
+    Backend: Arc<dyn CapabilityDispatch>,
+    Snapshot: &GatewayRouteSnapshot,
+    Input: CapabilityInput<'_>,
 ) -> Result<CapabilityPool> {
-    validateSnapshot(snapshot)?;
-    let mut pool = CapabilityPool {
-        admissions: vec![],
-        prepared: BTreeMap::new(),
+    ValidateSnapshot(Snapshot)?;
+    let mut Pool = CapabilityPool {
+        Admissions: vec![],
+        Prepared: BTreeMap::new(),
     };
-    for target in &snapshot.targets {
-        let id = targetId(target).to_owned();
-        let outcome = match target {
-            GatewayFrozenTarget::Capability(target) => PreparedCapability::admit(
-                backend.clone(),
-                target,
-                &snapshot.policy,
-                &snapshot.route.requirements,
+    for Target in &Snapshot.Targets {
+        let Id = TargetId(Target).to_owned();
+        let Outcome = match Target {
+            GatewayFrozenTarget::Capability(Target) => PreparedCapability::Admit(
+                Backend.clone(),
+                Target,
+                &Snapshot.Policy,
+                &Snapshot.Route.Requirements,
                 CapabilityInput {
-                    context: input.context,
-                    cancel: input.cancel,
-                    value: input.value,
+                    Context: Input.Context,
+                    Cancel: Input.Cancel,
+                    Value: Input.Value,
                 },
             ),
-            _ => Err(refused(
+            _ => Err(Refused(
                 GatewayRejection::Capability,
-                "capability.targetKind",
+                "Capability.TargetKind",
             )),
         };
-        let reason = match outcome {
-            Ok(value) => {
-                pool.prepared.insert(id.clone(), value);
+        let Reason = match Outcome {
+            Ok(Value) => {
+                Pool.Prepared.insert(Id.clone(), Value);
                 None
             }
-            Err(error) => Some(rejection(&error)),
+            Err(Error) => Some(Rejection(&Error)),
         };
-        pool.admissions.push(CandidateAdmission {
-            id,
-            rejection: reason,
+        Pool.Admissions.push(CandidateAdmission {
+            Id,
+            Rejection: Reason,
         });
     }
-    Ok(pool)
+    Ok(Pool)
 }
 impl PreparedCapability {
-    pub fn admit(
-        backend: Arc<dyn CapabilityDispatch>,
-        target: &GatewayFrozenCapabilityTarget,
-        policy: &GatewayPolicy,
-        requirements: &GatewayNativeRequirements,
-        input: CapabilityInput<'_>,
+    pub fn Admit(
+        Backend: Arc<dyn CapabilityDispatch>,
+        Target: &GatewayFrozenCapabilityTarget,
+        Policy: &GatewayPolicy,
+        Requirements: &GatewayNativeRequirements,
+        Input: CapabilityInput<'_>,
     ) -> Result<Self> {
-        let frozen = GatewayFrozenTarget::Capability(target.clone());
-        common(&frozen, policy, requirements)?;
-        let identity = targetIdentity(&frozen);
-        let resolved = &target.capability;
-        let info = backend
-            .driverInfo(&identity.driver)
-            .map_err(nativeFailure)?;
-        if info.digest != resolved.driverDigest {
-            return Err(refused(
+        let Frozen = GatewayFrozenTarget::Capability(Target.clone());
+        Common(&Frozen, Policy, Requirements)?;
+        let Identity = TargetIdentity(&Frozen);
+        let Resolved = &Target.Capability;
+        let Info = Backend
+            .DriverInfo(&Identity.Driver)
+            .map_err(NativeFailure)?;
+        if Info.Digest != Resolved.DriverDigest {
+            return Err(Refused(
                 GatewayRejection::Unready,
-                "capability.driverChanged",
+                "Capability.DriverChanged",
             ));
         }
-        if requirements.capabilities.iter().any(|capability| {
-            capability != &resolved.capability.id
-                || !info.manifest.capabilities.contains(capability)
+        if Requirements.Capabilities.iter().any(|Capability| {
+            Capability != &Resolved.Capability.Id
+                || !Info.Manifest.Capabilities.contains(Capability)
         }) {
-            return Err(refused(GatewayRejection::Capability, "capability.mismatch"));
+            return Err(Refused(GatewayRejection::Capability, "Capability.Mismatch"));
         }
-        if !requirements.profiles.is_empty()
-            || !requirements.continuationFormats.is_empty()
-            || requirements.minimumContextTokens.is_some()
+        if !Requirements.Profiles.is_empty()
+            || !Requirements.ContinuationFormats.is_empty()
+            || Requirements.MinimumContextTokens.is_some()
         {
-            return Err(refused(
+            return Err(Refused(
                 GatewayRejection::NativeProfile,
-                "capability.modelRequirement",
+                "Capability.ModelRequirement",
             ));
         }
-        if requirements
-            .embeddingFingerprint
+        if Requirements
+            .EmbeddingFingerprint
             .as_ref()
-            .is_some_and(|fingerprint| identity.embeddingFingerprint.as_ref() != Some(fingerprint))
+            .is_some_and(|Fingerprint| Identity.EmbeddingFingerprint.as_ref() != Some(Fingerprint))
         {
-            return Err(refused(
+            return Err(Refused(
                 GatewayRejection::EmbeddingFingerprint,
-                "memory.indexInvalid",
+                "Memory.IndexInvalid",
             ));
         }
-        let digest = backend
-            .checkRequest(resolved, input.value, input.context.is_none())
-            .map_err(nativeFailure)?;
+        let Digest = Backend
+            .CheckRequest(Resolved, Input.Value, Input.Context.is_none())
+            .map_err(NativeFailure)?;
         Ok(Self {
-            backend,
-            resolved: resolved.clone(),
-            context: input.context.cloned(),
-            cancel: input
-                .context
-                .map(|context| context.control.cancel.clone())
+            Backend,
+            Resolved: Resolved.clone(),
+            Context: Input.Context.cloned(),
+            Cancel: Input
+                .Context
+                .map(|Context| Context.Control.Cancel.clone())
                 // A call outside a Session has no Run control; it is cancelled by its own token.
-                .unwrap_or_else(|| input.cancel.clone()),
-            input: input.value.clone(),
-            digest,
-            inputDigest: ArmillaryCore::StableJson::digest(
-                &json!({"context":input.context.map(|context|(&context.snapshot,&context.sessionId,&context.runId,&context.workspaceId)),"input":input.value}),
+                .unwrap_or_else(|| Input.Cancel.clone()),
+            Input: Input.Value.clone(),
+            Digest,
+            InputDigest: ArmillaryCore::StableJson::Digest(
+                &json!({"Context":Input.Context.map(|Context|(&Context.Snapshot,&Context.SessionId,&Context.RunId,&Context.WorkspaceId)),"Input":Input.Value}),
             ),
-            target: identity,
-            policy: policy.clone(),
-            frozen,
-            requirements: requirements.clone(),
+            Target: Identity,
+            Policy: Policy.clone(),
+            Frozen,
+            Requirements: Requirements.clone(),
         })
     }
-    pub fn target(&self) -> &GatewayTargetIdentity {
-        &self.target
+    pub fn Target(&self) -> &GatewayTargetIdentity {
+        &self.Target
     }
-    pub fn requestDigest(&self) -> &str {
-        &self.inputDigest
+    pub fn RequestDigest(&self) -> &str {
+        &self.InputDigest
     }
-    pub fn effectiveRequestDigest(&self) -> &str {
-        &self.digest
+    pub fn EffectiveRequestDigest(&self) -> &str {
+        &self.Digest
     }
-    pub(crate) fn recheck(&self) -> Result<()> {
-        if self.backend.driverInfo(&self.target.driver)?.digest != self.target.driverDigest
+    pub(crate) fn Recheck(&self) -> Result<()> {
+        if self.Backend.DriverInfo(&self.Target.Driver)?.Digest != self.Target.DriverDigest
             || self
-                .backend
-                .checkRequest(&self.resolved, &self.input, self.context.is_none())?
-                != self.digest
+                .Backend
+                .CheckRequest(&self.Resolved, &self.Input, self.Context.is_none())?
+                != self.Digest
         {
-            return Err(Fault::new(
-                "gateway.requestChanged",
+            return Err(Fault::New(
+                "Gateway.RequestChanged",
                 "Capability request or driver changed after admission",
             ));
         }
@@ -564,20 +564,20 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn nativeFailureNamesTheRejectionOfEachFaultFamily() {
-        let expected = [
-            ("model.nativeContinuation", GatewayRejection::Continuation),
-            ("model.preflightUnsupported", GatewayRejection::Unready),
-            ("capability.preflightUnsupported", GatewayRejection::Unready),
-            ("capability.driverChanged", GatewayRejection::Unready),
-            ("driver.missing", GatewayRejection::Unready),
-            ("capability.unavailable", GatewayRejection::Capability),
-            ("budget.exhausted", GatewayRejection::Context),
-            ("request.invalid", GatewayRejection::Parameters),
+    fn NativeFailureNamesTheRejectionOfEachFaultFamily() {
+        let Expected = [
+            ("Model.NativeContinuation", GatewayRejection::Continuation),
+            ("Model.PreflightUnsupported", GatewayRejection::Unready),
+            ("Capability.PreflightUnsupported", GatewayRejection::Unready),
+            ("Capability.DriverChanged", GatewayRejection::Unready),
+            ("Driver.Missing", GatewayRejection::Unready),
+            ("Capability.Unavailable", GatewayRejection::Capability),
+            ("Budget.Exhausted", GatewayRejection::Context),
+            ("Request.Invalid", GatewayRejection::Parameters),
         ];
-        for (code, reason) in expected {
-            let fault = nativeFailure(Fault::new(code, "refused"));
-            assert_eq!(fault.params["reason"], json!(reason), "{code}");
+        for (Code, Reason) in Expected {
+            let Fault = NativeFailure(Fault::New(Code, "refused"));
+            assert_eq!(Fault.Params["Reason"], json!(Reason), "{Code}");
         }
     }
 }

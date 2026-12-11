@@ -1,226 +1,224 @@
 //! MiniCPM-OCR plain-text recognition through a configured vLLM instance.
 use super::*;
 use ArmillaryCore::{SessionContext, SessionMediaPort};
-use ArmillaryProtocol::{
-    ArtifactRef, LimitImageAttachmentDimension, LimitMediaAttachmentBytes,
-};
+use ArmillaryProtocol::{ArtifactRef, LimitImageAttachmentDimension, LimitMediaAttachmentBytes};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{ImageFormat, ImageReader, Limits, imageops::FilterType};
 use std::io::Cursor;
 
-const PROMPT: &str = "Text Recognition:";
-const MAX_TOKENS: u64 = 4096;
+const Prompt: &str = "Text Recognition:";
+const MaxTokens: u64 = 4096;
 
 pub struct MiniCpmOcr {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
-fn artifactId(input: &Value) -> Result<&str> {
-    input["artifactId"]
+fn ArtifactId(Input: &Value) -> Result<&str> {
+    Input["ArtifactId"]
         .as_str()
-        .filter(|id| !id.is_empty() && id.len() <= 128)
-        .ok_or_else(|| invalidInput("OCR needs a Session image attachment ID"))
+        .filter(|Id| !Id.is_empty() && Id.len() <= 128)
+        .ok_or_else(|| InvalidInput("OCR needs a Session image attachment ID"))
 }
 
-fn session(context: Option<&SessionContext>) -> Result<&str> {
-    context
-        .map(|context| context.sessionId.as_str())
-        .ok_or_else(|| invalidInput("OCR requires an owning Session"))
+fn Session(Context: Option<&SessionContext>) -> Result<&str> {
+    Context
+        .map(|Context| Context.SessionId.as_str())
+        .ok_or_else(|| InvalidInput("OCR requires an owning Session"))
 }
 
-fn checkImage(reference: &ArtifactRef) -> Result<()> {
-    if reference.metadata["kind"] != "imageAttachment"
-        || !matches!(reference.mediaType.as_str(), "image/png" | "image/jpeg")
+fn CheckImage(Reference: &ArtifactRef) -> Result<()> {
+    if Reference.Metadata["Kind"] != "ImageAttachment"
+        || !matches!(Reference.MediaType.as_str(), "image/png" | "image/jpeg")
     {
-        return Err(invalidInput(
+        return Err(InvalidInput(
             "OCR input must be an imported PNG or JPEG image",
         ));
     }
     Ok(())
 }
 
-fn preparedImage(bytes: Vec<u8>) -> Result<String> {
-    let mut reader = ImageReader::new(Cursor::new(bytes))
+fn PreparedImage(Bytes: Vec<u8>) -> Result<String> {
+    let mut Reader = ImageReader::new(Cursor::new(Bytes))
         .with_guessed_format()
-        .map_err(|_| invalidInput("Could not determine the attached image format"))?;
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(LimitImageAttachmentDimension as u32);
-    limits.max_image_height = Some(LimitImageAttachmentDimension as u32);
-    limits.max_alloc = Some(160 * 1024 * 1024);
-    reader.limits(limits);
-    let image = reader
+        .map_err(|_| InvalidInput("Could not determine the attached image format"))?;
+    let mut Limits = Limits::default();
+    Limits.max_image_width = Some(LimitImageAttachmentDimension as u32);
+    Limits.max_image_height = Some(LimitImageAttachmentDimension as u32);
+    Limits.max_alloc = Some(160 * 1024 * 1024);
+    Reader.limits(Limits);
+    let Image = Reader
         .decode()
-        .map_err(|_| invalidInput("Could not decode the attached image"))?;
-    let max = LimitImageAttachmentDimension as u32;
-    let largest = image.width().max(image.height());
-    let scale = max
-        .checked_div(largest)
-        .ok_or_else(|| invalidInput("The attached image has no pixels"))?
+        .map_err(|_| InvalidInput("Could not decode the attached image"))?;
+    let Max = LimitImageAttachmentDimension as u32;
+    let Largest = Image.width().max(Image.height());
+    let Scale = Max
+        .checked_div(Largest)
+        .ok_or_else(|| InvalidInput("The attached image has no pixels"))?
         .clamp(1, 2);
-    let rgb = image.to_rgb8();
-    let normalized = if scale == 2 {
+    let Rgb = Image.to_rgb8();
+    let Normalized = if Scale == 2 {
         image::imageops::resize(
-            &rgb,
-            rgb.width() * 2,
-            rgb.height() * 2,
+            &Rgb,
+            Rgb.width() * 2,
+            Rgb.height() * 2,
             FilterType::Lanczos3,
         )
     } else {
-        rgb
+        Rgb
     };
-    let mut png = Cursor::new(Vec::new());
-    normalized
-        .write_to(&mut png, ImageFormat::Png)
-        .map_err(|_| invalidInput("Could not encode the OCR image"))?;
+    let mut Png = Cursor::new(Vec::new());
+    Normalized
+        .write_to(&mut Png, ImageFormat::Png)
+        .map_err(|_| InvalidInput("Could not encode the OCR image"))?;
     Ok(format!(
         "data:image/png;base64,{}",
-        STANDARD.encode(png.into_inner())
+        STANDARD.encode(Png.into_inner())
     ))
 }
 
 impl Provider for MiniCpmOcr {
-    const ID: &'static str = "MiniCPM-OCR";
-    const CAPABILITY: &'static str = "vision.ocr";
-    const REFUSALS: &'static [u16] = crate::Transport::OPENAI_REFUSALS;
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Id: &'static str = "MiniCPM-OCR";
+    const Capability: &'static str = "Vision.Ocr";
+    const Refusals: &'static [u16] = crate::Transport::OpenaiRefusals;
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
 
-    fn request(
+    fn Request(
         &self,
-        resolved: &ResolvedCapability,
-        model: &str,
-        input: &Value,
+        Resolved: &ResolvedCapability,
+        Model: &str,
+        Input: &Value,
     ) -> Result<(String, Value)> {
-        let data = input["image"]
+        let Data = Input["Image"]
             .as_str()
-            .ok_or_else(|| invalidInput("Missing prepared OCR image"))?;
+            .ok_or_else(|| InvalidInput("Missing prepared OCR image"))?;
         Ok((
-            crate::apiUrl(&resolved.instance.endpoint, "chat/completions"),
+            crate::ApiUrl(&Resolved.Instance.Endpoint, "chat/completions"),
             json!({
-                "model":model,
+                "model":Model,
                 "temperature":0,
-                "max_tokens":MAX_TOKENS,
+                "max_tokens":MaxTokens,
                 "messages":[{"role":"user","content":[
-                    {"type":"image_url","image_url":{"url":data}},
-                    {"type":"text","text":PROMPT}
+                    {"type":"image_url","image_url":{"url":Data}},
+                    {"type":"text","text":Prompt}
                 ]}]
             }),
         ))
     }
 
-    fn usage(&self, body: &Value) -> Value {
+    fn Usage(&self, Body: &Value) -> Value {
         // Some compatible deployments omit usage counters for this operation.
-        match body.get("usage") {
-            Some(usage) => usage.clone(),
+        match Body.get("usage") {
+            Some(Usage) => Usage.clone(),
             None => json!({}),
         }
     }
 
-    fn output(
+    fn Output(
         &self,
-        _resolved: &ResolvedCapability,
-        input: &Value,
-        body: &Value,
+        _Resolved: &ResolvedCapability,
+        Input: &Value,
+        Body: &Value,
     ) -> Result<(Value, Value)> {
-        let choice = body["choices"]
+        let Choice = Body["choices"]
             .as_array()
-            .filter(|choices| choices.len() == 1)
-            .and_then(|choices| choices.first())
-            .filter(|choice| {
-                choice["finish_reason"] == "stop" && choice["message"]["role"] == "assistant"
+            .filter(|Choices| Choices.len() == 1)
+            .and_then(|Choices| Choices.first())
+            .filter(|Choice| {
+                Choice["finish_reason"] == "stop" && Choice["message"]["role"] == "assistant"
             })
-            .ok_or_else(|| invalidOutput("OCR returned no complete recognition result"))?;
-        let text = choice["message"]["content"]
+            .ok_or_else(|| InvalidOutput("OCR returned no complete recognition result"))?;
+        let Text = Choice["message"]["content"]
             .as_str()
-            .ok_or_else(|| invalidOutput("OCR response has no recognized text field"))?;
-        const PREVIEW_CHARACTERS: usize = 512;
-        let characters = text.chars().count();
-        let preview: String = text.chars().take(PREVIEW_CHARACTERS).collect();
+            .ok_or_else(|| InvalidOutput("OCR response has no recognized text field"))?;
+        const PreviewCharacters: usize = 512;
+        let Characters = Text.chars().count();
+        let Preview: String = Text.chars().take(PreviewCharacters).collect();
         Ok((
-            json!({"text":text,"source":input["source"]}),
-            json!({"source":input["source"],"characters":characters,"preview":preview,"truncated":characters>PREVIEW_CHARACTERS}),
+            json!({"Text":Text,"Source":Input["Source"]}),
+            json!({"Source":Input["Source"],"Characters":Characters,"Preview":Preview,"Truncated":Characters>PreviewCharacters}),
         ))
     }
 }
 
 #[async_trait::async_trait]
 impl CapabilityDriver for MiniCpmOcr {
-    fn manifest(&self) -> DriverManifest {
-        super::manifest::<Self>()
+    fn Manifest(&self) -> DriverManifest {
+        super::Manifest::<Self>()
     }
 
-    fn implementationDigest(&self) -> String {
-        super::implementationDigest::<Self>()
+    fn ImplementationDigest(&self) -> String {
+        super::ImplementationDigest::<Self>()
     }
 
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        super::validateInstance(self, instance)
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        super::ValidateInstance(self, Instance)
     }
 
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.validateInstance(instance)?;
-        self.transport.probe(instance).await
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.ValidateInstance(Instance)?;
+        self.Transport.Probe(Instance).await
     }
 
-    fn validate(&self, binding: &ResolvedCapability) -> Result<()> {
-        super::validate(self, binding)
+    fn Validate(&self, Binding: &ResolvedCapability) -> Result<()> {
+        super::Validate(self, Binding)
     }
 
-    fn preflight(&self, binding: &ResolvedCapability, input: &Value) -> Result<String> {
-        self.validate(binding)?;
-        Ok(ArmillaryCore::StableJson::digest(&json!({
-            "endpoint":crate::apiUrl(&binding.instance.endpoint, "chat/completions"),
-            "model":binding.binding.model,
-            "sourceArtifactId":artifactId(input)?,
-            "profile":"MiniCPM-OCR",
-            "prompt":PROMPT,
-            "maxTokens":MAX_TOKENS,
+    fn Preflight(&self, Binding: &ResolvedCapability, Input: &Value) -> Result<String> {
+        self.Validate(Binding)?;
+        Ok(ArmillaryCore::StableJson::Digest(&json!({
+            "Endpoint":crate::ApiUrl(&Binding.Instance.Endpoint, "chat/completions"),
+            "Model":Binding.Binding.Model,
+            "SourceArtifactId":ArtifactId(Input)?,
+            "Profile":"MiniCPM-OCR",
+            "Prompt":Prompt,
+            "MaxTokens":MaxTokens,
         })))
     }
 
-    fn nativeUsage(&self, usage: &Value) -> ArmillaryProtocol::GatewayUsage {
-        crate::Usage::chat(usage)
+    fn NativeUsage(&self, Usage: &Value) -> ArmillaryProtocol::GatewayUsage {
+        crate::Usage::Chat(Usage)
     }
 
-    async fn validateSessionInput(
+    async fn ValidateSessionInput(
         &self,
-        context: Option<&SessionContext>,
-        input: &Value,
+        Context: Option<&SessionContext>,
+        Input: &Value,
     ) -> Result<()> {
-        let reference = self
-            .artifacts
-            .describe(session(context)?, artifactId(input)?)
+        let Reference = self
+            .Artifacts
+            .Describe(Session(Context)?, ArtifactId(Input)?)
             .await?;
-        checkImage(&reference)
+        CheckImage(&Reference)
     }
 
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        resolved: &ResolvedCapability,
-        _callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Resolved: &ResolvedCapability,
+        _CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        let (reference, bytes) = self
-            .artifacts
-            .read(
-                &context.sessionId,
-                artifactId(input)?,
+        let (Reference, Bytes) = self
+            .Artifacts
+            .Read(
+                &Context.SessionId,
+                ArtifactId(Input)?,
                 LimitMediaAttachmentBytes as usize,
             )
             .await?;
-        checkImage(&reference)?;
-        let image = tokio::task::spawn_blocking(move || preparedImage(bytes))
+        CheckImage(&Reference)?;
+        let Image = tokio::task::spawn_blocking(move || PreparedImage(Bytes))
             .await
-            .map_err(|error| Fault::new("task.ocrImage", error.to_string()))??;
-        if context.control.cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+            .map_err(|Error| Fault::New("Task.OcrImage", Error.to_string()))??;
+        if Context.Control.Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        let native =
-            json!({"image":image,"source":{"artifactId":reference.id,"sha256":reference.sha256}});
-        let (endpoint, body) = super::request(self, resolved, &native)?;
-        super::exchange(self, resolved, endpoint, body, &native).await
+        let Native =
+            json!({"Image":Image,"Source":{"ArtifactId":Reference.Id,"Sha256":Reference.Sha256}});
+        let (Endpoint, Body) = super::Request(self, Resolved, &Native)?;
+        super::Exchange(self, Resolved, Endpoint, Body, &Native).await
     }
 }

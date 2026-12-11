@@ -2,14 +2,14 @@
 //! hook does, which tools and Workspaces a hook covers, and what is refused.
 #[path = "Support/ModelRoutes.rs"]
 mod ModelRoutes;
-use ArmillaryCore::digest;
+use ArmillaryCore::Digest;
 use ArmillaryHost::{Caller, Fault, Host, HostConfig, HostExtensions};
 use ArmillaryProtocol::*;
 use axum::{Json, Router, http::header, response::IntoResponse, routing::post};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 
-const PROGRAM: &str = r#"
+const Program: &str = r#"
 import json, os, sys
 document = json.load(sys.stdin)
 event = document['event']
@@ -39,28 +39,28 @@ if answer:
 
 /// Input `read <path>` asks for Read; another input is answered with itself;
 /// after a tool result the answer is `done`.
-async fn chat(Json(body): Json<Value>) -> impl IntoResponse {
-    let last = body["messages"].as_array().unwrap().last().unwrap().clone();
-    let text = last["content"].as_str().unwrap_or_default().to_owned();
-    let (delta, finish) = match text.strip_prefix("read ") {
-        Some(path) if last["role"] == "user" => (
-            json!({"tool_calls":[{"index":0,"id":format!("read-{path}"),"type":"function","function":{"name":"Read","arguments":json!({"path":path}).to_string()}}]}),
+async fn Chat(Json(Body): Json<Value>) -> impl IntoResponse {
+    let Last = Body["Messages"].as_array().unwrap().last().unwrap().clone();
+    let Text = Last["Content"].as_str().unwrap_or_default().to_owned();
+    let (Delta, Finish) = match Text.strip_prefix("read ") {
+        Some(Path) if Last["Role"] == "User" => (
+            json!({"tool_calls":[{"index":0,"id":format!("read-{Path}"),"type":"function","function":{"name":"Read","arguments":json!({"Path":Path}).to_string()}}]}),
             "tool_calls",
         ),
         _ => {
-            let answer = match (last["role"].as_str(), text.as_str()) {
-                (Some("tool"), _) => "done",
+            let Answer = match (Last["Role"].as_str(), Text.as_str()) {
+                (Some("Tool"), _) => "Done",
                 (_, "Go on.") => "again",
-                (_, text) => text,
+                (_, Text) => Text,
             };
-            (json!({ "content": answer }), "stop")
+            (json!({ "Content": Answer }), "Stop")
         }
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":delta,"finish_reason":finish}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":Finish}]}),
             json!({"choices":[],"usage":{"completion_tokens":4}})
         ),
     )
@@ -68,242 +68,242 @@ async fn chat(Json(body): Json<Value>) -> impl IntoResponse {
 
 struct Fixture {
     /// The plugin's programs; outside the Workspaces, which sandboxes hide.
-    plugin: tempfile::TempDir,
+    Plugin: tempfile::TempDir,
     /// Outside /tmp, which a sandbox replaces with its own.
-    root: tempfile::TempDir,
+    Root: tempfile::TempDir,
 }
 impl Fixture {
-    fn new() -> Self {
-        let fixture = Self {
-            plugin: tempfile::tempdir().unwrap(),
-            root: tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
+    fn New() -> Self {
+        let Fixture = Self {
+            Plugin: tempfile::tempdir().unwrap(),
+            Root: tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
         };
-        std::fs::write(fixture.plugin.path().join("guard.py"), PROGRAM).unwrap();
-        for workspace in ["work", "other"] {
-            let path = fixture.root.path().join(workspace);
-            std::fs::create_dir(&path).unwrap();
-            for name in ["input", "denied", "asked", "broken", "malformed", "noisy"] {
-                std::fs::write(path.join(format!("{name}.txt")), "text").unwrap();
+        std::fs::write(Fixture.Plugin.path().join("guard.py"), Program).unwrap();
+        for Workspace in ["work", "other"] {
+            let Path = Fixture.Root.path().join(Workspace);
+            std::fs::create_dir(&Path).unwrap();
+            for Name in ["Input", "Denied", "asked", "Broken", "malformed", "noisy"] {
+                std::fs::write(Path.join(format!("{Name}.txt")), "Text").unwrap();
             }
         }
-        fixture
+        Fixture
     }
-    fn hook(&self, id: &str, event: &str) -> Value {
-        json!({"id":id,"event":event,"program":"/usr/bin/python3","arguments":["-I","guard.py"],"directory":self.plugin.path(),"files":{"guard.py":digest(PROGRAM.as_bytes())},"timeoutSeconds":3})
+    fn Hook(&self, Id: &str, Event: &str) -> Value {
+        json!({"Id":Id,"Event":Event,"Program":"/usr/bin/python3","Arguments":["-I","guard.py"],"Directory":self.Plugin.path(),"Files":{"guard.py":Digest(Program.as_bytes())},"TimeoutSeconds":3})
     }
-    fn config(&self, hooks: Value) -> Value {
-        let root = self.root.path();
-        let launcher = json!({"path":"/usr/bin/bwrap","sha256":digest(&std::fs::read("/usr/bin/bwrap").unwrap())});
-        let bash = json!({"path":"/usr/bin/bash","sha256":digest(&std::fs::read("/usr/bin/bash").unwrap())});
-        json!({"dataDir":root.join("data"),"workspaces":{"work":root.join("work"),"other":root.join("other")},"readDescription":"Read text",
-            "execution":{"driver":"bubblewrap","launcher":launcher,"programs":{"bash":bash},"description":"Execute","timeoutSeconds":20,"outputLimitBytes":4096},
-            "localPlugins":[{"id":"guard","version":"3","grants":["work"],"hooks":hooks}]})
+    fn Config(&self, Hooks: Value) -> Value {
+        let Root = self.Root.path();
+        let Launcher = json!({"Path":"/usr/bin/bwrap","Sha256":Digest(&std::fs::read("/usr/bin/bwrap").unwrap())});
+        let Bash = json!({"Path":"/usr/bin/bash","Sha256":Digest(&std::fs::read("/usr/bin/bash").unwrap())});
+        json!({"DataDir":Root.join("data"),"Workspaces":{"work":Root.join("work"),"other":Root.join("other")},"readDescription":"Read text",
+            "Execution":{"Driver":"Bubblewrap","Launcher":Launcher,"Programs":{"bash":Bash},"Description":"Execute","TimeoutSeconds":20,"OutputLimitBytes":4096},
+            "LocalPlugins":[{"Id":"guard","Version":"3","Grants":["work"],"Hooks":Hooks}]})
     }
-    fn hooks(&self) -> Value {
-        let mut before = self.hook("before", "preToolUse");
-        before["tools"] = json!(["Re*"]);
-        let mut elsewhere = self.hook("elsewhere", "preToolUse");
+    fn Hooks(&self) -> Value {
+        let mut Before = self.Hook("before", "PreToolUse");
+        Before["Tools"] = json!(["Re*"]);
+        let mut Elsewhere = self.Hook("elsewhere", "PreToolUse");
         // Fails on every document, but covers no tool the model calls.
-        elsewhere["arguments"] = json!(["-I", "absent.py"]);
-        elsewhere["tools"] = json!(["Exec"]);
-        let mut after = self.hook("after", "postToolUse");
-        after["workspace"] = json!("read");
+        Elsewhere["Arguments"] = json!(["-I", "absent.py"]);
+        Elsewhere["Tools"] = json!(["Exec"]);
+        let mut After = self.Hook("after", "PostToolUse");
+        After["Workspace"] = json!("Read");
         json!([
-            before,
-            elsewhere,
-            after,
-            self.hook("end", "stop"),
-            self.hook("opened", "sessionStart")
+            Before,
+            Elsewhere,
+            After,
+            self.Hook("end", "Stop"),
+            self.Hook("opened", "SessionStart")
         ])
     }
-    async fn open(&self, config: Value) -> Result<Arc<Host>, Fault> {
-        let config: HostConfig = serde_json::from_value(config)
-            .map_err(|error| Fault::new("config.parse", error.to_string()))?;
-        Host::open(config, HostExtensions::default()).await
+    async fn Open(&self, Config: Value) -> Result<Arc<Host>, Fault> {
+        let Config: HostConfig = serde_json::from_value(Config)
+            .map_err(|Error| Fault::New("Config.Parse", Error.to_string()))?;
+        Host::Open(Config, HostExtensions::default()).await
     }
 }
 
 struct Running {
-    host: Arc<Host>,
-    server: tokio::task::JoinHandle<()>,
-    _fixture: Fixture,
+    Host: Arc<Host>,
+    Server: tokio::task::JoinHandle<()>,
+    _Fixture: Fixture,
 }
 impl Running {
-    async fn start() -> Self {
-        let fixture = Fixture::new();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            let router = Router::new().route("/v1/chat/completions", post(chat));
-            axum::serve(listener, router).await.unwrap();
+    async fn Start() -> Self {
+        let Fixture = Fixture::New();
+        let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+        let Server = tokio::spawn(async move {
+            let Router = Router::new().route("/v1/chat/completions", post(Chat));
+            axum::serve(Listener, Router).await.unwrap();
         });
-        let host = fixture.open(fixture.config(fixture.hooks())).await.unwrap();
-        for (kind, body) in [
+        let Host = Fixture.Open(Fixture.Config(Fixture.Hooks())).await.unwrap();
+        for (Kind, Body) in [
             (
-                "instances",
-                json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"g","maxConcurrency":4,"parameters":{"contextMeter":"utf8Estimate"}}),
+                "Instances",
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
             ),
             (
-                "bindings",
-                json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+                "Bindings",
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
-                "recipes",
-                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":12,"maxOutputTokens":32768,"timeoutSeconds":60}}),
+                "Recipes",
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":12,"MaxOutputTokens":32768,"TimeoutSeconds":60}}),
             ),
         ] {
-            if kind == "recipes" {
-                crate::ModelRoutes::single(&host.store, "brain", 1).await;
+            if Kind == "Recipes" {
+                crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
             }
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, kind, 0, body)
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, Kind, 0, Body)
                 .await
                 .unwrap();
         }
         Self {
-            host,
-            server,
-            _fixture: fixture,
+            Host,
+            Server,
+            _Fixture: Fixture,
         }
     }
-    async fn session(&self, workspace: &str) -> String {
-        let request = json!({"recipe":{"id":"agent","revision":1},"workspaceId":workspace});
-        self.host
-            .createSession(
+    async fn Session(&self, Workspace: &str) -> String {
+        let Request = json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":Workspace});
+        self.Host
+            .CreateSession(
                 &Caller::LocalOwner,
-                serde_json::from_value(request).unwrap(),
+                serde_json::from_value(Request).unwrap(),
             )
             .await
             .unwrap()
-            .id
+            .Id
     }
-    async fn run(&self, session: &str, input: &str, state: RunState) -> String {
-        let request = serde_json::from_value(json!({ "input": input })).unwrap();
-        let run = self
-            .host
-            .startRun(&Caller::LocalOwner, session, input, request)
+    async fn Run(&self, Session: &str, Input: &str, State: RunState) -> String {
+        let Request = serde_json::from_value(json!({ "Input": Input })).unwrap();
+        let Run = self
+            .Host
+            .StartRun(&Caller::LocalOwner, Session, Input, Request)
             .await
             .unwrap();
         tokio::time::timeout(Duration::from_secs(30), async {
             while self
-                .host
-                .run(&Caller::LocalOwner, &run.id)
+                .Host
+                .Run(&Caller::LocalOwner, &Run.Id)
                 .await
                 .unwrap()
-                .state
-                != state
+                .State
+                != State
             {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
         .await
         .unwrap();
-        run.id
+        Run.Id
     }
-    async fn events(&self, session: &str, kind: &str) -> Vec<Value> {
-        self.host
-            .events(&Caller::LocalOwner, session, 0, 1000)
+    async fn Events(&self, Session: &str, Kind: &str) -> Vec<Value> {
+        self.Host
+            .Events(&Caller::LocalOwner, Session, 0, 1000)
             .await
             .unwrap()
             .into_iter()
-            .filter(|event| event.r#type == kind)
-            .map(|event| event.payload)
+            .filter(|Event| Event.Type == Kind)
+            .map(|Event| Event.Payload)
             .collect()
     }
-    async fn messages(&self, session: &str) -> Vec<Message> {
-        let snapshot = self
-            .host
-            .snapshot(&Caller::LocalOwner, session)
+    async fn Messages(&self, Session: &str) -> Vec<Message> {
+        let Snapshot = self
+            .Host
+            .Snapshot(&Caller::LocalOwner, Session)
             .await
             .unwrap();
-        serde_json::from_value(snapshot["messages"].clone()).unwrap()
+        serde_json::from_value(Snapshot["Messages"].clone()).unwrap()
     }
-    async fn stop(self) {
-        self.host.stop().await;
-        self.server.abort();
+    async fn Stop(self) {
+        self.Host.Stop().await;
+        self.Server.abort();
     }
 }
 
 #[tokio::test]
-async fn aHookRefusesACallAndAFailingHookRefusesItToo() {
-    let running = Running::start().await;
-    let session = running.session("work").await;
-    for (path, code, outcome) in [
-        ("denied.txt", "hook.denied", "deny"),
-        ("broken.txt", "hook.unavailable", "hook.failed"),
-        ("malformed.txt", "hook.unavailable", "hook.invalidOutput"),
+async fn AHookRefusesACallAndAFailingHookRefusesItToo() {
+    let Running = Running::Start().await;
+    let Session = Running.Session("work").await;
+    for (Path, Code, Outcome) in [
+        ("denied.txt", "Hook.Denied", "Deny"),
+        ("broken.txt", "Hook.Unavailable", "Hook.Failed"),
+        ("malformed.txt", "Hook.Unavailable", "Hook.InvalidOutput"),
     ] {
-        let run = running
-            .run(&session, &format!("read {path}"), RunState::Completed)
+        let Run = Running
+            .Run(&Session, &format!("read {Path}"), RunState::Completed)
             .await;
-        let result = running.events(&session, "tool.result").await.pop().unwrap();
-        assert_eq!(result["isError"], true);
-        assert_eq!(result["content"]["error"]["code"], code, "{result}");
-        let record = running
-            .events(&session, "extension.hook")
+        let Result = Running.Events(&Session, "Tool.Result").await.pop().unwrap();
+        assert_eq!(Result["IsError"], true);
+        assert_eq!(Result["Content"]["Error"]["Code"], Code, "{Result}");
+        let Record = Running
+            .Events(&Session, "Extension.Hook")
             .await
             .pop()
             .unwrap();
-        assert_eq!(record["hook"], "guard.before");
-        assert_eq!(record["version"], "3");
-        assert_eq!(record["outcome"], outcome);
-        assert_eq!(record["executionId"], run);
+        assert_eq!(Record["Hook"], "Guard.Before");
+        assert_eq!(Record["Version"], "3");
+        assert_eq!(Record["Outcome"], Outcome);
+        assert_eq!(Record["ExecutionId"], Run);
     }
     // A hook without objection leaves the call alone and records nothing.
-    let recorded = running.events(&session, "extension.hook").await.len();
-    running
-        .run(&session, "read input.txt", RunState::Completed)
+    let Recorded = Running.Events(&Session, "Extension.Hook").await.len();
+    Running
+        .Run(&Session, "read input.txt", RunState::Completed)
         .await;
-    let result = running.events(&session, "tool.result").await.pop().unwrap();
-    assert_eq!(result["isError"], false);
+    let Result = Running.Events(&Session, "Tool.Result").await.pop().unwrap();
+    assert_eq!(Result["IsError"], false);
     assert_eq!(
-        running.events(&session, "extension.hook").await.len(),
-        recorded
+        Running.Events(&Session, "Extension.Hook").await.len(),
+        Recorded
     );
     // The plugin has no grant for the other Workspace.
-    let other = running.session("other").await;
-    running
-        .run(&other, "read denied.txt", RunState::Completed)
+    let Other = Running.Session("other").await;
+    Running
+        .Run(&Other, "read denied.txt", RunState::Completed)
         .await;
-    let result = running.events(&other, "tool.result").await.pop().unwrap();
-    assert_eq!(result["isError"], false);
-    assert!(running.events(&other, "extension.hook").await.is_empty());
-    running.stop().await;
+    let Result = Running.Events(&Other, "Tool.Result").await.pop().unwrap();
+    assert_eq!(Result["IsError"], false);
+    assert!(Running.Events(&Other, "Extension.Hook").await.is_empty());
+    Running.Stop().await;
 }
 
 #[tokio::test]
-async fn aHookAsksForAnApprovalTheRecipeDoesNotRequire() {
-    let running = Running::start().await;
-    let session = running.session("work").await;
-    let run = running
-        .run(&session, "read asked.txt", RunState::AwaitingPermission)
+async fn AHookAsksForAnApprovalTheRecipeDoesNotRequire() {
+    let Running = Running::Start().await;
+    let Session = Running.Session("work").await;
+    let Run = Running
+        .Run(&Session, "read asked.txt", RunState::AwaitingPermission)
         .await;
-    let snapshot = running
-        .host
-        .snapshot(&Caller::LocalOwner, &session)
+    let Snapshot = Running
+        .Host
+        .Snapshot(&Caller::LocalOwner, &Session)
         .await
         .unwrap();
-    let approval = &snapshot["approvals"][0];
+    let Approval = &Snapshot["Approvals"][0];
     assert_eq!(
-        approval["hook"],
-        json!({"hook":"guard.before","message":"This file is watched."})
+        Approval["Hook"],
+        json!({"Hook":"Guard.Before","Message":"This file is watched."})
     );
-    let decided = running
-        .host
-        .decideApproval(
+    let Decided = Running
+        .Host
+        .DecideApproval(
             &Caller::LocalOwner,
-            approval["id"].as_str().unwrap(),
-            "approve",
+            Approval["Id"].as_str().unwrap(),
+            "Approve",
         )
         .await
         .unwrap();
-    assert_eq!(decided.hook.unwrap().hook, "guard.before");
+    assert_eq!(Decided.Hook.unwrap().Hook, "Guard.Before");
     tokio::time::timeout(Duration::from_secs(10), async {
-        while running
-            .host
-            .run(&Caller::LocalOwner, &run)
+        while Running
+            .Host
+            .Run(&Caller::LocalOwner, &Run)
             .await
             .unwrap()
-            .state
+            .State
             != RunState::Completed
         {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -311,107 +311,107 @@ async fn aHookAsksForAnApprovalTheRecipeDoesNotRequire() {
     })
     .await
     .unwrap();
-    let result = running.events(&session, "tool.result").await.pop().unwrap();
-    assert_eq!(result["isError"], false);
-    running.stop().await;
+    let Result = Running.Events(&Session, "Tool.Result").await.pop().unwrap();
+    assert_eq!(Result["IsError"], false);
+    Running.Stop().await;
 }
 
 #[tokio::test]
-async fn hooksSpeakToTheModelAndGiveItMoreTurns() {
-    let running = Running::start().await;
-    let session = running.session("work").await;
-    running
-        .run(&session, "read noisy.txt", RunState::Completed)
+async fn HooksSpeakToTheModelAndGiveItMoreTurns() {
+    let Running = Running::Start().await;
+    let Session = Running.Session("work").await;
+    Running
+        .Run(&Session, "read noisy.txt", RunState::Completed)
         .await;
-    let messages = running.messages(&session).await;
-    let feedback = messages
+    let Messages = Running.Messages(&Session).await;
+    let Feedback = Messages
         .iter()
-        .position(|message| message.source.is_some())
+        .position(|Message| Message.Source.is_some())
         .unwrap();
-    assert_eq!(messages[feedback - 1].role, "tool");
-    assert_eq!(messages[feedback].role, "user");
-    let source = messages[feedback].source.as_ref().unwrap();
+    assert_eq!(Messages[Feedback - 1].Role, "Tool");
+    assert_eq!(Messages[Feedback].Role, "User");
+    let Source = Messages[Feedback].Source.as_ref().unwrap();
     assert_eq!(
-        (source.kind.as_str(), source.taskId.as_str()),
-        ("hook", "guard.after")
+        (Source.Kind.as_str(), Source.TaskId.as_str()),
+        ("Hook", "Guard.After")
     );
-    assert_eq!(messages[feedback].blocks[0].text.as_deref(), Some("Noted."));
+    assert_eq!(Messages[Feedback].Blocks[0].Text.as_deref(), Some("Noted."));
 
-    for (input, continuations) in [("again", 2), ("forever", 8)] {
-        let before = running.messages(&session).await.len();
-        running.run(&session, input, RunState::Completed).await;
-        let messages = running.messages(&session).await;
-        let continued = messages[before..]
+    for (Input, Continuations) in [("again", 2), ("forever", 8)] {
+        let Before = Running.Messages(&Session).await.len();
+        Running.Run(&Session, Input, RunState::Completed).await;
+        let Messages = Running.Messages(&Session).await;
+        let Continued = Messages[Before..]
             .iter()
-            .filter(|message| message.source.is_some())
+            .filter(|Message| Message.Source.is_some())
             .count();
-        assert_eq!(continued, continuations, "{input}");
-        assert_eq!(messages.last().unwrap().role, "assistant");
+        assert_eq!(Continued, Continuations, "{Input}");
+        assert_eq!(Messages.last().unwrap().Role, "Assistant");
     }
-    running.stop().await;
+    Running.Stop().await;
 }
 
 #[tokio::test]
-async fn sessionEventsAreRecordedAndTheListNamesEveryHook() {
-    let running = Running::start().await;
-    let session = running.session("work").await;
-    let records = running.events(&session, "extension.hook").await;
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0]["event"], "sessionStart");
-    assert_eq!(records[0]["outcome"], "completed");
-    let list = running.host.hooks();
-    ValidateDocument("HookList", &json!(list)).unwrap();
-    let names: Vec<_> = list.items.iter().map(|view| view.hook.as_str()).collect();
+async fn SessionEventsAreRecordedAndTheListNamesEveryHook() {
+    let Running = Running::Start().await;
+    let Session = Running.Session("work").await;
+    let Records = Running.Events(&Session, "Extension.Hook").await;
+    assert_eq!(Records.len(), 1);
+    assert_eq!(Records[0]["Event"], "SessionStart");
+    assert_eq!(Records[0]["Outcome"], "Completed");
+    let List = Running.Host.Hooks();
+    ValidateDocument("HookList", &json!(List)).unwrap();
+    let Names: Vec<_> = List.Items.iter().map(|View| View.Hook.as_str()).collect();
     assert_eq!(
-        names,
+        Names,
         [
-            "guard.before",
-            "guard.elsewhere",
-            "guard.after",
-            "guard.end",
-            "guard.opened"
+            "Guard.Before",
+            "Guard.Elsewhere",
+            "Guard.After",
+            "Guard.End",
+            "Guard.Opened"
         ]
     );
-    assert!(list.items[2].readsWorkspace);
-    running.stop().await;
+    assert!(List.Items[2].ReadsWorkspace);
+    Running.Stop().await;
 }
 
 #[tokio::test]
-async fn aHostRefusesHooksThatCannotRunAsConfigured() {
-    let fixture = Fixture::new();
-    let valid = fixture.hook("before", "preToolUse");
-    let altered = |key: &str, value: Value| {
-        let mut hook = valid.clone();
-        hook[key] = value;
-        json!([hook])
+async fn AHostRefusesHooksThatCannotRunAsConfigured() {
+    let Fixture = Fixture::New();
+    let Valid = Fixture.Hook("before", "PreToolUse");
+    let Altered = |Key: &str, Value: Value| {
+        let mut Hook = Valid.clone();
+        Hook[Key] = Value;
+        json!([Hook])
     };
-    for hooks in [
-        altered("workspace", json!("write")),
-        altered("timeoutSeconds", json!(11)),
-        altered("timeoutSeconds", json!(0)),
-        altered("tools", json!([])),
-        altered("tools", json!(["R*d"])),
-        altered("id", json!("no spaces")),
-        altered("files", json!({})),
-        altered("files", json!({"guard.py":"0".repeat(64)})),
-        altered("directory", json!(fixture.root.path().join("work"))),
-        altered("network", json!(true)),
-        altered("event", json!("beforeEverything")),
-        json!([valid, valid]),
+    for Hooks in [
+        Altered("Workspace", json!("write")),
+        Altered("timeoutSeconds", json!(11)),
+        Altered("timeoutSeconds", json!(0)),
+        Altered("Tools", json!([])),
+        Altered("Tools", json!(["R*d"])),
+        Altered("id", json!("no spaces")),
+        Altered("files", json!({})),
+        Altered("files", json!({"guard.py":"0".repeat(64)})),
+        Altered("directory", json!(Fixture.Root.path().join("work"))),
+        Altered("network", json!(true)),
+        Altered("Event", json!("beforeEverything")),
+        json!([Valid, Valid]),
     ] {
         assert!(
-            fixture.open(fixture.config(hooks.clone())).await.is_err(),
-            "{hooks}"
+            Fixture.Open(Fixture.Config(Hooks.clone())).await.is_err(),
+            "{Hooks}"
         );
     }
     // Only tool events name tools.
-    let mut stop = fixture.hook("end", "stop");
-    stop["tools"] = json!(["Read"]);
-    assert!(fixture.open(fixture.config(json!([stop]))).await.is_err());
+    let mut Stop = Fixture.Hook("end", "Stop");
+    Stop["Tools"] = json!(["Read"]);
+    assert!(Fixture.Open(Fixture.Config(json!([Stop]))).await.is_err());
     // A hook needs the sandbox the execution configuration provides.
-    let mut config = fixture.config(json!([valid]));
-    config.as_object_mut().unwrap().remove("execution");
-    assert!(fixture.open(config).await.is_err());
-    let host = fixture.open(fixture.config(json!([valid]))).await.unwrap();
-    host.stop().await;
+    let mut Config = Fixture.Config(json!([Valid]));
+    Config.as_object_mut().unwrap().remove("Execution");
+    assert!(Fixture.Open(Config).await.is_err());
+    let Host = Fixture.Open(Fixture.Config(json!([Valid]))).await.unwrap();
+    Host.Stop().await;
 }

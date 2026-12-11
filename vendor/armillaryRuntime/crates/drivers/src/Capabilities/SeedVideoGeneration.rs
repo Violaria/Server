@@ -1,8 +1,8 @@
 //! BytePlus ModelArk video tasks. The Host checkpoints the ID between submit and retrieve.
 use super::*;
 use ArmillaryCore::{
-    RemoteCapabilityDriver, SessionContext, SessionMediaPort,
     Gateway::Ledger::{CostBound, QuotaBound},
+    RemoteCapabilityDriver, SessionContext, SessionMediaPort,
 };
 use ArmillaryProtocol::{
     GatewayUsage, GatewayUsageProvenance, GatewayUsageQuantity, LimitArtifactBytes,
@@ -12,295 +12,291 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::time::Duration;
 
 pub struct SeedVideo {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
-const ID: &str = "Seed-Video";
-const TIERS: [&str; 3] = [
-    "video720pOutputTokens",
-    "video1080pOutputTokens",
-    "video4kOutputTokens",
+const DriverId: &str = "Seed-Video";
+const Tiers: [&str; 3] = [
+    "Video720pOutputTokens",
+    "Video1080pOutputTokens",
+    "Video4kOutputTokens",
 ];
 
-fn tier(spec: &Video<'_>, model: &str) -> Result<(usize, u64)> {
-    if spec.seconds < 4 {
-        return Err(invalidInput("Seedance requires at least four seconds"));
+fn Tier(Spec: &Video<'_>, Model: &str) -> Result<(usize, u64)> {
+    if Spec.Seconds < 4 {
+        return Err(InvalidInput("Seedance requires at least four seconds"));
     }
-    let (index, pixels) = match spec.resolution {
+    let (Index, Pixels) = match Spec.Resolution {
         "720p" => (0, 1280 * 720),
-        "1080p" if !model.contains("-flash-") => (1, 1920 * 1080),
-        "4k" if !model.contains("-flash-") => (2, 3840 * 2160),
+        "1080p" if !Model.contains("-flash-") => (1, 1920 * 1080),
+        "4k" if !Model.contains("-flash-") => (2, 3840 * 2160),
         _ => {
-            return Err(invalidInput(
+            return Err(InvalidInput(
                 "Unsupported Seedance resolution for this model",
             ));
         }
     };
     // Reference frames may determine the output ratio. Cover every ratio in the
     // provider's resolution table and round up to the next complete second.
-    let pixels = u64::max(pixels, [1112 * 834, 2206 * 946, 3326 * 2494][index]);
-    Ok((index, ((spec.seconds + 1) * pixels * 24).div_ceil(1024)))
+    let Pixels = u64::max(Pixels, [1112 * 834, 2206 * 946, 3326 * 2494][Index]);
+    Ok((Index, ((Spec.Seconds + 1) * Pixels * 24).div_ceil(1024)))
 }
 
-fn ratio<'a>(spec: &Video<'a>, input: &Value, parameters: &Value) -> Result<&'a str> {
-    if input
-        .get("firstFrame")
-        .is_some_and(|frame| !frame.is_null())
+fn Ratio<'a>(Spec: &Video<'a>, Input: &Value, Parameters: &Value) -> Result<&'a str> {
+    if Input
+        .get("FirstFrame")
+        .is_some_and(|Frame| !Frame.is_null())
     {
-        if input.get("aspectRatio").is_some() || parameters.get("aspectRatio").is_some() {
-            return Err(invalidInput(
+        if Input.get("AspectRatio").is_some() || Parameters.get("AspectRatio").is_some() {
+            return Err(InvalidInput(
                 "Seedance derives the aspect ratio from the first frame",
             ));
         }
         return Ok("adaptive");
     }
-    Ok(spec.ratio)
+    Ok(Spec.Ratio)
 }
 
-fn taskId(id: &str) -> Result<&str> {
-    if id.is_empty()
-        || id.len() > 256
-        || !id
+fn TaskId(Id: &str) -> Result<&str> {
+    if Id.is_empty()
+        || Id.len() > 256
+        || !Id
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            .all(|B| B.is_ascii_alphanumeric() || matches!(B, b'-' | b'_'))
     {
-        return Err(invalidOutput("Invalid Seedance task ID"));
+        return Err(InvalidOutput("Invalid Seedance task ID"));
     }
-    Ok(id)
+    Ok(Id)
 }
 
-fn mediaUrl(endpoint: &str, value: &Value) -> Result<reqwest::Url> {
-    let invalid = || invalidOutput("Unexpected Seedance download URL");
-    let url = reqwest::Url::parse(value.as_str().ok_or_else(invalid)?).map_err(|_| invalid())?;
-    let base = reqwest::Url::parse(endpoint).map_err(|_| invalid())?;
-    let provider = url.host_str().is_some_and(|host| {
+fn MediaUrl(Endpoint: &str, Value: &Value) -> Result<reqwest::Url> {
+    let Invalid = || InvalidOutput("Unexpected Seedance download URL");
+    let Url = reqwest::Url::parse(Value.as_str().ok_or_else(Invalid)?).map_err(|_| Invalid())?;
+    let Base = reqwest::Url::parse(Endpoint).map_err(|_| Invalid())?;
+    let Provider = Url.host_str().is_some_and(|Host| {
         [".bytepluscdn.com", ".bytepluses.com", ".volces.com"]
             .iter()
-            .any(|suffix| host.ends_with(suffix))
+            .any(|Suffix| Host.ends_with(Suffix))
     });
-    if (url.origin() != base.origin()
-        && !(provider && url.scheme() == "https" && url.port().is_none()))
-        || !matches!(url.scheme(), "http" | "https")
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
+    if (Url.origin() != Base.origin()
+        && !(Provider && Url.scheme() == "https" && Url.port().is_none()))
+        || !matches!(Url.scheme(), "http" | "https")
+        || !Url.username().is_empty()
+        || Url.password().is_some()
+        || Url.fragment().is_some()
     {
-        return Err(invalid());
+        return Err(Invalid());
     }
-    Ok(url)
+    Ok(Url)
 }
 
 impl SeedVideo {
-    async fn request(
+    async fn Request(
         &self,
-        instance: &BackendInstance,
-        method: reqwest::Method,
-        id: Option<&str>,
+        Instance: &BackendInstance,
+        Method: reqwest::Method,
+        Id: Option<&str>,
     ) -> Result<reqwest::RequestBuilder> {
-        let mut url =
-            crate::Native::Seed::endpoint(&instance.endpoint, "contents/generations/tasks");
-        if let Some(id) = id {
-            url.push('/');
-            url.push_str(taskId(id)?);
+        let mut Url =
+            crate::Native::Seed::Endpoint(&Instance.Endpoint, "contents/generations/tasks");
+        if let Some(Id) = Id {
+            Url.push('/');
+            Url.push_str(TaskId(Id)?);
         }
-        let mut request = self
-            .transport
-            .clientFor(&url)
-            .request(method, &url)
+        let mut Request = self
+            .Transport
+            .ClientFor(&Url)
+            .request(Method, &Url)
             .timeout(Duration::from_secs(60));
-        if let Some(key) = self.transport.secret(instance).await? {
-            request = request.bearer_auth(key);
+        if let Some(Key) = self.Transport.Secret(Instance).await? {
+            Request = Request.bearer_auth(Key);
         }
-        Ok(request)
+        Ok(Request)
     }
-    async fn exchange(request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
-        let response = request.send().await.map_err(|error| {
-            crate::Transport::requestFailure(
-                error,
-                "capability.unavailable",
+    async fn Exchange(Request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
+        let Response = Request.send().await.map_err(|Error| {
+            crate::Transport::RequestFailure(
+                Error,
+                "Capability.Unavailable",
                 "Seedance task request failed",
             )
         })?;
-        if !response.status().is_success() {
-            return Err(crate::Native::Seed::rejection(response, "capability.http").await);
+        if !Response.status().is_success() {
+            return Err(crate::Native::Seed::Rejection(Response, "Capability.Http").await);
         }
-        Ok(response)
+        Ok(Response)
     }
-    async fn json(request: reqwest::RequestBuilder) -> Result<Value> {
-        let response = Self::exchange(request).await?;
-        serde_json::from_slice(&boundedBody(response, 128 * 1024).await?)
-            .map_err(|_| invalidOutput("Invalid Seedance task response"))
+    async fn Json(Request: reqwest::RequestBuilder) -> Result<Value> {
+        let Response = Self::Exchange(Request).await?;
+        serde_json::from_slice(&BoundedBody(Response, 128 * 1024).await?)
+            .map_err(|_| InvalidOutput("Invalid Seedance task response"))
     }
 }
 #[async_trait::async_trait]
 impl RemoteCapabilityDriver for SeedVideo {
-    async fn submit(
+    async fn Submit(
         &self,
-        context: &SessionContext,
-        resolved: &ResolvedCapability,
-        input: &Value,
+        Context: &SessionContext,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
     ) -> Result<String> {
-        let spec = video(&resolved.binding.parameters, input)?;
-        tier(&spec, resolved.binding.model.as_deref().unwrap_or(""))?;
-        let mut content = vec![json!({"type":"text","text":spec.prompt})];
-        for (i, id) in spec.images.iter().enumerate() {
-            let (artifact, bytes) = self
-                .artifacts
-                .read(
-                    &context.sessionId,
-                    id,
-                    LimitMediaAttachmentBytes as usize,
-                )
+        let Spec = ParseVideo(&Resolved.Binding.Parameters, Input)?;
+        Tier(&Spec, Resolved.Binding.Model.as_deref().unwrap_or(""))?;
+        let mut Content = vec![json!({"type":"text","text":Spec.Prompt})];
+        for (I, Id) in Spec.Images.iter().enumerate() {
+            let (Artifact, Bytes) = self
+                .Artifacts
+                .Read(&Context.SessionId, Id, LimitMediaAttachmentBytes as usize)
                 .await?;
-            crate::Media::require(&artifact, &["image/png", "image/jpeg"])?;
-            let role = if !input["references"].is_null() {
+            crate::Media::Require(&Artifact, &["image/png", "image/jpeg"])?;
+            let Role = if !Input["References"].is_null() {
                 "reference_image"
-            } else if i == 0 {
+            } else if I == 0 {
                 "first_frame"
             } else {
                 "last_frame"
             };
-            content.push(json!({"type":"image_url","role":role,"image_url":{"url":format!("data:{};base64,{}",artifact.mediaType,STANDARD.encode(bytes))}}));
+            Content.push(json!({"type":"image_url","role":Role,"image_url":{"url":format!("data:{};base64,{}",Artifact.MediaType,STANDARD.encode(Bytes))}}));
         }
-        let ratio = ratio(&spec, input, &resolved.binding.parameters)?;
-        let request = self
-            .request(&resolved.instance, reqwest::Method::POST, None)
+        let Ratio = Ratio(&Spec, Input, &Resolved.Binding.Parameters)?;
+        let Request = self
+            .Request(&Resolved.Instance, reqwest::Method::POST, None)
             .await?;
-        let response=Self::json(request.json(&json!({"model":resolved.binding.model,"content":content,"duration":spec.seconds,"resolution":spec.resolution,"ratio":ratio}))).await?;
-        Ok(taskId(response["id"].as_str().unwrap_or(""))?.into())
+        let Response=Self::Json(Request.json(&json!({"model":Resolved.Binding.Model,"content":Content,"duration":Spec.Seconds,"resolution":Spec.Resolution,"ratio":Ratio}))).await?;
+        Ok(TaskId(Response["id"].as_str().unwrap_or(""))?.into())
     }
-    async fn retrieve(
+    async fn Retrieve(
         &self,
-        context: &SessionContext,
-        resolved: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
-        id: &str,
-        observer: &dyn ArmillaryCore::CapabilityUsageSink,
+        Context: &SessionContext,
+        Resolved: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
+        Id: &str,
+        Observer: &dyn ArmillaryCore::CapabilityUsageSink,
     ) -> Result<CapabilityOutput> {
-        let spec = video(&resolved.binding.parameters, input)?;
-        let snapshot = loop {
-            let reply = Self::json(
-                self.request(&resolved.instance, reqwest::Method::GET, Some(id))
+        let Spec = ParseVideo(&Resolved.Binding.Parameters, Input)?;
+        let Snapshot = loop {
+            let Reply = Self::Json(
+                self.Request(&Resolved.Instance, reqwest::Method::GET, Some(Id))
                     .await?,
             )
             .await?;
-            if reply["id"] != id || reply["model"] != json!(resolved.binding.model) {
-                return Err(invalidOutput("Seedance task identity changed"));
+            if Reply["id"] != Id || Reply["model"] != json!(Resolved.Binding.Model) {
+                return Err(InvalidOutput("Seedance task identity changed"));
             }
-            match reply["status"].as_str() {
-                Some("succeeded") => break reply,
+            match Reply["status"].as_str() {
+                Some("succeeded") => break Reply,
                 Some("queued" | "running") => {
-                    tokio::select! {_=context.control.cancel.cancelled()=>return Err(Fault::cancelled()),_=tokio::time::sleep(Duration::from_secs(2))=>{}}
+                    tokio::select! {_=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled()),_=tokio::time::sleep(Duration::from_secs(2))=>{}}
                 }
                 Some("expired") => {
-                    return Err(Fault::new(
-                        "capability.remoteExpired",
+                    return Err(Fault::New(
+                        "Capability.RemoteExpired",
                         "Seedance task expired",
                     ));
                 }
                 Some("cancelled") => {
-                    return Err(Fault::new(
-                        "capability.remoteCancelled",
+                    return Err(Fault::New(
+                        "Capability.RemoteCancelled",
                         "Seedance task was cancelled",
                     ));
                 }
                 Some("failed") => {
                     // The provider's code says why, such as a content policy on the audio track.
-                    let message = match reply["error"]["code"].as_str() {
-                        Some(code) if code.len() <= 128 => format!("Seedance task failed: {code}"),
+                    let Message = match Reply["error"]["code"].as_str() {
+                        Some(Code) if Code.len() <= 128 => format!("Seedance task failed: {Code}"),
                         _ => "Seedance task failed".to_owned(),
                     };
-                    return Err(Fault::new("capability.remoteFailed", message));
+                    return Err(Fault::New("Capability.RemoteFailed", Message));
                 }
-                _ => return Err(invalidOutput("Unknown Seedance task state")),
+                _ => return Err(InvalidOutput("Unknown Seedance task state")),
             }
         };
-        let (index, _) = tier(&spec, resolved.binding.model.as_deref().unwrap_or(""))?;
-        let usage = json!({"tier":TIERS[index],"provider":snapshot["usage"]});
-        GeminiMedia::usageBytes(&usage)?;
-        observer.observe(&self.nativeUsage(&usage)).await?;
-        let url = mediaUrl(
-            &resolved.instance.endpoint,
-            &snapshot["content"]["video_url"],
+        let (Index, _) = Tier(&Spec, Resolved.Binding.Model.as_deref().unwrap_or(""))?;
+        let Usage = json!({"Tier":Tiers[Index],"Provider":Snapshot["usage"]});
+        GeminiMedia::UsageBytes(&Usage)?;
+        Observer.Observe(&self.NativeUsage(&Usage)).await?;
+        let Url = MediaUrl(
+            &Resolved.Instance.Endpoint,
+            &Snapshot["content"]["video_url"],
         )?;
         // Signed object URLs carry their own authorization. Never forward the instance key.
-        let download = self
-            .transport
-            .clientFor(url.as_str())
-            .get(url)
+        let Download = self
+            .Transport
+            .ClientFor(Url.as_str())
+            .get(Url)
             .send()
             .await
-            .map_err(|_| Fault::new("capability.download", "Seedance video download failed"))?;
-        if !download.status().is_success() {
-            return Err(Fault::new(
-                "capability.download",
+            .map_err(|_| Fault::New("Capability.Download", "Seedance video download failed"))?;
+        if !Download.status().is_success() {
+            return Err(Fault::New(
+                "Capability.Download",
                 "Seedance video download was refused or expired",
             ));
         }
         // Signed object storage can be slow from the Host: the capability
         // deadline bounds the download, and a stall of a minute ends it.
-        let bytes = crate::slowDownload(
-            download,
+        let Bytes = crate::SlowDownload(
+            Download,
             LimitArtifactBytes as usize,
             Duration::from_secs(60),
-            &context.control.cancel,
+            &Context.Control.Cancel,
         )
         .await?;
-        let media = crate::Media::inspectVideo(&bytes)?;
-        if !media.properties["width"].as_u64().is_some_and(|n| n > 0)
-            || !media.properties["durationMs"]
+        let Media = crate::Media::InspectVideo(&Bytes)?;
+        if !Media.Properties["Width"].as_u64().is_some_and(|N| N > 0)
+            || !Media.Properties["DurationMs"]
                 .as_u64()
-                .is_some_and(|n| n > 0)
+                .is_some_and(|N| N > 0)
         {
-            return Err(invalidOutput(
+            return Err(InvalidOutput(
                 "Seedance MP4 has no readable video track or duration",
             ));
         }
-        let duration = media.properties["durationMs"]
+        let Duration = Media.Properties["DurationMs"]
             .as_u64()
-            .map(|ms| ms as f64 / 1000.0)
-            .unwrap_or(spec.seconds as f64);
-        let artifact = GeminiMedia::publish(
-            self.artifacts.as_ref(),
-            ID,
-            context,
-            resolved,
-            callId,
-            &bytes,
-            media.contentType,
-            media.properties,
+            .map(|Ms| Ms as f64 / 1000.0)
+            .unwrap_or(Spec.Seconds as f64);
+        let Artifact = GeminiMedia::Publish(
+            self.Artifacts.as_ref(),
+            DriverId,
+            Context,
+            Resolved,
+            CallId,
+            &Bytes,
+            Media.ContentType,
+            Media.Properties,
         )
         .await?;
         Ok(CapabilityOutput {
-            summary: json!({"durationSeconds":duration}),
-            data: json!({"videoArtifactId":artifact.id,"durationSeconds":duration}),
-            usage,
-            artifacts: vec![artifact],
+            Summary: json!({"DurationSeconds":Duration}),
+            Data: json!({"VideoArtifactId":Artifact.Id,"DurationSeconds":Duration}),
+            Usage,
+            Artifacts: vec![Artifact],
         })
     }
-    async fn cancel(&self, resolved: &ResolvedCapability, id: &str) -> Result<()> {
+    async fn Cancel(&self, Resolved: &ResolvedCapability, Id: &str) -> Result<()> {
         // ModelArk only cancels queued tasks. Deleting a completed task would discard its result.
-        let status = Self::json(
-            self.request(&resolved.instance, reqwest::Method::GET, Some(id))
+        let Status = Self::Json(
+            self.Request(&Resolved.Instance, reqwest::Method::GET, Some(Id))
                 .await?,
         )
         .await?;
-        if status["id"] != id || status["model"] != json!(resolved.binding.model) {
-            return Err(invalidOutput("Seedance task identity changed"));
+        if Status["id"] != Id || Status["model"] != json!(Resolved.Binding.Model) {
+            return Err(InvalidOutput("Seedance task identity changed"));
         }
-        match status["status"].as_str() {
+        match Status["status"].as_str() {
             Some("queued") => {
-                Self::exchange(
-                    self.request(&resolved.instance, reqwest::Method::DELETE, Some(id))
+                Self::Exchange(
+                    self.Request(&Resolved.Instance, reqwest::Method::DELETE, Some(Id))
                         .await?,
                 )
                 .await?;
                 Ok(())
             }
             Some("cancelled" | "expired" | "failed") => Ok(()),
-            _ => Err(Fault::new(
-                "capability.cancelUnavailable",
+            _ => Err(Fault::New(
+                "Capability.CancelUnavailable",
                 "Seedance task is no longer queued",
             )),
         }
@@ -308,131 +304,131 @@ impl RemoteCapabilityDriver for SeedVideo {
 }
 #[async_trait::async_trait]
 impl CapabilityDriver for SeedVideo {
-    fn manifest(&self) -> DriverManifest {
+    fn Manifest(&self) -> DriverManifest {
         DriverManifest {
-            id: ID.into(),
-            family: Some("seed".into()),
-            version: "1.0.0".into(),
-            protocol: "arkVideoTasks".into(),
-            capabilities: vec!["video.generate".into()],
-            instanceParametersSchema: Some(crate::Configuration::instanceParameters(&[])),
-            modelParametersSchema: None,
-            modelRecipes: None,
-            remoteCancellation: true,
-            promptCacheSeconds: None,
-            nativeTools: None,
+            Id: DriverId.into(),
+            Family: Some("Seed".into()),
+            Version: "1.0.0".into(),
+            Protocol: "arkVideoTasks".into(),
+            Capabilities: vec!["Video.Generate".into()],
+            InstanceParametersSchema: Some(crate::Configuration::InstanceParameters(&[])),
+            ModelParametersSchema: None,
+            ModelRecipes: None,
+            RemoteCancellation: true,
+            PromptCacheSeconds: None,
+            NativeTools: None,
         }
     }
-    fn implementationDigest(&self) -> String {
-        digest(b"Seed-Video@1")
+    fn ImplementationDigest(&self) -> String {
+        Digest(b"Seed-Video@1")
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        if instance.driver != ID {
-            return Err(Fault::new("driver.missing", "Unexpected video driver"));
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        if Instance.Driver != DriverId {
+            return Err(Fault::New("Driver.Missing", "Unexpected video driver"));
         }
-        self.transport.validateInstance(instance, &[])
+        self.Transport.ValidateInstance(Instance, &[])
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.validateInstance(instance)?;
-        Ok(json!({"ready":true}))
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.ValidateInstance(Instance)?;
+        Ok(json!({"Ready":true}))
     }
-    fn validate(&self, resolved: &ResolvedCapability) -> Result<()> {
-        self.validateInstance(&resolved.instance)?;
-        GeminiMedia::checkVersion(resolved, "video.generate", "1.0.0")?;
-        if !resolved
-            .binding
-            .model
+    fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
+        self.ValidateInstance(&Resolved.Instance)?;
+        GeminiMedia::CheckVersion(Resolved, "Video.Generate", "1.0.0")?;
+        if !Resolved
+            .Binding
+            .Model
             .as_deref()
-            .is_some_and(crate::Native::Seed::seedance)
+            .is_some_and(crate::Native::Seed::Seedance)
         {
-            return Err(Fault::new(
-                "binding.model",
+            return Err(Fault::New(
+                "Binding.Model",
                 "Expected a Dreamina-Seedance 2.5 model",
             ));
         }
-        GeminiMedia::checkVideoParameters(&resolved.binding.parameters)
+        GeminiMedia::CheckVideoParameters(&Resolved.Binding.Parameters)
     }
-    fn preflight(&self, resolved: &ResolvedCapability, input: &Value) -> Result<String> {
-        self.validate(resolved)?;
-        let spec = video(&resolved.binding.parameters, input)?;
-        tier(&spec, resolved.binding.model.as_deref().unwrap_or(""))?;
-        ratio(&spec, input, &resolved.binding.parameters)?;
-        Ok(ArmillaryCore::StableJson::digest(
-            &json!({"driver":ID,"endpoint":resolved.instance.endpoint,"model":resolved.binding.model,"parameters":resolved.binding.parameters,"input":input}),
+    fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
+        self.Validate(Resolved)?;
+        let Spec = ParseVideo(&Resolved.Binding.Parameters, Input)?;
+        Tier(&Spec, Resolved.Binding.Model.as_deref().unwrap_or(""))?;
+        Ratio(&Spec, Input, &Resolved.Binding.Parameters)?;
+        Ok(ArmillaryCore::StableJson::Digest(
+            &json!({"Driver":DriverId,"Endpoint":Resolved.Instance.Endpoint,"Model":Resolved.Binding.Model,"Parameters":Resolved.Binding.Parameters,"Input":Input}),
         ))
     }
-    async fn validateSessionInput(
+    async fn ValidateSessionInput(
         &self,
-        context: Option<&SessionContext>,
-        input: &Value,
+        Context: Option<&SessionContext>,
+        Input: &Value,
     ) -> Result<()> {
-        GeminiMedia::checkImages(
-            self.artifacts.as_ref(),
-            context,
-            &video(&Value::Null, input)?.images,
+        GeminiMedia::CheckImages(
+            self.Artifacts.as_ref(),
+            Context,
+            &ParseVideo(&Value::Null, Input)?.Images,
         )
         .await
     }
-    fn nativeUsage(&self, usage: &Value) -> GatewayUsage {
-        let mut result = ArmillaryCore::Gateway::Accounting::opaqueUsage(usage);
-        for metric in TIERS {
-            let value = if usage["tier"] == metric {
-                usage["provider"]["completion_tokens"].as_u64()
+    fn NativeUsage(&self, Usage: &Value) -> GatewayUsage {
+        let mut Result = ArmillaryCore::Gateway::Accounting::OpaqueUsage(Usage);
+        for Metric in Tiers {
+            let Value = if Usage["Tier"] == Metric {
+                Usage["Provider"]["completion_tokens"].as_u64()
             } else {
                 Some(0)
             };
-            result.quantities.push(GatewayUsageQuantity {
-                metric: metric.into(),
-                unit: "token".into(),
-                quantity: value.map(|n| n.to_string()),
-                includedIn: None,
-                provenance: if value.is_some() {
+            Result.Quantities.push(GatewayUsageQuantity {
+                Metric: Metric.into(),
+                Unit: "Token".into(),
+                Quantity: Value.map(|N| N.to_string()),
+                IncludedIn: None,
+                Provenance: if Value.is_some() {
                     GatewayUsageProvenance::Reported
                 } else {
                     GatewayUsageProvenance::Unavailable
                 },
             });
         }
-        result
+        Result
     }
-    fn costBound(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Option<CostBound>> {
-        let spec = video(&resolved.binding.parameters, input)?;
-        let (index, n) = tier(&spec, resolved.binding.model.as_deref().unwrap_or(""))?;
+    fn CostBound(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Option<CostBound>> {
+        let Spec = ParseVideo(&Resolved.Binding.Parameters, Input)?;
+        let (Index, N) = Tier(&Spec, Resolved.Binding.Model.as_deref().unwrap_or(""))?;
         Ok(Some(CostBound {
-            quantities: TIERS
+            Quantities: Tiers
                 .into_iter()
                 .enumerate()
-                .map(|(i, key)| ((key.into(), "token".into()), if i == index { n } else { 0 }))
+                .map(|(I, Key)| ((Key.into(), "Token".into()), if I == Index { N } else { 0 }))
                 .collect(),
             ..Default::default()
         }))
     }
-    fn quotaBounds(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Vec<QuotaBound>> {
+    fn QuotaBounds(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Vec<QuotaBound>> {
         Ok(self
-            .costBound(resolved, input)?
+            .CostBound(Resolved, Input)?
             .expect("video bound")
-            .quantities
+            .Quantities
             .into_iter()
-            .map(|((metric, unit), quantity)| QuotaBound {
-                metric,
-                unit,
-                quantity: quantity.to_string(),
-                currency: None,
+            .map(|((Metric, Unit), Quantity)| QuotaBound {
+                Metric,
+                Unit,
+                Quantity: Quantity.to_string(),
+                Currency: None,
             })
             .collect())
     }
-    fn remote(&self) -> Option<&dyn RemoteCapabilityDriver> {
+    fn Remote(&self) -> Option<&dyn RemoteCapabilityDriver> {
         Some(self)
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
         _: &SessionContext,
         _: &ResolvedCapability,
         _: &str,
         _: &Value,
     ) -> Result<CapabilityOutput> {
-        Err(Fault::new(
-            "gateway.dispatchRequired",
+        Err(Fault::New(
+            "Gateway.DispatchRequired",
             "Seedance requires a checkpointed gateway attempt",
         ))
     }

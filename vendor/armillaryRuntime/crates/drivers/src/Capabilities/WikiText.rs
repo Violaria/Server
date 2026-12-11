@@ -3,7 +3,7 @@
 
 /// Words of a question that name nothing. A wiki whose index requires every
 /// word finds no page for a whole sentence; longer words come first.
-const QUESTION_WORDS: &[&str] = &[
+const QuestionWords: &[&str] = &[
     "什么时候",
     "是什么",
     "为什么",
@@ -37,76 +37,76 @@ const QUESTION_WORDS: &[&str] = &[
     "有",
     "在",
 ];
-const QUESTION_WORDS_LATIN: &[&str] = &[
+const QuestionWordsLatin: &[&str] = &[
     "a", "an", "and", "are", "about", "did", "do", "does", "for", "how", "in", "is", "of", "on",
     "or", "the", "to", "was", "were", "what", "when", "where", "which", "who", "why",
 ];
 
 /// The words of a question that say what it is about, when they differ from it.
-pub(super) fn terms(query: &str) -> Option<String> {
-    let mut text: String = query
+pub(super) fn Terms(Query: &str) -> Option<String> {
+    let mut Text: String = Query
         .chars()
-        .map(|character| {
-            if character.is_alphanumeric() || "-_'.".contains(character) {
-                character
+        .map(|Character| {
+            if Character.is_alphanumeric() || "-_'.".contains(Character) {
+                Character
             } else {
                 ' '
             }
         })
         .collect();
-    for word in QUESTION_WORDS {
-        text = text.replace(word, " ");
+    for Word in QuestionWords {
+        Text = Text.replace(Word, " ");
     }
-    let kept: Vec<&str> = text
+    let Kept: Vec<&str> = Text
         .split_whitespace()
-        .filter(|word| !QUESTION_WORDS_LATIN.contains(&word.to_lowercase().as_str()))
+        .filter(|Word| !QuestionWordsLatin.contains(&Word.to_lowercase().as_str()))
         .collect();
-    let kept = kept.join(" ");
-    (!kept.is_empty() && kept != query).then_some(kept)
+    let Kept = Kept.join(" ");
+    (!Kept.is_empty() && Kept != Query).then_some(Kept)
 }
 /// The part of a page that answers a query within a passage: its lead and the
 /// sections that name what is asked, in the page's order. Also tells whether
 /// anything was left out.
-pub(super) fn excerpt(page: &str, query: &str, heading: fn(&str) -> bool) -> (String, bool) {
-    let limit = crate::Limits::PASSAGE_CHARACTERS;
-    let mut sections: Vec<String> = vec![String::new()];
-    for line in page.lines() {
-        if heading(line) {
-            sections.push(String::new());
+pub(super) fn Excerpt(Page: &str, Query: &str, Heading: fn(&str) -> bool) -> (String, bool) {
+    let Limit = crate::Limits::PassageCharacters;
+    let mut Sections: Vec<String> = vec![String::new()];
+    for Line in Page.lines() {
+        if Heading(Line) {
+            Sections.push(String::new());
         }
-        let section = sections.last_mut().expect("a section");
-        section.push_str(line);
-        section.push('\n');
+        let Section = Sections.last_mut().expect("a section");
+        Section.push_str(Line);
+        Section.push('\n');
     }
-    let words: Vec<String> = terms(query)
-        .unwrap_or_else(|| query.to_owned())
+    let Words: Vec<String> = Terms(Query)
+        .unwrap_or_else(|| Query.to_owned())
         .to_lowercase()
         .split_whitespace()
         .map(str::to_owned)
         .collect();
-    let mut order: Vec<usize> = (0..sections.len()).collect();
-    order.sort_by_key(|&index| {
-        let section = sections[index].to_lowercase();
-        let named = words.iter().filter(|word| section.contains(*word)).count();
-        (index != 0, std::cmp::Reverse(named), index)
+    let mut Order: Vec<usize> = (0..Sections.len()).collect();
+    Order.sort_by_key(|&Index| {
+        let Section = Sections[Index].to_lowercase();
+        let Named = Words.iter().filter(|Word| Section.contains(*Word)).count();
+        (Index != 0, std::cmp::Reverse(Named), Index)
     });
-    let mut left = limit;
-    let mut kept = vec![];
-    for index in order {
-        let length = sections[index].chars().count();
-        if length <= left {
-            left -= length;
-            kept.push(index);
-        } else if kept.is_empty() {
-            return (sections[index].clone(), true);
+    let mut Left = Limit;
+    let mut Kept = vec![];
+    for Index in Order {
+        let Length = Sections[Index].chars().count();
+        if Length <= Left {
+            Left -= Length;
+            Kept.push(Index);
+        } else if Kept.is_empty() {
+            return (Sections[Index].clone(), true);
         }
     }
-    let partial = kept.len() < sections.len();
-    kept.sort_unstable();
+    let Partial = Kept.len() < Sections.len();
+    Kept.sort_unstable();
     (
-        kept.into_iter()
-            .map(|index| sections[index].as_str())
+        Kept.into_iter()
+            .map(|Index| Sections[Index].as_str())
             .collect(),
-        partial,
+        Partial,
     )
 }

@@ -1,61 +1,61 @@
 use super::*;
 impl Fixture {
-    async fn agentSession(&self, approval: bool) -> SessionView {
-        self.service.host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "agents",0,json!({"id":"helper","revision":1,"modelRoute":{"id":"brain","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":4,"maxOutputTokens":1024,"maxTokensPerTurn":128,"timeoutSeconds":30}})).await.unwrap();
-        self.service.host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"delegation","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":if approval{vec!["Read"]}else{vec![]}},"budget":{"maxTurns":8,"maxOutputTokens":4096,"timeoutSeconds":60},"agents":{"bindings":{"helper":{"id":"helper","revision":1}},"maxAgents":4,"maxActiveExecutions":2,"maxDepth":2,"maxExecutions":8,"maxInboxMessages":8,"maxInboxBytes":65536,"maxTranscriptBytes":131072}})).await.unwrap();
-        self.service
-            .host
-            .createSession(
+    async fn AgentSession(&self, Approval: bool) -> SessionView {
+        self.Service.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"helper","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).await.unwrap();
+        self.Service.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"delegation","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":if Approval{vec!["Read"]}else{vec![]}},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"TimeoutSeconds":60},"Agents":{"Bindings":{"helper":{"Id":"helper","Revision":1}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":8,"MaxInboxBytes":65536,"MaxTranscriptBytes":131072}})).await.unwrap();
+        self.Service
+            .Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
                 SessionCreate {
-                    anonymous: None,
-                    approvalMode: None,
-                    worktree: None,
-                    model: None,
-                    controls: None,
-                    recipe: VersionRef {
-                        id: "delegation".into(),
-                        revision: 1,
+                    Anonymous: None,
+                    ApprovalMode: None,
+                    Worktree: None,
+                    Model: None,
+                    Controls: None,
+                    Recipe: VersionRef {
+                        Id: "delegation".into(),
+                        Revision: 1,
                     }
                     .into(),
-                    workspaceId: "a".into(),
+                    WorkspaceId: "a".into(),
                 },
             )
             .await
             .unwrap()
     }
 }
-fn start(input: &str) -> Value {
-    json!({"agent":"helper","input":input,"origin":{"kind":"host"},"contextMode":"empty","mode":"background","budget":{"maxTurns":4,"maxOutputTokens":512,"maxTokensPerTurn":128,"timeoutSeconds":25}})
+fn Start(Input: &str) -> Value {
+    json!({"Agent":"helper","Input":Input,"Origin":{"Kind":"Host"},"ContextMode":"Empty","Mode":"Background","Budget":{"MaxTurns":4,"MaxOutputTokens":512,"MaxTokensPerTurn":128,"TimeoutSeconds":25}})
 }
 #[tokio::test]
-async fn authenticatedAgentsReplayWithoutDuplicateWorkAndRejectForeignOwners() {
-    let fixture = Fixture::new(false).await;
-    let parent = fixture.agentSession(false).await;
-    let other = fixture.session("b").await;
-    let base = format!("/api/v2/sessions/{}/agents", parent.id);
+async fn AuthenticatedAgentsReplayWithoutDuplicateWorkAndRejectForeignOwners() {
+    let Fixture = Fixture::New(false).await;
+    let Parent = Fixture.AgentSession(false).await;
+    let Other = Fixture.Session("b").await;
+    let Base = format!("/Api/V3/Sessions/{}/Agents", Parent.Id);
     assert_eq!(
-        fixture
-            .client
-            .post(format!("{}{base}", fixture.url))
-            .json(&start("read"))
+        Fixture
+            .Client
+            .post(format!("{}{Base}", Fixture.Url))
+            .json(&Start("Read"))
             .send()
             .await
             .unwrap()
             .status(),
         401
     );
-    let noKey = fixture
-        .request(reqwest::Method::POST, &base)
-        .json(&start("read"))
+    let NoKey = Fixture
+        .Request(reqwest::Method::POST, &Base)
+        .json(&Start("Read"))
         .send()
         .await
         .unwrap();
-    assert_eq!(noKey.status(), 400);
-    let accepted: Value = fixture
-        .request(reqwest::Method::POST, &base)
-        .header("Idempotency-Key", "first")
-        .json(&start("read"))
+    assert_eq!(NoKey.status(), 400);
+    let Accepted: Value = Fixture
+        .Request(reqwest::Method::POST, &Base)
+        .header("Idempotency-Key", "First")
+        .json(&Start("Read"))
         .send()
         .await
         .unwrap()
@@ -64,27 +64,27 @@ async fn authenticatedAgentsReplayWithoutDuplicateWorkAndRejectForeignOwners() {
         .json()
         .await
         .unwrap();
-    ValidateDocument("AgentAcceptance", &accepted).unwrap();
-    let agentId = accepted["agentId"].as_str().unwrap();
-    let executionId = accepted["executionId"].as_str().unwrap();
-    let done = fixture
-        .service
-        .host
-        .waitAgent(
+    ValidateDocument("AgentAcceptance", &Accepted).unwrap();
+    let AgentId = Accepted["AgentId"].as_str().unwrap();
+    let ExecutionId = Accepted["ExecutionId"].as_str().unwrap();
+    let Done = Fixture
+        .Service
+        .Host
+        .WaitAgent(
             &ArmillaryHost::Caller::LocalOwner,
-            &parent.id,
-            agentId,
-            executionId,
+            &Parent.Id,
+            AgentId,
+            ExecutionId,
             5000,
         )
         .await
         .unwrap();
-    assert_eq!(done.state, AgentExecutionState::Completed);
-    assert!(done.resultText.unwrap().contains("private-a-"));
-    let again: Value = fixture
-        .request(reqwest::Method::POST, &base)
-        .header("Idempotency-Key", "first")
-        .json(&start("read"))
+    assert_eq!(Done.State, AgentExecutionState::Completed);
+    assert!(Done.ResultText.unwrap().contains("private-a-"));
+    let Again: Value = Fixture
+        .Request(reqwest::Method::POST, &Base)
+        .header("Idempotency-Key", "First")
+        .json(&Start("Read"))
         .send()
         .await
         .unwrap()
@@ -93,44 +93,44 @@ async fn authenticatedAgentsReplayWithoutDuplicateWorkAndRejectForeignOwners() {
         .json()
         .await
         .unwrap();
-    assert_eq!(accepted, again);
-    assert_eq!(fixture.model.requests.lock().await.len(), 2);
+    assert_eq!(Accepted, Again);
+    assert_eq!(Fixture.Model.Requests.lock().await.len(), 2);
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, &base)
-            .header("Idempotency-Key", "first")
-            .json(&start("different"))
+        Fixture
+            .Request(reqwest::Method::POST, &Base)
+            .header("Idempotency-Key", "First")
+            .json(&Start("different"))
             .send()
             .await
             .unwrap()
             .status(),
         409
     );
-    for tail in [
-        format!("/{agentId}"),
-        format!("/{agentId}/inbox"),
-        format!("/{agentId}/executions/{executionId}"),
-        format!("/{agentId}/executions/{executionId}/activities"),
-        format!("/{agentId}/executions/{executionId}/transcript"),
+    for Tail in [
+        format!("/{AgentId}"),
+        format!("/{AgentId}/inbox"),
+        format!("/{AgentId}/executions/{ExecutionId}"),
+        format!("/{AgentId}/executions/{ExecutionId}/activities"),
+        format!("/{AgentId}/executions/{ExecutionId}/transcript"),
     ] {
-        let path = format!("/api/v2/sessions/{}/agents{tail}", other.id);
+        let Path = format!("/Api/V3/Sessions/{}/Agents{Tail}", Other.Id);
         assert_eq!(
-            fixture
-                .request(reqwest::Method::GET, &path)
+            Fixture
+                .Request(reqwest::Method::GET, &Path)
                 .send()
                 .await
                 .unwrap()
                 .status(),
             404,
-            "{path}"
+            "{Path}"
         );
     }
-    let inbox = format!("{base}/{agentId}/inbox");
-    let body = json!({"input":"queued after completion"});
-    let message: Value = fixture
-        .request(reqwest::Method::POST, &inbox)
+    let Inbox = format!("{Base}/{AgentId}/inbox");
+    let Body = json!({"Input":"queued after completion"});
+    let Message: Value = Fixture
+        .Request(reqwest::Method::POST, &Inbox)
         .header("Idempotency-Key", "mail")
-        .json(&body)
+        .json(&Body)
         .send()
         .await
         .unwrap()
@@ -139,20 +139,20 @@ async fn authenticatedAgentsReplayWithoutDuplicateWorkAndRejectForeignOwners() {
         .json()
         .await
         .unwrap();
-    let duplicate: Value = fixture
-        .request(reqwest::Method::POST, &inbox)
+    let Duplicate: Value = Fixture
+        .Request(reqwest::Method::POST, &Inbox)
         .header("Idempotency-Key", "mail")
-        .json(&body)
+        .json(&Body)
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(message, duplicate);
+    assert_eq!(Message, Duplicate);
     assert_eq!(
-        fixture
-            .request(reqwest::Method::GET, &format!("{inbox}?after=-1"))
+        Fixture
+            .Request(reqwest::Method::GET, &format!("{Inbox}?after=-1"))
             .send()
             .await
             .unwrap()
@@ -160,11 +160,11 @@ async fn authenticatedAgentsReplayWithoutDuplicateWorkAndRejectForeignOwners() {
         400
     );
     tokio::time::sleep(Duration::from_millis(80)).await;
-    assert_eq!(fixture.model.requests.lock().await.len(), 2);
-    let stop = format!("{base}/{agentId}/stop");
-    let first: Value = fixture
-        .request(reqwest::Method::POST, &stop)
-        .header("Idempotency-Key", "stop")
+    assert_eq!(Fixture.Model.Requests.lock().await.len(), 2);
+    let Stop = format!("{Base}/{AgentId}/stop");
+    let First: Value = Fixture
+        .Request(reqwest::Method::POST, &Stop)
+        .header("Idempotency-Key", "Stop")
         .send()
         .await
         .unwrap()
@@ -173,28 +173,28 @@ async fn authenticatedAgentsReplayWithoutDuplicateWorkAndRejectForeignOwners() {
         .json()
         .await
         .unwrap();
-    let second: Value = fixture
-        .request(reqwest::Method::POST, &stop)
-        .header("Idempotency-Key", "stop")
+    let Second: Value = Fixture
+        .Request(reqwest::Method::POST, &Stop)
+        .header("Idempotency-Key", "Stop")
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(first, second);
-    fixture.stop().await;
+    assert_eq!(First, Second);
+    Fixture.Stop().await;
 }
 #[tokio::test]
-async fn agentApprovalIsScopedToExactSessionAgentExecutionAndCall() {
-    let fixture = Fixture::new(true).await;
-    let parent = fixture.agentSession(true).await;
-    let other = fixture.session("b").await;
-    let base = format!("/api/v2/sessions/{}/agents", parent.id);
-    let accepted: Value = fixture
-        .request(reqwest::Method::POST, &base)
-        .header("Idempotency-Key", "approval")
-        .json(&start("read"))
+async fn AgentApprovalIsScopedToExactSessionAgentExecutionAndCall() {
+    let Fixture = Fixture::New(true).await;
+    let Parent = Fixture.AgentSession(true).await;
+    let Other = Fixture.Session("b").await;
+    let Base = format!("/Api/V3/Sessions/{}/Agents", Parent.Id);
+    let Accepted: Value = Fixture
+        .Request(reqwest::Method::POST, &Base)
+        .header("Idempotency-Key", "Approval")
+        .json(&Start("Read"))
         .send()
         .await
         .unwrap()
@@ -203,61 +203,61 @@ async fn agentApprovalIsScopedToExactSessionAgentExecutionAndCall() {
         .json()
         .await
         .unwrap();
-    let agentId = accepted["agentId"].as_str().unwrap();
-    let executionId = accepted["executionId"].as_str().unwrap();
-    let approval = tokio::time::timeout(Duration::from_secs(5), async {
+    let AgentId = Accepted["AgentId"].as_str().unwrap();
+    let ExecutionId = Accepted["ExecutionId"].as_str().unwrap();
+    let Approval = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let page = fixture
-                .service
-                .host
-                .agentActivities(
+            let Page = Fixture
+                .Service
+                .Host
+                .AgentActivities(
                     &ArmillaryHost::Caller::LocalOwner,
-                    &parent.id,
-                    agentId,
-                    executionId,
+                    &Parent.Id,
+                    AgentId,
+                    ExecutionId,
                     0,
                 )
                 .await
                 .unwrap();
-            if let Some(approval) = page
-                .items
+            if let Some(Approval) = Page
+                .Items
                 .into_iter()
-                .find_map(|activity| activity.approval)
+                .find_map(|Activity| Activity.Approval)
             {
-                break approval;
+                break Approval;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    let tail = format!(
-        "/{agentId}/executions/{executionId}/approvals/{}",
-        approval.id
+    let Tail = format!(
+        "/{AgentId}/executions/{ExecutionId}/approvals/{}",
+        Approval.Id
     );
-    let foreign = format!("/api/v2/sessions/{}/agents{tail}", other.id);
+    let Foreign = format!("/Api/V3/Sessions/{}/Agents{Tail}", Other.Id);
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, &foreign)
-            .json(&json!({"decision":"approve"}))
+        Fixture
+            .Request(reqwest::Method::POST, &Foreign)
+            .json(&json!({"Decision":"Approve"}))
             .send()
             .await
             .unwrap()
             .status(),
         404
     );
-    let path = format!("{base}{tail}");
-    let response = fixture
-        .request(reqwest::Method::POST, &path)
-        .json(&json!({"decision":"approve"}))
+    let Path = format!("{Base}{Tail}");
+    let Response = Fixture
+        .Request(reqwest::Method::POST, &Path)
+        .json(&json!({"Decision":"Approve"}))
         .send()
         .await
         .unwrap();
-    assert!(response.status().is_success());
+    assert!(Response.status().is_success());
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, &path)
-            .json(&json!({"decision":"approve"}))
+        Fixture
+            .Request(reqwest::Method::POST, &Path)
+            .json(&json!({"Decision":"Approve"}))
             .send()
             .await
             .unwrap()
@@ -265,20 +265,20 @@ async fn agentApprovalIsScopedToExactSessionAgentExecutionAndCall() {
         409
     );
     assert_eq!(
-        fixture
-            .service
-            .host
-            .waitAgent(
+        Fixture
+            .Service
+            .Host
+            .WaitAgent(
                 &ArmillaryHost::Caller::LocalOwner,
-                &parent.id,
-                agentId,
-                executionId,
+                &Parent.Id,
+                AgentId,
+                ExecutionId,
                 5000
             )
             .await
             .unwrap()
-            .state,
+            .State,
         AgentExecutionState::Completed
     );
-    fixture.stop().await;
+    Fixture.Stop().await;
 }

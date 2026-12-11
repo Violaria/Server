@@ -6,229 +6,256 @@ use crate::{
 };
 use ArmillaryCore::ModelControls::ControlValues;
 use ArmillaryCore::{
-    ModelOutcome, ModelOutput, ToolSpec, Gateway::Operations::RemoteOperationResult,
-    Native::NativeResponses,
+    Gateway::Operations::RemoteOperationResult, ModelOutcome, ModelOutput, Native::NativeResponses,
+    ToolSpec,
 };
 use ArmillaryProtocol::{Message, ModelBinding, ModelOperationResult};
 use async_trait::async_trait;
 use std::{collections::BTreeSet, sync::Arc};
 
-pub(super) const FORMAT: &str = "openai.responses";
+pub(super) const ResponseFormat: &str = "openai.responses";
 /// The Responses API follows the OpenAI error codes guide.
-pub(super) const REFUSALS: &[u16] = crate::Transport::OPENAI_REFUSALS;
+pub(super) const Refusals: &[u16] = crate::Transport::OpenaiRefusals;
+
+/// How long the provider keeps a Responses prompt cache: `in_memory` or `24h`;
+/// left out, the provider decides.
+pub(super) const RetentionChoices: &[Choice] = &[Choice {
+    Name: "PromptCacheRetention",
+    Values: &["in_memory", "24h"],
+    Default: None,
+}];
+/// The cache key of the requests one Session sends through one binding. It routes
+/// them to the same cache and names neither.
+fn CacheKey(Session: &str, Binding: &ModelBinding) -> String {
+    ArmillaryCore::Digest(format!("{Session}\n{}@{}", Binding.Id, Binding.Revision).as_bytes())
+}
 
 pub struct ResponsesDriver {
-    pub transport: Arc<HttpTransport>,
-    pub responses: Arc<NativeResponses>,
+    pub Transport: Arc<HttpTransport>,
+    pub Responses: Arc<NativeResponses>,
 }
-pub(super) fn assemble(parameterPlan: ParameterPlan) -> Result<crate::Parameters::ParameterLayer> {
-    let mut fields = json!({});
-    let mut consumed = BTreeSet::new();
-    for (name, value) in &parameterPlan.adapterParameters {
-        match name.as_str() {
-            "include" => fields["include"] = value.clone(),
+pub(super) fn Assemble(ParameterPlan: ParameterPlan) -> Result<crate::Parameters::ParameterLayer> {
+    let mut Fields = json!({});
+    let mut Consumed = BTreeSet::new();
+    for (Name, Value) in &ParameterPlan.AdapterParameters {
+        match Name.as_str() {
+            "include" => Fields["include"] = Value.clone(),
             "compact_threshold" => {
-                fields["context_management"] =
-                    json!([{"type":"compaction","compact_threshold":value}])
+                Fields["context_management"] =
+                    json!([{"type":"compaction","compact_threshold":Value}])
             }
             _ => continue,
         }
-        consumed.insert(name.clone());
+        Consumed.insert(Name.clone());
     }
-    parameterPlan.finish(&consumed, fields, vec![])
+    ParameterPlan.Finish(&Consumed, Fields, vec![])
 }
-fn toolDefinitions(tools: &[ToolSpec]) -> Value {
+fn ToolDefinitions(Tools: &[ToolSpec]) -> Value {
     // Responses defaults to strict schemas. Existing Runtime tools intentionally
     // allow optional arguments; declare non-strict instead of rewriting schemas.
-    json!(tools.iter().map(|tool| json!({"type":"function","name":tool.name,"description":tool.description,"parameters":tool.inputSchema,"strict":false})).collect::<Vec<_>>())
+    json!(Tools.iter().map(|Tool| json!({"type":"function","name":Tool.Name,"description":Tool.Description,"parameters":Tool.InputSchema,"strict":false})).collect::<Vec<_>>())
+}
+/// A terminal status of a background response, as the state of its operation.
+pub(super) fn RemoteState(Status: &str) -> &'static str {
+    match Status {
+        "completed" => "Completed",
+        "cancelled" => "Cancelled",
+        "incomplete" => "Incomplete",
+        _ => "Failed",
+    }
+}
+/// The role of a message as the providers write it.
+pub(super) fn WireRole(Message: &Message) -> String {
+    Message.Role.to_ascii_lowercase()
 }
 /// A message as Responses input items. Media a user attached go first, in one
 /// user item; a medium this request does not send, and provider activity from
 /// another model, become text.
-fn neutral(message: &Message, media: &Media::Media) -> Result<Vec<Value>> {
-    let (mut attached, mut items) = (vec![], vec![]);
-    for block in &message.blocks {
-        match block.kind.as_str() {
-            "text" => {
-                if !["user", "assistant", "system", "developer"].contains(&message.role.as_str()) {
-                    return Err(error("Text is not valid in this Responses role"));
+fn Neutral(Message: &Message, Media: &Media::Media) -> Result<Vec<Value>> {
+    let (mut Attached, mut Items) = (vec![], vec![]);
+    for Block in &Message.Blocks {
+        match Block.Kind.as_str() {
+            "Text" => {
+                if !["User", "Assistant", "System", "Developer"].contains(&Message.Role.as_str()) {
+                    return Err(Error("Text is not valid in this Responses role"));
                 }
-                items.push(json!({"role":message.role,"content":block.text.as_deref().ok_or_else(||error("Missing text"))?}));
+                Items.push(json!({"role":WireRole(Message),"content":Block.Text.as_deref().ok_or_else(||Error("Missing text"))?}));
             }
-            "artifact"
-                if message
-                    .native
+            "Artifact"
+                if Message
+                    .Native
                     .as_ref()
-                    .is_some_and(|native| native.replay == "projection") =>
+                    .is_some_and(|Native| Native.Replay == "Projection") =>
             {
                 // Summaries receive a descriptor, never base64 or invented visual content.
-                let artifact = block
-                    .artifact
+                let Artifact = Block
+                    .Artifact
                     .as_ref()
-                    .ok_or_else(|| error("Missing artifact descriptor"))?;
-                items.push(json!({"role":message.role,"content":ArmillaryCore::StableJson::toString(&json!({"artifact":artifact})).expect("JSON")}));
+                    .ok_or_else(|| Error("Missing artifact descriptor"))?;
+                Items.push(json!({"role":WireRole(Message),"content":ArmillaryCore::StableJson::ToString(&json!({"Artifact":Artifact})).expect("JSON")}));
             }
-            "artifact" if message.role == "user" => {
-                let reference = block
-                    .artifact
+            "Artifact" if Message.Role == "User" => {
+                let Reference = Block
+                    .Artifact
                     .as_ref()
-                    .ok_or_else(|| error("Missing artifact"))?;
-                match inputPart(reference, media) {
-                    Some(part) => attached.push(part),
+                    .ok_or_else(|| Error("Missing artifact"))?;
+                match InputPart(Reference, Media) {
+                    Some(Part) => Attached.push(Part),
                     None => {
-                        items.push(json!({"role":"user","content":Media::descriptor(reference)}))
+                        Items.push(json!({"role":"user","content":Media::Descriptor(Reference)}))
                     }
                 }
             }
-            "nativeTool" if message.role == "assistant" => {
-                let activity = block
-                    .nativeTool
+            "NativeTool" if Message.Role == "Assistant" => {
+                let Activity = Block
+                    .NativeTool
                     .as_ref()
-                    .ok_or_else(|| error("Missing provider tool activity"))?;
-                items.push(json!({"role":"assistant","content":Media::activityText(activity)}));
+                    .ok_or_else(|| Error("Missing provider tool activity"))?;
+                Items.push(json!({"role":"assistant","content":Media::ActivityText(Activity)}));
             }
             // Neutral projections must never fabricate signed reasoning items.
-            "reasoning" => {}
-            "toolCall" if message.role == "assistant" => {
-                let call = block
-                    .toolCall
+            "Reasoning" => {}
+            "ToolCall" if Message.Role == "Assistant" => {
+                let Call = Block
+                    .ToolCall
                     .as_ref()
-                    .ok_or_else(|| error("Missing function call"))?;
-                items.push(json!({"type":"function_call","call_id":call.id,"name":call.name,"arguments":ArmillaryCore::StableJson::toString(&call.arguments).expect("JSON")}));
+                    .ok_or_else(|| Error("Missing function call"))?;
+                Items.push(json!({"type":"function_call","call_id":Call.Id,"name":Call.Name,"arguments":ArmillaryCore::StableJson::ToString(&Call.Arguments).expect("JSON")}));
             }
-            "toolResult" if message.role == "tool" => {
-                let result = block
-                    .toolResult
+            "ToolResult" if Message.Role == "Tool" => {
+                let Result = Block
+                    .ToolResult
                     .as_ref()
-                    .ok_or_else(|| error("Missing function result"))?;
-                let text = ArmillaryCore::StableJson::toString(&result.content).expect("JSON");
-                let images = media.toolImages(&result.artifacts);
-                let output = if images.is_empty() {
-                    json!(text)
+                    .ok_or_else(|| Error("Missing function result"))?;
+                let Text = ArmillaryCore::StableJson::ToString(&Result.Content).expect("JSON");
+                let Images = Media.ToolImages(&Result.Artifacts);
+                let Output = if Images.is_empty() {
+                    json!(Text)
                 } else {
-                    let mut parts = vec![json!({"type":"input_text","text":text})];
-                    parts.extend(
-                        images
+                    let mut Parts = vec![json!({"type":"input_text","text":Text})];
+                    Parts.extend(
+                        Images
                             .into_iter()
-                            .filter_map(|reference| inputPart(reference, media)),
+                            .filter_map(|Reference| InputPart(Reference, Media)),
                     );
-                    json!(parts)
+                    json!(Parts)
                 };
-                items.push(
-                    json!({"type":"function_call_output","call_id":result.callId,"output":output}),
+                Items.push(
+                    json!({"type":"function_call_output","call_id":Result.CallId,"output":Output}),
                 );
             }
             _ => {
-                return Err(Fault::new(
-                    "model.profileUnsupported",
+                return Err(Fault::New(
+                    "Model.ProfileUnsupported",
                     "Content requires another Responses profile",
                 ));
             }
         }
     }
-    if !attached.is_empty() {
-        items.insert(0, json!({"role":"user","content":attached}));
+    if !Attached.is_empty() {
+        Items.insert(0, json!({"role":"user","content":Attached}));
     }
-    Ok(items)
+    Ok(Items)
 }
 /// An image or PDF input part, when this request sends the medium.
-fn inputPart(reference: &ArmillaryProtocol::ArtifactRef, media: &Media::Media) -> Option<Value> {
-    let url = media.dataUrl(reference)?;
-    Some(if reference.mediaType == "application/pdf" {
-        json!({"type":"input_file","filename":format!("{}.pdf", reference.id),"file_data":url})
+fn InputPart(Reference: &ArmillaryProtocol::ArtifactRef, Media: &Media::Media) -> Option<Value> {
+    let Url = Media.DataUrl(Reference)?;
+    Some(if Reference.MediaType == "application/pdf" {
+        json!({"type":"input_file","filename":format!("{}.pdf", Reference.Id),"file_data":Url})
     } else {
-        json!({"type":"input_image","image_url":url})
+        json!({"type":"input_image","image_url":Url})
     })
 }
-pub(super) fn validateResponsesHistory(
-    format: &str,
-    context: &InferenceContext<'_>,
-    messages: &[Message],
+pub(super) fn ValidateResponsesHistory(
+    Format: &str,
+    Context: &InferenceContext<'_>,
+    Messages: &[Message],
 ) -> Result<()> {
-    for message in messages {
-        if !ArmillaryCore::Native::validateReplay(context, message, format)? {
-            neutral(message, &Media::Media::default())?;
+    for Message in Messages {
+        if !ArmillaryCore::Native::ValidateReplay(Context, Message, Format)? {
+            Neutral(Message, &Media::Media::default())?;
         }
     }
     Ok(())
 }
 #[async_trait]
 impl NativeApi for ResponsesDriver {
-    fn outputSchema(&self, schema: &Value) -> Option<Vec<(&'static str, Value)>> {
+    fn OutputSchema(&self, Schema: &Value) -> Option<Vec<(&'static str, Value)>> {
         Some(vec![(
             "/text/format",
-            json!({"type":"json_schema","name":"output","schema":schema}),
+            json!({"type":"json_schema","name":"output","schema":Schema}),
         )])
     }
-    const ID: &'static str = "OpenAI";
-    const FAMILY: &'static str = "openai";
+    const Id: &'static str = "OpenAI";
+    const Family: &'static str = "OpenAI";
     /// Cached prefixes are evicted after five to ten idle minutes.
-    const PROMPT_CACHE_SECONDS: Option<u64> = Some(300);
-    const IMPLEMENTATION_DIGEST: &'static str =
+    const PromptCacheSeconds: Option<u64> = Some(300);
+    const Choices: &'static [Choice] = RetentionChoices;
+    const ImplementationDigest: &'static str =
         "8dada8a0fe6d3d2d70b3734ed51057b2f315d97e38b578ae53f4fde20bfdda4c";
-    const FORMAT: &'static str = FORMAT;
-    const PROTOCOL: &'static str = "responses";
-    const REFUSALS: &'static [u16] = REFUSALS;
-    const PROFILES: &'static [&'static str] = &["nativeTools", "media", "background"];
-    const MEDIA: &'static [&'static str] = &["imageInput", "documentInput"];
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Format: &'static str = ResponseFormat;
+    const Protocol: &'static str = "responses";
+    const Refusals: &'static [u16] = Refusals;
+    const Profiles: &'static [&'static str] = &["NativeTools", "Media", "Background"];
+    const Media: &'static [&'static str] = &["ImageInput", "DocumentInput"];
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn responses(&self) -> &NativeResponses {
-        &self.responses
+    fn Responses(&self) -> &NativeResponses {
+        &self.Responses
     }
-    fn namedTools(
+    fn NamedTools(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
     ) -> Result<Vec<String>> {
-        let resolved =
-            crate::Recipes::resolve(&self.manifest(), instance, binding, None, assemble)?;
-        Ok(resolved.parameters["tool_choice"]["name"]
+        let Resolved =
+            crate::Recipes::Resolve(&self.Manifest(), Instance, Binding, None, Assemble)?;
+        Ok(Resolved.Parameters["tool_choice"]["name"]
             .as_str()
             .map(str::to_owned)
             .into_iter()
             .collect())
     }
-    fn prepare(
+    fn Prepare(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
-        controls: Option<&ControlValues>,
-        tools: &[ToolSpec],
-        remaining: u64,
-        context: Option<&InferenceContext<'_>>,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
+        Controls: Option<&ControlValues>,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Context: Option<&InferenceContext<'_>>,
     ) -> Result<EffectiveRequest> {
-        prepare(
+        Prepare(
             self,
-            instance,
-            binding,
-            controls,
-            tools,
-            remaining,
-            context,
+            Instance,
+            Binding,
+            Controls,
+            Tools,
+            Remaining,
+            Context,
             vec![],
         )
     }
-    fn validateHistory(&self, context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> {
-        validateResponsesHistory(FORMAT, context, messages)
+    fn ValidateHistory(&self, Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()> {
+        ValidateResponsesHistory(ResponseFormat, Context, Messages)
     }
-    async fn encode(
+    async fn Encode(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        request: &mut EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Request: &mut EffectiveRequest,
     ) -> Result<()> {
-        encode(self, context, messages, request).await
+        Encode(self, Context, Messages, Request).await
     }
     /// `responses/input_tokens` with the fields it accepts.
-    async fn measure(
+    async fn Measure(
         &self,
-        context: &InferenceContext<'_>,
-        request: &EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Request: &EffectiveRequest,
     ) -> Result<ArmillaryProtocol::ContextMeasurement> {
-        let body = fields(
-            &request.body,
+        let Body = Fields(
+            &Request.Body,
             &[
                 "model",
                 "input",
@@ -242,87 +269,87 @@ impl NativeApi for ResponsesDriver {
                 "conversation",
             ],
         );
-        let endpoint = crate::apiUrl(&context.instance.endpoint, "responses/input_tokens");
-        let count = providerCount(
-            &self.transport,
-            context,
-            &endpoint,
-            request,
-            Value::Object(body),
+        let Endpoint = crate::ApiUrl(&Context.Instance.Endpoint, "responses/input_tokens");
+        let Count = ProviderCount(
+            &self.Transport,
+            Context,
+            &Endpoint,
+            Request,
+            Value::Object(Body),
             None,
             "/input_tokens",
         )
         .await;
-        counted(context, request, count)
+        Counted(Context, Request, Count)
     }
-    async fn send(
+    async fn Send(
         &self,
-        context: &InferenceContext<'_>,
-        request: EffectiveRequest,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Request: EffectiveRequest,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        if request.body["background"] == true {
-            return self.createBackground(context, request, sink).await;
+        if Request.Body["background"] == true {
+            return self.CreateBackground(Context, Request, Sink).await;
         }
-        send(
+        Send(
             self,
-            context,
-            &crate::apiUrl(&context.instance.endpoint, "responses"),
-            request,
-            sink,
+            Context,
+            &crate::ApiUrl(&Context.Instance.Endpoint, "responses"),
+            Request,
+            Sink,
         )
         .await
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.transport.probe(instance).await
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.Transport.Probe(Instance).await
     }
-    async fn operation(
+    async fn Operation(
         &self,
-        context: &InferenceContext<'_>,
-        operation: &ModelOperationResult,
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
-        cancel: bool,
+        Context: &InferenceContext<'_>,
+        Operation: &ModelOperationResult,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
+        Cancel: bool,
     ) -> Result<RemoteOperationResult> {
-        self.operationRequest(context, operation, tools, remaining, events, cancel)
+        self.OperationRequest(Context, Operation, Tools, Remaining, Events, Cancel)
             .await
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn prepare<T: NativeApi>(
-    api: &T,
-    instance: &BackendInstance,
-    binding: &ModelBinding,
-    controls: Option<&ControlValues>,
-    tools: &[ToolSpec],
-    remaining: u64,
-    context: Option<&InferenceContext<'_>>,
-    extraConstraints: Vec<FieldConstraint<'_>>,
+pub(super) fn Prepare<T: NativeApi>(
+    Api: &T,
+    Instance: &BackendInstance,
+    Binding: &ModelBinding,
+    Controls: Option<&ControlValues>,
+    Tools: &[ToolSpec],
+    Remaining: u64,
+    Context: Option<&InferenceContext<'_>>,
+    ExtraConstraints: Vec<FieldConstraint<'_>>,
 ) -> Result<EffectiveRequest> {
-    api.validateInstance(instance)?;
-    let mut resolved =
-        crate::Recipes::resolve(&api.manifest(), instance, binding, controls, assemble)?;
-    let hosted =
-        super::ResponsesTools::declarations(binding, controls, &mut resolved.parameters, context)?;
-    let background = binding
-        .recipe
+    Api.ValidateInstance(Instance)?;
+    let mut Resolved =
+        crate::Recipes::Resolve(&Api.Manifest(), Instance, Binding, Controls, Assemble)?;
+    let Hosted =
+        super::ResponsesTools::Declarations(Binding, Controls, &mut Resolved.Parameters, Context)?;
+    let Background = Binding
+        .Recipe
         .as_ref()
-        .is_some_and(|recipe| recipe.profile == "background");
-    if background
-        && resolved
-            .query
+        .is_some_and(|Recipe| Recipe.Profile == "Background");
+    if Background
+        && Resolved
+            .Query
             .iter()
-            .any(|query| matches!(query.name.as_str(), "stream" | "starting_after"))
+            .any(|Query| matches!(Query.Name.as_str(), "stream" | "starting_after"))
     {
-        return Err(Fault::new(
-            "model.parameterOwned",
+        return Err(Fault::New(
+            "Model.ParameterOwned",
             "Background stream cursor and mode belong to the Runtime",
         ));
     }
-    let parameters = &resolved.parameters;
-    for field in [
+    let Parameters = &Resolved.Parameters;
+    for Field in [
         "model",
         "input",
         "tools",
@@ -330,148 +357,161 @@ pub(super) fn prepare<T: NativeApi>(
         "prompt",
         "conversation",
         "previous_response_id",
+        "prompt_cache_key",
+        "prompt_cache_retention",
     ] {
-        if parameters.get(field).is_some() {
-            return Err(Fault::new(
-                "model.parameterOwned",
-                "Responses history, prompts, identity and tools belong to the Runtime",
+        if Parameters.get(Field).is_some() {
+            return Err(Fault::New(
+                "Model.ParameterOwned",
+                "Responses history, prompts, caching, identity and tools belong to the Runtime",
             )
-            .param("path", field));
+            .Param("Path", Field));
         }
     }
-    if parameters
+    if Parameters
         .get("stream")
-        .is_some_and(|value| !value.is_boolean())
+        .is_some_and(|Value| !Value.is_boolean())
     {
-        return Err(Fault::new("model.parameter", "stream must be boolean"));
+        return Err(Fault::New("Model.Parameter", "stream must be boolean"));
     }
-    if let Some(choice) = parameters.get("tool_choice") {
-        let valid = match choice {
-            Value::String(value) => ["auto", "none", "required"].contains(&value.as_str()),
-            Value::Object(_) if choice["type"] == "function" => choice["name"]
+    if let Some(Choice) = Parameters.get("tool_choice") {
+        let Valid = match Choice {
+            Value::String(Value) => ["auto", "none", "required"].contains(&Value.as_str()),
+            Value::Object(_) if Choice["type"] == "function" => Choice["name"]
                 .as_str()
-                .is_some_and(|name| tools.iter().any(|tool| tool.name == name)),
-            Value::Object(_) => choice["type"]
+                .is_some_and(|Name| Tools.iter().any(|Tool| Tool.Name == Name)),
+            Value::Object(_) => Choice["type"]
                 .as_str()
-                .is_some_and(|kind| hosted.iter().any(|tool| tool["type"] == kind)),
+                .is_some_and(|Kind| Hosted.iter().any(|Tool| Tool["type"] == Kind)),
             _ => false,
         };
-        if !valid {
-            return Err(Fault::new(
-                "model.toolAuthority",
+        if !Valid {
+            return Err(Fault::New(
+                "Model.ToolAuthority",
                 "Responses tool choice is outside the supplied tools",
             ));
         }
     }
-    let stream = streamParameter(parameters);
-    let mut definitions = toolDefinitions(tools).as_array().expect("array").clone();
-    definitions.extend(hosted);
-    let mut constraints = vec![FieldConstraint {
-        pointer: "/stream",
-        value: stream,
+    let Stream = StreamParameter(Parameters);
+    let mut Definitions = ToolDefinitions(Tools).as_array().expect("array").clone();
+    Definitions.extend(Hosted);
+    let mut Constraints = vec![FieldConstraint {
+        Pointer: "/stream",
+        Value: Stream,
     }];
-    if T::PROFILES.contains(&"background") {
-        constraints.push(FieldConstraint {
-            pointer: "/background",
-            value: json!(background),
+    if T::Profiles.contains(&"Background") {
+        Constraints.push(FieldConstraint {
+            Pointer: "/background",
+            Value: json!(Background),
         });
-    } else if parameters.get("background").is_some() {
-        return Err(Fault::new(
-            "model.profileUnsupported",
+    } else if Parameters.get("background").is_some() {
+        return Err(Fault::New(
+            "Model.ProfileUnsupported",
             "Background execution is unsupported",
         ));
     }
-    constraints.extend(extraConstraints);
-    let schema = schemaConstraints(api, context)?;
-    for (pointer, value) in &schema {
-        constraints.push(FieldConstraint {
-            pointer,
-            value: value.clone(),
+    Constraints.extend(ExtraConstraints);
+    let Schema = SchemaConstraints(Api, Context)?;
+    for (Pointer, Value) in &Schema {
+        Constraints.push(FieldConstraint {
+            Pointer,
+            Value: Value.clone(),
         });
     }
-    let request = resolved.finish(
-        json!({"model":binding.providerModel,"input":[],"tools":definitions}),
-        &constraints,
+    let mut Owned = json!({"model":Binding.ProviderModel,"input":[],"tools":Definitions});
+    if T::PromptCacheKey
+        && let Some(Session) = Context.and_then(InferenceContext::Session)
+    {
+        Owned["prompt_cache_key"] = json!(CacheKey(&Session.SessionId, Binding));
+    }
+    if T::PromptCacheKey
+        && let Some(Retention) = Instance.Parameters["PromptCacheRetention"].as_str()
+    {
+        Owned["prompt_cache_retention"] = json!(Retention);
+    }
+    let Request = Resolved.Finish(
+        Owned,
+        &Constraints,
         OutputBudget {
-            pointer: "/max_output_tokens",
-            maximum: binding.maxOutputTokens,
-            remaining,
+            Pointer: "/max_output_tokens",
+            Maximum: Binding.MaxOutputTokens,
+            Remaining,
         },
     )?;
-    if !request.betas.is_empty() {
-        return Err(Fault::new(
-            "model.parameter",
+    if !Request.Betas.is_empty() {
+        return Err(Fault::New(
+            "Model.Parameter",
             "Unexpected Responses beta requirements",
         ));
     }
-    Ok(request)
+    Ok(Request)
 }
-pub(super) async fn encode<T: NativeApi>(
-    api: &T,
-    context: &InferenceContext<'_>,
-    messages: &[Message],
-    request: &mut EffectiveRequest,
+pub(super) async fn Encode<T: NativeApi>(
+    Api: &T,
+    Context: &InferenceContext<'_>,
+    Messages: &[Message],
+    Request: &mut EffectiveRequest,
 ) -> Result<()> {
-    let media = Media::Media::load(context, api.responses(), messages, T::MEDIA, true).await?;
-    let mut items = History::prefix(context)?;
-    for message in messages {
-        if let Some(payload) = api.responses().replay(context, message, T::FORMAT).await? {
-            let output = payload.continuation["output"]
+    let Media = Media::Media::Load(Context, Api.Responses(), Messages, T::Media, true).await?;
+    let mut Items = History::Prefix(Context, Messages)?;
+    for Message in Messages {
+        if let Some(Payload) = Api.Responses().Replay(Context, Message, T::Format).await? {
+            let Output = Payload.Continuation["output"]
                 .as_array()
-                .ok_or_else(|| error("Responses continuation has no output items"))?;
-            items.extend(output.iter().cloned());
+                .ok_or_else(|| Error("Responses continuation has no output items"))?;
+            Items.extend(Output.iter().cloned());
         } else {
-            items.extend(neutral(message, &media)?);
+            Items.extend(Neutral(Message, &Media)?);
         }
     }
-    request.body["input"] = json!(items);
+    Request.Body["input"] = json!(Items);
     Ok(())
 }
-pub(super) async fn send<T: NativeApi>(
-    api: &T,
-    context: &InferenceContext<'_>,
-    endpoint: &str,
-    request: EffectiveRequest,
-    sink: &dyn EventSink,
+pub(super) async fn Send<T: NativeApi>(
+    Api: &T,
+    Context: &InferenceContext<'_>,
+    Endpoint: &str,
+    Request: EffectiveRequest,
+    Sink: &dyn EventSink,
 ) -> Result<ModelOutcome> {
-    sink.emit("extension.model.request", request.evidence.clone())
+    Sink.Emit("Extension.Model.Request", Request.Evidence.clone())
         .await?;
-    let streaming = request.body["stream"] == true;
-    let wait = inferenceWait(streaming, &request);
-    let response = super::request(api.transport(), context, endpoint, &request, wait).await?;
-    if !response.status().is_success() {
-        return Err(api.responseError(response).await);
+    let Streaming = Request.Body["stream"] == true;
+    let Wait = InferenceWait(Streaming, &Request);
+    let Response = super::Request(Api.Transport(), Context, Endpoint, &Request, Wait).await?;
+    if !Response.status().is_success() {
+        return Err(Api.ResponseError(Response).await);
     }
-    let mut parser = super::ResponsesStream::Responses::new(&request.body["tools"]);
-    if streaming {
-        let mut frames = Frames::new(context, response, parser.frameLimit());
-        while !parser.done() {
-            let Some(events) = frames.next().await? else {
+    let mut Parser = super::ResponsesStream::Responses::New(&Request.Body["tools"]);
+    if Streaming {
+        let mut Frames = Frames::New(Context, Response, Parser.FrameLimit());
+        while !Parser.Done() {
+            let Some(Events) = Frames.Next().await? else {
                 break;
             };
-            for event in events {
+            for Event in Events {
                 // Some providers (ModelArk) close the stream with `data: [DONE]`
                 // after `response.completed`; it can share a frame with the terminal event.
-                if parser.done() && event.data == "[DONE]" {
+                if Parser.Done() && Event.Data == "[DONE]" {
                     continue;
                 }
-                parser.event(event, sink).await?;
+                Parser.Event(Event, Sink).await?;
             }
         }
     } else {
-        parser
-            .response(Wire::new(context, response).text().await?, sink)
+        Parser
+            .Response(Wire::New(Context, Response).Text().await?, Sink)
             .await?;
     }
-    let (mut message, outputTokens, payload) = parser.finish()?;
-    super::ResponsesTools::publishMedia(api.responses(), context, &mut message, &payload).await?;
-    let message = api
-        .responses()
-        .capture(context, message, T::FORMAT, &payload)
+    let (mut Message, OutputTokens, Payload) = Parser.Finish()?;
+    super::ResponsesTools::PublishMedia(Api.Responses(), Context, &mut Message, &Payload).await?;
+    let Message = Api
+        .Responses()
+        .Capture(Context, Message, T::Format, &Payload)
         .await?;
     Ok(ModelOutput {
-        message,
-        outputTokens,
+        Message,
+        OutputTokens,
     }
     .into())
 }

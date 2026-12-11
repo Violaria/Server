@@ -1,11 +1,12 @@
-use ArmillaryCore::digest;
+use ArmillaryCore::Digest;
 use ArmillaryProtocol::{
     PtyCancel, PtyIdentity, PtyInput, PtyOperation, PtyRead, PtyReply, PtyResize, PtySize,
     PtyState, PtyView, ToolCall,
 };
 use ArmillaryTools::{
-    Executable, ExecutionConfig, Workspace,
+    Executable, ExecutionConfig,
     Pty::{PtyClient, PtyLaunchConfig},
+    Workspace,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::json;
@@ -20,101 +21,101 @@ use std::{
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 struct Holder {
-    child: Child,
-    root: tempfile::TempDir,
-    directory: PathBuf,
-    identity: PtyIdentity,
+    Child: Child,
+    Root: tempfile::TempDir,
+    Directory: PathBuf,
+    Identity: PtyIdentity,
 }
 
 impl Drop for Holder {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = self.Child.kill();
+        let _ = self.Child.wait();
     }
 }
 
-fn executable(path: &str) -> Executable {
+fn Executable(Path: &str) -> Executable {
     Executable {
-        path: path.into(),
-        sha256: digest(&std::fs::read(path).unwrap()),
+        Path: Path.into(),
+        Sha256: Digest(&std::fs::read(Path).unwrap()),
     }
 }
 
-fn config(root: &Path, script: &str, seconds: u64, output: u64) -> PtyLaunchConfig {
-    configIn(Workspace::open(root).unwrap(), script, seconds, output)
+fn Config(Root: &Path, Script: &str, Seconds: u64, Output: u64) -> PtyLaunchConfig {
+    ConfigIn(Workspace::Open(Root).unwrap(), Script, Seconds, Output)
 }
 
-fn configIn(workspace: Workspace, script: &str, seconds: u64, output: u64) -> PtyLaunchConfig {
-    PtyLaunchConfig::prepare(
-        workspace,
+fn ConfigIn(Workspace: Workspace, Script: &str, Seconds: u64, Output: u64) -> PtyLaunchConfig {
+    PtyLaunchConfig::Prepare(
+        Workspace,
         "work".into(),
-        "session".into(),
-        "job".into(),
+        "Session".into(),
+        "Job".into(),
         ExecutionConfig {
-            driver: "bubblewrap".into(),
-            launcher: executable("/usr/bin/bwrap"),
-            programs: BTreeMap::from([("bash".into(), executable("/usr/bin/bash"))]),
-            description: "Execute the approved terminal command".into(),
-            timeoutSeconds: seconds,
-            outputLimitBytes: output,
+            Driver: "Bubblewrap".into(),
+            Launcher: Executable("/usr/bin/bwrap"),
+            Programs: BTreeMap::from([("bash".into(), Executable("/usr/bin/bash"))]),
+            Description: "Execute the approved terminal command".into(),
+            TimeoutSeconds: Seconds,
+            OutputLimitBytes: Output,
         },
         ToolCall {
-            id: "launch".into(),
-            name: "Exec".into(),
-            arguments: json!({"program":"bash","arguments":["-c",script]}),
+            Id: "Launch".into(),
+            Name: "Exec".into(),
+            Arguments: json!({"Program":"bash","Arguments":["-c",Script]}),
         },
         PtySize {
-            rows: 24,
-            columns: 80,
+            Rows: 24,
+            Columns: 80,
         },
     )
     .unwrap()
 }
 
-fn spawn(directory: &Path, config: &PtyLaunchConfig) -> Child {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_armillaryPty"))
+fn Spawn(Directory: &Path, Config: &PtyLaunchConfig) -> Child {
+    let mut Child = Command::new(env!("CARGO_BIN_EXE_armillaryPty"))
         .arg("--directory")
-        .arg(directory)
+        .arg(Directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child
+    Child
         .stdin
         .take()
         .unwrap()
-        .write_all(&serde_json::to_vec(config).unwrap())
+        .write_all(&serde_json::to_vec(Config).unwrap())
         .unwrap();
-    child
+    Child
 }
 
 impl Holder {
-    async fn start(script: &str, seconds: u64, output: u64) -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let workspace = root.path().join("work");
-        std::fs::create_dir(&workspace).unwrap();
-        let config = config(&workspace, script, seconds, output);
-        Self::startWith(root, config).await
+    async fn Start(Script: &str, Seconds: u64, Output: u64) -> Self {
+        let Root = tempfile::tempdir().unwrap();
+        let Workspace = Root.path().join("work");
+        std::fs::create_dir(&Workspace).unwrap();
+        let Config = Config(&Workspace, Script, Seconds, Output);
+        Self::StartWith(Root, Config).await
     }
 
-    async fn startWith(root: tempfile::TempDir, config: PtyLaunchConfig) -> Self {
-        let directory = root.path().join("holder");
-        let mut child = spawn(&directory, &config);
-        let identity = tokio::time::timeout(Duration::from_secs(5), async {
+    async fn StartWith(Root: tempfile::TempDir, Config: PtyLaunchConfig) -> Self {
+        let Directory = Root.path().join("holder");
+        let mut Child = Spawn(&Directory, &Config);
+        let Identity = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 assert!(
-                    child.try_wait().unwrap().is_none(),
+                    Child.try_wait().unwrap().is_none(),
                     "holder exited during startup"
                 );
-                if let Ok(bytes) = std::fs::read(directory.join("identity.json"))
-                    && let Ok(identity) = serde_json::from_slice::<PtyIdentity>(&bytes)
-                    && PtyClient::new(&directory, identity.clone())
-                        .request(read("0", 0))
+                if let Ok(Bytes) = std::fs::read(Directory.join("identity.json"))
+                    && let Ok(Identity) = serde_json::from_slice::<PtyIdentity>(&Bytes)
+                    && PtyClient::New(&Directory, Identity.clone())
+                        .Request(Read("0", 0))
                         .await
                         .is_ok()
                 {
-                    break identity;
+                    break Identity;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
@@ -122,31 +123,31 @@ impl Holder {
         .await
         .unwrap();
         Self {
-            child,
-            root,
-            directory,
-            identity,
+            Child,
+            Root,
+            Directory,
+            Identity,
         }
     }
 
-    fn client(&self) -> PtyClient {
-        PtyClient::new(&self.directory, self.identity.clone())
+    fn Client(&self) -> PtyClient {
+        PtyClient::New(&self.Directory, self.Identity.clone())
     }
 
-    async fn until(&self, predicate: impl Fn(&PtyView) -> bool) -> PtyView {
+    async fn Until(&self, Predicate: impl Fn(&PtyView) -> bool) -> PtyView {
         tokio::time::timeout(Duration::from_secs(6), async {
-            let mut after = "0".to_owned();
+            let mut After = "0".to_owned();
             loop {
-                let latest = self.client().request(read(&after, 1000)).await.unwrap();
-                after = latest.nextCursor;
-                let view = self.client().request(read("0", 0)).await.unwrap();
-                if predicate(&view) {
-                    return view;
+                let Latest = self.Client().Request(Read(&After, 1000)).await.unwrap();
+                After = Latest.NextCursor;
+                let View = self.Client().Request(Read("0", 0)).await.unwrap();
+                if Predicate(&View) {
+                    return View;
                 }
                 assert_eq!(
-                    view.state,
+                    View.State,
                     PtyState::Running,
-                    "terminal ended unexpectedly: {view:?}"
+                    "terminal ended unexpectedly: {View:?}"
                 );
             }
         })
@@ -155,467 +156,467 @@ impl Holder {
     }
 }
 
-fn read(after: &str, waitMilliseconds: u64) -> PtyOperation {
+fn Read(After: &str, WaitMilliseconds: u64) -> PtyOperation {
     PtyOperation::Read(PtyRead {
-        kind: "read".into(),
-        after: after.into(),
-        waitMilliseconds,
+        Kind: "Read".into(),
+        After: After.into(),
+        WaitMilliseconds,
     })
 }
 
-fn input(sequence: &str, bytes: &[u8]) -> PtyOperation {
+fn Input(Sequence: &str, Bytes: &[u8]) -> PtyOperation {
     PtyOperation::Input(PtyInput {
-        kind: "input".into(),
-        sequence: sequence.into(),
-        data: STANDARD.encode(bytes),
+        Kind: "Input".into(),
+        Sequence: Sequence.into(),
+        Data: STANDARD.encode(Bytes),
     })
 }
 
-fn text(view: &PtyView) -> String {
-    String::from_utf8(STANDARD.decode(&view.data).unwrap()).unwrap()
+fn Text(View: &PtyView) -> String {
+    String::from_utf8(STANDARD.decode(&View.Data).unwrap()).unwrap()
 }
 
 #[tokio::test]
-async fn terminalReconnectResizeAndLatestInputReceiptPreserveOneProcess() {
-    let holder = Holder::start("stty -echo; printf '%s' $$ > pid; printf READY; read -r line; stty size; printf '%s' \"$line\" >> received; printf 'VALUE:%s' \"$line\"", 10, 4096).await;
-    holder.until(|view| text(view).contains("READY")).await;
-    let original = std::fs::read(holder.root.path().join("work").join("pid")).unwrap();
-    let client = holder.client();
-    client
-        .request(PtyOperation::Resize(PtyResize {
-            kind: "resize".into(),
-            sequence: "1".into(),
-            size: PtySize {
-                rows: 41,
-                columns: 97,
+async fn TerminalReconnectResizeAndLatestInputReceiptPreserveOneProcess() {
+    let Holder = Holder::Start("stty -echo; printf '%s' $$ > pid; printf READY; read -r line; stty size; printf '%s' \"$line\" >> received; printf 'VALUE:%s' \"$line\"", 10, 4096).await;
+    Holder.Until(|View| Text(View).contains("READY")).await;
+    let Original = std::fs::read(Holder.Root.path().join("work").join("pid")).unwrap();
+    let Client = Holder.Client();
+    Client
+        .Request(PtyOperation::Resize(PtyResize {
+            Kind: "Resize".into(),
+            Sequence: "1".into(),
+            Size: PtySize {
+                Rows: 41,
+                Columns: 97,
             },
         }))
         .await
         .unwrap();
-    drop(client);
-    let request = input("2", "星月\n".as_bytes());
-    let receipt = holder.client().request(request.clone()).await.unwrap();
-    let complete = holder.until(|view| view.state != PtyState::Running).await;
-    assert_eq!(complete.exitCode, Some(0), "{complete:?}");
-    assert!(text(&complete).contains("41 97"), "{}", text(&complete));
-    assert!(text(&complete).contains("VALUE:星月"));
-    assert_eq!(holder.client().request(request).await.unwrap(), receipt);
+    drop(Client);
+    let Request = Input("2", "星月\n".as_bytes());
+    let Receipt = Holder.Client().Request(Request.clone()).await.unwrap();
+    let Complete = Holder.Until(|View| View.State != PtyState::Running).await;
+    assert_eq!(Complete.ExitCode, Some(0), "{Complete:?}");
+    assert!(Text(&Complete).contains("41 97"), "{}", Text(&Complete));
+    assert!(Text(&Complete).contains("VALUE:星月"));
+    assert_eq!(Holder.Client().Request(Request).await.unwrap(), Receipt);
     assert_eq!(
-        holder
-            .client()
-            .request(input("2", b"changed\n"))
+        Holder
+            .Client()
+            .Request(Input("2", b"changed\n"))
             .await
             .unwrap_err()
-            .code,
-        "pty.sequence"
+            .Code,
+        "Pty.Sequence"
     );
     assert_eq!(
-        holder
-            .client()
-            .request(input("1", b"old\n"))
+        Holder
+            .Client()
+            .Request(Input("1", b"old\n"))
             .await
             .unwrap_err()
-            .code,
-        "pty.sequence"
+            .Code,
+        "Pty.Sequence"
     );
     assert_eq!(
-        std::fs::read(holder.root.path().join("work").join("pid")).unwrap(),
-        original
+        std::fs::read(Holder.Root.path().join("work").join("pid")).unwrap(),
+        Original
     );
     assert_eq!(
-        std::fs::read_to_string(holder.root.path().join("work").join("received")).unwrap(),
+        std::fs::read_to_string(Holder.Root.path().join("work").join("received")).unwrap(),
         "星月"
     );
-    for (path, mode) in [
-        (holder.directory.clone(), 0o700),
-        (holder.directory.join("identity.json"), 0o600),
-        (holder.directory.join("holder.sock"), 0o600),
+    for (Path, Mode) in [
+        (Holder.Directory.clone(), 0o700),
+        (Holder.Directory.join("identity.json"), 0o600),
+        (Holder.Directory.join("holder.sock"), 0o600),
     ] {
         assert_eq!(
-            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
-            mode
+            std::fs::metadata(Path).unwrap().permissions().mode() & 0o777,
+            Mode
         );
     }
 }
 
 #[tokio::test]
-async fn outputKeepsRawBytesAndReportsEvictionWithoutAnObserver() {
-    let holder = Holder::start("printf '%4096s' x; printf '\\377END'; exit 7", 5, 32).await;
-    let view = holder.until(|view| view.state != PtyState::Running).await;
-    assert_eq!(view.state, PtyState::Exited);
-    assert_eq!(view.exitCode, Some(7));
-    let bytes = STANDARD.decode(&view.data).unwrap();
-    assert_eq!(bytes.len(), 32);
-    assert!(bytes.ends_with(b"\xffEND"));
-    assert!(view.gap);
-    assert_eq!(view.firstCursor, "4068");
-    assert_eq!(view.nextCursor, "4100");
+async fn OutputKeepsRawBytesAndReportsEvictionWithoutAnObserver() {
+    let Holder = Holder::Start("printf '%4096s' x; printf '\\377END'; exit 7", 5, 32).await;
+    let View = Holder.Until(|View| View.State != PtyState::Running).await;
+    assert_eq!(View.State, PtyState::Exited);
+    assert_eq!(View.ExitCode, Some(7));
+    let Bytes = STANDARD.decode(&View.Data).unwrap();
+    assert_eq!(Bytes.len(), 32);
+    assert!(Bytes.ends_with(b"\xffEND"));
+    assert!(View.Gap);
+    assert_eq!(View.FirstCursor, "4068");
+    assert_eq!(View.NextCursor, "4100");
     assert_eq!(
-        holder
-            .client()
-            .request(read("4101", 0))
+        Holder
+            .Client()
+            .Request(Read("4101", 0))
             .await
             .unwrap_err()
-            .code,
-        "pty.cursor"
+            .Code,
+        "Pty.Cursor"
     );
 }
 
 #[tokio::test]
-async fn invalidRequestsHaveNoTerminalEffects() {
-    let holder = Holder::start(
+async fn InvalidRequestsHaveNoTerminalEffects() {
+    let Holder = Holder::Start(
         "stty -echo; printf READY; read -r line; printf '%s' \"$line\" > received",
         10,
         4096,
     )
     .await;
-    holder.until(|view| text(view).contains("READY")).await;
-    let mut identity = holder.identity.clone();
-    identity.instanceId = "stale".into();
+    Holder.Until(|View| Text(View).contains("READY")).await;
+    let mut Identity = Holder.Identity.clone();
+    Identity.InstanceId = "stale".into();
     assert_eq!(
-        PtyClient::new(&holder.directory, identity)
-            .request(input("1", b"wrong\n"))
+        PtyClient::New(&Holder.Directory, Identity)
+            .Request(Input("1", b"wrong\n"))
             .await
             .unwrap_err()
-            .code,
-        "pty.identity"
+            .Code,
+        "Pty.Identity"
     );
     assert_eq!(
-        holder
-            .client()
-            .request(input("2", b"skipped\n"))
+        Holder
+            .Client()
+            .Request(Input("2", b"skipped\n"))
             .await
             .unwrap_err()
-            .code,
-        "pty.sequence"
+            .Code,
+        "Pty.Sequence"
     );
-    let bytes = serde_json::to_vec(&json!({"identity":holder.identity,"operation":{"kind":"input","sequence":"1","data":"eAo=","extra":true}})).unwrap();
-    let mut stream = tokio::net::UnixStream::connect(holder.directory.join("holder.sock"))
+    let Bytes = serde_json::to_vec(&json!({"Identity":Holder.Identity,"Operation":{"Kind":"Input","Sequence":"1","Data":"eAo=","extra":true}})).unwrap();
+    let mut Stream = tokio::net::UnixStream::connect(Holder.Directory.join("holder.sock"))
         .await
         .unwrap();
-    stream.write_u32(bytes.len() as u32).await.unwrap();
-    stream.write_all(&bytes).await.unwrap();
-    let size = stream.read_u32().await.unwrap();
-    let mut reply = vec![0; size as usize];
-    stream.read_exact(&mut reply).await.unwrap();
-    let reply: PtyReply = serde_json::from_slice(&reply).unwrap();
-    assert!(matches!(reply, PtyReply::Error(error) if error.code == "pty.request"));
-    holder
-        .client()
-        .request(input("1", b"correct\n"))
+    Stream.write_u32(Bytes.len() as u32).await.unwrap();
+    Stream.write_all(&Bytes).await.unwrap();
+    let Size = Stream.read_u32().await.unwrap();
+    let mut Reply = vec![0; Size as usize];
+    Stream.read_exact(&mut Reply).await.unwrap();
+    let Reply: PtyReply = serde_json::from_slice(&Reply).unwrap();
+    assert!(matches!(Reply, PtyReply::Error(Error) if Error.Code == "Pty.Request"));
+    Holder
+        .Client()
+        .Request(Input("1", b"correct\n"))
         .await
         .unwrap();
-    holder.until(|view| view.state != PtyState::Running).await;
+    Holder.Until(|View| View.State != PtyState::Running).await;
     assert_eq!(
-        std::fs::read_to_string(holder.root.path().join("work").join("received")).unwrap(),
+        std::fs::read_to_string(Holder.Root.path().join("work").join("received")).unwrap(),
         "correct"
     );
 }
 
 #[tokio::test]
-async fn deadlineTerminatesUnattendedSandboxDescendants() {
-    let holder = Holder::start(
+async fn DeadlineTerminatesUnattendedSandboxDescendants() {
+    let Holder = Holder::Start(
         "(sleep 2; printf leaked > escaped) & printf READY; sleep 10",
         1,
         4096,
     )
     .await;
-    let view = holder.until(|view| view.state != PtyState::Running).await;
-    assert_eq!(view.state, PtyState::TimedOut);
+    let View = Holder.Until(|View| View.State != PtyState::Running).await;
+    assert_eq!(View.State, PtyState::TimedOut);
     tokio::time::sleep(Duration::from_millis(1400)).await;
-    assert!(!holder.root.path().join("work").join("escaped").exists());
+    assert!(!Holder.Root.path().join("work").join("escaped").exists());
 }
 
 #[tokio::test]
-async fn cancellationTerminatesDescendantsAndRetainsAReceipt() {
-    let holder = Holder::start(
+async fn CancellationTerminatesDescendantsAndRetainsAReceipt() {
+    let Holder = Holder::Start(
         "(sleep 2; printf leaked > escaped) & printf READY; sleep 10",
         10,
         4096,
     )
     .await;
-    holder.until(|view| text(view).contains("READY")).await;
-    let request = PtyOperation::Cancel(PtyCancel {
-        kind: "cancel".into(),
-        sequence: "1".into(),
+    Holder.Until(|View| Text(View).contains("READY")).await;
+    let Request = PtyOperation::Cancel(PtyCancel {
+        Kind: "Cancel".into(),
+        Sequence: "1".into(),
     });
-    let receipt = holder.client().request(request.clone()).await.unwrap();
-    assert!(receipt.cancelRequested);
-    let view = holder.until(|view| view.state != PtyState::Running).await;
-    assert_eq!(view.state, PtyState::Cancelled);
-    assert_eq!(holder.client().request(request).await.unwrap(), receipt);
+    let Receipt = Holder.Client().Request(Request.clone()).await.unwrap();
+    assert!(Receipt.CancelRequested);
+    let View = Holder.Until(|View| View.State != PtyState::Running).await;
+    assert_eq!(View.State, PtyState::Cancelled);
+    assert_eq!(Holder.Client().Request(Request).await.unwrap(), Receipt);
     tokio::time::sleep(Duration::from_millis(2200)).await;
-    assert!(!holder.root.path().join("work").join("escaped").exists());
+    assert!(!Holder.Root.path().join("work").join("escaped").exists());
 }
 
 #[tokio::test]
-async fn holderDeathDoesNotLeaveSandboxChildren() {
-    let mut holder = Holder::start(
+async fn HolderDeathDoesNotLeaveSandboxChildren() {
+    let mut Holder = Holder::Start(
         "(sleep 2; printf leaked > escaped) & printf READY; sleep 10",
         10,
         4096,
     )
     .await;
-    holder.until(|view| text(view).contains("READY")).await;
-    holder.child.kill().unwrap();
-    holder.child.wait().unwrap();
-    assert!(holder.client().request(input("1", b"x\n")).await.is_err());
+    Holder.Until(|View| Text(View).contains("READY")).await;
+    Holder.Child.kill().unwrap();
+    Holder.Child.wait().unwrap();
+    assert!(Holder.Client().Request(Input("1", b"x\n")).await.is_err());
     tokio::time::sleep(Duration::from_millis(2200)).await;
-    assert!(!holder.root.path().join("work").join("escaped").exists());
+    assert!(!Holder.Root.path().join("work").join("escaped").exists());
 }
 
 #[test]
-fn changedPreparationAndExistingEndpointsFailBeforeDispatch() {
-    let root = tempfile::tempdir().unwrap();
-    let workspace = root.path().join("work");
-    std::fs::create_dir(&workspace).unwrap();
-    let mut config = config(&workspace, "touch effect", 2, 4096);
-    config.call.arguments["arguments"] = json!(["-c", "touch changed"]);
-    let child = spawn(&root.path().join("holder"), &config);
-    let output = child.wait_with_output().unwrap();
-    assert!(!output.status.success());
+fn ChangedPreparationAndExistingEndpointsFailBeforeDispatch() {
+    let Root = tempfile::tempdir().unwrap();
+    let Workspace = Root.path().join("work");
+    std::fs::create_dir(&Workspace).unwrap();
+    let mut Config = Config(&Workspace, "touch effect", 2, 4096);
+    Config.Call.Arguments["Arguments"] = json!(["-c", "touch changed"]);
+    let Child = Spawn(&Root.path().join("holder"), &Config);
+    let Output = Child.wait_with_output().unwrap();
+    assert!(!Output.status.success());
     assert!(
-        String::from_utf8(output.stderr)
+        String::from_utf8(Output.stderr)
             .unwrap()
-            .contains("pty.previewChanged")
+            .contains("Pty.PreviewChanged")
     );
-    assert!(!workspace.join("effect").exists());
-    assert!(!workspace.join("changed").exists());
-    let sentinel = root.path().join("sentinel");
-    std::fs::write(&sentinel, "keep").unwrap();
-    let output = spawn(root.path(), &config).wait_with_output().unwrap();
-    assert!(!output.status.success());
-    assert_eq!(std::fs::read_to_string(sentinel).unwrap(), "keep");
+    assert!(!Workspace.join("effect").exists());
+    assert!(!Workspace.join("changed").exists());
+    let Sentinel = Root.path().join("sentinel");
+    std::fs::write(&Sentinel, "keep").unwrap();
+    let Output = Spawn(Root.path(), &Config).wait_with_output().unwrap();
+    assert!(!Output.status.success());
+    assert_eq!(std::fs::read_to_string(Sentinel).unwrap(), "keep");
 }
 
 #[tokio::test]
-async fn oversizedAndTruncatedFramesAreRejectedBeforeInput() {
-    let holder = Holder::start(
+async fn OversizedAndTruncatedFramesAreRejectedBeforeInput() {
+    let Holder = Holder::Start(
         "stty -echo; printf READY; read -r line; printf '%s' \"$line\" > received",
         10,
         4096,
     )
     .await;
-    holder.until(|view| text(view).contains("READY")).await;
-    for (size, body, code) in [
+    Holder.Until(|View| Text(View).contains("READY")).await;
+    for (Size, Body, Code) in [
         (
             ArmillaryProtocol::LimitPtyFrameBytes as u32 + 1,
             &b""[..],
-            "pty.frame",
+            "Pty.Frame",
         ),
-        (10, &b"{"[..], "pty.transport"),
+        (10, &b"{"[..], "Pty.Transport"),
     ] {
-        let mut stream = tokio::net::UnixStream::connect(holder.directory.join("holder.sock"))
+        let mut Stream = tokio::net::UnixStream::connect(Holder.Directory.join("holder.sock"))
             .await
             .unwrap();
-        stream.write_u32(size).await.unwrap();
-        stream.write_all(body).await.unwrap();
-        stream.shutdown().await.unwrap();
-        let size = stream.read_u32().await.unwrap();
-        assert!(size < 256);
-        let mut response = vec![0; size as usize];
-        stream.read_exact(&mut response).await.unwrap();
+        Stream.write_u32(Size).await.unwrap();
+        Stream.write_all(Body).await.unwrap();
+        Stream.shutdown().await.unwrap();
+        let Size = Stream.read_u32().await.unwrap();
+        assert!(Size < 256);
+        let mut Response = vec![0; Size as usize];
+        Stream.read_exact(&mut Response).await.unwrap();
         assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&response).unwrap()["code"],
-            code
+            serde_json::from_slice::<serde_json::Value>(&Response).unwrap()["Code"],
+            Code
         );
     }
-    holder
-        .client()
-        .request(input("1", b"accepted\n"))
+    Holder
+        .Client()
+        .Request(Input("1", b"accepted\n"))
         .await
         .unwrap();
-    holder.until(|view| view.state != PtyState::Running).await;
+    Holder.Until(|View| View.State != PtyState::Running).await;
     assert_eq!(
-        std::fs::read_to_string(holder.root.path().join("work/received")).unwrap(),
-        "accepted"
+        std::fs::read_to_string(Holder.Root.path().join("work/received")).unwrap(),
+        "Accepted"
     );
 }
 
 #[tokio::test]
-async fn partialInputTimeoutIsUnknownAndCannotBeReplayed() {
-    let holder = Holder::start("stty raw -echo; printf READY; sleep 20", 20, 4096).await;
-    holder.until(|view| text(view).contains("READY")).await;
-    let mut uncertain = None;
-    for sequence in 1..=32 {
-        let request = input(&sequence.to_string(), &[b'x'; 4096]);
-        match holder.client().request(request.clone()).await {
+async fn PartialInputTimeoutIsUnknownAndCannotBeReplayed() {
+    let Holder = Holder::Start("stty raw -echo; printf READY; sleep 20", 20, 4096).await;
+    Holder.Until(|View| Text(View).contains("READY")).await;
+    let mut Uncertain = None;
+    for Sequence in 1..=32 {
+        let Request = Input(&Sequence.to_string(), &[b'x'; 4096]);
+        match Holder.Client().Request(Request.clone()).await {
             Ok(_) => {}
             // The transport timeout can precede the stored uncertain receipt.
-            Err(error) if error.code == "pty.timeout" || error.code == "pty.inputUnknown" => {
-                uncertain = Some(request);
+            Err(Error) if Error.Code == "Pty.Timeout" || Error.Code == "Pty.InputUnknown" => {
+                Uncertain = Some(Request);
                 break;
             }
-            Err(error) => panic!("unexpected input failure: {error:?}"),
+            Err(Error) => panic!("unexpected input failure: {Error:?}"),
         }
     }
-    let request =
-        uncertain.expect("unread raw terminal input must eventually fill the kernel buffer");
-    let view = holder.until(|view| view.state != PtyState::Running).await;
-    assert_eq!(view.state, PtyState::Failed);
-    assert_eq!(view.faultCode.as_deref(), Some("pty.inputUnknown"));
+    let Request =
+        Uncertain.expect("unread raw terminal input must eventually fill the kernel buffer");
+    let View = Holder.Until(|View| View.State != PtyState::Running).await;
+    assert_eq!(View.State, PtyState::Failed);
+    assert_eq!(View.FaultCode.as_deref(), Some("Pty.InputUnknown"));
     assert_eq!(
-        holder.client().request(request).await.unwrap_err().code,
-        "pty.inputUnknown"
+        Holder.Client().Request(Request).await.unwrap_err().Code,
+        "Pty.InputUnknown"
     );
-    let sequence = (view.appliedSequence.parse::<u64>().unwrap() + 1).to_string();
+    let Sequence = (View.AppliedSequence.parse::<u64>().unwrap() + 1).to_string();
     assert_eq!(
-        holder
-            .client()
-            .request(input(&sequence, b"again"))
+        Holder
+            .Client()
+            .Request(Input(&Sequence, b"again"))
             .await
             .unwrap_err()
-            .code,
-        "pty.ended"
+            .Code,
+        "Pty.Ended"
     );
 }
 
 #[tokio::test]
-async fn closingTerminalDescriptorsDoesNotHideTheDeadline() {
-    let holder = Holder::start("printf READY; exec 0<&- 1>&- 2>&-; sleep 10", 1, 4096).await;
-    let view = holder.until(|view| view.state != PtyState::Running).await;
-    assert_eq!(view.state, PtyState::TimedOut);
+async fn ClosingTerminalDescriptorsDoesNotHideTheDeadline() {
+    let Holder = Holder::Start("printf READY; exec 0<&- 1>&- 2>&-; sleep 10", 1, 4096).await;
+    let View = Holder.Until(|View| View.State != PtyState::Running).await;
+    assert_eq!(View.State, PtyState::TimedOut);
 }
 
 #[test]
-fn holderEndpointCannotBePlacedInsideTheCommandWorkspace() {
-    let root = tempfile::tempdir().unwrap();
-    let config = config(root.path(), "touch effect", 2, 4096);
-    let output = spawn(&root.path().join("holder"), &config)
+fn HolderEndpointCannotBePlacedInsideTheCommandWorkspace() {
+    let Root = tempfile::tempdir().unwrap();
+    let Config = Config(Root.path(), "touch effect", 2, 4096);
+    let Output = Spawn(&Root.path().join("holder"), &Config)
         .wait_with_output()
         .unwrap();
-    assert!(!output.status.success());
+    assert!(!Output.status.success());
     assert!(
-        String::from_utf8(output.stderr)
+        String::from_utf8(Output.stderr)
             .unwrap()
-            .contains("pty.endpoint")
+            .contains("Pty.Endpoint")
     );
-    assert!(!root.path().join("holder").exists());
-    assert!(!root.path().join("effect").exists());
+    assert!(!Root.path().join("holder").exists());
+    assert!(!Root.path().join("effect").exists());
 }
 
 #[tokio::test]
-async fn ownerStopPreservesTheLastInputReceipt() {
-    let holder = Holder::start("read -r value; printf '%s' \"$value\"; sleep 20", 10, 4096).await;
-    let request = input("1", b"once\n");
-    let receipt = holder.client().request(request.clone()).await.unwrap();
-    let stop = PtyOperation::Stop(ArmillaryProtocol::PtyStop {
-        kind: "stop".into(),
+async fn OwnerStopPreservesTheLastInputReceipt() {
+    let Holder = Holder::Start("read -r value; printf '%s' \"$value\"; sleep 20", 10, 4096).await;
+    let Request = Input("1", b"once\n");
+    let Receipt = Holder.Client().Request(Request.clone()).await.unwrap();
+    let Stop = PtyOperation::Stop(ArmillaryProtocol::PtyStop {
+        Kind: "Stop".into(),
     });
-    holder.client().request(stop.clone()).await.unwrap();
-    holder.until(|view| view.state != PtyState::Running).await;
-    assert_eq!(holder.client().request(request).await.unwrap(), receipt);
+    Holder.Client().Request(Stop.clone()).await.unwrap();
+    Holder.Until(|View| View.State != PtyState::Running).await;
+    assert_eq!(Holder.Client().Request(Request).await.unwrap(), Receipt);
     assert_eq!(
-        holder.client().request(stop).await.unwrap().appliedSequence,
+        Holder.Client().Request(Stop).await.unwrap().AppliedSequence,
         "1"
     );
 }
 
 #[tokio::test]
-async fn expiredLaunchTicketDoesNotDispatchACommand() {
-    let root = tempfile::tempdir().unwrap();
-    let workspace = root.path().join("work");
-    std::fs::create_dir(&workspace).unwrap();
-    let mut config = config(&workspace, "touch effect", 5, 4096);
-    config.ticket().unwrap();
-    config.ticket.as_mut().unwrap().expiresAt = 1;
-    let identity = config.ticket.as_ref().unwrap().identity.clone();
-    let directory = root.path().join("holder");
-    let mut child = spawn(&directory, &config);
-    let client = PtyClient::new(&directory, identity);
-    let view = tokio::time::timeout(Duration::from_secs(5), async {
+async fn ExpiredLaunchTicketDoesNotDispatchACommand() {
+    let Root = tempfile::tempdir().unwrap();
+    let Workspace = Root.path().join("work");
+    std::fs::create_dir(&Workspace).unwrap();
+    let mut Config = Config(&Workspace, "touch effect", 5, 4096);
+    Config.Ticket().unwrap();
+    Config.Ticket.as_mut().unwrap().ExpiresAt = 1;
+    let Identity = Config.Ticket.as_ref().unwrap().Identity.clone();
+    let Directory = Root.path().join("holder");
+    let mut Child = Spawn(&Directory, &Config);
+    let Client = PtyClient::New(&Directory, Identity);
+    let View = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if let Ok(view) = client.request(read("0", 0)).await
-                && view.state != PtyState::Running
+            if let Ok(View) = Client.Request(Read("0", 0)).await
+                && View.State != PtyState::Running
             {
-                break view;
+                break View;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(view.faultCode.as_deref(), Some("pty.expired"));
-    assert!(!workspace.join("effect").exists());
-    child.kill().unwrap();
-    child.wait().unwrap();
+    assert_eq!(View.FaultCode.as_deref(), Some("Pty.Expired"));
+    assert!(!Workspace.join("effect").exists());
+    Child.kill().unwrap();
+    Child.wait().unwrap();
 }
 
 #[test]
-fn launchTicketRejectsUnknownFieldsBeforeTypedDecode() {
-    let root = tempfile::tempdir().unwrap();
-    let mut config = config(root.path(), "true", 5, 4096);
-    config.ticket().unwrap();
-    let mut value = json!(config);
-    value["ticket"]["identity"]["extra"] = json!(true);
-    assert!(PtyLaunchConfig::decode(&serde_json::to_vec(&value).unwrap()).is_err());
+fn LaunchTicketRejectsUnknownFieldsBeforeTypedDecode() {
+    let Root = tempfile::tempdir().unwrap();
+    let mut Config = Config(Root.path(), "true", 5, 4096);
+    Config.Ticket().unwrap();
+    let mut Value = json!(Config);
+    Value["Ticket"]["Identity"]["extra"] = json!(true);
+    assert!(PtyLaunchConfig::Decode(&serde_json::to_vec(&Value).unwrap()).is_err());
 }
 
 #[tokio::test]
-async fn holderEndpointWorksBeyondTheSocketAddressLimitAndRefusesAReplacedDirectory() {
-    let base = tempfile::tempdir().unwrap();
-    let deep = base.path().join("d".repeat(120));
-    std::fs::create_dir(&deep).unwrap();
-    let directory = deep.join("holder");
-    assert!(directory.join("holder.sock").as_os_str().len() > 108);
-    let workspace = base.path().join("work");
-    std::fs::create_dir(&workspace).unwrap();
-    let config = config(
-        &workspace,
+async fn HolderEndpointWorksBeyondTheSocketAddressLimitAndRefusesAReplacedDirectory() {
+    let Base = tempfile::tempdir().unwrap();
+    let Deep = Base.path().join("d".repeat(120));
+    std::fs::create_dir(&Deep).unwrap();
+    let Directory = Deep.join("holder");
+    assert!(Directory.join("holder.sock").as_os_str().len() > 108);
+    let Workspace = Base.path().join("work");
+    std::fs::create_dir(&Workspace).unwrap();
+    let Config = Config(
+        &Workspace,
         "read -r line; printf 'got:%s\\n' \"$line\"",
         10,
         4096,
     );
-    let mut child = spawn(&directory, &config);
-    let (identity, view) = tokio::time::timeout(Duration::from_secs(5), async {
+    let mut Child = Spawn(&Directory, &Config);
+    let (Identity, View) = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if let Ok(bytes) = std::fs::read(directory.join("identity.json"))
-                && let Ok(identity) = serde_json::from_slice::<PtyIdentity>(&bytes)
-                && let Ok(view) = PtyClient::new(&directory, identity.clone())
-                    .request(read("0", 0))
+            if let Ok(Bytes) = std::fs::read(Directory.join("identity.json"))
+                && let Ok(Identity) = serde_json::from_slice::<PtyIdentity>(&Bytes)
+                && let Ok(View) = PtyClient::New(&Directory, Identity.clone())
+                    .Request(Read("0", 0))
                     .await
             {
-                break (identity, view);
+                break (Identity, View);
             }
-            assert!(child.try_wait().unwrap().is_none(), "holder exited");
+            assert!(Child.try_wait().unwrap().is_none(), "holder exited");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(view.state, PtyState::Running);
-    let client = PtyClient::new(&directory, identity.clone());
-    client.request(input("1", b"long\n")).await.unwrap();
+    assert_eq!(View.State, PtyState::Running);
+    let Client = PtyClient::New(&Directory, Identity.clone());
+    Client.Request(Input("1", b"long\n")).await.unwrap();
     // The same path now names another private directory: never reach the holder through it.
-    let moved = deep.join("moved");
-    std::fs::rename(&directory, &moved).unwrap();
-    std::fs::DirBuilder::new().create(&directory).unwrap();
-    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let Moved = Deep.join("moved");
+    std::fs::rename(&Directory, &Moved).unwrap();
+    std::fs::DirBuilder::new().create(&Directory).unwrap();
+    std::fs::set_permissions(&Directory, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(
-        client.request(read("0", 0)).await.unwrap_err().code,
-        "pty.transport"
+        Client.Request(Read("0", 0)).await.unwrap_err().Code,
+        "Pty.Transport"
     );
-    std::fs::remove_dir(&directory).unwrap();
-    std::os::unix::fs::symlink(&moved, &directory).unwrap();
+    std::fs::remove_dir(&Directory).unwrap();
+    std::os::unix::fs::symlink(&Moved, &Directory).unwrap();
     assert_eq!(
-        client.request(read("0", 0)).await.unwrap_err().code,
-        "pty.endpoint"
+        Client.Request(Read("0", 0)).await.unwrap_err().Code,
+        "Pty.Endpoint"
     );
-    let moved = PtyClient::new(&moved, identity);
-    let finished = tokio::time::timeout(Duration::from_secs(5), async {
+    let Moved = PtyClient::New(&Moved, Identity);
+    let Finished = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let view = moved.request(read("0", 0)).await.unwrap();
-            if view.state != PtyState::Running {
-                break view;
+            let View = Moved.Request(Read("0", 0)).await.unwrap();
+            if View.State != PtyState::Running {
+                break View;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .unwrap();
-    assert!(text(&finished).contains("got:long"));
-    let _ = child.kill();
-    let _ = child.wait();
+    assert!(Text(&Finished).contains("got:long"));
+    let _ = Child.kill();
+    let _ = Child.wait();
 }
 
 struct Supervisor(Child);
@@ -627,187 +628,187 @@ impl Drop for Supervisor {
     }
 }
 
-fn supervise(root: &Path) -> Supervisor {
+fn Supervise(Root: &Path) -> Supervisor {
     // The guard reaps the supervisor on every path, including a failed wait.
-    let supervisor = Supervisor(
+    let SupervisorValue = Supervisor(
         Command::new(env!("CARGO_BIN_EXE_armillaryPty"))
             .arg("supervise")
             .arg("--root")
-            .arg(root)
+            .arg(Root)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .unwrap(),
     );
-    let socket = root.join("supervisor.sock");
+    let Socket = Root.join("supervisor.sock");
     for _ in 0..250 {
-        if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
-            return supervisor;
+        if std::os::unix::net::UnixStream::connect(&Socket).is_ok() {
+            return SupervisorValue;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     panic!("supervisor did not listen");
 }
 
-async fn spawnReply(root: &Path, request: &serde_json::Value) -> serde_json::Value {
-    let mut stream = tokio::net::UnixStream::connect(root.join("supervisor.sock"))
+async fn SpawnReply(Root: &Path, Request: &serde_json::Value) -> serde_json::Value {
+    let mut Stream = tokio::net::UnixStream::connect(Root.join("supervisor.sock"))
         .await
         .unwrap();
-    let bytes = serde_json::to_vec(request).unwrap();
-    stream.write_u32(bytes.len() as u32).await.unwrap();
-    stream.write_all(&bytes).await.unwrap();
-    let size = stream.read_u32().await.unwrap() as usize;
-    let mut reply = vec![0; size];
-    stream.read_exact(&mut reply).await.unwrap();
-    serde_json::from_slice(&reply).unwrap()
+    let Bytes = serde_json::to_vec(Request).unwrap();
+    Stream.write_u32(Bytes.len() as u32).await.unwrap();
+    Stream.write_all(&Bytes).await.unwrap();
+    let Size = Stream.read_u32().await.unwrap() as usize;
+    let mut Reply = vec![0; Size];
+    Stream.read_exact(&mut Reply).await.unwrap();
+    serde_json::from_slice(&Reply).unwrap()
 }
 
 #[tokio::test]
-async fn supervisorStartsOnlyItsOwnHolderForTheNamedJob() {
-    let base = tempfile::tempdir().unwrap();
-    let root = base.path().join("terminals");
-    let workspace = base.path().join("work");
-    std::fs::create_dir(&workspace).unwrap();
-    let _supervisor = supervise(&root);
+async fn SupervisorStartsOnlyItsOwnHolderForTheNamedJob() {
+    let Base = tempfile::tempdir().unwrap();
+    let Root = Base.path().join("terminals");
+    let Workspace = Base.path().join("work");
+    std::fs::create_dir(&Workspace).unwrap();
+    let _Supervisor = Supervise(&Root);
     assert_eq!(
-        std::fs::metadata(&root).unwrap().permissions().mode() & 0o777,
+        std::fs::metadata(&Root).unwrap().permissions().mode() & 0o777,
         0o700
     );
     assert_eq!(
-        std::fs::metadata(root.join("supervisor.sock"))
+        std::fs::metadata(Root.join("supervisor.sock"))
             .unwrap()
             .permissions()
             .mode()
             & 0o777,
         0o600
     );
-    let own = digest(&std::fs::read(env!("CARGO_BIN_EXE_armillaryPty")).unwrap());
-    let config = config(&workspace, "printf 'supervised\\n'; read -r line", 10, 4096);
-    let launch = serde_json::to_value(&config).unwrap();
-    let request = |sha: &str, name: &str| json!({"version":"1","holderSha256":sha,"name":name,"launch":launch.clone()});
-    let refusals = [
-        (request(&"0".repeat(64), "job"), "pty.holderChanged"),
-        (request(&own, "other"), "pty.identity"),
-        (request(&own, "../job"), "pty.request"),
+    let Own = Digest(&std::fs::read(env!("CARGO_BIN_EXE_armillaryPty")).unwrap());
+    let Config = Config(&Workspace, "printf 'supervised\\n'; read -r line", 10, 4096);
+    let Launch = serde_json::to_value(&Config).unwrap();
+    let Request = |Sha: &str, Name: &str| json!({"Version":"1","HolderSha256":Sha,"Name":Name,"Launch":Launch.clone()});
+    let Refusals = [
+        (Request(&"0".repeat(64), "Job"), "Pty.HolderChanged"),
+        (Request(&Own, "other"), "Pty.Identity"),
+        (Request(&Own, "../job"), "Pty.Request"),
         (
-            json!({"version":"1","holderSha256":own,"name":"job","launch":{"jobId":"job"}}),
-            "pty.config",
+            json!({"Version":"1","HolderSha256":Own,"Name":"Job","Launch":{"JobId":"Job"}}),
+            "Pty.Config",
         ),
     ];
-    for (body, code) in refusals {
+    for (Body, Code) in Refusals {
         assert_eq!(
-            spawnReply(&root, &body).await,
-            json!({"kind":"error","code":code}),
-            "{body}"
+            SpawnReply(&Root, &Body).await,
+            json!({"Kind":"Error","Code":Code}),
+            "{Body}"
         );
-        assert!(!root.join("job").exists());
-        assert!(!root.join("other").exists());
+        assert!(!Root.join("job").exists());
+        assert!(!Root.join("other").exists());
     }
     assert_eq!(
-        spawnReply(&root, &request(&own, "job")).await,
-        json!({"kind":"ready"})
+        SpawnReply(&Root, &Request(&Own, "Job")).await,
+        json!({"Kind":"Ready"})
     );
-    let identity: PtyIdentity =
-        serde_json::from_slice(&std::fs::read(root.join("job/identity.json")).unwrap()).unwrap();
-    let client = PtyClient::new(&root.join("job"), identity);
-    let view = client.request(read("0", 0)).await.unwrap();
-    assert_eq!(view.state, PtyState::Running);
+    let Identity: PtyIdentity =
+        serde_json::from_slice(&std::fs::read(Root.join("job/identity.json")).unwrap()).unwrap();
+    let Client = PtyClient::New(&Root.join("job"), Identity);
+    let View = Client.Request(Read("0", 0)).await.unwrap();
+    assert_eq!(View.State, PtyState::Running);
     // A second launch of the same Job never replaces the live holder.
     assert_eq!(
-        spawnReply(&root, &request(&own, "job")).await,
-        json!({"kind":"error","code":"pty.spawn"})
+        SpawnReply(&Root, &Request(&Own, "Job")).await,
+        json!({"Kind":"Error","Code":"Pty.Spawn"})
     );
-    client.request(input("1", b"done\n")).await.unwrap();
-    let finished = tokio::time::timeout(Duration::from_secs(5), async {
+    Client.Request(Input("1", b"done\n")).await.unwrap();
+    let Finished = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let view = client.request(read("0", 0)).await.unwrap();
-            if view.state != PtyState::Running {
-                break view;
+            let View = Client.Request(Read("0", 0)).await.unwrap();
+            if View.State != PtyState::Running {
+                break View;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(finished.exitCode, Some(0));
-    assert!(text(&finished).contains("supervised"));
+    assert_eq!(Finished.ExitCode, Some(0));
+    assert!(Text(&Finished).contains("supervised"));
 }
 
 #[test]
-fn supervisorReplacesAStaleSocketButNotALiveSupervisor() {
-    let base = tempfile::tempdir().unwrap();
-    let root = base.path().join("terminals");
-    let first = supervise(&root);
-    let second = Command::new(env!("CARGO_BIN_EXE_armillaryPty"))
+fn SupervisorReplacesAStaleSocketButNotALiveSupervisor() {
+    let Base = tempfile::tempdir().unwrap();
+    let Root = Base.path().join("terminals");
+    let First = Supervise(&Root);
+    let Second = Command::new(env!("CARGO_BIN_EXE_armillaryPty"))
         .arg("supervise")
         .arg("--root")
-        .arg(&root)
+        .arg(&Root)
         .stderr(Stdio::piped())
         .output()
         .unwrap();
-    assert!(!second.status.success());
+    assert!(!Second.status.success());
     assert!(
-        String::from_utf8(second.stderr)
+        String::from_utf8(Second.stderr)
             .unwrap()
-            .contains("pty.endpoint")
+            .contains("Pty.Endpoint")
     );
-    drop(first);
-    assert!(root.join("supervisor.sock").exists());
-    let _restarted = supervise(&root);
+    drop(First);
+    assert!(Root.join("supervisor.sock").exists());
+    let _Restarted = Supervise(&Root);
 }
 
 #[tokio::test]
-async fn aWorktreeTerminalReopensTheSameDirectoryAndBindsTheBaseGitDirectory() {
-    let root = tempfile::tempdir().unwrap();
-    let base = root.path().canonicalize().unwrap().join("repo");
-    std::fs::create_dir(&base).unwrap();
-    let git = |directory: &Path, arguments: &[&str]| {
-        let status = Command::new("/usr/bin/git")
+async fn AWorktreeTerminalReopensTheSameDirectoryAndBindsTheBaseGitDirectory() {
+    let Root = tempfile::tempdir().unwrap();
+    let Base = Root.path().canonicalize().unwrap().join("repo");
+    std::fs::create_dir(&Base).unwrap();
+    let Git = |Directory: &Path, Arguments: &[&str]| {
+        let Status = Command::new("/usr/bin/git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.org"])
-            .args(arguments)
-            .current_dir(directory)
+            .args(Arguments)
+            .current_dir(Directory)
             .status()
             .unwrap();
-        assert!(status.success());
+        assert!(Status.success());
     };
-    git(&base, &["init", "-q", "-b", "main"]);
-    std::fs::write(base.join("a.txt"), "a").unwrap();
-    git(&base, &["add", "a.txt"]);
-    git(&base, &["commit", "-q", "-m", "init"]);
-    let path = base.parent().unwrap().join("tree");
-    git(
-        &base,
+    Git(&Base, &["init", "-q", "-b", "main"]);
+    std::fs::write(Base.join("a.txt"), "a").unwrap();
+    Git(&Base, &["add", "a.txt"]);
+    Git(&Base, &["commit", "-q", "-m", "init"]);
+    let Path = Base.parent().unwrap().join("tree");
+    Git(
+        &Base,
         &[
             "worktree",
             "add",
             "-q",
             "-b",
             "armillary/t",
-            path.to_str().unwrap(),
+            Path.to_str().unwrap(),
         ],
     );
-    let identity = Workspace::open(&path).unwrap().identity().unwrap();
-    let workspace = Workspace::openWorktree(
-        &path,
-        identity,
-        ArmillaryTools::GitDirectory::identify(&base).unwrap(),
+    let Identity = Workspace::Open(&Path).unwrap().Identity().unwrap();
+    let Workspace = Workspace::OpenWorktree(
+        &Path,
+        Identity,
+        ArmillaryTools::GitDirectory::Identify(&Base).unwrap(),
     )
     .unwrap();
-    let config = configIn(
-        workspace,
+    let Config = ConfigIn(
+        Workspace,
         "git rev-parse --abbrev-ref HEAD; echo n > n.txt; git add n.txt && git -c user.name=m -c user.email=m@x commit -q -m n && echo COMMITTED",
         10,
         4096,
     );
-    assert!(config.worktree.is_some());
-    let holder = Holder::startWith(root, config).await;
-    let complete = holder.until(|view| view.state != PtyState::Running).await;
-    assert_eq!(complete.exitCode, Some(0), "{}", text(&complete));
+    assert!(Config.Worktree.is_some());
+    let Holder = Holder::StartWith(Root, Config).await;
+    let Complete = Holder.Until(|View| View.State != PtyState::Running).await;
+    assert_eq!(Complete.ExitCode, Some(0), "{}", Text(&Complete));
     assert!(
-        text(&complete).contains("armillary/t"),
+        Text(&Complete).contains("armillary/t"),
         "{}",
-        text(&complete)
+        Text(&Complete)
     );
-    assert!(text(&complete).contains("COMMITTED"), "{}", text(&complete));
+    assert!(Text(&Complete).contains("COMMITTED"), "{}", Text(&Complete));
 }

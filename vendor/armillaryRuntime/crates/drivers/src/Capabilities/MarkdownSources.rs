@@ -8,57 +8,57 @@ use tokio_util::sync::CancellationToken;
 
 /// A note passage a search found.
 pub struct NotePassage {
-    pub text: String,
+    pub Text: String,
     /// The note's title.
-    pub title: String,
+    pub Title: String,
     /// The note's file, and the headings the passage stands under.
-    pub location: String,
-    pub url: Option<String>,
-    pub score: f64,
+    pub Location: String,
+    pub Url: Option<String>,
+    pub Score: f64,
 }
 /// The Host's side of notes: their indexes and what they hold.
 #[async_trait::async_trait]
 pub trait NoteFolders: Send + Sync {
-    async fn search(
+    async fn Search(
         &self,
-        resolved: &ResolvedCapability,
-        query: &str,
-        limit: usize,
-        cancel: &CancellationToken,
+        Resolved: &ResolvedCapability,
+        Query: &str,
+        Limit: usize,
+        Cancel: &CancellationToken,
     ) -> Result<Vec<NotePassage>>;
     /// The folders below an instance's root, and the state of its indexes.
-    async fn observe(&self, instance: &BackendInstance) -> Result<Value>;
+    async fn Observe(&self, Instance: &BackendInstance) -> Result<Value>;
 }
 /// Where the notes of a driver come from.
 #[async_trait::async_trait]
 pub trait NoteSource: Send + Sync {
-    const ID: &'static str;
-    const FAMILY: &'static str;
+    const Id: &'static str;
+    const Family: &'static str;
     /// Checks the driver's own part of an instance.
-    fn instance(&self, instance: &BackendInstance) -> Result<()>;
+    fn Instance(&self, Instance: &BackendInstance) -> Result<()>;
     /// Asks the source whether it is up.
-    async fn reach(&self, _instance: &BackendInstance) -> Result<()> {
+    async fn Reach(&self, _Instance: &BackendInstance) -> Result<()> {
         Ok(())
     }
 }
 /// The driver of the notes of one source.
 pub struct NoteDriver<S> {
-    pub source: S,
-    pub folders: Arc<dyn NoteFolders>,
+    pub Source: S,
+    pub Folders: Arc<dyn NoteFolders>,
 }
 /// Notes in a folder of the Host.
 pub struct Markdown;
 
 /// The folder a `file:` address names.
-pub fn noteRoot(endpoint: &str) -> Result<PathBuf> {
-    url::Url::parse(endpoint)
+pub fn NoteRoot(Endpoint: &str) -> Result<PathBuf> {
+    url::Url::parse(Endpoint)
         .ok()
-        .filter(|url| url.scheme() == "file" && url.query().is_none() && url.fragment().is_none())
-        .and_then(|url| url.to_file_path().ok())
-        .filter(|path| path.parent().is_some())
+        .filter(|Url| Url.scheme() == "file" && Url.query().is_none() && Url.fragment().is_none())
+        .and_then(|Url| Url.to_file_path().ok())
+        .filter(|Path| Path.parent().is_some())
         .ok_or_else(|| {
-            Fault::new(
-                "instance.endpoint",
+            Fault::New(
+                "Instance.Endpoint",
                 "Endpoint must be the file: address of a folder",
             )
         })
@@ -67,82 +67,82 @@ pub fn noteRoot(endpoint: &str) -> Result<PathBuf> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NoteSelection {
     /// Folders below the root; the whole root when empty.
-    pub folders: Vec<String>,
-    pub embedding: Option<VersionRef>,
-    pub rerank: Option<VersionRef>,
+    pub Folders: Vec<String>,
+    pub Embedding: Option<VersionRef>,
+    pub Rerank: Option<VersionRef>,
 }
 impl NoteSelection {
-    pub fn parse(parameters: &Value) -> Result<Self> {
-        let parameters = parameters
+    pub fn Parse(Parameters: &Value) -> Result<Self> {
+        let Parameters = Parameters
             .as_object()
-            .ok_or_else(|| Fault::new("binding.parameters", "Parameters must be an object"))?;
-        let mut selection = Self::default();
-        for (key, value) in parameters {
-            let refused = || unsupportedParameter(key);
-            match key.as_str() {
-                "folders" => {
-                    selection.folders = value
+            .ok_or_else(|| Fault::New("Binding.Parameters", "Parameters must be an object"))?;
+        let mut Selection = Self::default();
+        for (Key, Value) in Parameters {
+            let Refused = || UnsupportedParameter(Key);
+            match Key.as_str() {
+                "Folders" => {
+                    Selection.Folders = Value
                         .as_array()
-                        .filter(|items| (1..=64).contains(&items.len()))
-                        .and_then(|items| items.iter().map(folder).collect())
-                        .ok_or_else(refused)?;
+                        .filter(|Items| (1..=64).contains(&Items.len()))
+                        .and_then(|Items| Items.iter().map(Folder).collect())
+                        .ok_or_else(Refused)?;
                 }
-                "embedding" => selection.embedding = Some(reference(value).ok_or_else(refused)?),
-                "rerank" => selection.rerank = Some(reference(value).ok_or_else(refused)?),
-                _ if knowledgeParameter(key, value) => {}
-                _ => return Err(refused()),
+                "Embedding" => Selection.Embedding = Some(Reference(Value).ok_or_else(Refused)?),
+                "Rerank" => Selection.Rerank = Some(Reference(Value).ok_or_else(Refused)?),
+                _ if KnowledgeParameter(Key, Value) => {}
+                _ => return Err(Refused()),
             }
         }
-        Ok(selection)
+        Ok(Selection)
     }
     /// Whether the note at a path below the root is searched.
-    pub fn holds(&self, path: &str) -> bool {
-        self.folders.is_empty()
-            || self.folders.iter().any(|folder| {
-                path.strip_prefix(folder.as_str())
-                    .is_some_and(|rest| rest.starts_with('/'))
+    pub fn Holds(&self, Path: &str) -> bool {
+        self.Folders.is_empty()
+            || self.Folders.iter().any(|Folder| {
+                Path.strip_prefix(Folder.as_str())
+                    .is_some_and(|Rest| Rest.starts_with('/'))
             })
     }
 }
 /// A path below the root, of names that are not hidden.
-fn folder(value: &Value) -> Option<String> {
-    let text = value.as_str().filter(|text| text.len() <= 1024)?;
-    let names: Option<Vec<&str>> = Path::new(text)
+fn Folder(Value: &Value) -> Option<String> {
+    let Text = Value.as_str().filter(|Text| Text.len() <= 1024)?;
+    let Names: Option<Vec<&str>> = Path::new(Text)
         .components()
-        .map(|part| match part {
-            Component::Normal(name) => name.to_str().filter(|name| !name.starts_with('.')),
+        .map(|Part| match Part {
+            Component::Normal(Name) => Name.to_str().filter(|Name| !Name.starts_with('.')),
             _ => None,
         })
         .collect();
-    names
-        .filter(|names| !names.is_empty())
-        .map(|names| names.join("/"))
+    Names
+        .filter(|Names| !Names.is_empty())
+        .map(|Names| Names.join("/"))
 }
-fn reference(value: &Value) -> Option<VersionRef> {
-    ArmillaryProtocol::ValidateDocument("VersionRef", value).ok()?;
-    serde_json::from_value(value.clone()).ok()
+fn Reference(Value: &Value) -> Option<VersionRef> {
+    ArmillaryProtocol::ValidateDocument("VersionRef", Value).ok()?;
+    serde_json::from_value(Value.clone()).ok()
 }
 
 impl NoteSource for Markdown {
-    const ID: &'static str = "Markdown";
-    const FAMILY: &'static str = "markdown";
-    fn instance(&self, instance: &BackendInstance) -> Result<()> {
-        noteRoot(&instance.endpoint)?;
-        if !(1..=ArmillaryCore::Limits::RESOURCE_GROUP_CAPACITY).contains(&instance.maxConcurrency)
-            || instance.resourceGroup.is_empty()
+    const Id: &'static str = "Markdown";
+    const Family: &'static str = "Markdown";
+    fn Instance(&self, Instance: &BackendInstance) -> Result<()> {
+        NoteRoot(&Instance.Endpoint)?;
+        if !(1..=ArmillaryCore::Limits::ResourceGroupCapacity).contains(&Instance.MaxConcurrency)
+            || Instance.ResourceGroup.is_empty()
         {
-            return Err(Fault::new(
-                "instance.capacity",
+            return Err(Fault::New(
+                "Instance.Capacity",
                 "Resource capacity is outside its bounds",
             ));
         }
-        if instance
-            .parameters
+        if Instance
+            .Parameters
             .as_object()
-            .is_none_or(|parameters| !parameters.is_empty())
+            .is_none_or(|Parameters| !Parameters.is_empty())
         {
-            return Err(Fault::new(
-                "instance.parameters",
+            return Err(Fault::New(
+                "Instance.Parameters",
                 "A note folder takes no instance parameters",
             ));
         }
@@ -150,126 +150,126 @@ impl NoteSource for Markdown {
     }
 }
 impl<S: NoteSource> NoteDriver<S> {
-    fn instance(&self, instance: &BackendInstance) -> Result<()> {
-        if instance.driver != S::ID {
-            return Err(Fault::new(
-                "driver.missing",
+    fn Instance(&self, Instance: &BackendInstance) -> Result<()> {
+        if Instance.Driver != S::Id {
+            return Err(Fault::New(
+                "Driver.Missing",
                 "Instance selects a different driver",
             ));
         }
-        self.source.instance(instance)
+        self.Source.Instance(Instance)
     }
-    async fn answer(
+    async fn Answer(
         &self,
-        cancel: &CancellationToken,
-        resolved: &ResolvedCapability,
-        input: &Value,
+        Cancel: &CancellationToken,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        self.validate(resolved)?;
-        let (query, limit) = retrieval(input, &resolved.binding.parameters)?;
-        let found = tokio::select! {
+        self.Validate(Resolved)?;
+        let (Query, Limit) = Retrieval(Input, &Resolved.Binding.Parameters)?;
+        let Found = tokio::select! {
             biased;
-            _ = cancel.cancelled() => return Err(Fault::cancelled()),
-            found = self.folders.search(resolved, query, limit as usize, cancel) => found?,
+            _ = Cancel.cancelled() => return Err(Fault::Cancelled()),
+            Found = self.Folders.Search(Resolved, Query, Limit as usize, Cancel) => Found?,
         };
-        let passages: Vec<_> = found
+        let Passages: Vec<_> = Found
             .iter()
-            .take(limit as usize)
-            .filter_map(|found| {
-                passage(
-                    &found.text,
-                    Some(&found.title),
-                    Some(&found.location),
-                    found.url.as_deref(),
-                    Some(found.score),
+            .take(Limit as usize)
+            .filter_map(|Found| {
+                Passage(
+                    &Found.Text,
+                    Some(&Found.Title),
+                    Some(&Found.Location),
+                    Found.Url.as_deref(),
+                    Some(Found.Score),
                 )
             })
             .collect();
         Ok(CapabilityOutput {
-            summary: json!({"passages":passages.len()}),
-            data: json!({"passages":passages}),
-            usage: json!({}),
-            artifacts: vec![],
+            Summary: json!({"Passages":Passages.len()}),
+            Data: json!({"Passages":Passages}),
+            Usage: json!({}),
+            Artifacts: vec![],
         })
     }
 }
 #[async_trait::async_trait]
 impl<S: NoteSource> CapabilityDriver for NoteDriver<S> {
-    fn manifest(&self) -> DriverManifest {
+    fn Manifest(&self) -> DriverManifest {
         DriverManifest {
-            promptCacheSeconds: None,
-            nativeTools: None,
-            modelRecipes: None,
-            id: S::ID.into(),
-            family: Some(S::FAMILY.into()),
-            version: "1.0.0".into(),
-            protocol: S::ID.into(),
-            capabilities: vec!["text.retrieve".into()],
-            remoteCancellation: false,
-            instanceParametersSchema: Some(crate::Configuration::instanceParameters(&[])),
-            modelParametersSchema: None,
+            PromptCacheSeconds: None,
+            NativeTools: None,
+            ModelRecipes: None,
+            Id: S::Id.into(),
+            Family: Some(S::Family.into()),
+            Version: "1.0.0".into(),
+            Protocol: S::Id.into(),
+            Capabilities: vec!["Text.Retrieve".into()],
+            RemoteCancellation: false,
+            InstanceParametersSchema: Some(crate::Configuration::InstanceParameters(&[])),
+            ModelParametersSchema: None,
         }
     }
-    fn implementationDigest(&self) -> String {
-        digest(format!("{}:armillaryCapabilities", S::ID).as_bytes())
+    fn ImplementationDigest(&self) -> String {
+        Digest(format!("{}:armillaryCapabilities", S::Id).as_bytes())
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        self.instance(instance)
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        self.Instance(Instance)
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.instance(instance)?;
-        self.source.reach(instance).await?;
-        let mut observation = json!({"reachable":true,"models":[],"capabilitiesVerified":false,"driver":instance.driver});
-        if let Value::Object(entries) = self.folders.observe(instance).await? {
-            for (key, value) in entries {
-                observation[key] = value;
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.Instance(Instance)?;
+        self.Source.Reach(Instance).await?;
+        let mut Observation = json!({"Reachable":true,"Models":[],"CapabilitiesVerified":false,"Driver":Instance.Driver});
+        if let Value::Object(Entries) = self.Folders.Observe(Instance).await? {
+            for (Key, Value) in Entries {
+                Observation[Key] = Value;
             }
         }
-        Ok(observation)
+        Ok(Observation)
     }
-    fn validate(&self, resolved: &ResolvedCapability) -> Result<()> {
-        self.instance(&resolved.instance)?;
-        if resolved.capability.id != "text.retrieve"
-            || resolved.capability.version != "1.0.0"
-            || resolved.capability.streaming
-            || resolved.capability.sideEffect != SideEffect::None
+    fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
+        self.Instance(&Resolved.Instance)?;
+        if Resolved.Capability.Id != "Text.Retrieve"
+            || Resolved.Capability.Version != "1.0.0"
+            || Resolved.Capability.Streaming
+            || Resolved.Capability.SideEffect != SideEffect::None
         {
-            return Err(Fault::new(
-                "capability.unsupported",
+            return Err(Fault::New(
+                "Capability.Unsupported",
                 "Driver does not implement this capability version or effect",
             ));
         }
-        NoteSelection::parse(&resolved.binding.parameters).map(|_| ())
+        NoteSelection::Parse(&Resolved.Binding.Parameters).map(|_| ())
     }
-    fn preflight(&self, resolved: &ResolvedCapability, input: &Value) -> Result<String> {
-        self.validate(resolved)?;
-        retrieval(input, &resolved.binding.parameters)?;
-        Ok(ArmillaryCore::StableJson::digest(&json!({
-            "endpoint":resolved.instance.endpoint,
-            "parameters":resolved.binding.parameters,
-            "input":input
+    fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
+        self.Validate(Resolved)?;
+        Retrieval(Input, &Resolved.Binding.Parameters)?;
+        Ok(ArmillaryCore::StableJson::Digest(&json!({
+            "Endpoint":Resolved.Instance.Endpoint,
+            "Parameters":Resolved.Binding.Parameters,
+            "Input":Input
         })))
     }
-    fn supportsService(&self) -> bool {
+    fn SupportsService(&self) -> bool {
         true
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &ArmillaryCore::SessionContext,
-        resolved: &ResolvedCapability,
-        _callId: &str,
-        input: &Value,
+        Context: &ArmillaryCore::SessionContext,
+        Resolved: &ResolvedCapability,
+        _CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        self.answer(&context.control.cancel, resolved, input).await
+        self.Answer(&Context.Control.Cancel, Resolved, Input).await
     }
-    async fn invokeService(
+    async fn InvokeService(
         &self,
-        cancel: &CancellationToken,
-        resolved: &ResolvedCapability,
-        _workId: &str,
-        input: &Value,
+        Cancel: &CancellationToken,
+        Resolved: &ResolvedCapability,
+        _WorkId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        self.answer(cancel, resolved, input).await
+        self.Answer(Cancel, Resolved, Input).await
     }
 }
 
@@ -278,27 +278,27 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn aSelectionHoldsTheNotesOfItsFoldersAndNamesNothingOutsideTheRoot() {
-        let selection =
-            NoteSelection::parse(&json!({"folders":["Commentarii","Scripta/测评"],"limit":8}))
+    fn ASelectionHoldsTheNotesOfItsFoldersAndNamesNothingOutsideTheRoot() {
+        let Selection =
+            NoteSelection::Parse(&json!({"folders":["Commentarii","Scripta/测评"],"limit":8}))
                 .unwrap();
-        assert!(selection.holds("Commentarii/服务运维/a.md"));
-        assert!(selection.holds("Scripta/测评/b.md"));
-        assert!(!selection.holds("Scripta/文稿/c.md"));
-        assert!(!selection.holds("Commentarii.md"));
-        assert!(NoteSelection::default().holds("a.md"));
-        for path in ["", "/etc", "../x", "a/../b", ".git", "a/.obsidian"] {
-            assert!(NoteSelection::parse(&json!({"folders":[path]})).is_err());
+        assert!(Selection.Holds("Commentarii/服务运维/a.md"));
+        assert!(Selection.Holds("Scripta/测评/b.md"));
+        assert!(!Selection.Holds("Scripta/文稿/c.md"));
+        assert!(!Selection.Holds("Commentarii.md"));
+        assert!(NoteSelection::default().Holds("a.md"));
+        for Path in ["", "/etc", "../x", "a/../b", ".git", "a/.obsidian"] {
+            assert!(NoteSelection::Parse(&json!({"folders":[Path]})).is_err());
         }
     }
     #[test]
-    fn aNoteFolderIsNamedByItsFileAddress() {
+    fn ANoteFolderIsNamedByItsFileAddress() {
         assert_eq!(
-            noteRoot("file:///opt/%E5%BA%93").unwrap(),
+            NoteRoot("file:///opt/%E5%BA%93").unwrap(),
             PathBuf::from("/opt/库")
         );
-        for address in ["file:///", "http://127.0.0.1/opt", "/opt/x", "file:///a?b"] {
-            assert!(noteRoot(address).is_err(), "{address}");
+        for Address in ["file:///", "http://127.0.0.1/opt", "/opt/x", "file:///a?b"] {
+            assert!(NoteRoot(Address).is_err(), "{Address}");
         }
     }
 }

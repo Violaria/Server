@@ -2,268 +2,279 @@
 //! These operations cannot dispatch arbitrary inference or edit accepted ledger facts.
 use crate::*;
 use ArmillaryCore::Gateway::{
-    GatewayConfigurationStore, Dispatch::ModelDispatch, Ledger::GatewayLedger,
+    Dispatch::ModelDispatch, GatewayConfigurationStore, Ledger::GatewayLedger,
 };
 
-fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T> {
-    serde_json::from_value(value).map_err(|error| Fault::new("request.invalid", error.to_string()))
+fn Decode<T: serde::de::DeserializeOwned>(Value: Value) -> Result<T> {
+    serde_json::from_value(Value).map_err(|Error| Fault::New("Request.Invalid", Error.to_string()))
 }
 
 impl Host {
-    pub async fn resourceObservations(&self) -> Vec<ResourceGroupObservation> {
-        self.driver
-            .scheduler()
-            .observe()
+    pub async fn ResourceObservations(&self) -> Vec<ResourceGroupObservation> {
+        self.Driver
+            .Scheduler()
+            .Observe()
             .await
             .into_iter()
-            .map(|group| ResourceGroupObservation {
-                name: group.name,
-                capacity: group.capacity,
-                available: group.available,
-                queued: group.queued,
+            .map(|Group| ResourceGroupObservation {
+                Name: Group.Name,
+                Capacity: Group.Capacity,
+                Available: Group.Available,
+                Queued: Group.Queued,
             })
             .collect()
     }
 
-    pub async fn gatewayOperation(
+    pub async fn GatewayOperation(
         &self,
-        caller: &Caller,
-        operation: &str,
-        input: Value,
+        Caller: &Caller,
+        Operation: &str,
+        Input: Value,
     ) -> Result<Value> {
-        let (_, requestSchema, responseSchema, operationId) = GatewayOperations
+        let (_, RequestSchema, ResponseSchema, OperationId) = GatewayOperations
             .iter()
-            .find(|(path, ..)| *path == operation)
-            .ok_or_else(|| Fault::new("gateway.operationNotFound", "Unknown gateway operation"))?;
-        let scope = HttpRoutes
+            .find(|(Path, ..)| *Path == Operation)
+            .ok_or_else(|| Fault::New("Gateway.OperationNotFound", "Unknown gateway operation"))?;
+        let Scope = HttpRoutes
             .iter()
-            .find(|route| route.operation == *operationId)
-            .and_then(|route| route.scope)
+            .find(|Route| Route.Operation == *OperationId)
+            .and_then(|Route| Route.Scope)
             .ok_or_else(|| {
-                Fault::new(
-                    "gateway.operationNotFound",
+                Fault::New(
+                    "Gateway.OperationNotFound",
                     "Missing gateway operation scope",
                 )
             })?;
-        let scope: Scope = decode(json!(scope))?;
-        caller.requireScope(&scope)?;
-        if ArmillaryCore::StableJson::toVec(&input)
-            .map_err(|error| Fault::new("request.invalid", error.to_string()))?
+        let Scope: Scope = Decode(json!(Scope))?;
+        Caller.RequireScope(&Scope)?;
+        if ArmillaryCore::StableJson::ToVec(&Input)
+            .map_err(|Error| Fault::New("Request.Invalid", Error.to_string()))?
             .len()
-            > crate::Limits::REQUEST_BYTES
+            > crate::Limits::RequestBytes
         {
-            return Err(Fault::new(
-                "request.tooLarge",
+            return Err(Fault::New(
+                "Request.TooLarge",
                 format!(
                     "Gateway request exceeds {}",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::REQUEST_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::RequestBytes)
                 ),
             ));
         }
-        ValidateDocument(requestSchema, &input).map_err(|error| {
-            Fault::new(
-                "request.invalid",
-                if operation == "credentials/write" {
+        ValidateDocument(RequestSchema, &Input).map_err(|Error| {
+            Fault::New(
+                "Request.Invalid",
+                if Operation == "Credentials/Write" {
                     "Invalid credential request".into()
                 } else {
-                    error
+                    Error
                 },
             )
         })?;
-        if self.shutdown.is_cancelled()
+        if self.Shutdown.is_cancelled()
             && matches!(
-                operation,
-                "configurations/publish"
-                    | "catalog/publish"
-                    | "instances/probe"
-                    | "credentials/write"
+                Operation,
+                "Configurations/Publish"
+                    | "Catalog/Publish"
+                    | "Instances/Probe"
+                    | "Credentials/Write"
             )
         {
-            return Err(Fault::new("server.stopping", "Host is stopping"));
+            return Err(Fault::New("Server.Stopping", "Host is stopping"));
         }
-        let output = match operation {
-            "configurations/list" => {
-                json!(self.store.gatewayConfigurations(&decode(input)?).await?)
+        let Output = match Operation {
+            "Configurations/List" => {
+                json!(self.Store.GatewayConfigurations(&Decode(Input)?).await?)
             }
-            "configurations/read" => {
-                let value: GatewayConfigRead = decode(input)?;
+            "Configurations/Read" => {
+                let Value: GatewayConfigRead = Decode(Input)?;
                 json!(
-                    self.store
-                        .gatewayConfiguration(&value.kind, &value.reference)
+                    self.Store
+                        .GatewayConfiguration(&Value.Kind, &Value.Reference)
                         .await?
                 )
             }
-            "configurations/publish" => json!(
-                self.store
-                    .publishGatewayConfiguration(&decode(input)?)
+            "Configurations/Publish" => json!(
+                self.Store
+                    .PublishGatewayConfiguration(&Decode(Input)?)
                     .await?
             ),
-            "catalog/list" => json!(self.store.gatewayCatalog(&decode(input)?).await?),
-            "catalog/read" => {
-                let value: GatewayCatalogRead = decode(input)?;
-                json!({"kind":value.kind,"value":self.config(&value.kind,&value.reference.id,value.reference.revision).await?})
+            "Catalog/List" => json!(self.Store.GatewayCatalog(&Decode(Input)?).await?),
+            "Catalog/Read" => {
+                let Value: GatewayCatalogRead = Decode(Input)?;
+                json!({"Kind":Value.Kind,"Value":self.Config(&Value.Kind,&Value.Reference.Id,Value.Reference.Revision).await?})
             }
-            "catalog/publish" => {
-                let value: GatewayCatalogPublish = decode(input)?;
-                let data = json!(value.configuration);
-                let kind = data["kind"]
+            "Catalog/Publish" => {
+                let mut Input = Input;
+                if let (Some(Kind), Some(Expected)) = (
+                    Input["Configuration"]["Kind"].as_str().map(str::to_owned),
+                    Input["ExpectedRevision"].as_u64(),
+                ) {
+                    crate::Api::AssignInstanceId(
+                        &Kind,
+                        Expected,
+                        &mut Input["Configuration"]["Value"],
+                    );
+                }
+                let Value: GatewayCatalogPublish = Decode(Input)?;
+                let Data = json!(Value.Configuration);
+                let Kind = Data["Kind"]
                     .as_str()
-                    .ok_or_else(|| Fault::new("gateway.invalid", "Missing catalog kind"))?;
-                let value = self
-                    .publishConfig(caller, kind, value.expectedRevision, data["value"].clone())
+                    .ok_or_else(|| Fault::New("Gateway.Invalid", "Missing catalog kind"))?;
+                let Value = self
+                    .PublishConfig(Caller, Kind, Value.ExpectedRevision, Data["Value"].clone())
                     .await?;
-                json!({"kind":kind,"value":value})
+                json!({"Kind":Kind,"Value":Value})
             }
-            "rosters/list" => {
-                let query: GatewayRosterQuery = decode(input)?;
-                self.config("instances", &query.instance.id, query.instance.revision)
+            "Rosters/List" => {
+                let Query: GatewayRosterQuery = Decode(Input)?;
+                self.Config("Instances", &Query.Instance.Id, Query.Instance.Revision)
                     .await?;
                 json!(
-                    self.store
-                        .gatewayCatalog(&GatewayCatalogQuery {
-                            kind: "bindings".into(),
-                            limit: query.limit,
-                            afterId: query.afterId,
-                            instance: Some(query.instance),
+                    self.Store
+                        .GatewayCatalog(&GatewayCatalogQuery {
+                            Kind: "Bindings".into(),
+                            Limit: Query.Limit,
+                            AfterId: Query.AfterId,
+                            Instance: Some(Query.Instance),
                         })
                         .await?
                 )
             }
-            "instances/status" => {
-                let value: GatewayInstanceRequest = decode(input)?;
-                json!(self.gatewayInstanceStatus(&value.instance).await?)
+            "Instances/Status" => {
+                let Value: GatewayInstanceRequest = Decode(Input)?;
+                json!(self.GatewayInstanceStatus(&Value.Instance).await?)
             }
-            "health/read" => {
-                let value: GatewayInstanceRequest = decode(input)?;
-                json!(self.gatewayInstanceHealth(&value.instance).await?)
+            "Health/Read" => {
+                let Value: GatewayInstanceRequest = Decode(Input)?;
+                json!(self.GatewayInstanceHealth(&Value.Instance).await?)
             }
-            "instances/probe" => {
-                let value: GatewayInstanceRequest = decode(input)?;
+            "Instances/Probe" => {
+                let Value: GatewayInstanceRequest = Decode(Input)?;
                 json!(GatewayProbeResult {
-                    observation: self
-                        .probe(&value.instance.id, value.instance.revision)
+                    Observation: self
+                        .Probe(&Value.Instance.Id, Value.Instance.Revision)
                         .await?,
-                    instance: value.instance,
+                    Instance: Value.Instance,
                 })
             }
-            "credentials/status" => {
-                let value: GatewayCredentialQuery = decode(input)?;
+            "Credentials/Status" => {
+                let Value: GatewayCredentialQuery = Decode(Input)?;
                 json!(
-                    self.driver
-                        .transport
-                        .credentialStatus(&value.secretRef)
+                    self.Driver
+                        .Transport
+                        .CredentialStatus(&Value.SecretRef)
                         .await?
                 )
             }
-            "credentials/write" => json!(self.credentials.write(&decode(input)?).await?),
-            "usage/query" => json!(self.store.gatewayUsage(&decode(input)?).await?),
+            "Credentials/Write" => json!(self.Credentials.Write(&Decode(Input)?).await?),
+            "Usage/Query" => json!(self.Store.GatewayUsage(&Decode(Input)?).await?),
             _ => {
-                return Err(Fault::new(
-                    "gateway.operationNotFound",
+                return Err(Fault::New(
+                    "Gateway.OperationNotFound",
                     "Unknown gateway operation",
                 ));
             }
         };
-        ValidateDocument(responseSchema, &output).map_err(|_| {
-            Fault::new(
-                "gateway.responseInvalid",
+        ValidateDocument(ResponseSchema, &Output).map_err(|_| {
+            Fault::New(
+                "Gateway.ResponseInvalid",
                 "Gateway result violates its Protocol contract",
             )
         })?;
-        Ok(output)
+        Ok(Output)
     }
 
-    pub async fn gatewayInstanceHealth(&self, instance: &VersionRef) -> Result<GatewayHealthView> {
-        ValidateDocument("VersionRef", &json!(instance))
-            .map_err(|error| Fault::new("request.invalid", error))?;
-        self.config("instances", &instance.id, instance.revision)
+    pub async fn GatewayInstanceHealth(&self, Instance: &VersionRef) -> Result<GatewayHealthView> {
+        ValidateDocument("VersionRef", &json!(Instance))
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        self.Config("Instances", &Instance.Id, Instance.Revision)
             .await?;
-        let timestamp = chrono::Utc::now().timestamp_millis().max(0) as u64;
-        let health = self.store.gatewayHealth(instance, timestamp).await?;
-        let (successful, failed) = health.state.rates(timestamp, 60);
-        let probed = health
-            .state
-            .probedModels
+        let Timestamp = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let Health = self.Store.GatewayHealth(Instance, Timestamp).await?;
+        let (Successful, Failed) = Health.State.Rates(Timestamp, 60);
+        let Probed = Health
+            .State
+            .ProbedModels
             .as_ref()
-            .filter(|probed| probed.instanceRevision == instance.revision);
-        let circuit = if !health.circuitEnabled || health.state.openUntilMs.is_none() {
-            "closed"
-        } else if health
-            .state
-            .openUntilMs
-            .is_some_and(|until| until > timestamp)
+            .filter(|Probed| Probed.InstanceRevision == Instance.Revision);
+        let Circuit = if !Health.CircuitEnabled || Health.State.OpenUntilMs.is_none() {
+            "Closed"
+        } else if Health
+            .State
+            .OpenUntilMs
+            .is_some_and(|Until| Until > Timestamp)
         {
-            "open"
+            "Open"
         } else {
-            "halfOpen"
+            "HalfOpen"
         };
         Ok(GatewayHealthView {
-            instance: instance.clone(),
-            observedAtUnixMs: timestamp,
-            health: match health.badge.as_str() {
-                "ok" => "healthy",
-                "degraded" => "degraded",
-                "broken" => "unavailable",
-                _ => "unknown",
+            Instance: Instance.clone(),
+            ObservedAtUnixMs: Timestamp,
+            Health: match Health.Badge.as_str() {
+                "Ok" => "Healthy",
+                "Degraded" => "Degraded",
+                "Broken" => "Unavailable",
+                _ => "Unknown",
             }
             .into(),
-            circuit: circuit.into(),
-            circuitEnabled: health.circuitEnabled,
-            windowSeconds: 60,
-            successful,
-            failed,
-            cooldownUntilUnixMs: health.cooldownUntilMs.filter(|until| *until > timestamp),
-            lastProbeAtUnixMs: health.state.lastProbeAtMs,
-            lastProbeOk: health.state.lastProbeOk,
-            probeInFlight: health.state.probe.is_some(),
-            modelDetails: probed.and_then(|probed| probed.details.clone()),
-            models: probed.map(|probed| probed.models.clone()),
-            modelsObservedAtUnixMs: probed.map(|probed| probed.atMs),
-            modelCapabilities: probed.and_then(|probed| probed.capabilities.clone()),
+            Circuit: Circuit.into(),
+            CircuitEnabled: Health.CircuitEnabled,
+            WindowSeconds: 60,
+            Successful,
+            Failed,
+            CooldownUntilUnixMs: Health.CooldownUntilMs.filter(|Until| *Until > Timestamp),
+            LastProbeAtUnixMs: Health.State.LastProbeAtMs,
+            LastProbeOk: Health.State.LastProbeOk,
+            ProbeInFlight: Health.State.Probe.is_some(),
+            ModelDetails: Probed.and_then(|Probed| Probed.Details.clone()),
+            Models: Probed.map(|Probed| Probed.Models.clone()),
+            ModelsObservedAtUnixMs: Probed.map(|Probed| Probed.AtMs),
+            ModelCapabilities: Probed.and_then(|Probed| Probed.Capabilities.clone()),
         })
     }
 
-    pub async fn gatewayInstanceStatus(
+    pub async fn GatewayInstanceStatus(
         &self,
-        reference: &VersionRef,
+        Reference: &VersionRef,
     ) -> Result<GatewayInstanceStatus> {
-        ValidateDocument("VersionRef", &json!(reference))
-            .map_err(|error| Fault::new("request.invalid", error))?;
-        let body = self
-            .config("instances", &reference.id, reference.revision)
+        ValidateDocument("VersionRef", &json!(Reference))
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        let Body = self
+            .Config("Instances", &Reference.Id, Reference.Revision)
             .await?;
-        let instance: BackendInstance = decode(body.clone())?;
-        let implemented = self
-            .drivers()
-            .items
+        let Instance: BackendInstance = Decode(Body.clone())?;
+        let Implemented = self
+            .Drivers()
+            .Items
             .iter()
-            .any(|driver| driver.id == instance.driver);
-        let credential = if let Some(key) = &instance.secretRef {
-            Some(self.driver.transport.credentialStatus(key).await?)
+            .any(|Driver| Driver.Id == Instance.Driver);
+        let Credential = if let Some(Key) = &Instance.SecretRef {
+            Some(self.Driver.Transport.CredentialStatus(Key).await?)
         } else {
             None
         };
-        let policy = self.store.gatewayInstancePolicy(reference).await?;
-        let enabled = policy.as_ref().is_none_or(|policy| policy.enabled);
-        let ready = enabled
-            && implemented
-            && self.validateConfiguration("instances", &body).await.is_ok()
-            && credential
+        let Policy = self.Store.GatewayInstancePolicy(Reference).await?;
+        let Enabled = Policy.as_ref().is_none_or(|Policy| Policy.Enabled);
+        let Ready = Enabled
+            && Implemented
+            && self.ValidateConfiguration("Instances", &Body).await.is_ok()
+            && Credential
                 .as_ref()
-                .is_none_or(|credential| credential.ready == Some(true));
-        let health = self.gatewayInstanceHealth(reference).await?;
+                .is_none_or(|Credential| Credential.Ready == Some(true));
+        let Health = self.GatewayInstanceHealth(Reference).await?;
         Ok(GatewayInstanceStatus {
-            instance: reference.clone(),
-            implemented,
-            configured: true,
-            enabled,
-            ready,
-            health: health.health,
-            verification: "unverified".into(),
-            verifiedAtUnixMs: None,
-            credential,
-            cooldownUntilUnixMs: health.cooldownUntilUnixMs,
-            circuit: health.circuit,
+            Instance: Reference.clone(),
+            Implemented,
+            Configured: true,
+            Enabled,
+            Ready,
+            Health: Health.Health,
+            Verification: "Unverified".into(),
+            VerifiedAtUnixMs: None,
+            Credential,
+            CooldownUntilUnixMs: Health.CooldownUntilUnixMs,
+            Circuit: Health.Circuit,
         })
     }
 }

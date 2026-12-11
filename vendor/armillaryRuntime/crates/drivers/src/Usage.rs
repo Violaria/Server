@@ -1,431 +1,463 @@
 //! Native field semantics belong to each adapter, never to the gateway router.
-use ArmillaryCore::Gateway::Accounting::opaqueUsage;
+use ArmillaryCore::Gateway::Accounting::OpaqueUsage;
 use ArmillaryProtocol::*;
 use serde_json::Value;
 
 /// The normalized metric for input tokens served from a provider cache.
-const CACHE_READ: &str = "cacheRead";
+const CacheRead: &str = "CacheRead";
 
-fn count(usage: &mut GatewayUsage, metric: &str, unit: &str, value: &Value, parent: Option<&str>) {
-    let value = value
+fn Count(Usage: &mut GatewayUsage, Metric: &str, Unit: &str, Value: &Value, Parent: Option<&str>) {
+    let Value = Value
         .as_u64()
-        .filter(|amount| *amount < 1_000_000_000_000_000_000);
-    let value = value.filter(|amount| {
-        parent.is_none_or(|parent| {
-            usage
-                .quantities
+        .filter(|Amount| *Amount < 1_000_000_000_000_000_000);
+    let Value = Value.filter(|Amount| {
+        Parent.is_none_or(|Parent| {
+            Usage
+                .Quantities
                 .iter()
-                .find(|quantity| quantity.metric == parent)
-                .and_then(|quantity| quantity.quantity.as_ref())
-                .and_then(|quantity| quantity.parse::<u64>().ok())
-                .is_none_or(|total| *amount <= total)
+                .find(|Quantity| Quantity.Metric == Parent)
+                .and_then(|Quantity| Quantity.Quantity.as_ref())
+                .and_then(|Quantity| Quantity.parse::<u64>().ok())
+                .is_none_or(|Total| *Amount <= Total)
         })
     });
-    usage.quantities.push(GatewayUsageQuantity {
-        metric: metric.into(),
-        unit: unit.into(),
-        quantity: value.map(|amount| amount.to_string()),
-        provenance: if value.is_some() {
+    Usage.Quantities.push(GatewayUsageQuantity {
+        Metric: Metric.into(),
+        Unit: Unit.into(),
+        Quantity: Value.map(|Amount| Amount.to_string()),
+        Provenance: if Value.is_some() {
             GatewayUsageProvenance::Reported
         } else {
             GatewayUsageProvenance::Unavailable
         },
-        includedIn: parent.map(str::to_owned),
+        IncludedIn: Parent.map(str::to_owned),
     });
 }
-pub(crate) fn chat(raw: &Value) -> GatewayUsage {
-    let mut usage = opaqueUsage(raw);
-    count(&mut usage, "input", "token", &raw["prompt_tokens"], None);
-    count(
-        &mut usage,
-        "output",
-        "token",
-        &raw["completion_tokens"],
+pub(crate) fn Chat(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
+    Count(&mut Usage, "Input", "Token", &Raw["prompt_tokens"], None);
+    Count(
+        &mut Usage,
+        "Output",
+        "Token",
+        &Raw["completion_tokens"],
         None,
     );
-    for (metric, parent, value) in [
+    for (Metric, Parent, Value) in [
         (
-            CACHE_READ,
-            "input",
-            &raw["prompt_tokens_details"]["cached_tokens"],
+            CacheRead,
+            "Input",
+            &Raw["prompt_tokens_details"]["cached_tokens"],
         ),
         (
-            "reasoning",
-            "output",
-            &raw["completion_tokens_details"]["reasoning_tokens"],
+            "Reasoning",
+            "Output",
+            &Raw["completion_tokens_details"]["reasoning_tokens"],
         ),
     ] {
-        if !value.is_null() {
-            count(&mut usage, metric, "token", value, Some(parent));
+        if !Value.is_null() {
+            Count(&mut Usage, Metric, "Token", Value, Some(Parent));
         }
     }
-    usage
+    Usage
 }
 /// Candidate plus thinking tokens. Gemini omits a zero count, and a response whose
 /// output budget went entirely to thinking reports no candidate count at all.
-pub(crate) fn geminiOutput(raw: &Value) -> Option<u64> {
-    let candidates = raw.get("candidatesTokenCount");
-    let thoughts = raw.get("thoughtsTokenCount");
-    if candidates.is_none() && thoughts.is_none() {
+pub(crate) fn GeminiOutput(Raw: &Value) -> Option<u64> {
+    let Candidates = Raw.get("candidatesTokenCount");
+    let Thoughts = Raw.get("thoughtsTokenCount");
+    if Candidates.is_none() && Thoughts.is_none() {
         return None;
     }
-    let part = |value: Option<&Value>| value.map_or(Some(0), Value::as_u64);
-    part(candidates)?.checked_add(part(thoughts)?)
+    let Part = |Value: Option<&Value>| Value.map_or(Some(0), Value::as_u64);
+    Part(Candidates)?.checked_add(Part(Thoughts)?)
 }
-pub(crate) fn gemini(raw: &Value) -> GatewayUsage {
-    let mut usage = opaqueUsage(raw);
-    let output = geminiOutput(raw);
-    count(&mut usage, "input", "token", &raw["promptTokenCount"], None);
-    count(
-        &mut usage,
-        "output",
-        "token",
-        &serde_json::json!(output),
+pub(crate) fn Gemini(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
+    let Output = GeminiOutput(Raw);
+    Count(&mut Usage, "Input", "Token", &Raw["promptTokenCount"], None);
+    Count(
+        &mut Usage,
+        "Output",
+        "Token",
+        &serde_json::json!(Output),
         None,
     );
     // Gemini omits zero counts, so a usage without a cache count read no cache.
-    if raw.get("promptTokenCount").is_some() {
-        let cached = raw
+    if Raw.get("promptTokenCount").is_some() {
+        let Cached = Raw
             .get("cachedContentTokenCount")
             .cloned()
             .unwrap_or(serde_json::json!(0));
-        count(&mut usage, CACHE_READ, "token", &cached, Some("input"));
+        Count(&mut Usage, CacheRead, "Token", &Cached, Some("Input"));
     }
-    if raw.get("thoughtsTokenCount").is_some() {
-        count(
-            &mut usage,
-            "reasoning",
-            "token",
-            &raw["thoughtsTokenCount"],
-            Some("output"),
+    if Raw.get("thoughtsTokenCount").is_some() {
+        Count(
+            &mut Usage,
+            "Reasoning",
+            "Token",
+            &Raw["thoughtsTokenCount"],
+            Some("Output"),
         );
     }
-    usage
+    Usage
+}
+/// Storage of a provider cache: `tokens` kept for `seconds`, in token-hours
+/// rounded up to millionths.
+pub(crate) fn CacheStorage(Usage: &mut GatewayUsage, Tokens: u64, Seconds: u64) {
+    let Product = u128::from(Tokens) * u128::from(Seconds);
+    let (mut Whole, Fraction) = (Product / 3600, (Product % 3600 * 1_000_000).div_ceil(3600));
+    let Fraction = if Fraction == 1_000_000 {
+        Whole += 1;
+        0
+    } else {
+        Fraction
+    };
+    let Quantity = (Whole < 1_000_000_000_000_000_000).then(|| {
+        if Fraction == 0 {
+            Whole.to_string()
+        } else {
+            format!("{Whole}.{Fraction:06}")
+                .trim_end_matches('0')
+                .to_owned()
+        }
+    });
+    Usage.Quantities.push(GatewayUsageQuantity {
+        Metric: "CacheStorage".into(),
+        Unit: "TokenHour".into(),
+        Provenance: if Quantity.is_some() {
+            GatewayUsageProvenance::Estimated
+        } else {
+            GatewayUsageProvenance::Unavailable
+        },
+        Quantity,
+        IncludedIn: None,
+    });
 }
 /// Usage of an OpenAI Images response: text and image input, and image output.
-pub(crate) fn openAiImages(raw: &Value) -> GatewayUsage {
-    let mut usage = opaqueUsage(raw);
-    count(&mut usage, "input", "token", &raw["input_tokens"], None);
-    let images = &raw["input_tokens_details"]["image_tokens"];
-    if !images.is_null() {
-        count(
-            &mut usage,
-            "imageInputTokens",
-            "token",
-            images,
-            Some("input"),
+pub(crate) fn OpenAiImages(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
+    Count(&mut Usage, "Input", "Token", &Raw["input_tokens"], None);
+    let Images = &Raw["input_tokens_details"]["image_tokens"];
+    if !Images.is_null() {
+        Count(
+            &mut Usage,
+            "ImageInputTokens",
+            "Token",
+            Images,
+            Some("Input"),
         );
     }
-    count(&mut usage, "output", "token", &raw["output_tokens"], None);
+    Count(&mut Usage, "Output", "Token", &Raw["output_tokens"], None);
     // An image model's output is images; details name the text part when there is one.
-    let details = &raw["output_tokens_details"];
-    let images = match (&details["image_tokens"], raw["output_tokens"].as_u64()) {
-        (Value::Null, Some(output)) => details["text_tokens"]
+    let Details = &Raw["output_tokens_details"];
+    let Images = match (&Details["image_tokens"], Raw["output_tokens"].as_u64()) {
+        (Value::Null, Some(Output)) => Details["text_tokens"]
             .as_u64()
-            .map_or(Some(output), |text| output.checked_sub(text))
+            .map_or(Some(Output), |Text| Output.checked_sub(Text))
             .map_or(Value::Null, Value::from),
-        (images, _) => images.clone(),
+        (Images, _) => Images.clone(),
     };
-    count(
-        &mut usage,
-        "imageOutputTokens",
-        "token",
-        &images,
-        Some("output"),
+    Count(
+        &mut Usage,
+        "ImageOutputTokens",
+        "Token",
+        &Images,
+        Some("Output"),
     );
-    usage
+    Usage
 }
 /// Tokens of one modality in Gemini's per-modality details.
-fn modality(details: &Value, name: &str) -> Value {
-    details.as_array().map_or(Value::from(0), |items| {
-        items
+fn Modality(Details: &Value, Name: &str) -> Value {
+    Details.as_array().map_or(Value::from(0), |Items| {
+        Items
             .iter()
-            .filter(|item| {
-                item["modality"]
+            .filter(|Item| {
+                Item["modality"]
                     .as_str()
-                    .is_some_and(|modality| modality.eq_ignore_ascii_case(name))
+                    .is_some_and(|Modality| Modality.eq_ignore_ascii_case(Name))
             })
-            .try_fold(0u64, |sum, item| {
-                item["tokenCount"]
+            .try_fold(0u64, |Sum, Item| {
+                Item["tokenCount"]
                     .as_u64()
-                    .and_then(|count| sum.checked_add(count))
+                    .and_then(|Count| Sum.checked_add(Count))
             })
             .map_or(Value::Null, Value::from)
     })
 }
 /// Usage of Gemini image output: its token counts with the image tokens of the prompt and candidates.
-pub(crate) fn geminiImages(raw: &Value) -> GatewayUsage {
-    let mut usage = gemini(raw);
-    if raw.get("promptTokenCount").is_some() {
-        let images = modality(&raw["promptTokensDetails"], "IMAGE");
-        count(
-            &mut usage,
-            "imageInputTokens",
-            "token",
-            &images,
-            Some("input"),
+pub(crate) fn GeminiImages(Raw: &Value) -> GatewayUsage {
+    let mut Usage = Gemini(Raw);
+    if Raw.get("promptTokenCount").is_some() {
+        let Images = Modality(&Raw["promptTokensDetails"], "IMAGE");
+        Count(
+            &mut Usage,
+            "ImageInputTokens",
+            "Token",
+            &Images,
+            Some("Input"),
         );
     }
-    let images = modality(&raw["candidatesTokensDetails"], "IMAGE");
-    count(
-        &mut usage,
-        "imageOutputTokens",
-        "token",
-        &images,
-        Some("output"),
+    let Images = Modality(&Raw["candidatesTokensDetails"], "IMAGE");
+    Count(
+        &mut Usage,
+        "ImageOutputTokens",
+        "Token",
+        &Images,
+        Some("Output"),
     );
-    usage
+    Usage
 }
 /// Usage of a Realtime response: text input with its cached part, output with its audio part.
-pub(crate) fn openAiRealtime(raw: &Value) -> GatewayUsage {
-    let mut usage = opaqueUsage(raw);
-    count(&mut usage, "input", "token", &raw["input_tokens"], None);
-    count(&mut usage, "output", "token", &raw["output_tokens"], None);
-    count(
-        &mut usage,
-        "cacheRead",
-        "token",
-        &raw["input_token_details"]["cached_tokens"],
-        Some("input"),
+pub(crate) fn OpenAiRealtime(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
+    Count(&mut Usage, "Input", "Token", &Raw["input_tokens"], None);
+    Count(&mut Usage, "Output", "Token", &Raw["output_tokens"], None);
+    Count(
+        &mut Usage,
+        "CacheRead",
+        "Token",
+        &Raw["input_token_details"]["cached_tokens"],
+        Some("Input"),
     );
-    count(
-        &mut usage,
-        "audioOutputTokens",
-        "token",
-        &raw["output_token_details"]["audio_tokens"],
-        Some("output"),
+    Count(
+        &mut Usage,
+        "AudioOutputTokens",
+        "Token",
+        &Raw["output_token_details"]["audio_tokens"],
+        Some("Output"),
     );
-    usage
+    Usage
 }
 /// Usage of an OpenAI transcription: its tokens, or the seconds of audio it was billed for.
-pub(crate) fn openAiTranscription(raw: &Value) -> GatewayUsage {
-    let mut usage = opaqueUsage(raw);
-    if raw["type"] == "duration" {
-        let seconds = raw["seconds"]
+pub(crate) fn OpenAiTranscription(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
+    if Raw["type"] == "duration" {
+        let Seconds = Raw["seconds"]
             .as_f64()
-            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
-            .map_or(Value::Null, |seconds| Value::from(seconds.ceil() as u64));
-        count(&mut usage, "audioSeconds", "second", &seconds, None);
+            .filter(|Seconds| Seconds.is_finite() && *Seconds >= 0.0)
+            .map_or(Value::Null, |Seconds| Value::from(Seconds.ceil() as u64));
+        Count(&mut Usage, "AudioSeconds", "Second", &Seconds, None);
     } else {
-        count(&mut usage, "input", "token", &raw["input_tokens"], None);
-        count(&mut usage, "output", "token", &raw["output_tokens"], None);
+        Count(&mut Usage, "Input", "Token", &Raw["input_tokens"], None);
+        Count(&mut Usage, "Output", "Token", &Raw["output_tokens"], None);
     }
-    usage
+    Usage
 }
 /// Usage of Gemini speech output: its token counts with the audio tokens of the candidates.
-pub(crate) fn geminiSpeech(raw: &Value) -> GatewayUsage {
-    let mut usage = gemini(raw);
-    let audio = modality(&raw["candidatesTokensDetails"], "AUDIO");
-    count(
-        &mut usage,
-        "audioOutputTokens",
-        "token",
-        &audio,
-        Some("output"),
+pub(crate) fn GeminiSpeech(Raw: &Value) -> GatewayUsage {
+    let mut Usage = Gemini(Raw);
+    let Audio = Modality(&Raw["candidatesTokensDetails"], "AUDIO");
+    Count(
+        &mut Usage,
+        "AudioOutputTokens",
+        "Token",
+        &Audio,
+        Some("Output"),
     );
-    usage
+    Usage
 }
 /// Tokens of one modality in an interaction's per-modality usage.
-fn interactionModality(details: &Value, name: &str) -> Value {
-    details.as_array().map_or(Value::from(0), |items| {
-        items
+fn InteractionModality(Details: &Value, Name: &str) -> Value {
+    Details.as_array().map_or(Value::from(0), |Items| {
+        Items
             .iter()
-            .filter(|item| {
-                item["modality"]
+            .filter(|Item| {
+                Item["modality"]
                     .as_str()
-                    .is_some_and(|modality| modality.eq_ignore_ascii_case(name))
+                    .is_some_and(|Modality| Modality.eq_ignore_ascii_case(Name))
             })
-            .try_fold(0u64, |sum, item| {
-                item["tokens"]
+            .try_fold(0u64, |Sum, Item| {
+                Item["tokens"]
                     .as_u64()
-                    .and_then(|count| sum.checked_add(count))
+                    .and_then(|Count| Sum.checked_add(Count))
             })
             .map_or(Value::Null, Value::from)
     })
 }
 /// Usage of a Gemini interaction that made a video: input and output tokens with the video tokens of the output.
-pub(crate) fn geminiVideo(raw: &Value) -> GatewayUsage {
-    let mut usage = opaqueUsage(raw);
-    count(
-        &mut usage,
-        "input",
-        "token",
-        &raw["total_input_tokens"],
+pub(crate) fn GeminiVideo(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
+    Count(
+        &mut Usage,
+        "Input",
+        "Token",
+        &Raw["total_input_tokens"],
         None,
     );
-    let output = raw["total_output_tokens"]
+    let Output = Raw["total_output_tokens"]
         .as_u64()
-        .map(|output| output.saturating_add(raw["total_thought_tokens"].as_u64().unwrap_or(0)));
-    count(
-        &mut usage,
-        "output",
-        "token",
-        &serde_json::json!(output),
+        .map(|Output| Output.saturating_add(Raw["total_thought_tokens"].as_u64().unwrap_or(0)));
+    Count(
+        &mut Usage,
+        "Output",
+        "Token",
+        &serde_json::json!(Output),
         None,
     );
-    if !raw["total_thought_tokens"].is_null() {
-        count(
-            &mut usage,
-            "reasoning",
-            "token",
-            &raw["total_thought_tokens"],
-            Some("output"),
+    if !Raw["total_thought_tokens"].is_null() {
+        Count(
+            &mut Usage,
+            "Reasoning",
+            "Token",
+            &Raw["total_thought_tokens"],
+            Some("Output"),
         );
     }
     // Without a per-modality breakdown the model's output is the video itself.
-    let video = match &raw["output_tokens_by_modality"] {
-        Value::Array(_) => interactionModality(&raw["output_tokens_by_modality"], "video"),
-        _ => raw["total_output_tokens"].clone(),
+    let Video = match &Raw["output_tokens_by_modality"] {
+        Value::Array(_) => InteractionModality(&Raw["output_tokens_by_modality"], "video"),
+        _ => Raw["total_output_tokens"].clone(),
     };
-    count(
-        &mut usage,
-        "videoOutputTokens",
-        "token",
-        &video,
-        Some("output"),
+    Count(
+        &mut Usage,
+        "VideoOutputTokens",
+        "Token",
+        &Video,
+        Some("Output"),
     );
-    usage
+    Usage
 }
-pub(crate) fn responses(raw: &Value) -> GatewayUsage {
-    let mut usage = opaqueUsage(raw);
-    count(&mut usage, "input", "token", &raw["input_tokens"], None);
-    count(&mut usage, "output", "token", &raw["output_tokens"], None);
-    for (metric, parent, value) in [
+pub(crate) fn Responses(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
+    Count(&mut Usage, "Input", "Token", &Raw["input_tokens"], None);
+    Count(&mut Usage, "Output", "Token", &Raw["output_tokens"], None);
+    for (Metric, Parent, Value) in [
         (
-            CACHE_READ,
-            "input",
-            &raw["input_tokens_details"]["cached_tokens"],
+            CacheRead,
+            "Input",
+            &Raw["input_tokens_details"]["cached_tokens"],
         ),
         (
-            "reasoning",
-            "output",
-            &raw["output_tokens_details"]["reasoning_tokens"],
+            "Reasoning",
+            "Output",
+            &Raw["output_tokens_details"]["reasoning_tokens"],
         ),
     ] {
-        if !value.is_null() {
-            count(&mut usage, metric, "token", value, Some(parent));
+        if !Value.is_null() {
+            Count(&mut Usage, Metric, "Token", Value, Some(Parent));
         }
     }
-    usage
+    Usage
 }
 /// Usage of a whole Responses response: its token counts and the web searches it ran.
 /// Usage of a Gemini request that offers no tools, such as a transcription:
 /// it runs no search, so a model priced for searches counts none.
-pub(crate) fn geminiWithoutTools(raw: &Value) -> GatewayUsage {
-    let mut usage = gemini(raw);
-    count(
-        &mut usage,
-        "webSearch",
-        "request",
+pub(crate) fn GeminiWithoutTools(Raw: &Value) -> GatewayUsage {
+    let mut Usage = Gemini(Raw);
+    Count(
+        &mut Usage,
+        "WebSearch",
+        "Request",
         &serde_json::json!(0),
         None,
     );
-    usage
+    Usage
 }
-pub(crate) fn responsesWithTools(response: &Value) -> GatewayUsage {
-    let mut usage = responses(&response["usage"]);
-    let searches = response["output"]
+pub(crate) fn ResponsesWithTools(Response: &Value) -> GatewayUsage {
+    let mut Usage = Responses(&Response["usage"]);
+    let Searches = Response["output"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|item| {
-            item["type"] == "web_search_call"
-                && item["action"]["type"]
+        .filter(|Item| {
+            Item["type"] == "web_search_call"
+                && Item["action"]["type"]
                     .as_str()
-                    .is_none_or(|kind| kind == "search")
+                    .is_none_or(|Kind| Kind == "search")
         })
         .count() as u64;
     // The output lists every search call of the response, so none means zero.
-    count(
-        &mut usage,
-        "webSearch",
-        "request",
-        &serde_json::json!(searches),
+    Count(
+        &mut Usage,
+        "WebSearch",
+        "Request",
+        &serde_json::json!(Searches),
         None,
     );
     // OpenAI bills code interpreter by container session. The usage reports no
     // count, so each container a call of this response ran in counts once; a
     // container reused from an earlier response is counted again. The output
     // lists every code interpreter call as well, so none means zero.
-    let containers: std::collections::BTreeSet<&str> = response["output"]
+    let Containers: std::collections::BTreeSet<&str> = Response["output"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|item| item["type"] == "code_interpreter_call")
-        .filter_map(|item| item["container_id"].as_str())
+        .filter(|Item| Item["type"] == "code_interpreter_call")
+        .filter_map(|Item| Item["container_id"].as_str())
         .collect();
-    count(
-        &mut usage,
-        "codeContainers",
-        "request",
-        &serde_json::json!(containers.len() as u64),
+    Count(
+        &mut Usage,
+        "CodeContainers",
+        "Request",
+        &serde_json::json!(Containers.len() as u64),
         None,
     );
-    usage
+    Usage
 }
-pub(crate) fn deepseek(raw: &Value) -> GatewayUsage {
-    let mut usage = chat(raw);
+pub(crate) fn Deepseek(Raw: &Value) -> GatewayUsage {
+    let mut Usage = Chat(Raw);
     // DeepSeek reports cache hits at the top level, unlike OpenAI token details.
-    if !raw["prompt_cache_hit_tokens"].is_null() {
-        usage
-            .quantities
-            .retain(|quantity| quantity.metric != CACHE_READ);
-        count(
-            &mut usage,
-            CACHE_READ,
-            "token",
-            &raw["prompt_cache_hit_tokens"],
-            Some("input"),
+    if !Raw["prompt_cache_hit_tokens"].is_null() {
+        Usage
+            .Quantities
+            .retain(|Quantity| Quantity.Metric != CacheRead);
+        Count(
+            &mut Usage,
+            CacheRead,
+            "Token",
+            &Raw["prompt_cache_hit_tokens"],
+            Some("Input"),
         );
     }
-    if !raw["prompt_cache_miss_tokens"].is_null() {
-        count(
-            &mut usage,
-            "cacheMiss",
-            "token",
-            &raw["prompt_cache_miss_tokens"],
-            Some("input"),
+    if !Raw["prompt_cache_miss_tokens"].is_null() {
+        Count(
+            &mut Usage,
+            "CacheMiss",
+            "Token",
+            &Raw["prompt_cache_miss_tokens"],
+            Some("Input"),
         );
     }
-    usage
+    Usage
 }
-pub(crate) fn embedding(raw: &Value) -> GatewayUsage {
-    let mut usage = opaqueUsage(raw);
-    count(&mut usage, "input", "token", &raw["prompt_tokens"], None);
-    usage
+pub(crate) fn Embedding(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
+    Count(&mut Usage, "Input", "Token", &Raw["prompt_tokens"], None);
+    Usage
 }
-pub(crate) fn ollamaEmbed(raw: &Value) -> GatewayUsage {
-    let mut usage = opaqueUsage(raw);
-    count(
-        &mut usage,
-        "input",
-        "token",
-        &raw["prompt_eval_count"],
+pub(crate) fn OllamaEmbed(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
+    Count(
+        &mut Usage,
+        "Input",
+        "Token",
+        &Raw["prompt_eval_count"],
         None,
     );
-    count(
-        &mut usage,
-        "duration",
-        "nanosecond",
-        &raw["total_duration"],
+    Count(
+        &mut Usage,
+        "Duration",
+        "Nanosecond",
+        &Raw["total_duration"],
         None,
     );
-    if !raw["load_duration"].is_null() {
-        count(
-            &mut usage,
+    if !Raw["load_duration"].is_null() {
+        Count(
+            &mut Usage,
             "load_duration",
-            "nanosecond",
-            &raw["load_duration"],
-            Some("duration"),
+            "Nanosecond",
+            &Raw["load_duration"],
+            Some("Duration"),
         );
     }
-    usage
+    Usage
 }
 
-pub(crate) fn ollamaChat(raw: &Value) -> GatewayUsage {
+pub(crate) fn OllamaChat(Raw: &Value) -> GatewayUsage {
     // Ollama places counters alongside the private message, not in a usage
     // object. Only accounting fields may enter the gateway's public ledger.
-    let counters: serde_json::Map<String, Value> = [
+    let Counters: serde_json::Map<String, Value> = [
         "prompt_eval_count",
         "eval_count",
         "total_duration",
@@ -435,49 +467,49 @@ pub(crate) fn ollamaChat(raw: &Value) -> GatewayUsage {
         "eval_duration",
     ]
     .into_iter()
-    .filter_map(|key| raw.get(key).map(|value| (key.into(), value.clone())))
+    .filter_map(|Key| Raw.get(Key).map(|Value| (Key.into(), Value.clone())))
     .collect();
-    let mut usage = ollamaEmbed(&Value::Object(counters));
-    count(&mut usage, "output", "token", &raw["eval_count"], None);
-    for (field, metric, unit, parent) in [
-        ("prompt_eval_cached_count", CACHE_READ, "token", "input"),
+    let mut Usage = OllamaEmbed(&Value::Object(Counters));
+    Count(&mut Usage, "Output", "Token", &Raw["eval_count"], None);
+    for (Field, Metric, Unit, Parent) in [
+        ("prompt_eval_cached_count", CacheRead, "Token", "Input"),
         (
             "prompt_eval_duration",
-            "promptDuration",
-            "nanosecond",
-            "duration",
+            "PromptDuration",
+            "Nanosecond",
+            "Duration",
         ),
         (
             "eval_duration",
-            "generationDuration",
-            "nanosecond",
-            "duration",
+            "GenerationDuration",
+            "Nanosecond",
+            "Duration",
         ),
     ] {
-        if !raw[field].is_null() {
-            count(&mut usage, metric, unit, &raw[field], Some(parent));
+        if !Raw[Field].is_null() {
+            Count(&mut Usage, Metric, Unit, &Raw[Field], Some(Parent));
         }
     }
-    usage
+    Usage
 }
 
-pub(crate) fn rerank(raw: &Value) -> GatewayUsage {
-    let mut usage = opaqueUsage(raw);
+pub(crate) fn Rerank(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
     // Rerank counters arrive in a `usage` object or, without one, at the top level.
-    let native = raw.get("usage").unwrap_or(raw);
-    if !native["prompt_tokens"].is_null() {
-        count(&mut usage, "input", "token", &native["prompt_tokens"], None);
+    let Native = Raw.get("usage").unwrap_or(Raw);
+    if !Native["prompt_tokens"].is_null() {
+        Count(&mut Usage, "Input", "Token", &Native["prompt_tokens"], None);
     }
-    for (field, metric, unit) in [
-        ("search_units", "search", "searchUnit"),
-        ("input_tokens", "billedInput", "token"),
+    for (Field, Metric, Unit) in [
+        ("search_units", "Search", "SearchUnit"),
+        ("input_tokens", "BilledInput", "Token"),
     ] {
-        let value = &raw["meta"]["billed_units"][field];
-        if !value.is_null() {
-            count(&mut usage, metric, unit, value, None);
+        let Value = &Raw["meta"]["billed_units"][Field];
+        if !Value.is_null() {
+            Count(&mut Usage, Metric, Unit, Value, None);
         }
     }
-    usage
+    Usage
 }
 
 #[cfg(test)]
@@ -485,118 +517,118 @@ mod Tests {
     use super::*;
     use serde_json::json;
     #[test]
-    fn codeInterpreterContainersCountOncePerResponse() {
-        let response = json!({"usage":{"input_tokens":10,"output_tokens":2},"output":[
+    fn CodeInterpreterContainersCountOncePerResponse() {
+        let Response = json!({"usage":{"input_tokens":10,"output_tokens":2},"output":[
             {"type":"code_interpreter_call","container_id":"cntr_a"},
             {"type":"code_interpreter_call","container_id":"cntr_a"},
             {"type":"code_interpreter_call","container_id":"cntr_b"},
             {"type":"message"}]});
-        let usage = responsesWithTools(&response);
-        ArmillaryCore::Gateway::validateUsage(&usage).unwrap();
-        let containers = usage
-            .quantities
+        let Usage = ResponsesWithTools(&Response);
+        ArmillaryCore::Gateway::ValidateUsage(&Usage).unwrap();
+        let Containers = Usage
+            .Quantities
             .iter()
-            .find(|quantity| quantity.metric == "codeContainers")
+            .find(|Quantity| Quantity.Metric == "CodeContainers")
             .unwrap();
-        assert_eq!(containers.quantity.as_deref(), Some("2"));
-        let transcription =
-            geminiWithoutTools(&json!({"promptTokenCount":3,"candidatesTokenCount":1}));
-        let searches = transcription
-            .quantities
+        assert_eq!(Containers.Quantity.as_deref(), Some("2"));
+        let Transcription =
+            GeminiWithoutTools(&json!({"promptTokenCount":3,"candidatesTokenCount":1}));
+        let Searches = Transcription
+            .Quantities
             .iter()
-            .find(|quantity| quantity.metric == "webSearch")
+            .find(|Quantity| Quantity.Metric == "WebSearch")
             .unwrap();
-        assert_eq!(searches.quantity.as_deref(), Some("0"));
-        let none =
-            responsesWithTools(&json!({"usage":{"input_tokens":1,"output_tokens":1},"output":[]}));
-        let zero = none
-            .quantities
+        assert_eq!(Searches.Quantity.as_deref(), Some("0"));
+        let Empty =
+            ResponsesWithTools(&json!({"usage":{"input_tokens":1,"output_tokens":1},"output":[]}));
+        let Zero = Empty
+            .Quantities
             .iter()
-            .find(|quantity| quantity.metric == "codeContainers")
+            .find(|Quantity| Quantity.Metric == "CodeContainers")
             .unwrap();
-        assert_eq!(zero.quantity.as_deref(), Some("0"));
+        assert_eq!(Zero.Quantity.as_deref(), Some("0"));
     }
     #[test]
-    fn nativeUnitsMissingValuesAndInclusionArePreserved() {
-        let raw = json!({"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":80},"completion_tokens_details":{"reasoning_tokens":12},"provider_extra":{"opaque":true},"total_tokens":120});
-        let usage = chat(&raw);
-        ArmillaryCore::Gateway::validateUsage(&usage).unwrap();
-        assert_eq!(usage.quantities.len(), 4);
-        assert_eq!(usage.quantities[2].includedIn.as_deref(), Some("input"));
-        assert_eq!(usage.quantities[3].includedIn.as_deref(), Some("output"));
-        assert_eq!(usage.raw.unwrap()["native"], raw);
-        let missing = chat(&json!({"completion_tokens":20}));
-        assert_eq!(missing.quantities[0].quantity, None);
+    fn NativeUnitsMissingValuesAndInclusionArePreserved() {
+        let Raw = json!({"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":80},"completion_tokens_details":{"reasoning_tokens":12},"provider_extra":{"opaque":true},"total_tokens":120});
+        let Usage = Chat(&Raw);
+        ArmillaryCore::Gateway::ValidateUsage(&Usage).unwrap();
+        assert_eq!(Usage.Quantities.len(), 4);
+        assert_eq!(Usage.Quantities[2].IncludedIn.as_deref(), Some("Input"));
+        assert_eq!(Usage.Quantities[3].IncludedIn.as_deref(), Some("Output"));
+        assert_eq!(Usage.Raw.unwrap()["native"], Raw);
+        let Missing = Chat(&json!({"completion_tokens":20}));
+        assert_eq!(Missing.Quantities[0].Quantity, None);
         assert_eq!(
-            missing.quantities[0].provenance,
+            Missing.Quantities[0].Provenance,
             GatewayUsageProvenance::Unavailable
         );
-        let invalid =
-            chat(&json!({"prompt_tokens":10,"prompt_tokens_details":{"cached_tokens":11}}));
-        assert_eq!(invalid.quantities[2].quantity, None);
-        let ollama = ollamaEmbed(
+        let Invalid =
+            Chat(&json!({"prompt_tokens":10,"prompt_tokens_details":{"cached_tokens":11}}));
+        assert_eq!(Invalid.Quantities[2].Quantity, None);
+        let Ollama = OllamaEmbed(
             &json!({"prompt_eval_count":4,"total_duration":1200000000,"load_duration":200000000}),
         );
-        ArmillaryCore::Gateway::validateUsage(&ollama).unwrap();
-        assert_eq!(ollama.quantities[1].unit, "nanosecond");
-        assert_eq!(ollama.quantities[2].includedIn.as_deref(), Some("duration"));
-        let ranked = rerank(
+        ArmillaryCore::Gateway::ValidateUsage(&Ollama).unwrap();
+        assert_eq!(Ollama.Quantities[1].Unit, "Nanosecond");
+        assert_eq!(Ollama.Quantities[2].IncludedIn.as_deref(), Some("Duration"));
+        let Ranked = Rerank(
             &json!({"usage":{"prompt_tokens":45},"meta":{"billed_units":{"search_units":2}}}),
         );
-        assert_eq!(ranked.quantities[1].unit, "searchUnit");
-        assert_eq!(ranked.quantities[1].quantity.as_deref(), Some("2"));
-        assert_eq!(embedding(&json!({})).quantities[0].quantity, None);
+        assert_eq!(Ranked.Quantities[1].Unit, "SearchUnit");
+        assert_eq!(Ranked.Quantities[1].Quantity.as_deref(), Some("2"));
+        assert_eq!(Embedding(&json!({})).Quantities[0].Quantity, None);
     }
     #[test]
-    fn oversizedRawUsageHasBoundedEvidenceWithoutLosingCounts() {
-        let raw = json!({"prompt_tokens":10,"opaque":"x".repeat(20000)});
-        let usage = chat(&raw);
-        ArmillaryCore::Gateway::validateUsage(&usage).unwrap();
-        assert_eq!(usage.quantities[0].quantity.as_deref(), Some("10"));
-        assert_eq!(usage.raw.unwrap()["native"]["omitted"], true);
+    fn OversizedRawUsageHasBoundedEvidenceWithoutLosingCounts() {
+        let Raw = json!({"prompt_tokens":10,"opaque":"x".repeat(20000)});
+        let Usage = Chat(&Raw);
+        ArmillaryCore::Gateway::ValidateUsage(&Usage).unwrap();
+        assert_eq!(Usage.Quantities[0].Quantity.as_deref(), Some("10"));
+        assert_eq!(Usage.Raw.unwrap()["native"]["omitted"], true);
     }
     #[test]
-    fn imageTokensAreIncludedInTheirSide() {
-        let find = |usage: &GatewayUsage, metric: &str| {
-            usage
-                .quantities
+    fn ImageTokensAreIncludedInTheirSide() {
+        let Find = |Usage: &GatewayUsage, Metric: &str| {
+            Usage
+                .Quantities
                 .iter()
-                .find(|q| q.metric == metric)
-                .map(|q| (q.quantity.clone(), q.includedIn.clone()))
+                .find(|Q| Q.Metric == Metric)
+                .map(|Q| (Q.Quantity.clone(), Q.IncludedIn.clone()))
         };
-        let openAi = openAiImages(&serde_json::json!({"input_tokens":330,
+        let OpenAi = OpenAiImages(&serde_json::json!({"input_tokens":330,
             "input_tokens_details":{"text_tokens":30,"image_tokens":300},"output_tokens":1056}));
         assert_eq!(
-            find(&openAi, "imageInputTokens"),
-            Some((Some("300".into()), Some("input".into())))
+            Find(&OpenAi, "ImageInputTokens"),
+            Some((Some("300".into()), Some("Input".into())))
         );
         assert_eq!(
-            find(&openAi, "imageOutputTokens"),
-            Some((Some("1056".into()), Some("output".into())))
+            Find(&OpenAi, "ImageOutputTokens"),
+            Some((Some("1056".into()), Some("Output".into())))
         );
-        let gemini = geminiImages(
+        let Gemini = GeminiImages(
             &serde_json::json!({"promptTokenCount":268,"candidatesTokenCount":1120,
             "promptTokensDetails":[{"modality":"TEXT","tokenCount":10},{"modality":"IMAGE","tokenCount":258}],
             "candidatesTokensDetails":[{"modality":"IMAGE","tokenCount":1120}]}),
         );
         assert_eq!(
-            find(&gemini, "imageInputTokens"),
-            Some((Some("258".into()), Some("input".into())))
+            Find(&Gemini, "ImageInputTokens"),
+            Some((Some("258".into()), Some("Input".into())))
         );
         assert_eq!(
-            find(&gemini, "imageOutputTokens"),
-            Some((Some("1120".into()), Some("output".into())))
+            Find(&Gemini, "ImageOutputTokens"),
+            Some((Some("1120".into()), Some("Output".into())))
         );
     }
     #[test]
-    fn geminiThinkingOnlyResponseCountsThoughtsAsOutput() {
-        let usage = gemini(&json!({"promptTokenCount":498,"thoughtsTokenCount":64}));
-        ArmillaryCore::Gateway::validateUsage(&usage).unwrap();
-        let output = usage
-            .quantities
+    fn GeminiThinkingOnlyResponseCountsThoughtsAsOutput() {
+        let Usage = Gemini(&json!({"promptTokenCount":498,"thoughtsTokenCount":64}));
+        ArmillaryCore::Gateway::ValidateUsage(&Usage).unwrap();
+        let Output = Usage
+            .Quantities
             .iter()
-            .find(|q| q.metric == "output")
+            .find(|Q| Q.Metric == "Output")
             .unwrap();
-        assert_eq!(output.quantity.as_deref(), Some("64"));
+        assert_eq!(Output.Quantity.as_deref(), Some("64"));
     }
 }

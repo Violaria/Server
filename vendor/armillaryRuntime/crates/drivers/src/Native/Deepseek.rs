@@ -1,159 +1,159 @@
 use super::*;
 use crate::Recipes::{FieldConstraint, OutputBudget};
 use ArmillaryCore::ModelControls::ControlValues;
-use ArmillaryCore::{ModelOutcome, ToolSpec, Native::NativeResponses};
+use ArmillaryCore::{ModelOutcome, Native::NativeResponses, ToolSpec};
 use ArmillaryProtocol::{Message, ModelBinding};
 use async_trait::async_trait;
 use std::sync::Arc;
 
 /// DeepSeek Chat Completions: reasoning returns as `reasoning_content`.
 pub struct DeepSeekDriver {
-    pub transport: Arc<HttpTransport>,
-    pub responses: Arc<NativeResponses>,
+    pub Transport: Arc<HttpTransport>,
+    pub Responses: Arc<NativeResponses>,
 }
-const WIRE: History::ChatWire = History::ChatWire {
-    reasoning: "reasoning_content",
-    responseReasoning: "reasoning",
-    calls: History::CallWire::Identified,
+const Wire: History::ChatWire = History::ChatWire {
+    Reasoning: "reasoning_content",
+    ResponseReasoning: "reasoning",
+    Calls: History::CallWire::Identified,
 };
-fn endpoint(base: &str, path: &str) -> String {
-    format!("{}/{}", base.trim_end_matches('/'), path)
+fn Endpoint(Base: &str, Path: &str) -> String {
+    format!("{}/{}", Base.trim_end_matches('/'), Path)
 }
 /// The media a model list entry reports in `input_modalities`. An image it
 /// leaves out is unsupported; files and audio are only ever reported present.
-pub(super) fn modelCapabilities(model: &Value) -> Option<Value> {
-    let inputs: Vec<&str> = model["input_modalities"]
+pub(super) fn ModelCapabilities(Model: &Value) -> Option<Value> {
+    let Inputs: Vec<&str> = Model["input_modalities"]
         .as_array()?
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    let mut media = json!({"imageInput": inputs.contains(&"image")});
-    if inputs.contains(&"file") {
-        media["documentInput"] = json!(true);
+    let mut Media = json!({"ImageInput": Inputs.contains(&"image")});
+    if Inputs.contains(&"file") {
+        Media["DocumentInput"] = json!(true);
     }
-    if inputs.contains(&"audio") {
-        media["audioInput"] = json!(true);
+    if Inputs.contains(&"audio") {
+        Media["AudioInput"] = json!(true);
     }
-    Some(json!({"nativeTools":{},"media":media}))
+    Some(json!({"NativeTools":{},"Media":Media}))
 }
 /// The grant name of a DeepSeek web tool, which is its type.
-fn webTool(tool: &Value) -> Option<String> {
-    let kind = tool["type"].as_str()?;
-    (ProviderTools::known("DeepSeek", kind)
-        && tool.as_object().is_some_and(|fields| fields.len() == 1))
-    .then(|| kind.to_owned())
+fn WebTool(Tool: &Value) -> Option<String> {
+    let Kind = Tool["type"].as_str()?;
+    (ProviderTools::Known("DeepSeek", Kind)
+        && Tool.as_object().is_some_and(|Fields| Fields.len() == 1))
+    .then(|| Kind.to_owned())
 }
 #[async_trait]
 impl NativeApi for DeepSeekDriver {
-    const ID: &'static str = "DeepSeek";
-    const FAMILY: &'static str = "deepseek";
+    const Id: &'static str = "DeepSeek";
+    const Family: &'static str = "DeepSeek";
     /// The disk cache usually lasts hours.
-    const PROMPT_CACHE_SECONDS: Option<u64> = Some(3600);
-    const IMPLEMENTATION_DIGEST: &'static str =
+    const PromptCacheSeconds: Option<u64> = Some(3600);
+    const ImplementationDigest: &'static str =
         "bda14ce8edb89547c5e3e3c588149a4e377957e012f7faf1b14f922515b1812a";
-    const FORMAT: &'static str = "deepseek.chat";
-    const PROTOCOL: &'static str = "chatCompletions";
+    const Format: &'static str = "deepseek.chat";
+    const Protocol: &'static str = "chatCompletions";
     /// DeepSeek API "Error Codes" page: 401 authentication fails, 402
     /// insufficient balance and 429 rate limit reached. Each rejects the
     /// request before inference.
-    const REFUSALS: &'static [u16] = &[401, 402, 429];
-    const MEDIA: &'static [&'static str] = &["imageInput"];
-    const PROFILES: &'static [&'static str] = &[HostedTools::PROFILE];
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Refusals: &'static [u16] = &[401, 402, 429];
+    const Media: &'static [&'static str] = &["ImageInput"];
+    const Profiles: &'static [&'static str] = &[HostedTools::Profile];
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn responses(&self) -> &NativeResponses {
-        &self.responses
+    fn Responses(&self) -> &NativeResponses {
+        &self.Responses
     }
-    fn namedTools(
+    fn NamedTools(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
     ) -> Result<Vec<String>> {
-        ChatApi::namedTools(self, instance, binding)
+        ChatApi::NamedTools(self, Instance, Binding)
     }
-    fn prepare(
+    fn Prepare(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
-        controls: Option<&ControlValues>,
-        tools: &[ToolSpec],
-        remaining: u64,
-        context: Option<&InferenceContext<'_>>,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
+        Controls: Option<&ControlValues>,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Context: Option<&InferenceContext<'_>>,
     ) -> Result<EffectiveRequest> {
-        let (mut recipe, hosted) = ChatApi::resolvedHosted(
+        let (mut Recipe, Hosted) = ChatApi::ResolvedHosted(
             self,
-            instance,
-            binding,
-            controls,
-            tools,
-            Some((context, webTool)),
+            Instance,
+            Binding,
+            Controls,
+            Tools,
+            Some((Context, WebTool)),
         )?;
         // Keep thinking/reasoning_effort, sampling (including provider-ignored
         // settings), response_format and future fields exactly as configured.
-        if recipe.parameters.get("n").is_some_and(|value| value != 1) {
-            return Err(Fault::new(
-                "model.profileUnsupported",
+        if Recipe.Parameters.get("n").is_some_and(|Value| Value != 1) {
+            return Err(Fault::New(
+                "Model.ProfileUnsupported",
                 "Multiple candidates require another profile",
             ));
         }
-        let stream = streamParameter(&recipe.parameters);
-        requestStreamUsage(&mut recipe.parameters);
-        recipe.finish(
+        let Stream = StreamParameter(&Recipe.Parameters);
+        RequestStreamUsage(&mut Recipe.Parameters);
+        Recipe.Finish(
             {
-                let mut definitions = History::tools(tools);
-                definitions
+                let mut Definitions = History::Tools(Tools);
+                Definitions
                     .as_array_mut()
                     .expect("tool array")
-                    .extend(hosted);
-                json!({"model":binding.providerModel,"messages":[],"tools":definitions})
+                    .extend(Hosted);
+                json!({"model":Binding.ProviderModel,"messages":[],"tools":Definitions})
             },
             &[FieldConstraint {
-                pointer: "/stream",
-                value: stream,
+                Pointer: "/stream",
+                Value: Stream,
             }],
             OutputBudget {
-                pointer: "/max_tokens",
-                maximum: binding.maxOutputTokens,
-                remaining,
+                Pointer: "/max_tokens",
+                Maximum: Binding.MaxOutputTokens,
+                Remaining,
             },
         )
     }
-    fn validateHistory(&self, context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> {
-        History::validate(context, messages, Self::FORMAT, &WIRE)
+    fn ValidateHistory(&self, Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()> {
+        History::Validate(Context, Messages, Self::Format, &Wire)
     }
-    async fn encode(
+    async fn Encode(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        request: &mut EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Request: &mut EffectiveRequest,
     ) -> Result<()> {
-        ChatApi::encode(self, context, messages, &WIRE, request).await
+        ChatApi::Encode(self, Context, Messages, &Wire, Request).await
     }
-    async fn send(
+    async fn Send(
         &self,
-        context: &InferenceContext<'_>,
-        request: EffectiveRequest,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Request: EffectiveRequest,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        let url = endpoint(&context.instance.endpoint, "chat/completions");
-        ChatApi::send(
+        let Url = Endpoint(&Context.Instance.Endpoint, "chat/completions");
+        ChatApi::Send(
             self,
-            context,
-            &url,
-            &request,
-            crate::Usage::deepseek,
-            &WIRE,
-            sink,
+            Context,
+            &Url,
+            &Request,
+            crate::Usage::Deepseek,
+            &Wire,
+            Sink,
         )
         .await
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.transport
-            .probeModelsWith(
-                instance,
-                &endpoint(&instance.endpoint, "models"),
-                modelCapabilities,
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.Transport
+            .ProbeModelsWith(
+                Instance,
+                &Endpoint(&Instance.Endpoint, "models"),
+                ModelCapabilities,
             )
             .await
     }

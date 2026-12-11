@@ -1,75 +1,75 @@
 use crate::*;
 
 impl Host {
-    pub async fn modelCandidateSelections(
+    pub async fn ModelCandidateSelections(
         &self,
-        caller: &Caller,
-        session: &str,
-        after: u64,
+        Caller: &Caller,
+        Session: &str,
+        After: u64,
     ) -> Result<ModelSelectionPage> {
-        self.reach(caller, session).await?;
-        self.store.modelCandidateSelections(session, after).await
+        self.Reach(Caller, Session).await?;
+        self.Store.ModelCandidateSelections(Session, After).await
     }
-    pub async fn modelCandidateDetail(
+    pub async fn ModelCandidateDetail(
         &self,
-        caller: &Caller,
-        session: &str,
-        attempt: &str,
+        Caller: &Caller,
+        Session: &str,
+        Attempt: &str,
     ) -> Result<ModelSelectionDetail> {
-        self.reach(caller, session).await?;
-        self.store.modelCandidateDetail(session, attempt).await
+        self.Reach(Caller, Session).await?;
+        self.Store.ModelCandidateDetail(Session, Attempt).await
     }
-    pub async fn decideModelCandidate(
+    pub async fn DecideModelCandidate(
         &self,
-        caller: &Caller,
-        session: &str,
-        attempt: &str,
-        decision: &ModelCandidateDecision,
+        Caller: &Caller,
+        Session: &str,
+        Attempt: &str,
+        Decision: &ModelCandidateDecision,
     ) -> Result<ModelSelectionSummary> {
-        self.reach(caller, session).await?;
-        self.store
-            .decideModelCandidate(session, attempt, decision)
+        self.Reach(Caller, Session).await?;
+        self.Store
+            .DecideModelCandidate(Session, Attempt, Decision)
             .await
     }
-    pub async fn recoverRunCandidates(
+    pub async fn RecoverRunCandidates(
         self: &Arc<Self>,
-        caller: &Caller,
-        session: &str,
-        run: &str,
-        key: &str,
-        request: &RunCandidateRecoveryRequest,
+        Caller: &Caller,
+        Session: &str,
+        Run: &str,
+        Key: &str,
+        Request: &RunCandidateRecoveryRequest,
     ) -> Result<RunView> {
-        self.reach(caller, session).await?;
-        let _command = self.sessions.lock(session).await;
-        if let Some(saved) = self
-            .store
-            .lookupRunCandidateRecovery(session, run, key, request)
+        self.Reach(Caller, Session).await?;
+        let _Command = self.Sessions.Lock(Session).await;
+        if let Some(Saved) = self
+            .Store
+            .LookupRunCandidateRecovery(Session, Run, Key, Request)
             .await?
         {
-            return Ok(saved);
+            return Ok(Saved);
         }
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Host is stopping"));
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Host is stopping"));
         }
-        if self.controls.lock().await.contains_key(run) {
-            return Err(Fault::new(
-                "run.active",
+        if self.Controls.lock().await.contains_key(Run) {
+            return Err(Fault::New(
+                "Run.Active",
                 "Original Run worker has not stopped",
             ));
         }
-        let view = self.store.session(session).await?;
-        let original = self.store.runRequest(session, run).await?;
-        let snapshot = self.store.runSnapshot(run).await?;
-        self.validateSnapshot(&snapshot)?;
-        self.tools.validateAccess(&snapshot, &view.workspaceId)?;
-        let (run, accepted) = self
-            .store
-            .recoverRunCandidates(session, run, key, request)
+        let View = self.Store.Session(Session).await?;
+        let Original = self.Store.RunRequest(Session, Run).await?;
+        let Snapshot = self.Store.RunSnapshot(Run).await?;
+        self.ValidateSnapshot(&Snapshot)?;
+        self.Tools.ValidateAccess(&Snapshot, &View.WorkspaceId)?;
+        let (Run, Accepted) = self
+            .Store
+            .RecoverRunCandidates(Session, Run, Key, Request)
             .await?;
-        if accepted {
-            self.spawnRun(session, &run, original, snapshot, &view)
+        if Accepted {
+            self.SpawnRun(Session, &Run, Original, Snapshot, &View)
                 .await;
         }
-        Ok(run)
+        Ok(Run)
     }
 }

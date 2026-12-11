@@ -2,7 +2,6 @@
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 mod Builder;
-mod WorkflowComposition;
 mod Contracts;
 mod DataNodes;
 mod Expressions;
@@ -10,508 +9,509 @@ mod LoopNode;
 mod Mapping;
 mod Runner;
 mod StrictJson;
+mod WorkflowComposition;
 pub use Builder::WorkflowBuilder;
+pub use DataNodes::ProtocolSchema;
+pub use Mapping::{Dependencies, Evaluate};
 pub use WorkflowComposition::{Composition, CompositionPlan};
-pub use DataNodes::protocolSchema;
-pub use Mapping::{dependencies, evaluate};
 
-pub const VALUE_LIMIT: usize = crate::Limits::WORKFLOW_VALUE_BYTES;
-pub fn bounded(value: &Value) -> Result<()> {
-    if crate::StableJson::toVec(value).expect("JSON").len() > VALUE_LIMIT {
-        return Err(Fault::new(
-            "workflow.valueLimit",
+pub const ValueLimit: usize = crate::Limits::WorkflowValueBytes;
+pub fn Bounded(Value: &Value) -> Result<()> {
+    if crate::StableJson::ToVec(Value).expect("JSON").len() > ValueLimit {
+        return Err(Fault::New(
+            "Workflow.ValueLimit",
             format!(
                 "Workflow value exceeds {}",
-                crate::Limits::byteSize(VALUE_LIMIT)
+                crate::Limits::ByteSize(ValueLimit)
             ),
         ));
     }
     Ok(())
 }
 /// Workflow schemas are bounded and self-contained: no reference leaves the document.
-fn admitSchema(value: &Value) -> Result<()> {
-    fn local(value: &Value, depth: usize) -> bool {
-        if depth > LimitWorkflowSchemaDepth as usize {
+fn AdmitSchema(Value: &Value) -> Result<()> {
+    fn Local(Value: &Value, Depth: usize) -> bool {
+        if Depth > LimitWorkflowSchemaDepth as usize {
             return false;
         }
-        match value {
-            Value::Object(object) => object.iter().all(|(key, value)| {
-                if ["$ref", "$dynamicRef", "$recursiveRef"].contains(&key.as_str()) {
-                    value
+        match Value {
+            Value::Object(Object) => Object.iter().all(|(Key, Value)| {
+                if ["$ref", "$dynamicRef", "$recursiveRef"].contains(&Key.as_str()) {
+                    Value
                         .as_str()
-                        .is_some_and(|reference| reference.starts_with('#'))
-                } else if key == "$id" {
+                        .is_some_and(|Reference| Reference.starts_with('#'))
+                } else if Key == "$id" {
                     false
                 } else {
-                    local(value, depth + 1)
+                    Local(Value, Depth + 1)
                 }
             }),
-            Value::Array(items) => items.iter().all(|item| local(item, depth + 1)),
+            Value::Array(Items) => Items.iter().all(|Item| Local(Item, Depth + 1)),
             _ => true,
         }
     }
-    bounded(value)?;
-    if !local(value, 0) {
-        return Err(Fault::new(
-            "workflow.schema",
+    Bounded(Value)?;
+    if !Local(Value, 0) {
+        return Err(Fault::New(
+            "Workflow.Schema",
             "Only bounded local schemas are supported",
         ));
     }
     Ok(())
 }
-pub fn schema(value: &Value) -> Result<jsonschema::Validator> {
-    admitSchema(value)?;
-    jsonschema::validator_for(value).map_err(|error| diagnostic("workflow.schema", error))
+pub fn Schema(Value: &Value) -> Result<jsonschema::Validator> {
+    AdmitSchema(Value)?;
+    jsonschema::validator_for(Value).map_err(|Error| Diagnostic("Workflow.Schema", Error))
 }
-fn diagnostic(code: &str, message: impl std::fmt::Display) -> Fault {
+fn Diagnostic(Code: &str, Message: impl std::fmt::Display) -> Fault {
     // The original input stays in the owned step; diagnostics cannot grow with it.
-    Fault::new(
-        code,
-        message.to_string().chars().take(1024).collect::<String>(),
+    Fault::New(
+        Code,
+        Message.to_string().chars().take(1024).collect::<String>(),
     )
 }
 
 #[derive(Clone)]
 pub struct Graph {
-    pub dependencies: BTreeMap<String, BTreeSet<String>>,
+    pub Dependencies: BTreeMap<String, BTreeSet<String>>,
 }
-pub fn graph(definition: &WorkflowDefinition) -> Result<Graph> {
-    shape(definition)?;
-    schema(&definition.inputSchema)?;
-    schema(&definition.outputSchema)?;
-    edges(definition)
+pub fn Graph(Definition: &WorkflowDefinition) -> Result<Graph> {
+    Shape(Definition)?;
+    Schema(&Definition.InputSchema)?;
+    Schema(&Definition.OutputSchema)?;
+    Edges(Definition)
 }
-fn shape(definition: &WorkflowDefinition) -> Result<()> {
-    let value = json!(definition);
-    bounded(&value)?;
-    ArmillaryProtocol::ValidateDocument("WorkflowDefinition", &value)
-        .map_err(|error| Fault::new("workflow.definition", error))
+fn Shape(Definition: &WorkflowDefinition) -> Result<()> {
+    let Value = json!(Definition);
+    Bounded(&Value)?;
+    ArmillaryProtocol::ValidateDocument("WorkflowDefinition", &Value)
+        .map_err(|Error| Fault::New("Workflow.Definition", Error))
 }
-fn nodeDependencies(node: &WorkflowNode, index: usize) -> Result<BTreeSet<String>> {
-    let mapped = |field, value: &Value| {
-        dependencies(value).map_err(|error| {
-            let error = Mapping::at(error, field);
-            let error = Mapping::at(error, &index.to_string());
-            Mapping::at(error, "nodes").param("node", node.id.clone())
+fn NodeDependencies(Node: &WorkflowNode, Index: usize) -> Result<BTreeSet<String>> {
+    let Mapped = |Field, Value: &Value| {
+        Dependencies(Value).map_err(|Error| {
+            let Error = Mapping::At(Error, Field);
+            let Error = Mapping::At(Error, &Index.to_string());
+            Mapping::At(Error, "Nodes").Param("Node", Node.Id.clone())
         })
     };
-    let mut dependencies = mapped("input", &node.input)?;
-    if let Some(condition) = &node.when {
-        dependencies.extend(mapped("when", condition)?);
+    let mut Dependencies = Mapped("Input", &Node.Input)?;
+    if let Some(Condition) = &Node.When {
+        Dependencies.extend(Mapped("When", Condition)?);
     }
-    dependencies.extend(node.dependsOn.iter().cloned());
-    Ok(dependencies)
+    Dependencies.extend(Node.DependsOn.iter().cloned());
+    Ok(Dependencies)
 }
 
 /// The dependency graph of a definition whose shape and schemas were admitted.
-fn edges(definition: &WorkflowDefinition) -> Result<Graph> {
-    let mut edges = BTreeMap::new();
-    for (index, node) in definition.nodes.iter().enumerate() {
-        let deps = nodeDependencies(node, index)?;
-        if edges.insert(node.id.clone(), deps).is_some() {
-            return Err(Fault::new("workflow.duplicate", "Duplicate node ID"));
+fn Edges(Definition: &WorkflowDefinition) -> Result<Graph> {
+    let mut Edges = BTreeMap::new();
+    for (Index, Node) in Definition.Nodes.iter().enumerate() {
+        let Deps = NodeDependencies(Node, Index)?;
+        if Edges.insert(Node.Id.clone(), Deps).is_some() {
+            return Err(Fault::New("Workflow.Duplicate", "Duplicate node ID"));
         }
     }
-    let mut references =
-        dependencies(&definition.output).map_err(|error| Mapping::at(error, "output"))?;
-    references.extend(edges.values().flat_map(|targets| targets.iter().cloned()));
-    if references.iter().any(|id| !edges.contains_key(id)) {
-        return Err(Fault::new("workflow.reference", "Unknown node dependency"));
+    let mut References =
+        Dependencies(&Definition.Output).map_err(|Error| Mapping::At(Error, "Output"))?;
+    References.extend(Edges.values().flat_map(|Targets| Targets.iter().cloned()));
+    if References.iter().any(|Id| !Edges.contains_key(Id)) {
+        return Err(Fault::New("Workflow.Reference", "Unknown node dependency"));
     }
-    let mut complete = BTreeSet::new();
+    let mut Complete = BTreeSet::new();
     loop {
-        let next: Vec<_> = edges
+        let Next: Vec<_> = Edges
             .iter()
-            .filter(|(id, deps)| !complete.contains(*id) && deps.is_subset(&complete))
-            .map(|(id, _)| id.clone())
+            .filter(|(Id, Deps)| !Complete.contains(*Id) && Deps.is_subset(&Complete))
+            .map(|(Id, _)| Id.clone())
             .collect();
-        if next.is_empty() {
+        if Next.is_empty() {
             break;
         }
-        complete.extend(next);
+        Complete.extend(Next);
     }
-    if complete.len() != edges.len() {
-        return Err(Fault::new(
-            "workflow.cycle",
+    if Complete.len() != Edges.len() {
+        return Err(Fault::New(
+            "Workflow.Cycle",
             "Workflow dependencies contain a cycle",
         ));
     }
     Ok(Graph {
-        dependencies: edges,
+        Dependencies: Edges,
     })
 }
 
 #[derive(Clone)]
 pub struct NodeSpec {
-    pub kind: String,
-    pub implementationDigest: String,
-    pub configSchema: Value,
-    pub inputSchema: Value,
-    pub outputSchema: Value,
-    pub sideEffect: SideEffect,
+    pub Kind: String,
+    pub ImplementationDigest: String,
+    pub ConfigSchema: Value,
+    pub InputSchema: Value,
+    pub OutputSchema: Value,
+    pub SideEffect: SideEffect,
 }
 #[derive(Clone)]
 pub struct NodeContext {
-    pub session: SessionContext,
-    pub workflowId: String,
-    pub nodeId: String,
-    pub attempt: u64,
-    pub stepPath: String,
+    pub Session: SessionContext,
+    pub WorkflowId: String,
+    pub NodeId: String,
+    pub Attempt: u64,
+    pub StepPath: String,
     /// Remaining original step/ancestor deadline at dispatch.
-    pub deadline: tokio::time::Instant,
+    pub Deadline: tokio::time::Instant,
 }
 #[async_trait]
 pub trait NodeExecutor: Send + Sync {
-    fn specification(&self) -> NodeSpec;
+    fn Specification(&self) -> NodeSpec;
     /// Configured ports and retry authority enter the immutable prepared plan.
-    fn resolve(&self, _config: &Value) -> Result<WorkflowResolvedNode> {
-        Ok(defaultContract(&self.specification()))
+    fn Resolve(&self, _Config: &Value) -> Result<WorkflowResolvedNode> {
+        Ok(DefaultContract(&self.Specification()))
     }
     /// Trusted executor evidence, never parsed from model or tool response content.
-    async fn failureCertainty(
+    async fn FailureCertainty(
         &self,
-        _context: &NodeContext,
-        _failure: &Fault,
+        _Context: &NodeContext,
+        _Failure: &Fault,
     ) -> Result<WorkflowExecutionCertainty> {
         Ok(WorkflowExecutionCertainty::Unknown)
     }
     /// Effect executors must persist intent and confirmed results in the owned
     /// node journal, and settle cancellation before returning. Extensions opt in
     /// only after implementing the same recovery contract as built-in nodes.
-    fn journalsEffects(&self) -> bool {
+    fn JournalsEffects(&self) -> bool {
         false
     }
-    fn validateSession(&self, _snapshot: &SessionSnapshot, _config: &Value) -> Result<()> {
+    fn ValidateSession(&self, _Snapshot: &SessionSnapshot, _Config: &Value) -> Result<()> {
         Ok(())
     }
     /// Additional Session-pinned dependencies included in whole-workflow approval.
-    fn dependencies(&self, _snapshot: &SessionSnapshot, _config: &Value) -> Result<Option<Value>> {
+    fn Dependencies(&self, _Snapshot: &SessionSnapshot, _Config: &Value) -> Result<Option<Value>> {
         Ok(None)
     }
     /// Structural invocation: evaluated from validated configuration, before approval.
-    fn composition(&self, _config: &Value) -> Result<Option<Composition>> {
+    fn Composition(&self, _Config: &Value) -> Result<Option<Composition>> {
         Ok(None)
     }
-    async fn execute(&self, context: &NodeContext, config: &Value, input: &Value) -> Result<Value>;
+    async fn Execute(&self, Context: &NodeContext, Config: &Value, Input: &Value) -> Result<Value>;
 }
-fn defaultContract(spec: &NodeSpec) -> WorkflowResolvedNode {
+fn DefaultContract(Spec: &NodeSpec) -> WorkflowResolvedNode {
     WorkflowResolvedNode {
-        kind: spec.kind.clone(),
-        implementationDigest: spec.implementationDigest.clone(),
-        inputSchema: spec.inputSchema.clone(),
-        outputSchema: spec.outputSchema.clone(),
-        retrySafety: WorkflowRetrySafety::Never,
+        Kind: Spec.Kind.clone(),
+        ImplementationDigest: Spec.ImplementationDigest.clone(),
+        InputSchema: Spec.InputSchema.clone(),
+        OutputSchema: Spec.OutputSchema.clone(),
+        RetrySafety: WorkflowRetrySafety::Never,
     }
 }
-/// Completes when the answer of `WorkflowJournal::ready` may have changed since
+/// Completes when the answer of `WorkflowJournal::Ready` may have changed since
 /// the watch was opened or last completed. It never completes on its own.
 #[async_trait]
 pub trait ReadinessWatch: Send {
-    async fn changed(&mut self);
+    async fn Changed(&mut self);
 }
 #[async_trait]
 pub trait WorkflowJournal: Send + Sync {
     /// Durable wakeups also release parked branches while other branches still run.
-    async fn waits(&self) -> Result<Vec<WorkflowWait>> {
+    async fn Waits(&self) -> Result<Vec<WorkflowWait>> {
         Ok(Vec::new())
     }
     /// Atomically commits the failed attempt and its durable retry wakeup.
-    async fn retry(
+    async fn Retry(
         &self,
-        _context: &NodeContext,
-        _failure: &Fault,
-        _observation: &WorkflowRetryObservation,
+        _Context: &NodeContext,
+        _Failure: &Fault,
+        _Observation: &WorkflowRetryObservation,
     ) -> Result<()> {
-        Err(Fault::new(
-            "workflow.retryJournal",
+        Err(Fault::New(
+            "Workflow.RetryJournal",
             "Journal does not support durable retries",
         ))
     }
     /// Persists one iteration's immutable input or returns its committed output.
-    async fn iteration(
+    async fn Iteration(
         &self,
-        _context: &NodeContext,
-        _iteration: u64,
-        _input: &Value,
+        _Context: &NodeContext,
+        _Iteration: u64,
+        _Input: &Value,
     ) -> Result<Option<Value>> {
-        Err(Fault::new(
-            "workflow.iterationJournal",
+        Err(Fault::New(
+            "Workflow.IterationJournal",
             "Journal does not support durable iterations",
         ))
     }
-    async fn commitIteration(
+    async fn CommitIteration(
         &self,
-        _context: &NodeContext,
-        _iteration: u64,
-        _input: &Value,
-        _output: &Value,
+        _Context: &NodeContext,
+        _Iteration: u64,
+        _Input: &Value,
+        _Output: &Value,
     ) -> Result<()> {
-        Err(Fault::new(
-            "workflow.iterationJournal",
+        Err(Fault::New(
+            "Workflow.IterationJournal",
             "Journal does not support durable iterations",
         ))
     }
-    async fn remaining(&self, _path: &str, seconds: u64) -> Result<std::time::Duration> {
-        Ok(std::time::Duration::from_secs(seconds))
+    async fn Remaining(&self, _Path: &str, Seconds: u64) -> Result<std::time::Duration> {
+        Ok(std::time::Duration::from_secs(Seconds))
     }
-    async fn scopeRemaining(&self, _path: &str, seconds: u64) -> Result<std::time::Duration> {
-        Ok(std::time::Duration::from_secs(seconds))
+    async fn ScopeRemaining(&self, _Path: &str, Seconds: u64) -> Result<std::time::Duration> {
+        Ok(std::time::Duration::from_secs(Seconds))
     }
     /// Latest committed attempt for each node, including interrupted reservations.
-    async fn steps(&self) -> Result<Vec<WorkflowStepRun>>;
+    async fn Steps(&self) -> Result<Vec<WorkflowStepRun>>;
     /// False means paused. Closure/cancellation and lost ownership return an error.
-    async fn ready(&self) -> Result<bool>;
+    async fn Ready(&self) -> Result<bool>;
     /// Watches whatever `ready` reads. Opened before `ready` is asked, so a
     /// change between that answer and the wait still completes the wait.
-    async fn watch(&self) -> Result<Box<dyn ReadinessWatch>>;
+    async fn Watch(&self) -> Result<Box<dyn ReadinessWatch>>;
     /// Rechecks durable ownership and pause before reserving this attempt.
-    async fn begin(
+    async fn Begin(
         &self,
-        path: &str,
-        node: &WorkflowNode,
-        input: &Value,
-        skipped: bool,
+        Path: &str,
+        Node: &WorkflowNode,
+        Input: &Value,
+        Skipped: bool,
     ) -> Result<WorkflowStepRun>;
-    async fn finish(&self, node: &str, attempt: u64, result: &Result<Value>) -> Result<()>;
+    async fn Finish(&self, Node: &str, Attempt: u64, Result: &Result<Value>) -> Result<()>;
     /// Record every step still reserved as running as interrupted. Only called
     /// while no node task of this workflow executes; afterwards no reservation
     /// blocks a resume. Unknown dispatched effects keep their own records.
-    async fn interruptRunning(&self) -> Result<()>;
+    async fn InterruptRunning(&self) -> Result<()>;
 }
 struct Registered {
-    executor: Arc<dyn NodeExecutor>,
-    spec: NodeSpec,
-    config: Arc<jsonschema::Validator>,
+    Executor: Arc<dyn NodeExecutor>,
+    Spec: NodeSpec,
+    Config: Arc<jsonschema::Validator>,
 }
 #[derive(Clone)]
 pub struct Registry {
-    entries: BTreeMap<String, Arc<Registered>>,
+    Entries: BTreeMap<String, Arc<Registered>>,
     /// Every clone of one registry validates against the same compilations.
-    schemas: Arc<crate::Schemas::SchemaCache>,
+    Schemas: Arc<crate::Schemas::SchemaCache>,
 }
 impl Registry {
     /// The validator of an admitted workflow schema, compiled once per content.
-    pub fn schema(&self, value: &Value) -> Result<Arc<jsonschema::Validator>> {
-        admitSchema(value)?;
-        self.schemas
-            .compiled(value)
-            .map_err(|error| Fault::new("workflow.schema", error))
+    pub fn Schema(&self, Value: &Value) -> Result<Arc<jsonschema::Validator>> {
+        AdmitSchema(Value)?;
+        self.Schemas
+            .Compiled(Value)
+            .map_err(|Error| Fault::New("Workflow.Schema", Error))
     }
-    pub fn sideEffect(&self, plan: &CompositionPlan) -> Result<SideEffect> {
-        for node in plan.paths.values() {
-            if self.entry(&node.kind)?.spec.sideEffect != SideEffect::None {
+    pub fn SideEffect(&self, Plan: &CompositionPlan) -> Result<SideEffect> {
+        for Node in Plan.Paths.values() {
+            if self.Entry(&Node.Kind)?.Spec.SideEffect != SideEffect::None {
                 return Ok(SideEffect::Reconcile);
             }
         }
         Ok(SideEffect::None)
     }
-    pub fn new(mut executors: Vec<Arc<dyn NodeExecutor>>) -> Result<Self> {
-        executors.extend(WorkflowComposition::builtins());
-        executors.extend(DataNodes::builtins());
-        if executors.len() > crate::Limits::WORKFLOW_NODE_KINDS {
-            return Err(Fault::new(
-                "workflow.executorLimit",
+    pub fn New(mut Executors: Vec<Arc<dyn NodeExecutor>>) -> Result<Self> {
+        Executors.extend(WorkflowComposition::Builtins());
+        Executors.extend(DataNodes::Builtins());
+        if Executors.len() > crate::Limits::WorkflowNodeKinds {
+            return Err(Fault::New(
+                "Workflow.ExecutorLimit",
                 format!(
                     "At most {} workflow node kinds may be registered",
-                    crate::Limits::WORKFLOW_NODE_KINDS
+                    crate::Limits::WorkflowNodeKinds
                 ),
             ));
         }
-        let mut registry = Self {
-            entries: BTreeMap::new(),
-            schemas: Arc::default(),
+        let mut Registry = Self {
+            Entries: BTreeMap::new(),
+            Schemas: Arc::default(),
         };
-        for executor in executors {
-            let spec = executor.specification();
-            if spec.sideEffect != SideEffect::None && !executor.journalsEffects() {
-                return Err(Fault::new(
-                    "workflow.effectJournal",
+        for Executor in Executors {
+            let Spec = Executor.Specification();
+            if Spec.SideEffect != SideEffect::None && !Executor.JournalsEffects() {
+                return Err(Fault::New(
+                    "Workflow.EffectJournal",
                     "Effect nodes require the durable activity journal contract",
                 ));
             }
-            if spec.kind.is_empty()
-                || spec.kind.len() > 128
-                || spec.implementationDigest.is_empty()
-                || spec.implementationDigest.len() > 256
+            if Spec.Kind.is_empty()
+                || Spec.Kind.len() > 128
+                || Spec.ImplementationDigest.is_empty()
+                || Spec.ImplementationDigest.len() > 256
             {
-                return Err(Fault::new(
-                    "workflow.executor",
+                return Err(Fault::New(
+                    "Workflow.Executor",
                     "Escapement requires a bounded node identity",
                 ));
             }
-            let item = Registered {
-                config: registry.schema(&spec.configSchema)?,
-                spec: spec.clone(),
-                executor,
+            let Item = Registered {
+                Config: Registry.Schema(&Spec.ConfigSchema)?,
+                Spec: Spec.clone(),
+                Executor,
             };
-            if registry.entries.insert(spec.kind, Arc::new(item)).is_some() {
-                return Err(Fault::new(
-                    "workflow.executorDuplicate",
+            if Registry.Entries.insert(Spec.Kind, Arc::new(Item)).is_some() {
+                return Err(Fault::New(
+                    "Workflow.ExecutorDuplicate",
                     "Duplicate node kind",
                 ));
             }
         }
-        Ok(registry)
+        Ok(Registry)
     }
-    pub fn validate(
+    pub fn Validate(
         &self,
-        definition: &WorkflowDefinition,
-        snapshot: Option<&SessionSnapshot>,
+        Definition: &WorkflowDefinition,
+        Snapshot: Option<&SessionSnapshot>,
     ) -> Result<Graph> {
-        shape(definition)?;
-        self.schema(&definition.inputSchema)?;
-        self.schema(&definition.outputSchema)?;
-        let graph = edges(definition)?;
-        for (index, node) in definition.nodes.iter().enumerate() {
-            let locate = |error: Fault, field: &str| {
-                error
-                    .param("node", node.id.clone())
-                    .param("path", format!("/nodes/{index}/{field}"))
+        Shape(Definition)?;
+        self.Schema(&Definition.InputSchema)?;
+        self.Schema(&Definition.OutputSchema)?;
+        let Graph = Edges(Definition)?;
+        for (Index, Node) in Definition.Nodes.iter().enumerate() {
+            let Locate = |Error: Fault, Field: &str| {
+                Error
+                    .Param("Node", Node.Id.clone())
+                    .Param("Path", format!("/Nodes/{Index}/{Field}"))
             };
-            let entry = self
-                .entry(&node.kind)
-                .map_err(|error| locate(error, "kind"))?;
-            entry.config.validate(&node.config).map_err(|error| {
-                let field = format!("config{}", error.instance_path);
-                locate(diagnostic("workflow.config", error), &field)
+            let Entry = self
+                .Entry(&Node.Kind)
+                .map_err(|Error| Locate(Error, "Kind"))?;
+            Entry.Config.validate(&Node.Config).map_err(|Error| {
+                let Field = format!("config{}", Error.instance_path);
+                Locate(Diagnostic("Workflow.Config", Error), &Field)
             })?;
-            self.resolve(node).map_err(|error| {
-                let field = if error.code == "workflow.retryPolicy" {
-                    "failurePolicy"
+            self.Resolve(Node).map_err(|Error| {
+                let Field = if Error.Code == "Workflow.RetryPolicy" {
+                    "FailurePolicy"
                 } else {
-                    "config"
+                    "Config"
                 };
-                locate(error, field)
+                Locate(Error, Field)
             })?;
-            if let Some(snapshot) = snapshot {
-                entry
-                    .executor
-                    .validateSession(snapshot, &node.config)
-                    .map_err(|error| locate(error, "config"))?;
+            if let Some(Snapshot) = Snapshot {
+                Entry
+                    .Executor
+                    .ValidateSession(Snapshot, &Node.Config)
+                    .map_err(|Error| Locate(Error, "Config"))?;
             }
         }
-        Contracts::validate(self, definition)?;
-        Ok(graph)
+        Contracts::Validate(self, Definition)?;
+        Ok(Graph)
     }
-    fn entry(&self, kind: &str) -> Result<&Arc<Registered>> {
-        self.entries.get(kind).ok_or_else(|| {
-            Fault::new("workflow.nodeKind", "Workflow node kind is not registered")
-                .param("kind", kind)
+    fn Entry(&self, Kind: &str) -> Result<&Arc<Registered>> {
+        self.Entries.get(Kind).ok_or_else(|| {
+            Fault::New("Workflow.NodeKind", "Workflow node kind is not registered")
+                .Param("Kind", Kind)
         })
     }
-    pub fn resolve(&self, node: &WorkflowNode) -> Result<WorkflowResolvedNode> {
-        let entry = self.entry(&node.kind)?;
-        let resolved = entry.executor.resolve(&node.config)?;
-        if resolved.kind != entry.spec.kind
-            || resolved.implementationDigest != entry.spec.implementationDigest
+    pub fn Resolve(&self, Node: &WorkflowNode) -> Result<WorkflowResolvedNode> {
+        let Entry = self.Entry(&Node.Kind)?;
+        let Resolved = Entry.Executor.Resolve(&Node.Config)?;
+        if Resolved.Kind != Entry.Spec.Kind
+            || Resolved.ImplementationDigest != Entry.Spec.ImplementationDigest
         {
-            return Err(Fault::new(
-                "workflow.executor",
+            return Err(Fault::New(
+                "Workflow.Executor",
                 "Resolved node identity differs from registration",
             ));
         }
-        self.schema(&resolved.inputSchema)?;
-        self.schema(&resolved.outputSchema)?;
-        if let Some(policy) = &node.failurePolicy {
-            if policy.mode == "retry"
-                && (resolved.retrySafety != WorkflowRetrySafety::ReadOnly
-                    || entry.spec.sideEffect != SideEffect::None
-                    || entry.executor.composition(&node.config)?.is_some())
+        self.Schema(&Resolved.InputSchema)?;
+        self.Schema(&Resolved.OutputSchema)?;
+        if let Some(Policy) = &Node.FailurePolicy {
+            if Policy.Mode == "Retry"
+                && (Resolved.RetrySafety != WorkflowRetrySafety::ReadOnly
+                    || Entry.Spec.SideEffect != SideEffect::None
+                    || Entry.Executor.Composition(&Node.Config)?.is_some())
             {
-                return Err(Fault::new(
-                    "workflow.retryPolicy",
+                return Err(Fault::New(
+                    "Workflow.RetryPolicy",
                     "Node does not declare read-only retry authority",
                 ));
             }
-            if policy.initialDelayMilliseconds > policy.maxDelayMilliseconds {
-                return Err(Fault::new(
-                    "workflow.retryPolicy",
+            if Policy.InitialDelayMilliseconds > Policy.MaxDelayMilliseconds {
+                return Err(Fault::New(
+                    "Workflow.RetryPolicy",
                     "Initial delay exceeds maximum delay",
                 ));
             }
         }
-        Ok(resolved)
+        Ok(Resolved)
     }
-    pub fn identities(&self, definition: &WorkflowDefinition) -> Result<Value> {
-        definition.nodes.iter().map(|node| {
-            let spec = &self.entry(&node.kind)?.spec;
-            let resolved = self.resolve(node)?;
-            Ok((node.id.clone(), json!({"kind":spec.kind,"digest":spec.implementationDigest,"config":spec.configSchema,"input":resolved.inputSchema,"output":resolved.outputSchema,"retrySafety":resolved.retrySafety})))
+    pub fn Identities(&self, Definition: &WorkflowDefinition) -> Result<Value> {
+        Definition.Nodes.iter().map(|Node| {
+            let Spec = &self.Entry(&Node.Kind)?.Spec;
+            let Resolved = self.Resolve(Node)?;
+            Ok((Node.Id.clone(), json!({"Kind":Spec.Kind,"Digest":Spec.ImplementationDigest,"Config":Spec.ConfigSchema,"Input":Resolved.InputSchema,"Output":Resolved.OutputSchema,"RetrySafety":Resolved.RetrySafety})))
         }).collect::<Result<serde_json::Map<_,_>>>().map(Value::Object)
     }
-    pub fn dependencies(
+    pub fn Dependencies(
         &self,
-        plan: &CompositionPlan,
-        snapshot: &SessionSnapshot,
+        Plan: &CompositionPlan,
+        Snapshot: &SessionSnapshot,
     ) -> Result<Value> {
-        let mut selected = serde_json::Map::new();
-        for (path, node) in &plan.paths {
-            if let Some(value) = self
-                .entry(&node.kind)?
-                .executor
-                .dependencies(snapshot, &node.config)?
+        let mut Selected = serde_json::Map::new();
+        for (Path, Node) in &Plan.Paths {
+            if let Some(Value) = self
+                .Entry(&Node.Kind)?
+                .Executor
+                .Dependencies(Snapshot, &Node.Config)?
             {
-                selected.insert(path.clone(), value);
+                Selected.insert(Path.clone(), Value);
             }
         }
-        Ok(Value::Object(selected))
+        Ok(Value::Object(Selected))
     }
-    pub fn manifests(&self) -> WorkflowNodeList {
+    pub fn Manifests(&self) -> WorkflowNodeList {
         WorkflowNodeList {
-            items: self
-                .entries
+            Items: self
+                .Entries
                 .values()
-                .map(|entry| WorkflowNodeManifest {
-                    kind: entry.spec.kind.clone(),
-                    implementationDigest: entry.spec.implementationDigest.clone(),
-                    configSchema: entry.spec.configSchema.clone(),
-                    inputSchema: entry.spec.inputSchema.clone(),
-                    outputSchema: entry.spec.outputSchema.clone(),
-                    sideEffect: entry.spec.sideEffect.clone(),
-                    retrySafety: None,
+                .map(|Entry| WorkflowNodeManifest {
+                    Kind: Entry.Spec.Kind.clone(),
+                    ImplementationDigest: Entry.Spec.ImplementationDigest.clone(),
+                    ConfigSchema: Entry.Spec.ConfigSchema.clone(),
+                    InputSchema: Entry.Spec.InputSchema.clone(),
+                    OutputSchema: Entry.Spec.OutputSchema.clone(),
+                    SideEffect: Entry.Spec.SideEffect.clone(),
+                    RetrySafety: None,
                 })
                 .collect(),
         }
     }
-    pub fn plan(
+    pub fn Plan(
         &self,
-        definition: &WorkflowDefinition,
-        snapshot: &SessionSnapshot,
+        Definition: &WorkflowDefinition,
+        Snapshot: &SessionSnapshot,
     ) -> Result<CompositionPlan> {
-        CompositionPlan::new(self, definition, snapshot)
+        CompositionPlan::New(self, Definition, Snapshot)
     }
-    pub async fn execute(
+    pub async fn Execute(
         &self,
-        context: &SessionContext,
-        workflowId: &str,
-        definition: &WorkflowDefinition,
-        input: &Value,
-        journal: Arc<dyn WorkflowJournal>,
+        Context: &SessionContext,
+        WorkflowId: &str,
+        Definition: &WorkflowDefinition,
+        Input: &Value,
+        Journal: Arc<dyn WorkflowJournal>,
     ) -> Result<Value> {
-        let plan = self.plan(definition, &context.snapshot)?;
-        plan.validateCheckpoints(self, &journal.steps().await?)?;
-        let result = Runner::execute(
+        let Plan = self.Plan(Definition, &Context.Snapshot)?;
+        Plan.ValidateCheckpoints(self, &Journal.Steps().await?)?;
+        let Result = Runner::Execute(
             self.clone(),
-            plan,
-            context.clone(),
-            workflowId.into(),
-            definition.clone(),
-            input.clone(),
-            journal.clone(),
+            Plan,
+            Context.clone(),
+            WorkflowId.into(),
+            Definition.clone(),
+            Input.clone(),
+            Journal.clone(),
         )
         .await;
-        if result.is_err() {
+        if Result.is_err() {
             // Every node task has ended. A step is still running only because its
             // final state could not be committed; the storage fault outranks the
             // workflow's own error because the owner cannot resume until it clears.
-            journal.interruptRunning().await?;
+            Journal.InterruptRunning().await?;
         }
-        result
+        Result
     }
 }
 
 /// Path of a step within its Job; a top-level step states none and is
 /// addressed by its node.
-pub fn stepPath(step: &WorkflowStepRun) -> &str {
-    step.stepPath.as_deref().unwrap_or(&step.nodeId)
+pub fn StepPath(Step: &WorkflowStepRun) -> &str {
+    Step.StepPath.as_deref().unwrap_or(&Step.NodeId)
 }

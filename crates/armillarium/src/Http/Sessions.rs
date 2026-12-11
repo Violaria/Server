@@ -3,228 +3,228 @@ use super::*;
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields, default)]
 pub(crate) struct SessionListQuery {
-    archived: bool,
+    Archived: bool,
 }
-pub(crate) async fn listSessions(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    Query(query): Query<SessionListQuery>,
+pub(crate) async fn ListSessions(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    Query(Filter): Query<SessionListQuery>,
 ) -> Api<Vec<SessionView>> {
     Ok(Json(
-        service.host.filedSessions(&caller, query.archived).await?,
+        Service.Host.FiledSessions(&Caller, Filter.Archived).await?,
     ))
 }
-pub(crate) async fn createSession(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    body: Body,
+pub(crate) async fn CreateSession(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
 ) -> Api<SessionView> {
     Ok(Json(
-        service
-            .createSession(&caller, parse(body, "SessionCreate")?)
+        Service
+            .CreateSession(&Caller, Parse(Body, "SessionCreate")?)
             .await?,
     ))
 }
-pub(crate) async fn sessionSnapshot(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn SessionSnapshot(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<Value> {
-    Ok(Json(service.host.snapshot(&caller, &session).await?))
+    Ok(Json(Service.Host.Snapshot(&Caller, &Session).await?))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HistoryQuery {
-    before: Option<String>,
-    text: Option<String>,
+    Before: Option<String>,
+    Text: Option<String>,
 }
-pub(crate) async fn sessionHistory(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    Query(query): Query<HistoryQuery>,
+pub(crate) async fn SessionHistory(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Query(Filter): Query<HistoryQuery>,
 ) -> Api<SessionHistoryPage> {
     Ok(Json(
-        service
-            .host
-            .sessionHistory(
-                &caller,
-                &session,
-                query.before.as_deref(),
-                query.text.as_deref(),
+        Service
+            .Host
+            .SessionHistory(
+                &Caller,
+                &Session,
+                Filter.Before.as_deref(),
+                Filter.Text.as_deref(),
             )
             .await?,
     ))
 }
-pub(crate) async fn createSessionBranch(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn CreateSessionBranch(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<SessionBranchReceipt> {
     Ok(Json(
-        service
-            .host
-            .createSessionBranch(
-                &caller,
-                &session,
-                idempotencyKey(&headers)?,
-                parse(body, "SessionBranchRequest")?,
+        Service
+            .Host
+            .CreateSessionBranch(
+                &Caller,
+                &Session,
+                IdempotencyKey(&Headers)?,
+                Parse(Body, "SessionBranchRequest")?,
             )
             .await?,
     ))
 }
-pub(crate) async fn observeWorkspaceLanguage(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    Query(query): Query<WorkspaceLanguageQuery>,
+pub(crate) async fn ObserveWorkspaceLanguage(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Query(Filter): Query<WorkspaceLanguageQuery>,
 ) -> Api<WorkspaceLanguageObservation> {
     Ok(Json(
-        service
-            .host
-            .observeWorkspaceLanguage(&caller, &session, query)
+        Service
+            .Host
+            .ObserveWorkspaceLanguage(&Caller, &Session, Filter)
             .await?,
     ))
 }
-pub(crate) async fn sessionCapabilities(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn SessionCapabilities(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<SessionCapabilities> {
     Ok(Json(
-        service.host.sessionCapabilities(&caller, &session).await?,
+        Service.Host.SessionCapabilities(&Caller, &Session).await?,
     ))
 }
-pub(crate) async fn sessionSettings(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn SessionSettings(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<SessionSettingsView> {
-    Ok(Json(service.host.sessionSettings(&caller, &session).await?))
+    Ok(Json(Service.Host.SessionSettings(&Caller, &Session).await?))
 }
-pub(crate) async fn publishSessionSettings(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    body: Body,
+pub(crate) async fn PublishSessionSettings(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Body: Body,
 ) -> Api<SessionSettingsView> {
     Ok(Json(
-        service
-            .host
-            .publishSessionSettings(&caller, &session, parse(body, "SessionSettingsUpdate")?)
+        Service
+            .Host
+            .PublishSessionSettings(&Caller, &Session, Parse(Body, "SessionSettingsUpdate")?)
             .await?,
     ))
 }
-pub(crate) async fn setApprovalMode(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    body: Body,
+pub(crate) async fn SetApprovalMode(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Body: Body,
 ) -> Api<SessionApprovalMode> {
     Ok(Json(
-        service
-            .host
-            .setApprovalMode(&caller, &session, parse(body, "ApprovalModeUpdate")?)
+        Service
+            .Host
+            .SetApprovalMode(&Caller, &Session, Parse(Body, "ApprovalModeUpdate")?)
             .await?,
     ))
 }
-pub(crate) async fn pauseSession(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn PauseSession(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<SessionView> {
-    Ok(Json(service.lifecycle(&caller, &session, "pause").await?))
+    Ok(Json(Service.Lifecycle(&Caller, &Session, "pause").await?))
 }
-pub(crate) async fn resumeSession(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn ResumeSession(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<SessionView> {
-    Ok(Json(service.lifecycle(&caller, &session, "resume").await?))
+    Ok(Json(Service.Lifecycle(&Caller, &Session, "resume").await?))
 }
-pub(crate) async fn closeSession(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn CloseSession(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<SessionView> {
-    Ok(Json(service.lifecycle(&caller, &session, "close").await?))
+    Ok(Json(Service.Lifecycle(&Caller, &Session, "close").await?))
 }
-pub(crate) async fn listWorktrees(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(workspace): RoutePath<String>,
+pub(crate) async fn ListWorktrees(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Workspace): RoutePath<String>,
 ) -> Api<WorktreeList> {
-    Ok(Json(service.host.worktrees(&caller, &workspace).await?))
+    Ok(Json(Service.Host.Worktrees(&Caller, &Workspace).await?))
 }
-pub(crate) async fn removeWorktree(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(worktree): RoutePath<String>,
-    body: Body,
+pub(crate) async fn RemoveWorktree(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Worktree): RoutePath<String>,
+    Body: Body,
 ) -> Api<WorktreeRemoval> {
     Ok(Json(
-        service
-            .host
-            .removeWorktree(&caller, &worktree, parse(body, "WorktreeRemoveRequest")?)
+        Service
+            .Host
+            .RemoveWorktree(&Caller, &Worktree, Parse(Body, "WorktreeRemoveRequest")?)
             .await?,
     ))
 }
 
-pub(crate) async fn archiveSession(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn ArchiveSession(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<SessionView> {
     Ok(Json(
-        service.host.fileSession(&caller, &session, true).await?,
+        Service.Host.FileSession(&Caller, &Session, true).await?,
     ))
 }
 
-pub(crate) async fn restoreSession(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn RestoreSession(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<SessionView> {
     Ok(Json(
-        service.host.fileSession(&caller, &session, false).await?,
+        Service.Host.FileSession(&Caller, &Session, false).await?,
     ))
 }
 
-pub(crate) async fn labelSession(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    body: Body,
+pub(crate) async fn LabelSession(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Body: Body,
 ) -> Api<SessionView> {
     Ok(Json(
-        service
-            .host
-            .labelSession(&caller, &session, parse(body, "SessionLabels")?)
+        Service
+            .Host
+            .LabelSession(&Caller, &Session, Parse(Body, "SessionLabels")?)
             .await?,
     ))
 }
 
-pub(crate) async fn moveSession(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    body: Body,
+pub(crate) async fn MoveSession(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Body: Body,
 ) -> Api<SessionView> {
     Ok(Json(
-        service
-            .host
-            .moveSession(&caller, &session, parse(body, "SessionMove")?)
+        Service
+            .Host
+            .MoveSession(&Caller, &Session, Parse(Body, "SessionMove")?)
             .await?,
     ))
 }
 
-pub(crate) async fn deleteSession(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn DeleteSession(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<()> {
-    service.host.deleteSession(&caller, &session).await?;
+    Service.Host.DeleteSession(&Caller, &Session).await?;
     Ok(Json(()))
 }

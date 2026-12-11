@@ -1,6 +1,6 @@
 use ArmillaryCore::{
     Control, EventSink, Fault, Journal, LanguageModel, ModelOutput, Result, Runtime,
-    SessionContext, ToolHost, textMessage,
+    SessionContext, TextMessage, ToolHost,
 };
 use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
@@ -13,46 +13,46 @@ use std::sync::{
 use std::time::Duration;
 use tokio::sync::{Barrier, Semaphore};
 
-fn call(id: &str, name: &str, mode: &str) -> ToolCall {
+fn Call(Id: &str, Name: &str, Mode: &str) -> ToolCall {
     ToolCall {
-        id: id.into(),
-        name: name.into(),
-        arguments: json!({"mode":mode}),
+        Id: Id.into(),
+        Name: Name.into(),
+        Arguments: json!({"Mode":Mode}),
     }
 }
-fn result(call: &ToolCall) -> ToolResult {
+fn Result(Call: &ToolCall) -> ToolResult {
     ToolResult {
-        skill: None,
-        callId: call.id.clone(),
-        name: call.name.clone(),
-        content: json!({}),
-        isError: false,
-        artifacts: vec![],
-        receipt: None,
+        Skill: None,
+        CallId: Call.Id.clone(),
+        Name: Call.Name.clone(),
+        Content: json!({}),
+        IsError: false,
+        Artifacts: vec![],
+        Receipt: None,
     }
 }
-fn assistant(calls: Vec<ToolCall>) -> Message {
-    let mut message = textMessage("assistant", "tools");
-    message.blocks = calls
+fn Assistant(Calls: Vec<ToolCall>) -> Message {
+    let mut Message = TextMessage("Assistant", "Tools");
+    Message.Blocks = Calls
         .into_iter()
-        .map(|call| ContentBlock {
-            kind: "toolCall".into(),
-            toolCall: Some(call),
-            text: None,
-            toolResult: None,
-            artifact: None,
-            nativeTool: None,
+        .map(|Call| ContentBlock {
+            Kind: "ToolCall".into(),
+            ToolCall: Some(Call),
+            Text: None,
+            ToolResult: None,
+            Artifact: None,
+            NativeTool: None,
         })
         .collect();
-    message
+    Message
 }
 struct Model {
-    turns: Vec<Vec<ToolCall>>,
-    next: AtomicUsize,
+    Turns: Vec<Vec<ToolCall>>,
+    Next: AtomicUsize,
 }
 #[async_trait]
 impl LanguageModel for Model {
-    async fn generate(
+    async fn Generate(
         &self,
         _: &SessionContext,
         _: &[Message],
@@ -60,83 +60,83 @@ impl LanguageModel for Model {
         _: u64,
         _: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        let turn = self.next.fetch_add(1, Ordering::SeqCst);
+        let Turn = self.Next.fetch_add(1, Ordering::SeqCst);
         Ok(ModelOutput {
-            message: self
-                .turns
-                .get(turn)
-                .map(|calls| assistant(calls.clone()))
-                .unwrap_or_else(|| textMessage("assistant", "done")),
-            outputTokens: 1,
+            Message: self
+                .Turns
+                .get(Turn)
+                .map(|Calls| Assistant(Calls.clone()))
+                .unwrap_or_else(|| TextMessage("Assistant", "Done")),
+            OutputTokens: 1,
         })
     }
 }
 struct Tools {
-    log: Mutex<Vec<String>>,
-    active: AtomicUsize,
-    maximum: AtomicUsize,
-    value: AtomicUsize,
-    changed: AtomicBool,
-    entered: Semaphore,
-    eight: Barrier,
-    closeStore: Mutex<Option<Store>>,
+    Log: Mutex<Vec<String>>,
+    Active: AtomicUsize,
+    Maximum: AtomicUsize,
+    Value: AtomicUsize,
+    Changed: AtomicBool,
+    Entered: Semaphore,
+    Eight: Barrier,
+    CloseStore: Mutex<Option<Store>>,
 }
 impl Default for Tools {
     fn default() -> Self {
         Self {
-            log: Mutex::new(vec![]),
-            active: AtomicUsize::new(0),
-            maximum: AtomicUsize::new(0),
-            value: AtomicUsize::new(0),
-            changed: AtomicBool::new(false),
-            entered: Semaphore::new(0),
-            eight: Barrier::new(8),
-            closeStore: Mutex::new(None),
+            Log: Mutex::new(vec![]),
+            Active: AtomicUsize::new(0),
+            Maximum: AtomicUsize::new(0),
+            Value: AtomicUsize::new(0),
+            Changed: AtomicBool::new(false),
+            Entered: Semaphore::new(0),
+            Eight: Barrier::new(8),
+            CloseStore: Mutex::new(None),
         }
     }
 }
 #[async_trait]
 impl ToolHost for Tools {
-    async fn prepare(&self, _: &SessionContext, call: &ToolCall) -> Result<Option<ToolPreview>> {
-        Ok((call.arguments["mode"]=="prepared").then(||ArmillaryCore::filePreview(FileChangePreview{
-            path:"proof.txt".into(),operation:"create".into(),beforeVersion:"missing".into(),beforeSha256:String::new(),afterSha256:ArmillaryCore::digest(b"proof"),beforeSize:"0".into(),afterSize:"5".into(),diff:"--- /dev/null\n+++ b/proof.txt\n@@ -0,0 +1,1 @@\n+proof\n\\ No newline at end of file\n".into()
+    async fn Prepare(&self, _: &SessionContext, Call: &ToolCall) -> Result<Option<ToolPreview>> {
+        Ok((Call.Arguments["Mode"]=="Prepared").then(||ArmillaryCore::FilePreview(FileChangePreview{
+            Path:"proof.txt".into(),Operation:"Create".into(),BeforeVersion:"missing".into(),BeforeSha256:String::new(),AfterSha256:ArmillaryCore::Digest(b"proof"),BeforeSize:"0".into(),AfterSize:"5".into(),Diff:"--- /dev/null\n+++ b/proof.txt\n@@ -0,0 +1,1 @@\n+proof\n\\ No newline at end of file\n".into()
         })))
     }
-    async fn invokePrepared(
+    async fn InvokePrepared(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        let mut result = self.invoke(context, call, events).await?;
-        if let Some(preview) = preview {
-            result.receipt = Some(
+        let mut Result = self.Invoke(Context, Call, Events).await?;
+        if let Some(Preview) = Preview {
+            Result.Receipt = Some(
                 FileChangeReceipt {
-                    preview: preview.clone(),
-                    afterVersion: "a".repeat(64),
-                    outcome: "applied".into(),
+                    Preview: Preview.clone(),
+                    AfterVersion: "a".repeat(64),
+                    Outcome: "Applied".into(),
                 }
                 .into(),
             );
         }
-        Ok(result)
+        Ok(Result)
     }
-    fn describe(&self) -> Vec<ToolDefinition> {
+    fn Describe(&self) -> Vec<ToolDefinition> {
         ["Read", "Set", "Effect"]
-            .map(|name| ToolDefinition {
-                attributes: ArmillaryCore::ToolAttributePolicy::plain(name),
-                name: name.into(),
-                description: name.into(),
-                inputSchema: json!({"type":"object"}),
-                outputSchema: json!({}),
-                implementationDigest: if self.changed.load(Ordering::SeqCst) {
+            .map(|Name| ToolDefinition {
+                Attributes: ArmillaryCore::ToolAttributePolicy::Plain(Name),
+                Name: Name.into(),
+                Description: Name.into(),
+                InputSchema: json!({"type":"object"}),
+                OutputSchema: json!({}),
+                ImplementationDigest: if self.Changed.load(Ordering::SeqCst) {
                     "changed"
                 } else {
                     "pinned"
                 }
                 .into(),
-                sideEffect: match name {
+                SideEffect: match Name {
                     "Set" => SideEffect::Idempotent,
                     "Effect" => SideEffect::Reconcile,
                     _ => SideEffect::None,
@@ -144,153 +144,153 @@ impl ToolHost for Tools {
             })
             .into()
     }
-    fn validate(&self, call: &ToolCall) -> Result<ToolDefinition> {
-        if call.arguments["mode"] == "invalid" {
-            return Err(Fault::new("tool.invalidArguments", "Invalid fixture input"));
+    fn Validate(&self, Call: &ToolCall) -> Result<ToolDefinition> {
+        if Call.Arguments["Mode"] == "Invalid" {
+            return Err(Fault::New("Tool.InvalidArguments", "Invalid fixture input"));
         }
-        self.describe()
+        self.Describe()
             .into_iter()
-            .find(|definition| definition.name == call.name)
-            .ok_or_else(|| Fault::new("tool.unknown", "Unknown fixture"))
+            .find(|Definition| Definition.Name == Call.Name)
+            .ok_or_else(|| Fault::New("Tool.Unknown", "Unknown fixture"))
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
         _: &dyn EventSink,
     ) -> Result<ToolResult> {
-        self.log.lock().unwrap().push(format!("start:{}", call.id));
-        let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
-        self.maximum.fetch_max(active, Ordering::SeqCst);
-        self.entered.add_permits(1);
-        if call.arguments["mode"] == "barrier" {
-            self.eight.wait().await;
+        self.Log.lock().unwrap().push(format!("start:{}", Call.Id));
+        let Active = self.Active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.Maximum.fetch_max(Active, Ordering::SeqCst);
+        self.Entered.add_permits(1);
+        if Call.Arguments["Mode"] == "barrier" {
+            self.Eight.wait().await;
         }
-        if call.arguments["mode"] == "hang" {
+        if Call.Arguments["Mode"] == "hang" {
             std::future::pending::<()>().await;
         }
-        if call.arguments["mode"] == "unknown" {
-            return Err(Fault::new("fixture.lostResponse", "Effect result unknown"));
+        if Call.Arguments["Mode"] == "Unknown" {
+            return Err(Fault::New("Fixture.LostResponse", "Effect result unknown"));
         }
-        if call.name != "Read" {
-            self.value.fetch_add(1, Ordering::SeqCst);
+        if Call.Name != "Read" {
+            self.Value.fetch_add(1, Ordering::SeqCst);
         }
-        let mut response = result(call);
-        response.content = json!({"value":self.value.load(Ordering::SeqCst)});
-        if call.arguments["mode"] == "wrong_id" {
-            response.callId = "later".into();
+        let mut Response = Result(Call);
+        Response.Content = json!({"Value":self.Value.load(Ordering::SeqCst)});
+        if Call.Arguments["Mode"] == "wrong_id" {
+            Response.CallId = "Later".into();
         }
-        if call.arguments["mode"] == "wrong_name" {
-            response.name = "Other".into();
+        if Call.Arguments["Mode"] == "wrong_name" {
+            Response.Name = "Other".into();
         }
-        if call.arguments["mode"] == "cancel" {
-            context.control.cancel.cancel();
+        if Call.Arguments["Mode"] == "Cancel" {
+            Context.Control.Cancel.cancel();
         }
-        if call.arguments["mode"] == "storage_failure" {
-            let store = self.closeStore.lock().unwrap().clone().unwrap();
-            store.close().await;
+        if Call.Arguments["Mode"] == "storage_failure" {
+            let Store = self.CloseStore.lock().unwrap().clone().unwrap();
+            Store.Close().await;
         }
-        self.active.fetch_sub(1, Ordering::SeqCst);
-        self.log.lock().unwrap().push(format!("end:{}", call.id));
-        Ok(response)
+        self.Active.fetch_sub(1, Ordering::SeqCst);
+        self.Log.lock().unwrap().push(format!("end:{}", Call.Id));
+        Ok(Response)
     }
 }
 struct Harness {
-    _dir: tempfile::TempDir,
-    store: Store,
-    context: SessionContext,
+    _Dir: tempfile::TempDir,
+    Store: Store,
+    Context: SessionContext,
 }
 impl Harness {
-    async fn new(tools: &Tools, approve: bool) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).await.unwrap();
-        let snapshot: SessionSnapshot = serde_json::from_value(json!({
-            "recipe":{"id":"recipe","revision":1,"modelBinding":{"id":"model","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read","Set","Effect"],"requireApproval":if approve {vec!["Read","Set","Effect"]} else {vec![]}},"budget":{"maxTurns":4,"maxOutputTokens":1024,"timeoutSeconds":10}},
-            "binding":{"id":"model","revision":1,"instance":{"id":"instance","revision":1},"providerModel":"fixture","contextTokens":8192,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}},
-            "instance":{"id":"instance","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}},"prompts":{},"toolDefinitions":tools.describe()
+    async fn New(Tools: &Tools, Approve: bool) -> Self {
+        let Dir = tempfile::tempdir().unwrap();
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        let Snapshot: SessionSnapshot = serde_json::from_value(json!({
+            "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","Set","Effect"],"RequireApproval":if Approve {vec!["Read","Set","Effect"]} else {vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+            "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+            "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},"Prompts":{},"ToolDefinitions":Tools.Describe()
         })).unwrap();
-        store
-            .createSession(
+        Store
+            .CreateSession(
                 "s",
                 "w",
-                &snapshot,
-                &ArmillaryStore::SessionTerms::persistent(),
+                &Snapshot,
+                &ArmillaryStore::SessionTerms::Persistent(),
             )
             .await
             .unwrap();
-        let (run, _) = store
-            .acceptRun(
+        let (Run, _) = Store
+            .AcceptRun(
                 "s",
                 "k",
                 &RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "test".into(),
-                    attemptOf: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "test".into(),
+                    AttemptOf: None,
+                    Attachments: None,
                 },
             )
             .await
             .unwrap();
         Self {
-            _dir: dir,
-            store,
-            context: SessionContext {
-                worktreeId: None,
-                modelTools: Default::default(),
-                gatewaySelection: None,
-                modelControls: None,
-                sessionId: "s".into(),
-                runId: run.id,
-                workspaceId: "w".into(),
-                snapshot,
-                control: Arc::new(Control::default()),
+            _Dir: Dir,
+            Store,
+            Context: SessionContext {
+                WorktreeId: None,
+                ModelTools: Default::default(),
+                GatewaySelection: None,
+                ModelControls: None,
+                SessionId: "s".into(),
+                RunId: Run.Id,
+                WorkspaceId: "w".into(),
+                Snapshot,
+                Control: Arc::new(Control::default()),
             },
         }
     }
-    fn start(
+    fn Start(
         &self,
-        tools: Arc<Tools>,
-        turns: Vec<Vec<ToolCall>>,
+        Tools: Arc<Tools>,
+        Turns: Vec<Vec<ToolCall>>,
     ) -> tokio::task::JoinHandle<Result<()>> {
-        let runtime = Runtime {
-            tools,
-            model: Arc::new(Model {
-                turns,
-                next: AtomicUsize::new(0),
+        let Runtime = Runtime {
+            Tools,
+            Model: Arc::new(Model {
+                Turns,
+                Next: AtomicUsize::new(0),
             }),
-            hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+            Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
         };
-        let context = self.context.clone();
-        let journal = self.store.journal("s", &context.runId);
-        tokio::spawn(async move { runtime.run(context, journal).await })
+        let Context = self.Context.clone();
+        let Journal = self.Store.Journal("s", &Context.RunId);
+        tokio::spawn(async move { Runtime.Run(Context, Journal).await })
     }
-    async fn results(&self) -> Vec<ToolResult> {
-        self.store
-            .journal("s", &self.context.runId)
-            .messages()
+    async fn Results(&self) -> Vec<ToolResult> {
+        self.Store
+            .Journal("s", &self.Context.RunId)
+            .Messages()
             .await
             .unwrap()
             .into_iter()
-            .flat_map(|message| message.blocks)
-            .filter_map(|block| block.toolResult)
+            .flat_map(|Message| Message.Blocks)
+            .filter_map(|Block| Block.ToolResult)
             .collect()
     }
-    async fn approval(&self, id: &str) -> ApprovalView {
+    async fn Approval(&self, Id: &str) -> ApprovalView {
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
-                let approvals: Vec<ApprovalView> = serde_json::from_value(
-                    self.store.snapshot("s").await.unwrap()["approvals"].clone(),
+                let Approvals: Vec<ApprovalView> = serde_json::from_value(
+                    self.Store.Snapshot("s").await.unwrap()["Approvals"].clone(),
                 )
                 .unwrap();
-                if let Some(approval) = approvals
+                if let Some(Approval) = Approvals
                     .into_iter()
-                    .find(|approval| approval.call.id == id && approval.status == "pending")
+                    .find(|Approval| Approval.Call.Id == Id && Approval.Status == "Pending")
                 {
-                    return approval;
+                    return Approval;
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -301,571 +301,576 @@ impl Harness {
 }
 
 #[tokio::test]
-async fn readsAreBoundedAndEffectBarriersPreserveObservableOrder() {
-    let tools = Arc::new(Tools::default());
-    let harness = Harness::new(&tools, false).await;
-    let mut calls: Vec<_> = (0..16)
-        .map(|index| call(&format!("r{index}"), "Read", "barrier"))
+async fn ReadsAreBoundedAndEffectBarriersPreserveObservableOrder() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, false).await;
+    let mut Calls: Vec<_> = (0..16)
+        .map(|Index| Call(&format!("r{Index}"), "Read", "barrier"))
         .collect();
-    calls.extend([
-        call("set", "Set", "ok"),
-        call("effect", "Effect", "ok"),
-        call("last1", "Read", "ok"),
-        call("last2", "Read", "ok"),
+    Calls.extend([
+        Call("set", "Set", "Ok"),
+        Call("Effect", "Effect", "Ok"),
+        Call("last1", "Read", "Ok"),
+        Call("last2", "Read", "Ok"),
     ]);
-    harness
-        .start(tools.clone(), vec![calls.clone()])
+    Harness
+        .Start(Tools.clone(), vec![Calls.clone()])
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(tools.maximum.load(Ordering::SeqCst), 8);
-    let log = tools.log.lock().unwrap().clone();
-    let position = |name: &str| log.iter().position(|entry| entry == name).unwrap();
-    for index in 0..16 {
-        assert!(position(&format!("end:r{index}")) < position("start:set"));
+    assert_eq!(Tools.Maximum.load(Ordering::SeqCst), 8);
+    let Log = Tools.Log.lock().unwrap().clone();
+    let Position = |Name: &str| Log.iter().position(|Entry| Entry == Name).unwrap();
+    for Index in 0..16 {
+        assert!(Position(&format!("end:r{Index}")) < Position("start:set"));
     }
-    assert!(position("end:set") < position("start:effect"));
-    assert!(position("end:effect") < position("start:last1"));
-    let results = harness.results().await;
+    assert!(Position("end:set") < Position("start:effect"));
+    assert!(Position("end:effect") < Position("start:last1"));
+    let Results = Harness.Results().await;
     assert_eq!(
-        results
+        Results
             .iter()
-            .map(|result| &result.callId)
+            .map(|Result| &Result.CallId)
             .collect::<Vec<_>>(),
-        calls.iter().map(|call| &call.id).collect::<Vec<_>>()
+        Calls.iter().map(|Call| &Call.Id).collect::<Vec<_>>()
     );
-    assert_eq!(results.last().unwrap().content["value"], 2);
+    assert_eq!(Results.last().unwrap().Content["Value"], 2);
 }
 
 #[tokio::test]
-async fn unknownOrMisassociatedEffectStopsFollowingDispatch() {
-    for mode in ["unknown", "wrong_id", "wrong_name"] {
-        let tools = Arc::new(Tools::default());
-        let harness = Harness::new(&tools, false).await;
-        let error = harness
-            .start(
-                tools.clone(),
+async fn UnknownOrMisassociatedEffectStopsFollowingDispatch() {
+    for Mode in ["Unknown", "wrong_id", "wrong_name"] {
+        let Tools = Arc::new(Tools::default());
+        let Harness = Harness::New(&Tools, false).await;
+        let Error = Harness
+            .Start(
+                Tools.clone(),
                 vec![vec![
-                    call("first", "Effect", mode),
-                    call("later", "Set", "ok"),
+                    Call("First", "Effect", Mode),
+                    Call("Later", "Set", "Ok"),
                 ]],
             )
             .await
             .unwrap()
             .unwrap_err();
-        assert_eq!(error.code, "tool.effectUnknown");
+        assert_eq!(Error.Code, "Tool.EffectUnknown");
         assert_eq!(
-            harness
-                .store
-                .run(&harness.context.runId)
+            Harness
+                .Store
+                .Run(&Harness.Context.RunId)
                 .await
                 .unwrap()
-                .state,
+                .State,
             RunState::ReconcileRequired
         );
-        assert!(!tools.log.lock().unwrap().contains(&"start:later".into()));
-        assert!(harness.results().await.is_empty());
+        assert!(!Tools.Log.lock().unwrap().contains(&"start:later".into()));
+        assert!(Harness.Results().await.is_empty());
     }
 }
 
 #[tokio::test]
-async fn cancellationStopsTheNextBarrierAfterAConfirmedEffect() {
-    let tools = Arc::new(Tools::default());
-    let harness = Harness::new(&tools, false).await;
+async fn CancellationStopsTheNextBarrierAfterAConfirmedEffect() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, false).await;
     assert_eq!(
-        harness
-            .start(
-                tools.clone(),
+        Harness
+            .Start(
+                Tools.clone(),
                 vec![vec![
-                    call("first", "Effect", "cancel"),
-                    call("later", "Set", "ok")
+                    Call("First", "Effect", "Cancel"),
+                    Call("Later", "Set", "Ok")
                 ]]
             )
             .await
             .unwrap()
             .unwrap_err()
-            .code,
-        "run.cancelled"
+            .Code,
+        "Run.Cancelled"
     );
     assert_eq!(
-        harness
-            .store
-            .run(&harness.context.runId)
+        Harness
+            .Store
+            .Run(&Harness.Context.RunId)
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::Cancelled
     );
-    let results = harness.results().await;
-    assert!(!results[0].isError);
-    assert!(results[1].isError);
-    assert!(!tools.log.lock().unwrap().contains(&"start:later".into()));
+    let Results = Harness.Results().await;
+    assert!(!Results[0].IsError);
+    assert!(Results[1].IsError);
+    assert!(!Tools.Log.lock().unwrap().contains(&"start:later".into()));
 }
 
 #[tokio::test]
-async fn approvalDoesNotAuthorizeAChangedDefinitionOrCancelledRun() {
-    for cancel in [false, true] {
-        let tools = Arc::new(Tools::default());
-        let harness = Harness::new(&tools, true).await;
-        let task = harness.start(tools.clone(), vec![vec![call("read", "Read", "ok")]]);
-        let approval = harness.approval("read").await;
-        if cancel {
-            harness.context.control.cancel.cancel();
+async fn ApprovalDoesNotAuthorizeAChangedDefinitionOrCancelledRun() {
+    for Cancel in [false, true] {
+        let Tools = Arc::new(Tools::default());
+        let Harness = Harness::New(&Tools, true).await;
+        let Task = Harness.Start(Tools.clone(), vec![vec![Call("Read", "Read", "Ok")]]);
+        let Approval = Harness.Approval("Read").await;
+        if Cancel {
+            Harness.Context.Control.Cancel.cancel();
         } else {
-            tools.changed.store(true, Ordering::SeqCst);
-            harness
-                .store
-                .decideApproval(&approval.id, "approve")
+            Tools.Changed.store(true, Ordering::SeqCst);
+            Harness
+                .Store
+                .DecideApproval(&Approval.Id, "Approve")
                 .await
                 .unwrap();
         }
-        let outcome = task.await.unwrap();
-        if cancel {
-            assert_eq!(outcome.unwrap_err().code, "run.cancelled");
+        let Outcome = Task.await.unwrap();
+        if Cancel {
+            assert_eq!(Outcome.unwrap_err().Code, "Run.Cancelled");
         } else {
-            outcome.unwrap();
+            Outcome.unwrap();
             assert_eq!(
-                harness.results().await[0].content["error"]["code"],
-                "tool.definitionChanged"
+                Harness.Results().await[0].Content["Error"]["Code"],
+                "Tool.DefinitionChanged"
             );
         }
-        assert!(tools.log.lock().unwrap().is_empty());
+        assert!(Tools.Log.lock().unwrap().is_empty());
         assert!(
-            harness
-                .store
-                .events("s", 0, 128)
+            Harness
+                .Store
+                .Events("s", 0, 128)
                 .await
                 .unwrap()
                 .iter()
-                .all(|event| event.r#type != "tool.intent")
+                .all(|Event| Event.Type != "Tool.Intent")
         );
-        if cancel {
+        if Cancel {
             assert_eq!(
-                harness
-                    .store
-                    .decideApproval(&approval.id, "approve")
+                Harness
+                    .Store
+                    .DecideApproval(&Approval.Id, "Approve")
                     .await
                     .unwrap_err()
-                    .code,
-                "approval.expired"
+                    .Code,
+                "Approval.Expired"
             );
         }
     }
 }
 
 #[tokio::test]
-async fn rejectedApprovalIsDurableWhileASiblingIsPending() {
-    let tools = Arc::new(Tools::default());
-    let harness = Harness::new(&tools, true).await;
-    let task = harness.start(
-        tools.clone(),
+async fn RejectedApprovalIsDurableWhileASiblingIsPending() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, true).await;
+    let Task = Harness.Start(
+        Tools.clone(),
         vec![vec![
-            call("slow", "Read", "hang"),
-            call("denied", "Read", "ok"),
+            Call("slow", "Read", "hang"),
+            Call("Denied", "Read", "Ok"),
         ]],
     );
-    harness
-        .store
-        .decideApproval(&harness.approval("slow").await.id, "approve")
+    Harness
+        .Store
+        .DecideApproval(&Harness.Approval("slow").await.Id, "Approve")
         .await
         .unwrap();
-    harness
-        .store
-        .decideApproval(&harness.approval("denied").await.id, "deny")
+    Harness
+        .Store
+        .DecideApproval(&Harness.Approval("Denied").await.Id, "Deny")
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(3), tools.entered.acquire())
+    tokio::time::timeout(Duration::from_secs(3), Tools.Entered.acquire())
         .await
         .unwrap()
         .unwrap()
         .forget();
-    assert!(harness.results().await.is_empty());
-    let events = harness.store.events("s", 0, 128).await.unwrap();
+    assert!(Harness.Results().await.is_empty());
+    let Events = Harness.Store.Events("s", 0, 128).await.unwrap();
     assert!(
-        events
+        Events
             .iter()
-            .any(|event| event.r#type == "tool.result" && event.payload["callId"] == "denied")
+            .any(|Event| Event.Type == "Tool.Result" && Event.Payload["CallId"] == "Denied")
     );
     assert!(
-        !events
+        !Events
             .iter()
-            .any(|event| event.r#type == "tool.intent" && event.payload["call"]["id"] == "denied")
+            .any(|Event| Event.Type == "Tool.Intent" && Event.Payload["Call"]["Id"] == "Denied")
     );
-    task.abort();
-    let _ = task.await;
-    harness.store.recover().await.unwrap();
-    let results = harness.results().await;
+    Task.abort();
+    let _ = Task.await;
+    Harness.Store.Recover().await.unwrap();
+    let Results = Harness.Results().await;
     assert_eq!(
-        results
+        Results
             .iter()
-            .map(|result| result.callId.as_str())
+            .map(|Result| Result.CallId.as_str())
             .collect::<Vec<_>>(),
-        ["slow", "denied"]
+        ["slow", "Denied"]
     );
-    assert_eq!(results[1].content["error"]["code"], "permission.denied");
-    assert!(!tools.log.lock().unwrap().contains(&"start:denied".into()));
+    assert_eq!(Results[1].Content["Error"]["Code"], "Permission.Denied");
+    assert!(!Tools.Log.lock().unwrap().contains(&"start:denied".into()));
 }
 
 #[tokio::test]
-async fn repeatedCallIdsAcrossTurnsFailBeforeTheRepeatedMessage() {
-    let tools = Arc::new(Tools::default());
-    let harness = Harness::new(&tools, false).await;
-    let repeated = call("reused", "Set", "ok");
+async fn RepeatedCallIdsAcrossTurnsFailBeforeTheRepeatedMessage() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, false).await;
+    let Repeated = Call("reused", "Set", "Ok");
     assert_eq!(
-        harness
-            .start(tools.clone(), vec![vec![repeated.clone()], vec![repeated]])
+        Harness
+            .Start(Tools.clone(), vec![vec![Repeated.clone()], vec![Repeated]])
             .await
             .unwrap()
             .unwrap_err()
-            .code,
-        "model.invalidCalls"
+            .Code,
+        "Model.InvalidCalls"
     );
-    assert_eq!(tools.value.load(Ordering::SeqCst), 1);
-    let messages = harness
-        .store
-        .journal("s", &harness.context.runId)
-        .messages()
+    assert_eq!(Tools.Value.load(Ordering::SeqCst), 1);
+    let Messages = Harness
+        .Store
+        .Journal("s", &Harness.Context.RunId)
+        .Messages()
         .await
         .unwrap();
     assert_eq!(
-        messages
+        Messages
             .iter()
-            .filter(|message| message.role == "assistant")
+            .filter(|Message| Message.Role == "Assistant")
             .count(),
         1
     );
 }
 
 #[tokio::test]
-async fn resultIdentityAndIdempotentFinishProtectTheJournal() {
-    let tools = Tools::default();
-    let harness = Harness::new(&tools, false).await;
-    let journal = harness.store.journal("s", &harness.context.runId);
-    let original = call("a", "Read", "ok");
-    let response = result(&original);
+async fn ResultIdentityAndIdempotentFinishProtectTheJournal() {
+    let Tools = Tools::default();
+    let Harness = Harness::New(&Tools, false).await;
+    let Journal = Harness.Store.Journal("s", &Harness.Context.RunId);
+    let Original = Call("a", "Read", "Ok");
+    let Response = Result(&Original);
     assert_eq!(
-        journal.finishCall(&response).await.unwrap_err().code,
-        "tool.missingIntent"
+        Journal.FinishCall(&Response).await.unwrap_err().Code,
+        "Tool.MissingIntent"
     );
-    journal
-        .beginCall(
-            &original,
+    Journal
+        .BeginCall(
+            &Original,
             &SideEffect::None,
-            &ArmillaryCore::ToolAttributePolicy::plain(&original.name),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Original.Name),
         )
         .await
         .unwrap();
     assert_eq!(
-        journal
-            .beginCall(
-                &original,
+        Journal
+            .BeginCall(
+                &Original,
                 &SideEffect::Reconcile,
-                &ArmillaryCore::ToolAttributePolicy::plain(&original.name)
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Original.Name)
             )
             .await
             .unwrap_err()
-            .code,
-        "tool.callConflict"
+            .Code,
+        "Tool.CallConflict"
     );
-    let mut wrong = response.clone();
-    wrong.name = "Wrong".into();
+    let mut Wrong = Response.clone();
+    Wrong.Name = "Wrong".into();
     assert_eq!(
-        journal.recordCallResult(&wrong).await.unwrap_err().code,
-        "tool.resultMismatch"
+        Journal.RecordCallResult(&Wrong).await.unwrap_err().Code,
+        "Tool.ResultMismatch"
     );
-    journal.finishCall(&response).await.unwrap();
-    let before = harness.store.snapshot("s").await.unwrap();
-    journal.finishCall(&response).await.unwrap();
-    assert_eq!(before, harness.store.snapshot("s").await.unwrap());
-    let effect = call("unknown", "Effect", "ok");
-    journal
-        .beginCall(
-            &effect,
+    Journal.FinishCall(&Response).await.unwrap();
+    let Before = Harness.Store.Snapshot("s").await.unwrap();
+    Journal.FinishCall(&Response).await.unwrap();
+    assert_eq!(Before, Harness.Store.Snapshot("s").await.unwrap());
+    let Effect = Call("Unknown", "Effect", "Ok");
+    Journal
+        .BeginCall(
+            &Effect,
             &SideEffect::Reconcile,
-            &ArmillaryCore::ToolAttributePolicy::plain(&effect.name),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Effect.Name),
         )
         .await
         .unwrap();
-    let mut denial = result(&effect);
-    denial.isError = true;
+    let mut Denial = Result(&Effect);
+    Denial.IsError = true;
     assert_eq!(
-        journal
-            .recordRejection(
-                &effect,
-                &denial,
-                &ArmillaryCore::ToolAttributePolicy::plain(&effect.name)
+        Journal
+            .RecordRejection(
+                &Effect,
+                &Denial,
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Effect.Name)
             )
             .await
             .unwrap_err()
-            .code,
-        "tool.callConflict"
+            .Code,
+        "Tool.CallConflict"
     );
     assert_eq!(
-        harness.store.recover().await.unwrap()[0].state,
+        Harness.Store.Recover().await.unwrap()[0].State,
         RunState::ReconcileRequired
     );
 }
 
 #[tokio::test]
-async fn persistenceFailureAfterEffectBlocksLaterDispatchAndRequiresRecovery() {
-    let tools = Arc::new(Tools::default());
-    let harness = Harness::new(&tools, false).await;
-    *tools.closeStore.lock().unwrap() = Some(harness.store.clone());
-    harness
-        .start(
-            tools.clone(),
+async fn PersistenceFailureAfterEffectBlocksLaterDispatchAndRequiresRecovery() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, false).await;
+    *Tools.CloseStore.lock().unwrap() = Some(Harness.Store.clone());
+    Harness
+        .Start(
+            Tools.clone(),
             vec![vec![
-                call("first", "Effect", "storage_failure"),
-                call("later", "Set", "ok"),
+                Call("First", "Effect", "storage_failure"),
+                Call("Later", "Set", "Ok"),
             ]],
         )
         .await
         .unwrap()
         .unwrap_err();
-    assert_eq!(tools.value.load(Ordering::SeqCst), 1);
-    assert!(!tools.log.lock().unwrap().contains(&"start:later".into()));
-    let reopened = Store::open(harness._dir.path()).await.unwrap();
+    assert_eq!(Tools.Value.load(Ordering::SeqCst), 1);
+    assert!(!Tools.Log.lock().unwrap().contains(&"start:later".into()));
+    let Reopened = Store::Open(Harness._Dir.path()).await.unwrap();
     assert_eq!(
-        reopened.recover().await.unwrap()[0].state,
+        Reopened.Recover().await.unwrap()[0].State,
         RunState::ReconcileRequired
     );
 }
 
 #[tokio::test]
-async fn readIdentityErrorIsRecordedForTheOriginalCall() {
-    let tools = Arc::new(Tools::default());
-    let harness = Harness::new(&tools, false).await;
-    harness
-        .start(
-            tools,
+async fn ReadIdentityErrorIsRecordedForTheOriginalCall() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, false).await;
+    Harness
+        .Start(
+            Tools,
             vec![vec![
-                call("bad", "Read", "wrong_id"),
-                call("later", "Read", "ok"),
+                Call("bad", "Read", "wrong_id"),
+                Call("Later", "Read", "Ok"),
             ]],
         )
         .await
         .unwrap()
         .unwrap();
-    let results = harness.results().await;
-    assert_eq!(results[0].callId, "bad");
-    assert_eq!(results[0].content["error"]["code"], "tool.resultMismatch");
-    assert_eq!(results[1].callId, "later");
-    assert!(!results[1].isError);
+    let Results = Harness.Results().await;
+    assert_eq!(Results[0].CallId, "bad");
+    assert_eq!(Results[0].Content["Error"]["Code"], "Tool.ResultMismatch");
+    assert_eq!(Results[1].CallId, "Later");
+    assert!(!Results[1].IsError);
 }
 
 #[tokio::test]
-async fn actualProcessExitKeepsRejectionBeforeOrderedMessageCompletion() {
-    const ENV: &str = "ARMILLARY_REJECTION_CRASH_TEST";
-    if let Some(path) = std::env::var_os(ENV) {
-        let tools = Tools::default();
-        let harness = Harness::new(&tools, false).await;
+async fn ActualProcessExitKeepsRejectionBeforeOrderedMessageCompletion() {
+    const Env: &str = "ARMILLARY_REJECTION_CRASH_TEST";
+    if let Some(Path) = std::env::var_os(Env) {
+        let Tools = Tools::default();
+        let Harness = Harness::New(&Tools, false).await;
         // Use a separately named persistent directory so TempDir cleanup cannot affect
         // the parent process's evidence after an abrupt exit.
-        let store = Store::open(std::path::Path::new(&path)).await.unwrap();
-        store
-            .createSession(
+        let Store = Store::Open(std::path::Path::new(&Path)).await.unwrap();
+        Store
+            .CreateSession(
                 "s",
                 "w",
-                &harness.context.snapshot,
-                &ArmillaryStore::SessionTerms::persistent(),
+                &Harness.Context.Snapshot,
+                &ArmillaryStore::SessionTerms::Persistent(),
             )
             .await
             .unwrap();
-        let (run, _) = store
-            .acceptRun(
+        let (Run, _) = Store
+            .AcceptRun(
                 "s",
                 "k",
                 &RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "test".into(),
-                    attemptOf: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "test".into(),
+                    AttemptOf: None,
+                    Attachments: None,
                 },
             )
             .await
             .unwrap();
-        let journal = store.journal("s", &run.id);
-        let slow = call("slow", "Read", "hang");
-        let denied = call("denied", "Read", "ok");
-        journal
-            .appendMessage(&assistant(vec![slow.clone(), denied.clone()]))
+        let Journal = Store.Journal("s", &Run.Id);
+        let Slow = Call("slow", "Read", "hang");
+        let Denied = Call("Denied", "Read", "Ok");
+        Journal
+            .AppendMessage(&Assistant(vec![Slow.clone(), Denied.clone()]))
             .await
             .unwrap();
-        journal
-            .beginCall(
-                &slow,
+        Journal
+            .BeginCall(
+                &Slow,
                 &SideEffect::None,
-                &ArmillaryCore::ToolAttributePolicy::plain(&slow.name),
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Slow.Name),
             )
             .await
             .unwrap();
-        let mut response = result(&denied);
-        response.isError = true;
-        response.content =
-            json!({"error":{"code":"permission.denied","message":"User denied this call"}});
-        journal
-            .recordRejection(
-                &denied,
-                &response,
-                &ArmillaryCore::ToolAttributePolicy::plain(&denied.name),
+        let mut Response = Result(&Denied);
+        Response.IsError = true;
+        Response.Content =
+            json!({"Error":{"Code":"Permission.Denied","Message":"User denied this call"}});
+        Journal
+            .RecordRejection(
+                &Denied,
+                &Response,
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Denied.Name),
             )
             .await
             .unwrap();
-        journal
-            .recordRejection(
-                &denied,
-                &response,
-                &ArmillaryCore::ToolAttributePolicy::plain(&denied.name),
+        Journal
+            .RecordRejection(
+                &Denied,
+                &Response,
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Denied.Name),
             )
             .await
             .unwrap();
-        harness.store.close().await;
-        drop(harness);
+        Harness.Store.Close().await;
+        drop(Harness);
         std::process::exit(73);
     }
-    let dir = tempfile::tempdir().unwrap();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
+    let Dir = tempfile::tempdir().unwrap();
+    let Status = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "actualProcessExitKeepsRejectionBeforeOrderedMessageCompletion",
+            "ActualProcessExitKeepsRejectionBeforeOrderedMessageCompletion",
             "--nocapture",
         ])
-        .env(ENV, dir.path())
+        .env(Env, Dir.path())
         .status()
         .unwrap();
-    assert_eq!(status.code(), Some(73));
-    let store = Store::open(dir.path()).await.unwrap();
-    let run = store.recover().await.unwrap().pop().unwrap();
-    assert_eq!(run.state, RunState::Interrupted);
-    let messages = store.journal("s", &run.id).messages().await.unwrap();
-    let results: Vec<_> = messages
+    assert_eq!(Status.code(), Some(73));
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Run = Store.Recover().await.unwrap().pop().unwrap();
+    assert_eq!(Run.State, RunState::Interrupted);
+    let Messages = Store.Journal("s", &Run.Id).Messages().await.unwrap();
+    let Results: Vec<_> = Messages
         .iter()
-        .flat_map(|message| &message.blocks)
-        .filter_map(|block| block.toolResult.as_ref())
+        .flat_map(|Message| &Message.Blocks)
+        .filter_map(|Block| Block.ToolResult.as_ref())
         .collect();
     assert_eq!(
-        results
+        Results
             .iter()
-            .map(|result| result.callId.as_str())
+            .map(|Result| Result.CallId.as_str())
             .collect::<Vec<_>>(),
-        ["slow", "denied"]
+        ["slow", "Denied"]
     );
-    assert_eq!(results[1].content["error"]["code"], "permission.denied");
-    assert!(store.recover().await.unwrap().is_empty());
-    let events = store.events("s", 0, 128).await.unwrap();
+    assert_eq!(Results[1].Content["Error"]["Code"], "Permission.Denied");
+    assert!(Store.Recover().await.unwrap().is_empty());
+    let Events = Store.Events("s", 0, 128).await.unwrap();
     assert_eq!(
-        events
+        Events
             .iter()
-            .filter(|event| event.r#type == "tool.result" && event.payload["callId"] == "denied")
+            .filter(|Event| Event.Type == "Tool.Result" && Event.Payload["CallId"] == "Denied")
             .count(),
         1
     );
     assert!(
-        !events
+        !Events
             .iter()
-            .any(|event| event.r#type == "tool.intent" && event.payload["call"]["id"] == "denied")
+            .any(|Event| Event.Type == "Tool.Intent" && Event.Payload["Call"]["Id"] == "Denied")
     );
 }
 
 #[tokio::test]
-async fn preparedApprovalRequiresDisplayedDigestAndReceiptMatchesIntent() {
-    let tools = Arc::new(Tools::default());
-    let harness = Harness::new(&tools, true).await;
-    let task = harness.start(
-        tools.clone(),
-        vec![vec![call("prepared", "Effect", "prepared")]],
+async fn PreparedApprovalRequiresDisplayedDigestAndReceiptMatchesIntent() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, true).await;
+    let Task = Harness.Start(
+        Tools.clone(),
+        vec![vec![Call("Prepared", "Effect", "Prepared")]],
     );
-    let approval = harness.approval("prepared").await;
-    let preview = approval.preview.unwrap();
-    for digest in [None, Some("bad")] {
+    let Approval = Harness.Approval("Prepared").await;
+    let Preview = Approval.Preview.unwrap();
+    for Digest in [None, Some("bad")] {
         assert_eq!(
-            harness
-                .store
-                .decidePreparedApproval(&approval.id, "approve", digest)
+            Harness
+                .Store
+                .DecidePreparedApproval(&Approval.Id, "Approve", Digest)
                 .await
                 .unwrap_err()
-                .code,
-            "approval.previewMismatch"
+                .Code,
+            "Approval.PreviewMismatch"
         );
     }
-    assert!(tools.log.lock().unwrap().is_empty());
+    assert!(Tools.Log.lock().unwrap().is_empty());
     assert!(
-        harness
-            .store
-            .events("s", 0, 128)
+        Harness
+            .Store
+            .Events("s", 0, 128)
             .await
             .unwrap()
             .iter()
-            .all(|event| event.r#type != "tool.intent")
+            .all(|Event| Event.Type != "Tool.Intent")
     );
-    harness
-        .store
-        .decidePreparedApproval(&approval.id, "approve", Some(preview.Digest()))
+    Harness
+        .Store
+        .DecidePreparedApproval(&Approval.Id, "Approve", Some(Preview.Digest()))
         .await
         .unwrap();
-    task.await.unwrap().unwrap();
-    let result = harness.results().await.remove(0);
-    assert_eq!(result.receipt.as_ref().unwrap().Preview(), &preview);
-    let event = harness
-        .store
-        .events("s", 0, 128)
+    Task.await.unwrap().unwrap();
+    let Result = Harness.Results().await.remove(0);
+    assert_eq!(Result.Receipt.as_ref().unwrap().Preview(), &Preview);
+    let Event = Harness
+        .Store
+        .Events("s", 0, 128)
         .await
         .unwrap()
         .into_iter()
-        .find(|event| event.r#type == "tool.intent")
+        .find(|Event| Event.Type == "Tool.Intent")
         .unwrap();
-    assert_eq!(event.payload["preview"], json!(preview));
-    let mut wrong = result.clone();
-    if let Some(ArmillaryProtocol::EffectReceipt::FileChange(receipt)) = wrong.receipt.as_mut() {
-        receipt.fileChange.preview.FileChangeDetailsMut().unwrap().path = "different".into();
+    assert_eq!(Event.Payload["Preview"], json!(Preview));
+    let mut Wrong = Result.clone();
+    if let Some(ArmillaryProtocol::EffectReceipt::FileChange(Receipt)) = Wrong.Receipt.as_mut() {
+        Receipt
+            .FileChange
+            .Preview
+            .FileChangeDetailsMut()
+            .unwrap()
+            .Path = "different".into();
     }
     assert_eq!(
-        harness
-            .store
-            .journal("s", &harness.context.runId)
-            .recordCallResult(&wrong)
+        Harness
+            .Store
+            .Journal("s", &Harness.Context.RunId)
+            .RecordCallResult(&Wrong)
             .await
             .unwrap_err()
-            .code,
-        "tool.receiptMismatch"
+            .Code,
+        "Tool.ReceiptMismatch"
     );
-    let saved = harness.store.snapshot("s").await.unwrap();
-    harness.store.close().await;
-    let reopened = Store::open(harness._dir.path()).await.unwrap();
-    assert_eq!(saved, reopened.snapshot("s").await.unwrap());
+    let Saved = Harness.Store.Snapshot("s").await.unwrap();
+    Harness.Store.Close().await;
+    let Reopened = Store::Open(Harness._Dir.path()).await.unwrap();
+    assert_eq!(Saved, Reopened.Snapshot("s").await.unwrap());
 }
 
 #[tokio::test]
-async fn preparedDenialNeedsNoDigestAndNeverDispatches() {
-    let tools = Arc::new(Tools::default());
-    let harness = Harness::new(&tools, true).await;
-    let task = harness.start(
-        tools.clone(),
-        vec![vec![call("prepared", "Effect", "prepared")]],
+async fn PreparedDenialNeedsNoDigestAndNeverDispatches() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, true).await;
+    let Task = Harness.Start(
+        Tools.clone(),
+        vec![vec![Call("Prepared", "Effect", "Prepared")]],
     );
-    let approval = harness.approval("prepared").await;
-    harness
-        .store
-        .decideApproval(&approval.id, "deny")
+    let Approval = Harness.Approval("Prepared").await;
+    Harness
+        .Store
+        .DecideApproval(&Approval.Id, "Deny")
         .await
         .unwrap();
-    task.await.unwrap().unwrap();
-    assert!(tools.log.lock().unwrap().is_empty());
+    Task.await.unwrap().unwrap();
+    assert!(Tools.Log.lock().unwrap().is_empty());
     assert_eq!(
-        harness.results().await[0].content["error"]["code"],
-        "permission.denied"
+        Harness.Results().await[0].Content["Error"]["Code"],
+        "Permission.Denied"
     );
     assert!(
-        harness
-            .store
-            .events("s", 0, 128)
+        Harness
+            .Store
+            .Events("s", 0, 128)
             .await
             .unwrap()
             .iter()
-            .all(|event| event.r#type != "tool.intent")
+            .all(|Event| Event.Type != "Tool.Intent")
     );
 }

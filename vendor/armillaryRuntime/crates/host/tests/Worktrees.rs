@@ -1,7 +1,7 @@
 //! Sessions that take a git worktree of their workspace as their directory.
 #[path = "Support/ModelRoutes.rs"]
 mod ModelRoutes;
-use ArmillaryCore::digest;
+use ArmillaryCore::Digest;
 use ArmillaryHost::{Caller, Host, HostConfig};
 use ArmillaryProtocol::*;
 use axum::{Json, Router, http::header, response::IntoResponse, routing::post};
@@ -9,129 +9,129 @@ use serde_json::{Value, json};
 use std::{path::Path, sync::Arc, time::Duration};
 
 /// Calls the tool the last user message states, then answers.
-async fn chat(Json(body): Json<Value>) -> impl IntoResponse {
-    let messages = body["messages"].as_array().unwrap();
-    let last = messages.last().unwrap();
-    let delta = if last["role"] == "user" {
-        let call: Value = serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
-        json!({"tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":call["name"],"arguments":call["arguments"].to_string()}}]})
+async fn Chat(Json(Body): Json<Value>) -> impl IntoResponse {
+    let Messages = Body["Messages"].as_array().unwrap();
+    let Last = Messages.last().unwrap();
+    let Delta = if Last["Role"] == "User" {
+        let Call: Value = serde_json::from_str(Last["Content"].as_str().unwrap()).unwrap();
+        json!({"tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":Call["Name"],"arguments":Call["Arguments"].to_string()}}]})
     } else {
-        json!({"content":"done"})
+        json!({"Content":"Done"})
     };
-    let finish = if last["role"] == "user" {
+    let Finish = if Last["Role"] == "User" {
         "tool_calls"
     } else {
-        "stop"
+        "Stop"
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":delta,"finish_reason":finish}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":Finish}]}),
             json!({"choices":[],"usage":{"completion_tokens":4}})
         ),
     )
 }
-fn executable(path: &str) -> Value {
-    json!({"path":path,"sha256":digest(&std::fs::read(path).unwrap())})
+fn Executable(Path: &str) -> Value {
+    json!({"Path":Path,"Sha256":Digest(&std::fs::read(Path).unwrap())})
 }
-fn git(directory: &Path, arguments: &[&str]) -> String {
-    let output = std::process::Command::new("/usr/bin/git")
+fn Git(Directory: &Path, Arguments: &[&str]) -> String {
+    let Output = std::process::Command::new("/usr/bin/git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.org"])
-        .args(arguments)
-        .current_dir(directory)
+        .args(Arguments)
+        .current_dir(Directory)
         .output()
         .unwrap();
     assert!(
-        output.status.success(),
+        Output.status.success(),
         "{}",
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&Output.stderr)
     );
-    String::from_utf8(output.stdout).unwrap()
+    String::from_utf8(Output.stdout).unwrap()
 }
-async fn open(root: &Path, endpoint: &str) -> Arc<Host> {
-    let config: HostConfig = serde_json::from_value(json!({
-        "dataDir": root.join("data"),
-        "workspaces": {"work": root.join("repo"), "plain": root.join("plain"), "linked": root.join("linked")},
+async fn Open(Root: &Path, Endpoint: &str) -> Arc<Host> {
+    let Config: HostConfig = serde_json::from_value(json!({
+        "DataDir": Root.join("data"),
+        "Workspaces": {"work": Root.join("repo"), "plain": Root.join("plain"), "linked": Root.join("linked")},
         "readDescription": "Read text",
-        "execution": {"driver":"bubblewrap","launcher":executable("/usr/bin/bwrap"),"programs":{"bash":executable("/usr/bin/bash")},"description":"Execute approved commands","timeoutSeconds":10,"outputLimitBytes":8192},
-        "worktrees": {"git": executable("/usr/bin/git"), "maxPerWorkspace": 3}
+        "Execution": {"Driver":"Bubblewrap","Launcher":Executable("/usr/bin/bwrap"),"Programs":{"bash":Executable("/usr/bin/bash")},"Description":"Execute approved commands","TimeoutSeconds":10,"OutputLimitBytes":8192},
+        "worktrees": {"Git": Executable("/usr/bin/git"), "MaxPerWorkspace": 3}
     }))
     .unwrap();
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    if host.configs("recipes").await.unwrap().is_empty() {
-        for (kind, body) in [
+    if Host.Configs("Recipes").await.unwrap().is_empty() {
+        for (Kind, Body) in [
             (
-                "instances",
-                json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"g","maxConcurrency":4,"parameters":{"contextMeter":"utf8Estimate"}}),
+                "Instances",
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
             ),
             (
-                "bindings",
-                json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+                "Bindings",
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
-                "recipes",
-                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+                "Recipes",
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
             ),
         ] {
-            if kind == "recipes" {
-                crate::ModelRoutes::single(&host.store, "brain", 1).await;
+            if Kind == "Recipes" {
+                crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
             }
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, kind, 0, body)
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, Kind, 0, Body)
                 .await
                 .unwrap();
         }
     }
-    host
+    Host
 }
-async fn create(host: &Host, workspace: &str, name: Option<&str>) -> Result<SessionView, String> {
-    host.createSession(
+async fn Create(Host: &Host, Workspace: &str, Name: Option<&str>) -> Result<SessionView, String> {
+    Host.CreateSession(
         &Caller::LocalOwner,
         SessionCreate {
-            anonymous: None,
-            approvalMode: None,
-            worktree: Some(SessionWorktreeRequest {
-                name: name.map(Into::into),
+            Anonymous: None,
+            ApprovalMode: None,
+            Worktree: Some(SessionWorktreeRequest {
+                Name: Name.map(Into::into),
             }),
-            model: None,
-            controls: None,
-            recipe: VersionRef {
-                id: "agent".into(),
-                revision: 1,
+            Model: None,
+            Controls: None,
+            Recipe: VersionRef {
+                Id: "Agent".into(),
+                Revision: 1,
             }
             .into(),
-            workspaceId: workspace.into(),
+            WorkspaceId: Workspace.into(),
         },
     )
     .await
-    .map_err(|error| error.code)
+    .map_err(|Error| Error.Code)
 }
 /// Runs a Read of `path` in the Session and returns the tool result.
-async fn read(host: &Arc<Host>, session: &str, path: &str) -> Value {
-    let input = json!({"name":"Read","arguments":{"path":path}}).to_string();
-    let run = host
-        .startRun(
+async fn Read(Host: &Arc<Host>, Session: &str, Path: &str) -> Value {
+    let Input = json!({"Name":"Read","Arguments":{"Path":Path}}).to_string();
+    let Run = Host
+        .StartRun(
             &Caller::LocalOwner,
-            session,
-            &digest(input.as_bytes())[..16],
+            Session,
+            &Digest(Input.as_bytes())[..16],
             RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                input,
-                attemptOf: None,
-                workflow: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Input,
+                AttemptOf: None,
+                Workflow: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            if host.run(&Caller::LocalOwner, &run.id).await.unwrap().state == RunState::Completed {
+            if Host.Run(&Caller::LocalOwner, &Run.Id).await.unwrap().State == RunState::Completed {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(15)).await;
@@ -139,236 +139,236 @@ async fn read(host: &Arc<Host>, session: &str, path: &str) -> Value {
     })
     .await
     .unwrap();
-    host.events(&Caller::LocalOwner, session, 0, 1000)
+    Host.Events(&Caller::LocalOwner, Session, 0, 1000)
         .await
         .unwrap()
         .into_iter()
         .rev()
-        .find(|event| event.r#type == "tool.result")
+        .find(|Event| Event.Type == "Tool.Result")
         .unwrap()
-        .payload
+        .Payload
 }
-async fn remove(host: &Host, id: &str, discard: bool) -> Result<WorktreeRemoval, (String, Value)> {
-    host.removeWorktree(
+async fn Remove(Host: &Host, Id: &str, Discard: bool) -> Result<WorktreeRemoval, (String, Value)> {
+    Host.RemoveWorktree(
         &Caller::LocalOwner,
-        id,
+        Id,
         WorktreeRemoveRequest {
-            discardChanges: Some(discard),
+            DiscardChanges: Some(Discard),
         },
     )
     .await
-    .map_err(|error| (error.code.clone(), *error.params))
+    .map_err(|Error| (Error.Code.clone(), *Error.Params))
 }
 
 #[tokio::test]
-async fn sessionsCreateAttachHoldListAndRemoveWorktrees() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    let repo = root.join("repo");
-    std::fs::create_dir_all(&repo).unwrap();
-    std::fs::create_dir_all(root.join("plain")).unwrap();
-    std::fs::create_dir_all(root.join("linked")).unwrap();
-    std::fs::write(root.join("linked/.git"), "gitdir: /nowhere\n").unwrap();
-    git(&repo, &["init", "-q", "-b", "main"]);
-    std::fs::write(repo.join("a.txt"), "base\n").unwrap();
-    git(&repo, &["add", "a.txt"]);
-    git(&repo, &["commit", "-q", "-m", "init"]);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move {
+async fn SessionsCreateAttachHoldListAndRemoveWorktrees() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Root = Dir.path().canonicalize().unwrap();
+    let Repo = Root.join("repo");
+    std::fs::create_dir_all(&Repo).unwrap();
+    std::fs::create_dir_all(Root.join("plain")).unwrap();
+    std::fs::create_dir_all(Root.join("linked")).unwrap();
+    std::fs::write(Root.join("linked/.git"), "gitdir: /nowhere\n").unwrap();
+    Git(&Repo, &["init", "-q", "-b", "main"]);
+    std::fs::write(Repo.join("a.txt"), "base\n").unwrap();
+    Git(&Repo, &["add", "a.txt"]);
+    Git(&Repo, &["commit", "-q", "-m", "init"]);
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+    let Server = tokio::spawn(async move {
         axum::serve(
-            listener,
-            Router::new().route("/v1/chat/completions", post(chat)),
+            Listener,
+            Router::new().route("/v1/chat/completions", post(Chat)),
         )
         .await
         .unwrap();
     });
-    let host = open(&root, &endpoint).await;
+    let Host = Open(&Root, &Endpoint).await;
 
     // A new Session adds a worktree on its own branch.
-    let first = create(&host, "work", Some("feature")).await.unwrap();
-    let worktree = first.worktree.clone().unwrap();
-    assert_eq!(worktree.name, "feature");
-    assert_eq!(worktree.branch, "armillary/feature");
-    let path = root.join("data/worktrees/work/feature");
+    let First = Create(&Host, "work", Some("feature")).await.unwrap();
+    let Worktree = First.Worktree.clone().unwrap();
+    assert_eq!(Worktree.Name, "feature");
+    assert_eq!(Worktree.Branch, "armillary/feature");
+    let Path = Root.join("data/worktrees/work/feature");
     assert_eq!(
-        git(&path, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+        Git(&Path, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
         "armillary/feature"
     );
     // Its tools see the worktree, not the base.
-    std::fs::write(path.join("only.txt"), "worktree file\n").unwrap();
-    let result = read(&host, &first.id, "only.txt").await;
-    assert!(result.to_string().contains("worktree file"), "{result}");
+    std::fs::write(Path.join("only.txt"), "worktree file\n").unwrap();
+    let Result = Read(&Host, &First.Id, "only.txt").await;
+    assert!(Result.to_string().contains("worktree file"), "{Result}");
     // An open Session holds it.
     assert_eq!(
-        create(&host, "work", Some("feature")).await.unwrap_err(),
-        "worktree.busy"
+        Create(&Host, "work", Some("feature")).await.unwrap_err(),
+        "Worktree.Busy"
     );
-    let listed = host.worktrees(&Caller::LocalOwner, "work").await.unwrap();
-    assert_eq!(listed.items.len(), 1);
+    let Listed = Host.Worktrees(&Caller::LocalOwner, "work").await.unwrap();
+    assert_eq!(Listed.Items.len(), 1);
     assert_eq!(
-        listed.items[0].sessionId.as_deref(),
-        Some(first.id.as_str())
+        Listed.Items[0].SessionId.as_deref(),
+        Some(First.Id.as_str())
     );
-    assert_eq!(listed.items[0].state, WorktreeState::Ready);
+    assert_eq!(Listed.Items[0].State, WorktreeState::Ready);
     assert_eq!(
-        listed.items[0].changes,
+        Listed.Items[0].Changes,
         Some(WorktreeChanges {
-            files: 1,
-            commits: 0
+            Files: 1,
+            Commits: 0
         })
     );
     assert_eq!(
-        remove(&host, &worktree.id, true).await.unwrap_err().0,
-        "worktree.busy"
+        Remove(&Host, &Worktree.Id, true).await.unwrap_err().0,
+        "Worktree.Busy"
     );
 
     // A closed Session releases it; a new Session resumes the kept worktree.
-    host.lifecycle(&Caller::LocalOwner, &first.id, "close")
+    Host.Lifecycle(&Caller::LocalOwner, &First.Id, "close")
         .await
         .unwrap();
-    let (code, params) = remove(&host, &worktree.id, false).await.unwrap_err();
-    assert_eq!(code, "worktree.changes");
-    assert_eq!(params["files"], 1);
-    let second = create(&host, "work", Some("feature")).await.unwrap();
-    assert_eq!(second.worktree.as_ref().unwrap().id, worktree.id);
-    let result = read(&host, &second.id, "only.txt").await;
-    assert!(result.to_string().contains("worktree file"), "{result}");
-    git(&path, &["add", "only.txt"]);
-    git(&path, &["commit", "-q", "-m", "work"]);
-    host.lifecycle(&Caller::LocalOwner, &second.id, "close")
+    let (Code, Params) = Remove(&Host, &Worktree.Id, false).await.unwrap_err();
+    assert_eq!(Code, "Worktree.Changes");
+    assert_eq!(Params["Files"], 1);
+    let Second = Create(&Host, "work", Some("feature")).await.unwrap();
+    assert_eq!(Second.Worktree.as_ref().unwrap().Id, Worktree.Id);
+    let Result = Read(&Host, &Second.Id, "only.txt").await;
+    assert!(Result.to_string().contains("worktree file"), "{Result}");
+    Git(&Path, &["add", "only.txt"]);
+    Git(&Path, &["commit", "-q", "-m", "work"]);
+    Host.Lifecycle(&Caller::LocalOwner, &Second.Id, "close")
         .await
         .unwrap();
-    let (code, params) = remove(&host, &worktree.id, false).await.unwrap_err();
+    let (Code, Params) = Remove(&Host, &Worktree.Id, false).await.unwrap_err();
     assert_eq!(
-        (code.as_str(), params["commits"].clone()),
-        ("worktree.changes", json!(1))
+        (Code.as_str(), Params["Commits"].clone()),
+        ("Worktree.Changes", json!(1))
     );
     // Discarding removes the directory and the branch and keeps the record.
-    let removal = remove(&host, &worktree.id, true).await.unwrap();
-    assert_eq!(removal.worktree.state, WorktreeState::Removed);
+    let Removal = Remove(&Host, &Worktree.Id, true).await.unwrap();
+    assert_eq!(Removal.Worktree.State, WorktreeState::Removed);
     assert_eq!(
-        removal.discarded,
+        Removal.Discarded,
         Some(WorktreeChanges {
-            files: 0,
-            commits: 1
+            Files: 0,
+            Commits: 1
         })
     );
-    assert!(!path.exists());
+    assert!(!Path.exists());
     assert!(
-        git(&repo, &["branch", "--list", "armillary/feature"])
+        Git(&Repo, &["branch", "--list", "armillary/feature"])
             .trim()
             .is_empty()
     );
     assert_eq!(
-        remove(&host, &worktree.id, true).await.unwrap_err().0,
-        "worktree.state"
+        Remove(&Host, &Worktree.Id, true).await.unwrap_err().0,
+        "Worktree.State"
     );
 
     // The name is free again; a default name comes from the Session.
-    let third = create(&host, "work", Some("feature")).await.unwrap();
-    assert_ne!(third.worktree.as_ref().unwrap().id, worktree.id);
-    let fourth = create(&host, "work", None).await.unwrap();
-    let name = &fourth.worktree.as_ref().unwrap().name;
-    assert!(name.starts_with("s-") && name.len() == 10, "{name}");
+    let Third = Create(&Host, "work", Some("feature")).await.unwrap();
+    assert_ne!(Third.Worktree.as_ref().unwrap().Id, Worktree.Id);
+    let Fourth = Create(&Host, "work", None).await.unwrap();
+    let Name = &Fourth.Worktree.as_ref().unwrap().Name;
+    assert!(Name.starts_with("s-") && Name.len() == 10, "{Name}");
     // Work another branch reaches is not counted.
-    host.lifecycle(&Caller::LocalOwner, &fourth.id, "close")
+    Host.Lifecycle(&Caller::LocalOwner, &Fourth.Id, "close")
         .await
         .unwrap();
-    let fourthPath = root.join("data/worktrees/work").join(name);
-    std::fs::write(fourthPath.join("kept.txt"), "kept\n").unwrap();
-    git(&fourthPath, &["add", "kept.txt"]);
-    git(&fourthPath, &["commit", "-q", "-m", "kept"]);
-    git(&repo, &["branch", "kept", &format!("armillary/{name}")]);
-    let removal = remove(&host, &fourth.worktree.as_ref().unwrap().id, false)
+    let FourthPath = Root.join("data/worktrees/work").join(Name);
+    std::fs::write(FourthPath.join("kept.txt"), "kept\n").unwrap();
+    Git(&FourthPath, &["add", "kept.txt"]);
+    Git(&FourthPath, &["commit", "-q", "-m", "kept"]);
+    Git(&Repo, &["branch", "kept", &format!("armillary/{Name}")]);
+    let Removal = Remove(&Host, &Fourth.Worktree.as_ref().unwrap().Id, false)
         .await
         .unwrap();
-    assert_eq!(removal.discarded, None);
-    assert!(!git(&repo, &["branch", "--list", "kept"]).trim().is_empty());
+    assert_eq!(Removal.Discarded, None);
+    assert!(!Git(&Repo, &["branch", "--list", "kept"]).trim().is_empty());
 
     // Refusals.
-    git(&repo, &["branch", "armillary/taken"]);
+    Git(&Repo, &["branch", "armillary/taken"]);
     assert_eq!(
-        create(&host, "work", Some("taken")).await.unwrap_err(),
-        "worktree.branchExists"
+        Create(&Host, "work", Some("taken")).await.unwrap_err(),
+        "Worktree.BranchExists"
     );
     assert_eq!(
-        create(&host, "work", Some("Bad Name")).await.unwrap_err(),
-        "request.invalid"
+        Create(&Host, "work", Some("Bad Name")).await.unwrap_err(),
+        "Request.Invalid"
     );
     assert_eq!(
-        create(&host, "plain", None).await.unwrap_err(),
-        "worktree.notRepository"
+        Create(&Host, "plain", None).await.unwrap_err(),
+        "Worktree.NotRepository"
     );
     assert_eq!(
-        create(&host, "linked", None).await.unwrap_err(),
-        "worktree.unsupportedRepository"
+        Create(&Host, "linked", None).await.unwrap_err(),
+        "Worktree.UnsupportedRepository"
     );
-    let second = create(&host, "work", Some("second")).await.unwrap();
-    create(&host, "work", Some("third")).await.unwrap();
+    let Second = Create(&Host, "work", Some("Second")).await.unwrap();
+    Create(&Host, "work", Some("third")).await.unwrap();
     assert_eq!(
-        create(&host, "work", Some("fourth")).await.unwrap_err(),
-        "worktree.limit"
+        Create(&Host, "work", Some("fourth")).await.unwrap_err(),
+        "Worktree.Limit"
     );
 
     // A worktree the Host stopped creating is removed at the next start.
-    let pending = root.join("data/worktrees/work/pending");
-    let record = host
-        .store
-        .beginWorktree(
+    let Pending = Root.join("data/worktrees/work/pending");
+    let Record = Host
+        .Store
+        .BeginWorktree(
             &ArmillaryStore::NewWorktree {
-                id: "pending".into(),
-                workspaceId: "work".into(),
-                name: "pending".into(),
-                path: pending.display().to_string(),
-                branch: "armillary/pending".into(),
-                baseCommit: git(&repo, &["rev-parse", "HEAD"]).trim().into(),
-                gitDir: repo.join(".git").display().to_string(),
-                gitDevice: {
+                Id: "Pending".into(),
+                WorkspaceId: "work".into(),
+                Name: "Pending".into(),
+                Path: Pending.display().to_string(),
+                Branch: "armillary/pending".into(),
+                BaseCommit: Git(&Repo, &["rev-parse", "HEAD"]).trim().into(),
+                GitDir: Repo.join(".git").display().to_string(),
+                GitDevice: {
                     use std::os::unix::fs::MetadataExt;
-                    std::fs::metadata(repo.join(".git")).unwrap().dev()
+                    std::fs::metadata(Repo.join(".git")).unwrap().dev()
                 },
-                gitInode: {
+                GitInode: {
                     use std::os::unix::fs::MetadataExt;
-                    std::fs::metadata(repo.join(".git")).unwrap().ino()
+                    std::fs::metadata(Repo.join(".git")).unwrap().ino()
                 },
             },
             16,
         )
         .await
         .unwrap();
-    git(
-        &repo,
-        &["worktree", "add", "-q", "-b", &record.branch, &record.path],
+    Git(
+        &Repo,
+        &["worktree", "add", "-q", "-b", &Record.Branch, &Record.Path],
     );
     // A removal the Host stopped is finished at the next start.
-    host.lifecycle(&Caller::LocalOwner, &second.id, "close")
+    Host.Lifecycle(&Caller::LocalOwner, &Second.Id, "close")
         .await
         .unwrap();
-    let interrupted = second.worktree.as_ref().unwrap().id.clone();
-    host.store.beginWorktreeRemoval(&interrupted).await.unwrap();
-    host.stop().await;
-    drop(host);
-    let host = open(&root, &endpoint).await;
-    let finished = host.store.worktree(&interrupted).await.unwrap();
-    assert_eq!(finished.state, WorktreeState::Removed);
-    assert!(!root.join("data/worktrees/work/second").exists());
+    let Interrupted = Second.Worktree.as_ref().unwrap().Id.clone();
+    Host.Store.BeginWorktreeRemoval(&Interrupted).await.unwrap();
+    Host.Stop().await;
+    drop(Host);
+    let Host = Open(&Root, &Endpoint).await;
+    let Finished = Host.Store.Worktree(&Interrupted).await.unwrap();
+    assert_eq!(Finished.State, WorktreeState::Removed);
+    assert!(!Root.join("data/worktrees/work/second").exists());
     assert!(
-        git(&repo, &["branch", "--list", "armillary/second"])
+        Git(&Repo, &["branch", "--list", "armillary/second"])
             .trim()
             .is_empty()
     );
-    let recovered = host.store.worktree("pending").await.unwrap();
-    assert_eq!(recovered.state, WorktreeState::Failed);
-    assert!(!pending.exists());
+    let Recovered = Host.Store.Worktree("Pending").await.unwrap();
+    assert_eq!(Recovered.State, WorktreeState::Failed);
+    assert!(!Pending.exists());
     assert!(
-        git(&repo, &["branch", "--list", "armillary/pending"])
+        Git(&Repo, &["branch", "--list", "armillary/pending"])
             .trim()
             .is_empty()
     );
     // Open Sessions keep their worktrees across the restart.
-    let result = read(&host, &third.id, "a.txt").await;
-    assert!(result.to_string().contains("base"), "{result}");
-    host.stop().await;
-    server.abort();
+    let Result = Read(&Host, &Third.Id, "a.txt").await;
+    assert!(Result.to_string().contains("base"), "{Result}");
+    Host.Stop().await;
+    Server.abort();
 }

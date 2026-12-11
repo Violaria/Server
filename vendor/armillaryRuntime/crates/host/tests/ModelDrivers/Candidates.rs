@@ -1,85 +1,85 @@
 use super::*;
 use ArmillaryCore::Journal;
 
-pub(super) async fn setup(policy: Value) -> (tempfile::TempDir, Arc<Host>, Arc<Evidence>, String) {
-    setupBudget(policy, 4, 512).await
+pub(super) async fn Setup(Policy: Value) -> (tempfile::TempDir, Arc<Host>, Arc<Evidence>, String) {
+    SetupBudget(Policy, 4, 512).await
 }
-pub(super) async fn setupBudget(
-    policy: Value,
-    turns: u64,
-    tokens: u64,
+pub(super) async fn SetupBudget(
+    Policy: Value,
+    Turns: u64,
+    Tokens: u64,
 ) -> (tempfile::TempDir, Arc<Host>, Arc<Evidence>, String) {
-    setupInner(policy, turns, tokens, None).await
+    SetupInner(Policy, Turns, Tokens, None).await
 }
-pub(super) async fn setupSelector(
-    answer: &str,
-    turns: u64,
-    tokens: u64,
+pub(super) async fn SetupSelector(
+    Answer: &str,
+    Turns: u64,
+    Tokens: u64,
 ) -> (tempfile::TempDir, Arc<Host>, Arc<Evidence>, String) {
-    setupInner(json!({"kind":"model","binding":{"id":"judge","revision":1},"prompt":{"id":"judge","revision":1}}), turns, tokens, Some(answer)).await
+    SetupInner(json!({"Kind":"Model","Binding":{"Id":"judge","Revision":1},"Prompt":{"Id":"judge","Revision":1}}), Turns, Tokens, Some(Answer)).await
 }
-async fn setupInner(
-    policy: Value,
-    turns: u64,
-    tokens: u64,
-    answer: Option<&str>,
+async fn SetupInner(
+    Policy: Value,
+    Turns: u64,
+    Tokens: u64,
+    Answer: Option<&str>,
 ) -> (tempfile::TempDir, Arc<Host>, Arc<Evidence>, String) {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("evidence.txt"), "selected source").unwrap();
-    std::fs::write(dir.path().join("unselected.txt"), "must never be read").unwrap();
-    let config: HostConfig = serde_json::from_value(json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path()},"readDescription":"Read text.","toolDescriptions":{"AgentStart":"Delegate."},"jobs":{"workflowDescription":"Run workflow.","maxConcurrent":2,"maxActivePerSession":4,"descriptions":{"StartJob":"Submit.","GetJob":"Inspect.","CancelJob":"Cancel."}}})).unwrap();
-    let evidence = Arc::new(Evidence::default());
-    let host = Host::open(config, extensions(&evidence)).await.unwrap();
-    *evidence.responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::new(
-        Arc::new(host.store.clone()),
+    let Dir = tempfile::tempdir().unwrap();
+    std::fs::write(Dir.path().join("evidence.txt"), "selected source").unwrap();
+    std::fs::write(Dir.path().join("unselected.txt"), "must never be read").unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text.","toolDescriptions":{"AgentStart":"Delegate."},"Jobs":{"workflowDescription":"Run workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit.","GetJob":"Inspect.","CancelJob":"Cancel."}}})).unwrap();
+    let Evidence = Arc::new(Evidence::default());
+    let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
+    *Evidence.Responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::New(
+        Arc::new(Host.Store.clone()),
     )));
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
-    if let Some(answer) = answer {
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"judge","revision":1,"driver":"fixtureChild","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"judge","revision":1,"instance":{"id":"judge","revision":1},"providerModel":"judge","contextTokens":32768,"maxOutputTokens":16,"capabilities":["chat"],"parameters":{"answer":answer},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "prompts",0,json!({"id":"judge","revision":1,"content":"External selector instructions.","variables":[]})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"main","Revision":1,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
+    if let Some(Answer) = Answer {
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"judge","Revision":1,"Driver":"fixtureChild","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"judge","Revision":1,"Instance":{"Id":"judge","Revision":1},"ProviderModel":"judge","ContextTokens":32768,"MaxOutputTokens":16,"Capabilities":["Chat"],"Parameters":{"Answer":Answer},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Prompts",0,json!({"Id":"judge","Revision":1,"Content":"External selector instructions.","Variables":[]})).await.unwrap();
     }
-    let modelRecipe = if policy.is_null() {
-        json!({"version":"1","profile":"background"})
+    let ModelRecipe = if Policy.is_null() {
+        json!({"Version":"1","Profile":"Background"})
     } else {
-        json!({"version":"1","profile":"candidates","candidateSelection":policy})
+        json!({"Version":"1","Profile":"Candidates","CandidateSelection":Policy})
     };
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":32768,"maxOutputTokens":128,"capabilities":["chat"],"parameters":{},"recipe":modelRecipe})).await.unwrap();
-    crate::ModelRoutes::single(&host.store, "main", 1).await;
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "agents",0,json!({"id":"helper","revision":1,"modelRoute":{"id":"main","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":turns,"maxOutputTokens":tokens,"maxTokensPerTurn":128,"timeoutSeconds":30}})).await.unwrap();
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "workflows",0,json!({"id":"flow","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[{"id":"review","kind":"agent","config":{"model":"reviewer","tools":["Read"],"maxTurns":turns,"maxOutputTokens":tokens.min(128),"maxTokensPerTurn":32},"input":"Read evidence.","dependsOn":[],"timeoutSeconds":30,"maxAttempts":if policy.is_null(){2}else{1}}],"output":{"$step":"review","pointer":""},"maxConcurrent":1,"timeoutSeconds":60})).await.unwrap();
-    let mut modelRoutes =
-        vec![json!({"modelBinding":{"id":"main","revision":1},"route":{"id":"main","revision":1}})];
-    if answer.is_some() {
-        crate::ModelRoutes::single(&host.store, "judge", 1).await;
-        modelRoutes.push(
-            json!({"modelBinding":{"id":"judge","revision":1},"route":{"id":"judge","revision":1}}),
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"main","Revision":1,"Instance":{"Id":"main","Revision":1},"ProviderModel":"main","ContextTokens":32768,"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{},"Recipe":ModelRecipe})).await.unwrap();
+    crate::ModelRoutes::Single(&Host.Store, "main", 1).await;
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"helper","Revision":1,"ModelRoute":{"Id":"main","Revision":1},"Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],"Budget":{"MaxTurns":Turns,"MaxOutputTokens":Tokens,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows",0,json!({"Id":"flow","Revision":1,"InputSchema":{"type":"object"},"OutputSchema":{},"Nodes":[{"Id":"Review","Kind":"Agent","Config":{"Model":"reviewer","Tools":["Read"],"MaxTurns":Turns,"MaxOutputTokens":Tokens.min(128),"MaxTokensPerTurn":32},"Input":"Read evidence.","DependsOn":[],"TimeoutSeconds":30,"MaxAttempts":if Policy.is_null(){2}else{1}}],"Output":{"$Step":"Review","Pointer":""},"MaxConcurrent":1,"TimeoutSeconds":60})).await.unwrap();
+    let mut ModelRoutes =
+        vec![json!({"ModelBinding":{"Id":"main","Revision":1},"Route":{"Id":"main","Revision":1}})];
+    if Answer.is_some() {
+        crate::ModelRoutes::Single(&Host.Store, "judge", 1).await;
+        ModelRoutes.push(
+            json!({"ModelBinding":{"Id":"judge","Revision":1},"Route":{"Id":"judge","Revision":1}}),
         );
     }
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read","AgentStart","StartJob","GetJob","CancelJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":turns,"maxOutputTokens":tokens,"timeoutSeconds":30},"modelRoutes":modelRoutes,"modelBindings":{"reviewer":{"id":"main","revision":1}},"workflowBindings":{"flow":{"id":"flow","revision":1}},"agents":{"bindings":{"helper":{"id":"helper","revision":1}},"maxAgents":4,"maxActiveExecutions":2,"maxDepth":2,"maxExecutions":8,"maxInboxMessages":8,"maxInboxBytes":16384,"maxTranscriptBytes":65536}})).await.unwrap();
-    let session = host
-        .createSession(
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"main","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","AgentStart","StartJob","GetJob","CancelJob"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":Turns,"MaxOutputTokens":Tokens,"TimeoutSeconds":30},"ModelRoutes":ModelRoutes,"ModelBindings":{"reviewer":{"Id":"main","Revision":1}},"WorkflowBindings":{"flow":{"Id":"flow","Revision":1}},"Agents":{"Bindings":{"helper":{"Id":"helper","Revision":1}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":8,"MaxInboxBytes":16384,"MaxTranscriptBytes":65536}})).await.unwrap();
+    let Session = Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
-            serde_json::from_value(json!({"recipe":{"id":"r","revision":1},"workspaceId":"w"}))
+            serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w"}))
                 .unwrap(),
         )
         .await
         .unwrap()
-        .id;
-    (dir, host, evidence, session)
+        .Id;
+    (Dir, Host, Evidence, Session)
 }
 
-pub(super) async fn pending(host: &Host, session: &str, after: u64) -> Event {
+pub(super) async fn Pending(Host: &Host, Session: &str, After: u64) -> Event {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            if let Some(event) = host
-                .events(&ArmillaryHost::Caller::LocalOwner, session, after, 256)
+            if let Some(Event) = Host
+                .Events(&ArmillaryHost::Caller::LocalOwner, Session, After, 256)
                 .await
                 .unwrap()
                 .into_iter()
-                .find(|event| event.r#type == "extension.model.selectionRequired")
+                .find(|Event| Event.Type == "Extension.Model.SelectionRequired")
             {
-                return event;
+                return Event;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -88,463 +88,463 @@ pub(super) async fn pending(host: &Host, session: &str, after: u64) -> Event {
     .unwrap()
 }
 
-pub(super) async fn assertSelected(host: &Host, session: &str, run: &str, evidence: &Evidence) {
-    let messages = host.store.journal(session, run).messages().await.unwrap();
-    assert!(!json!(messages).to_string().contains("unselected-tool"));
-    let calls = evidence.calls.lock().await;
-    let inference: Vec<_> = calls
+pub(super) async fn AssertSelected(Host: &Host, Session: &str, Run: &str, Evidence: &Evidence) {
+    let Messages = Host.Store.Journal(Session, Run).Messages().await.unwrap();
+    assert!(!json!(Messages).to_string().contains("unselected-tool"));
+    let Calls = Evidence.Calls.lock().await;
+    let Inference: Vec<_> = Calls
         .iter()
-        .filter(|call| call["kind"] == "infer")
+        .filter(|Call| Call["Kind"] == "infer")
         .collect();
-    assert_eq!(inference.len(), 2);
-    assert!(!inference[1]["messages"].to_string().contains("unselected"));
+    assert_eq!(Inference.len(), 2);
+    assert!(!Inference[1]["Messages"].to_string().contains("unselected"));
     assert!(
-        inference[1]["messages"]
+        Inference[1]["Messages"]
             .to_string()
             .contains("selected source")
     );
     assert_eq!(
-        host.store
-            .journal(session, run)
-            .budgetState()
+        Host.Store
+            .Journal(Session, Run)
+            .BudgetState()
             .await
             .unwrap()
-            .ownTokens,
+            .OwnTokens,
         16
     );
-    let events = host
-        .events(&ArmillaryHost::Caller::LocalOwner, session, 0, 256)
+    let Events = Host
+        .Events(&ArmillaryHost::Caller::LocalOwner, Session, 0, 256)
         .await
         .unwrap();
     assert!(
-        !events
+        !Events
             .iter()
-            .any(|event| event.payload.to_string().contains("unselected-tool"))
+            .any(|Event| Event.Payload.to_string().contains("unselected-tool"))
     );
-    let page = host
-        .store
-        .gatewayUsage(
+    let Page = Host
+        .Store
+        .GatewayUsage(
             &serde_json::from_value(
-                json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":200}),
+                json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":200}),
             )
             .unwrap(),
         )
         .await
         .unwrap();
-    for entry in page
-        .items
+    for Entry in Page
+        .Items
         .iter()
-        .filter(|entry| entry.call.purpose == GatewayPurpose::Generate)
+        .filter(|Entry| Entry.Call.Purpose == GatewayPurpose::Generate)
     {
-        let saved = host
-            .store
-            .gatewayResponse(&entry.attempt.attemptId)
+        let Saved = Host
+            .Store
+            .GatewayResponse(&Entry.Attempt.AttemptId)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(
-            saved.payload["result"]["candidates"]
+            Saved.Payload["Result"]["Candidates"]
                 .as_array()
                 .unwrap()
                 .len(),
             2
         );
-        assert!(saved.payload.to_string().contains("unselected-tool"));
-        assert_eq!(entry.attempt.state, GatewayAttemptState::Settled);
+        assert!(Saved.Payload.to_string().contains("unselected-tool"));
+        assert_eq!(Entry.Attempt.State, GatewayAttemptState::Settled);
     }
 }
 
 #[tokio::test]
-async fn explicitIndexExecutesOnlyTheSelectedToolBranch() {
-    let (_dir, host, evidence, session) = setup(json!({"kind":"index","index":1})).await;
-    let run = host
-        .startRun(
+async fn ExplicitIndexExecutesOnlyTheSelectedToolBranch() {
+    let (_Dir, Host, Evidence, Session) = Setup(json!({"Kind":"Index","Index":1})).await;
+    let Run = Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            "index",
-            serde_json::from_value(json!({"input":"Read source."})).unwrap(),
+            &Session,
+            "Index",
+            serde_json::from_value(json!({"Input":"Read source."})).unwrap(),
         )
         .await
         .unwrap();
-    wait(&host, &session, &run.id, false).await;
-    assertSelected(&host, &session, &run.id, &evidence).await;
-    host.stop().await;
+    Wait(&Host, &Session, &Run.Id, false).await;
+    AssertSelected(&Host, &Session, &Run.Id, &Evidence).await;
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn manualCandidatesWaitWithoutToolsAndContinueOnceAfterEachDurableChoice() {
-    let (_dir, host, evidence, session) = setup(json!({"kind":"manual"})).await;
-    let run = host
-        .startRun(
+async fn ManualCandidatesWaitWithoutToolsAndContinueOnceAfterEachDurableChoice() {
+    let (_Dir, Host, Evidence, Session) = Setup(json!({"Kind":"Manual"})).await;
+    let Run = Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            "manual",
-            serde_json::from_value(json!({"input":"Read source."})).unwrap(),
+            &Session,
+            "Manual",
+            serde_json::from_value(json!({"Input":"Read source."})).unwrap(),
         )
         .await
         .unwrap();
-    let authority = host
-        .store
-        .journal(&session, &run.id)
-        .inferenceAuthority()
+    let Authority = Host
+        .Store
+        .Journal(&Session, &Run.Id)
+        .InferenceAuthority()
         .unwrap();
-    let mut after = 0;
-    for turn in 0..2 {
-        let event = pending(&host, &session, after).await;
-        after = event.sequence.parse().unwrap();
-        if turn == 0 {
-            let messages = host
-                .store
-                .journal(&session, &run.id)
-                .messages()
+    let mut After = 0;
+    for Turn in 0..2 {
+        let Event = Pending(&Host, &Session, After).await;
+        After = Event.Sequence.parse().unwrap();
+        if Turn == 0 {
+            let Messages = Host
+                .Store
+                .Journal(&Session, &Run.Id)
+                .Messages()
                 .await
                 .unwrap();
             assert!(
-                !messages
+                !Messages
                     .iter()
-                    .any(|message| message.role == "assistant" || message.role == "tool")
+                    .any(|Message| Message.Role == "Assistant" || Message.Role == "Tool")
             );
             assert_eq!(
-                evidence
-                    .calls
+                Evidence
+                    .Calls
                     .lock()
                     .await
                     .iter()
-                    .filter(|call| call["kind"] == "infer")
+                    .filter(|Call| Call["Kind"] == "infer")
                     .count(),
                 1
             );
         }
-        let payload = &event.payload;
-        let selected = host
-            .store
-            .chooseCandidate(
-                payload["attemptId"].as_str().unwrap(),
-                payload["resultDigest"].as_str().unwrap(),
+        let Payload = &Event.Payload;
+        let Selected = Host
+            .Store
+            .ChooseCandidate(
+                Payload["AttemptId"].as_str().unwrap(),
+                Payload["ResultDigest"].as_str().unwrap(),
                 "chosen",
-                &authority,
+                &Authority,
             )
             .await
             .unwrap();
-        assert_eq!(selected.candidateId.as_deref(), Some("chosen"));
+        assert_eq!(Selected.CandidateId.as_deref(), Some("chosen"));
     }
-    wait(&host, &session, &run.id, false).await;
-    assertSelected(&host, &session, &run.id, &evidence).await;
-    host.stop().await;
+    Wait(&Host, &Session, &Run.Id, false).await;
+    AssertSelected(&Host, &Session, &Run.Id, &Evidence).await;
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn stoppingAWaitingHostNeverExecutesACandidateOrResamples() {
-    let (_dir, host, evidence, session) = setup(json!({"kind":"manual"})).await;
-    let run = host
-        .startRun(
+async fn StoppingAWaitingHostNeverExecutesACandidateOrResamples() {
+    let (_Dir, Host, Evidence, Session) = Setup(json!({"Kind":"Manual"})).await;
+    let Run = Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            "stop",
-            serde_json::from_value(json!({"input":"Read source."})).unwrap(),
+            &Session,
+            "Stop",
+            serde_json::from_value(json!({"Input":"Read source."})).unwrap(),
         )
         .await
         .unwrap();
-    let event = pending(&host, &session, 0).await;
-    host.stop().await;
-    let config = host.config.clone();
-    drop(host);
-    let reopened = Host::open(config, extensions(&evidence)).await.unwrap();
+    let Event = Pending(&Host, &Session, 0).await;
+    Host.Stop().await;
+    let Config = Host.Config.clone();
+    drop(Host);
+    let Reopened = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
     assert_eq!(
-        reopened
-            .run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+        Reopened
+            .Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::Interrupted
     );
-    let messages = reopened
-        .store
-        .journal(&session, &run.id)
-        .messages()
+    let Messages = Reopened
+        .Store
+        .Journal(&Session, &Run.Id)
+        .Messages()
         .await
         .unwrap();
     assert!(
-        !messages
+        !Messages
             .iter()
-            .any(|message| message.role == "assistant" || message.role == "tool")
+            .any(|Message| Message.Role == "Assistant" || Message.Role == "Tool")
     );
     assert_eq!(
-        evidence
-            .calls
+        Evidence
+            .Calls
             .lock()
             .await
             .iter()
-            .filter(|call| call["kind"] == "infer")
+            .filter(|Call| Call["Kind"] == "infer")
             .count(),
         1
     );
     assert!(
-        reopened
-            .store
-            .gatewayResponse(event.payload["attemptId"].as_str().unwrap())
+        Reopened
+            .Store
+            .GatewayResponse(Event.Payload["AttemptId"].as_str().unwrap())
             .await
             .unwrap()
             .is_some()
     );
-    reopened.stop().await;
+    Reopened.Stop().await;
 }
 
 #[tokio::test]
-async fn childAndWorkflowJournalsCommitOnlyTheDurableSelectedBranch() {
-    let (_dir, host, evidence, session) = setup(json!({"kind":"index","index":1})).await;
-    let child = host.startAgent(&ArmillaryHost::Caller::LocalOwner, &session,"child",&serde_json::from_value(json!({"agent":"helper","input":"Read evidence.","origin":{"kind":"host"},"contextMode":"empty","mode":"background","budget":{"maxTurns":4,"maxOutputTokens":512,"maxTokensPerTurn":128,"timeoutSeconds":30}})).unwrap()).await.unwrap();
-    let finished = host
-        .waitAgent(
+async fn ChildAndWorkflowJournalsCommitOnlyTheDurableSelectedBranch() {
+    let (_Dir, Host, Evidence, Session) = Setup(json!({"Kind":"Index","Index":1})).await;
+    let Child = Host.StartAgent(&ArmillaryHost::Caller::LocalOwner, &Session,"Child",&serde_json::from_value(json!({"Agent":"helper","Input":"Read evidence.","Origin":{"Kind":"Host"},"ContextMode":"Empty","Mode":"Background","Budget":{"MaxTurns":4,"MaxOutputTokens":512,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).unwrap()).await.unwrap();
+    let Finished = Host
+        .WaitAgent(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            &child.agentId,
-            &child.executionId,
+            &Session,
+            &Child.AgentId,
+            &Child.ExecutionId,
             5000,
         )
         .await
         .unwrap();
     assert_eq!(
-        finished.state,
+        Finished.State,
         AgentExecutionState::Completed,
-        "{finished:?}"
+        "{Finished:?}"
     );
-    let transcript = host
-        .agentTranscript(
+    let Transcript = Host
+        .AgentTranscript(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            &child.agentId,
-            &child.executionId,
+            &Session,
+            &Child.AgentId,
+            &Child.ExecutionId,
             0,
         )
         .await
         .unwrap();
-    assert!(!json!(transcript).to_string().contains("unselected"));
-    assert!(json!(transcript).to_string().contains("selected source"));
-    let workflow = host
-        .startRun(
+    assert!(!json!(Transcript).to_string().contains("unselected"));
+    assert!(json!(Transcript).to_string().contains("selected source"));
+    let Workflow = Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            "workflow",
+            &Session,
+            "Workflow",
             serde_json::from_value(
-                json!({"input":"Review.","workflow":{"workflow":"flow","input":{}}}),
+                json!({"Input":"Review.","Workflow":{"Workflow":"flow","Input":{}}}),
             )
             .unwrap(),
         )
         .await
         .unwrap();
-    wait(&host, &session, &workflow.id, true).await;
+    Wait(&Host, &Session, &Workflow.Id, true).await;
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let jobs = host
-                .jobs(&ArmillaryHost::Caller::LocalOwner, &session, None)
+            let Jobs = Host
+                .Jobs(&ArmillaryHost::Caller::LocalOwner, &Session, None)
                 .await
                 .unwrap();
-            if jobs
-                .items
+            if Jobs
+                .Items
                 .first()
-                .is_some_and(|jobs| jobs.state == JobState::Completed)
+                .is_some_and(|Jobs| Jobs.State == JobState::Completed)
             {
                 break;
             }
             assert!(
-                !jobs.items.iter().any(|job| job.state == JobState::Failed),
-                "{jobs:?}"
+                !Jobs.Items.iter().any(|Job| Job.State == JobState::Failed),
+                "{Jobs:?}"
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    let calls = evidence.calls.lock().await;
-    let calls: Vec<_> = calls
+    let Calls = Evidence.Calls.lock().await;
+    let Calls: Vec<_> = Calls
         .iter()
-        .filter(|call| call["kind"] == "infer")
+        .filter(|Call| Call["Kind"] == "infer")
         .collect();
-    assert_eq!(calls.len(), 4);
-    for call in calls {
-        assert!(!call["messages"].to_string().contains("unselected"));
+    assert_eq!(Calls.len(), 4);
+    for Call in Calls {
+        assert!(!Call["Messages"].to_string().contains("unselected"));
     }
-    let page = host
-        .store
-        .gatewayUsage(
+    let Page = Host
+        .Store
+        .GatewayUsage(
             &serde_json::from_value(
-                json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":200}),
+                json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":200}),
             )
             .unwrap(),
         )
         .await
         .unwrap();
-    let calls: Vec<_> = page
-        .items
+    let Calls: Vec<_> = Page
+        .Items
         .iter()
-        .filter(|entry| entry.call.purpose == GatewayPurpose::Generate)
+        .filter(|Entry| Entry.Call.Purpose == GatewayPurpose::Generate)
         .collect();
-    assert_eq!(calls.len(), 4);
+    assert_eq!(Calls.len(), 4);
     assert!(
-        calls
+        Calls
             .iter()
-            .any(|call| matches!(call.call.owner, GatewayCallOwner::Agent(_)))
+            .any(|Call| matches!(Call.Call.Owner, GatewayCallOwner::Agent(_)))
     );
     assert!(
-        calls
+        Calls
             .iter()
-            .any(|call| matches!(call.call.owner, GatewayCallOwner::Workflow(_)))
+            .any(|Call| matches!(Call.Call.Owner, GatewayCallOwner::Workflow(_)))
     );
     assert!(
-        calls
+        Calls
             .iter()
-            .all(|call| call.attempt.state == GatewayAttemptState::Settled)
+            .all(|Call| Call.Attempt.State == GatewayAttemptState::Settled)
     );
-    host.stop().await;
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn recoveredChildReusesPendingCandidatesAndRejectsThePreviousWorkerEpoch() {
-    let (_dir, host, evidence, session) = setup(json!({"kind":"manual"})).await;
-    let child = host.startAgent(&ArmillaryHost::Caller::LocalOwner, &session,"recover-child",&serde_json::from_value(json!({"agent":"helper","input":"Read evidence.","origin":{"kind":"host"},"contextMode":"empty","mode":"background","budget":{"maxTurns":4,"maxOutputTokens":512,"maxTokensPerTurn":128,"timeoutSeconds":30}})).unwrap()).await.unwrap();
-    let event = pending(&host, &session, 0).await;
-    let old = host
-        .store
-        .agentJournal(
-            &session,
-            &child.agentId,
-            &child.executionId,
+async fn RecoveredChildReusesPendingCandidatesAndRejectsThePreviousWorkerEpoch() {
+    let (_Dir, Host, Evidence, Session) = Setup(json!({"Kind":"Manual"})).await;
+    let Child = Host.StartAgent(&ArmillaryHost::Caller::LocalOwner, &Session,"recover-child",&serde_json::from_value(json!({"Agent":"helper","Input":"Read evidence.","Origin":{"Kind":"Host"},"ContextMode":"Empty","Mode":"Background","Budget":{"MaxTurns":4,"MaxOutputTokens":512,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).unwrap()).await.unwrap();
+    let Event = Pending(&Host, &Session, 0).await;
+    let Old = Host
+        .Store
+        .AgentJournal(
+            &Session,
+            &Child.AgentId,
+            &Child.ExecutionId,
             tokio_util::sync::CancellationToken::new(),
         )
         .await
         .unwrap()
-        .inferenceAuthority()
+        .InferenceAuthority()
         .unwrap();
-    let config = host.config.clone();
-    host.stop().await;
-    drop(host);
-    let host = Host::open(config, extensions(&evidence)).await.unwrap();
-    *evidence.responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::new(
-        Arc::new(host.store.clone()),
+    let Config = Host.Config.clone();
+    Host.Stop().await;
+    drop(Host);
+    let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
+    *Evidence.Responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::New(
+        Arc::new(Host.Store.clone()),
     )));
-    host.recoverAgent(
+    Host.RecoverAgent(
         &ArmillaryHost::Caller::LocalOwner,
-        &session,
-        &child.agentId,
-        &child.executionId,
+        &Session,
+        &Child.AgentId,
+        &Child.ExecutionId,
         "resume-candidates",
     )
     .await
     .unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let state = host
-                .agentExecution(
+            let State = Host
+                .AgentExecution(
                     &ArmillaryHost::Caller::LocalOwner,
-                    &session,
-                    &child.agentId,
-                    &child.executionId,
+                    &Session,
+                    &Child.AgentId,
+                    &Child.ExecutionId,
                 )
                 .await
                 .unwrap();
-            if state.state == AgentExecutionState::Running {
+            if State.State == AgentExecutionState::Running {
                 break;
             }
-            assert_eq!(state.state, AgentExecutionState::Queued, "{state:?}");
+            assert_eq!(State.State, AgentExecutionState::Queued, "{State:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    let authority = host
-        .store
-        .agentJournal(
-            &session,
-            &child.agentId,
-            &child.executionId,
+    let Authority = Host
+        .Store
+        .AgentJournal(
+            &Session,
+            &Child.AgentId,
+            &Child.ExecutionId,
             tokio_util::sync::CancellationToken::new(),
         )
         .await
         .unwrap()
-        .inferenceAuthority()
+        .InferenceAuthority()
         .unwrap();
-    assert_ne!(old.fence, authority.fence);
-    let payload = &event.payload;
+    assert_ne!(Old.Fence, Authority.Fence);
+    let Payload = &Event.Payload;
     assert_eq!(
-        host.store
-            .chooseCandidate(
-                payload["attemptId"].as_str().unwrap(),
-                payload["resultDigest"].as_str().unwrap(),
+        Host.Store
+            .ChooseCandidate(
+                Payload["AttemptId"].as_str().unwrap(),
+                Payload["ResultDigest"].as_str().unwrap(),
                 "chosen",
-                &old
+                &Old
             )
             .await
             .unwrap_err()
-            .code,
-        "gateway.executionFence"
+            .Code,
+        "Gateway.ExecutionFence"
     );
     assert_eq!(
-        evidence
-            .calls
+        Evidence
+            .Calls
             .lock()
             .await
             .iter()
-            .filter(|call| call["kind"] == "infer")
+            .filter(|Call| Call["Kind"] == "infer")
             .count(),
         1
     );
-    host.store
-        .chooseCandidate(
-            payload["attemptId"].as_str().unwrap(),
-            payload["resultDigest"].as_str().unwrap(),
+    Host.Store
+        .ChooseCandidate(
+            Payload["AttemptId"].as_str().unwrap(),
+            Payload["ResultDigest"].as_str().unwrap(),
             "chosen",
-            &authority,
+            &Authority,
         )
         .await
         .unwrap();
-    let second = pending(&host, &session, event.sequence.parse().unwrap()).await;
-    assert_ne!(second.payload["attemptId"], payload["attemptId"]);
-    let payload = &second.payload;
-    host.store
-        .chooseCandidate(
-            payload["attemptId"].as_str().unwrap(),
-            payload["resultDigest"].as_str().unwrap(),
+    let Second = Pending(&Host, &Session, Event.Sequence.parse().unwrap()).await;
+    assert_ne!(Second.Payload["AttemptId"], Payload["AttemptId"]);
+    let Payload = &Second.Payload;
+    Host.Store
+        .ChooseCandidate(
+            Payload["AttemptId"].as_str().unwrap(),
+            Payload["ResultDigest"].as_str().unwrap(),
             "chosen",
-            &authority,
+            &Authority,
         )
         .await
         .unwrap();
-    let finished = host
-        .waitAgent(
+    let Finished = Host
+        .WaitAgent(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            &child.agentId,
-            &child.executionId,
+            &Session,
+            &Child.AgentId,
+            &Child.ExecutionId,
             5000,
         )
         .await
         .unwrap();
     assert_eq!(
-        finished.state,
+        Finished.State,
         AgentExecutionState::Completed,
-        "{finished:?}"
+        "{Finished:?}"
     );
     assert_eq!(
-        evidence
-            .calls
+        Evidence
+            .Calls
             .lock()
             .await
             .iter()
-            .filter(|call| call["kind"] == "infer")
+            .filter(|Call| Call["Kind"] == "infer")
             .count(),
         2
     );
-    let transcript = host
-        .agentTranscript(
+    let Transcript = Host
+        .AgentTranscript(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            &child.agentId,
-            &child.executionId,
+            &Session,
+            &Child.AgentId,
+            &Child.ExecutionId,
             0,
         )
         .await
         .unwrap();
-    assert!(!json!(transcript).to_string().contains("unselected"));
-    host.stop().await;
+    assert!(!json!(Transcript).to_string().contains("unselected"));
+    Host.Stop().await;
 }

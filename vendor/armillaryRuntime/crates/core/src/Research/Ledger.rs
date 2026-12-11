@@ -3,28 +3,31 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "Kind",
+    deny_unknown_fields
+)]
 pub enum Operation {
-    Search { binding: String },
+    Search { Binding: String },
     Fetch,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
-    pub callId: String,
-    pub inputDigest: String,
-    pub operation: Operation,
+    pub CallId: String,
+    pub InputDigest: String,
+    pub Operation: Operation,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Reservation {
-    pub id: String,
-    pub sessionId: String,
-    pub accountId: String,
-    pub request: Request,
+    pub Id: String,
+    pub SessionId: String,
+    pub AccountId: String,
+    pub Request: Request,
     /// Each limit is clamped to the unspent common root allowance.
-    pub maxWireBytes: u64,
-    pub maxDecodedBytes: u64,
+    pub MaxWireBytes: u64,
+    pub MaxDecodedBytes: u64,
 }
 
 #[derive(Clone, Debug)]

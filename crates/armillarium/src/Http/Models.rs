@@ -5,134 +5,134 @@ use super::*;
 use ArmillaryHost::Caller;
 
 type Frame = std::result::Result<sse::Event, Infallible>;
-const KEEP_ALIVE: Duration =
+const KeepAlive: Duration =
     Duration::from_millis(ArmillaryProtocol::LimitEventKeepAliveMilliseconds);
 /// Time a subscriber has to take one frame before its stream ends.
-const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+const FrameTimeout: Duration = Duration::from_secs(5);
 
-fn wantsStream(headers: &HeaderMap) -> bool {
-    headers
+fn WantsStream(Headers: &HeaderMap) -> bool {
+    Headers
         .get(header::ACCEPT)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|accept| accept.contains("text/event-stream"))
+        .and_then(|Value| Value.to_str().ok())
+        .is_some_and(|Accept| Accept.contains("text/event-stream"))
 }
-fn terminal(event: &ModelCallEvent) -> bool {
+fn Terminal(Event: &ModelCallEvent) -> bool {
     matches!(
-        event.kind.as_str(),
-        "call.completed" | "call.failed" | "call.cancelled" | "call.unknown"
+        Event.Kind.as_str(),
+        "Call.Completed" | "Call.Failed" | "Call.Cancelled" | "Call.Unknown"
     )
 }
-fn frame(call: &str, event: &ModelCallEvent) -> Result<sse::Event> {
-    let data = serde_json::to_string(event)
-        .map_err(|error| Fault::new("storage.eventEncoding", error.to_string()))?;
-    let frame = sse::Event::default().event("armillary").data(data);
+fn Frame(Call: &str, Event: &ModelCallEvent) -> Result<sse::Event> {
+    let Data = serde_json::to_string(Event)
+        .map_err(|Error| Fault::New("Storage.EventEncoding", Error.to_string()))?;
+    let Frame = sse::Event::default().event("armillary").data(Data);
     // Live deltas do not advance where a reconnecting reader resumes.
-    Ok(match event.kind.as_str() {
-        "output.delta" => frame,
-        _ => frame.id(format!("{call}:{}", event.sequence)),
+    Ok(match Event.Kind.as_str() {
+        "Output.Delta" => Frame,
+        _ => Frame.id(format!("{Call}:{}", Event.Sequence)),
     })
 }
-async fn deliver(sender: &mpsc::Sender<Frame>, frame: sse::Event) -> bool {
+async fn Deliver(Sender: &mpsc::Sender<Frame>, Frame: sse::Event) -> bool {
     matches!(
-        tokio::time::timeout(FRAME_TIMEOUT, sender.send(Ok(frame))).await,
+        tokio::time::timeout(FrameTimeout, Sender.send(Ok(Frame))).await,
         Ok(Ok(()))
     )
 }
-fn faultFrame(fault: Fault) -> sse::Event {
-    let fault = withholdInternal(fault, &id());
+fn FaultFrame(Fault: Fault) -> sse::Event {
+    let Fault = WithholdInternal(Fault, &Id());
     sse::Event::default()
-        .event("protocol.error")
-        .data(json!({"code":fault.code,"params":fault.params}).to_string())
+        .event("Protocol.Error")
+        .data(json!({"Code":Fault.Code,"Params":Fault.Params}).to_string())
 }
 /// The sequence a stream resumes after: `after` in the query or the
 /// reconnect header, as `callId:sequence` or a bare sequence.
-fn resumePoint(query: &BTreeMap<String, String>, headers: &HeaderMap, call: &str) -> Result<u64> {
-    let invalid = || {
-        Fault::new(
-            "events.invalidCursor",
+fn ResumePoint(Filter: &BTreeMap<String, String>, Headers: &HeaderMap, Call: &str) -> Result<u64> {
+    let Invalid = || {
+        Fault::New(
+            "Events.InvalidCursor",
             "Cursor must name this call's event sequence",
         )
     };
-    let named = match headers.get(HeaderLastEventId) {
-        Some(value) => Some(value.to_str().map_err(|_| invalid())?.to_owned()),
-        None => query.get("after").cloned(),
+    let Named = match Headers.get(HeaderLastEventId) {
+        Some(Value) => Some(Value.to_str().map_err(|_| Invalid())?.to_owned()),
+        None => Filter.get("After").cloned(),
     };
-    let Some(named) = named else {
-        return Ok(START_CURSOR);
+    let Some(Named) = Named else {
+        return Ok(StartCursor);
     };
-    let sequence = match named.rsplit_once(':') {
-        Some((owner, sequence)) if owner == call => sequence.to_owned(),
-        Some(_) => return Err(invalid()),
-        None => named,
+    let Sequence = match Named.rsplit_once(':') {
+        Some((Owner, Sequence)) if Owner == Call => Sequence.to_owned(),
+        Some(_) => return Err(Invalid()),
+        None => Named,
     };
-    decimalCursor(&sequence)
+    DecimalCursor(&Sequence)
 }
 /// The event stream of one call of the caller.
-async fn callStream(
-    service: Arc<Service>,
-    caller: Caller,
-    identity: AuthIdentity,
-    call: String,
-    mut after: u64,
+async fn CallStream(
+    Service: Arc<Service>,
+    Caller: Caller,
+    Identity: AuthIdentity,
+    Call: String,
+    mut After: u64,
 ) -> Result<impl IntoResponse> {
-    let mut changed = service.subscribeModelCall(&call).await?;
-    let mut deltas = service.modelCallDeltas(&caller, &call).await?;
-    service.modelCallEvents(&caller, &call, after).await?;
-    let mut revocations = service.revocationWatch();
-    let (sender, receiver) = mpsc::channel::<Frame>(64);
+    let mut Changed = Service.SubscribeModelCall(&Call).await?;
+    let mut Deltas = Service.ModelCallDeltas(&Caller, &Call).await?;
+    Service.ModelCallEvents(&Caller, &Call, After).await?;
+    let mut Revocations = Service.RevocationWatch();
+    let (Sender, Receiver) = mpsc::channel::<Frame>(64);
     tokio::spawn(async move {
         loop {
-            let events = match service.modelCallEvents(&caller, &call, after).await {
-                Ok(events) => events,
-                Err(fault) => {
-                    deliver(&sender, faultFrame(fault)).await;
+            let Events = match Service.ModelCallEvents(&Caller, &Call, After).await {
+                Ok(Events) => Events,
+                Err(Fault) => {
+                    Deliver(&Sender, FaultFrame(Fault)).await;
                     return;
                 }
             };
-            for event in events {
-                let ended = terminal(&event);
-                let Ok(sequence) = event.sequence.parse::<u64>() else {
-                    let fault = Fault::new(
-                        "storage.eventEncoding",
+            for Event in Events {
+                let Ended = Terminal(&Event);
+                let Ok(Sequence) = Event.Sequence.parse::<u64>() else {
+                    let Fault = Fault::New(
+                        "Storage.EventEncoding",
                         "Call event sequence is not a decimal string",
                     );
-                    deliver(&sender, faultFrame(fault)).await;
+                    Deliver(&Sender, FaultFrame(Fault)).await;
                     return;
                 };
-                let Ok(frame) = frame(&call, &event) else {
+                let Ok(Frame) = Frame(&Call, &Event) else {
                     return;
                 };
-                if !deliver(&sender, frame).await {
+                if !Deliver(&Sender, Frame).await {
                     return;
                 }
-                after = sequence;
-                if ended {
+                After = Sequence;
+                if Ended {
                     return;
                 }
             }
-            let delta = async {
-                match deltas.as_mut() {
-                    Some(receiver) => receiver.recv().await.ok(),
+            let Delta = async {
+                match Deltas.as_mut() {
+                    Some(Receiver) => Receiver.recv().await.ok(),
                     None => std::future::pending().await,
                 }
             };
             tokio::select! {
-                _ = sender.closed() => return,
-                _ = service.shutdown.cancelled() => return,
-                _ = changed.changed() => {}
-                received = delta => match received {
-                    Some(event) => {
-                        let Ok(frame) = frame(&call, &event) else { return };
-                        if !deliver(&sender, frame).await {
+                _ = Sender.closed() => return,
+                _ = Service.Shutdown.cancelled() => return,
+                _ = Changed.Changed() => {}
+                Received = Delta => match Received {
+                    Some(Event) => {
+                        let Ok(Frame) = Frame(&Call, &Event) else { return };
+                        if !Deliver(&Sender, Frame).await {
                             return;
                         }
                     }
                     // The call stopped running in this Host; durable events follow.
-                    None => deltas = None,
+                    None => Deltas = None,
                 },
-                _ = revocations.changed() => {
-                    if let Err(fault) = stillAuthenticated(&service, &identity).await {
-                        deliver(&sender, faultFrame(fault)).await;
+                _ = Revocations.changed() => {
+                    if let Err(Fault) = StillAuthenticated(&Service, &Identity).await {
+                        Deliver(&Sender, FaultFrame(Fault)).await;
                         return;
                     }
                 }
@@ -140,99 +140,99 @@ async fn callStream(
         }
     });
     Ok(
-        Sse::new(tokio_stream::wrappers::ReceiverStream::new(receiver))
-            .keep_alive(sse::KeepAlive::new().interval(KEEP_ALIVE)),
+        Sse::new(tokio_stream::wrappers::ReceiverStream::new(Receiver))
+            .keep_alive(sse::KeepAlive::new().interval(KeepAlive)),
     )
 }
 
-pub(crate) async fn listModels(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    Query(query): Query<BTreeMap<String, String>>,
+pub(crate) async fn ListModels(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Query(Filter): Query<BTreeMap<String, String>>,
 ) -> Api<ModelList> {
     Ok(Json(
-        service
-            .models(&caller, query.get("after").map(String::as_str))
+        Service
+            .Models(&Caller, Filter.get("After").map(String::as_str))
             .await?,
     ))
 }
-pub(crate) async fn getModel(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(model): RoutePath<String>,
+pub(crate) async fn GetModel(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Model): RoutePath<String>,
 ) -> Api<ModelContract> {
-    Ok(Json(service.model(&caller, &model).await?))
+    Ok(Json(Service.Model(&Caller, &Model).await?))
 }
-pub(crate) async fn createModelCall(
-    Extension(caller): Extension<Caller>,
-    Extension(identity): Extension<AuthIdentity>,
-    State(service): State<Arc<Service>>,
-    RoutePath(model): RoutePath<String>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn CreateModelCall(
+    Extension(Caller): Extension<Caller>,
+    Extension(Identity): Extension<AuthIdentity>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Model): RoutePath<String>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> std::result::Result<Response, ApiError> {
-    let key = idempotencyKey(&headers)?;
-    let call = service
-        .createModelCall(&caller, &model, key, parse(body, "ModelCallRequest")?)
+    let Key = IdempotencyKey(&Headers)?;
+    let Call = Service
+        .CreateModelCall(&Caller, &Model, Key, Parse(Body, "ModelCallRequest")?)
         .await?;
-    if wantsStream(&headers) {
-        return Ok(callStream(service, caller, identity, call.id, START_CURSOR)
+    if WantsStream(&Headers) {
+        return Ok(CallStream(Service, Caller, Identity, Call.Id, StartCursor)
             .await?
             .into_response());
     }
-    Ok(Json(call).into_response())
+    Ok(Json(Call).into_response())
 }
-pub(crate) async fn previewModelCall(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(model): RoutePath<String>,
-    body: Body,
+pub(crate) async fn PreviewModelCall(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Model): RoutePath<String>,
+    Body: Body,
 ) -> Api<ModelCallPreview> {
     Ok(Json(
-        service
-            .previewModelCall(&caller, &model, parse(body, "ModelCallRequest")?)
+        Service
+            .PreviewModelCall(&Caller, &Model, Parse(Body, "ModelCallRequest")?)
             .await?,
     ))
 }
-pub(crate) async fn listModelCalls(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    Query(query): Query<BTreeMap<String, String>>,
+pub(crate) async fn ListModelCalls(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Query(Filter): Query<BTreeMap<String, String>>,
 ) -> Api<ModelCallPage> {
     Ok(Json(
-        service
-            .modelCalls(
-                &caller,
-                query.get("after").map(String::as_str),
+        Service
+            .ModelCalls(
+                &Caller,
+                Filter.get("After").map(String::as_str),
                 LimitListPage,
             )
             .await?,
     ))
 }
-pub(crate) async fn getModelCall(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(call): RoutePath<String>,
+pub(crate) async fn GetModelCall(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Call): RoutePath<String>,
 ) -> Api<ModelCall> {
-    Ok(Json(service.modelCall(&caller, &call).await?))
+    Ok(Json(Service.ModelCall(&Caller, &Call).await?))
 }
-pub(crate) async fn modelCallEvents(
-    Extension(caller): Extension<Caller>,
-    Extension(identity): Extension<AuthIdentity>,
-    State(service): State<Arc<Service>>,
-    RoutePath(call): RoutePath<String>,
-    Query(query): Query<BTreeMap<String, String>>,
-    headers: HeaderMap,
+pub(crate) async fn ModelCallEvents(
+    Extension(Caller): Extension<Caller>,
+    Extension(Identity): Extension<AuthIdentity>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Call): RoutePath<String>,
+    Query(Filter): Query<BTreeMap<String, String>>,
+    Headers: HeaderMap,
 ) -> std::result::Result<Response, ApiError> {
-    let after = resumePoint(&query, &headers, &call)?;
-    Ok(callStream(service, caller, identity, call, after)
+    let After = ResumePoint(&Filter, &Headers, &Call)?;
+    Ok(CallStream(Service, Caller, Identity, Call, After)
         .await?
         .into_response())
 }
-pub(crate) async fn cancelModelCall(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(call): RoutePath<String>,
+pub(crate) async fn CancelModelCall(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Call): RoutePath<String>,
 ) -> Api<ModelCall> {
-    Ok(Json(service.cancelModelCall(&caller, &call).await?))
+    Ok(Json(Service.CancelModelCall(&Caller, &Call).await?))
 }

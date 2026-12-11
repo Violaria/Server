@@ -1,366 +1,366 @@
 use super::*;
 
 #[tokio::test]
-async fn skippedOverlapsPaginateAndRestoreWithoutNewSessions() {
-    let fixture = Fixture::new(flow()).await;
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 1 })
+async fn SkippedOverlapsPaginateAndRestoreWithoutNewSessions() {
+    let Fixture = Fixture::New(Flow()).await;
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 1 })
         .unwrap();
-    let mut definition = eventDefinition("skip");
-    definition.overlap = "skip".into();
-    enable(&fixture.host, &publish(&fixture.host, definition).await).await;
-    let first = fixture
-        .host
-        .deliverTriggerEvent(
+    let mut Definition = EventDefinition("Skip");
+    Definition.Overlap = "Skip".into();
+    Enable(&Fixture.Host, &Publish(&Fixture.Host, Definition).await).await;
+    let First = Fixture
+        .Host
+        .DeliverTriggerEvent(
             &ArmillaryHost::Caller::LocalOwner,
-            "skip",
-            &delivery("first"),
+            "Skip",
+            &Delivery("First"),
         )
         .await
         .unwrap();
-    fireState(&fixture.host, "skip", &first.id, "submitted").await;
-    for index in 0..105 {
-        let view = fixture
-            .host
-            .deliverTriggerEvent(
+    FireState(&Fixture.Host, "Skip", &First.Id, "Submitted").await;
+    for Index in 0..105 {
+        let View = Fixture
+            .Host
+            .DeliverTriggerEvent(
                 &ArmillaryHost::Caller::LocalOwner,
-                "skip",
-                &delivery(&format!("other-{index}")),
+                "Skip",
+                &Delivery(&format!("other-{Index}")),
             )
             .await
             .unwrap();
-        assert_eq!(view.state, "skipped");
-        assert_eq!(view.error.unwrap().code, "trigger.overlap");
-        assert!(view.sessionId.is_none());
+        assert_eq!(View.State, "Skipped");
+        assert_eq!(View.Error.unwrap().Code, "Trigger.Overlap");
+        assert!(View.SessionId.is_none());
     }
     assert_eq!(
-        fixture
-            .host
-            .sessions(&ArmillaryHost::Caller::LocalOwner)
+        Fixture
+            .Host
+            .Sessions(&ArmillaryHost::Caller::LocalOwner)
             .await
             .unwrap()
             .len(),
         1
     );
-    let page = fixture.host.triggerHistory("skip", None).await.unwrap();
-    assert_eq!(page.items.len(), 100);
-    let last = fixture
-        .host
-        .triggerHistory("skip", Some(page.nextCursor.unwrap().parse().unwrap()))
+    let Page = Fixture.Host.TriggerHistory("Skip", None).await.unwrap();
+    assert_eq!(Page.Items.len(), 100);
+    let Last = Fixture
+        .Host
+        .TriggerHistory("Skip", Some(Page.NextCursor.unwrap().parse().unwrap()))
         .await
         .unwrap();
-    assert_eq!(last.items.len(), 6);
-    assert!(last.nextCursor.is_none());
-    let mut ids = page
-        .items
+    assert_eq!(Last.Items.len(), 6);
+    assert!(Last.NextCursor.is_none());
+    let mut Ids = Page
+        .Items
         .iter()
-        .map(|value| value.id.clone())
+        .map(|Value| Value.Id.clone())
         .collect::<Vec<_>>();
-    ids.extend(last.items.iter().map(|value| value.id.clone()));
-    ids.sort();
-    ids.dedup();
-    assert_eq!(ids.len(), 106);
-    fixture.host.stop().await;
-    let before = fixture
-        .host
-        .store
-        .triggerFire("skip", &first.id)
+    Ids.extend(Last.Items.iter().map(|Value| Value.Id.clone()));
+    Ids.sort();
+    Ids.dedup();
+    assert_eq!(Ids.len(), 106);
+    Fixture.Host.Stop().await;
+    let Before = Fixture
+        .Host
+        .Store
+        .TriggerFire("Skip", &First.Id)
         .await
         .unwrap();
-    let backup = fixture._dir.path().join("backup");
-    fixture.host.store.backup(&backup).await.unwrap();
-    let restored = fixture._dir.path().join("restored");
-    ArmillaryStore::Store::restore(&backup, &restored)
+    let Backup = Fixture._Dir.path().join("backup");
+    Fixture.Host.Store.Backup(&Backup).await.unwrap();
+    let Restored = Fixture._Dir.path().join("restored");
+    ArmillaryStore::Store::Restore(&Backup, &Restored)
         .await
         .unwrap();
-    let store = ArmillaryStore::Store::open(&restored).await.unwrap();
-    assert_eq!(store.triggerFire("skip", &first.id).await.unwrap(), before);
+    let Store = ArmillaryStore::Store::Open(&Restored).await.unwrap();
+    assert_eq!(Store.TriggerFire("Skip", &First.Id).await.unwrap(), Before);
     assert_eq!(
-        store
-            .triggerHistory("skip", None)
+        Store
+            .TriggerHistory("Skip", None)
             .await
             .unwrap()
-            .items
+            .Items
             .len(),
         100
     );
-    assert_eq!(store.sessions().await.unwrap().len(), 1);
-    store.close().await;
-    fixture.model.abort();
+    assert_eq!(Store.Sessions().await.unwrap().len(), 1);
+    Store.Close().await;
+    Fixture.Model.abort();
 }
 
 #[tokio::test]
-async fn changedDependenciesRequireAReviewedRevisionAndPreserveHistory() {
-    let mut fixture = Fixture::new(flow()).await;
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 2 })
+async fn ChangedDependenciesRequireAReviewedRevisionAndPreserveHistory() {
+    let mut Fixture = Fixture::New(Flow()).await;
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
-    enable(
-        &fixture.host,
-        &publish(&fixture.host, eventDefinition("drift")).await,
+    Enable(
+        &Fixture.Host,
+        &Publish(&Fixture.Host, EventDefinition("drift")).await,
     )
     .await;
-    let mut config = fixture.host.config.clone();
-    config.jobs.as_mut().unwrap().workflowDescription = Some("Changed submission contract".into());
-    fixture.host.stop().await;
-    drop(fixture.host);
-    fixture.host = Host::open(
-        config,
+    let mut Config = Fixture.Host.Config.clone();
+    Config.Jobs.as_mut().unwrap().WorkflowDescription = Some("Changed submission contract".into());
+    Fixture.Host.Stop().await;
+    drop(Fixture.Host);
+    Fixture.Host = Host::Open(
+        Config,
         ArmillaryHost::HostExtensions {
-            workflowNodes: vec![fixture.probe.clone()],
+            WorkflowNodes: vec![Fixture.Probe.clone()],
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 2 })
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
-    let first = fixture
-        .host
-        .deliverTriggerEvent(
+    let First = Fixture
+        .Host
+        .DeliverTriggerEvent(
             &ArmillaryHost::Caller::LocalOwner,
             "drift",
-            &delivery("first"),
+            &Delivery("First"),
         )
         .await
         .unwrap();
-    let failed = fireState(&fixture.host, "drift", &first.id, "failed").await;
-    assert_eq!(failed.error.unwrap().code, "trigger.dependencyChanged");
-    assert!(failed.sessionId.is_none());
-    let current = fixture.host.trigger("drift").await.unwrap();
-    let paused = fixture
-        .host
-        .setTriggerState(
+    let Failed = FireState(&Fixture.Host, "drift", &First.Id, "Failed").await;
+    assert_eq!(Failed.Error.unwrap().Code, "Trigger.DependencyChanged");
+    assert!(Failed.SessionId.is_none());
+    let Current = Fixture.Host.Trigger("drift").await.unwrap();
+    let Paused = Fixture
+        .Host
+        .SetTriggerState(
             &ArmillaryHost::Caller::LocalOwner,
             "drift",
             &TriggerStateRequest {
-                expectedVersion: current.version,
-                state: "paused".into(),
+                ExpectedVersion: Current.Version,
+                State: "Paused".into(),
             },
         )
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .host
-            .setTriggerState(
+        Fixture
+            .Host
+            .SetTriggerState(
                 &ArmillaryHost::Caller::LocalOwner,
                 "drift",
                 &TriggerStateRequest {
-                    expectedVersion: paused.version,
-                    state: "enabled".into()
+                    ExpectedVersion: Paused.Version,
+                    State: "Enabled".into()
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "trigger.dependencyChanged"
+            .Code,
+        "Trigger.DependencyChanged"
     );
-    let mut definition = eventDefinition("drift");
-    definition.revision = 2;
-    let revised = fixture
-        .host
-        .publishTrigger(
+    let mut Definition = EventDefinition("drift");
+    Definition.Revision = 2;
+    let Revised = Fixture
+        .Host
+        .PublishTrigger(
             &ArmillaryHost::Caller::LocalOwner,
             &TriggerPublishRequest {
-                expectedVersion: paused.version,
-                definition,
+                ExpectedVersion: Paused.Version,
+                Definition,
             },
         )
         .await
         .unwrap();
-    assert_eq!(revised.state, "paused");
-    enable(&fixture.host, &revised).await;
-    let mut second = delivery("second");
-    second.revision = 2;
-    let receipt = fixture
-        .host
-        .deliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "drift", &second)
+    assert_eq!(Revised.State, "Paused");
+    Enable(&Fixture.Host, &Revised).await;
+    let mut Second = Delivery("Second");
+    Second.Revision = 2;
+    let Receipt = Fixture
+        .Host
+        .DeliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "drift", &Second)
         .await
         .unwrap();
-    fireState(&fixture.host, "drift", &receipt.id, "submitted").await;
+    FireState(&Fixture.Host, "drift", &Receipt.Id, "Submitted").await;
     assert_eq!(
-        fixture
-            .host
-            .triggerFire("drift", &first.id)
+        Fixture
+            .Host
+            .TriggerFire("drift", &First.Id)
             .await
             .unwrap()
-            .revision,
+            .Revision,
         1
     );
-    fixture.finish().await;
+    Fixture.Finish().await;
 }
 
 #[tokio::test]
-async fn revokedPublisherKeyEndsFutureFires() {
-    let fixture = Fixture::new(flow()).await;
-    let host = &fixture.host;
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    host.startServiceTriggers(TriggerConfig { maxActive: 2 })
+async fn RevokedPublisherKeyEndsFutureFires() {
+    let Fixture = Fixture::New(Flow()).await;
+    let Host = &Fixture.Host;
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    Host.StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
-    let access = json!({"scopes":["triggers:write","sessions:write"],
-        "grants":{"models":{"kind":"all"},"recipes":{"kind":"ids","ids":["r"]},"workspaces":{"kind":"ids","ids":["work"]}}});
-    host.createPrincipal(
-        &owner,
-        serde_json::from_value(json!({"id":"publisher","name":"Publisher","access":access}))
+    let Access = json!({"Scopes":["Triggers:Write","Sessions:Write"],
+        "Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"Ids","Ids":["r"]},"Workspaces":{"Kind":"Ids","Ids":["work"]}}});
+    Host.CreatePrincipal(
+        &Owner,
+        serde_json::from_value(json!({"Id":"publisher","Name":"Publisher","Access":Access}))
             .unwrap(),
     )
     .await
     .unwrap();
-    let key = host
-        .createKey(
-            &owner,
+    let Key = Host
+        .CreateKey(
+            &Owner,
             "publisher",
-            serde_json::from_value(json!({"name":"schedule","access":access})).unwrap(),
+            serde_json::from_value(json!({"Name":"schedule","Access":Access})).unwrap(),
         )
         .await
         .unwrap();
-    let (caller, _) = host.authenticate(&key.secret).await.unwrap();
-    for name in ["allowed", "revoked"] {
-        let published = host
-            .publishTrigger(
-                &caller,
+    let (Caller, _) = Host.Authenticate(&Key.Secret).await.unwrap();
+    for Name in ["allowed", "Revoked"] {
+        let Published = Host
+            .PublishTrigger(
+                &Caller,
                 &TriggerPublishRequest {
-                    expectedVersion: 0,
-                    definition: eventDefinition(name),
+                    ExpectedVersion: 0,
+                    Definition: EventDefinition(Name),
                 },
             )
             .await
             .unwrap();
-        enable(host, &published).await;
+        Enable(Host, &Published).await;
     }
-    let first = host
-        .deliverTriggerEvent(
+    let First = Host
+        .DeliverTriggerEvent(
             &ArmillaryHost::Caller::LocalOwner,
             "allowed",
-            &delivery("first"),
+            &Delivery("First"),
         )
         .await
         .unwrap();
-    let submitted = fireState(host, "allowed", &first.id, "submitted").await;
+    let Submitted = FireState(Host, "allowed", &First.Id, "Submitted").await;
     assert_eq!(
-        host.store
-            .sessionPrincipal(submitted.sessionId.as_deref().unwrap())
+        Host.Store
+            .SessionPrincipal(Submitted.SessionId.as_deref().unwrap())
             .await
             .unwrap()
             .as_deref(),
         Some("publisher")
     );
-    host.revokeKey(
+    Host.RevokeKey(
         &ArmillaryHost::Caller::LocalOwner,
         "publisher",
-        &key.key.keyId,
+        &Key.Key.KeyId,
     )
     .await
     .unwrap();
-    let next = host
-        .deliverTriggerEvent(
+    let Next = Host
+        .DeliverTriggerEvent(
             &ArmillaryHost::Caller::LocalOwner,
-            "revoked",
-            &delivery("next"),
+            "Revoked",
+            &Delivery("Next"),
         )
         .await
         .unwrap();
-    let failed = fireState(host, "revoked", &next.id, "failed").await;
-    assert_eq!(failed.error.unwrap().code, "auth.keyRevoked");
-    assert!(failed.sessionId.is_none());
-    assert!(failed.runId.is_none());
-    fixture.finish().await;
+    let Failed = FireState(Host, "Revoked", &Next.Id, "Failed").await;
+    assert_eq!(Failed.Error.unwrap().Code, "Auth.KeyRevoked");
+    assert!(Failed.SessionId.is_none());
+    assert!(Failed.RunId.is_none());
+    Fixture.Finish().await;
 }
 
 #[tokio::test]
-async fn legacyTriggerNeedsAReviewedPublisher() {
-    let mut fixture = Fixture::new(flow()).await;
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 2 })
+async fn LegacyTriggerNeedsAReviewedPublisher() {
+    let mut Fixture = Fixture::New(Flow()).await;
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
-    enable(
-        &fixture.host,
-        &publish(&fixture.host, eventDefinition("legacy")).await,
+    Enable(
+        &Fixture.Host,
+        &Publish(&Fixture.Host, EventDefinition("legacy")).await,
     )
     .await;
-    let config = fixture.host.config.clone();
-    fixture.host.stop().await;
-    drop(fixture.host);
-    let pool = sqlx::SqlitePool::connect(&format!(
+    let Config = Fixture.Host.Config.clone();
+    Fixture.Host.Stop().await;
+    drop(Fixture.Host);
+    let Pool = sqlx::SqlitePool::connect(&format!(
         "sqlite:{}",
-        config.dataDir.join("armillarium.sqlite3").display()
+        Config.DataDir.join("armillarium.sqlite3").display()
     ))
     .await
     .unwrap();
     // A migrated revision has no publisher. The Store upgrade test checks
     // this representation against a database created before the column existed.
     sqlx::query("UPDATE TriggerDefinitions SET Publisher=NULL WHERE TriggerId='legacy'")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    fixture.host = Host::open(
-        config,
+    Pool.close().await;
+    Fixture.Host = Host::Open(
+        Config,
         ArmillaryHost::HostExtensions {
-            workflowNodes: vec![fixture.probe.clone()],
+            WorkflowNodes: vec![Fixture.Probe.clone()],
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 2 })
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
-    let first = fixture
-        .host
-        .deliverTriggerEvent(
+    let First = Fixture
+        .Host
+        .DeliverTriggerEvent(
             &ArmillaryHost::Caller::LocalOwner,
             "legacy",
-            &delivery("old"),
+            &Delivery("old"),
         )
         .await
         .unwrap();
-    let failed = fireState(&fixture.host, "legacy", &first.id, "failed").await;
-    assert_eq!(failed.error.unwrap().code, "trigger.invalid");
-    assert!(failed.sessionId.is_none());
+    let Failed = FireState(&Fixture.Host, "legacy", &First.Id, "Failed").await;
+    assert_eq!(Failed.Error.unwrap().Code, "Trigger.Invalid");
+    assert!(Failed.SessionId.is_none());
 
-    let current = fixture.host.trigger("legacy").await.unwrap();
-    let paused = fixture
-        .host
-        .setTriggerState(
+    let Current = Fixture.Host.Trigger("legacy").await.unwrap();
+    let Paused = Fixture
+        .Host
+        .SetTriggerState(
             &ArmillaryHost::Caller::LocalOwner,
             "legacy",
             &TriggerStateRequest {
-                expectedVersion: current.version,
-                state: "paused".into(),
+                ExpectedVersion: Current.Version,
+                State: "Paused".into(),
             },
         )
         .await
         .unwrap();
-    let mut definition = current.definition;
-    definition.revision += 1;
-    let revised = fixture
-        .host
-        .publishTrigger(
+    let mut Definition = Current.Definition;
+    Definition.Revision += 1;
+    let Revised = Fixture
+        .Host
+        .PublishTrigger(
             &ArmillaryHost::Caller::LocalOwner,
             &TriggerPublishRequest {
-                expectedVersion: paused.version,
-                definition,
+                ExpectedVersion: Paused.Version,
+                Definition,
             },
         )
         .await
         .unwrap();
-    enable(&fixture.host, &revised).await;
-    let mut event = delivery("reviewed");
-    event.revision = 2;
-    let next = fixture
-        .host
-        .deliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "legacy", &event)
+    Enable(&Fixture.Host, &Revised).await;
+    let mut Event = Delivery("reviewed");
+    Event.Revision = 2;
+    let Next = Fixture
+        .Host
+        .DeliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "legacy", &Event)
         .await
         .unwrap();
-    let submitted = fireState(&fixture.host, "legacy", &next.id, "submitted").await;
-    assert!(submitted.runId.is_some());
-    fixture.finish().await;
+    let Submitted = FireState(&Fixture.Host, "legacy", &Next.Id, "Submitted").await;
+    assert!(Submitted.RunId.is_some());
+    Fixture.Finish().await;
 }

@@ -7,117 +7,117 @@ use ArmillaryStore::Store;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const FORMAT: &str = "fixture.native";
-async fn setup() -> (tempfile::TempDir, Store, SessionContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot=serde_json::from_value(json!({"recipe":{"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":30}},
-        "binding":{"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"opaque","contextTokens":8192,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}},
-        "instance":{"id":"i","revision":1,"driver":"fixture","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{}},"prompts":{},"toolDefinitions":[]})).unwrap();
-    store
-        .createSession(
+const Format: &str = "Fixture.Native";
+async fn Setup() -> (tempfile::TempDir, Store, SessionContext) {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot=serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":30}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"opaque","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Instance":{"Id":"i","Revision":1,"Driver":"Fixture","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]})).unwrap();
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    store
-        .createSession(
+    Store
+        .CreateSession(
             "foreign",
             "w",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "s",
             "start",
-            &serde_json::from_value(json!({"input":"question"})).unwrap(),
+            &serde_json::from_value(json!({"Input":"question"})).unwrap(),
         )
         .await
         .unwrap();
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        sessionId: "s".into(),
-        runId: run.id,
-        workspaceId: "w".into(),
-        snapshot,
-        modelControls: None,
-        control: Arc::new(Control::default()),
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        SessionId: "s".into(),
+        RunId: Run.Id,
+        WorkspaceId: "w".into(),
+        Snapshot,
+        ModelControls: None,
+        Control: Arc::new(Control::default()),
     };
-    (dir, store, context)
+    (Dir, Store, Context)
 }
-fn payload() -> NativeResponsePayload {
-    serde_json::from_value(json!({"version":"1","events":[{"event":"signed_delta","id":"e1","data":"{\"opaque_signature\":\"private-signature\",\"unknown_number\":1.0000000000000000001}"},{"data":"[DONE]"}],
-        "continuation":{"signature":"private-signature","encrypted":"private-ciphertext","tools":[{"id":"call","name":"Read","arguments":{"path":"test"}}]},
-        "response":"{\"usage\":{\"input\":17,\"output\":3,\"cached\":9,\"future\":false},\"finish_reason\":\"tool_calls\",\"logprobs\":[]}"})).unwrap()
+fn Payload() -> NativeResponsePayload {
+    serde_json::from_value(json!({"Version":"1","Events":[{"Event":"signed_delta","Id":"e1","Data":"{\"opaque_signature\":\"private-signature\",\"unknown_number\":1.0000000000000000001}"},{"Data":"[DONE]"}],
+        "Continuation":{"Signature":"private-signature","encrypted":"private-ciphertext","Tools":[{"Id":"Call","Name":"Read","Arguments":{"Path":"test"}}]},
+        "Response":"{\"usage\":{\"input\":17,\"output\":3,\"cached\":9,\"future\":false},\"finish_reason\":\"tool_calls\",\"logprobs\":[]}"})).unwrap()
 }
-async fn captured(store: &Store, context: &SessionContext) -> Message {
-    NativeResponses::new(Arc::new(store.clone()))
-        .capture(
-            &context.inference(),
-            textMessage("assistant", "visible reply"),
-            FORMAT,
-            &payload(),
+async fn Captured(Store: &Store, Context: &SessionContext) -> Message {
+    NativeResponses::New(Arc::new(Store.clone()))
+        .Capture(
+            &Context.Inference(),
+            TextMessage("Assistant", "visible reply"),
+            Format,
+            &Payload(),
         )
         .await
         .unwrap()
 }
 
 #[tokio::test]
-async fn mediaDescriptorsRequirePublicationAndSurviveStoreReopen() {
-    let (dir, store, context) = setup().await;
-    let native = NativeResponses::new(Arc::new(store.clone()));
-    let artifact = native
-        .publishMedia(
-            &context.inference(),
+async fn MediaDescriptorsRequirePublicationAndSurviveStoreReopen() {
+    let (Dir, Store, Context) = Setup().await;
+    let Native = NativeResponses::New(Arc::new(Store.clone()));
+    let Artifact = Native
+        .PublishMedia(
+            &Context.Inference(),
             b"image bytes",
             "image/png",
-            FORMAT,
+            Format,
             &json!("img1"),
         )
         .await
         .unwrap();
-    let mut message = textMessage("assistant", "");
-    message.blocks =
-        vec![serde_json::from_value(json!({"kind":"artifact","artifact":artifact})).unwrap()];
-    let message = native
-        .capture(&context.inference(), message, FORMAT, &payload())
+    let mut Message = TextMessage("Assistant", "");
+    Message.Blocks =
+        vec![serde_json::from_value(json!({"Kind":"Artifact","Artifact":Artifact})).unwrap()];
+    let Message = Native
+        .Capture(&Context.Inference(), Message, Format, &Payload())
         .await
         .unwrap();
-    store
-        .journal("s", &context.runId)
-        .appendMessage(&message)
+    Store
+        .Journal("s", &Context.RunId)
+        .AppendMessage(&Message)
         .await
         .unwrap();
-    let mut forged = message.clone();
-    forged.id = id();
-    forged.blocks[0].artifact.as_mut().unwrap().sha256 = digest(b"not the image");
-    forged.native = None;
-    let forged = native
-        .capture(&context.inference(), forged, FORMAT, &payload())
+    let mut Forged = Message.clone();
+    Forged.Id = Id();
+    Forged.Blocks[0].Artifact.as_mut().unwrap().Sha256 = Digest(b"not the image");
+    Forged.Native = None;
+    let Forged = Native
+        .Capture(&Context.Inference(), Forged, Format, &Payload())
         .await
         .unwrap();
     assert!(
-        store
-            .journal("s", &context.runId)
-            .appendMessage(&forged)
+        Store
+            .Journal("s", &Context.RunId)
+            .AppendMessage(&Forged)
             .await
             .is_err()
     );
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
     assert_eq!(
-        ArtifactReader::read(
-            &store,
-            &ArmillaryCore::sessionArtifacts("s"),
-            &artifact,
+        ArtifactReader::Read(
+            &Store,
+            &ArmillaryCore::SessionArtifacts("s"),
+            &Artifact,
             1024
         )
         .await
@@ -125,301 +125,301 @@ async fn mediaDescriptorsRequirePublicationAndSurviveStoreReopen() {
         b"image bytes"
     );
     assert!(
-        ArtifactReader::read(
-            &store,
-            &ArmillaryCore::sessionArtifacts("foreign"),
-            &artifact,
+        ArtifactReader::Read(
+            &Store,
+            &ArmillaryCore::SessionArtifacts("foreign"),
+            &Artifact,
             1024
         )
         .await
         .is_err()
     );
-    store.close().await;
+    Store.Close().await;
 }
 
 #[tokio::test]
-async fn nativeBytesSurviveJournalEventsBackupRestoreAndNextRun() {
-    let (_dir, store, mut context) = setup().await;
-    let message = captured(&store, &context).await;
-    store
-        .journal("s", &context.runId)
-        .appendMessage(&message)
+async fn NativeBytesSurviveJournalEventsBackupRestoreAndNextRun() {
+    let (_Dir, Store, mut Context) = Setup().await;
+    let Message = Captured(&Store, &Context).await;
+    Store
+        .Journal("s", &Context.RunId)
+        .AppendMessage(&Message)
         .await
         .unwrap();
-    let snapshot = store.snapshot("s").await.unwrap();
-    assert!(!snapshot.to_string().contains("private-signature"));
-    let events = store.events("s", 0, 256).await.unwrap();
-    assert!(!json!(events).to_string().contains("private-ciphertext"));
-    let backup = tempfile::tempdir().unwrap();
-    let dest = tempfile::tempdir().unwrap();
-    store.backup(&backup.path().join("backup")).await.unwrap();
-    Store::restore(&backup.path().join("backup"), &dest.path().join("restored"))
+    let Snapshot = Store.Snapshot("s").await.unwrap();
+    assert!(!Snapshot.to_string().contains("private-signature"));
+    let Events = Store.Events("s", 0, 256).await.unwrap();
+    assert!(!json!(Events).to_string().contains("private-ciphertext"));
+    let Backup = tempfile::tempdir().unwrap();
+    let Dest = tempfile::tempdir().unwrap();
+    Store.Backup(&Backup.path().join("backup")).await.unwrap();
+    Store::Restore(&Backup.path().join("backup"), &Dest.path().join("restored"))
         .await
         .unwrap();
-    let restored = Store::open(&dest.path().join("restored")).await.unwrap();
-    let loaded: Message =
-        serde_json::from_value(restored.snapshot("s").await.unwrap()["messages"][1].clone())
+    let Restored = Store::Open(&Dest.path().join("restored")).await.unwrap();
+    let Loaded: Message =
+        serde_json::from_value(Restored.Snapshot("s").await.unwrap()["Messages"][1].clone())
             .unwrap();
-    assert_eq!(loaded, message);
-    context.runId = "new-run".into();
-    let replay = NativeResponses::new(Arc::new(restored.clone()))
-        .replay(&context.inference(), &loaded, FORMAT)
+    assert_eq!(Loaded, Message);
+    Context.RunId = "new-run".into();
+    let Replay = NativeResponses::New(Arc::new(Restored.clone()))
+        .Replay(&Context.Inference(), &Loaded, Format)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(replay, payload());
-    restored.close().await;
-    store.close().await;
+    assert_eq!(Replay, Payload());
+    Restored.Close().await;
+    Store.Close().await;
 }
 
 #[tokio::test]
-async fn foreignScopeTamperingAndMissingArtifactsNeverBecomeContinuations() {
-    let (dir, store, context) = setup().await;
-    let message = captured(&store, &context).await;
-    let native = NativeResponses::new(Arc::new(store.clone()));
-    let mut foreign = context.clone();
-    foreign.sessionId = "foreign".into();
+async fn ForeignScopeTamperingAndMissingArtifactsNeverBecomeContinuations() {
+    let (Dir, Store, Context) = Setup().await;
+    let Message = Captured(&Store, &Context).await;
+    let Native = NativeResponses::New(Arc::new(Store.clone()));
+    let mut Foreign = Context.clone();
+    Foreign.SessionId = "foreign".into();
     assert_eq!(
-        native
-            .replay(&foreign.inference(), &message, FORMAT)
+        Native
+            .Replay(&Foreign.Inference(), &Message, Format)
             .await
             .unwrap_err()
-            .code,
-        "model.nativeOwner"
+            .Code,
+        "Model.NativeOwner"
     );
-    for field in ["driver", "model", "profile"] {
-        let mut target = context.clone();
-        match field {
-            "driver" => target.snapshot.instance.driver = "other".into(),
-            "model" => target.snapshot.binding.providerModel = "other".into(),
-            _ => target.snapshot.binding.recipe.as_mut().unwrap().profile = "other".into(),
+    for Field in ["driver", "Model", "profile"] {
+        let mut Target = Context.clone();
+        match Field {
+            "driver" => Target.Snapshot.Instance.Driver = "other".into(),
+            "Model" => Target.Snapshot.Binding.ProviderModel = "other".into(),
+            _ => Target.Snapshot.Binding.Recipe.as_mut().unwrap().Profile = "other".into(),
         }
         assert_eq!(
-            native
-                .replay(&target.inference(), &message, FORMAT)
+            Native
+                .Replay(&Target.Inference(), &Message, Format)
                 .await
                 .unwrap_err()
-                .code,
-            "model.nativeIncompatible"
+                .Code,
+            "Model.NativeIncompatible"
         );
     }
     // A new revision of the instance or binding leaves the answering model unchanged.
-    for field in ["instance", "binding"] {
-        let mut target = context.clone();
-        match field {
-            "instance" => target.snapshot.binding.instance.revision = 2,
-            _ => target.snapshot.binding.revision = 2,
+    for Field in ["Instance", "Binding"] {
+        let mut Target = Context.clone();
+        match Field {
+            "Instance" => Target.Snapshot.Binding.Instance.Revision = 2,
+            _ => Target.Snapshot.Binding.Revision = 2,
         }
         assert!(
-            native
-                .replay(&target.inference(), &message, FORMAT)
+            Native
+                .Replay(&Target.Inference(), &Message, Format)
                 .await
                 .unwrap()
                 .is_some()
         );
     }
     assert_eq!(
-        native
-            .replay(&context.inference(), &message, "different@1")
+        Native
+            .Replay(&Context.Inference(), &Message, "different@1")
             .await
             .unwrap_err()
-            .code,
-        "model.nativeIncompatible"
+            .Code,
+        "Model.NativeIncompatible"
     );
-    let mut changed = message.clone();
-    changed.blocks[0].text = Some("altered".into());
+    let mut Changed = Message.clone();
+    Changed.Blocks[0].Text = Some("altered".into());
     assert_eq!(
-        store
-            .journal("s", &context.runId)
-            .appendMessage(&changed)
+        Store
+            .Journal("s", &Context.RunId)
+            .AppendMessage(&Changed)
             .await
             .unwrap_err()
-            .code,
-        "model.nativeProjection"
+            .Code,
+        "Model.NativeProjection"
     );
-    let mut absent = message.clone();
-    absent.native.as_mut().unwrap().artifact.id = "unpublished".into();
+    let mut Absent = Message.clone();
+    Absent.Native.as_mut().unwrap().Artifact.Id = "unpublished".into();
     assert_eq!(
-        store
-            .journal("s", &context.runId)
-            .appendMessage(&absent)
+        Store
+            .Journal("s", &Context.RunId)
+            .AppendMessage(&Absent)
             .await
             .unwrap_err()
-            .code,
-        "artifact.reference"
+            .Code,
+        "Artifact.Reference"
     );
-    let artifact = &message.native.as_ref().unwrap().artifact;
+    let Artifact = &Message.Native.as_ref().unwrap().Artifact;
     std::fs::write(
-        dir.path().join("artifacts").join(&artifact.sha256),
+        Dir.path().join("artifacts").join(&Artifact.Sha256),
         b"altered",
     )
     .unwrap();
     assert_eq!(
-        native
-            .replay(&context.inference(), &message, FORMAT)
+        Native
+            .Replay(&Context.Inference(), &Message, Format)
             .await
             .unwrap_err()
-            .code,
-        "artifact.corrupt"
+            .Code,
+        "Artifact.Corrupt"
     );
-    std::fs::remove_file(dir.path().join("artifacts").join(&artifact.sha256)).unwrap();
+    std::fs::remove_file(Dir.path().join("artifacts").join(&Artifact.Sha256)).unwrap();
     assert_eq!(
-        native
-            .replay(&context.inference(), &message, FORMAT)
+        Native
+            .Replay(&Context.Inference(), &Message, Format)
             .await
             .unwrap_err()
-            .code,
-        "artifact.missing"
+            .Code,
+        "Artifact.Missing"
     );
-    store.close().await;
+    Store.Close().await;
 }
 
 #[tokio::test]
-async fn forkSummaryAndImportProjectionKeepSourceAndNeverInventSignedText() {
-    let (_dir, store, context) = setup().await;
-    let message = captured(&store, &context).await;
-    let native = NativeResponses::new(Arc::new(store.clone()));
-    let fork = Agents::forkContext(std::slice::from_ref(&message), 65536).unwrap();
+async fn ForkSummaryAndImportProjectionKeepSourceAndNeverInventSignedText() {
+    let (_Dir, Store, Context) = Setup().await;
+    let Message = Captured(&Store, &Context).await;
+    let Native = NativeResponses::New(Arc::new(Store.clone()));
+    let Fork = Agents::ForkContext(std::slice::from_ref(&Message), 65536).unwrap();
     assert_eq!(
-        fork[0].native.as_ref().unwrap().projectionReason.as_deref(),
-        Some("fork")
+        Fork[0].Native.as_ref().unwrap().ProjectionReason.as_deref(),
+        Some("Fork")
     );
-    let mut target = context.clone();
-    target.sessionId = "fork".into();
-    target.snapshot.binding.providerModel = "different".into();
+    let mut Target = Context.clone();
+    Target.SessionId = "Fork".into();
+    Target.Snapshot.Binding.ProviderModel = "different".into();
     assert!(
-        native
-            .replay(&target.inference(), &fork[0], FORMAT)
+        Native
+            .Replay(&Target.Inference(), &Fork[0], Format)
             .await
             .unwrap()
             .is_none()
     );
     assert_eq!(
-        fork[0].native.as_ref().unwrap().artifact,
-        message.native.as_ref().unwrap().artifact
+        Fork[0].Native.as_ref().unwrap().Artifact,
+        Message.Native.as_ref().unwrap().Artifact
     );
-    for reason in ["summary", "import"] {
-        let projected = Native::project(std::slice::from_ref(&message), reason).unwrap();
+    for Reason in ["Summary", "Import"] {
+        let Projected = Native::Project(std::slice::from_ref(&Message), Reason).unwrap();
         assert!(
-            native
-                .replay(&target.inference(), &projected[0], FORMAT)
+            Native
+                .Replay(&Target.Inference(), &Projected[0], Format)
                 .await
                 .unwrap()
                 .is_none()
         );
-        assert_eq!(projected[0].blocks, message.blocks);
+        assert_eq!(Projected[0].Blocks, Message.Blocks);
     }
-    let fragments =
-        ChunkedCompaction::serializedPrefix(std::slice::from_ref(&message), 65536).unwrap();
-    assert!(!fragments.contains("native"));
-    assert!(!fragments.contains("private-signature"));
-    assert_eq!(message.native.as_ref().unwrap().replay, "exact");
+    let Fragments =
+        ChunkedCompaction::SerializedPrefix(std::slice::from_ref(&Message), 65536).unwrap();
+    assert!(!Fragments.contains("native"));
+    assert!(!Fragments.contains("private-signature"));
+    assert_eq!(Message.Native.as_ref().unwrap().Replay, "Exact");
     assert!(
-        native
-            .replay(&context.inference(), &message, FORMAT)
+        Native
+            .Replay(&Context.Inference(), &Message, Format)
             .await
             .unwrap()
             .is_some()
     );
-    store.close().await;
+    Store.Close().await;
 }
 
 #[tokio::test]
-async fn payloadLimitsFailBeforePublishingAndArtifactReadsAreBounded() {
-    let (_dir, store, context) = setup().await;
-    let native = NativeResponses::new(Arc::new(store.clone()));
-    let mut oversized = payload();
-    oversized.response = Some("x".repeat(Native::MAX_PAYLOAD));
+async fn PayloadLimitsFailBeforePublishingAndArtifactReadsAreBounded() {
+    let (_Dir, Store, Context) = Setup().await;
+    let Native = NativeResponses::New(Arc::new(Store.clone()));
+    let mut Oversized = Payload();
+    Oversized.Response = Some("x".repeat(Native::MaxPayload));
     assert_eq!(
-        native
-            .capture(
-                &context.inference(),
-                textMessage("assistant", "reply"),
-                FORMAT,
-                &oversized
+        Native
+            .Capture(
+                &Context.Inference(),
+                TextMessage("Assistant", "reply"),
+                Format,
+                &Oversized
             )
             .await
             .unwrap_err()
-            .code,
-        "model.nativeLimit"
+            .Code,
+        "Model.NativeLimit"
     );
-    let mut event = payload();
-    event.events[0].data = "界".repeat(400_000);
+    let mut Event = Payload();
+    Event.Events[0].Data = "界".repeat(400_000);
     assert_eq!(
-        native
-            .capture(
-                &context.inference(),
-                textMessage("assistant", "reply"),
-                FORMAT,
-                &event
+        Native
+            .Capture(
+                &Context.Inference(),
+                TextMessage("Assistant", "reply"),
+                Format,
+                &Event
             )
             .await
             .unwrap_err()
-            .code,
-        "model.nativeLimit"
+            .Code,
+        "Model.NativeLimit"
     );
-    let message = captured(&store, &context).await;
+    let Message = Captured(&Store, &Context).await;
     assert_eq!(
-        ArmillaryCore::Native::ArtifactReader::read(
-            &store,
-            &ArmillaryCore::sessionArtifacts("s"),
-            &message.native.as_ref().unwrap().artifact,
+        ArmillaryCore::Native::ArtifactReader::Read(
+            &Store,
+            &ArmillaryCore::SessionArtifacts("s"),
+            &Message.Native.as_ref().unwrap().Artifact,
             1
         )
         .await
         .unwrap_err()
-        .code,
-        "artifact.reference"
+        .Code,
+        "Artifact.Reference"
     );
-    let row = sqlx::SqlitePool::connect(&format!(
+    let Row = sqlx::SqlitePool::connect(&format!(
         "sqlite:{}",
-        _dir.path().join("armillarium.sqlite3").display()
+        _Dir.path().join("armillarium.sqlite3").display()
     ))
     .await
     .unwrap();
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM Artifacts")
-        .fetch_one(&row)
+    let Count: i64 = sqlx::query_scalar("SELECT count(*) FROM Artifacts")
+        .fetch_one(&Row)
         .await
         .unwrap();
-    assert_eq!(count, 1);
-    row.close().await;
-    store.close().await;
+    assert_eq!(Count, 1);
+    Row.close().await;
+    Store.Close().await;
 }
 
 #[tokio::test]
-async fn archiveImportRejectsForgedNativeProjectionEvenWithUpdatedDatabaseChecksum() {
-    let (_dir, store, context) = setup().await;
-    let message = captured(&store, &context).await;
-    store
-        .journal("s", &context.runId)
-        .appendMessage(&message)
+async fn ArchiveImportRejectsForgedNativeProjectionEvenWithUpdatedDatabaseChecksum() {
+    let (_Dir, Store, Context) = Setup().await;
+    let Message = Captured(&Store, &Context).await;
+    Store
+        .Journal("s", &Context.RunId)
+        .AppendMessage(&Message)
         .await
         .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let backup = dir.path().join("backup");
-    store.backup(&backup).await.unwrap();
-    let database = backup.join("armillarium.sqlite3");
-    let pool = sqlx::SqlitePool::connect(&format!("sqlite:{}", database.display()))
+    let Dir = tempfile::tempdir().unwrap();
+    let Backup = Dir.path().join("backup");
+    Store.Backup(&Backup).await.unwrap();
+    let Database = Backup.join("armillarium.sqlite3");
+    let Pool = sqlx::SqlitePool::connect(&format!("sqlite:{}", Database.display()))
         .await
         .unwrap();
-    sqlx::query("UPDATE Messages SET Body=json_set(Body,'$.blocks[0].text','changed') WHERE Id=?")
-        .bind(&message.id)
-        .execute(&pool)
+    sqlx::query("UPDATE Messages SET Body=json_set(Body,'$.Blocks[0].Text','changed') WHERE Id=?")
+        .bind(&Message.Id)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    let mut manifest: Value =
-        serde_json::from_slice(&std::fs::read(backup.join("backup.json")).unwrap()).unwrap();
-    manifest["databaseSha256"] = json!(digest(&std::fs::read(&database).unwrap()));
+    Pool.close().await;
+    let mut Manifest: Value =
+        serde_json::from_slice(&std::fs::read(Backup.join("backup.json")).unwrap()).unwrap();
+    Manifest["DatabaseSha256"] = json!(Digest(&std::fs::read(&Database).unwrap()));
     std::fs::write(
-        backup.join("backup.json"),
-        ArmillaryCore::StableJson::toVec(&manifest).unwrap(),
+        Backup.join("backup.json"),
+        ArmillaryCore::StableJson::ToVec(&Manifest).unwrap(),
     )
     .unwrap();
-    let error = Store::restore(&backup, &dir.path().join("restored"))
+    let Error = Store::Restore(&Backup, &Dir.path().join("restored"))
         .await
         .unwrap_err();
-    assert_eq!(error.code, "model.nativeProjection");
-    assert!(!dir.path().join("restored").exists());
-    store.close().await;
+    assert_eq!(Error.Code, "Model.NativeProjection");
+    assert!(!Dir.path().join("restored").exists());
+    Store.Close().await;
 }

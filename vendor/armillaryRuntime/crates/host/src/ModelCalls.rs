@@ -7,99 +7,99 @@ use ArmillaryCore::{
     Principals::{Caller, Resource},
 };
 use ArmillaryGateway::{
-    DecisionContext, RouteSelector,
-    RouteAdmission::{ModelInput, admitModelRoute},
-    resolveRoute, selectTarget, targetIdentity,
+    DecisionContext, ResolveRoute,
+    RouteAdmission::{AdmitModelRoute, ModelInput},
+    RouteSelector, SelectTarget, TargetIdentity,
 };
 use ArmillaryStore::ModelCallSettlement;
 
-use crate::Inference::now;
+use crate::Inference::Now;
 
-fn unavailable(model: &str) -> Fault {
-    Fault::new(
-        "model.unavailable",
+fn Unavailable(Model: &str) -> Fault {
+    Fault::New(
+        "Model.Unavailable",
         "The model is disabled or has no admissible candidate",
     )
-    .param("model", model)
+    .Param("Model", Model)
 }
 
 /// The model targets of a frozen Route.
-fn models(snapshot: &GatewayRouteSnapshot) -> impl Iterator<Item = &GatewayFrozenModelTarget> {
-    snapshot.targets.iter().filter_map(|target| match target {
-        GatewayFrozenTarget::Model(target) => Some(target),
+fn Models(Snapshot: &GatewayRouteSnapshot) -> impl Iterator<Item = &GatewayFrozenModelTarget> {
+    Snapshot.Targets.iter().filter_map(|Target| match Target {
+        GatewayFrozenTarget::Model(Target) => Some(Target),
         GatewayFrozenTarget::Capability(_) => None,
     })
 }
 
 /// The client contract of a Route: what every candidate supports.
-fn contract(
-    snapshot: &GatewayRouteSnapshot,
-    inputs: Vec<ModelCallInput>,
-    controls: std::collections::BTreeMap<String, ArmillaryProtocol::ModelControlContract>,
+fn Contract(
+    Snapshot: &GatewayRouteSnapshot,
+    Inputs: Vec<ModelCallInput>,
+    Controls: std::collections::BTreeMap<String, ArmillaryProtocol::ModelControlContract>,
 ) -> Result<ModelContract> {
-    let bindings: Vec<_> = models(snapshot)
-        .map(|target| &target.model.binding)
+    let Bindings: Vec<_> = Models(Snapshot)
+        .map(|Target| &Target.Model.Binding)
         .collect();
-    let mut capabilities: Vec<String> = Vec::new();
-    if let Some(first) = bindings.first() {
-        capabilities = first
-            .capabilities
+    let mut Capabilities: Vec<String> = Vec::new();
+    if let Some(First) = Bindings.first() {
+        Capabilities = First
+            .Capabilities
             .iter()
-            .filter(|capability| {
-                bindings
+            .filter(|Capability| {
+                Bindings
                     .iter()
-                    .all(|binding| binding.capabilities.contains(capability))
+                    .all(|Binding| Binding.Capabilities.contains(Capability))
             })
             .cloned()
             .collect();
     }
-    let route = &snapshot.route;
-    let unavailable = || unavailable(&route.id);
-    let contextTokens = bindings
+    let Route = &Snapshot.Route;
+    let Unavailable = || Unavailable(&Route.Id);
+    let ContextTokens = Bindings
         .iter()
-        .map(|binding| binding.contextTokens)
+        .map(|Binding| Binding.ContextTokens)
         .min()
-        .ok_or_else(unavailable)?;
-    let maxOutputTokens = bindings
+        .ok_or_else(Unavailable)?;
+    let MaxOutputTokens = Bindings
         .iter()
-        .map(|binding| binding.maxOutputTokens)
+        .map(|Binding| Binding.MaxOutputTokens)
         .min()
-        .ok_or_else(unavailable)?;
+        .ok_or_else(Unavailable)?;
     Ok(ModelContract {
-        model: route.id.clone(),
-        revision: route.revision,
-        aliases: route.aliases.clone(),
-        enabled: route.enabled,
-        capabilities,
-        contextTokens,
-        maxOutputTokens,
-        inputs,
-        controlsDigest: ArmillaryCore::StableJson::digest(&controls),
-        controls,
+        Model: Route.Id.clone(),
+        Revision: Route.Revision,
+        Aliases: Route.Aliases.clone(),
+        Enabled: Route.Enabled,
+        Capabilities,
+        ContextTokens,
+        MaxOutputTokens,
+        Inputs,
+        ControlsDigest: ArmillaryCore::StableJson::Digest(&Controls),
+        Controls,
     })
 }
 
-fn message(callId: &str, index: usize, value: &ModelCallMessage) -> Message {
+fn Message(CallId: &str, Index: usize, Value: &ModelCallMessage) -> Message {
     Message {
-        id: format!("{callId}:{index}"),
-        role: value.role.clone(),
-        blocks: value.blocks.clone(),
-        source: None,
-        skill: None,
-        native: None,
+        Id: format!("{CallId}:{Index}"),
+        Role: Value.Role.clone(),
+        Blocks: Value.Blocks.clone(),
+        Source: None,
+        Skill: None,
+        Native: None,
     }
 }
 
-fn tool(value: &ModelCallTool) -> ArmillaryCore::ToolSpec {
+fn Tool(Value: &ModelCallTool) -> ArmillaryCore::ToolSpec {
     ArmillaryCore::ToolSpec {
-        name: value.name.clone(),
-        description: value.description.clone(),
-        inputSchema: value.inputSchema.clone(),
-        outputSchema: json!({}),
-        sideEffect: SideEffect::None,
-        implementationDigest: ArmillaryCore::StableJson::digest(value),
-        attributes: ArmillaryCore::ToolAttributePolicy::declared(
-            "client.function",
+        Name: Value.Name.clone(),
+        Description: Value.Description.clone(),
+        InputSchema: Value.InputSchema.clone(),
+        OutputSchema: json!({}),
+        SideEffect: SideEffect::None,
+        ImplementationDigest: ArmillaryCore::StableJson::Digest(Value),
+        Attributes: ArmillaryCore::ToolAttributePolicy::Declared(
+            "Client.Function",
             ToolApprovalKind::Never,
             ToolScope::Main,
         ),
@@ -108,108 +108,108 @@ fn tool(value: &ModelCallTool) -> ArmillaryCore::ToolSpec {
 
 impl Host {
     /// A Route by ID or alias, optionally pinned as `name@revision`.
-    async fn modelRoute(&self, model: &str) -> Result<GatewayRoute> {
-        let missing = || Fault::new("model.notFound", "No such model").param("model", model);
+    async fn ModelRoute(&self, Model: &str) -> Result<GatewayRoute> {
+        let Missing = || Fault::New("Model.NotFound", "No such model").Param("Model", Model);
         // A route that exists and is switched off reads as disabled, not absent.
-        let unresolved = |error: Fault| {
-            if error.code == "gateway.routeDisabled" {
-                Fault::new("model.disabled", "The model's route is switched off")
-                    .param("model", model)
+        let Unresolved = |Error: Fault| {
+            if Error.Code == "Gateway.RouteDisabled" {
+                Fault::New("Model.Disabled", "The model's route is switched off")
+                    .Param("Model", Model)
             } else {
-                missing()
+                Missing()
             }
         };
-        let (name, revision) = match model.split_once('@') {
-            Some((name, revision)) => (name, Some(revision.parse::<u64>().map_err(|_| missing())?)),
-            None => (model, None),
+        let (Name, Revision) = match Model.split_once('@') {
+            Some((Name, Revision)) => (Name, Some(Revision.parse::<u64>().map_err(|_| Missing())?)),
+            None => (Model, None),
         };
-        let named = resolveRoute(&self.store, Some(RouteSelector::Name(name)), "client", None)
+        let Named = ResolveRoute(&self.Store, Some(RouteSelector::Name(Name)), "Client", None)
             .await
-            .map_err(unresolved)?
-            .route;
-        match revision {
-            None => Ok(named),
-            Some(revision) => {
-                let pinned = VersionRef {
-                    id: named.id.clone(),
-                    revision,
+            .map_err(Unresolved)?
+            .Route;
+        match Revision {
+            None => Ok(Named),
+            Some(Revision) => {
+                let Pinned = VersionRef {
+                    Id: Named.Id.clone(),
+                    Revision,
                 };
-                Ok(resolveRoute(
-                    &self.store,
-                    Some(RouteSelector::Revision(&pinned)),
-                    "client",
+                Ok(ResolveRoute(
+                    &self.Store,
+                    Some(RouteSelector::Revision(&Pinned)),
+                    "Client",
                     None,
                 )
                 .await
-                .map_err(unresolved)?
-                .route)
+                .map_err(Unresolved)?
+                .Route)
             }
         }
     }
 
     /// A Route the caller may call, by ID or alias; any other reads as absent.
-    async fn grantedRoute(&self, caller: &Caller, model: &str) -> Result<GatewayRoute> {
-        let route = match self.modelRoute(model).await {
+    async fn GrantedRoute(&self, Caller: &Caller, Model: &str) -> Result<GatewayRoute> {
+        let Route = match self.ModelRoute(Model).await {
             // Only a caller allowed the route learns that it is switched off.
-            Err(error) if error.code == "model.disabled" => {
+            Err(Error) if Error.Code == "Model.Disabled" => {
                 use ArmillaryCore::Gateway::GatewayConfigurationStore;
-                let name = model.split_once('@').map_or(model, |(name, _)| name);
-                let route = self.store.gatewayRouteNamed(name).await?;
-                caller.require(Resource::Models, &route.id, || {
-                    Fault::new("model.notFound", "No such model").param("model", model)
+                let Name = Model.split_once('@').map_or(Model, |(Name, _)| Name);
+                let Route = self.Store.GatewayRouteNamed(Name).await?;
+                Caller.Require(Resource::Models, &Route.Id, || {
+                    Fault::New("Model.NotFound", "No such model").Param("Model", Model)
                 })?;
-                return Err(error);
+                return Err(Error);
             }
-            other => other?,
+            Other => Other?,
         };
-        caller.require(Resource::Models, &route.id, || {
-            Fault::new("model.notFound", "No such model").param("model", model)
+        Caller.Require(Resource::Models, &Route.Id, || {
+            Fault::New("Model.NotFound", "No such model").Param("Model", Model)
         })?;
-        Ok(route)
+        Ok(Route)
     }
 
     /// The contract of one client-callable model.
-    pub async fn model(&self, caller: &Caller, model: &str) -> Result<ModelContract> {
-        let route = self.grantedRoute(caller, model).await?;
-        let snapshot = self.freezeRoute(route).await?;
-        contract(
-            &snapshot,
-            self.callInputs(&snapshot)?,
-            self.routeControls(&snapshot),
+    pub async fn Model(&self, Caller: &Caller, Model: &str) -> Result<ModelContract> {
+        let Route = self.GrantedRoute(Caller, Model).await?;
+        let Snapshot = self.FreezeRoute(Route).await?;
+        Contract(
+            &Snapshot,
+            self.CallInputs(&Snapshot)?,
+            self.RouteControls(&Snapshot),
         )
     }
 
     /// Client-callable models, by Route ID, after the cursor of a previous page.
-    pub async fn models(&self, caller: &Caller, after: Option<&str>) -> Result<ModelList> {
+    pub async fn Models(&self, Caller: &Caller, After: Option<&str>) -> Result<ModelList> {
         use ArmillaryCore::Gateway::GatewayConfigurationStore;
-        let page = self
-            .store
-            .gatewayConfigurations(&GatewayConfigListRequest {
-                kind: ArmillaryCore::Gateway::Kinds::ROUTES.into(),
-                limit: ArmillaryProtocol::LimitListPage,
-                afterId: after.map(Into::into),
+        let Page = self
+            .Store
+            .GatewayConfigurations(&GatewayConfigListRequest {
+                Kind: ArmillaryCore::Gateway::Kinds::Routes.into(),
+                Limit: ArmillaryProtocol::LimitListPage,
+                AfterId: After.map(Into::into),
             })
             .await?;
-        let mut items = Vec::new();
-        for item in page.items {
-            let GatewayConfiguration::Routes(route) = item else {
+        let mut Items = Vec::new();
+        for Item in Page.Items {
+            let GatewayConfiguration::Routes(Route) = Item else {
                 continue;
             };
-            if !caller.allows(Resource::Models, &route.value.id) {
+            if !Caller.Allows(Resource::Models, &Route.Value.Id) {
                 continue;
             }
             // A Route that names a capability is not a client model.
-            if let Ok(snapshot) = self.freezeRoute(route.value).await {
-                items.push(contract(
-                    &snapshot,
-                    self.callInputs(&snapshot)?,
-                    self.routeControls(&snapshot),
+            if let Ok(Snapshot) = self.FreezeRoute(Route.Value).await {
+                Items.push(Contract(
+                    &Snapshot,
+                    self.CallInputs(&Snapshot)?,
+                    self.RouteControls(&Snapshot),
                 )?);
             }
         }
         Ok(ModelList {
-            items,
-            next: page.nextId,
+            Items,
+            Next: Page.NextId,
         })
     }
 
@@ -217,366 +217,366 @@ impl Host {
     /// here and recorded with the call; a repeated key returns the call. A
     /// continuation keeps the Route revision and candidate of the call it
     /// follows and fails rather than switching when that candidate is out.
-    pub async fn createModelCall(
+    pub async fn CreateModelCall(
         self: &Arc<Self>,
-        caller: &Caller,
-        model: &str,
-        key: &str,
-        request: ModelCallRequest,
+        Caller: &Caller,
+        Model: &str,
+        Key: &str,
+        Request: ModelCallRequest,
     ) -> Result<ModelCall> {
-        ArmillaryProtocol::ValidateDocument("ModelCallRequest", &json!(request))
-            .map_err(|error| Fault::new("request.invalid", error))?;
-        if !caller.hasScope(&Scope::CallsWrite) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        ArmillaryProtocol::ValidateDocument("ModelCallRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        if !Caller.HasScope(&Scope::CallsWrite) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Submitting a model call requires calls:write",
             ));
         }
-        let principal = caller.owner();
-        if let Some(existing) = self
-            .store
-            .modelCallByKey(principal, key, &request, model)
+        let Principal = Caller.Owner();
+        if let Some(Existing) = self
+            .Store
+            .ModelCallByKey(Principal, Key, &Request, Model)
             .await?
         {
-            return Ok(existing);
+            return Ok(Existing);
         }
-        if request
-            .outputSchema
+        if Request
+            .OutputSchema
             .as_ref()
-            .is_some_and(|schema| !schema.is_object())
+            .is_some_and(|Schema| !Schema.is_object())
         {
-            return Err(Fault::new(
-                "request.invalid",
+            return Err(Fault::New(
+                "Request.Invalid",
                 "outputSchema must be a JSON Schema object",
             ));
         }
-        let lineage = match &request.after {
-            Some(after) => self.store.modelCallLineage(principal, after).await?,
+        let Lineage = match &Request.After {
+            Some(After) => self.Store.ModelCallLineage(Principal, After).await?,
             None => Vec::new(),
         };
-        let route = self.grantedRoute(caller, model).await?;
-        if !route.enabled {
-            return Err(unavailable(model));
+        let Route = self.GrantedRoute(Caller, Model).await?;
+        if !Route.Enabled {
+            return Err(Unavailable(Model));
         }
-        let snapshot = match lineage.last() {
-            Some(last) if last.target.route.id != route.id => {
-                return Err(Fault::new(
-                    "call.continuationModel",
+        let Snapshot = match Lineage.last() {
+            Some(Last) if Last.Target.Route.Id != Route.Id => {
+                return Err(Fault::New(
+                    "Call.ContinuationModel",
                     "A continuation calls the model of the call it follows",
                 ));
             }
-            Some(last) => self.frozenRoute(&last.target.route).await?,
-            None => self.freezeRoute(route).await?,
+            Some(Last) => self.FrozenRoute(&Last.Target.Route).await?,
+            None => self.FreezeRoute(Route).await?,
         };
-        let seen = contract(
-            &snapshot,
-            self.callInputs(&snapshot)?,
-            self.routeControls(&snapshot),
+        let Seen = Contract(
+            &Snapshot,
+            self.CallInputs(&Snapshot)?,
+            self.RouteControls(&Snapshot),
         )?;
-        if request.outputSchema.is_some() && !seen.inputs.contains(&ModelCallInput::OutputSchema) {
-            return Err(Fault::new(
-                "call.inputUnsupported",
+        if Request.OutputSchema.is_some() && !Seen.Inputs.contains(&ModelCallInput::OutputSchema) {
+            return Err(Fault::New(
+                "Call.InputUnsupported",
                 "The model does not accept an output schema",
             )
-            .param("input", "outputSchema"));
+            .Param("Input", "OutputSchema"));
         }
-        let remaining = admittedOutput(&request, &seen)?;
-        let callId = format!("call_{}", ArmillaryCore::id());
-        let first = models(&snapshot).next().ok_or_else(|| unavailable(model))?;
-        if let Some(controls) = &request.controls {
-            ModelControls::validateOffered(&seen.controls, controls)?;
+        let Remaining = AdmittedOutput(&Request, &Seen)?;
+        let CallId = format!("call_{}", ArmillaryCore::Id());
+        let First = Models(&Snapshot).next().ok_or_else(|| Unavailable(Model))?;
+        if let Some(Controls) = &Request.Controls {
+            ModelControls::ValidateOffered(&Seen.Controls, Controls)?;
         }
-        let base = callContext(
-            principal,
-            &callId,
-            &first.model,
-            &request,
-            &lineage,
+        let Base = CallContext(
+            Principal,
+            &CallId,
+            &First.Model,
+            &Request,
+            &Lineage,
             Arc::new(Control::default()),
         );
-        let messages = history(&lineage, &callId, &request);
-        let tools: Vec<_> = request.tools.iter().flatten().map(tool).collect();
-        let mut pool = admitModelRoute(
-            self.driver.clone(),
-            &snapshot,
+        let Messages = History(&Lineage, &CallId, &Request);
+        let Tools: Vec<_> = Request.Tools.iter().flatten().map(Tool).collect();
+        let mut Pool = AdmitModelRoute(
+            self.Driver.clone(),
+            &Snapshot,
             ModelInput {
-                owner: ArmillaryCore::InferenceOwner::Call(&base),
-                messages: &messages,
-                tools: &tools,
-                remaining,
+                Owner: ArmillaryCore::InferenceOwner::Call(&Base),
+                Messages: &Messages,
+                Tools: &Tools,
+                Remaining,
             },
         )?;
-        let timestamp = now();
-        self.inference
-            .screenCandidates(&snapshot, &mut pool.admissions, timestamp)
+        let Timestamp = Now();
+        self.Inference
+            .ScreenCandidates(&Snapshot, &mut Pool.Admissions, Timestamp)
             .await?;
-        let chosen = match lineage.last() {
-            Some(last) => {
-                let pinned = &last.target.candidate;
-                if pool
-                    .admissions
+        let Chosen = match Lineage.last() {
+            Some(Last) => {
+                let Pinned = &Last.Target.Candidate;
+                if Pool
+                    .Admissions
                     .iter()
-                    .any(|candidate| &candidate.id == pinned && candidate.rejection.is_none())
+                    .any(|Candidate| &Candidate.Id == Pinned && Candidate.Rejection.is_none())
                 {
-                    models(&snapshot).find(|target| &target.id == pinned)
+                    Models(&Snapshot).find(|Target| &Target.Id == Pinned)
                 } else {
                     None
                 }
                 .ok_or_else(|| {
-                    Fault::new(
-                        "call.continuationUnavailable",
+                    Fault::New(
+                        "Call.ContinuationUnavailable",
                         "The candidate of the continued call is unavailable",
                     )
-                    .param("candidate", pinned.clone())
+                    .Param("Candidate", Pinned.clone())
                 })?
             }
             None => {
-                let decision = selectTarget(
-                    &snapshot,
-                    &pool.admissions,
+                let Decision = SelectTarget(
+                    &Snapshot,
+                    &Pool.Admissions,
                     DecisionContext {
-                        callId: &callId,
-                        attemptId: &callId,
-                        consumer: "client.select",
-                        ordinal: self.store.nextRouteOrdinal(&snapshot).await?,
-                        nowUnixMs: timestamp,
+                        CallId: &CallId,
+                        AttemptId: &CallId,
+                        Consumer: "Client.Select",
+                        Ordinal: self.Store.NextRouteOrdinal(&Snapshot).await?,
+                        NowUnixMs: Timestamp,
                     },
                 )
-                .map_err(|_| unavailable(model))?;
-                models(&snapshot)
-                    .find(|target| {
-                        targetIdentity(&GatewayFrozenTarget::Model((*target).clone()))
-                            == decision.target
+                .map_err(|_| Unavailable(Model))?;
+                Models(&Snapshot)
+                    .find(|Target| {
+                        TargetIdentity(&GatewayFrozenTarget::Model((*Target).clone()))
+                            == Decision.Target
                     })
-                    .ok_or_else(|| unavailable(model))?
+                    .ok_or_else(|| Unavailable(Model))?
             }
         };
-        let target = ModelCallTarget {
-            route: VersionRef {
-                id: snapshot.route.id.clone(),
-                revision: snapshot.route.revision,
+        let Target = ModelCallTarget {
+            Route: VersionRef {
+                Id: Snapshot.Route.Id.clone(),
+                Revision: Snapshot.Route.Revision,
             },
-            candidate: chosen.id.clone(),
-            recipe: VersionRef {
-                id: chosen.model.binding.id.clone(),
-                revision: chosen.model.binding.revision,
+            Candidate: Chosen.Id.clone(),
+            Recipe: VersionRef {
+                Id: Chosen.Model.Binding.Id.clone(),
+                Revision: Chosen.Model.Binding.Revision,
             },
-            instance: chosen.model.binding.instance.clone(),
-            providerModel: chosen.model.binding.providerModel.clone(),
+            Instance: Chosen.Model.Binding.Instance.clone(),
+            ProviderModel: Chosen.Model.Binding.ProviderModel.clone(),
         };
-        let (call, accepted) = self
-            .store
-            .acceptModelCall(&callId, caller, key, model, &request, &target)
+        let (Call, Accepted) = self
+            .Store
+            .AcceptModelCall(&CallId, Caller, Key, Model, &Request, &Target)
             .await?;
-        if accepted {
-            self.spawnModelCall(call.id.clone()).await;
+        if Accepted {
+            self.SpawnModelCall(Call.Id.clone()).await;
         }
-        Ok(call)
+        Ok(Call)
     }
 
     /// Compiles a call's request for every candidate of the model without
     /// inference, reservation or state change. A caller that may read
     /// configuration sees each native request; others see field paths and
     /// sources.
-    pub async fn previewModelCall(
+    pub async fn PreviewModelCall(
         &self,
-        caller: &Caller,
-        model: &str,
-        request: ModelCallRequest,
+        Caller: &Caller,
+        Model: &str,
+        Request: ModelCallRequest,
     ) -> Result<ModelCallPreview> {
-        let reveal = caller.hasScope(&Scope::ConfigurationRead);
-        let principal = caller.owner();
-        ArmillaryProtocol::ValidateDocument("ModelCallRequest", &json!(request))
-            .map_err(|error| Fault::new("request.invalid", error))?;
-        let route = self.grantedRoute(caller, model).await?;
-        let snapshot = self.freezeRoute(route).await?;
-        let seen = contract(
-            &snapshot,
-            self.callInputs(&snapshot)?,
-            self.routeControls(&snapshot),
+        let Reveal = Caller.HasScope(&Scope::ConfigurationRead);
+        let Principal = Caller.Owner();
+        ArmillaryProtocol::ValidateDocument("ModelCallRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        let Route = self.GrantedRoute(Caller, Model).await?;
+        let Snapshot = self.FreezeRoute(Route).await?;
+        let Seen = Contract(
+            &Snapshot,
+            self.CallInputs(&Snapshot)?,
+            self.RouteControls(&Snapshot),
         )?;
-        let remaining = admittedOutput(&request, &seen)?;
-        let tools: Vec<_> = request.tools.iter().flatten().map(tool).collect();
-        let unsupported: Vec<_> = request
-            .outputSchema
+        let Remaining = AdmittedOutput(&Request, &Seen)?;
+        let Tools: Vec<_> = Request.Tools.iter().flatten().map(Tool).collect();
+        let Unsupported: Vec<_> = Request
+            .OutputSchema
             .iter()
             .map(|_| ModelCallInput::OutputSchema)
-            .filter(|input| !seen.inputs.contains(input))
+            .filter(|Input| !Seen.Inputs.contains(Input))
             .collect();
-        let mut candidates = Vec::new();
-        for target in models(&snapshot) {
-            let call = callContext(
-                principal,
+        let mut Candidates = Vec::new();
+        for Target in Models(&Snapshot) {
+            let Call = CallContext(
+                Principal,
                 "preview",
-                &target.model,
-                &request,
+                &Target.Model,
+                &Request,
                 &[],
                 Arc::new(Control::default()),
             );
-            let (fields, conflicts, compiled) =
+            let (Fields, Conflicts, Compiled) =
                 match self
-                    .driver
-                    .previewRequest(&call.inference(), &tools, remaining)
+                    .Driver
+                    .PreviewRequest(&Call.Inference(), &Tools, Remaining)
                 {
-                    Ok(compiled) => (
-                        compiled
-                            .sources
+                    Ok(Compiled) => (
+                        Compiled
+                            .Sources
                             .iter()
                             .take(1024)
-                            .map(|(path, source)| ModelCallPreviewField {
-                                path: path.clone(),
-                                source: (*source).into(),
+                            .map(|(Path, Source)| ModelCallPreviewField {
+                                Path: Path.clone(),
+                                Source: (*Source).into(),
                             })
                             .collect(),
                         Vec::new(),
-                        reveal.then_some(compiled.body),
+                        Reveal.then_some(Compiled.Body),
                     ),
-                    Err(fault) => (Vec::new(), vec![fault.code], None),
+                    Err(Fault) => (Vec::new(), vec![Fault.Code], None),
                 };
-            candidates.push(ModelCallPreviewCandidate {
-                candidate: target.id.clone(),
-                recipe: VersionRef {
-                    id: target.model.binding.id.clone(),
-                    revision: target.model.binding.revision,
+            Candidates.push(ModelCallPreviewCandidate {
+                Candidate: Target.Id.clone(),
+                Recipe: VersionRef {
+                    Id: Target.Model.Binding.Id.clone(),
+                    Revision: Target.Model.Binding.Revision,
                 },
-                instance: target.model.binding.instance.clone(),
-                providerModel: target.model.binding.providerModel.clone(),
-                request: compiled,
-                fields,
-                conflicts,
-                unsupportedInputs: unsupported.clone(),
+                Instance: Target.Model.Binding.Instance.clone(),
+                ProviderModel: Target.Model.Binding.ProviderModel.clone(),
+                Request: Compiled,
+                Fields,
+                Conflicts,
+                UnsupportedInputs: Unsupported.clone(),
             });
         }
-        Ok(ModelCallPreview { candidates })
+        Ok(ModelCallPreview { Candidates })
     }
 
     /// The inputs every model candidate of a Route accepts.
-    fn callInputs(&self, snapshot: &GatewayRouteSnapshot) -> Result<Vec<ModelCallInput>> {
-        let mut inputs = vec![ModelCallInput::Tools];
-        let mut schema = true;
-        for target in models(snapshot) {
-            schema &= self
-                .driver
-                .acceptsOutputSchema(&target.model.instance.driver)?;
+    fn CallInputs(&self, Snapshot: &GatewayRouteSnapshot) -> Result<Vec<ModelCallInput>> {
+        let mut Inputs = vec![ModelCallInput::Tools];
+        let mut Schema = true;
+        for Target in Models(Snapshot) {
+            Schema &= self
+                .Driver
+                .AcceptsOutputSchema(&Target.Model.Instance.Driver)?;
         }
-        if schema {
-            inputs.push(ModelCallInput::OutputSchema);
+        if Schema {
+            Inputs.push(ModelCallInput::OutputSchema);
         }
-        Ok(inputs)
+        Ok(Inputs)
     }
 
     /// A Route revision frozen as a call recorded it.
-    async fn frozenRoute(&self, route: &VersionRef) -> Result<GatewayRouteSnapshot> {
-        let route = resolveRoute(
-            &self.store,
-            Some(RouteSelector::Revision(route)),
-            "client",
+    async fn FrozenRoute(&self, Route: &VersionRef) -> Result<GatewayRouteSnapshot> {
+        let Route = ResolveRoute(
+            &self.Store,
+            Some(RouteSelector::Revision(Route)),
+            "Client",
             None,
         )
         .await?
-        .route;
-        self.freezeRoute(route).await
+        .Route;
+        self.FreezeRoute(Route).await
     }
 
-    pub async fn modelCall(&self, caller: &Caller, id: &str) -> Result<ModelCall> {
-        self.store.modelCall(caller.owner(), id).await
+    pub async fn ModelCall(&self, Caller: &Caller, Id: &str) -> Result<ModelCall> {
+        self.Store.ModelCall(Caller.Owner(), Id).await
     }
-    pub async fn modelCalls(
+    pub async fn ModelCalls(
         &self,
-        caller: &Caller,
-        after: Option<&str>,
-        limit: u64,
+        Caller: &Caller,
+        After: Option<&str>,
+        Limit: u64,
     ) -> Result<ModelCallPage> {
-        self.store.modelCalls(caller.owner(), after, limit).await
+        self.Store.ModelCalls(Caller.Owner(), After, Limit).await
     }
-    pub async fn modelCallEvents(
+    pub async fn ModelCallEvents(
         &self,
-        caller: &Caller,
-        id: &str,
-        after: u64,
+        Caller: &Caller,
+        Id: &str,
+        After: u64,
     ) -> Result<Vec<ModelCallEvent>> {
-        self.store.modelCallEvents(caller.owner(), id, after).await
+        self.Store.ModelCallEvents(Caller.Owner(), Id, After).await
     }
     /// Live output deltas of a running call of the caller, or nothing when it
     /// is not running in this Host.
-    pub async fn modelCallDeltas(
+    pub async fn ModelCallDeltas(
         &self,
-        caller: &Caller,
-        id: &str,
+        Caller: &Caller,
+        Id: &str,
     ) -> Result<Option<tokio::sync::broadcast::Receiver<ModelCallEvent>>> {
-        self.store.modelCall(caller.owner(), id).await?;
+        self.Store.ModelCall(Caller.Owner(), Id).await?;
         Ok(self
-            .callControls
+            .CallControls
             .lock()
             .await
-            .get(id)
-            .map(|running| running.deltas.subscribe()))
+            .get(Id)
+            .map(|Running| Running.Deltas.subscribe()))
     }
     /// A subscription to one call's record; read its events, then wait.
-    pub async fn subscribeModelCall(&self, id: &str) -> Result<ArmillaryStore::Subscription> {
-        self.store
-            .subscribe(ArmillaryStore::Topic::ModelCall(id.into()))
+    pub async fn SubscribeModelCall(&self, Id: &str) -> Result<ArmillaryStore::Subscription> {
+        self.Store
+            .Subscribe(ArmillaryStore::Topic::ModelCall(Id.into()))
             .await
     }
 
     /// Stops a call: a queued call ends cancelled; a running call's worker is
     /// interrupted and records the outcome its provider confirms.
-    pub async fn cancelModelCall(&self, caller: &Caller, id: &str) -> Result<ModelCall> {
-        let principal = caller.owner();
-        let call = self.store.modelCall(principal, id).await?;
-        match call.status {
+    pub async fn CancelModelCall(&self, Caller: &Caller, Id: &str) -> Result<ModelCall> {
+        let Principal = Caller.Owner();
+        let Call = self.Store.ModelCall(Principal, Id).await?;
+        match Call.Status {
             ModelCallStatus::Queued => {
-                self.store
-                    .settleModelCall(
-                        id,
+                self.Store
+                    .SettleModelCall(
+                        Id,
                         &ModelCallSettlement {
-                            status: ModelCallStatus::Cancelled,
-                            output: None,
-                            stopReason: None,
-                            usage: None,
-                            cost: None,
-                            error: None,
-                            reply: None,
+                            Status: ModelCallStatus::Cancelled,
+                            Output: None,
+                            StopReason: None,
+                            Usage: None,
+                            Cost: None,
+                            Error: None,
+                            Reply: None,
                         },
                     )
                     .await
             }
             ModelCallStatus::Running => {
-                if let Some(running) = self.callControls.lock().await.get(id) {
-                    running.control.cancel.cancel();
+                if let Some(Running) = self.CallControls.lock().await.get(Id) {
+                    Running.Control.Cancel.cancel();
                 }
-                self.store.modelCall(principal, id).await
+                self.Store.ModelCall(Principal, Id).await
             }
-            _ => Ok(call),
+            _ => Ok(Call),
         }
     }
 
     /// Calls a stopped Host left: a queued call runs now; a running call may
     /// already have reached its provider, so it ends unknown and is never resent.
-    pub(crate) fn resumeModelCalls(self: &Arc<Self>) {
-        let host = self.clone();
-        let work = async move {
-            for (id, status) in host.store.unfinishedModelCalls().await? {
-                match status {
-                    ModelCallStatus::Queued => host.spawnModelCall(id).await,
+    pub(crate) fn ResumeModelCalls(self: &Arc<Self>) {
+        let Host = self.clone();
+        let Work = async move {
+            for (Id, Status) in Host.Store.UnfinishedModelCalls().await? {
+                match Status {
+                    ModelCallStatus::Queued => Host.SpawnModelCall(Id).await,
                     _ => {
-                        host.store
-                            .settleModelCall(
-                                &id,
+                        Host.Store
+                            .SettleModelCall(
+                                &Id,
                                 &ModelCallSettlement {
-                                    status: ModelCallStatus::Unknown,
-                                    output: None,
-                                    stopReason: None,
-                                    usage: None,
-                                    cost: None,
-                                    error: Some(
-                                        Fault::new(
-                                            "call.interrupted",
+                                    Status: ModelCallStatus::Unknown,
+                                    Output: None,
+                                    StopReason: None,
+                                    Usage: None,
+                                    Cost: None,
+                                    Error: Some(
+                                        Fault::New(
+                                            "Call.Interrupted",
                                             "The Host stopped while the call was running",
                                         )
-                                        .errorInfo(&id),
+                                        .ErrorInfo(&Id),
                                     ),
-                                    reply: None,
+                                    Reply: None,
                                 },
                             )
                             .await?;
@@ -585,288 +585,288 @@ impl Host {
             }
             Ok(())
         };
-        crate::Supervision::supervise(&self.tasks, work, |exit| async move {
-            match exit {
+        crate::Supervision::Supervise(&self.Tasks, Work, |Exit| async move {
+            match Exit {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) | Err(error) => {
-                    eprintln!("Unfinished model calls were not resumed: {}", error.code)
+                Ok(Err(Error)) | Err(Error) => {
+                    eprintln!("Unfinished model calls were not resumed: {}", Error.Code)
                 }
             }
         });
     }
 
-    pub(crate) async fn spawnModelCall(self: &Arc<Self>, id: String) {
-        let control = Arc::new(Control::default());
-        let (deltas, _) = tokio::sync::broadcast::channel(LIVE_DELTAS);
-        self.callControls.lock().await.insert(
-            id.clone(),
+    pub(crate) async fn SpawnModelCall(self: &Arc<Self>, Id: String) {
+        let Control = Arc::new(Control::default());
+        let (Deltas, _) = tokio::sync::broadcast::channel(LiveDeltas);
+        self.CallControls.lock().await.insert(
+            Id.clone(),
             RunningCall {
-                control: control.clone(),
-                deltas: deltas.clone(),
+                Control: Control.clone(),
+                Deltas: Deltas.clone(),
             },
         );
-        let host = self.clone();
-        let work = async move {
-            let settlement = host.runModelCall(&id, control, deltas).await;
-            host.callControls.lock().await.remove(&id);
-            host.store
-                .settleModelCall(&id, &settlement)
+        let Host = self.clone();
+        let Work = async move {
+            let Settlement = Host.RunModelCall(&Id, Control, Deltas).await;
+            Host.CallControls.lock().await.remove(&Id);
+            Host.Store
+                .SettleModelCall(&Id, &Settlement)
                 .await
                 .map(|_| ())
         };
-        crate::Supervision::supervise(&self.tasks, work, |exit| async move {
-            match exit {
+        crate::Supervision::Supervise(&self.Tasks, Work, |Exit| async move {
+            match Exit {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) | Err(error) => {
-                    eprintln!("Model call ended without its record: {}", error.code)
+                Ok(Err(Error)) | Err(Error) => {
+                    eprintln!("Model call ended without its record: {}", Error.Code)
                 }
             }
         });
     }
 
     /// Runs an accepted call once and returns its terminal outcome.
-    async fn runModelCall(
+    async fn RunModelCall(
         &self,
-        id: &str,
-        control: Arc<Control>,
-        deltas: tokio::sync::broadcast::Sender<ModelCallEvent>,
+        Id: &str,
+        Control: Arc<Control>,
+        Deltas: tokio::sync::broadcast::Sender<ModelCallEvent>,
     ) -> ModelCallSettlement {
-        let failed = |error: Fault| {
-            let status = if error.code == "task.cancelled" || control.cancel.is_cancelled() {
+        let Failed = |Error: Fault| {
+            let Status = if Error.Code == "Task.Cancelled" || Control.Cancel.is_cancelled() {
                 ModelCallStatus::Cancelled
-            } else if error.code == "gateway.replayRequired" {
+            } else if Error.Code == "Gateway.ReplayRequired" {
                 ModelCallStatus::Unknown
             } else {
                 ModelCallStatus::Failed
             };
             ModelCallSettlement {
-                status,
-                output: None,
-                stopReason: None,
-                usage: None,
-                cost: None,
-                error: Some(error.errorInfo(id)),
-                reply: None,
+                Status,
+                Output: None,
+                StopReason: None,
+                Usage: None,
+                Cost: None,
+                Error: Some(Error.ErrorInfo(Id)),
+                Reply: None,
             }
         };
-        match self.executeModelCall(id, &control, deltas).await {
-            Ok(settlement) => settlement,
-            Err(error) => failed(error),
+        match self.ExecuteModelCall(Id, &Control, Deltas).await {
+            Ok(Settlement) => Settlement,
+            Err(Error) => Failed(Error),
         }
     }
 
-    async fn executeModelCall(
+    async fn ExecuteModelCall(
         &self,
-        id: &str,
-        control: &Arc<Control>,
-        deltas: tokio::sync::broadcast::Sender<ModelCallEvent>,
+        Id: &str,
+        Control: &Arc<Control>,
+        Deltas: tokio::sync::broadcast::Sender<ModelCallEvent>,
     ) -> Result<ModelCallSettlement> {
-        let accepted = self.store.acceptedModelCall(id).await?;
-        if !self.store.startModelCall(id).await? {
-            return Err(Fault::new(
-                "call.invalidTransition",
+        let Accepted = self.Store.AcceptedModelCall(Id).await?;
+        if !self.Store.StartModelCall(Id).await? {
+            return Err(Fault::New(
+                "Call.InvalidTransition",
                 "Call is no longer queued",
             ));
         }
         // Live deltas carry the sequence of the latest durable event, where a
         // reconnecting reader resumes.
-        let sequence = self
-            .store
-            .modelCallEvents(&accepted.principalId, id, 0)
+        let Sequence = self
+            .Store
+            .ModelCallEvents(&Accepted.PrincipalId, Id, 0)
             .await?
             .last()
-            .map(|event| event.sequence.clone())
-            .ok_or_else(|| Fault::new("call.invalidTransition", "A running call has events"))?;
-        let events = CallEvents {
-            deltas,
-            sequence,
-            block: std::sync::Mutex::new(None),
+            .map(|Event| Event.Sequence.clone())
+            .ok_or_else(|| Fault::New("Call.InvalidTransition", "A running call has events"))?;
+        let Events = CallEvents {
+            Deltas,
+            Sequence,
+            Block: std::sync::Mutex::new(None),
         };
-        let request = &accepted.request;
-        let lineage = match &request.after {
-            Some(after) => {
-                self.store
-                    .modelCallLineage(&accepted.principalId, after)
+        let Request = &Accepted.Request;
+        let Lineage = match &Request.After {
+            Some(After) => {
+                self.Store
+                    .ModelCallLineage(&Accepted.PrincipalId, After)
                     .await?
             }
             None => Vec::new(),
         };
-        let snapshot = self.frozenRoute(&accepted.target.route).await?;
-        let target = models(&snapshot)
-            .find(|target| target.id == accepted.target.candidate)
-            .ok_or_else(|| unavailable(&accepted.target.route.id))?;
-        let call = callContext(
-            &accepted.principalId,
-            id,
-            &target.model,
-            request,
-            &lineage,
-            control.clone(),
+        let Snapshot = self.FrozenRoute(&Accepted.Target.Route).await?;
+        let Target = Models(&Snapshot)
+            .find(|Target| Target.Id == Accepted.Target.Candidate)
+            .ok_or_else(|| Unavailable(&Accepted.Target.Route.Id))?;
+        let Call = CallContext(
+            &Accepted.PrincipalId,
+            Id,
+            &Target.Model,
+            Request,
+            &Lineage,
+            Control.clone(),
         );
-        let messages = history(&lineage, id, request);
-        let tools: Vec<_> = request.tools.iter().flatten().map(tool).collect();
-        let remaining = match request.maxOutputTokens {
-            Some(limit) => limit,
-            None => target.model.binding.maxOutputTokens,
+        let Messages = History(&Lineage, Id, Request);
+        let Tools: Vec<_> = Request.Tools.iter().flatten().map(Tool).collect();
+        let Remaining = match Request.MaxOutputTokens {
+            Some(Limit) => Limit,
+            None => Target.Model.Binding.MaxOutputTokens,
         };
-        let outcome = self
-            .inference
-            .generateCall(
-                &call,
-                target,
-                &snapshot.policy,
-                &snapshot.route.requirements,
+        let Outcome = self
+            .Inference
+            .GenerateCall(
+                &Call,
+                Target,
+                &Snapshot.Policy,
+                &Snapshot.Route.Requirements,
                 ModelInput {
-                    owner: ArmillaryCore::InferenceOwner::Call(&call),
-                    messages: &messages,
-                    tools: &tools,
-                    remaining,
+                    Owner: ArmillaryCore::InferenceOwner::Call(&Call),
+                    Messages: &Messages,
+                    Tools: &Tools,
+                    Remaining,
                 },
-                &events,
+                &Events,
             )
             .await?;
-        let reply = outcome.output.message;
-        let blocks: Vec<_> = reply
-            .blocks
+        let Reply = Outcome.Output.Message;
+        let Blocks: Vec<_> = Reply
+            .Blocks
             .iter()
-            .filter(|block| block.kind != "artifact")
+            .filter(|Block| Block.Kind != "Artifact")
             .cloned()
             .collect();
         Ok(ModelCallSettlement {
-            status: ModelCallStatus::Completed,
-            output: (!blocks.is_empty()).then(|| ModelCallMessage {
-                role: "assistant".into(),
-                blocks,
+            Status: ModelCallStatus::Completed,
+            Output: (!Blocks.is_empty()).then(|| ModelCallMessage {
+                Role: "Assistant".into(),
+                Blocks,
             }),
-            stopReason: None,
-            usage: outcome.attempt.usage,
-            cost: outcome.attempt.costs.into_iter().flatten().next(),
-            error: None,
-            reply: Some(reply),
+            StopReason: None,
+            Usage: Outcome.Attempt.Usage,
+            Cost: Outcome.Attempt.Costs.into_iter().flatten().next(),
+            Error: None,
+            Reply: Some(Reply),
         })
     }
 }
 
 /// The output limit a request admits within the model's contract.
-fn admittedOutput(request: &ModelCallRequest, seen: &ModelContract) -> Result<u64> {
-    match request.maxOutputTokens {
-        Some(limit) if limit > seen.maxOutputTokens => Err(Fault::new(
-            "request.invalid",
-            "maxOutputTokens exceeds the model's output limit",
+fn AdmittedOutput(Request: &ModelCallRequest, Seen: &ModelContract) -> Result<u64> {
+    match Request.MaxOutputTokens {
+        Some(Limit) if Limit > Seen.MaxOutputTokens => Err(Fault::New(
+            "Request.Invalid",
+            "MaxOutputTokens exceeds the model's output limit",
         )
-        .param("maximum", seen.maxOutputTokens)),
-        Some(limit) => Ok(limit),
-        None => Ok(seen.maxOutputTokens),
+        .Param("Maximum", Seen.MaxOutputTokens)),
+        Some(Limit) => Ok(Limit),
+        None => Ok(Seen.MaxOutputTokens),
     }
 }
 
-fn callContext(
-    principal: &str,
-    callId: &str,
-    model: &ResolvedModel,
-    request: &ModelCallRequest,
-    lineage: &[ArmillaryStore::CallTurn],
-    control: Arc<Control>,
+fn CallContext(
+    Principal: &str,
+    CallId: &str,
+    Model: &ResolvedModel,
+    Request: &ModelCallRequest,
+    Lineage: &[ArmillaryStore::CallTurn],
+    Control: Arc<Control>,
 ) -> CallContext {
     CallContext {
-        principalId: principal.into(),
-        callId: callId.into(),
-        binding: model.binding.clone(),
-        instance: model.instance.clone(),
-        controls: request.controls.clone(),
-        system: request.system.clone(),
-        control,
-        outputSchema: request.outputSchema.clone(),
-        lineage: lineage.iter().map(|turn| turn.id.clone()).collect(),
+        PrincipalId: Principal.into(),
+        CallId: CallId.into(),
+        Binding: Model.Binding.clone(),
+        Instance: Model.Instance.clone(),
+        Controls: Request.Controls.clone(),
+        System: Request.System.clone(),
+        Control,
+        OutputSchema: Request.OutputSchema.clone(),
+        Lineage: Lineage.iter().map(|Turn| Turn.Id.clone()).collect(),
     }
 }
 
 /// The conversation of a call: each continued call's messages and reply,
 /// oldest first, then this call's messages.
-fn history(
-    lineage: &[ArmillaryStore::CallTurn],
-    callId: &str,
-    request: &ModelCallRequest,
+fn History(
+    Lineage: &[ArmillaryStore::CallTurn],
+    CallId: &str,
+    Request: &ModelCallRequest,
 ) -> Vec<Message> {
-    let mut messages = Vec::new();
-    for turn in lineage {
-        messages.extend(
-            turn.request
-                .messages
+    let mut Messages = Vec::new();
+    for Turn in Lineage {
+        Messages.extend(
+            Turn.Request
+                .Messages
                 .iter()
                 .enumerate()
-                .map(|(index, value)| message(&turn.id, index, value)),
+                .map(|(Index, Value)| Message(&Turn.Id, Index, Value)),
         );
-        messages.push(turn.reply.clone());
+        Messages.push(Turn.Reply.clone());
     }
-    messages.extend(
-        request
-            .messages
+    Messages.extend(
+        Request
+            .Messages
             .iter()
             .enumerate()
-            .map(|(index, value)| message(callId, index, value)),
+            .map(|(Index, Value)| Message(CallId, Index, Value)),
     );
-    messages
+    Messages
 }
 
 /// How many live deltas a slow subscriber may lag before it misses some;
 /// the terminal event carries the complete output either way.
-const LIVE_DELTAS: usize = 1024;
+const LiveDeltas: usize = 1024;
 
 /// A model call running in this Host: its control and its live deltas.
 pub(crate) struct RunningCall {
-    control: Arc<Control>,
-    deltas: tokio::sync::broadcast::Sender<ModelCallEvent>,
+    Control: Arc<Control>,
+    Deltas: tokio::sync::broadcast::Sender<ModelCallEvent>,
 }
 
 /// Live output of a call. Status events are durable in the Store; output
 /// deltas go only to current subscribers.
 struct CallEvents {
-    deltas: tokio::sync::broadcast::Sender<ModelCallEvent>,
-    sequence: String,
+    Deltas: tokio::sync::broadcast::Sender<ModelCallEvent>,
+    Sequence: String,
     /// The kind of the block the latest delta extended, and its index.
-    block: std::sync::Mutex<Option<(String, u64)>>,
+    Block: std::sync::Mutex<Option<(String, u64)>>,
 }
 #[async_trait::async_trait]
 impl ArmillaryCore::EventSink for CallEvents {
-    async fn emit(&self, kind: &str, payload: Value) -> Result<()> {
-        let kind = match kind {
-            "model.text" => "text",
-            "model.reasoning" => "reasoning",
+    async fn Emit(&self, Kind: &str, Payload: Value) -> Result<()> {
+        let Kind = match Kind {
+            "Model.Text" => "Text",
+            "Model.Reasoning" => "Reasoning",
             _ => return Ok(()),
         };
-        let Some(text) = payload["text"].as_str() else {
+        let Some(Text) = Payload["Text"].as_str() else {
             return Ok(());
         };
-        let block = {
-            let mut current = self
-                .block
+        let Block = {
+            let mut Current = self
+                .Block
                 .lock()
-                .map_err(|_| Fault::new("call.events", "Live output state is unavailable"))?;
-            let index = match current.as_ref() {
-                Some((previous, index)) if previous == kind => *index,
-                Some((_, index)) => index + 1,
+                .map_err(|_| Fault::New("Call.Events", "Live output state is unavailable"))?;
+            let Index = match Current.as_ref() {
+                Some((Previous, Index)) if Previous == Kind => *Index,
+                Some((_, Index)) => Index + 1,
                 None => 0,
             };
-            *current = Some((kind.into(), index));
-            index
+            *Current = Some((Kind.into(), Index));
+            Index
         };
-        let event = ModelCallEvent {
-            sequence: self.sequence.clone(),
-            kind: "output.delta".into(),
-            call: None,
-            delta: Some(ModelCallDelta {
-                block,
-                kind: kind.into(),
-                text: Some(text.into()),
-                toolCallId: None,
-                toolName: None,
-                arguments: None,
+        let Event = ModelCallEvent {
+            Sequence: self.Sequence.clone(),
+            Kind: "Output.Delta".into(),
+            Call: None,
+            Delta: Some(ModelCallDelta {
+                Block,
+                Kind: Kind.into(),
+                Text: Some(Text.into()),
+                ToolCallId: None,
+                ToolName: None,
+                Arguments: None,
             }),
         };
         // A delta without a subscriber reaches nobody; the call's output is
         // complete in its terminal event.
-        if self.deltas.send(event).is_err() {
+        if self.Deltas.send(Event).is_err() {
             return Ok(());
         }
         Ok(())
@@ -879,36 +879,36 @@ mod LiveTests {
     use ArmillaryCore::EventSink;
 
     #[tokio::test]
-    async fn textAndReasoningBecomeNumberedBlocksOfLiveDeltas() {
-        let (deltas, mut receiver) = tokio::sync::broadcast::channel(16);
-        let events = CallEvents {
-            deltas,
-            sequence: "2".into(),
-            block: std::sync::Mutex::new(None),
+    async fn TextAndReasoningBecomeNumberedBlocksOfLiveDeltas() {
+        let (Deltas, mut Receiver) = tokio::sync::broadcast::channel(16);
+        let Events = CallEvents {
+            Deltas,
+            Sequence: "2".into(),
+            Block: std::sync::Mutex::new(None),
         };
-        for (kind, text) in [
-            ("model.reasoning", "think"),
-            ("model.reasoning", "ing"),
-            ("extension.model.request", "ignored"),
-            ("model.text", "Hello"),
-            ("model.text", " there"),
+        for (Kind, Text) in [
+            ("Model.Reasoning", "think"),
+            ("Model.Reasoning", "ing"),
+            ("Extension.Model.Request", "ignored"),
+            ("Model.Text", "Hello"),
+            ("Model.Text", " there"),
         ] {
-            events.emit(kind, json!({"text": text})).await.unwrap();
+            Events.Emit(Kind, json!({"Text": Text})).await.unwrap();
         }
-        let mut seen = Vec::new();
-        while let Ok(event) = receiver.try_recv() {
-            assert_eq!(event.sequence, "2");
-            assert_eq!(event.kind, "output.delta");
-            let delta = event.delta.unwrap();
-            seen.push((delta.block, delta.kind, delta.text.unwrap()));
+        let mut Seen = Vec::new();
+        while let Ok(Event) = Receiver.try_recv() {
+            assert_eq!(Event.Sequence, "2");
+            assert_eq!(Event.Kind, "Output.Delta");
+            let Delta = Event.Delta.unwrap();
+            Seen.push((Delta.Block, Delta.Kind, Delta.Text.unwrap()));
         }
         assert_eq!(
-            seen,
+            Seen,
             [
-                (0, "reasoning".to_string(), "think".to_string()),
-                (0, "reasoning".into(), "ing".into()),
-                (1, "text".into(), "Hello".into()),
-                (1, "text".into(), " there".into()),
+                (0, "Reasoning".to_string(), "think".to_string()),
+                (0, "Reasoning".into(), "ing".into()),
+                (1, "Text".into(), "Hello".into()),
+                (1, "Text".into(), " there".into()),
             ]
         );
     }

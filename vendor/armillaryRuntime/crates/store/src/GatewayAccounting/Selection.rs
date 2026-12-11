@@ -1,204 +1,204 @@
 use super::*;
 use ArmillaryCore::Gateway::Selection::{ModelChoice, ModelSelection, SelectionIntent};
 
-pub(crate) async fn load(
-    transaction: &mut Transaction<'_, Sqlite>,
-    id: &str,
+pub(crate) async fn Load(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
 ) -> Result<ModelSelection> {
-    let body: Option<String> =
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayModelSelections WHERE Id=?")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    decode(&body.ok_or_else(|| {
-        Fault::new(
-            "gateway.selectionMissing",
+            .map_err(Database)?;
+    Decode(&Body.ok_or_else(|| {
+        Fault::New(
+            "Gateway.SelectionMissing",
             "Model selection is not accepted",
         )
     })?)
 }
-fn authorityIntent(
-    intent: &SelectionIntent,
-    authority: &DispatchAuthority,
+fn AuthorityIntent(
+    Intent: &SelectionIntent,
+    Authority: &DispatchAuthority,
 ) -> Result<GatewayCallIntent> {
-    if intent.owner != authority.owner {
-        return Err(invalid("Model selection owner differs"));
+    if Intent.Owner != Authority.Owner {
+        return Err(Invalid("Model selection owner differs"));
     }
     Ok(GatewayCallIntent {
-        callId: intent.id.clone(),
-        owner: intent.owner.clone(),
-        consumer: "modelSelection".into(),
-        purpose: GatewayPurpose::Generate,
-        requestDigest: intent.requestDigest.clone(),
-        createdAtUnixMs: intent.createdAtUnixMs,
-        executionFence: authority.fence.clone(),
+        CallId: Intent.Id.clone(),
+        Owner: Intent.Owner.clone(),
+        Consumer: "ModelSelection".into(),
+        Purpose: GatewayPurpose::Generate,
+        RequestDigest: Intent.RequestDigest.clone(),
+        CreatedAtUnixMs: Intent.CreatedAtUnixMs,
+        ExecutionFence: Authority.Fence.clone(),
     })
 }
-pub(super) async fn validateChoice(
-    transaction: &mut Transaction<'_, Sqlite>,
-    call: &CallRecord,
-    decision: &GatewayRouteDecision,
+pub(super) async fn ValidateChoice(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Call: &CallRecord,
+    Decision: &GatewayRouteDecision,
 ) -> Result<()> {
-    if let Some(id) = &call.spec.selectionId {
-        let record = load(transaction, id).await?;
-        let choice = record
-            .choice
+    if let Some(Id) = &Call.Spec.SelectionId {
+        let Record = Load(Transaction, Id).await?;
+        let Choice = Record
+            .Choice
             .as_ref()
-            .ok_or_else(|| invalid("Selection is not frozen"))?;
-        if record.intent.owner != call.spec.intent.owner
-            || Some(&record.intent.route) != call.spec.route.as_ref()
-            || record.ordinal != decision.selectionOrdinal
-            || choice.target != decision.target
-            || choice.candidates != decision.candidates
+            .ok_or_else(|| Invalid("Selection is not frozen"))?;
+        if Record.Intent.Owner != Call.Spec.Intent.Owner
+            || Some(&Record.Intent.Route) != Call.Spec.Route.as_ref()
+            || Record.Ordinal != Decision.SelectionOrdinal
+            || Choice.Target != Decision.Target
+            || Choice.Candidates != Decision.Candidates
         {
-            return Err(invalid("Attempt changed its accepted model-turn selection"));
+            return Err(Invalid("Attempt changed its accepted model-turn selection"));
         }
     }
     Ok(())
 }
 impl Store {
-    pub async fn validateGatewayRouteSnapshot(
+    pub async fn ValidateGatewayRouteSnapshot(
         &self,
-        snapshot: &GatewayRouteSnapshot,
+        Snapshot: &GatewayRouteSnapshot,
     ) -> Result<()> {
-        validateSnapshot(snapshot)?;
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        validatePublishedRoute(&mut transaction, snapshot).await
+        ValidateSnapshot(Snapshot)?;
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        ValidatePublishedRoute(&mut Transaction, Snapshot).await
     }
-    pub async fn modelSelection(&self, id: &str) -> Result<ModelSelection> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        load(&mut transaction, id).await
+    pub async fn ModelSelection(&self, Id: &str) -> Result<ModelSelection> {
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        Load(&mut Transaction, Id).await
     }
-    pub async fn acceptModelSelection(
+    pub async fn AcceptModelSelection(
         &self,
-        intent: &SelectionIntent,
-        authority: &DispatchAuthority,
+        Intent: &SelectionIntent,
+        Authority: &DispatchAuthority,
     ) -> Result<ModelSelection> {
-        if intent.id.is_empty()
-            || intent.id.len() > 128
-            || intent.slot.is_empty()
-            || intent.slot.len() > 128
+        if Intent.Id.is_empty()
+            || Intent.Id.len() > 128
+            || Intent.Slot.is_empty()
+            || Intent.Slot.len() > 128
         {
-            return Err(invalid("Invalid model selection identity"));
+            return Err(Invalid("Invalid model selection identity"));
         }
-        validateSnapshot(&intent.route)?;
-        let owner = authorityIntent(intent, authority)?;
-        ValidateDocument("GatewayCallIntent", &json!(owner)).map_err(invalid)?;
-        let mut immutable = json!(intent);
-        immutable
+        ValidateSnapshot(&Intent.Route)?;
+        let Owner = AuthorityIntent(Intent, Authority)?;
+        ValidateDocument("GatewayCallIntent", &json!(Owner)).map_err(Invalid)?;
+        let mut Immutable = json!(Intent);
+        Immutable
             .as_object_mut()
             .expect("selection object")
-            .remove("createdAtUnixMs");
-        let request = bounded(&immutable, crate::Limits::GATEWAY_RECORD_BYTES)?;
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+            .remove("CreatedAtUnixMs");
+        let Request = Bounded(&Immutable, crate::Limits::GatewayRecordBytes)?;
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        Execution::authorize(&mut transaction, &owner, Some(&intent.route.route.id)).await?;
-        if let Some(row) = sqlx::query("SELECT Request,Body FROM GatewayModelSelections WHERE Id=?")
-            .bind(&intent.id)
-            .fetch_optional(&mut **transaction)
+            .map_err(Database)?;
+        Execution::Authorize(&mut Transaction, &Owner, Some(&Intent.Route.Route.Id)).await?;
+        if let Some(Row) = sqlx::query("SELECT Request,Body FROM GatewayModelSelections WHERE Id=?")
+            .bind(&Intent.Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
         {
-            if row.get::<String, _>("Request") != request {
-                return Err(Fault::new(
-                    "gateway.selectionConflict",
+            if Row.get::<String, _>("Request") != Request {
+                return Err(Fault::New(
+                    "Gateway.SelectionConflict",
                     "Selection has a different accepted configuration",
                 ));
             }
-            return decode(row.get("Body"));
+            return Decode(Row.get("Body"));
         }
-        validatePublishedRoute(&mut transaction, &intent.route).await?;
-        let record = ModelSelection {
-            intent: intent.clone(),
-            ordinal: allocateRouteOrdinal(&mut transaction, &intent.route).await?,
-            choice: None,
+        ValidatePublishedRoute(&mut Transaction, &Intent.Route).await?;
+        let Record = ModelSelection {
+            Intent: Intent.clone(),
+            Ordinal: AllocateRouteOrdinal(&mut Transaction, &Intent.Route).await?,
+            Choice: None,
         };
         sqlx::query("INSERT INTO GatewayModelSelections(Id,Request,Body) VALUES(?,?,?)")
-            .bind(&intent.id)
-            .bind(request)
-            .bind(bounded(&record, crate::Limits::GATEWAY_RECORD_BYTES)?)
-            .execute(&mut **transaction)
+            .bind(&Intent.Id)
+            .bind(Request)
+            .bind(Bounded(&Record, crate::Limits::GatewayRecordBytes)?)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(record)
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Record)
     }
-    pub async fn freezeModelSelection(
+    pub async fn FreezeModelSelection(
         &self,
-        id: &str,
-        choice: &ModelChoice,
-        authority: &DispatchAuthority,
+        Id: &str,
+        Choice: &ModelChoice,
+        Authority: &DispatchAuthority,
     ) -> Result<ModelSelection> {
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let mut record = load(&mut transaction, id).await?;
-        Execution::authorize(
-            &mut transaction,
-            &authorityIntent(&record.intent, authority)?,
-            Some(&record.intent.route.route.id),
+            .map_err(Database)?;
+        let mut Record = Load(&mut Transaction, Id).await?;
+        Execution::Authorize(
+            &mut Transaction,
+            &AuthorityIntent(&Record.Intent, Authority)?,
+            Some(&Record.Intent.Route.Route.Id),
         )
         .await?;
-        if record.choice.is_some() {
-            return Ok(record);
+        if Record.Choice.is_some() {
+            return Ok(Record);
         }
-        let target = record
-            .intent
-            .route
-            .targets
+        let Target = Record
+            .Intent
+            .Route
+            .Targets
             .iter()
-            .find(|target| targetIdentity(target) == choice.target)
-            .ok_or_else(|| invalid("Selection target is outside its frozen route"))?;
-        let policy = instancePolicy(target);
-        let intent = authorityIntent(&record.intent, authority)?;
-        let decision = GatewayRouteDecision {
-            selectionId: Some(id.into()),
-            callId: id.into(),
-            attemptId: id.into(),
-            consumer: intent.consumer.clone(),
-            route: Some(version(
-                &record.intent.route.route.id,
-                record.intent.route.route.revision,
+            .find(|Target| TargetIdentity(Target) == Choice.Target)
+            .ok_or_else(|| Invalid("Selection target is outside its frozen route"))?;
+        let Policy = InstancePolicy(Target);
+        let Intent = AuthorityIntent(&Record.Intent, Authority)?;
+        let Decision = GatewayRouteDecision {
+            SelectionId: Some(Id.into()),
+            CallId: Id.into(),
+            AttemptId: Id.into(),
+            Consumer: Intent.Consumer.clone(),
+            Route: Some(Version(
+                &Record.Intent.Route.Route.Id,
+                Record.Intent.Route.Route.Revision,
             )),
-            policy: Some(version(
-                &record.intent.route.policy.id,
-                record.intent.route.policy.revision,
+            Policy: Some(Version(
+                &Record.Intent.Route.Policy.Id,
+                Record.Intent.Route.Policy.Revision,
             )),
-            target: choice.target.clone(),
-            instancePolicy: Some(version(&policy.id, policy.revision)),
-            selectionOrdinal: record.ordinal,
-            candidates: choice.candidates.clone(),
-            decidedAtUnixMs: choice.decidedAtUnixMs,
+            Target: Choice.Target.clone(),
+            InstancePolicy: Some(Version(&Policy.Id, Policy.Revision)),
+            SelectionOrdinal: Record.Ordinal,
+            Candidates: Choice.Candidates.clone(),
+            DecidedAtUnixMs: Choice.DecidedAtUnixMs,
         };
         // Reuse the exact closure/evidence invariants; this does not create an attempt.
-        validateDecision(
+        ValidateDecision(
             &CallRecord {
-                spec: CallSpec {
-                    selectionId: Some(id.into()),
-                    intent,
-                    route: Some(record.intent.route.clone()),
-                    fixedTarget: None,
+                Spec: CallSpec {
+                    SelectionId: Some(Id.into()),
+                    Intent,
+                    Route: Some(Record.Intent.Route.clone()),
+                    FixedTarget: None,
                 },
-                ordinal: record.ordinal,
-                workspaceId: None,
+                Ordinal: Record.Ordinal,
+                WorkspaceId: None,
             },
-            &decision,
+            &Decision,
         )?;
-        currentTarget(&mut transaction, &decision).await?;
-        record.choice = Some(choice.clone());
+        CurrentTarget(&mut Transaction, &Decision).await?;
+        Record.Choice = Some(Choice.clone());
         sqlx::query("UPDATE GatewayModelSelections SET Body=? WHERE Id=?")
-            .bind(bounded(&record, crate::Limits::GATEWAY_RECORD_BYTES)?)
-            .bind(id)
-            .execute(&mut **transaction)
+            .bind(Bounded(&Record, crate::Limits::GatewayRecordBytes)?)
+            .bind(Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(record)
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Record)
     }
 }

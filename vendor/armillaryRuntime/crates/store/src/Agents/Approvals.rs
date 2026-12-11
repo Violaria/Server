@@ -1,257 +1,257 @@
 use super::AgentWrites::SessionAgentJournal;
 use super::*;
 
-pub(crate) fn view(row: &SqliteRow) -> Result<AgentApprovalView> {
-    let body: Value = decode(row.get("Body"))?;
-    let (decider, judgment) = crate::ApprovalModes::rowDecision(row)?;
-    let (call, status) = (decode(row.get("Body"))?, row.get::<String, _>("State"));
-    let (preview, hook) = (storedPreview(&body)?, crate::Hooks::rowNotice(row)?);
-    let request = crate::PermissionRules::Request {
-        call: &call,
-        preview: preview.as_ref(),
-        hook: hook.as_ref(),
+pub(crate) fn View(Row: &SqliteRow) -> Result<AgentApprovalView> {
+    let Body: Value = Decode(Row.get("Body"))?;
+    let (Decider, Judgment) = crate::ApprovalModes::RowDecision(Row)?;
+    let (Call, Status) = (Decode(Row.get("Body"))?, Row.get::<String, _>("State"));
+    let (Preview, Hook) = (StoredPreview(&Body)?, crate::Hooks::RowNotice(Row)?);
+    let Request = crate::PermissionRules::Request {
+        Call: &Call,
+        Preview: Preview.as_ref(),
+        Hook: Hook.as_ref(),
     };
     Ok(AgentApprovalView {
-        suggestedRules: request.suggestion(&status),
-        id: row.get("Id"),
-        sessionId: row.get("SessionId"),
-        agentId: row.get("AgentId"),
-        executionId: row.get("ExecutionId"),
-        epoch: row.get::<i64, _>("Epoch") as u64,
-        call,
-        status,
-        preview,
-        decider,
-        judgment,
-        hook,
+        SuggestedRules: Request.Suggestion(&Status),
+        Id: Row.get("Id"),
+        SessionId: Row.get("SessionId"),
+        AgentId: Row.get("AgentId"),
+        ExecutionId: Row.get("ExecutionId"),
+        Epoch: Row.get::<i64, _>("Epoch") as u64,
+        Call,
+        Status,
+        Preview,
+        Decider,
+        Judgment,
+        Hook,
     })
 }
 impl Store {
-    pub async fn agentApproval(
+    pub async fn AgentApproval(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        id: &str,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Id: &str,
     ) -> Result<AgentApprovalView> {
-        let row = sqlx::query("SELECT * FROM AgentApprovals WHERE Id=? AND SessionId=? AND AgentId=? AND ExecutionId=?")
-            .bind(id).bind(session).bind(agent).bind(execution).fetch_optional(&self.pool).await.map_err(database)?.ok_or_else(notFound)?;
-        view(&row)
+        let Row = sqlx::query("SELECT * FROM AgentApprovals WHERE Id=? AND SessionId=? AND AgentId=? AND ExecutionId=?")
+            .bind(Id).bind(Session).bind(Agent).bind(Execution).fetch_optional(&self.Pool).await.map_err(Database)?.ok_or_else(NotFound)?;
+        View(&Row)
     }
-    pub async fn decideAgentApproval(
+    pub async fn DecideAgentApproval(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        id: &str,
-        request: &ApprovalDecision,
-        grant: Option<&RuleGrant<'_>>,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Id: &str,
+        Request: &ApprovalDecision,
+        Grant: Option<&RuleGrant<'_>>,
     ) -> Result<AgentApprovalView> {
-        let decision = request.decision.as_str();
-        let previewDigest = request.previewDigest.as_deref();
-        if !["approve", "deny"].contains(&decision) {
-            return Err(Fault::new("approval.decision", "Expected approve or deny"));
+        let Decision = Request.Decision.as_str();
+        let PreviewDigest = Request.PreviewDigest.as_deref();
+        if !["Approve", "Deny"].contains(&Decision) {
+            return Err(Fault::New("Approval.Decision", "Expected approve or deny"));
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        sessionTransaction(&mut transaction, session, false).await?;
-        let executionView =
-            executionTransaction(&mut transaction, session, agent, execution).await?;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        SessionTransaction(&mut Transaction, Session, false).await?;
+        let ExecutionView =
+            ExecutionTransaction(&mut Transaction, Session, Agent, Execution).await?;
         if !matches!(
-            executionView.state,
+            ExecutionView.State,
             AgentExecutionState::Running | AgentExecutionState::Queued
-        ) || DateTime::parse_from_rfc3339(&executionView.deadlineAt).map_err(database)?
-            <= instant()
+        ) || DateTime::parse_from_rfc3339(&ExecutionView.DeadlineAt).map_err(Database)?
+            <= Instant()
         {
-            return Err(Fault::new(
-                "approval.expired",
+            return Err(Fault::New(
+                "Approval.Expired",
                 "Approval execution is inactive or expired",
             ));
         }
-        let row = sqlx::query("SELECT a.* FROM AgentApprovals a JOIN AgentExecutions e ON e.Id=a.ExecutionId AND e.AgentId=a.AgentId AND e.SessionId=a.SessionId AND e.Epoch=a.Epoch WHERE a.Id=? AND a.SessionId=? AND a.AgentId=? AND a.ExecutionId=? AND a.State='pending' AND a.Consumed=0 AND NOT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=e.Id) AND (e.State='running' OR EXISTS(SELECT 1 FROM AgentApprovalTurns t WHERE t.ExecutionId=e.Id AND t.CallId=a.CallId))")
-            .bind(id).bind(session).bind(agent).bind(execution).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(|| Fault::new("approval.expired", "Approval no longer belongs to this live execution"))?;
-        let mut value = view(&row)?;
-        if decision == "approve"
-            && value
-                .preview
+        let Row = sqlx::query("SELECT a.* FROM AgentApprovals a JOIN AgentExecutions e ON e.Id=a.ExecutionId AND e.AgentId=a.AgentId AND e.SessionId=a.SessionId AND e.Epoch=a.Epoch WHERE a.Id=? AND a.SessionId=? AND a.AgentId=? AND a.ExecutionId=? AND a.State='Pending' AND a.Consumed=0 AND NOT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=e.Id) AND (e.State='Running' OR EXISTS(SELECT 1 FROM AgentApprovalTurns t WHERE t.ExecutionId=e.Id AND t.CallId=a.CallId))")
+            .bind(Id).bind(Session).bind(Agent).bind(Execution).fetch_optional(&mut **Transaction).await.map_err(Database)?.ok_or_else(|| Fault::New("Approval.Expired", "Approval no longer belongs to this live execution"))?;
+        let mut Value = View(&Row)?;
+        if Decision == "Approve"
+            && Value
+                .Preview
                 .as_ref()
-                .is_some_and(|preview| Some(preview.Digest()) != previewDigest)
+                .is_some_and(|Preview| Some(Preview.Digest()) != PreviewDigest)
         {
-            return Err(Fault::new(
-                "approval.previewMismatch",
+            return Err(Fault::New(
+                "Approval.PreviewMismatch",
                 "Approval must acknowledge the displayed preview digest",
             ));
         }
-        let suggestion = value.suggestedRules.take();
-        value.status = if decision == "approve" {
-            "approved"
+        let Suggestion = Value.SuggestedRules.take();
+        Value.Status = if Decision == "Approve" {
+            "Approved"
         } else {
-            "denied"
+            "Denied"
         }
         .into();
-        value.decider = crate::ApprovalModes::manualDecider()?;
+        Value.Decider = crate::ApprovalModes::ManualDecider()?;
         sqlx::query(
-            "UPDATE ExecutionApprovals SET Decider=?,State=? WHERE OwnerKind='agent' AND Id=?",
+            "UPDATE ExecutionApprovals SET Decider=?,State=? WHERE OwnerKind='Agent' AND Id=?",
         )
-        .bind(value.decider.as_ref().map(encode).transpose()?)
-        .bind(&value.status)
-        .bind(id)
-        .execute(&mut **transaction)
+        .bind(Value.Decider.as_ref().map(Encode).transpose()?)
+        .bind(&Value.Status)
+        .bind(Id)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-        notice(&mut transaction, session, "approval.decided", json!(value)).await?;
-        if let Some(grant) = grant.filter(|_| decision == "approve") {
-            crate::PermissionRules::grantTransaction(&mut transaction, session, suggestion, grant)
+        .map_err(Database)?;
+        Notice(&mut Transaction, Session, "Approval.Decided", json!(Value)).await?;
+        if let Some(Grant) = Grant.filter(|_| Decision == "Approve") {
+            crate::PermissionRules::GrantTransaction(&mut Transaction, Session, Suggestion, Grant)
                 .await?;
         }
-        transaction.commit().await.map_err(database)?;
-        Ok(value)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Value)
     }
 }
 impl SessionAgentJournal {
-    pub(super) async fn requestApproval(
+    pub(super) async fn RequestApproval(
         &self,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        attributes: &ToolAttributes,
-        notes: ArmillaryCore::ApprovalNotes<'_>,
-        cancel: &CancellationToken,
-        turn: Option<(&SessionSnapshot, &[ToolCall])>,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Attributes: &ToolAttributes,
+        Notes: ArmillaryCore::ApprovalNotes<'_>,
+        Cancel: &CancellationToken,
+        Turn: Option<(&SessionSnapshot, &[ToolCall])>,
     ) -> Result<bool> {
-        let hook = notes.hook;
-        attributes.requireDelegable(&call.name)?;
-        let body = preparedBody(call, preview)?;
-        ArmillaryCore::Workflow::bounded(&body)?;
-        let effect = &self
-            .snapshot
-            .toolDefinitions
+        let Hook = Notes.Hook;
+        Attributes.RequireDelegable(&Call.Name)?;
+        let Body = PreparedBody(Call, Preview)?;
+        ArmillaryCore::Workflow::Bounded(&Body)?;
+        let Effect = &self
+            .Snapshot
+            .ToolDefinitions
             .iter()
-            .find(|definition| definition.name == call.name)
-            .ok_or_else(|| Fault::new("agent.permission", "Tool is not pinned"))?
-            .sideEffect;
-        if attributes.gatesDelegatedEffect(effect) && preview.is_none() {
-            return Err(Fault::new(
-                "agent.preview",
+            .find(|Definition| Definition.Name == Call.Name)
+            .ok_or_else(|| Fault::New("Agent.Permission", "Tool is not pinned"))?
+            .SideEffect;
+        if Attributes.GatesDelegatedEffect(Effect) && Preview.is_none() {
+            return Err(Fault::New(
+                "Agent.Preview",
                 "Effect requires a prepared preview",
             ));
         }
-        let key = loop {
-            self.ready().await?;
-            let mut transaction = self
-                .store
-                .write
-                .begin(&self.store.pool)
+        let Key = loop {
+            self.Ready().await?;
+            let mut Transaction = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
                 .await
-                .map_err(database)?;
-            if let Err(error) = self.guard(&mut transaction).await {
-                if error.code == "agent.paused" {
+                .map_err(Database)?;
+            if let Err(Error) = self.Guard(&mut Transaction).await {
+                if Error.Code == "Agent.Paused" {
                     continue;
                 }
-                return Err(error);
+                return Err(Error);
             }
             if self
-                .scope()
-                .ensureCall(&mut transaction, call, self.epoch, attributes.capture)
+                .Scope()
+                .EnsureCall(&mut Transaction, Call, self.Epoch, Attributes.Capture)
                 .await?
                 .is_some()
             {
-                return Err(Fault::new(
-                    "agent.state",
+                return Err(Fault::New(
+                    "Agent.State",
                     "Confirmed tool result must be reused without approval",
                 ));
             }
-            if let Some((snapshot, calls)) = turn {
+            if let Some((Snapshot, Calls)) = Turn {
                 sqlx::query("INSERT INTO AgentApprovalTurns(ExecutionId,CallId,Calls,Snapshot) VALUES(?,?,?,?) ON CONFLICT(ExecutionId) DO UPDATE SET CallId=excluded.CallId,Calls=excluded.Calls,Snapshot=excluded.Snapshot")
-                    .bind(&self.execution).bind(&call.id).bind(encode(&calls)?).bind(encode(snapshot)?).execute(&mut **transaction).await.map_err(database)?;
+                    .bind(&self.Execution).bind(&Call.Id).bind(Encode(&Calls)?).bind(Encode(Snapshot)?).execute(&mut **Transaction).await.map_err(Database)?;
             }
-            let prior=sqlx::query("SELECT Id,Body,State,Hook FROM AgentApprovals WHERE AgentId=? AND ExecutionId=? AND CallId=? AND Epoch=? AND State!='expired'")
-                .bind(&self.agent).bind(&self.execution).bind(&call.id).bind(self.epoch as i64).fetch_optional(&mut **transaction).await.map_err(database)?;
-            let stale = prior.is_some();
-            if let Some(row) = prior {
-                let key: String = row.get("Id");
-                if row.get::<&str, _>("State") == "denied"
-                    || (row.get::<String, _>("Body") == encode(&body)?
-                        && crate::Hooks::rowNotice(&row)?.as_ref() == hook)
+            let Prior=sqlx::query("SELECT Id,Body,State,Hook FROM AgentApprovals WHERE AgentId=? AND ExecutionId=? AND CallId=? AND Epoch=? AND State!='Expired'")
+                .bind(&self.Agent).bind(&self.Execution).bind(&Call.Id).bind(self.Epoch as i64).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+            let Stale = Prior.is_some();
+            if let Some(Row) = Prior {
+                let Key: String = Row.get("Id");
+                if Row.get::<&str, _>("State") == "Denied"
+                    || (Row.get::<String, _>("Body") == Encode(&Body)?
+                        && crate::Hooks::RowNotice(&Row)?.as_ref() == Hook)
                 {
-                    transaction.commit().await.map_err(database)?;
-                    break key;
+                    Transaction.Commit().await.map_err(Database)?;
+                    break Key;
                 }
                 sqlx::query(
-                    "UPDATE ExecutionApprovals SET State='expired' WHERE Id=? AND Consumed=0",
+                    "UPDATE ExecutionApprovals SET State='Expired' WHERE Id=? AND Consumed=0",
                 )
-                .bind(&key)
-                .execute(&mut **transaction)
+                .bind(&Key)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
             }
-            let key = id();
-            let request = crate::PermissionRules::Request {
-                call,
-                preview,
-                hook,
+            let Key = Id();
+            let Request = crate::PermissionRules::Request {
+                Call,
+                Preview,
+                Hook,
             };
-            let raised = crate::ApprovalModes::raised(
-                &mut transaction,
-                &self.session,
-                &request,
-                notes.judgment,
-                stale,
+            let Raised = crate::ApprovalModes::Raised(
+                &mut Transaction,
+                &self.Session,
+                &Request,
+                Notes.Judgment,
+                Stale,
             )
             .await?;
-            let state = raised.state();
-            sqlx::query("INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,AgentId,ExecutionId,Epoch,CallId,Body,State,Decider,Hook) VALUES('agent',?,?,?,?,?,?,?,?,?,?)")
-                .bind(&key).bind(&self.session).bind(&self.agent).bind(&self.execution).bind(self.epoch as i64).bind(&call.id).bind(encode(&body)?).bind(state).bind(raised.decider.as_ref().map(encode).transpose()?).bind(hook.map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
-            sqlx::query("UPDATE AgentActivities SET SideEffect=?,Preview=?,ApprovalId=?,Attempt=?,State='running' WHERE AgentId=? AND ExecutionId=? AND Kind='tool' AND Id=? AND Dispatched=0 AND Result IS NULL")
-                .bind(wire(effect)?).bind(preview.map(encode).transpose()?).bind(&key).bind(self.epoch as i64).bind(&self.agent).bind(&self.execution).bind(&call.id).execute(&mut **transaction).await.map_err(database)?;
-            let (decider, judgment) = raised.shown();
-            let value = AgentApprovalView {
-                id: key.clone(),
-                sessionId: self.session.clone(),
-                agentId: self.agent.clone(),
-                executionId: self.execution.clone(),
-                epoch: self.epoch,
-                call: call.clone(),
-                status: state.into(),
-                preview: preview.cloned(),
-                decider,
-                judgment,
-                hook: hook.cloned(),
-                suggestedRules: request.suggestion(state),
+            let State = Raised.State();
+            sqlx::query("INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,AgentId,ExecutionId,Epoch,CallId,Body,State,Decider,Hook) VALUES('Agent',?,?,?,?,?,?,?,?,?,?)")
+                .bind(&Key).bind(&self.Session).bind(&self.Agent).bind(&self.Execution).bind(self.Epoch as i64).bind(&Call.Id).bind(Encode(&Body)?).bind(State).bind(Raised.Decider.as_ref().map(Encode).transpose()?).bind(Hook.map(Encode).transpose()?).execute(&mut **Transaction).await.map_err(Database)?;
+            sqlx::query("UPDATE AgentActivities SET SideEffect=?,Preview=?,ApprovalId=?,Attempt=?,State='Running' WHERE AgentId=? AND ExecutionId=? AND Kind='Tool' AND Id=? AND Dispatched=0 AND Result IS NULL")
+                .bind(Wire(Effect)?).bind(Preview.map(Encode).transpose()?).bind(&Key).bind(self.Epoch as i64).bind(&self.Agent).bind(&self.Execution).bind(&Call.Id).execute(&mut **Transaction).await.map_err(Database)?;
+            let (Decider, Judgment) = Raised.Shown();
+            let Value = AgentApprovalView {
+                Id: Key.clone(),
+                SessionId: self.Session.clone(),
+                AgentId: self.Agent.clone(),
+                ExecutionId: self.Execution.clone(),
+                Epoch: self.Epoch,
+                Call: Call.clone(),
+                Status: State.into(),
+                Preview: Preview.cloned(),
+                Decider,
+                Judgment,
+                Hook: Hook.cloned(),
+                SuggestedRules: Request.Suggestion(State),
             };
-            notice(
-                &mut transaction,
-                &self.session,
-                "approval.requested",
-                json!(value),
+            Notice(
+                &mut Transaction,
+                &self.Session,
+                "Approval.Requested",
+                json!(Value),
             )
             .await?;
-            self.activityNotice(&mut transaction, "tool", &call.id)
+            self.ActivityNotice(&mut Transaction, "Tool", &Call.Id)
                 .await?;
-            transaction.commit().await.map_err(database)?;
-            break key;
+            Transaction.Commit().await.map_err(Database)?;
+            break Key;
         };
-        let mut approvals = self.store.subscribe(Topic::Approvals).await?;
+        let mut Approvals = self.Store.Subscribe(Topic::Approvals).await?;
         loop {
             // Also checks owner epoch and deadline; paused Sessions may still approve but cannot dispatch.
-            let mut transaction = self.store.pool.begin().await.map_err(database)?;
-            match self.guard(&mut transaction).await {
+            let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+            match self.Guard(&mut Transaction).await {
                 Ok(_) => {}
-                Err(error) if error.code == "agent.paused" => {}
-                Err(error) => return Err(error),
+                Err(Error) if Error.Code == "Agent.Paused" => {}
+                Err(Error) => return Err(Error),
             }
-            drop(transaction);
+            drop(Transaction);
             match self
-                .store
-                .agentApproval(&self.session, &self.agent, &self.execution, &key)
+                .Store
+                .AgentApproval(&self.Session, &self.Agent, &self.Execution, &Key)
                 .await?
-                .status
+                .Status
                 .as_str()
             {
-                "approved" => return Ok(true),
-                "denied" => return Ok(false),
-                "pending" => {}
-                _ => return Err(Fault::new("approval.expired", "Agent approval expired")),
+                "Approved" => return Ok(true),
+                "Denied" => return Ok(false),
+                "Pending" => {}
+                _ => return Err(Fault::New("Approval.Expired", "Agent approval expired")),
             }
-            tokio::select! { _=cancel.cancelled()=>return Err(Fault::cancelled()), _=self.cancel.cancelled()=>return Err(Fault::cancelled()), _=approvals.changed()=>{}, _=tokio::time::sleep(AgentWrites::GUARD_RECHECK)=>{} }
+            tokio::select! { _=Cancel.cancelled()=>return Err(Fault::Cancelled()), _=self.Cancel.cancelled()=>return Err(Fault::Cancelled()), _=Approvals.Changed()=>{}, _=tokio::time::sleep(AgentWrites::GuardRecheck)=>{} }
         }
     }
 }

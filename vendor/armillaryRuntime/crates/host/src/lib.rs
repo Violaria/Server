@@ -1,7 +1,7 @@
 //! Shared application host for embedded clients and long-lived services.
 //! Owns execution and persistence; contains no HTTP listener or user interface.
-use ArmillaryCore::{Control, Runtime, SessionContext, ToolAttributeRules, ToolHost, id};
-pub use ArmillaryCore::{Fault, Result, Principals::Caller};
+use ArmillaryCore::{Control, Id, Runtime, SessionContext, ToolAttributeRules, ToolHost};
+pub use ArmillaryCore::{Fault, Principals::Caller, Result};
 pub use ArmillaryDrivers::ModelDriver;
 use ArmillaryDrivers::{HttpTransport, ModelDrivers};
 use ArmillaryProtocol::*;
@@ -24,9 +24,10 @@ mod Api;
 mod Attachments;
 mod Attention;
 pub use Attention::AttentionBatch;
+mod CachedContents;
 mod CandidateApi;
-mod CapabilityRouting;
 mod CapabilityJobs;
+mod CapabilityRouting;
 mod Configuration;
 mod GatewayManagement;
 pub use CapabilityRouting::Capabilities;
@@ -35,7 +36,6 @@ mod Crons;
 mod Hooks;
 mod Inference;
 mod Inputs;
-mod WakeTimers;
 mod LanguageObservation;
 pub mod Limits;
 mod LocalPlugins;
@@ -61,6 +61,7 @@ mod RenderJobs;
 mod Research;
 mod ResearchTools;
 mod RetrievalTools;
+mod WakeTimers;
 pub use ArmillaryDrivers::Research::Network::{
     Egress as ResearchEgress, EgressMode as ResearchEgressMode, Resolver as ResearchResolver,
 };
@@ -90,406 +91,408 @@ pub use ArmillaryStore::{Subscription, Topic};
 pub use Config::HostConfig;
 pub use Config::WorktreesConfig;
 pub use ExecutionNode::ExecutionNodeConfig;
-pub use WakeTimers::Intervals;
 pub use Jobs::{JobConfig, JobManager};
 pub use RemoteJobs::ExecutionTargetConfig;
 pub use Triggers::TriggerConfig;
+pub use WakeTimers::Intervals;
 
 #[derive(Default)]
 pub struct HostExtensions {
-    pub searchProviders: Vec<Arc<dyn ArmillaryCore::Research::WebSearchProvider>>,
-    pub modelDrivers: Vec<Arc<dyn ModelDriver>>,
-    pub capabilityDrivers: Vec<Arc<dyn ArmillaryCore::CapabilityDriver>>,
-    pub workflowNodes: Vec<Arc<dyn ArmillaryCore::Workflow::NodeExecutor>>,
-    pub memoryStores: Vec<Arc<dyn ArmillaryCore::Memory::MemoryStore>>,
-    pub memoryRetrievers: Vec<Arc<dyn ArmillaryCore::Memory::MemoryRetriever>>,
+    pub SearchProviders: Vec<Arc<dyn ArmillaryCore::Research::WebSearchProvider>>,
+    pub ModelDrivers: Vec<Arc<dyn ModelDriver>>,
+    pub CapabilityDrivers: Vec<Arc<dyn ArmillaryCore::CapabilityDriver>>,
+    pub WorkflowNodes: Vec<Arc<dyn ArmillaryCore::Workflow::NodeExecutor>>,
+    pub MemoryStores: Vec<Arc<dyn ArmillaryCore::Memory::MemoryStore>>,
+    pub MemoryRetrievers: Vec<Arc<dyn ArmillaryCore::Memory::MemoryRetriever>>,
     /// The derived memory index. Without one, the Host opens the embedded
     /// index under its data directory at first use.
-    pub memoryIndex: Option<Arc<dyn ArmillaryCore::MemoryIndexContracts::MemoryIndexEngine>>,
+    pub MemoryIndex: Option<Arc<dyn ArmillaryCore::MemoryIndexContracts::MemoryIndexEngine>>,
 }
 
 pub struct Host {
-    pub config: HostConfig,
-    research: Arc<Research::Research>,
+    pub Config: HostConfig,
+    Research: Arc<Research::Research>,
     // Infrastructure access is for adapters and integration tests. UI uses api methods.
-    pub store: Store,
-    credentials: Arc<ArmillaryStore::CredentialVault>,
-    driver: Arc<ModelDrivers>,
-    inference: Arc<Inference::GovernedModel>,
-    pub capabilities: Arc<Capabilities>,
+    pub Store: Store,
+    Credentials: Arc<ArmillaryStore::CredentialVault>,
+    Driver: Arc<ModelDrivers>,
+    Inference: Arc<Inference::GovernedModel>,
+    pub Capabilities: Arc<Capabilities>,
     /// The one cache of compiled schemas of this Host, shared with `capabilities`.
-    schemas: Arc<ArmillaryCore::Schemas::SchemaCache>,
-    pub mcp: Arc<ArmillaryTools::Mcp::Mcp>,
-    tools: Arc<Agents::AgentTools>,
-    worktrees: Option<Arc<Worktrees::Worktrees>>,
-    folders: Folders::Computers,
-    executionNode: Option<Arc<ExecutionNode::ExecutionNode>>,
-    runtime: Runtime,
-    workflows: Arc<Workflows::Workflows>,
-    pub hostId: String,
+    Schemas: Arc<ArmillaryCore::Schemas::SchemaCache>,
+    pub Mcp: Arc<ArmillaryTools::Mcp::Mcp>,
+    Tools: Arc<Agents::AgentTools>,
+    Worktrees: Option<Arc<Worktrees::Worktrees>>,
+    Folders: Folders::Computers,
+    ExecutionNode: Option<Arc<ExecutionNode::ExecutionNode>>,
+    Runtime: Runtime,
+    Workflows: Arc<Workflows::Workflows>,
+    pub HostId: String,
     // Lock order. A command takes its Session's lock first and holds it to its
     // end. Under it, `controls`, `agent_controls` and `memory_contributions` are
     // taken one at a time and released before any wait on a tool, driver or MCP
     // server; the one nesting is `controls` then `agent_controls`, to read both
     // owner tables at once. The Store's write lock is innermost. No path takes a
     // Session lock while holding any of these, nor a second Session's lock.
-    sessions: Locks::SessionLocks,
-    controls: Mutex<BTreeMap<String, (String, Arc<Control>)>>,
+    Sessions: Locks::SessionLocks,
+    Controls: Mutex<BTreeMap<String, (String, Arc<Control>)>>,
     /// Model calls running in this Host, by call ID.
-    callControls: Mutex<BTreeMap<String, ModelCalls::RunningCall>>,
-    agentControls: Mutex<BTreeMap<String, Agents::OwnedAgent>>,
+    CallControls: Mutex<BTreeMap<String, ModelCalls::RunningCall>>,
+    AgentControls: Mutex<BTreeMap<String, Agents::OwnedAgent>>,
     /// Host-side reasons to look at the queues again that no Store topic
     /// reports: a Run released its Session, or a Session resumed.
-    inputWake: Arc<tokio::sync::Notify>,
-    agentWake: Arc<tokio::sync::Notify>,
-    recoveryWake: Arc<tokio::sync::Notify>,
-    tasks: TaskTracker,
-    shutdown: CancellationToken,
-    triggers: std::sync::OnceLock<Arc<Triggers::TriggerManager>>,
+    InputWake: Arc<tokio::sync::Notify>,
+    AgentWake: Arc<tokio::sync::Notify>,
+    RecoveryWake: Arc<tokio::sync::Notify>,
+    Tasks: TaskTracker,
+    Shutdown: CancellationToken,
+    Triggers: std::sync::OnceLock<Arc<Triggers::TriggerManager>>,
     /// One reader or writer of the stage settings at a time.
-    stageGate: Mutex<()>,
+    StageGate: Mutex<()>,
     /// One reader or writer of the compaction settings at a time.
-    compactionGate: Mutex<()>,
+    CompactionGate: Mutex<()>,
     /// The configured hooks, asked by Runs, Agents, workflows and Session events.
-    hooks: Arc<Hooks::Hooks>,
-    _dataLock: std::fs::File,
-    memoryContributions: Mutex<BTreeMap<String, MemoryFederation::ContributionBuffer>>,
-    notes: Arc<Notes::Notes>,
-    memoryIndex: tokio::sync::OnceCell<Arc<dyn ArmillaryCore::MemoryIndexContracts::MemoryIndexEngine>>,
-    providedMemoryIndex: Option<Arc<dyn ArmillaryCore::MemoryIndexContracts::MemoryIndexEngine>>,
+    Hooks: Arc<Hooks::Hooks>,
+    _DataLock: std::fs::File,
+    MemoryContributions: Mutex<BTreeMap<String, MemoryFederation::ContributionBuffer>>,
+    Notes: Arc<Notes::Notes>,
+    MemoryIndex:
+        tokio::sync::OnceCell<Arc<dyn ArmillaryCore::MemoryIndexContracts::MemoryIndexEngine>>,
+    ProvidedMemoryIndex: Option<Arc<dyn ArmillaryCore::MemoryIndexContracts::MemoryIndexEngine>>,
     /// The index generations read in full and found whole.
-    memoryVerified: Mutex<std::collections::BTreeSet<String>>,
+    MemoryVerified: Mutex<std::collections::BTreeSet<String>>,
     /// The event streams open on Sessions, which keep anonymous ones attached.
-    anonymousLeases: AnonymousSessions::Leases,
+    AnonymousLeases: AnonymousSessions::Leases,
 }
-async fn terminalExecutor(
-    config: &HostConfig,
-    tools: Arc<Tools>,
+async fn TerminalExecutor(
+    Config: &HostConfig,
+    Tools: Arc<Tools>,
 ) -> Result<Option<ArmillaryTools::Pty::TerminalJobExecutor>> {
-    let Some(terminal) = config.jobs.as_ref().and_then(|jobs| jobs.terminal.clone()) else {
+    let Some(Terminal) = Config.Jobs.as_ref().and_then(|Jobs| Jobs.Terminal.clone()) else {
         return Ok(None);
     };
-    let execution = config.execution.clone().ok_or_else(|| {
-        Fault::new(
-            "pty.config",
+    let Execution = Config.Execution.clone().ok_or_else(|| {
+        Fault::New(
+            "Pty.Config",
             "Terminal Jobs require execution configuration",
         )
     })?;
-    let root = config.dataDir.join("terminals");
+    let Root = Config.DataDir.join("terminals");
     Ok(Some(
         tokio::task::spawn_blocking(move || {
-            ArmillaryTools::Pty::TerminalJobExecutor::new(tools, execution, &terminal, root)
+            ArmillaryTools::Pty::TerminalJobExecutor::New(Tools, Execution, &Terminal, Root)
         })
         .await
-        .map_err(|error| Fault::new("pty.config", error.to_string()))??,
+        .map_err(|Error| Fault::New("Pty.Config", Error.to_string()))??,
     ))
 }
 
 impl Host {
     /// Opens the one Host of a data directory with the caller's extensions.
-    pub async fn open(config: HostConfig, extensions: HostExtensions) -> Result<Arc<Self>> {
+    pub async fn Open(Config: HostConfig, Extensions: HostExtensions) -> Result<Arc<Self>> {
         let HostExtensions {
-            searchProviders,
-            modelDrivers,
-            capabilityDrivers: mut additional,
-            workflowNodes: mut nodes,
-            memoryStores,
-            memoryRetrievers,
-            memoryIndex: providedMemoryIndex,
-        } = extensions;
-        config.validate()?;
-        let research = Arc::new(Research::Research::new(&config, searchProviders)?);
-        tokio::fs::create_dir_all(&config.dataDir)
+            SearchProviders,
+            ModelDrivers,
+            CapabilityDrivers: mut Additional,
+            WorkflowNodes: mut Nodes,
+            MemoryStores,
+            MemoryRetrievers,
+            MemoryIndex: ProvidedMemoryIndex,
+        } = Extensions;
+        Config.Validate()?;
+        let Research = Arc::new(Research::Research::New(&Config, SearchProviders)?);
+        tokio::fs::create_dir_all(&Config.DataDir)
             .await
-            .map_err(|error| Fault::new("storage.directory", error.to_string()))?;
-        let dataLock = lockDataDirectory(&config.dataDir)?;
-        let store = Store::open(&config.dataDir)
+            .map_err(|Error| Fault::New("Storage.Directory", Error.to_string()))?;
+        let DataLock = LockDataDirectory(&Config.DataDir)?;
+        let Store = Store::Open(&Config.DataDir)
             .await
-            .map_err(|error| error.param("startupPhase", "store"))?;
-        let hostId = persistentId(&config.dataDir).await?;
-        let credentials =
-            ArmillaryStore::CredentialVault::open(&config.dataDir.join("credentials")).await?;
-        let transport = Arc::new(
-            HttpTransport::new(config.secrets.clone())?.withCredentials(credentials.clone()),
+            .map_err(|Error| Error.Param("StartupPhase", "Store"))?;
+        let HostId = PersistentId(&Config.DataDir).await?;
+        let Credentials =
+            ArmillaryStore::CredentialVault::Open(&Config.DataDir.join("credentials")).await?;
+        let Transport = Arc::new(
+            HttpTransport::New(Config.Secrets.clone())?.WithCredentials(Credentials.clone()),
         );
-        let responses = Arc::new(ArmillaryCore::Native::NativeResponses::new(Arc::new(
-            store.clone(),
-        )));
-        let mut models = ArmillaryDrivers::Native::builtIn(&transport, &responses);
-        models.extend(modelDrivers);
-        let driver = Arc::new(ModelDrivers::new(transport, models)?);
-        let notes = Notes::Notes::new(&config.dataDir);
-        additional.push(Arc::new(ArmillaryDrivers::Capabilities::NoteDriver {
-            source: ArmillaryDrivers::Capabilities::Markdown,
-            folders: notes.clone(),
+        let Responses = Arc::new(
+            ArmillaryCore::Native::NativeResponses::New(Arc::new(Store.clone()))
+                .WithCachedContents(Arc::new(Store.clone())),
+        );
+        let mut Models = ArmillaryDrivers::Native::BuiltIn(&Transport, &Responses);
+        Models.extend(ModelDrivers);
+        let Driver = Arc::new(ModelDrivers::New(Transport, Models)?);
+        let Notes = Notes::Notes::New(&Config.DataDir);
+        Additional.push(Arc::new(ArmillaryDrivers::Capabilities::NoteDriver {
+            Source: ArmillaryDrivers::Capabilities::Markdown,
+            Folders: Notes.clone(),
         }));
-        additional.push(Arc::new(ArmillaryDrivers::Capabilities::NoteDriver {
-            source: ArmillaryDrivers::Capabilities::Notion {
-                transport: driver.transport.clone(),
+        Additional.push(Arc::new(ArmillaryDrivers::Capabilities::NoteDriver {
+            Source: ArmillaryDrivers::Capabilities::Notion {
+                Transport: Driver.Transport.clone(),
             },
-            folders: notes.clone(),
+            Folders: Notes.clone(),
         }));
-        let (capabilities, comfy) = CapabilityRouting::assemble(&driver, &store, additional)?;
-        let workspaces = config
-            .workspaces
+        let (Capabilities, Comfy) = CapabilityRouting::Assemble(&Driver, &Store, Additional)?;
+        let Workspaces = Config
+            .Workspaces
             .iter()
-            .map(|(id, path)| Ok((id.clone(), Workspace::open(path)?)))
+            .map(|(Id, Path)| Ok((Id.clone(), Workspace::Open(Path)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let mcp = Arc::new(ArmillaryTools::Mcp::Mcp::new(
-            config.mcpServers.clone(),
-            config.secrets.clone(),
+        let Mcp = Arc::new(ArmillaryTools::Mcp::Mcp::New(
+            Config.McpServers.clone(),
+            Config.Secrets.clone(),
         )?);
-        let (workerConfigs, pluginGrants) = LocalPlugins::contributions(&config)?;
-        let tools = Arc::new(
-            Tools::new(
-                workspaces,
-                Workers::new(workerConfigs, config.workerSandbox())?
-                    .withPluginGrants(pluginGrants)?
-                    .withArtifacts(Arc::new(store.clone())),
-                config.readDescription.clone(),
+        let (WorkerConfigs, PluginGrants) = LocalPlugins::Contributions(&Config)?;
+        let Tools = Arc::new(
+            Tools::New(
+                Workspaces,
+                Workers::New(WorkerConfigs, Config.WorkerSandbox())?
+                    .WithPluginGrants(PluginGrants)?
+                    .WithArtifacts(Arc::new(Store.clone())),
+                Config.ReadDescription.clone(),
             )?
-            .withFileTools(
-                config
-                    .toolDescriptions
+            .WithFileTools(
+                Config
+                    .ToolDescriptions
                     .iter()
-                    .filter(|(name, _)| {
-                        !(Skills::owns(name)
-                            || ResearchTools::owns(name)
-                            || Memory::owns(name)
-                            || RetrievalTools::owns(name)
-                            || Agents::owns(name))
+                    .filter(|(Name, _)| {
+                        !(Skills::Owns(Name)
+                            || ResearchTools::Owns(Name)
+                            || Memory::Owns(Name)
+                            || RetrievalTools::Owns(Name)
+                            || Agents::Owns(Name))
                     })
-                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .map(|(Key, Value)| (Key.clone(), Value.clone()))
                     .collect(),
             )?
-            .withExecution(config.execution.clone())?
-            .withMcp(mcp.clone())?,
+            .WithExecution(Config.Execution.clone())?
+            .WithMcp(Mcp.clone())?,
         );
-        let (views, programs) = LocalPlugins::hooks(&config)?;
-        let hooks = Arc::new(Hooks::Hooks {
-            views,
-            programs: HookPrograms::new(programs, config.workerSandbox())?,
-            tools: tools.clone(),
-            store: store.clone(),
+        let (Views, Programs) = LocalPlugins::Hooks(&Config)?;
+        let Hooks = Arc::new(Hooks::Hooks {
+            Views,
+            Programs: HookPrograms::New(Programs, Config.WorkerSandbox())?,
+            Tools: Tools.clone(),
+            Store: Store.clone(),
         });
-        let folders = Folders::Computers::new(store.clone());
-        tools.useComputers(Arc::new(folders.clone()));
-        let worktrees = Worktrees::Worktrees::open(&config, tools.clone())?;
-        let capabilityTools = Arc::new(CapabilityRouting::CapabilityTools {
-            inner: Arc::new(ResearchTools::ResearchTools::new(
-                tools.clone(),
-                research.clone(),
-                store.clone(),
+        let Folders = Folders::Computers::New(Store.clone());
+        Tools.UseComputers(Arc::new(Folders.clone()));
+        let Worktrees = Worktrees::Worktrees::Open(&Config, Tools.clone())?;
+        let CapabilityTools = Arc::new(CapabilityRouting::CapabilityTools {
+            Inner: Arc::new(ResearchTools::ResearchTools::New(
+                Tools.clone(),
+                Research.clone(),
+                Store.clone(),
             )?),
-            capabilities: capabilities.clone(),
-            description: config.capabilityDescription.clone(),
+            Capabilities: Capabilities.clone(),
+            Description: Config.CapabilityDescription.clone(),
         });
-        let inference = Inference::GovernedModel::new(store.clone(), driver.clone());
-        let workflowHost = WorkflowAgents::SourceHost::default();
-        nodes.extend(WorkflowAgents::nodes(
-            store.clone(),
-            driver.clone(),
-            inference.clone(),
-            capabilityTools.clone(),
-            hooks.clone(),
-            workflowHost.clone(),
-            Workflows::sandboxWorkers(&tools.workers),
+        let Inference = Inference::GovernedModel::New(Store.clone(), Driver.clone());
+        let WorkflowHost = WorkflowAgents::SourceHost::default();
+        Nodes.extend(WorkflowAgents::Nodes(
+            Store.clone(),
+            Driver.clone(),
+            Inference.clone(),
+            CapabilityTools.clone(),
+            Hooks.clone(),
+            WorkflowHost.clone(),
+            Workflows::SandboxWorkers(&Tools.Workers),
         ));
-        let workflows =
-            Workflows::Workflows::new(store.clone(), capabilities.clone(), workflowHost, nodes)?;
-        let executionNode = ExecutionNode::assemble(&config, tools.clone(), &store).await?;
-        let jobs = Jobs::assemble(
-            &config,
-            &tools,
-            &store,
-            &capabilities,
-            &workflows,
-            &driver.transport,
-            &comfy,
+        let Workflows =
+            Workflows::Workflows::New(Store.clone(), Capabilities.clone(), WorkflowHost, Nodes)?;
+        let ExecutionNode = ExecutionNode::Assemble(&Config, Tools.clone(), &Store).await?;
+        let Jobs = Jobs::Assemble(
+            &Config,
+            &Tools,
+            &Store,
+            &Capabilities,
+            &Workflows,
+            &Driver.Transport,
+            &Comfy,
         )
         .await?;
-        let tools = capabilityTools;
-        let tools = Arc::new(Jobs::JobTools { inner: tools, jobs });
-        let tools = Arc::new(Crons::CronTools {
-            inner: tools,
-            store: store.clone(),
-            config: config.sessionCron.clone(),
+        let Tools = CapabilityTools;
+        let Tools = Arc::new(Jobs::JobTools { Inner: Tools, Jobs });
+        let Tools = Arc::new(Crons::CronTools {
+            Inner: Tools,
+            Store: Store.clone(),
+            Config: Config.SessionCron.clone(),
         });
-        let tools = Arc::new(Skills::SkillTools::new(tools, &config.toolDescriptions)?);
-        let tools = Arc::new(RetrievalTools::RetrievalTools::new(
-            tools,
-            &config.toolDescriptions,
+        let Tools = Arc::new(Skills::SkillTools::New(Tools, &Config.ToolDescriptions)?);
+        let Tools = Arc::new(RetrievalTools::RetrievalTools::New(
+            Tools,
+            &Config.ToolDescriptions,
         )?);
-        let history = tools.host.clone();
-        let tools = Arc::new(Memory::MemoryTools::new(
-            tools,
-            config.toolDescriptions.clone(),
-            store.clone(),
-            memoryStores,
-            memoryRetrievers,
+        let History = Tools.Host.clone();
+        let Tools = Arc::new(Memory::MemoryTools::New(
+            Tools,
+            Config.ToolDescriptions.clone(),
+            Store.clone(),
+            MemoryStores,
+            MemoryRetrievers,
         )?);
-        let tools = Arc::new(Agents::AgentTools::new(
-            tools,
-            config.toolDescriptions.clone(),
+        let Tools = Arc::new(Agents::AgentTools::New(
+            Tools,
+            Config.ToolDescriptions.clone(),
         )?);
-        let runtime = Runtime {
-            model: inference.clone(),
-            tools: tools.clone(),
-            hooks: Hooks::ScopedHooks::runs(hooks.clone()),
+        let Runtime = Runtime {
+            Model: Inference.clone(),
+            Tools: Tools.clone(),
+            Hooks: Hooks::ScopedHooks::Runs(Hooks.clone()),
         };
-        let host = Arc::new(Self {
-            research,
-            config,
-            store,
-            credentials,
-            driver,
-            inference,
-            schemas: capabilities.schemas.clone(),
-            capabilities,
-            tools,
-            worktrees,
-            folders,
-            executionNode,
-            hooks,
-            runtime,
-            workflows,
-            hostId,
-            controls: Mutex::new(BTreeMap::new()),
-            callControls: Mutex::new(BTreeMap::new()),
-            sessions: Locks::SessionLocks::default(),
-            inputWake: Arc::default(),
-            agentWake: Arc::default(),
-            recoveryWake: Arc::default(),
-            agentControls: Mutex::new(BTreeMap::new()),
-            tasks: TaskTracker::new(),
-            shutdown: CancellationToken::new(),
-            mcp,
-            triggers: std::sync::OnceLock::new(),
-            stageGate: Mutex::new(()),
-            compactionGate: Mutex::new(()),
-            _dataLock: dataLock,
-            notes,
-            memoryIndex: tokio::sync::OnceCell::new(),
-            memoryVerified: Mutex::new(std::collections::BTreeSet::new()),
-            providedMemoryIndex,
-            memoryContributions: Mutex::new(BTreeMap::new()),
-            anonymousLeases: Default::default(),
+        let Host = Arc::new(Self {
+            Research,
+            Config,
+            Store,
+            Credentials,
+            Driver,
+            Inference,
+            Schemas: Capabilities.Schemas.clone(),
+            Capabilities,
+            Tools,
+            Worktrees,
+            Folders,
+            ExecutionNode,
+            Hooks,
+            Runtime,
+            Workflows,
+            HostId,
+            Controls: Mutex::new(BTreeMap::new()),
+            CallControls: Mutex::new(BTreeMap::new()),
+            Sessions: Locks::SessionLocks::default(),
+            InputWake: Arc::default(),
+            AgentWake: Arc::default(),
+            RecoveryWake: Arc::default(),
+            AgentControls: Mutex::new(BTreeMap::new()),
+            Tasks: TaskTracker::new(),
+            Shutdown: CancellationToken::new(),
+            Mcp,
+            Triggers: std::sync::OnceLock::new(),
+            StageGate: Mutex::new(()),
+            CompactionGate: Mutex::new(()),
+            _DataLock: DataLock,
+            Notes,
+            MemoryIndex: tokio::sync::OnceCell::new(),
+            MemoryVerified: Mutex::new(std::collections::BTreeSet::new()),
+            ProvidedMemoryIndex,
+            MemoryContributions: Mutex::new(BTreeMap::new()),
+            AnonymousLeases: Default::default(),
         });
         // The cells were created empty for this Host a few lines above: the
         // first and only `set` cannot find them occupied.
-        let _ = host.tools.host.set(Arc::downgrade(&host));
-        let _ = history.set(Arc::downgrade(&host));
-        let _ = host.notes.host.set(Arc::downgrade(&host));
-        let _ = host.workflows.host.set(Arc::downgrade(&host));
-        host.store
-            .recover()
+        let _ = Host.Tools.Host.set(Arc::downgrade(&Host));
+        let _ = History.set(Arc::downgrade(&Host));
+        let _ = Host.Notes.Host.set(Arc::downgrade(&Host));
+        let _ = Host.Workflows.Host.set(Arc::downgrade(&Host));
+        Host.Store
+            .Recover()
             .await
-            .map_err(|error| error.param("startupPhase", "recovery"))?;
-        host.recoverWorktrees()
+            .map_err(|Error| Error.Param("StartupPhase", "Recovery"))?;
+        Host.RecoverWorktrees()
             .await
-            .map_err(|error| error.param("startupPhase", "worktrees"))?;
-        if let Some(jobs) = &host.tools.jobs {
-            jobs.recoverBindings().await?;
+            .map_err(|Error| Error.Param("StartupPhase", "Worktrees"))?;
+        if let Some(Jobs) = &Host.Tools.Jobs {
+            Jobs.RecoverBindings().await?;
         }
-        host.startAnonymousSessions()
+        Host.StartAnonymousSessions()
             .await
-            .map_err(|error| error.param("startupPhase", "anonymousSessions"))?;
-        host.startBackgroundWork();
-        Ok(host)
+            .map_err(|Error| Error.Param("StartupPhase", "AnonymousSessions"))?;
+        Host.StartBackgroundWork();
+        Ok(Host)
     }
     /// Starts the wakeups and dispatch loops of an opened and recovered Host.
-    fn startBackgroundWork(self: &Arc<Self>) {
-        if let Some(jobs) = &self.tools.jobs {
-            jobs.startWakeups(WakeTimers::period(self.config.intervals.workflowWakeMs));
+    fn StartBackgroundWork(self: &Arc<Self>) {
+        if let Some(Jobs) = &self.Tools.Jobs {
+            Jobs.StartWakeups(WakeTimers::Period(self.Config.Intervals.WorkflowWakeMs));
         }
-        self.startAgentDispatch();
-        self.startRemoteRecovery();
-        self.startRemoteCleanup();
-        self.startInputDispatch();
-        self.startSessionCrons();
-        self.startMemoryCapture();
-        self.startMemoryIndex();
-        self.startMemoryQueries();
-        self.startNotes();
-        self.startPages();
-        self.startProbes();
-        self.startMemoryCleanup();
-        self.startContributionExpiry();
-        self.resumeModelCalls();
+        self.StartAgentDispatch();
+        self.StartRemoteRecovery();
+        self.StartRemoteCleanup();
+        self.StartInputDispatch();
+        self.StartSessionCrons();
+        self.StartMemoryCapture();
+        self.StartMemoryIndex();
+        self.StartMemoryQueries();
+        self.StartNotes();
+        self.StartPages();
+        self.StartProbes();
+        self.StartMemoryCleanup();
+        self.StartContributionExpiry();
+        self.ResumeModelCalls();
     }
 }
 
 /// Takes the exclusive lock that makes this process the one Host of a data directory.
-fn lockDataDirectory(dataDir: &Path) -> Result<std::fs::File> {
-    let dataLock = std::fs::OpenOptions::new()
+fn LockDataDirectory(DataDir: &Path) -> Result<std::fs::File> {
+    let DataLock = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(dataDir.join("service.lock"))
-        .map_err(|error| Fault::new("storage.lock", error.to_string()))?;
-    dataLock
+        .open(DataDir.join("service.lock"))
+        .map_err(|Error| Fault::New("Storage.Lock", Error.to_string()))?;
+    DataLock
         .try_lock()
-        .map_err(|_| Fault::new("server.dataInUse", "Another Host owns this data directory"))?;
-    Ok(dataLock)
+        .map_err(|_| Fault::New("Server.DataInUse", "Another Host owns this data directory"))?;
+    Ok(DataLock)
 }
 
 /// The identity is published by rename: `host-id` either is absent or holds a
 /// complete, synced value, whenever the process stops.
-async fn persistentId(data: &Path) -> Result<String> {
-    let failure = |error: std::io::Error| Fault::new("storage.identity", error.to_string());
-    let path = data.join("host-id");
-    if !tokio::fs::try_exists(&path).await.map_err(failure)? {
+async fn PersistentId(Data: &Path) -> Result<String> {
+    let Failure = |Error: std::io::Error| Fault::New("Storage.Identity", Error.to_string());
+    let Path = Data.join("host-id");
+    if !tokio::fs::try_exists(&Path).await.map_err(Failure)? {
         use tokio::io::AsyncWriteExt;
-        let pending = data.join("host-id.pending");
-        let mut options = tokio::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
+        let Pending = Data.join("host-id.pending");
+        let mut Options = tokio::fs::OpenOptions::new();
+        Options.write(true).create(true).truncate(true);
         #[cfg(unix)]
-        options.mode(0o600);
-        let mut file = options.open(&pending).await.map_err(failure)?;
-        file.write_all(id().as_bytes()).await.map_err(failure)?;
-        file.sync_all().await.map_err(failure)?;
-        drop(file);
-        tokio::fs::rename(&pending, &path).await.map_err(failure)?;
-        tokio::fs::File::open(data)
+        Options.mode(0o600);
+        let mut File = Options.open(&Pending).await.map_err(Failure)?;
+        File.write_all(Id().as_bytes()).await.map_err(Failure)?;
+        File.sync_all().await.map_err(Failure)?;
+        drop(File);
+        tokio::fs::rename(&Pending, &Path).await.map_err(Failure)?;
+        tokio::fs::File::open(Data)
             .await
-            .map_err(failure)?
+            .map_err(Failure)?
             .sync_all()
             .await
-            .map_err(failure)?;
+            .map_err(Failure)?;
     }
-    let value = tokio::fs::read_to_string(path).await.map_err(failure)?;
-    uuid::Uuid::parse_str(value.trim())
-        .map_err(|_| Fault::new("storage.identity", "Invalid persistent Host identity"))?;
-    Ok(value.trim().into())
+    let Value = tokio::fs::read_to_string(Path).await.map_err(Failure)?;
+    uuid::Uuid::parse_str(Value.trim())
+        .map_err(|_| Fault::New("Storage.Identity", "Invalid persistent Host identity"))?;
+    Ok(Value.trim().into())
 }
 
 #[cfg(test)]
 mod IdentityTests {
-    use super::persistentId;
+    use super::PersistentId;
 
     #[tokio::test]
-    async fn anInterruptedFirstWriteLeavesNoIdentityAndTheNextStartPublishesOne() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn AnInterruptedFirstWriteLeavesNoIdentityAndTheNextStartPublishesOne() {
+        let Dir = tempfile::tempdir().unwrap();
         // A stop between create and rename leaves only the unpublished file.
-        std::fs::write(dir.path().join("host-id.pending"), "").unwrap();
-        let first = persistentId(dir.path()).await.unwrap();
-        assert!(!dir.path().join("host-id.pending").exists());
+        std::fs::write(Dir.path().join("host-id.pending"), "").unwrap();
+        let First = PersistentId(Dir.path()).await.unwrap();
+        assert!(!Dir.path().join("host-id.pending").exists());
         assert_eq!(
-            std::fs::read_to_string(dir.path().join("host-id")).unwrap(),
-            first
+            std::fs::read_to_string(Dir.path().join("host-id")).unwrap(),
+            First
         );
-        assert_eq!(persistentId(dir.path()).await.unwrap(), first);
+        assert_eq!(PersistentId(Dir.path()).await.unwrap(), First);
     }
 
     #[tokio::test]
-    async fn aPublishedIdentityIsNeverReplaced() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("host-id"), "not-an-identity").unwrap();
-        let error = persistentId(dir.path()).await.unwrap_err();
-        assert_eq!(error.code, "storage.identity");
+    async fn APublishedIdentityIsNeverReplaced() {
+        let Dir = tempfile::tempdir().unwrap();
+        std::fs::write(Dir.path().join("host-id"), "not-an-identity").unwrap();
+        let Error = PersistentId(Dir.path()).await.unwrap_err();
+        assert_eq!(Error.Code, "Storage.Identity");
         assert_eq!(
-            std::fs::read_to_string(dir.path().join("host-id")).unwrap(),
+            std::fs::read_to_string(Dir.path().join("host-id")).unwrap(),
             "not-an-identity"
         );
     }

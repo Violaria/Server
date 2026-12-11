@@ -3,499 +3,499 @@ use crate::Gateway::Operations::RemoteModelRequest;
 use crate::*;
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct SummaryStep {
-    pub input: Vec<Message>,
-    pub end: u64,
-    pub measurement: Option<ContextMeasurement>,
-    pub sampleId: String,
-    pub tokens: u64,
+    pub Input: Vec<Message>,
+    pub End: u64,
+    pub Measurement: Option<ContextMeasurement>,
+    pub SampleId: String,
+    pub Tokens: u64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct SummaryProgram {
-    pub id: String,
-    pub original: RemoteModelRequest,
-    pub request: CompactionRequest,
-    pub automatic: bool,
-    pub automaticId: Option<String>,
-    pub sourceDigest: String,
-    pub split: u64,
-    pub before: ContextMeasurement,
-    pub total: u64,
-    pub perCall: u64,
-    pub chunked: bool,
-    pub sourceBytes: u64,
-    pub serializedDigest: Option<String>,
-    pub summary: String,
-    pub used: u64,
-    pub steps: Vec<CompactionChunk>,
-    pub pending: Option<SummaryStep>,
-    pub done: bool,
+    pub Id: String,
+    pub Original: RemoteModelRequest,
+    pub Request: CompactionRequest,
+    pub Automatic: bool,
+    pub AutomaticId: Option<String>,
+    pub SourceDigest: String,
+    pub Split: u64,
+    pub Before: ContextMeasurement,
+    pub Total: u64,
+    pub PerCall: u64,
+    pub Chunked: bool,
+    pub SourceBytes: u64,
+    pub SerializedDigest: Option<String>,
+    pub Summary: String,
+    pub Used: u64,
+    pub Steps: Vec<CompactionChunk>,
+    pub Pending: Option<SummaryStep>,
+    pub Done: bool,
     /// The selection on the summary Route that samples the summary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summarySelectionId: Option<String>,
+    pub SummarySelectionId: Option<String>,
 }
 impl SummaryProgram {
-    pub fn selection(&self) -> Option<&str> {
-        self.original
-            .gatewaySelection
+    pub fn Selection(&self) -> Option<&str> {
+        self.Original
+            .GatewaySelection
             .as_ref()
-            .map(|selection| selection.intent.id.as_str())
+            .map(|Selection| Selection.Intent.Id.as_str())
     }
     /// The selection summary samplings are reserved under.
-    pub fn sampling(&self) -> Option<&str> {
-        self.summarySelectionId
+    pub fn Sampling(&self) -> Option<&str> {
+        self.SummarySelectionId
             .as_deref()
-            .or_else(|| self.selection())
+            .or_else(|| self.Selection())
     }
-    pub fn nextBudget(&self) -> u64 {
-        self.perCall.min(self.total.saturating_sub(self.used))
+    pub fn NextBudget(&self) -> u64 {
+        self.PerCall.min(self.Total.saturating_sub(self.Used))
     }
-    pub fn offset(&self) -> u64 {
-        self.steps.last().map_or(0, |step| step.endByte)
+    pub fn Offset(&self) -> u64 {
+        self.Steps.last().map_or(0, |Step| Step.EndByte)
     }
-    pub fn completed(&self, output: &ModelOutput) -> Result<Self> {
-        let step = self
-            .pending
+    pub fn Completed(&self, Output: &ModelOutput) -> Result<Self> {
+        let Step = self
+            .Pending
             .as_ref()
-            .ok_or_else(|| Fault::new("compaction.program", "Summary has no pending step"))?;
-        let (text, used) = ChunkedCompaction::summaryText(output, step.tokens)?;
-        let mut next = self.clone();
-        next.summary = text;
-        next.used = next
-            .used
-            .checked_add(used)
-            .filter(|sum| *sum <= next.total)
+            .ok_or_else(|| Fault::New("Compaction.Program", "Summary has no pending step"))?;
+        let (Text, Used) = ChunkedCompaction::SummaryText(Output, Step.Tokens)?;
+        let mut Next = self.clone();
+        Next.Summary = Text;
+        Next.Used = Next
+            .Used
+            .checked_add(Used)
+            .filter(|Sum| *Sum <= Next.Total)
             .ok_or_else(|| {
-                Fault::new(
-                    "budget.output",
+                Fault::New(
+                    "Budget.Output",
                     "Summary exceeds its original aggregate allowance",
                 )
             })?;
-        if let Some(measurement) = &step.measurement {
-            next.steps.push(CompactionChunk {
-                startByte: self.offset(),
-                endByte: step.end,
-                measurement: measurement.clone(),
-                outputTokens: used,
+        if let Some(Measurement) = &Step.Measurement {
+            Next.Steps.push(CompactionChunk {
+                StartByte: self.Offset(),
+                EndByte: Step.End,
+                Measurement: Measurement.clone(),
+                OutputTokens: Used,
             });
         }
-        next.done = !self.chunked || step.end == self.sourceBytes;
-        next.pending = None;
-        Ok(next)
+        Next.Done = !self.Chunked || Step.End == self.SourceBytes;
+        Next.Pending = None;
+        Ok(Next)
     }
 }
 impl Runtime {
-    pub(crate) async fn backgroundSummary(
+    pub(crate) async fn BackgroundSummary(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        request: &CompactionRequest,
-        budget: u64,
-        automatic: bool,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Request: &CompactionRequest,
+        Budget: u64,
+        Automatic: bool,
     ) -> Result<ContextCompaction> {
-        if let Some(program) = journal.pendingSummaryProgram().await? {
-            if program.request != *request || program.automatic != automatic {
-                return Err(Fault::new(
-                    "compaction.program",
+        if let Some(Program) = Journal.PendingSummaryProgram().await? {
+            if Program.Request != *Request || Program.Automatic != Automatic {
+                return Err(Fault::New(
+                    "Compaction.Program",
                     "Summary recovery differs from its original request",
                 ));
             }
-            return self.resumeSummaryProgram(context, journal, program).await;
+            return self.ResumeSummaryProgram(Context, Journal, Program).await;
         }
-        Compaction::validatePolicy(&context.snapshot)?;
-        let source = journal.messages().await?;
-        let policy = context
-            .snapshot
-            .recipe
-            .compaction
+        Compaction::ValidatePolicy(&Context.Snapshot)?;
+        let Source = Journal.Messages().await?;
+        let Policy = Context
+            .Snapshot
+            .Recipe
+            .Compaction
             .as_ref()
-            .ok_or_else(|| Fault::new("compaction.disabled", "No summary policy"))?;
-        let mut split = Compaction::split(&source, policy.keepRecentRounds)?;
+            .ok_or_else(|| Fault::New("Compaction.Disabled", "No summary policy"))?;
+        let mut Split = Compaction::Split(&Source, Policy.KeepRecentRounds)?;
         // Retained rounds that leave no room for a full summary are summarized too:
         // one oversized round of tool results otherwise survives every compaction.
-        if split < source.len() {
-            let summaryTokens = policy
-                .maxSummaryTokens
-                .min(context.snapshot.binding.maxOutputTokens);
-            let retained = self
-                .model
-                .measureOwned(
+        if Split < Source.len() {
+            let SummaryTokens = Policy
+                .MaxSummaryTokens
+                .min(Context.Snapshot.Binding.MaxOutputTokens);
+            let Retained = self
+                .Model
+                .MeasureOwned(
                     Inference::ModelRequest {
-                        context,
-                        messages: &Skills::modelMessages(&source[split..]),
-                        tools: &context.snapshot.toolDefinitions,
-                        remainingTokens: budget,
+                        Context,
+                        Messages: &Skills::ModelMessages(&Source[Split..]),
+                        Tools: &Context.Snapshot.ToolDefinitions,
+                        RemainingTokens: Budget,
                     },
-                    journal,
+                    Journal,
                 )
                 .await?;
-            if retained.remainingInputTokens < summaryTokens {
-                split = source.len();
+            if Retained.RemainingInputTokens < SummaryTokens {
+                Split = Source.len();
             }
         }
-        if source[split - 1].id.starts_with("compaction:") {
-            return Err(Fault::new(
-                "compaction.empty",
+        if Source[Split - 1].Id.starts_with("compaction:") {
+            return Err(Fault::New(
+                "Compaction.Empty",
                 "No new original history to summarize",
             ));
         }
-        let projected = Native::project(&Skills::modelMessages(&source[..split]), "summary")?;
-        let summarizer = self
-            .summarizer(context, journal, &projected, budget)
+        let Projected = Native::Project(&Skills::ModelMessages(&Source[..Split]), "Summary")?;
+        let Summarizer = self
+            .Summarizer(Context, Journal, &Projected, Budget)
             .await?;
-        let total = Compaction::summaryBudget(&context.snapshot, budget, automatic).min(
-            Compaction::summaryBudget(&summarizer.snapshot, budget, automatic),
+        let Total = Compaction::SummaryBudget(&Context.Snapshot, Budget, Automatic).min(
+            Compaction::SummaryBudget(&Summarizer.Snapshot, Budget, Automatic),
         );
-        let perCall = policy
-            .maxSummaryTokens
-            .min(summarizer.snapshot.binding.maxOutputTokens);
-        let tokens = perCall.min(total);
-        if tokens == 0 {
-            return Err(Fault::new("budget.output", "No summary allowance remains"));
+        let PerCall = Policy
+            .MaxSummaryTokens
+            .min(Summarizer.Snapshot.Binding.MaxOutputTokens);
+        let Tokens = PerCall.min(Total);
+        if Tokens == 0 {
+            return Err(Fault::New("Budget.Output", "No summary allowance remains"));
         }
-        let before = self
-            .model
-            .measureOwned(
+        let Before = self
+            .Model
+            .MeasureOwned(
                 Inference::ModelRequest {
-                    context,
-                    messages: &Skills::modelMessages(&source),
-                    tools: &context.snapshot.toolDefinitions,
-                    remainingTokens: budget,
+                    Context,
+                    Messages: &Skills::ModelMessages(&Source),
+                    Tools: &Context.Snapshot.ToolDefinitions,
+                    RemainingTokens: Budget,
                 },
-                journal,
+                Journal,
             )
             .await?;
-        let prompt = context
-            .snapshot
-            .prompts
-            .get("compact")
+        let Prompt = Context
+            .Snapshot
+            .Prompts
+            .get("Compact")
             .expect("validated compact prompt");
-        let summaryContext = ChunkedCompaction::withPrompt(&summarizer, prompt, tokens);
-        let mut input = projected.clone();
-        ChunkedCompaction::appendRequest(&mut input, prompt, request);
-        let serialized = policy
-            .chunked
+        let SummaryContext = ChunkedCompaction::WithPrompt(&Summarizer, Prompt, Tokens);
+        let mut Input = Projected.clone();
+        ChunkedCompaction::AppendRequest(&mut Input, Prompt, Request);
+        let Serialized = Policy
+            .Chunked
             .as_ref()
-            .map(|policy| {
-                ChunkedCompaction::serializedPrefix(&source[..split], policy.maxSourceBytes)
+            .map(|Policy| {
+                ChunkedCompaction::SerializedPrefix(&Source[..Split], Policy.MaxSourceBytes)
             })
             .transpose()?;
-        let chunked = if serialized.is_some() {
+        let Chunked = if Serialized.is_some() {
             !self
-                .model
-                .measureOwned(
+                .Model
+                .MeasureOwned(
                     Inference::ModelRequest {
-                        context: &summaryContext,
-                        messages: &input,
-                        tools: &[],
-                        remainingTokens: tokens,
+                        Context: &SummaryContext,
+                        Messages: &Input,
+                        Tools: &[],
+                        RemainingTokens: Tokens,
                     },
-                    journal,
+                    Journal,
                 )
                 .await?
-                .fits
+                .Fits
         } else {
             false
         };
-        let program = SummaryProgram {
-            id: id(),
-            original: RemoteModelRequest::capture(Inference::ModelRequest {
-                context,
-                messages: &source,
-                tools: &context.snapshot.toolDefinitions,
-                remainingTokens: budget,
+        let Program = SummaryProgram {
+            Id: Id(),
+            Original: RemoteModelRequest::Capture(Inference::ModelRequest {
+                Context,
+                Messages: &Source,
+                Tools: &Context.Snapshot.ToolDefinitions,
+                RemainingTokens: Budget,
             }),
-            request: request.clone(),
-            automatic,
-            automaticId: None,
-            sourceDigest: Compaction::sourceDigest(&source),
-            split: split as u64,
-            before,
-            total,
-            perCall,
-            chunked,
-            sourceBytes: if chunked {
-                serialized.as_ref().unwrap().len() as u64
+            Request: Request.clone(),
+            Automatic,
+            AutomaticId: None,
+            SourceDigest: Compaction::SourceDigest(&Source),
+            Split: Split as u64,
+            Before,
+            Total,
+            PerCall,
+            Chunked,
+            SourceBytes: if Chunked {
+                Serialized.as_ref().unwrap().len() as u64
             } else {
                 0
             },
-            serializedDigest: chunked.then(|| digest(serialized.as_ref().unwrap().as_bytes())),
-            summary: String::new(),
-            used: 0,
-            steps: vec![],
-            pending: None,
-            done: false,
-            summarySelectionId: context.snapshot.summaryRoute.as_ref().and_then(|_| {
-                summarizer
-                    .gatewaySelection
+            SerializedDigest: Chunked.then(|| Digest(Serialized.as_ref().unwrap().as_bytes())),
+            Summary: String::new(),
+            Used: 0,
+            Steps: vec![],
+            Pending: None,
+            Done: false,
+            SummarySelectionId: Context.Snapshot.SummaryRoute.as_ref().and_then(|_| {
+                Summarizer
+                    .GatewaySelection
                     .as_ref()
-                    .map(|selection| selection.intent.id.clone())
+                    .map(|Selection| Selection.Intent.Id.clone())
             }),
         };
-        let program = journal.beginSummaryProgram(&program).await?;
-        self.resumeSummaryProgram(context, journal, program).await
+        let Program = Journal.BeginSummaryProgram(&Program).await?;
+        self.ResumeSummaryProgram(Context, Journal, Program).await
     }
     /// Finds the longest next source fragment that fits beside the previous summary.
-    async fn fitSummaryChunk(
+    async fn FitSummaryChunk(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        program: &SummaryProgram,
-        prompt: &PromptSnapshot,
-        serialized: &str,
-        tokens: u64,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Program: &SummaryProgram,
+        Prompt: &PromptSnapshot,
+        Serialized: &str,
+        Tokens: u64,
     ) -> Result<SummaryStep> {
-        let summaryContext = ChunkedCompaction::withPrompt(context, prompt, tokens);
-        let policy = context
-            .snapshot
-            .recipe
-            .compaction
+        let SummaryContext = ChunkedCompaction::WithPrompt(Context, Prompt, Tokens);
+        let Policy = Context
+            .Snapshot
+            .Recipe
+            .Compaction
             .as_ref()
             .expect("captured policy");
-        if program.steps.len() as u64 >= policy.chunked.as_ref().unwrap().maxCalls {
-            return Err(Fault::new(
-                "compaction.chunkCalls",
+        if Program.Steps.len() as u64 >= Policy.Chunked.as_ref().unwrap().MaxCalls {
+            return Err(Fault::New(
+                "Compaction.ChunkCalls",
                 "Summary exhausted its original chunk call limit",
             ));
         }
-        let start = program.offset() as usize;
-        let mut end = serialized.len();
-        let (input, measurement) = loop {
-            context.control.safePoint(journal).await?;
-            let envelope = json!({"previousSummary":program.summary,"sourceDigest":program.serializedDigest,"byteStart":start,"byteEnd":end,"totalBytes":serialized.len(),"fragment":&serialized[start..end]});
-            let mut input = vec![textMessage("user", envelope.to_string())];
-            ChunkedCompaction::appendRequest(&mut input, prompt, &program.request);
-            let measurement = self
-                .model
-                .measureOwned(
+        let Start = Program.Offset() as usize;
+        let mut End = Serialized.len();
+        let (Input, Measurement) = loop {
+            Context.Control.SafePoint(Journal).await?;
+            let Envelope = json!({"PreviousSummary":Program.Summary,"SourceDigest":Program.SerializedDigest,"ByteStart":Start,"ByteEnd":End,"TotalBytes":Serialized.len(),"Fragment":&Serialized[Start..End]});
+            let mut Input = vec![TextMessage("User", Envelope.to_string())];
+            ChunkedCompaction::AppendRequest(&mut Input, Prompt, &Program.Request);
+            let Measurement = self
+                .Model
+                .MeasureOwned(
                     Inference::ModelRequest {
-                        context: &summaryContext,
-                        messages: &input,
-                        tools: &[],
-                        remainingTokens: tokens,
+                        Context: &SummaryContext,
+                        Messages: &Input,
+                        Tools: &[],
+                        RemainingTokens: Tokens,
                     },
-                    journal,
+                    Journal,
                 )
                 .await?;
-            if measurement.fits {
-                break (input, measurement);
+            if Measurement.Fits {
+                break (Input, Measurement);
             }
-            let first = start
-                + serialized[start..]
+            let First = Start
+                + Serialized[Start..]
                     .chars()
                     .next()
                     .expect("remaining source")
                     .len_utf8();
-            if end == first {
-                return Err(Fault::new(
-                    "compaction.chunkCapacity",
+            if End == First {
+                return Err(Fault::New(
+                    "Compaction.ChunkCapacity",
                     "No fragment fits with the previous summary",
                 ));
             }
-            let mut next = start + (end - start) / 2;
-            while next > start && !serialized.is_char_boundary(next) {
-                next -= 1;
+            let mut Next = Start + (End - Start) / 2;
+            while Next > Start && !Serialized.is_char_boundary(Next) {
+                Next -= 1;
             }
-            end = next.max(first);
+            End = Next.max(First);
         };
         Ok(SummaryStep {
-            input,
-            end: end as u64,
-            measurement: Some(measurement),
-            sampleId: String::new(),
-            tokens,
+            Input,
+            End: End as u64,
+            Measurement: Some(Measurement),
+            SampleId: String::new(),
+            Tokens,
         })
     }
-    pub(crate) async fn resumeSummaryProgram(
+    pub(crate) async fn ResumeSummaryProgram(
         &self,
-        current: &SessionContext,
-        journal: &dyn Journal,
-        mut program: SummaryProgram,
+        Current: &SessionContext,
+        Journal: &dyn Journal,
+        mut Program: SummaryProgram,
     ) -> Result<ContextCompaction> {
-        let original = program.original.clone();
-        let context = original.context(current.control.clone());
-        let source = &original.messages;
-        if context.runId != current.runId
-            || context.sessionId != current.sessionId
-            || context.workspaceId != current.workspaceId
-            || Compaction::sourceDigest(&journal.messages().await?) != program.sourceDigest
+        let Original = Program.Original.clone();
+        let Context = Original.Context(Current.Control.clone());
+        let Source = &Original.Messages;
+        if Context.RunId != Current.RunId
+            || Context.SessionId != Current.SessionId
+            || Context.WorkspaceId != Current.WorkspaceId
+            || Compaction::SourceDigest(&Journal.Messages().await?) != Program.SourceDigest
         {
-            return Err(Fault::new(
-                "compaction.stale",
+            return Err(Fault::New(
+                "Compaction.Stale",
                 "Summary program no longer matches its original execution source",
             ));
         }
-        let split = program.split as usize;
-        let policy = context
-            .snapshot
-            .recipe
-            .compaction
+        let Split = Program.Split as usize;
+        let Policy = Context
+            .Snapshot
+            .Recipe
+            .Compaction
             .as_ref()
             .expect("captured policy");
-        let prompt = context
-            .snapshot
-            .prompts
-            .get(if program.chunked {
-                "compactChunk"
+        let Prompt = Context
+            .Snapshot
+            .Prompts
+            .get(if Program.Chunked {
+                "CompactChunk"
             } else {
-                "compact"
+                "Compact"
             })
             .expect("captured summary prompt");
-        let serialized = if program.chunked {
-            Some(ChunkedCompaction::serializedPrefix(
-                &source[..split],
-                policy.chunked.as_ref().unwrap().maxSourceBytes,
+        let Serialized = if Program.Chunked {
+            Some(ChunkedCompaction::SerializedPrefix(
+                &Source[..Split],
+                Policy.Chunked.as_ref().unwrap().MaxSourceBytes,
             )?)
         } else {
             None
         };
-        if let Some(serialized) = &serialized
-            && (Some(digest(serialized.as_bytes())) != program.serializedDigest
-                || serialized.len() as u64 != program.sourceBytes)
+        if let Some(Serialized) = &Serialized
+            && (Some(Digest(Serialized.as_bytes())) != Program.SerializedDigest
+                || Serialized.len() as u64 != Program.SourceBytes)
         {
-            return Err(Fault::new(
-                "compaction.program",
+            return Err(Fault::New(
+                "Compaction.Program",
                 "Summary source serialization changed",
             ));
         }
-        let summarizer = if program.summarySelectionId.is_some() {
-            let projected = Native::project(&Skills::modelMessages(&source[..split]), "summary")?;
-            let selected = self
-                .summarizer(&context, journal, &projected, original.remainingTokens)
+        let Summarizer = if Program.SummarySelectionId.is_some() {
+            let Projected = Native::Project(&Skills::ModelMessages(&Source[..Split]), "Summary")?;
+            let Selected = self
+                .Summarizer(&Context, Journal, &Projected, Original.RemainingTokens)
                 .await?;
-            if selected
-                .gatewaySelection
+            if Selected
+                .GatewaySelection
                 .as_ref()
-                .map(|selection| selection.intent.id.as_str())
-                != program.summarySelectionId.as_deref()
+                .map(|Selection| Selection.Intent.Id.as_str())
+                != Program.SummarySelectionId.as_deref()
             {
-                return Err(Fault::new(
-                    "compaction.program",
+                return Err(Fault::New(
+                    "Compaction.Program",
                     "Summary recovery selected a different summary model",
                 ));
             }
-            selected
+            Selected
         } else {
-            context.clone()
+            Context.clone()
         };
-        while !program.done {
-            context.control.safePoint(journal).await?;
-            if program.pending.is_none() {
-                let tokens = program.nextBudget();
-                if tokens == 0 {
-                    return Err(Fault::new(
-                        "budget.output",
+        while !Program.Done {
+            Context.Control.SafePoint(Journal).await?;
+            if Program.Pending.is_none() {
+                let Tokens = Program.NextBudget();
+                if Tokens == 0 {
+                    return Err(Fault::New(
+                        "Budget.Output",
                         "Summary exhausted its original allowance",
                     ));
                 }
-                let step = if let Some(serialized) = &serialized {
-                    self.fitSummaryChunk(&summarizer, journal, &program, prompt, serialized, tokens)
+                let Step = if let Some(Serialized) = &Serialized {
+                    self.FitSummaryChunk(&Summarizer, Journal, &Program, Prompt, Serialized, Tokens)
                         .await?
                 } else {
-                    let mut input =
-                        Native::project(&Skills::modelMessages(&source[..split]), "summary")?;
-                    ChunkedCompaction::appendRequest(&mut input, prompt, &program.request);
+                    let mut Input =
+                        Native::Project(&Skills::ModelMessages(&Source[..Split]), "Summary")?;
+                    ChunkedCompaction::AppendRequest(&mut Input, Prompt, &Program.Request);
                     SummaryStep {
-                        input,
-                        end: 0,
-                        measurement: None,
-                        sampleId: String::new(),
-                        tokens,
+                        Input,
+                        End: 0,
+                        Measurement: None,
+                        SampleId: String::new(),
+                        Tokens,
                     }
                 };
-                program = journal.stageSummaryStep(&program, &step).await?;
+                Program = Journal.StageSummaryStep(&Program, &Step).await?;
             }
-            let step = program.pending.as_ref().expect("staged step");
-            let summaryContext = ChunkedCompaction::withPrompt(&summarizer, prompt, step.tokens);
-            let reservation = SamplingReservation {
-                id: step.sampleId.clone(),
-                tokens: step.tokens,
+            let Step = Program.Pending.as_ref().expect("staged step");
+            let SummaryContext = ChunkedCompaction::WithPrompt(&Summarizer, Prompt, Step.Tokens);
+            let Reservation = SamplingReservation {
+                Id: Step.SampleId.clone(),
+                Tokens: Step.Tokens,
             };
-            let output = self
-                .model
-                .generateOwned(
+            let Output = self
+                .Model
+                .GenerateOwned(
                     Inference::ModelRequest {
-                        context: &summaryContext,
-                        messages: &step.input,
-                        tools: &[],
-                        remainingTokens: step.tokens,
+                        Context: &SummaryContext,
+                        Messages: &Step.Input,
+                        Tools: &[],
+                        RemainingTokens: Step.Tokens,
                     },
-                    journal,
-                    &reservation,
+                    Journal,
+                    &Reservation,
                     SamplingKind::Summary,
                     &Compaction::SummaryEvents,
                 )
                 .await?;
-            Native::validateOutput(&summaryContext.inference(), &output.message)?;
-            program = journal.commitSummaryStep(&program, &output).await?;
+            Native::ValidateOutput(&SummaryContext.Inference(), &Output.Message)?;
+            Program = Journal.CommitSummaryStep(&Program, &Output).await?;
         }
-        let mut projected = vec![textMessage("user", &program.summary)];
-        projected.extend_from_slice(&source[split..]);
-        let after = self
-            .model
-            .measureOwned(
+        let mut Projected = vec![TextMessage("User", &Program.Summary)];
+        Projected.extend_from_slice(&Source[Split..]);
+        let After = self
+            .Model
+            .MeasureOwned(
                 Inference::ModelRequest {
-                    context: &context,
-                    messages: &Skills::modelMessages(&projected),
-                    tools: &context.snapshot.toolDefinitions,
-                    remainingTokens: if program.automatic {
-                        program
-                            .original
-                            .remainingTokens
-                            .saturating_sub(program.used)
+                    Context: &Context,
+                    Messages: &Skills::ModelMessages(&Projected),
+                    Tools: &Context.Snapshot.ToolDefinitions,
+                    RemainingTokens: if Program.Automatic {
+                        Program
+                            .Original
+                            .RemainingTokens
+                            .saturating_sub(Program.Used)
                     } else {
-                        program.original.remainingTokens
+                        Program.Original.RemainingTokens
                     },
                 },
-                journal,
+                Journal,
             )
             .await?;
-        Context::requireFit(&after)?;
-        if after.inputTokens >= program.before.inputTokens {
-            return Err(Fault::new(
-                "compaction.noSavings",
+        Context::RequireFit(&After)?;
+        if After.InputTokens >= Program.Before.InputTokens {
+            return Err(Fault::New(
+                "Compaction.NoSavings",
                 "Summary did not reduce context input tokens",
             ));
         }
-        context.control.safePoint(journal).await?;
+        Context.Control.SafePoint(Journal).await?;
         Ok(ContextCompaction {
-            summaryBinding: program.summarySelectionId.as_ref().map(|_| {
-                crate::Gateway::Snapshot::version(
-                    &summarizer.snapshot.binding.id,
-                    summarizer.snapshot.binding.revision,
+            SummaryBinding: Program.SummarySelectionId.as_ref().map(|_| {
+                crate::Gateway::Snapshot::Version(
+                    &Summarizer.Snapshot.Binding.Id,
+                    Summarizer.Snapshot.Binding.Revision,
                 )
             }),
-            summarySelectionId: program.summarySelectionId.clone(),
-            id: program.id,
-            sessionId: context.sessionId,
-            runId: context.runId,
-            modelSelectionId: context
-                .gatewaySelection
+            SummarySelectionId: Program.SummarySelectionId.clone(),
+            Id: Program.Id,
+            SessionId: Context.SessionId,
+            RunId: Context.RunId,
+            ModelSelectionId: Context
+                .GatewaySelection
                 .as_ref()
-                .map(|selection| selection.intent.id.clone()),
-            trigger: Compaction::trigger(&program.request, program.automatic),
-            parentId: source
+                .map(|Selection| Selection.Intent.Id.clone()),
+            Trigger: Compaction::Trigger(&Program.Request, Program.Automatic),
+            ParentId: Source
                 .first()
-                .and_then(|message| message.id.strip_prefix("compaction:"))
+                .and_then(|Message| Message.Id.strip_prefix("compaction:"))
                 .map(str::to_owned),
-            throughMessageId: source[split - 1].id.clone(),
-            sourceDigest: program.sourceDigest,
-            summary: program.summary,
-            prompt: prompt.reference.clone(),
-            promptDigest: prompt.sha256.clone(),
-            before: program.before,
-            after,
-            summarizedMessages: split as u64,
-            retainedMessages: (source.len() - split) as u64,
-            summaryOutputTokens: program.used,
-            chunking: program.chunked.then(|| CompactionChunking {
-                sourceBytes: program.sourceBytes,
-                sourceDigest: program.serializedDigest.unwrap(),
-                steps: program.steps,
+            ThroughMessageId: Source[Split - 1].Id.clone(),
+            SourceDigest: Program.SourceDigest,
+            Summary: Program.Summary,
+            Prompt: Prompt.Reference.clone(),
+            PromptDigest: Prompt.Sha256.clone(),
+            Before: Program.Before,
+            After,
+            SummarizedMessages: Split as u64,
+            RetainedMessages: (Source.len() - Split) as u64,
+            SummaryOutputTokens: Program.Used,
+            Chunking: Program.Chunked.then(|| CompactionChunking {
+                SourceBytes: Program.SourceBytes,
+                SourceDigest: Program.SerializedDigest.unwrap(),
+                Steps: Program.Steps,
             }),
-            taskMemo: None,
+            TaskMemo: None,
         })
     }
 }

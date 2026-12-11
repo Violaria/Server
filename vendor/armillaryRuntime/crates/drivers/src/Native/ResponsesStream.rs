@@ -7,98 +7,98 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(super) struct Responses {
-    tools: BTreeSet<String>,
-    terminal: Option<Value>,
-    response: Option<String>,
-    events: Vec<NativeStreamEvent>,
-    id: Option<String>,
-    sequence: Option<u64>,
+    Tools: BTreeSet<String>,
+    Terminal: Option<Value>,
+    Response: Option<String>,
+    Events: Vec<NativeStreamEvent>,
+    Id: Option<String>,
+    Sequence: Option<u64>,
     // Only display deltas are emitted early. Tools come exclusively from a validated terminal response.
-    deltas: BTreeMap<(usize, usize, String), String>,
-    arguments: BTreeMap<usize, String>,
+    Deltas: BTreeMap<(usize, usize, String), String>,
+    Arguments: BTreeMap<usize, String>,
 }
-fn invalid(message: &str) -> Fault {
-    error(message)
+fn Invalid(Message: &str) -> Fault {
+    Error(Message)
 }
-fn index(value: &Value, key: &str) -> Result<usize> {
-    value[key]
+fn Index(Value: &Value, Key: &str) -> Result<usize> {
+    Value[Key]
         .as_u64()
-        .filter(|number| *number < 65536)
-        .map(|number| number as usize)
-        .ok_or_else(|| invalid("Invalid Responses output index"))
+        .filter(|Number| *Number < 65536)
+        .map(|Number| Number as usize)
+        .ok_or_else(|| Invalid("Invalid Responses output index"))
 }
-fn text(value: &Value) -> Result<&str> {
-    value
+fn Text(Value: &Value) -> Result<&str> {
+    Value
         .as_str()
-        .ok_or_else(|| invalid("Invalid Responses text"))
+        .ok_or_else(|| Invalid("Invalid Responses text"))
 }
-fn block(message: &mut Message, kind: &str, value: &Value) -> Result<()> {
-    let text = text(value)?;
-    if !text.is_empty() {
-        message.blocks.push(ContentBlock {
-            kind: kind.into(),
-            text: Some(text.into()),
-            toolCall: None,
-            toolResult: None,
-            artifact: None,
-            nativeTool: None,
+fn Block(Message: &mut Message, Kind: &str, Value: &Value) -> Result<()> {
+    let Text = Text(Value)?;
+    if !Text.is_empty() {
+        Message.Blocks.push(ContentBlock {
+            Kind: Kind.into(),
+            Text: Some(Text.into()),
+            ToolCall: None,
+            ToolResult: None,
+            Artifact: None,
+            NativeTool: None,
         });
     }
     Ok(())
 }
-fn projection(response: &Value, tools: &BTreeSet<String>) -> Result<Message> {
-    if response["object"] != "response" || response["id"].as_str().is_none_or(str::is_empty) {
-        return Err(invalid("Invalid Responses identity"));
+fn Projection(Response: &Value, Tools: &BTreeSet<String>) -> Result<Message> {
+    if Response["object"] != "response" || Response["id"].as_str().is_none_or(str::is_empty) {
+        return Err(Invalid("Invalid Responses identity"));
     }
-    let complete = response["status"] == "completed";
-    if !complete
-        && !(response["status"] == "incomplete"
-            && response["incomplete_details"]["reason"] == "max_output_tokens")
+    let Complete = Response["status"] == "completed";
+    if !Complete
+        && !(Response["status"] == "incomplete"
+            && Response["incomplete_details"]["reason"] == "max_output_tokens")
     {
-        return Err(invalid("Responses operation did not complete successfully"));
+        return Err(Invalid("Responses operation did not complete successfully"));
     }
-    if response.get("error").is_some_and(|value| !value.is_null()) {
-        return Err(invalid("Responses operation failed"));
+    if Response.get("error").is_some_and(|Value| !Value.is_null()) {
+        return Err(Invalid("Responses operation failed"));
     }
-    let output = response["output"]
+    let Output = Response["output"]
         .as_array()
-        .ok_or_else(|| invalid("Responses output items are missing"))?;
-    let mut message = ArmillaryCore::textMessage("assistant", "");
-    message.blocks.clear();
-    let mut ids = BTreeSet::new();
-    let mut itemIds = BTreeSet::new();
-    let mut citations = vec![];
-    for item in output {
-        if let Some(id) = item.get("id") {
-            let id = text(id)?;
-            if id.is_empty() || id.len() > 256 || !itemIds.insert(id) {
-                return Err(invalid("Invalid or duplicate native output item identity"));
+        .ok_or_else(|| Invalid("Responses output items are missing"))?;
+    let mut Message = ArmillaryCore::TextMessage("Assistant", "");
+    Message.Blocks.clear();
+    let mut Ids = BTreeSet::new();
+    let mut ItemIds = BTreeSet::new();
+    let mut Citations = vec![];
+    for Item in Output {
+        if let Some(Id) = Item.get("id") {
+            let Id = Text(Id)?;
+            if Id.is_empty() || Id.len() > 256 || !ItemIds.insert(Id) {
+                return Err(Invalid("Invalid or duplicate native output item identity"));
             }
         }
-        match item["type"].as_str() {
+        match Item["type"].as_str() {
             Some("message") => {
-                if item["role"] != "assistant" {
-                    return Err(invalid("Responses message is not an assistant message"));
+                if Item["role"] != "assistant" {
+                    return Err(Invalid("Responses message is not an assistant message"));
                 }
-                for part in item["content"]
+                for Part in Item["content"]
                     .as_array()
-                    .ok_or_else(|| invalid("Responses message content is missing"))?
+                    .ok_or_else(|| Invalid("Responses message content is missing"))?
                 {
-                    match part["type"].as_str() {
+                    match Part["type"].as_str() {
                         Some("output_text") => {
-                            block(&mut message, "text", &part["text"])?;
-                            citations.extend(
-                                part["annotations"]
+                            Block(&mut Message, "Text", &Part["text"])?;
+                            Citations.extend(
+                                Part["annotations"]
                                     .as_array()
                                     .into_iter()
                                     .flatten()
-                                    .filter(|note| note["type"] == "url_citation")
+                                    .filter(|Note| Note["type"] == "url_citation")
                                     .cloned(),
                             );
                         }
-                        Some("refusal") => block(&mut message, "text", &part["refusal"])?,
+                        Some("refusal") => Block(&mut Message, "Text", &Part["refusal"])?,
                         _ => {
-                            return Err(invalid(
+                            return Err(Invalid(
                                 "Responses content requires an implemented media profile",
                             ));
                         }
@@ -106,15 +106,15 @@ fn projection(response: &Value, tools: &BTreeSet<String>) -> Result<Message> {
                 }
             }
             Some("reasoning") => {
-                if let Some(summary) = item.get("summary") {
-                    for part in summary
+                if let Some(Summary) = Item.get("summary") {
+                    for Part in Summary
                         .as_array()
-                        .ok_or_else(|| invalid("Invalid reasoning summary"))?
+                        .ok_or_else(|| Invalid("Invalid reasoning summary"))?
                     {
-                        if part["type"] != "summary_text" {
-                            return Err(invalid("Unsupported reasoning summary content"));
+                        if Part["type"] != "summary_text" {
+                            return Err(Invalid("Unsupported reasoning summary content"));
                         }
-                        block(&mut message, "reasoning", &part["text"])?;
+                        Block(&mut Message, "Reasoning", &Part["text"])?;
                     }
                 }
                 // Opaque encrypted_content and provider extensions are replayed verbatim.
@@ -126,277 +126,277 @@ fn projection(response: &Value, tools: &BTreeSet<String>) -> Result<Message> {
                 | "code_interpreter_call"
                 | "image_generation_call",
             ) => {
-                super::ResponsesTools::validateItem(item, tools)?;
-                message.blocks.extend(super::ResponsesTools::activity(item));
-                if item["type"] == "image_generation_call" && item["status"] == "completed" {
+                super::ResponsesTools::ValidateItem(Item, Tools)?;
+                Message.Blocks.extend(super::ResponsesTools::Activity(Item));
+                if Item["type"] == "image_generation_call" && Item["status"] == "completed" {
                     // Filled through the Session artifact publisher before output is accepted.
-                    message.blocks.push(ContentBlock {
-                        kind: "artifact".into(),
-                        text: None,
-                        toolCall: None,
-                        toolResult: None,
-                        artifact: None,
-                        nativeTool: None,
+                    Message.Blocks.push(ContentBlock {
+                        Kind: "Artifact".into(),
+                        Text: None,
+                        ToolCall: None,
+                        ToolResult: None,
+                        Artifact: None,
+                        NativeTool: None,
                     });
                 }
             }
             Some("function_call") => {
-                if !complete
-                    || item
+                if !Complete
+                    || Item
                         .get("status")
-                        .is_some_and(|status| status != "completed")
+                        .is_some_and(|Status| Status != "completed")
                 {
-                    return Err(invalid("Incomplete Responses function call cannot execute"));
+                    return Err(Invalid("Incomplete Responses function call cannot execute"));
                 }
-                let id = text(&item["call_id"])?;
-                let name = text(&item["name"])?;
-                if id.is_empty()
-                    || id.len() > 256
-                    || name.is_empty()
-                    || name.len() > 256
-                    || !ids.insert(id.to_owned())
-                    || ids.len() > 32
+                let Id = Text(&Item["call_id"])?;
+                let Name = Text(&Item["name"])?;
+                if Id.is_empty()
+                    || Id.len() > 256
+                    || Name.is_empty()
+                    || Name.len() > 256
+                    || !Ids.insert(Id.to_owned())
+                    || Ids.len() > 32
                 {
-                    return Err(invalid(
+                    return Err(Invalid(
                         "Invalid or duplicate Responses function call identity",
                     ));
                 }
-                let arguments: Value = serde_json::from_str(text(&item["arguments"])?)
-                    .map_err(|_| invalid("Incomplete Responses function arguments"))?;
-                if !arguments.is_object() {
-                    return Err(invalid("Responses function arguments must be an object"));
+                let Arguments: Value = serde_json::from_str(Text(&Item["arguments"])?)
+                    .map_err(|_| Invalid("Incomplete Responses function arguments"))?;
+                if !Arguments.is_object() {
+                    return Err(Invalid("Responses function arguments must be an object"));
                 }
-                message.blocks.push(ContentBlock {
-                    kind: "toolCall".into(),
-                    text: None,
-                    toolCall: Some(ToolCall {
-                        id: id.into(),
-                        name: name.into(),
-                        arguments,
+                Message.Blocks.push(ContentBlock {
+                    Kind: "ToolCall".into(),
+                    Text: None,
+                    ToolCall: Some(ToolCall {
+                        Id: Id.into(),
+                        Name: Name.into(),
+                        Arguments,
                     }),
-                    toolResult: None,
-                    artifact: None,
-                    nativeTool: None,
+                    ToolResult: None,
+                    Artifact: None,
+                    NativeTool: None,
                 });
             }
             _ => {
-                return Err(invalid(
+                return Err(Invalid(
                     "Responses output requires an implemented native tool or media profile",
                 ));
             }
         }
     }
     // Cited pages are the sources of a search that reported none of its own.
-    if let Some(search) = message
-        .blocks
+    if let Some(Search) = Message
+        .Blocks
         .iter_mut()
-        .filter_map(|block| block.nativeTool.as_mut())
-        .find(|activity| activity.tool == "web_search" && activity.sources.is_none())
+        .filter_map(|Block| Block.NativeTool.as_mut())
+        .find(|Activity| Activity.Tool == "web_search" && Activity.Sources.is_none())
     {
-        let mut seen = BTreeSet::new();
-        let cited = citations.iter().filter_map(|note| {
-            let url = note["url"].as_str()?;
-            seen.insert(url.to_owned()).then(|| {
+        let mut Seen = BTreeSet::new();
+        let Cited = Citations.iter().filter_map(|Note| {
+            let Url = Note["url"].as_str()?;
+            Seen.insert(Url.to_owned()).then(|| {
                 (
-                    url.to_owned(),
-                    note["title"].as_str().unwrap_or_default().to_owned(),
+                    Url.to_owned(),
+                    Note["title"].as_str().unwrap_or_default().to_owned(),
                 )
             })
         });
-        search.sources = super::HostedTools::activity("web_search", "search", "", false, cited, "")
-            .nativeTool
-            .and_then(|fresh| fresh.sources);
+        Search.Sources = super::HostedTools::Activity("web_search", "search", "", false, Cited, "")
+            .NativeTool
+            .and_then(|Fresh| Fresh.Sources);
     }
-    Ok(message)
+    Ok(Message)
 }
 impl Responses {
-    pub fn new(definitions: &Value) -> Self {
+    pub fn New(Definitions: &Value) -> Self {
         Self {
-            tools: definitions
+            Tools: Definitions
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|item| item["type"].as_str())
+                .filter_map(|Item| Item["type"].as_str())
                 .map(str::to_owned)
                 .collect(),
             ..Self::default()
         }
     }
-    pub fn frameLimit(&self) -> usize {
-        if self.tools.contains("image_generation") {
-            MAX_BYTES
+    pub fn FrameLimit(&self) -> usize {
+        if self.Tools.contains("image_generation") {
+            MaxBytes
         } else {
-            MAX_FRAME
+            MaxFrame
         }
     }
-    pub fn done(&self) -> bool {
-        self.terminal.is_some()
+    pub fn Done(&self) -> bool {
+        self.Terminal.is_some()
     }
-    async fn accept(&mut self, value: Value, sink: &dyn EventSink, emit: bool) -> Result<()> {
-        if self.done() {
-            return Err(invalid("Duplicate Responses terminal event"));
+    async fn Accept(&mut self, Value: Value, Sink: &dyn EventSink, Emit: bool) -> Result<()> {
+        if self.Done() {
+            return Err(Invalid("Duplicate Responses terminal event"));
         }
         // Usage remains observable even when a failed/incomplete operation cannot be executed.
-        sink.usage(&crate::Usage::responsesWithTools(&value))
+        Sink.Usage(&crate::Usage::ResponsesWithTools(&Value))
             .await?;
-        if let Some(id) = &self.id
-            && value["id"].as_str() != Some(id)
+        if let Some(Id) = &self.Id
+            && Value["id"].as_str() != Some(Id)
         {
-            return Err(invalid("Responses stream changed response identity"));
+            return Err(Invalid("Responses stream changed response identity"));
         }
-        let message = projection(&value, &self.tools)?;
-        for ((outputIndex, contentIndex, field), delta) in &self.deltas {
-            let item = &value["output"][*outputIndex];
-            let expected = match field.as_str() {
-                "reasoning" => &item["summary"][*contentIndex]["text"],
-                "refusal" => &item["content"][*contentIndex]["refusal"],
-                _ => &item["content"][*contentIndex]["text"],
+        let Message = Projection(&Value, &self.Tools)?;
+        for ((OutputIndex, ContentIndex, Field), Delta) in &self.Deltas {
+            let Item = &Value["output"][*OutputIndex];
+            let Expected = match Field.as_str() {
+                "reasoning" => &Item["summary"][*ContentIndex]["text"],
+                "refusal" => &Item["content"][*ContentIndex]["refusal"],
+                _ => &Item["content"][*ContentIndex]["text"],
             };
-            if expected.as_str() != Some(delta) {
-                return Err(invalid(
+            if Expected.as_str() != Some(Delta) {
+                return Err(Invalid(
                     "Responses terminal content differs from streamed content",
                 ));
             }
         }
-        for (outputIndex, delta) in &self.arguments {
-            if value["output"][*outputIndex]["arguments"].as_str() != Some(delta) {
-                return Err(invalid(
+        for (OutputIndex, Delta) in &self.Arguments {
+            if Value["output"][*OutputIndex]["arguments"].as_str() != Some(Delta) {
+                return Err(Invalid(
                     "Responses terminal arguments differ from streamed arguments",
                 ));
             }
         }
-        if emit {
-            for block in &message.blocks {
-                if let Some(text) = &block.text {
-                    sink.emit(
-                        if block.kind == "reasoning" {
-                            "model.reasoning"
+        if Emit {
+            for Block in &Message.Blocks {
+                if let Some(Text) = &Block.Text {
+                    Sink.Emit(
+                        if Block.Kind == "Reasoning" {
+                            "Model.Reasoning"
                         } else {
-                            "model.text"
+                            "Model.Text"
                         },
-                        json!({"text":text}),
+                        json!({"Text":Text}),
                     )
                     .await?;
                 }
             }
         }
-        self.terminal = Some(value);
+        self.Terminal = Some(Value);
         Ok(())
     }
-    pub async fn response(&mut self, raw: String, sink: &dyn EventSink) -> Result<()> {
-        let value = serde_json::from_str(&raw).map_err(|_| invalid("Invalid Responses JSON"))?;
-        self.accept(value, sink, true).await?;
-        self.response = Some(raw);
+    pub async fn Response(&mut self, Raw: String, Sink: &dyn EventSink) -> Result<()> {
+        let Value = serde_json::from_str(&Raw).map_err(|_| Invalid("Invalid Responses JSON"))?;
+        self.Accept(Value, Sink, true).await?;
+        self.Response = Some(Raw);
         Ok(())
     }
-    pub async fn event(&mut self, event: NativeStreamEvent, sink: &dyn EventSink) -> Result<()> {
-        if self.done() {
-            return Err(invalid("Responses data follows its terminal event"));
+    pub async fn Event(&mut self, Event: NativeStreamEvent, Sink: &dyn EventSink) -> Result<()> {
+        if self.Done() {
+            return Err(Invalid("Responses data follows its terminal event"));
         }
-        if event.data.len() > self.frameLimit()
-            || self.events.len() >= ArmillaryCore::Limits::NATIVE_STREAM_EVENTS
+        if Event.Data.len() > self.FrameLimit()
+            || self.Events.len() >= ArmillaryCore::Limits::NativeStreamEvents
         {
-            return Err(invalid("Responses event limit exceeded"));
+            return Err(Invalid("Responses event limit exceeded"));
         }
-        let value: Value = serde_json::from_str(&event.data)
-            .map_err(|_| invalid("Invalid Responses event JSON"))?;
-        let kind = text(&value["type"])?;
-        if event.event.as_deref().is_some_and(|name| name != kind) {
-            return Err(invalid("Responses SSE event type differs from data"));
+        let Value: Value = serde_json::from_str(&Event.Data)
+            .map_err(|_| Invalid("Invalid Responses event JSON"))?;
+        let Kind = Text(&Value["type"])?;
+        if Event.Event.as_deref().is_some_and(|Name| Name != Kind) {
+            return Err(Invalid("Responses SSE event type differs from data"));
         }
-        if let Some(seq) = value.get("sequence_number")
-            && kind.starts_with("response.")
+        if let Some(Seq) = Value.get("sequence_number")
+            && Kind.starts_with("response.")
         {
-            let seq = seq
+            let Seq = Seq
                 .as_u64()
-                .ok_or_else(|| invalid("Invalid Responses sequence number"))?;
-            if self.sequence.is_some_and(|last| seq <= last) {
-                return Err(invalid("Responses stream sequence did not advance"));
+                .ok_or_else(|| Invalid("Invalid Responses sequence number"))?;
+            if self.Sequence.is_some_and(|Last| Seq <= Last) {
+                return Err(Invalid("Responses stream sequence did not advance"));
             }
-            self.sequence = Some(seq);
+            self.Sequence = Some(Seq);
         }
-        match kind {
+        match Kind {
             "response.created" | "response.in_progress" => {
-                let id = text(&value["response"]["id"])?;
-                if id.is_empty() || self.id.as_ref().is_some_and(|old| old != id) {
-                    return Err(invalid("Responses stream changed response identity"));
+                let Id = Text(&Value["response"]["id"])?;
+                if Id.is_empty() || self.Id.as_ref().is_some_and(|Old| Old != Id) {
+                    return Err(Invalid("Responses stream changed response identity"));
                 }
-                self.id = Some(id.into());
+                self.Id = Some(Id.into());
             }
             "response.output_text.delta"
             | "response.refusal.delta"
             | "response.reasoning_summary_text.delta" => {
-                let outputIndex = index(&value, "output_index")?;
-                let reasoning = kind == "response.reasoning_summary_text.delta";
-                let contentIndex = index(
-                    &value,
-                    if reasoning {
+                let OutputIndex = Index(&Value, "output_index")?;
+                let Reasoning = Kind == "response.reasoning_summary_text.delta";
+                let ContentIndex = Index(
+                    &Value,
+                    if Reasoning {
                         "summary_index"
                     } else {
                         "content_index"
                     },
                 )?;
-                let field = if reasoning {
+                let Field = if Reasoning {
                     "reasoning"
-                } else if kind == "response.refusal.delta" {
+                } else if Kind == "response.refusal.delta" {
                     "refusal"
                 } else {
                     "text"
                 };
-                let delta = text(&value["delta"])?;
-                self.deltas
-                    .entry((outputIndex, contentIndex, field.into()))
+                let Delta = Text(&Value["delta"])?;
+                self.Deltas
+                    .entry((OutputIndex, ContentIndex, Field.into()))
                     .or_default()
-                    .push_str(delta);
-                sink.emit(
-                    if reasoning {
-                        "model.reasoning"
+                    .push_str(Delta);
+                Sink.Emit(
+                    if Reasoning {
+                        "Model.Reasoning"
                     } else {
-                        "model.text"
+                        "Model.Text"
                     },
-                    json!({"text":delta}),
+                    json!({"Text":Delta}),
                 )
                 .await?;
             }
             "response.function_call_arguments.delta" => {
-                let outputIndex = index(&value, "output_index")?;
-                self.arguments
-                    .entry(outputIndex)
+                let OutputIndex = Index(&Value, "output_index")?;
+                self.Arguments
+                    .entry(OutputIndex)
                     .or_default()
-                    .push_str(text(&value["delta"])?);
+                    .push_str(Text(&Value["delta"])?);
             }
             "response.completed" | "response.incomplete" | "response.failed" => {
-                let expected = kind.strip_prefix("response.").expect("matched prefix");
-                if value["response"]["status"] != expected {
-                    return Err(invalid("Responses terminal event has conflicting status"));
+                let Expected = Kind.strip_prefix("response.").expect("matched prefix");
+                if Value["response"]["status"] != Expected {
+                    return Err(Invalid("Responses terminal event has conflicting status"));
                 }
-                self.accept(value["response"].clone(), sink, false).await?;
+                self.Accept(Value["response"].clone(), Sink, false).await?;
             }
-            "error" => return Err(invalid("Responses stream returned an error")),
+            "error" => return Err(Invalid("Responses stream returned an error")),
             _ => {} // Preserve future events, but never infer authority from an unknown event.
         }
-        self.events.push(event);
+        self.Events.push(Event);
         Ok(())
     }
-    pub fn finish(self) -> Result<(Message, u64, NativeResponsePayload)> {
-        let value = self
-            .terminal
-            .ok_or_else(|| invalid("Responses stream ended without a terminal response"))?;
-        let message = projection(&value, &self.tools)?;
+    pub fn Finish(self) -> Result<(Message, u64, NativeResponsePayload)> {
+        let Value = self
+            .Terminal
+            .ok_or_else(|| Invalid("Responses stream ended without a terminal response"))?;
+        let Message = Projection(&Value, &self.Tools)?;
         // A response that reports no output count is charged the size estimate of what it returned.
-        let output = value["usage"]["output_tokens"].as_u64().unwrap_or_else(|| {
-            ArmillaryCore::StableJson::toVec(&value["output"])
+        let Output = Value["usage"]["output_tokens"].as_u64().unwrap_or_else(|| {
+            ArmillaryCore::StableJson::ToVec(&Value["output"])
                 .expect("JSON")
                 .len()
                 .div_ceil(4)
                 .max(1) as u64
         });
-        let payload = NativeResponsePayload {
-            version: "1".into(),
-            response: self.response,
-            events: self.events,
-            continuation: json!({"id":value["id"],"output":value["output"]}),
+        let Payload = NativeResponsePayload {
+            Version: "1".into(),
+            Response: self.Response,
+            Events: self.Events,
+            Continuation: json!({"id":Value["id"],"output":Value["output"]}),
         };
-        Ok((message, output, payload))
+        Ok((Message, Output, Payload))
     }
 }

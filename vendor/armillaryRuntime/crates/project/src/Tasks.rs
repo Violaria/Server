@@ -4,235 +4,233 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 
 /// Tasks of one project.
-const LIMIT: usize = 200;
-const TEXT: usize = 4096;
+const Limit: usize = 200;
+const TextBytes: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub enum Status {
     Pending,
     InProgress,
     Completed,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Task {
-    pub id: u64,
-    pub subject: String,
+    pub Id: u64,
+    pub Subject: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub description: String,
-    pub status: Status,
+    pub Description: String,
+    pub Status: Status,
     /// Tasks that have to be completed before this one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub blockedBy: Vec<u64>,
+    pub BlockedBy: Vec<u64>,
 }
 #[derive(Default, Serialize, Deserialize)]
 struct List {
-    last: u64,
-    tasks: Vec<Task>,
+    Last: u64,
+    Tasks: Vec<Task>,
 }
 impl List {
-    fn add(&mut self, subject: &str, description: &str, status: Status) -> io::Result<Task> {
-        if subject.trim().is_empty() || subject.len() > TEXT || description.len() > TEXT {
-            return Err(invalid(
+    fn Add(&mut self, Subject: &str, Description: &str, Status: Status) -> io::Result<Task> {
+        if Subject.trim().is_empty() || Subject.len() > TextBytes || Description.len() > TextBytes {
+            return Err(Invalid(
                 "Expected a subject, and at most 4096 bytes of each text",
             ));
         }
-        if self.tasks.len() >= LIMIT {
-            return Err(invalid("A project keeps at most 200 tasks"));
+        if self.Tasks.len() >= Limit {
+            return Err(Invalid("A project keeps at most 200 tasks"));
         }
-        self.last += 1;
-        let task = Task {
-            id: self.last,
-            subject: subject.into(),
-            description: description.into(),
-            status,
-            blockedBy: Vec::new(),
+        self.Last += 1;
+        let Task = Task {
+            Id: self.Last,
+            Subject: Subject.into(),
+            Description: Description.into(),
+            Status,
+            BlockedBy: Vec::new(),
         };
-        self.tasks.push(task.clone());
-        Ok(task)
+        self.Tasks.push(Task.clone());
+        Ok(Task)
     }
-    fn position(&self, id: u64) -> io::Result<usize> {
-        self.tasks
+    fn Position(&self, Id: u64) -> io::Result<usize> {
+        self.Tasks
             .iter()
-            .position(|task| task.id == id)
-            .ok_or_else(|| invalid("Unknown task"))
+            .position(|Task| Task.Id == Id)
+            .ok_or_else(|| Invalid("Unknown task"))
     }
 }
 
 pub struct Tasks {
-    path: PathBuf,
+    Path: PathBuf,
 }
 impl Tasks {
     /// The tasks of the project in `root`, which is an absolute path.
-    pub fn of(state: &Path, root: &Path) -> Self {
-        let name = hash(root.as_os_str().as_encoded_bytes())
+    pub fn Of(State: &Path, Root: &Path) -> Self {
+        let Name = Hash(Root.as_os_str().as_encoded_bytes())
             .iter()
-            .map(|byte| format!("{byte:02x}"))
+            .map(|Byte| format!("{Byte:02x}"))
             .collect::<String>();
         Self {
-            path: state.join("projectTasks").join(format!("{name}.json")),
+            Path: State.join("projectTasks").join(format!("{Name}.json")),
         }
     }
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn Path(&self) -> &Path {
+        &self.Path
     }
-    fn read(&self) -> io::Result<List> {
-        match fs::read(&self.path) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(List::default()),
-            Err(error) => Err(error),
+    fn Read(&self) -> io::Result<List> {
+        match fs::read(&self.Path) {
+            Ok(Bytes) => Ok(serde_json::from_slice(&Bytes)?),
+            Err(Error) if Error.kind() == io::ErrorKind::NotFound => Ok(List::default()),
+            Err(Error) => Err(Error),
         }
     }
-    fn edit<T>(&self, change: impl FnOnce(&mut List) -> io::Result<T>) -> io::Result<T> {
-        let parent = self
-            .path
+    fn Edit<T>(&self, Change: impl FnOnce(&mut List) -> io::Result<T>) -> io::Result<T> {
+        let Parent = self
+            .Path
             .parent()
-            .ok_or_else(|| invalid("Missing parent"))?;
-        fs::create_dir_all(parent)?;
-        let lock = fs::OpenOptions::new()
+            .ok_or_else(|| Invalid("Missing parent"))?;
+        fs::create_dir_all(Parent)?;
+        let Lock = fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(self.path.with_extension("lock"))?;
-        lock.lock()?;
-        let mut list = self.read()?;
-        let result = change(&mut list)?;
-        Receipt::replace(&self.path, &serde_json::to_vec(&list)?)?;
-        Ok(result)
+            .open(self.Path.with_extension("lock"))?;
+        Lock.lock()?;
+        let mut List = self.Read()?;
+        let Result = Change(&mut List)?;
+        Receipt::Replace(&self.Path, &serde_json::to_vec(&List)?)?;
+        Ok(Result)
     }
-    pub fn list(&self) -> io::Result<Vec<Task>> {
-        Ok(self.read()?.tasks)
+    pub fn List(&self) -> io::Result<Vec<Task>> {
+        Ok(self.Read()?.Tasks)
     }
-    pub fn get(&self, id: u64) -> io::Result<Task> {
-        let list = self.read()?;
-        Ok(list.tasks[list.position(id)?].clone())
+    pub fn Get(&self, Id: u64) -> io::Result<Task> {
+        let List = self.Read()?;
+        Ok(List.Tasks[List.Position(Id)?].clone())
     }
-    pub fn create(&self, subject: &str, description: &str) -> io::Result<Task> {
-        self.edit(|list| list.add(subject, description, Status::Pending))
+    pub fn Create(&self, Subject: &str, Description: &str) -> io::Result<Task> {
+        self.Edit(|List| List.Add(Subject, Description, Status::Pending))
     }
     /// Changes the named fields. The status `deleted` removes the task.
-    pub fn update(&self, id: u64, fields: &Value) -> io::Result<Value> {
-        self.edit(|list| {
-            let position = list.position(id)?;
-            if fields["status"] == "deleted" {
-                list.tasks.remove(position);
-                for task in &mut list.tasks {
-                    task.blockedBy.retain(|other| *other != id);
+    pub fn Update(&self, Id: u64, Fields: &Value) -> io::Result<Value> {
+        self.Edit(|List| {
+            let Position = List.Position(Id)?;
+            if Fields["Status"] == "Deleted" {
+                List.Tasks.remove(Position);
+                for Task in &mut List.Tasks {
+                    Task.BlockedBy.retain(|Other| *Other != Id);
                 }
-                return Ok(json!({"deleted":id}));
+                return Ok(json!({"Deleted":Id}));
             }
-            let mut task = list.tasks[position].clone();
-            if let Some(status) = fields.get("status") {
-                task.status = serde_json::from_value(status.clone())?;
+            let mut Task = List.Tasks[Position].clone();
+            if let Some(Status) = Fields.get("Status") {
+                Task.Status = serde_json::from_value(Status.clone())?;
             }
-            for (name, field) in [
-                ("subject", &mut task.subject),
-                ("description", &mut task.description),
+            for (Name, Field) in [
+                ("Subject", &mut Task.Subject),
+                ("Description", &mut Task.Description),
             ] {
-                if fields.get(name).is_some() {
-                    let text = arg(fields, name)?;
-                    if text.len() > TEXT || (name == "subject" && text.trim().is_empty()) {
-                        return Err(invalid("Expected a text of at most 4096 bytes"));
+                if Fields.get(Name).is_some() {
+                    let Text = Arg(Fields, Name)?;
+                    if Text.len() > TextBytes || (Name == "Subject" && Text.trim().is_empty()) {
+                        return Err(Invalid("Expected a text of at most 4096 bytes"));
                     }
-                    *field = text.into();
+                    *Field = Text.into();
                 }
             }
-            if let Some(blocking) = fields.get("blockedBy") {
-                let blocking: Vec<u64> = serde_json::from_value(blocking.clone())?;
-                for other in &blocking {
-                    if *other == id {
-                        return Err(invalid("A task cannot wait for itself"));
+            if let Some(Blocking) = Fields.get("BlockedBy") {
+                let Blocking: Vec<u64> = serde_json::from_value(Blocking.clone())?;
+                for Other in &Blocking {
+                    if *Other == Id {
+                        return Err(Invalid("A task cannot wait for itself"));
                     }
-                    list.position(*other)?;
+                    List.Position(*Other)?;
                 }
-                task.blockedBy = blocking;
+                Task.BlockedBy = Blocking;
             }
-            list.tasks[position] = task.clone();
-            Ok(serde_json::to_value(task)?)
+            List.Tasks[Position] = Task.clone();
+            Ok(serde_json::to_value(Task)?)
         })
     }
     /// Replaces the list. A list whose tasks are all completed is cleared.
-    fn write(&self, todos: &[Value]) -> io::Result<Value> {
-        self.edit(|list| {
-            let before = std::mem::take(&mut list.tasks);
-            for todo in todos {
-                let status = serde_json::from_value(todo["status"].clone())?;
-                list.add(arg(todo, "content")?, "", status)?;
+    fn Write(&self, Todos: &[Value]) -> io::Result<Value> {
+        self.Edit(|List| {
+            let Before = std::mem::take(&mut List.Tasks);
+            for Todo in Todos {
+                let Status = serde_json::from_value(Todo["Status"].clone())?;
+                List.Add(Arg(Todo, "Content")?, "", Status)?;
             }
-            let written = list.tasks.clone();
-            if written.iter().all(|task| task.status == Status::Completed) {
-                list.tasks.clear();
+            let Written = List.Tasks.clone();
+            if Written.iter().all(|Task| Task.Status == Status::Completed) {
+                List.Tasks.clear();
             }
-            Ok(json!({"before":before,"tasks":written}))
+            Ok(json!({"Before":Before,"Tasks":Written}))
         })
     }
-    pub(super) fn call(&self, name: &str, args: &Value) -> io::Result<Value> {
-        match name {
-            "TodoWrite" => self.write(
-                args["todos"]
+    pub(super) fn Call(&self, Name: &str, Args: &Value) -> io::Result<Value> {
+        match Name {
+            "TodoWrite" => self.Write(
+                Args["Todos"]
                     .as_array()
-                    .ok_or_else(|| invalid("Missing list: todos"))?,
+                    .ok_or_else(|| Invalid("Missing list: todos"))?,
             ),
             "TaskCreate" => {
-                let description = match args.get("description") {
-                    Some(_) => arg(args, "description")?,
+                let Description = match Args.get("Description") {
+                    Some(_) => Arg(Args, "Description")?,
                     None => "",
                 };
                 Ok(serde_json::to_value(
-                    self.create(arg(args, "subject")?, description)?,
+                    self.Create(Arg(Args, "Subject")?, Description)?,
                 )?)
             }
-            "TaskGet" => Ok(serde_json::to_value(self.get(identifier(args)?)?)?),
-            "TaskUpdate" => self.update(identifier(args)?, args),
-            "TaskList" => Ok(json!({"tasks":self.list()?})),
-            _ => Err(invalid("Unknown task tool")),
+            "TaskGet" => Ok(serde_json::to_value(self.Get(Identifier(Args)?)?)?),
+            "TaskUpdate" => self.Update(Identifier(Args)?, Args),
+            "TaskList" => Ok(json!({"Tasks":self.List()?})),
+            _ => Err(Invalid("Unknown task tool")),
         }
     }
 }
-fn identifier(args: &Value) -> io::Result<u64> {
-    args["id"]
+fn Identifier(Args: &Value) -> io::Result<u64> {
+    Args["Id"]
         .as_u64()
-        .ok_or_else(|| invalid("Missing number: id"))
+        .ok_or_else(|| Invalid("Missing number: id"))
 }
-pub(super) fn named(name: &str) -> bool {
+pub(super) fn Named(Name: &str) -> bool {
     matches!(
-        name,
+        Name,
         "TodoWrite" | "TaskCreate" | "TaskGet" | "TaskUpdate" | "TaskList"
     )
 }
-pub(super) fn definitions() -> Vec<ModelCallTool> {
-    let status = json!({"enum":["pending","inProgress","completed"]});
-    let id = json!({"type":"integer","minimum":1});
+pub(super) fn Definitions() -> Vec<ModelCallTool> {
+    let Status = json!({"enum":["Pending","InProgress","Completed"]});
+    let Id = json!({"type":"integer","minimum":1});
     vec![
-        tool(
+        Tool(
             "TodoWrite",
-            "Replace the project's task list. Use it to plan and track work of three or more steps: mark one task inProgress while working on it and completed as soon as it is done.",
-            json!({"todos":{"type":"array","items":{"type":"object","required":["content","status"],"additionalProperties":false,
-                "properties":{"content":{"type":"string"},"status":status}}}}),
-            &["todos"],
+            "Replace the project's task list. Use it to plan and track work of three or more steps: mark one task InProgress while working on it and Completed as soon as it is done.",
+            json!({"Todos":{"type":"array","items":{"type":"object","required":["Content","Status"],"additionalProperties":false,
+                "properties":{"Content":{"type":"string"},"Status":Status}}}}),
+            &["Todos"],
         ),
-        tool(
+        Tool(
             "TaskCreate",
             "Add one task to the project's task list.",
-            json!({"subject":{"type":"string"},"description":{"type":"string"}}),
-            &["subject"],
+            json!({"Subject":{"type":"string"},"Description":{"type":"string"}}),
+            &["Subject"],
         ),
-        tool(
+        Tool(
             "TaskGet",
             "Read one task of the project's task list.",
-            json!({"id":id}),
-            &["id"],
+            json!({"Id":Id}),
+            &["Id"],
         ),
-        tool(
+        Tool(
             "TaskUpdate",
-            "Change a task. The status deleted removes it; blockedBy names the tasks to complete first.",
-            json!({"id":id,"subject":{"type":"string"},"description":{"type":"string"},
-                "status":{"enum":["pending","inProgress","completed","deleted"]},
-                "blockedBy":{"type":"array","items":id}}),
-            &["id"],
+            "Change a task. The status Deleted removes it; BlockedBy names the tasks to complete first.",
+            json!({"Id":Id,"Subject":{"type":"string"},"Description":{"type":"string"},
+                "Status":{"enum":["Pending","InProgress","Completed","Deleted"]},
+                "BlockedBy":{"type":"array","items":Id}}),
+            &["Id"],
         ),
-        tool("TaskList", "List the project's tasks.", json!({}), &[]),
+        Tool("TaskList", "List the project's tasks.", json!({}), &[]),
     ]
 }

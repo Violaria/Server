@@ -1,5 +1,5 @@
 use ArmillaryCore::{
-    digest,
+    Digest,
     MemoryArchiveAccess::MemoryArchive,
     MemoryChunks::{Chunking, SourceChunker},
     MemoryGeneration::GenerationLease,
@@ -11,428 +11,428 @@ use ArmillaryStore::Store;
 use serde_json::json;
 use std::collections::BTreeMap;
 
-fn archive() -> MemoryArchiveDefinition {
-    serde_json::from_value(json!({"id":"archive","identity":{"authority":"host","spaceId":"space"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["w"],"maxSourceBytes":4096,"maxTotalBytes":16384,"maxVersions":100})).unwrap()
+fn Archive() -> MemoryArchiveDefinition {
+    serde_json::from_value(json!({"Id":"archive","Identity":{"Authority":"Host","SpaceId":"Space"},"Revision":1,"Scope":{"Kind":"Project","Key":"p"},"WorkspaceIds":["w"],"MaxSourceBytes":4096,"MaxTotalBytes":16384,"MaxVersions":100})).unwrap()
 }
-fn spec() -> IndexSpec {
+fn Spec() -> IndexSpec {
     IndexSpec {
-        chunking: Chunking::default(),
-        embedding: None,
+        Chunking: Chunking::default(),
+        Embedding: None,
     }
 }
-fn input(operation: &str, expected: u64, text: &str) -> MemorySourceWrite {
-    serde_json::from_value(json!({"operationId":operation,"sourceId":"doc","expectedRevision":expected,"actor":"user","provenance":{"kind":"document","recordId":"d"},"mediaType":"text/markdown","content":text})).unwrap()
+fn Input(Operation: &str, Expected: u64, Text: &str) -> MemorySourceWrite {
+    serde_json::from_value(json!({"OperationId":Operation,"SourceId":"doc","ExpectedRevision":Expected,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"d"},"MediaType":"text/markdown","Content":Text})).unwrap()
 }
-async fn prepare(store: &Store, lease: &GenerationLease, now: u64) -> Vec<IndexRow> {
-    let doc = store
-        .nextGenerationSource(lease, now)
+async fn Prepare(Store: &Store, Lease: &GenerationLease, Now: u64) -> Vec<IndexRow> {
+    let Doc = Store
+        .NextGenerationSource(Lease, Now)
         .await
         .unwrap()
         .unwrap();
-    let plan = StructureChunker.chunk(&doc, &Chunking::default()).unwrap();
-    let rows: Vec<_> = plan
-        .chunks
+    let Plan = StructureChunker.Chunk(&Doc, &Chunking::default()).unwrap();
+    let Rows: Vec<_> = Plan
+        .Chunks
         .into_iter()
-        .map(|chunk| IndexRow {
-            chunk: chunk.reference,
-            text: chunk.text,
-            kind: doc.version.provenance.kind.clone(),
-            actor: doc.version.actor.clone(),
-            vector: None,
+        .map(|Chunk| IndexRow {
+            Chunk: Chunk.Reference,
+            Text: Chunk.Text,
+            Kind: Doc.Version.Provenance.Kind.clone(),
+            Actor: Doc.Version.Actor.clone(),
+            Vector: None,
         })
         .collect();
-    store
-        .prepareGenerationSource(lease, now, &doc, &rows, &StructureChunker)
+    Store
+        .PrepareGenerationSource(Lease, Now, &Doc, &Rows, &StructureChunker)
         .await
         .unwrap();
-    store
-        .prepareGenerationSource(lease, now, &doc, &rows, &StructureChunker)
+    Store
+        .PrepareGenerationSource(Lease, Now, &Doc, &Rows, &StructureChunker)
         .await
         .unwrap();
-    rows
+    Rows
 }
-async fn seal(store: &Store, lease: &GenerationLease, now: u64) -> IndexSnapshot {
-    let build = store.renewMemoryGeneration(lease, now, 1000).await.unwrap();
-    let rows = store.generationBatch(lease, now).await.unwrap();
-    store
-        .acknowledgeGenerationBatch(lease, now, &rows)
+async fn Seal(Store: &Store, Lease: &GenerationLease, Now: u64) -> IndexSnapshot {
+    let Build = Store.RenewMemoryGeneration(Lease, Now, 1000).await.unwrap();
+    let Rows = Store.GenerationBatch(Lease, Now).await.unwrap();
+    Store
+        .AcknowledgeGenerationBatch(Lease, Now, &Rows)
         .await
         .unwrap();
-    let manifest: BTreeMap<_, _> = store
-        .generationManifest(lease, now)
+    let Manifest: BTreeMap<_, _> = Store
+        .GenerationManifest(Lease, Now)
         .await
         .unwrap()
         .into_iter()
         .collect();
     IndexSnapshot {
-        target: build.target,
-        version: 5,
-        rows: manifest.len() as u64,
-        manifestDigest: digest(&ArmillaryCore::StableJson::toVec(&manifest).unwrap()),
+        Target: Build.Target,
+        Version: 5,
+        Rows: Manifest.len() as u64,
+        ManifestDigest: Digest(&ArmillaryCore::StableJson::ToVec(&Manifest).unwrap()),
     }
 }
 #[tokio::test]
-async fn stagedEvidenceReceiptsAndPublicationRecoverWithoutResampling() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    let mut work = store
-        .subscribe(ArmillaryStore::Topic::MemoryWork)
+async fn StagedEvidenceReceiptsAndPublicationRecoverWithoutResampling() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    let mut Work = Store
+        .Subscribe(ArmillaryStore::Topic::MemoryWork)
         .await
         .unwrap();
-    store
-        .writeSource(&archive, "w", &input("first", 0, "# 记忆\nPort 7315\n"))
+    Store
+        .WriteSource(&Archive, "w", &Input("First", 0, "# 记忆\nPort 7315\n"))
         .await
         .unwrap();
     // A source change is work for an index that follows the archive.
-    tokio::time::timeout(std::time::Duration::from_secs(3), work.changed())
+    tokio::time::timeout(std::time::Duration::from_secs(3), Work.Changed())
         .await
         .unwrap();
-    let build = store
-        .requestMemoryGeneration(&archive, "w", "rebuild", &spec(), None)
+    let Build = Store
+        .RequestMemoryGeneration(&Archive, "w", "rebuild", &Spec(), None)
         .await
         .unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(3), work.changed())
+    tokio::time::timeout(std::time::Duration::from_secs(3), Work.Changed())
         .await
         .unwrap();
-    assert!(build.watermark > 0);
+    assert!(Build.Watermark > 0);
     assert_eq!(
-        store
-            .requestMemoryGeneration(&archive, "w", "rebuild", &spec(), None)
+        Store
+            .RequestMemoryGeneration(&Archive, "w", "rebuild", &Spec(), None)
             .await
             .unwrap()
-            .target,
-        build.target
+            .Target,
+        Build.Target
     );
-    let lease = store
-        .claimMemoryGeneration(1000, 1000)
+    let Lease = Store
+        .ClaimMemoryGeneration(1000, 1000)
         .await
         .unwrap()
         .unwrap();
-    assert!(store.generationManifest(&lease, 1001).await.is_err());
-    let rows = prepare(&store, &lease, 1001).await;
+    assert!(Store.GenerationManifest(&Lease, 1001).await.is_err());
+    let Rows = Prepare(&Store, &Lease, 1001).await;
     assert_eq!(
-        store
-            .generationBatch(&lease, 1001)
+        Store
+            .GenerationBatch(&Lease, 1001)
             .await
             .unwrap()
             .iter()
-            .find(|row| row.chunk.id == rows[0].chunk.id)
+            .find(|Row| Row.Chunk.Id == Rows[0].Chunk.Id)
             .unwrap()
-            .digest(),
-        rows[0].digest()
+            .Digest(),
+        Rows[0].Digest()
     );
-    drop(store);
-    let store = Store::open(dir.path()).await.unwrap();
+    drop(Store);
+    let Store = Store::Open(Dir.path()).await.unwrap();
     assert!(
-        store
-            .claimMemoryGeneration(1500, 1000)
+        Store
+            .ClaimMemoryGeneration(1500, 1000)
             .await
             .unwrap()
             .is_none()
     );
-    let newer = store
-        .claimMemoryGeneration(2001, 1000)
+    let Newer = Store
+        .ClaimMemoryGeneration(2001, 1000)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(newer.epoch, lease.epoch + 1);
+    assert_eq!(Newer.Epoch, Lease.Epoch + 1);
     assert!(
-        store
-            .acknowledgeGenerationBatch(&lease, 2002, &rows)
+        Store
+            .AcknowledgeGenerationBatch(&Lease, 2002, &Rows)
             .await
             .is_err()
     );
     assert!(
-        store
-            .nextGenerationSource(&newer, 2002)
+        Store
+            .NextGenerationSource(&Newer, 2002)
             .await
             .unwrap()
             .is_none()
     );
-    let snapshot = seal(&store, &newer, 2002).await;
-    let mut forged = snapshot.clone();
-    forged.manifestDigest = digest(b"wrong");
+    let Snapshot = Seal(&Store, &Newer, 2002).await;
+    let mut Forged = Snapshot.clone();
+    Forged.ManifestDigest = Digest(b"wrong");
     assert!(
-        store
-            .publishMemoryGeneration(&newer, 2003, &forged)
+        Store
+            .PublishMemoryGeneration(&Newer, 2003, &Forged)
             .await
             .is_err()
     );
     assert!(
-        store
-            .publishedMemoryGeneration(&archive, "w")
+        Store
+            .PublishedMemoryGeneration(&Archive, "w")
             .await
             .unwrap()
             .is_none()
     );
-    store
-        .publishMemoryGeneration(&newer, 2003, &snapshot)
+    Store
+        .PublishMemoryGeneration(&Newer, 2003, &Snapshot)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .publishedMemoryGeneration(&archive, "w")
+        Store
+            .PublishedMemoryGeneration(&Archive, "w")
             .await
             .unwrap()
             .unwrap()
-            .snapshot
+            .Snapshot
             .unwrap()
-            .version,
+            .Version,
         5
     );
     assert!(
-        store
-            .publishedMemoryGeneration(&archive, "other")
+        Store
+            .PublishedMemoryGeneration(&Archive, "other")
             .await
             .is_err()
     );
-    let mut different = spec();
-    different.chunking.maxBytes = 1024;
+    let mut Different = Spec();
+    Different.Chunking.MaxBytes = 1024;
     assert_eq!(
-        store
-            .requestMemoryGeneration(&archive, "w", "rebuild", &different, None)
+        Store
+            .RequestMemoryGeneration(&Archive, "w", "rebuild", &Different, None)
             .await
             .unwrap_err()
-            .code,
-        "memory.receiptConflict"
+            .Code,
+        "Memory.ReceiptConflict"
     );
 }
 #[tokio::test]
-async fn deletionEpochAndReplacementFenceLateWorkers() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    store
-        .writeSource(
-            &archive,
+async fn DeletionEpochAndReplacementFenceLateWorkers() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    Store
+        .WriteSource(
+            &Archive,
             "w",
-            &input("first", 0, "Never resurrect deleted evidence"),
+            &Input("First", 0, "Never resurrect deleted evidence"),
         )
         .await
         .unwrap();
-    store
-        .requestMemoryGeneration(&archive, "w", "first-build", &spec(), None)
+    Store
+        .RequestMemoryGeneration(&Archive, "w", "first-build", &Spec(), None)
         .await
         .unwrap();
-    let lease = store
-        .claimMemoryGeneration(1000, 1000)
+    let Lease = Store
+        .ClaimMemoryGeneration(1000, 1000)
         .await
         .unwrap()
         .unwrap();
-    prepare(&store, &lease, 1001).await;
-    let snapshot = seal(&store, &lease, 1001).await;
-    store
-        .deleteSource(
-            &archive,
+    Prepare(&Store, &Lease, 1001).await;
+    let Snapshot = Seal(&Store, &Lease, 1001).await;
+    Store
+        .DeleteSource(
+            &Archive,
             "w",
             &MemorySourceDelete {
-                operationId: "delete".into(),
-                sourceId: "doc".into(),
-                expectedRevision: 1,
+                OperationId: "delete".into(),
+                SourceId: "doc".into(),
+                ExpectedRevision: 1,
             },
         )
         .await
         .unwrap();
     assert_eq!(
-        store
-            .publishMemoryGeneration(&lease, 1002, &snapshot)
+        Store
+            .PublishMemoryGeneration(&Lease, 1002, &Snapshot)
             .await
             .unwrap_err()
-            .code,
-        "memory.indexStale"
+            .Code,
+        "Memory.IndexStale"
     );
-    store
-        .writeSource(
-            &archive,
+    Store
+        .WriteSource(
+            &Archive,
             "w",
-            &input("recreate", 2, "New authorized record"),
+            &Input("recreate", 2, "New authorized record"),
         )
         .await
         .unwrap();
     assert!(
-        store
-            .publishMemoryGeneration(&lease, 1003, &snapshot)
+        Store
+            .PublishMemoryGeneration(&Lease, 1003, &Snapshot)
             .await
             .is_err()
     );
-    let new = store
-        .requestMemoryGeneration(&archive, "w", "new-build", &spec(), None)
+    let New = Store
+        .RequestMemoryGeneration(&Archive, "w", "new-build", &Spec(), None)
         .await
         .unwrap();
-    let newer = store
-        .claimMemoryGeneration(1004, 1000)
+    let Newer = Store
+        .ClaimMemoryGeneration(1004, 1000)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(newer.id, new.target.generation);
-    assert!(store.generationBatch(&lease, 1005).await.is_err());
-    prepare(&store, &newer, 1005).await;
-    let snapshot = seal(&store, &newer, 1005).await;
-    store
-        .publishMemoryGeneration(&newer, 1006, &snapshot)
+    assert_eq!(Newer.Id, New.Target.Generation);
+    assert!(Store.GenerationBatch(&Lease, 1005).await.is_err());
+    Prepare(&Store, &Newer, 1005).await;
+    let Snapshot = Seal(&Store, &Newer, 1005).await;
+    Store
+        .PublishMemoryGeneration(&Newer, 1006, &Snapshot)
         .await
         .unwrap();
 }
 #[tokio::test]
-async fn revokedArchiveAndIncompleteManifestsCannotPublish() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    store
-        .publishConfig("memoryArchives", 0, json!(archive))
+async fn RevokedArchiveAndIncompleteManifestsCannotPublish() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    Store
+        .PublishConfig("MemoryArchives", 0, json!(Archive))
         .await
         .unwrap();
-    store
-        .writeSource(&archive, "w", &input("first", 0, "Original"))
+    Store
+        .WriteSource(&Archive, "w", &Input("First", 0, "Original"))
         .await
         .unwrap();
-    store
-        .requestMemoryGeneration(&archive, "w", "build", &spec(), None)
+    Store
+        .RequestMemoryGeneration(&Archive, "w", "build", &Spec(), None)
         .await
         .unwrap();
-    let lease = store
-        .claimMemoryGeneration(1000, 1000)
+    let Lease = Store
+        .ClaimMemoryGeneration(1000, 1000)
         .await
         .unwrap()
         .unwrap();
-    prepare(&store, &lease, 1001).await;
-    let snapshot = seal(&store, &lease, 1001).await;
-    let mut revoked = archive.clone();
-    revoked.revision = 2;
-    revoked.workspaceIds = vec!["other".into()];
-    store
-        .publishConfig("memoryArchives", 1, json!(revoked))
+    Prepare(&Store, &Lease, 1001).await;
+    let Snapshot = Seal(&Store, &Lease, 1001).await;
+    let mut Revoked = Archive.clone();
+    Revoked.Revision = 2;
+    Revoked.WorkspaceIds = vec!["other".into()];
+    Store
+        .PublishConfig("MemoryArchives", 1, json!(Revoked))
         .await
         .unwrap();
     assert_eq!(
-        store
-            .publishMemoryGeneration(&lease, 1002, &snapshot)
+        Store
+            .PublishMemoryGeneration(&Lease, 1002, &Snapshot)
             .await
             .unwrap_err()
-            .code,
-        "memory.workspace"
+            .Code,
+        "Memory.Workspace"
     );
-    assert!(store.memoryGenerations(&archive, "w").await.is_err());
+    assert!(Store.MemoryGenerations(&Archive, "w").await.is_err());
 }
 #[tokio::test]
-async fn backupKeepsPreparedVectorsAndPublicationWhileIndexIsRebuildable() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("data")).await.unwrap();
-    let archive = archive();
-    let source = store
-        .writeSource(
-            &archive,
+async fn BackupKeepsPreparedVectorsAndPublicationWhileIndexIsRebuildable() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Dir.path().join("data")).await.unwrap();
+    let Archive = Archive();
+    let Source = Store
+        .WriteSource(
+            &Archive,
             "w",
-            &input("first", 0, "Original source survives missing index"),
+            &Input("First", 0, "Original source survives missing index"),
         )
         .await
         .unwrap();
-    store
-        .requestMemoryGeneration(&archive, "w", "build", &spec(), None)
+    Store
+        .RequestMemoryGeneration(&Archive, "w", "build", &Spec(), None)
         .await
         .unwrap();
-    let lease = store
-        .claimMemoryGeneration(1000, 1000)
+    let Lease = Store
+        .ClaimMemoryGeneration(1000, 1000)
         .await
         .unwrap()
         .unwrap();
-    let rows = prepare(&store, &lease, 1001).await;
-    store.backup(&dir.path().join("backup")).await.unwrap();
-    Store::restore(&dir.path().join("backup"), &dir.path().join("restore"))
+    let Rows = Prepare(&Store, &Lease, 1001).await;
+    Store.Backup(&Dir.path().join("backup")).await.unwrap();
+    Store::Restore(&Dir.path().join("backup"), &Dir.path().join("restore"))
         .await
         .unwrap();
-    let restored = Store::open(&dir.path().join("restore")).await.unwrap();
-    let lease = restored
-        .claimMemoryGeneration(2001, 1000)
+    let Restored = Store::Open(&Dir.path().join("restore")).await.unwrap();
+    let Lease = Restored
+        .ClaimMemoryGeneration(2001, 1000)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(
-        restored.generationBatch(&lease, 2002).await.unwrap()[0].digest(),
-        rows[0].digest()
+        Restored.GenerationBatch(&Lease, 2002).await.unwrap()[0].Digest(),
+        Rows[0].Digest()
     );
     assert_eq!(
-        restored
-            .readSource(&archive, "w", &source.source)
+        Restored
+            .ReadSource(&Archive, "w", &Source.Source)
             .await
             .unwrap()
             .unwrap()
-            .content,
+            .Content,
         "Original source survives missing index"
     );
 }
 
 #[tokio::test]
-async fn retryAndCancelPreserveStagedRowsAndFenceEveryPreviousLease() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    store
-        .writeSource(&archive, "w", &input("first", 0, "Retained preparation"))
+async fn RetryAndCancelPreserveStagedRowsAndFenceEveryPreviousLease() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    Store
+        .WriteSource(&Archive, "w", &Input("First", 0, "Retained preparation"))
         .await
         .unwrap();
-    store
-        .requestMemoryGeneration(&archive, "w", "build", &spec(), None)
+    Store
+        .RequestMemoryGeneration(&Archive, "w", "build", &Spec(), None)
         .await
         .unwrap();
-    let old = store
-        .claimMemoryGeneration(1000, 1000)
-        .await
-        .unwrap()
-        .unwrap();
-    let rows = prepare(&store, &old, 1001).await;
-    store
-        .failMemoryGeneration(&old, "memory.indexQuota", 1001)
-        .await
-        .unwrap();
-    assert!(
-        store
-            .retryMemoryGeneration(&archive, "other", &old.id, old.epoch)
-            .await
-            .is_err()
-    );
-    let pending = store
-        .retryMemoryGeneration(&archive, "w", &old.id, old.epoch)
-        .await
-        .unwrap();
-    assert_eq!(pending.state, "pending");
-    assert_eq!(pending.attempt, 0);
-    assert!(
-        store
-            .retryMemoryGeneration(&archive, "w", &old.id, old.epoch)
-            .await
-            .is_err()
-    );
-    let current = store
-        .claimMemoryGeneration(1002, 1000)
+    let Old = Store
+        .ClaimMemoryGeneration(1000, 1000)
         .await
         .unwrap()
         .unwrap();
+    let Rows = Prepare(&Store, &Old, 1001).await;
+    Store
+        .FailMemoryGeneration(&Old, "Memory.IndexQuota", 1001)
+        .await
+        .unwrap();
     assert!(
-        store
-            .acknowledgeGenerationBatch(&old, 1003, &rows)
+        Store
+            .RetryMemoryGeneration(&Archive, "other", &Old.Id, Old.Epoch)
+            .await
+            .is_err()
+    );
+    let Pending = Store
+        .RetryMemoryGeneration(&Archive, "w", &Old.Id, Old.Epoch)
+        .await
+        .unwrap();
+    assert_eq!(Pending.State, "Pending");
+    assert_eq!(Pending.Attempt, 0);
+    assert!(
+        Store
+            .RetryMemoryGeneration(&Archive, "w", &Old.Id, Old.Epoch)
+            .await
+            .is_err()
+    );
+    let Current = Store
+        .ClaimMemoryGeneration(1002, 1000)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        Store
+            .AcknowledgeGenerationBatch(&Old, 1003, &Rows)
             .await
             .is_err()
     );
     assert_eq!(
-        store.generationBatch(&current, 1003).await.unwrap()[0].digest(),
-        rows[0].digest()
+        Store.GenerationBatch(&Current, 1003).await.unwrap()[0].Digest(),
+        Rows[0].Digest()
     );
-    let cancelled = store
-        .cancelMemoryGeneration(&archive, "w", &current.id, current.epoch)
+    let Cancelled = Store
+        .CancelMemoryGeneration(&Archive, "w", &Current.Id, Current.Epoch)
         .await
         .unwrap();
-    assert_eq!(cancelled.state, "cancelled");
+    assert_eq!(Cancelled.State, "Cancelled");
     assert!(
-        store
-            .acknowledgeGenerationBatch(&current, 1004, &rows)
+        Store
+            .AcknowledgeGenerationBatch(&Current, 1004, &Rows)
             .await
             .is_err()
     );
     assert!(
-        store
-            .claimMemoryGeneration(3000, 1000)
+        Store
+            .ClaimMemoryGeneration(3000, 1000)
             .await
             .unwrap()
             .is_none()

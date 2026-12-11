@@ -6,97 +6,97 @@ use ArmillaryCore::Principals::{Caller, Resource};
 use ArmillaryStore::AttentionPlace;
 
 /// Whether the caller's grants reach the workspace and Recipe an item belongs to.
-fn reaches(places: &Places, caller: &Caller, place: &AttentionPlace) -> bool {
-    match (&place.workspaceId, &place.recipeId) {
-        (Some(workspace), Some(recipe)) => {
-            places.allows(caller, workspace) && caller.allows(Resource::Recipes, recipe)
+fn Reaches(Places: &Places, Caller: &Caller, Place: &AttentionPlace) -> bool {
+    match (&Place.WorkspaceId, &Place.RecipeId) {
+        (Some(Workspace), Some(Recipe)) => {
+            Places.Allows(Caller, Workspace) && Caller.Allows(Resource::Recipes, Recipe)
         }
         // An item without a place belongs to no grant; only the local owner reaches it.
-        _ => matches!(caller, Caller::LocalOwner),
+        _ => matches!(Caller, Caller::LocalOwner),
     }
 }
 /// One read of the attention events a caller may see.
 pub struct AttentionBatch {
-    pub events: Vec<AttentionEvent>,
+    pub Events: Vec<AttentionEvent>,
     /// The last sequence the read covered.
-    pub through: u64,
+    pub Through: u64,
 }
-fn invalidCursor() -> Fault {
-    Fault::new("events.invalidCursor", "Cursor must be a decimal sequence")
+fn InvalidCursor() -> Fault {
+    Fault::New("Events.InvalidCursor", "Cursor must be a decimal sequence")
 }
 
 impl Host {
     /// One page of the items the caller has not seen, highest rank first and
     /// then oldest first, with the attention sequence they reflect. `after` is
     /// the `next` of the previous page.
-    pub async fn attention(&self, caller: &Caller, after: Option<&str>) -> Result<AttentionList> {
-        let skip = match after {
-            Some(text) => text.parse::<usize>().map_err(|_| invalidCursor())?,
+    pub async fn Attention(&self, Caller: &Caller, After: Option<&str>) -> Result<AttentionList> {
+        let Skip = match After {
+            Some(Text) => Text.parse::<usize>().map_err(|_| InvalidCursor())?,
             None => 0,
         };
-        let places = self.places().await?;
-        let (entries, sequence) = self.store.attentionItems(caller.owner()).await?;
-        let reached: Vec<AttentionItem> = entries
+        let Places = self.Places().await?;
+        let (Entries, Sequence) = self.Store.AttentionItems(Caller.Owner()).await?;
+        let Reached: Vec<AttentionItem> = Entries
             .into_iter()
-            .filter(|entry| reaches(&places, caller, &entry.place))
-            .map(|entry| entry.item)
+            .filter(|Entry| Reaches(&Places, Caller, &Entry.Place))
+            .map(|Entry| Entry.Item)
             .collect();
-        let page = usize::try_from(ArmillaryProtocol::LimitAttentionPage)
-            .map_err(|_| invalidCursor())?;
-        let end = skip.saturating_add(page);
+        let Page =
+            usize::try_from(ArmillaryProtocol::LimitAttentionPage).map_err(|_| InvalidCursor())?;
+        let End = Skip.saturating_add(Page);
         Ok(AttentionList {
-            items: reached.iter().skip(skip).take(page).cloned().collect(),
-            cursor: sequence.to_string(),
-            next: (end < reached.len()).then(|| end.to_string()),
+            Items: Reached.iter().skip(Skip).take(Page).cloned().collect(),
+            Cursor: Sequence.to_string(),
+            Next: (End < Reached.len()).then(|| End.to_string()),
         })
     }
     /// The attention events after `after` that the caller's grants reach,
     /// with the sequence the read went through: events the caller may not see
     /// still advance it, so a reader resumes after them.
-    pub async fn attentionEvents(&self, caller: &Caller, after: u64) -> Result<AttentionBatch> {
-        let places = self.places().await?;
-        let changes = self
-            .store
-            .attentionEvents(caller.owner(), after, ArmillaryProtocol::LimitEventPage)
+    pub async fn AttentionEvents(&self, Caller: &Caller, After: u64) -> Result<AttentionBatch> {
+        let Places = self.Places().await?;
+        let Changes = self
+            .Store
+            .AttentionEvents(Caller.Owner(), After, ArmillaryProtocol::LimitEventPage)
             .await?;
-        let through = match changes.last() {
-            Some(change) => change
-                .event
-                .sequence
+        let Through = match Changes.last() {
+            Some(Change) => Change
+                .Event
+                .Sequence
                 .parse::<u64>()
-                .map_err(|_| invalidCursor())?,
-            None => after,
+                .map_err(|_| InvalidCursor())?,
+            None => After,
         };
         Ok(AttentionBatch {
-            events: changes
+            Events: Changes
                 .into_iter()
-                .filter(|change| reaches(&places, caller, &change.place))
-                .map(|change| change.event)
+                .filter(|Change| Reaches(&Places, Caller, &Change.Place))
+                .map(|Change| Change.Event)
                 .collect(),
-            through,
+            Through,
         })
     }
     /// A subscription that changes when an attention event is appended; read
     /// the events after the last cursor, then wait.
-    pub async fn subscribeAttention(&self) -> Result<ArmillaryStore::Subscription> {
-        self.store.subscribe(ArmillaryStore::Topic::Attention).await
+    pub async fn SubscribeAttention(&self) -> Result<ArmillaryStore::Subscription> {
+        self.Store.Subscribe(ArmillaryStore::Topic::Attention).await
     }
     /// Moves the caller's seen cursor of a Session it reaches forward.
-    pub async fn markSessionSeen(
+    pub async fn MarkSessionSeen(
         &self,
-        caller: &Caller,
-        session: &str,
-        request: &MarkSeenRequest,
+        Caller: &Caller,
+        Session: &str,
+        Request: &MarkSeenRequest,
     ) -> Result<SessionSeen> {
-        self.reach(caller, session).await?;
-        let cursor = request.cursor.parse::<u64>().map_err(|_| invalidCursor())?;
-        let cursor = self
-            .store
-            .markSessionSeen(caller.owner(), session, cursor)
+        self.Reach(Caller, Session).await?;
+        let Cursor = Request.Cursor.parse::<u64>().map_err(|_| InvalidCursor())?;
+        let Cursor = self
+            .Store
+            .MarkSessionSeen(Caller.Owner(), Session, Cursor)
             .await?;
         Ok(SessionSeen {
-            sessionId: session.into(),
-            cursor: cursor.to_string(),
+            SessionId: Session.into(),
+            Cursor: Cursor.to_string(),
         })
     }
 }

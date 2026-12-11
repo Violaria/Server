@@ -2,132 +2,132 @@
 use super::*;
 use language_tags::LanguageTag;
 
-pub fn normalizeLanguage(tag: &str) -> Result<String> {
-    let invalid =
-        || Fault::new("config.invalid", "Invalid prompt language tag").param("language", tag);
-    if tag.split('-').any(|part| part.is_empty() || part.len() > 8) {
-        return Err(invalid());
+pub fn NormalizeLanguage(Tag: &str) -> Result<String> {
+    let Invalid =
+        || Fault::New("Config.Invalid", "Invalid prompt language tag").Param("Language", Tag);
+    if Tag.split('-').any(|Part| Part.is_empty() || Part.len() > 8) {
+        return Err(Invalid());
     }
-    let parsed = LanguageTag::parse(tag).map_err(|_| invalid())?;
-    parsed.validate().map_err(|_| invalid())?;
-    Ok(parsed.into_string())
+    let Parsed = LanguageTag::parse(Tag).map_err(|_| Invalid())?;
+    Parsed.validate().map_err(|_| Invalid())?;
+    Ok(Parsed.into_string())
 }
 
-pub fn normalizeDefinition(prompt: &mut PromptDefinition) -> Result<()> {
-    match (&prompt.content, &mut prompt.variants) {
+pub fn NormalizeDefinition(Prompt: &mut PromptDefinition) -> Result<()> {
+    match (&Prompt.Content, &mut Prompt.Variants) {
         (Some(_), None) => Ok(()),
-        (None, Some(variants)) if !variants.is_empty() => {
-            let mut normalized = BTreeMap::new();
-            for (tag, body) in variants.iter() {
-                let language = normalizeLanguage(tag)?;
-                if body.trim().is_empty() {
-                    return Err(Fault::new("config.invalid", "Empty prompt language body")
-                        .param("language", language));
+        (None, Some(Variants)) if !Variants.is_empty() => {
+            let mut Normalized = BTreeMap::new();
+            for (Tag, Body) in Variants.iter() {
+                let Language = NormalizeLanguage(Tag)?;
+                if Body.trim().is_empty() {
+                    return Err(Fault::New("Config.Invalid", "Empty prompt language body")
+                        .Param("Language", Language));
                 }
-                interpolate(&prompt.variables, body, None)
-                    .map_err(|e| e.param("language", language.clone()))?;
-                if normalized.insert(language.clone(), body.clone()).is_some() {
-                    return Err(Fault::new("config.invalid", "Duplicate prompt language")
-                        .param("language", language));
+                Interpolate(&Prompt.Variables, Body, None)
+                    .map_err(|E| E.Param("Language", Language.clone()))?;
+                if Normalized.insert(Language.clone(), Body.clone()).is_some() {
+                    return Err(Fault::New("Config.Invalid", "Duplicate prompt language")
+                        .Param("Language", Language));
                 }
             }
-            *variants = normalized;
+            *Variants = Normalized;
             Ok(())
         }
-        _ => Err(Fault::new(
-            "config.invalid",
+        _ => Err(Fault::New(
+            "Config.Invalid",
             "Supply content or a nonempty collection of language variants",
         )),
     }
 }
 
-pub fn select<'a>(
-    prompt: &'a PromptDefinition,
-    language: Option<&str>,
+pub fn Select<'a>(
+    Prompt: &'a PromptDefinition,
+    Language: Option<&str>,
 ) -> Result<(Option<String>, &'a str)> {
-    let language = language.map(normalizeLanguage).transpose()?;
-    match (&prompt.content, &prompt.variants, &language) {
-        (Some(body), None, None) => return Ok((None, body)),
-        (None, Some(variants), Some(tag)) => {
-            if let Some(body) = variants.get(tag) {
-                return Ok((language, body));
+    let Language = Language.map(NormalizeLanguage).transpose()?;
+    match (&Prompt.Content, &Prompt.Variants, &Language) {
+        (Some(Body), None, None) => return Ok((None, Body)),
+        (None, Some(Variants), Some(Tag)) => {
+            if let Some(Body) = Variants.get(Tag) {
+                return Ok((Language, Body));
             }
         }
         _ => {}
     }
-    Err(Fault::new(
-        "prompt.required",
+    Err(Fault::New(
+        "Prompt.Required",
         "Choose an available language of this prompt revision",
     )
-    .param("prompt", prompt.id.clone())
-    .param("revision", prompt.revision)
-    .param("language", json!(language))
-    .param(
-        "available",
+    .Param("Prompt", Prompt.Id.clone())
+    .Param("Revision", Prompt.Revision)
+    .Param("Language", json!(Language))
+    .Param(
+        "Available",
         json!(
-            prompt
-                .variants
+            Prompt
+                .Variants
                 .iter()
-                .flat_map(|v| v.keys())
+                .flat_map(|V| V.keys())
                 .collect::<Vec<_>>()
         ),
     ))
 }
 
-fn interpolate(
-    variables: &[String],
-    body: &str,
-    values: Option<&BTreeMap<String, String>>,
+fn Interpolate(
+    Variables: &[String],
+    Body: &str,
+    Values: Option<&BTreeMap<String, String>>,
 ) -> Result<(String, BTreeMap<String, String>)> {
-    let mut content = String::new();
-    let mut rest = body;
-    let mut used = BTreeMap::new();
-    while let Some(start) = rest.find("{{") {
-        content.push_str(&rest[..start]);
-        let tail = &rest[start + 2..];
-        let end = tail
+    let mut Content = String::new();
+    let mut Rest = Body;
+    let mut Used = BTreeMap::new();
+    while let Some(Start) = Rest.find("{{") {
+        Content.push_str(&Rest[..Start]);
+        let Tail = &Rest[Start + 2..];
+        let End = Tail
             .find("}}")
-            .ok_or_else(|| Fault::new("prompt.invalidTemplate", "Unclosed prompt variable"))?;
-        let name = tail[..end].trim();
-        if !variables.iter().any(|variable| variable == name) {
-            return Err(Fault::new(
-                "prompt.undeclaredVariable",
+            .ok_or_else(|| Fault::New("Prompt.InvalidTemplate", "Unclosed prompt variable"))?;
+        let Name = Tail[..End].trim();
+        if !Variables.iter().any(|Variable| Variable == Name) {
+            return Err(Fault::New(
+                "Prompt.UndeclaredVariable",
                 "Prompt variable was not declared",
             )
-            .param("variable", name));
+            .Param("Variable", Name));
         }
-        if let Some(values) = values {
-            let value = values.get(name).ok_or_else(|| {
-                Fault::new(
-                    "prompt.missingVariable",
+        if let Some(Values) = Values {
+            let Value = Values.get(Name).ok_or_else(|| {
+                Fault::New(
+                    "Prompt.MissingVariable",
                     "Prompt variable has no supplied value",
                 )
-                .param("variable", name)
+                .Param("Variable", Name)
             })?;
-            content.push_str(value);
-            used.insert(name.into(), value.clone());
+            Content.push_str(Value);
+            Used.insert(Name.into(), Value.clone());
         }
-        rest = &tail[end + 2..];
+        Rest = &Tail[End + 2..];
     }
-    content.push_str(rest);
-    Ok((content, used))
+    Content.push_str(Rest);
+    Ok((Content, Used))
 }
 
-pub fn render(
-    prompt: &PromptDefinition,
-    language: Option<&str>,
-    values: &BTreeMap<String, String>,
+pub fn Render(
+    Prompt: &PromptDefinition,
+    Language: Option<&str>,
+    Values: &BTreeMap<String, String>,
 ) -> Result<PromptSnapshot> {
-    let (language, body) = select(prompt, language)?;
-    let (content, variables) = interpolate(&prompt.variables, body, Some(values))?;
+    let (Language, Body) = Select(Prompt, Language)?;
+    let (Content, Variables) = Interpolate(&Prompt.Variables, Body, Some(Values))?;
     Ok(PromptSnapshot {
-        reference: PromptRef {
-            id: prompt.id.clone(),
-            revision: prompt.revision,
-            language,
+        Reference: PromptRef {
+            Id: Prompt.Id.clone(),
+            Revision: Prompt.Revision,
+            Language,
         },
-        sha256: digest(content.as_bytes()),
-        content,
-        variables,
+        Sha256: Digest(Content.as_bytes()),
+        Content,
+        Variables,
     })
 }

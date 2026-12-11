@@ -2,87 +2,87 @@
 use ArmillaryHost::{Host, HostConfig};
 use serde_json::json;
 
-async fn cycle() {
+async fn Cycle() {
     for _ in 0..12 {
-        let dir = tempfile::tempdir().unwrap();
-        let config: HostConfig = serde_json::from_value(json!({
-            "dataDir":dir.path().join("data"),
-            "workspaces":{"work":dir.path()},
+        let Dir = tempfile::tempdir().unwrap();
+        let Config: HostConfig = serde_json::from_value(json!({
+            "DataDir":Dir.path().join("data"),
+            "Workspaces":{"work":Dir.path()},
             "readDescription":"Read workspace text."
         }))
         .unwrap();
-        let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+        let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        assert!(host.store.ready().await);
-        host.stop().await;
+        assert!(Host.Store.Ready().await);
+        Host.Stop().await;
     }
 }
 
 #[tokio::test]
-async fn independentHostStartup0() {
-    cycle().await;
+async fn IndependentHostStartup0() {
+    Cycle().await;
 }
 #[tokio::test]
-async fn independentHostStartup1() {
-    cycle().await;
+async fn IndependentHostStartup1() {
+    Cycle().await;
 }
 #[tokio::test]
-async fn independentHostStartup2() {
-    cycle().await;
+async fn IndependentHostStartup2() {
+    Cycle().await;
 }
 #[tokio::test]
-async fn independentHostStartup3() {
-    cycle().await;
+async fn IndependentHostStartup3() {
+    Cycle().await;
 }
 
 #[tokio::test]
-async fn metaAnnouncesTheRegisteredFeaturesAndLimitsOfThisHost() {
-    let dir = tempfile::tempdir().unwrap();
-    let config: HostConfig = serde_json::from_value(json!({
-        "dataDir":dir.path().join("data"),
-        "workspaces":{"work":dir.path()},
+async fn MetaAnnouncesTheRegisteredFeaturesAndLimitsOfThisHost() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({
+        "DataDir":Dir.path().join("data"),
+        "Workspaces":{"work":Dir.path()},
         "readDescription":"Read workspace text."
     }))
     .unwrap();
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    let meta = host.meta();
-    host.stop().await;
-    assert_eq!(meta.supportedProtocols, ["2.0"]);
-    let always: Vec<_> = ArmillaryProtocol::Features
+    let Meta = Host.Meta();
+    Host.Stop().await;
+    assert_eq!(Meta.SupportedProtocols, ["2.0"]);
+    let Always: Vec<_> = ArmillaryProtocol::Features
         .iter()
-        .filter_map(|(name, when)| (*when == "always").then_some(*name))
+        .filter_map(|(Name, When)| (*When == "Always").then_some(*Name))
         .collect();
-    assert_eq!(meta.features, always);
-    assert!(meta.features.contains(&"workflowSubmissionPreview".into()));
-    assert!(meta.features.contains(&"attentionView".into()));
-    assert_eq!(meta.features[0], "jobNotices");
-    assert_eq!(meta.features[37], "sessionInputQueue");
-    assert!(!meta.features.contains(&"sessionCronTools".into()));
-    assert!(!meta.features.contains(&"serviceTriggers".into()));
+    assert_eq!(Meta.Features, Always);
+    assert!(Meta.Features.contains(&"workflowSubmissionPreview".into()));
+    assert!(Meta.Features.contains(&"attentionView".into()));
+    assert_eq!(Meta.Features[0], "jobNotices");
+    assert_eq!(Meta.Features[37], "sessionInputQueue");
+    assert!(!Meta.Features.contains(&"sessionCronTools".into()));
+    assert!(!Meta.Features.contains(&"serviceTriggers".into()));
     assert_eq!(
-        meta.limits,
+        Meta.Limits,
         json!({
-            "requestBytes":1048576,
-            "memoryRequestBytes":16777216,
-            "eventPage":256,
-            "oneMainRunPerSession":true,
-            "workflowValueBytes":65536,
-            "workflowSchemaDepth":32,
-            "workflowMappingDepth":16,
-            "workflowExpandedNodes":32,
-            "workflowNesting":4,
-            "workflowCollectionItems":16,
-            "workflowIterations":16,
-            "workflowConcurrency":8,
-            "workflowAttempts":3,
-            "workflowLeafSeconds":300,
-            "workflowSeconds":2592000,
-            "workflowExpressionDepth":16,
-            "workflowExpressionNodes":256,
-            "workflowRetryDelayMilliseconds":300000
+            "RequestBytes":1048576,
+            "MemoryRequestBytes":16777216,
+            "EventPage":256,
+            "OneMainRunPerSession":true,
+            "WorkflowValueBytes":65536,
+            "WorkflowSchemaDepth":32,
+            "WorkflowMappingDepth":16,
+            "WorkflowExpandedNodes":32,
+            "WorkflowNesting":4,
+            "WorkflowCollectionItems":16,
+            "WorkflowIterations":16,
+            "WorkflowConcurrency":8,
+            "WorkflowAttempts":3,
+            "WorkflowLeafSeconds":300,
+            "WorkflowSeconds":2592000,
+            "WorkflowExpressionDepth":16,
+            "WorkflowExpressionNodes":256,
+            "WorkflowRetryDelayMilliseconds":300000
         })
     );
 }

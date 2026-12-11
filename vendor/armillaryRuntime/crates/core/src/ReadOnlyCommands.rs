@@ -3,7 +3,7 @@
 use crate::ShellScript::Word;
 
 /// Commands that read whatever their arguments are.
-const ANY_ARGUMENTS: [&str; 57] = [
+const AnyArguments: [&str; 57] = [
     ":",
     "basename",
     "cat",
@@ -63,61 +63,61 @@ const ANY_ARGUMENTS: [&str; 57] = [
     "which",
 ];
 /// Programs whose `--version` may be asked.
-const VERSIONED: [&str; 12] = [
+const Versioned: [&str; 12] = [
     "bash", "cargo", "gcc", "git", "go", "make", "node", "npm", "python", "python3", "rustc",
     "rustup",
 ];
 
 /// Whether the command only reads.
-pub(crate) fn reads(command: &[Word]) -> bool {
-    let Some((program, arguments)) = command.split_first() else {
+pub(crate) fn Reads(Command: &[Word]) -> bool {
+    let Some((Program, Arguments)) = Command.split_first() else {
         return false;
     };
-    if program.pattern {
+    if Program.Pattern {
         return false;
     }
-    let program = program.text.as_str();
-    if ANY_ARGUMENTS.contains(&program) {
+    let Program = Program.Text.as_str();
+    if AnyArguments.contains(&Program) {
         return true;
     }
-    if VERSIONED.contains(&program) && matches!(arguments, [only] if only.text == "--version") {
+    if Versioned.contains(&Program) && matches!(Arguments, [Only] if Only.Text == "--version") {
         return true;
     }
     // A file name the shell inserts first in a word could read as an option.
-    if arguments
+    if Arguments
         .iter()
-        .any(|word| word.pattern && word.text.starts_with(['*', '?', '[', '-']))
+        .any(|Word| Word.Pattern && Word.Text.starts_with(['*', '?', '[', '-']))
     {
         return false;
     }
-    let words: Vec<&str> = arguments.iter().map(|word| word.text.as_str()).collect();
-    match program {
-        "command" => words.first() == Some(&"-v"),
-        "fd" => !words
+    let Words: Vec<&str> = Arguments.iter().map(|Word| Word.Text.as_str()).collect();
+    match Program {
+        "command" => Words.first() == Some(&"-v"),
+        "fd" => !Words
             .iter()
-            .any(|word| short(word, &['x', 'X']) || word.starts_with("--exec")),
-        "file" => !words
+            .any(|Word| Short(Word, &['x', 'X']) || Word.starts_with("--exec")),
+        "file" => !Words
             .iter()
-            .any(|word| short(word, &['C']) || word.starts_with("--c")),
-        "find" => !words.iter().any(|word| {
+            .any(|Word| Short(Word, &['C']) || Word.starts_with("--c")),
+        "find" => !Words.iter().any(|Word| {
             ["-exec", "-ok", "-delete", "-fprint", "-fls"]
                 .iter()
-                .any(|action| word.starts_with(action))
+                .any(|Action| Word.starts_with(Action))
         }),
-        "git" => git(&words),
-        "rg" => !words
+        "git" => Git(&Words),
+        "rg" => !Words
             .iter()
-            .any(|word| word.starts_with("--pre") || word.starts_with("--hostname-bin")),
-        "sed" => sed(&words),
-        "sort" => !words
+            .any(|Word| Word.starts_with("--pre") || Word.starts_with("--hostname-bin")),
+        "sed" => Sed(&Words),
+        "sort" => !Words
             .iter()
-            .any(|word| short(word, &['o']) || word.starts_with("--o") || word.starts_with("--c")),
-        "tree" => !words.iter().any(|word| short(word, &['o', 'R'])),
+            .any(|Word| Short(Word, &['o']) || Word.starts_with("--o") || Word.starts_with("--c")),
+        "tree" => !Words.iter().any(|Word| Short(Word, &['o', 'R'])),
         "uniq" => {
-            !arguments.iter().any(|word| word.pattern)
-                && words
+            !Arguments.iter().any(|Word| Word.Pattern)
+                && Words
                     .iter()
-                    .filter(|word| **word == "-" || !word.starts_with('-'))
+                    .filter(|Word| **Word == "-" || !Word.starts_with('-'))
                     .count()
                     <= 1
         }
@@ -126,46 +126,46 @@ pub(crate) fn reads(command: &[Word]) -> bool {
 }
 
 /// A group of short options that contains one of `options`.
-fn short(word: &str, options: &[char]) -> bool {
-    word.starts_with('-') && !word.starts_with("--") && word.contains(options)
+fn Short(Word: &str, Options: &[char]) -> bool {
+    Word.starts_with('-') && !Word.starts_with("--") && Word.contains(Options)
 }
 
 /// `sed -n` with a script that only prints lines.
-fn sed(words: &[&str]) -> bool {
-    let [quiet, script, files @ ..] = words else {
+fn Sed(Words: &[&str]) -> bool {
+    let [Quiet, Script, Files @ ..] = Words else {
         return false;
     };
-    let line = |address: &str| {
-        address == "$" || (!address.is_empty() && address.bytes().all(|byte| byte.is_ascii_digit()))
+    let Line = |Address: &str| {
+        Address == "$" || (!Address.is_empty() && Address.bytes().all(|Byte| Byte.is_ascii_digit()))
     };
-    *quiet == "-n"
-        && script.split(';').all(|print| {
-            print
+    *Quiet == "-n"
+        && Script.split(';').all(|Print| {
+            Print
                 .strip_suffix('p')
-                .is_some_and(|range| match range.split_once(',') {
-                    Some((first, last)) => line(first) && line(last),
-                    None => line(range),
+                .is_some_and(|Range| match Range.split_once(',') {
+                    Some((First, Last)) => Line(First) && Line(Last),
+                    None => Line(Range),
                 })
         })
-        && files.iter().all(|file| !file.starts_with('-'))
+        && Files.iter().all(|File| !File.starts_with('-'))
 }
 
-fn git(words: &[&str]) -> bool {
-    let words = match words {
-        ["--no-pager", rest @ ..] => rest,
-        words => words,
+fn Git(Words: &[&str]) -> bool {
+    let Words = match Words {
+        ["--no-pager", Rest @ ..] => Rest,
+        Words => Words,
     };
-    let Some((subcommand, options)) = words.split_first() else {
+    let Some((Subcommand, Options)) = Words.split_first() else {
         return false;
     };
     // Options that write the output to a file or run a configured program.
-    if options
+    if Options
         .iter()
-        .any(|option| option.starts_with("--ou") || option.starts_with("--ext"))
+        .any(|Option| Option.starts_with("--ou") || Option.starts_with("--ext"))
     {
         return false;
     }
-    let listing = [
+    let Listing = [
         "-a",
         "-r",
         "-v",
@@ -176,18 +176,18 @@ fn git(words: &[&str]) -> bool {
         "--show-current",
         "--verbose",
     ];
-    match *subcommand {
+    match *Subcommand {
         "blame" | "cat-file" | "check-ignore" | "count-objects" | "describe" | "diff"
         | "diff-tree" | "for-each-ref" | "log" | "ls-files" | "ls-tree" | "merge-base"
         | "name-rev" | "rev-list" | "rev-parse" | "shortlog" | "show" | "status" => true,
-        "branch" => options.iter().all(|option| listing.contains(option)),
-        "config" => matches!(options.first(), Some(&("--get" | "--list" | "-l"))),
-        "reflog" => options
+        "branch" => Options.iter().all(|Option| Listing.contains(Option)),
+        "config" => matches!(Options.first(), Some(&("--get" | "--list" | "-l"))),
+        "reflog" => Options
             .first()
-            .is_none_or(|first| *first == "show" || first.starts_with('-')),
-        "remote" => matches!(options, [] | ["-v"]),
-        "stash" | "worktree" => options.first() == Some(&"list"),
-        "tag" => matches!(options.first(), None | Some(&("-l" | "--list"))),
+            .is_none_or(|First| *First == "show" || First.starts_with('-')),
+        "remote" => matches!(Options, [] | ["-v"]),
+        "stash" | "worktree" => Options.first() == Some(&"list"),
+        "tag" => matches!(Options.first(), None | Some(&("-l" | "--list"))),
         _ => false,
     }
 }
@@ -196,16 +196,16 @@ fn git(words: &[&str]) -> bool {
 mod Tests {
     use super::*;
 
-    fn all(script: &str) -> bool {
-        crate::ShellScript::read(script)
+    fn All(Script: &str) -> bool {
+        crate::ShellScript::Read(Script)
             .unwrap()
             .iter()
-            .all(|command| reads(command))
+            .all(|Command| Reads(Command))
     }
 
     #[test]
-    fn readingCommands() {
-        for script in [
+    fn ReadingCommands() {
+        for Script in [
             "ls -la src | head -20",
             "git status && git --no-pager log --oneline -5 && git diff HEAD~1 -- a",
             "git branch -a; git remote -v; git stash list; git tag -l 'v*'",
@@ -218,13 +218,13 @@ mod Tests {
             "command -v cargo",
             "cd src && pwd",
         ] {
-            assert!(all(script), "{script}");
+            assert!(All(Script), "{Script}");
         }
     }
 
     #[test]
-    fn writingCommands() {
-        for script in [
+    fn WritingCommands() {
+        for Script in [
             "rm a",
             "find . -delete",
             "find . -exec rm a ';'",
@@ -262,7 +262,7 @@ mod Tests {
             "tee out",
             "command rm a",
         ] {
-            assert!(!all(script), "{script}");
+            assert!(!All(Script), "{Script}");
         }
     }
 }

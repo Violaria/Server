@@ -12,35 +12,35 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 pub struct DriverInfo {
-    pub manifest: DriverManifest,
-    pub digest: String,
-    pub nativeFormats: Vec<String>,
+    pub Manifest: DriverManifest,
+    pub Digest: String,
+    pub NativeFormats: Vec<String>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ModelRequestCheck {
     /// Hash of the adapter's effective native body and request option references.
     /// It must exclude diagnostics, clocks and secret contents.
-    pub digest: String,
-    pub outputTokens: u64,
+    pub Digest: String,
+    pub OutputTokens: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sequenceOutputTokens: Option<u64>,
+    pub SequenceOutputTokens: Option<u64>,
 }
 impl ModelRequestCheck {
     /// Output tokens one sequence reserves in the context window: the
     /// per-sequence allowance when the request samples several sequences,
     /// else the whole output allowance.
-    pub fn contextOutputTokens(&self) -> u64 {
-        self.sequenceOutputTokens.unwrap_or(self.outputTokens)
+    pub fn ContextOutputTokens(&self) -> u64 {
+        self.SequenceOutputTokens.unwrap_or(self.OutputTokens)
     }
-    pub fn validate(&self, maximum: u64) -> Result<()> {
-        if !crate::MemoryIndexContracts::isDigest(&self.digest)
-            || self.outputTokens == 0
+    pub fn Validate(&self, Maximum: u64) -> Result<()> {
+        if !crate::MemoryIndexContracts::IsDigest(&self.Digest)
+            || self.OutputTokens == 0
             || self
-                .sequenceOutputTokens
-                .is_some_and(|tokens| tokens == 0 || tokens > self.outputTokens)
-            || self.outputTokens > maximum
+                .SequenceOutputTokens
+                .is_some_and(|Tokens| Tokens == 0 || Tokens > self.OutputTokens)
+            || self.OutputTokens > Maximum
         {
-            return Err(super::invalid(
+            return Err(super::Invalid(
                 "Driver preflight returned an invalid identity or output allowance",
             ));
         }
@@ -50,125 +50,125 @@ impl ModelRequestCheck {
 
 #[async_trait]
 pub trait ModelDispatch: Send + Sync {
-    async fn retrieveOperationGranted(
+    async fn RetrieveOperationGranted(
         &self,
-        _permit: &ResourcePermit,
-        _request: super::Operations::RemoteOperationRequest<'_>,
-        _events: &dyn EventSink,
+        _Permit: &ResourcePermit,
+        _Request: super::Operations::RemoteOperationRequest<'_>,
+        _Events: &dyn EventSink,
     ) -> Result<super::Operations::RemoteOperationResult> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Driver cannot retrieve remote inference",
         ))
     }
-    async fn cancelOperationGranted(
+    async fn CancelOperationGranted(
         &self,
-        _permit: &ResourcePermit,
-        _request: super::Operations::RemoteOperationRequest<'_>,
-        _events: &dyn EventSink,
+        _Permit: &ResourcePermit,
+        _Request: super::Operations::RemoteOperationRequest<'_>,
+        _Events: &dyn EventSink,
     ) -> Result<super::Operations::RemoteOperationResult> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Driver cannot cancel remote inference",
         ))
     }
 
-    async fn generateResultMeasuredGranted(
+    async fn GenerateResultMeasuredGranted(
         &self,
-        permit: &ResourcePermit,
-        context: &crate::InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Permit: &ResourcePermit,
+        Context: &crate::InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        self.generateMeasuredGranted(permit, context, messages, tools, remaining, events)
+        self.GenerateMeasuredGranted(Permit, Context, Messages, Tools, Remaining, Events)
             .await
             .map(Into::into)
     }
 
     /// Usage one context measurement consumes; a backend that meters none
     /// reports no quantities.
-    fn measurementUsage(&self, _context: &crate::InferenceContext<'_>) -> Result<GatewayUsage> {
-        Ok(super::Accounting::observedUsage(None))
+    fn MeasurementUsage(&self, _Context: &crate::InferenceContext<'_>) -> Result<GatewayUsage> {
+        Ok(super::Accounting::ObservedUsage(None))
     }
-    async fn generateMeasuredGranted(
+    async fn GenerateMeasuredGranted(
         &self,
-        permit: &ResourcePermit,
-        context: &crate::InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Permit: &ResourcePermit,
+        Context: &crate::InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        self.generateGranted(permit, context, messages, tools, remaining, events)
+        self.GenerateGranted(Permit, Context, Messages, Tools, Remaining, Events)
             .await
     }
 
-    fn scheduler(&self) -> Arc<ResourceScheduler>;
-    fn driverInfo(&self, id: &str) -> Result<DriverInfo>;
-    fn checkRequest(
+    fn Scheduler(&self) -> Arc<ResourceScheduler>;
+    fn DriverInfo(&self, Id: &str) -> Result<DriverInfo>;
+    fn CheckRequest(
         &self,
-        context: &crate::InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
+        Context: &crate::InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<ModelRequestCheck>;
-    async fn measureGranted(
+    async fn MeasureGranted(
         &self,
-        permit: &ResourcePermit,
-        context: &crate::InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
+        Permit: &ResourcePermit,
+        Context: &crate::InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<ContextMeasurement>;
-    async fn generateGranted(
+    async fn GenerateGranted(
         &self,
-        permit: &ResourcePermit,
-        context: &crate::InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Permit: &ResourcePermit,
+        Context: &crate::InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput>;
 }
 
 #[async_trait]
 pub trait CapabilityDispatch: Send + Sync {
-    fn nativeUsage(&self, _resolved: &ResolvedCapability, usage: &Value) -> Result<GatewayUsage> {
-        Ok(super::Accounting::opaqueUsage(usage))
+    fn NativeUsage(&self, _Resolved: &ResolvedCapability, Usage: &Value) -> Result<GatewayUsage> {
+        Ok(super::Accounting::OpaqueUsage(Usage))
     }
-    fn scheduler(&self) -> Arc<ResourceScheduler>;
-    fn driverInfo(&self, id: &str) -> Result<DriverInfo>;
-    fn checkRequest(
+    fn Scheduler(&self) -> Arc<ResourceScheduler>;
+    fn DriverInfo(&self, Id: &str) -> Result<DriverInfo>;
+    fn CheckRequest(
         &self,
-        resolved: &ResolvedCapability,
-        input: &Value,
-        service: bool,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
+        Service: bool,
     ) -> Result<String>;
-    async fn invokeGranted(
+    async fn InvokeGranted(
         &self,
-        permit: &ResourcePermit,
-        context: Option<&SessionContext>,
-        cancel: &CancellationToken,
-        resolved: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Permit: &ResourcePermit,
+        Context: Option<&SessionContext>,
+        Cancel: &CancellationToken,
+        Resolved: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput>;
 }
 
 /// Instance discovery has no Session or fabricated model binding.
 #[async_trait]
 pub trait ProbeDispatch: Send + Sync {
-    fn quotaBounds(&self, _instance: &BackendInstance) -> Result<Vec<super::Ledger::QuotaBound>> {
+    fn QuotaBounds(&self, _Instance: &BackendInstance) -> Result<Vec<super::Ledger::QuotaBound>> {
         Ok(vec![])
     }
-    fn scheduler(&self) -> Arc<ResourceScheduler>;
-    fn driverInfo(&self, id: &str) -> Result<DriverInfo>;
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()>;
+    fn Scheduler(&self) -> Arc<ResourceScheduler>;
+    fn DriverInfo(&self, Id: &str) -> Result<DriverInfo>;
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()>;
     /// Usage one probe consumes; a backend that meters none reports no quantities.
-    fn usage(&self, _instance: &BackendInstance) -> Result<GatewayUsage> {
-        Ok(super::Accounting::observedUsage(None))
+    fn Usage(&self, _Instance: &BackendInstance) -> Result<GatewayUsage> {
+        Ok(super::Accounting::ObservedUsage(None))
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value>;
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value>;
 }

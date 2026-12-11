@@ -1,62 +1,62 @@
 //! Explicit, read-only deployment probe. All destinations and credential paths
 //! come from a private operator file; ordinary tests never contact the network.
 use ArmillaryCore::Research::WebDocumentReader;
-use ArmillaryDrivers::Research::{PageReader, builtIn, Network::Egress};
+use ArmillaryDrivers::Research::{BuiltIn, Network::Egress, PageReader};
 use ArmillaryProtocol::{ResearchScope, ResearchSearchRequest, ResolvedWebSearch};
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::BTreeMap, path::PathBuf};
 use tokio_util::sync::CancellationToken;
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct Probe {
-    egress: BTreeMap<String, Egress>,
-    secrets: BTreeMap<String, PathBuf>,
-    search: ResolvedWebSearch,
-    query: String,
-    fetchScope: ResearchScope,
-    url: String,
+    Egress: BTreeMap<String, Egress>,
+    Secrets: BTreeMap<String, PathBuf>,
+    Search: ResolvedWebSearch,
+    Query: String,
+    FetchScope: ResearchScope,
+    Url: String,
 }
 #[tokio::main]
 async fn main() {
-    if let Err(error) = run().await {
-        eprintln!("research probe failed: {}", error.code);
+    if let Err(Error) = Run().await {
+        eprintln!("research probe failed: {}", Error.Code);
         std::process::exit(1);
     }
 }
-async fn run() -> ArmillaryCore::Result<()> {
-    let path = std::env::args()
+async fn Run() -> ArmillaryCore::Result<()> {
+    let Path = std::env::args()
         .nth(1)
         .expect("private probe configuration file required");
-    let probe: Probe =
-        serde_json::from_slice(&std::fs::read(path).expect("read probe configuration"))
+    let Probe: Probe =
+        serde_json::from_slice(&std::fs::read(Path).expect("read probe configuration"))
             .expect("valid probe configuration");
-    let search = builtIn(&probe.egress, &probe.secrets)?
+    let Search = BuiltIn(&Probe.Egress, &Probe.Secrets)?
         .into_iter()
-        .find(|provider| provider.id() == probe.search.instance.provider)
+        .find(|Provider| Provider.Id() == Probe.Search.Instance.Provider)
         .expect("unsupported probe provider");
-    let reader = PageReader::new(&probe.egress, probe.secrets)?;
-    let output = search
-        .search(
-            &probe.search,
+    let Reader = PageReader::New(&Probe.Egress, Probe.Secrets)?;
+    let Output = Search
+        .Search(
+            &Probe.Search,
             &ResearchSearchRequest {
-                binding: "web".into(),
-                query: probe.query,
-                nativeOverrides: BTreeMap::new(),
+                Binding: "web".into(),
+                Query: Probe.Query,
+                NativeOverrides: BTreeMap::new(),
             },
             &CancellationToken::new(),
         )
         .await?;
     println!(
         "{}",
-        json!({"kind":"search","provider":search.id(),"resultCount":output.results.len(),"partialErrors":output.partialErrors,"nativeDigest":ArmillaryCore::digest(&output.native),"wireBytes":output.wireBytes,"truncated":output.truncated})
+        json!({"kind":"search","provider":Search.Id(),"resultCount":Output.Results.len(),"partialErrors":Output.PartialErrors,"nativeDigest":ArmillaryCore::Digest(&Output.Native),"wireBytes":Output.WireBytes,"truncated":Output.Truncated})
     );
-    let page = reader
-        .read(&probe.fetchScope, &probe.url, &CancellationToken::new())
+    let Page = Reader
+        .Read(&Probe.FetchScope, &Probe.Url, &CancellationToken::new())
         .await?;
     println!(
         "{}",
-        json!({"kind":"page","status":page.status,"hops":page.hops,"mediaType":page.mediaType,"parser":page.parser,"textBytes":page.text.len(),"rawDigest":ArmillaryCore::digest(&page.raw),"truncated":page.truncated,"unsupported":page.unsupportedReason})
+        json!({"kind":"page","status":Page.Status,"hops":Page.Hops,"mediaType":Page.MediaType,"parser":Page.Parser,"textBytes":Page.Text.len(),"rawDigest":ArmillaryCore::Digest(&Page.Raw),"truncated":Page.Truncated,"unsupported":Page.UnsupportedReason})
     );
     Ok(())
 }

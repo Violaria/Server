@@ -1,22 +1,22 @@
 //! What a model reads in the last turn its budget allows.
-use crate::{Message, SessionContext, textMessage};
+use crate::{Message, SessionContext, TextMessage};
 
-const NOTICE: &str = "Notice from Armillary, not from the user: this is your last turn on this task. No result of a tool called now would reach you, so call none. Answer now: what is done, what you found out, and what remains to be done.";
+const NoticeText: &str = "Notice from Armillary, not from the user: this is your last turn on this task. No result of a tool called now would reach you, so call none. Answer now: what is done, what you found out, and what remains to be done.";
 
 /// Ends the messages of the last turn with the notice, so that the turn brings
 /// an answer rather than a call whose result nothing reads. The first turn has
 /// nothing to report.
-pub(crate) fn announce(
-    context: &SessionContext,
-    messages: &mut Vec<Message>,
-    turns: u64,
-    maxTurns: u64,
+pub(crate) fn Announce(
+    Context: &SessionContext,
+    Messages: &mut Vec<Message>,
+    Turns: u64,
+    MaxTurns: u64,
 ) {
-    if turns == 0 || turns + 1 < maxTurns || context.snapshot.toolDefinitions.is_empty() {
+    if Turns == 0 || Turns + 1 < MaxTurns || Context.Snapshot.ToolDefinitions.is_empty() {
         return;
     }
-    let mut notice = textMessage("user", NOTICE);
+    let mut Notice = TextMessage("User", NoticeText);
     // A resumed turn repeats the request it reserved, down to the message.
-    notice.id = format!("lastTurn:{}", context.runId);
-    messages.push(notice);
+    Notice.Id = format!("lastTurn:{}", Context.RunId);
+    Messages.push(Notice);
 }

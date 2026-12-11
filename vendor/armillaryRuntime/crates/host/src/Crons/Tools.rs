@@ -1,194 +1,207 @@
 use super::*;
-use ArmillaryCore::Inputs::SLEEP;
-use ArmillaryCore::{EventSink, ToolSpec, digest};
+use ArmillaryCore::Inputs::Sleep;
+use ArmillaryCore::{Digest, EventSink, ToolSpec};
 use async_trait::async_trait;
 
 pub(crate) struct CronTools {
-    pub inner: Arc<Jobs::JobTools>,
-    pub store: Store,
-    pub config: Option<SessionCronConfig>,
+    pub Inner: Arc<Jobs::JobTools>,
+    pub Store: Store,
+    pub Config: Option<SessionCronConfig>,
 }
 impl std::ops::Deref for CronTools {
     type Target = Jobs::JobTools;
     fn deref(&self) -> &Self::Target {
-        &self.inner
+        &self.Inner
     }
 }
 impl CronTools {
-    fn specifications(&self) -> Vec<ToolSpec> {
-        let mut specs = vec![ToolSpec {
-            name: SLEEP.into(),
-            description: "Wait up to 60 seconds or until this Session receives pending input. After the tool round, later inputs can also be delivered.".into(),
-            inputSchema: json!({"type":"object","properties":{"seconds":{"type":"integer","minimum":1,"maximum":60}},"required":["seconds"],"additionalProperties":false}),
-            outputSchema: json!({"type":"object","properties":{"reason":{"enum":["input","elapsed"]}},"required":["reason"],"additionalProperties":false}),
-            sideEffect: SideEffect::None,
-            implementationDigest: digest(b"session-input-sleep"),
-            attributes: ArmillaryCore::ToolAttributePolicy::declared("session.sleep", ToolApprovalKind::Never, ToolScope::Main),
+    fn Specifications(&self) -> Vec<ToolSpec> {
+        let mut Specs = vec![ToolSpec {
+            Name: Sleep.into(),
+            Description: "Wait up to 60 seconds, until this Session receives pending input, or until a Job of this Session reaches a terminal state. The result names the Jobs; their notices follow the tool round, as later inputs can.".into(),
+            InputSchema: json!({"type":"object","properties":{"Seconds":{"type":"integer","minimum":1,"maximum":60}},"required":["Seconds"],"additionalProperties":false}),
+            OutputSchema: json!({"type":"object","properties":{"Reason":{"enum":["Input","Job","Elapsed"]},"JobIds":{"type":"array","items":{"type":"string"}}},"required":["Reason"],"additionalProperties":false}),
+            SideEffect: SideEffect::None,
+            ImplementationDigest: Digest(b"session-input-job-sleep"),
+            Attributes: ArmillaryCore::ToolAttributePolicy::Declared("Session.Sleep", ToolApprovalKind::Never, ToolScope::Main),
         }];
-        let Some(config) = &self.config else {
-            return specs;
+        let Some(Config) = &self.Config else {
+            return Specs;
         };
-        let mut create = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
+        let mut Create = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
             .expect("Protocol JSON")["$defs"]["SessionCronRequest"]
             .clone();
-        create["properties"]["skill"] = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
-            .expect("JSON")["$defs"]["SkillInvocation"]
+        Create["properties"]["Skill"] = serde_json::from_str::<Value>(
+            ArmillaryProtocol::ProtocolSchema,
+        )
+        .expect("JSON")["$defs"]["SkillInvocation"]
             .clone();
-        specs.extend(["CronCreate","CronList","CronDelete"].into_iter().map(|name| {
-            let schema=match name {"CronCreate"=>create.clone(),"CronDelete"=>json!({"type":"object","properties":{"id":{"type":"string","minLength":1,"maxLength":128}},"required":["id"],"additionalProperties":false}),_=>json!({"type":"object","properties":{},"required":[],"additionalProperties":false})};
-            let description=config.descriptions[name].clone();
-            let implementationDigest=digest(&ArmillaryCore::StableJson::toVec(&json!({"version":"sessionCronTools","schema":schema,"description":description,"tzdb":ArmillaryCore::Calendar::TZDB_VERSION})).expect("JSON"));
-            let attributes=match name {
-                "CronCreate"=>ArmillaryCore::ToolAttributePolicy::alwaysApproved("cron.create","permission.cronApproval",ArmillaryProtocol::ToolScope::Main),
-                "CronList"=>ArmillaryCore::ToolAttributePolicy::declared("cron.list",ArmillaryProtocol::ToolApprovalKind::Never,ArmillaryProtocol::ToolScope::Main),
-                _=>ArmillaryCore::ToolAttributePolicy::declared("cron.delete",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Main),
+        Specs.extend(["CronCreate","CronList","CronDelete"].into_iter().map(|Name| {
+            let Schema=match Name {"CronCreate"=>Create.clone(),"CronDelete"=>json!({"type":"object","properties":{"Id":{"type":"string","minLength":1,"maxLength":128}},"required":["Id"],"additionalProperties":false}),_=>json!({"type":"object","properties":{},"required":[],"additionalProperties":false})};
+            let Description=Config.Descriptions[Name].clone();
+            let ImplementationDigest=Digest(&ArmillaryCore::StableJson::ToVec(&json!({"Version":"sessionCronTools","Schema":Schema,"Description":Description,"Tzdb":ArmillaryCore::Calendar::TzdbVersion})).expect("JSON"));
+            let Attributes=match Name {
+                "CronCreate"=>ArmillaryCore::ToolAttributePolicy::AlwaysApproved("Cron.Create","Permission.CronApproval",ArmillaryProtocol::ToolScope::Main),
+                "CronList"=>ArmillaryCore::ToolAttributePolicy::Declared("Cron.List",ArmillaryProtocol::ToolApprovalKind::Never,ArmillaryProtocol::ToolScope::Main),
+                _=>ArmillaryCore::ToolAttributePolicy::Declared("Cron.Delete",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Main),
             };
-            ToolSpec{name:name.into(),description,inputSchema:schema,outputSchema:json!({"type":"object"}),sideEffect:if name=="CronList" {SideEffect::None}else{SideEffect::Idempotent},implementationDigest,attributes}
+            ToolSpec{Name:Name.into(),Description,InputSchema:Schema,OutputSchema:json!({"type":"object"}),SideEffect:if Name=="CronList" {SideEffect::None}else{SideEffect::Idempotent},ImplementationDigest,Attributes}
         }));
-        specs
+        Specs
     }
-    fn owns(&self, name: &str) -> bool {
-        name == SLEEP
-            || (self.config.is_some() && matches!(name, "CronCreate" | "CronList" | "CronDelete"))
+    fn Owns(&self, Name: &str) -> bool {
+        Name == Sleep
+            || (self.Config.is_some() && matches!(Name, "CronCreate" | "CronList" | "CronDelete"))
     }
-    async fn sleep(&self, context: &SessionContext, seconds: u64) -> Result<Value> {
-        let mut subscription = self.store.subscribe(Topic::SessionInputs).await?;
-        let wake = async {
+    async fn Sleep(&self, Context: &SessionContext, Seconds: u64) -> Result<Value> {
+        let mut Inputs = self.Store.Subscribe(Topic::SessionInputs).await?;
+        let mut Jobs = self.Store.Subscribe(Topic::Jobs).await?;
+        let Wake = async {
             loop {
                 if !self
-                    .store
-                    .inputs(&context.sessionId)
+                    .Store
+                    .Inputs(&Context.SessionId)
                     .await?
-                    .pending
+                    .Pending
                     .is_empty()
                 {
-                    return Ok::<_, Fault>(json!({"reason":"input"}));
+                    return Ok::<_, Fault>(json!({"Reason":"Input"}));
                 }
-                subscription.changed().await;
+                let Finished = self
+                    .Store
+                    .PendingJobNotices(&Context.SessionId, &Context.RunId)
+                    .await?;
+                if !Finished.is_empty() {
+                    return Ok(json!({"Reason":"Job","JobIds":Finished}));
+                }
+                tokio::select! {
+                    _ = Inputs.Changed() => {}
+                    _ = Jobs.Changed() => {}
+                }
             }
         };
         tokio::select! {
             biased;
-            _ = context.control.cancel.cancelled() => Err(Fault::cancelled()),
-            result = wake => result,
-            _ = tokio::time::sleep(Duration::from_secs(seconds)) => Ok(json!({"reason":"elapsed"})),
+            _ = Context.Control.Cancel.cancelled() => Err(Fault::Cancelled()),
+            Result = Wake => Result,
+            _ = tokio::time::sleep(Duration::from_secs(Seconds)) => Ok(json!({"Reason":"Elapsed"})),
         }
     }
-    fn validateCron(&self, call: &ToolCall) -> Result<ToolSpec> {
-        let spec = self
-            .specifications()
+    fn ValidateCron(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        let Spec = self
+            .Specifications()
             .into_iter()
-            .find(|spec| spec.name == call.name)
-            .ok_or_else(|| Fault::new("cron.unavailable", "Cron tools are not configured"))?;
-        self.capabilities
-            .validator(&spec.inputSchema)?
-            .validate(&call.arguments)
-            .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
-        Ok(spec)
+            .find(|Spec| Spec.Name == Call.Name)
+            .ok_or_else(|| Fault::New("Cron.Unavailable", "Cron tools are not configured"))?;
+        self.Capabilities
+            .Validator(&Spec.InputSchema)?
+            .validate(&Call.Arguments)
+            .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+        Ok(Spec)
     }
 }
 #[async_trait]
 impl ToolHost for CronTools {
-    fn workflowSubmission(&self, id: &str, workflow: &WorkflowRunInput) -> Result<ToolCall> {
-        self.inner.workflowSubmission(id, workflow)
+    fn WorkflowSubmission(&self, Id: &str, Workflow: &WorkflowRunInput) -> Result<ToolCall> {
+        self.Inner.WorkflowSubmission(Id, Workflow)
     }
-    fn describe(&self) -> Vec<ToolSpec> {
-        let mut specs = self.inner.describe();
-        specs.extend(self.specifications());
-        specs
+    fn Describe(&self) -> Vec<ToolSpec> {
+        let mut Specs = self.Inner.Describe();
+        Specs.extend(self.Specifications());
+        Specs
     }
-    fn describeFor(&self, snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
-        let mut specs = self.inner.describeFor(snapshot);
-        specs.extend(self.specifications());
-        specs
+    fn DescribeFor(&self, Snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
+        let mut Specs = self.Inner.DescribeFor(Snapshot);
+        Specs.extend(self.Specifications());
+        Specs
     }
-    fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
-        if self.owns(&call.name) {
-            self.validateCron(call)
+    fn Validate(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        if self.Owns(&Call.Name) {
+            self.ValidateCron(Call)
         } else {
-            self.inner.validate(call)
+            self.Inner.Validate(Call)
         }
     }
-    fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        if self.owns(&call.name) {
-            self.validateCron(call)
+    fn ValidateFor(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        if self.Owns(&Call.Name) {
+            self.ValidateCron(Call)
         } else {
-            self.inner.validateFor(context, call)
+            self.Inner.ValidateFor(Context, Call)
         }
     }
-    async fn prepare(
+    async fn Prepare(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
-        if self.owns(&call.name) {
-            self.validateCron(call)?;
+        if self.Owns(&Call.Name) {
+            self.ValidateCron(Call)?;
             Ok(None)
         } else {
-            self.inner.prepare(context, call).await
+            self.Inner.Prepare(Context, Call).await
         }
     }
-    async fn invokePrepared(
+    async fn InvokePrepared(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if self.owns(&call.name) {
-            if preview.is_some() {
-                return Err(Fault::new(
-                    "tool.invalidPreview",
+        if self.Owns(&Call.Name) {
+            if Preview.is_some() {
+                return Err(Fault::New(
+                    "Tool.InvalidPreview",
                     "Cron tools use their explicit arguments for approval",
                 ));
             }
-            self.invoke(context, call, events).await
+            self.Invoke(Context, Call, Events).await
         } else {
-            self.inner
-                .invokePrepared(context, call, preview, events)
+            self.Inner
+                .InvokePrepared(Context, Call, Preview, Events)
                 .await
         }
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if !self.owns(&call.name) {
-            return self.inner.invoke(context, call, events).await;
+        if !self.Owns(&Call.Name) {
+            return self.Inner.Invoke(Context, Call, Events).await;
         }
-        self.validateCron(call)?;
-        if context.control.cancel.is_cancelled() {
-            return Err(Fault::new(
-                "cron.ownerInactive",
+        self.ValidateCron(Call)?;
+        if Context.Control.Cancel.is_cancelled() {
+            return Err(Fault::New(
+                "Cron.OwnerInactive",
                 "Invoking Run was cancelled",
             ));
         }
-        let result=match call.name.as_str() {
-            SLEEP=>self.sleep(context,call.arguments["seconds"].as_u64().expect("validated")).await,
+        let Result=match Call.Name.as_str() {
+            Sleep=>self.Sleep(Context,Call.Arguments["Seconds"].as_u64().expect("validated")).await,
             "CronCreate"=>{
-                let request:SessionCronRequest=serde_json::from_value(call.arguments.clone()).map_err(|error|Fault::new("cron.request",error.to_string()))?;
-                let key=format!("tool:{}:{}",context.runId,digest(call.id.as_bytes()));
-                self.store.createCron(&context.sessionId,&key,&request,nowMs()?,Some(&context.runId)).await.map(|view|json!(view))
+                let Request:SessionCronRequest=serde_json::from_value(Call.Arguments.clone()).map_err(|Error|Fault::New("Cron.Request",Error.to_string()))?;
+                let Key=format!("tool:{}:{}",Context.RunId,Digest(Call.Id.as_bytes()));
+                self.Store.CreateCron(&Context.SessionId,&Key,&Request,NowMs()?,Some(&Context.RunId)).await.map(|View|json!(View))
             },
-            "CronDelete"=>self.store.deleteCron(&context.sessionId,call.arguments["id"].as_str().expect("validated"),Some(&context.runId)).await.map(|view|json!(view)),
-            _=>self.store.crons(&context.sessionId).await.map(|page|{
+            "CronDelete"=>self.Store.DeleteCron(&Context.SessionId,Call.Arguments["Id"].as_str().expect("validated"),Some(&Context.RunId)).await.map(|View|json!(View)),
+            _=>self.Store.Crons(&Context.SessionId).await.map(|Page|{
                 // Keep model observation bounded; operators can retrieve the full prompt by ID.
-                let jobs:Vec<_>=page.items.iter().map(|task|json!({"id":task.id,"cron":task.request.cron,"timezone":task.request.timezone,"prompt":task.request.prompt.chars().take(160).collect::<String>(),"state":task.state,"recurring":task.recurring,"durable":task.durable,"nextDueUnixMs":task.nextDueUnixMs})).collect();json!({"jobs":jobs})
+                let Jobs:Vec<_>=Page.Items.iter().map(|Task|json!({"Id":Task.Id,"Cron":Task.Request.Cron,"Timezone":Task.Request.Timezone,"Prompt":Task.Request.Prompt.chars().take(160).collect::<String>(),"State":Task.State,"Recurring":Task.Recurring,"Durable":Task.Durable,"NextDueUnixMs":Task.NextDueUnixMs})).collect();json!({"Jobs":Jobs})
             }),
         };
         Ok(ToolResult {
-            skill: None,
-            callId: call.id.clone(),
-            name: call.name.clone(),
-            isError: result.is_err(),
-            content: match result {
-                Ok(value) => value,
-                Err(error) => json!(error),
+            Skill: None,
+            CallId: Call.Id.clone(),
+            Name: Call.Name.clone(),
+            IsError: Result.is_err(),
+            Content: match Result {
+                Ok(Value) => Value,
+                Err(Error) => json!(Error),
             },
-            artifacts: vec![],
-            receipt: None,
+            Artifacts: vec![],
+            Receipt: None,
         })
     }
 }

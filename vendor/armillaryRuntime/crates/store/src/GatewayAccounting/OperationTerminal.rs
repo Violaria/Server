@@ -2,244 +2,244 @@
 use super::*;
 use ArmillaryCore::Gateway::Operations::{RemoteOperation, RemoteTermination};
 
-pub(super) async fn terminate(
-    store: &Store,
-    id: &str,
-    value: &RemoteTermination,
-    timestamp: u64,
+pub(super) async fn Terminate(
+    Store: &Store,
+    Id: &str,
+    Value: &RemoteTermination,
+    Timestamp: u64,
 ) -> Result<()> {
     if !matches!(
-        value.state.as_str(),
-        "cancelled" | "failed" | "incomplete" | "completed"
-    ) || value.response.len() > ArmillaryCore::Limits::NATIVE_RAW_RESPONSE_BYTES
-        || value.response.is_empty()
-        || timestamp > ArmillaryCore::Limits::EXACT_INTEGER
+        Value.State.as_str(),
+        "Cancelled" | "Failed" | "Incomplete" | "Completed"
+    ) || Value.Response.len() > ArmillaryCore::Limits::NativeRawResponseBytes
+        || Value.Response.is_empty()
+        || Timestamp > ArmillaryCore::Limits::ExactInteger
     {
-        return Err(invalid("Invalid terminal operation evidence"));
+        return Err(Invalid("Invalid terminal operation evidence"));
     }
-    ArmillaryCore::Gateway::validateUsage(&value.usage)?;
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+    ArmillaryCore::Gateway::ValidateUsage(&Value.Usage)?;
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    let attempt = attemptTransaction(&mut transaction, id).await?;
-    let body: Option<String> =
+        .map_err(Database)?;
+    let Attempt = AttemptTransaction(&mut Transaction, Id).await?;
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayRemoteOperations WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let saved: RemoteOperation =
-        decode(&body.ok_or_else(|| invalid("Remote identity is not known"))?)?;
-    if saved.operation.origin != value.origin || saved.operation.remoteId != value.remoteId {
-        return Err(invalid(
+            .map_err(Database)?;
+    let Saved: RemoteOperation =
+        Decode(&Body.ok_or_else(|| Invalid("Remote identity is not known"))?)?;
+    if Saved.Operation.Origin != Value.Origin || Saved.Operation.RemoteId != Value.RemoteId {
+        return Err(Invalid(
             "Terminal evidence changed its frozen remote identity",
         ));
     }
-    let payload = json!({"remoteTermination":value});
-    if let Some(body) =
+    let Payload = json!({"RemoteTermination":Value});
+    if let Some(Body) =
         sqlx::query_scalar::<_, String>("SELECT Body FROM GatewayResponses WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
     {
-        let prior: AcceptedResponse = decode(&body)?;
-        if prior.payload != payload {
-            return Err(invalid("Remote operation has a different final receipt"));
+        let Prior: AcceptedResponse = Decode(&Body)?;
+        if Prior.Payload != Payload {
+            return Err(Invalid("Remote operation has a different final receipt"));
         }
         // Retry a failed cost projection using its original receipt, never a new timestamp.
-        reconcile(&mut transaction, &attempt, &prior).await?;
-        transaction.commit().await.map_err(database)?;
+        Reconcile(&mut Transaction, &Attempt, &Prior).await?;
+        Transaction.Commit().await.map_err(Database)?;
         return Ok(());
     }
-    if timestamp < saved.updatedAtUnixMs
+    if Timestamp < Saved.UpdatedAtUnixMs
         || !matches!(
-            attempt.state,
+            Attempt.State,
             GatewayAttemptState::Dispatched
                 | GatewayAttemptState::Streaming
                 | GatewayAttemptState::Uncertain
         )
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Remote operation no longer accepts terminal evidence",
         ));
     }
-    if value.state == "completed" && saved.cancelReason.is_none() {
-        let call = callTransaction(&mut transaction, &attempt.callId).await?;
-        if !Operations::ownerCancelled(&mut transaction, &call.spec.intent.owner).await? {
-            return Err(invalid(
+    if Value.State == "Completed" && Saved.CancelReason.is_none() {
+        let Call = CallTransaction(&mut Transaction, &Attempt.CallId).await?;
+        if !Operations::OwnerCancelled(&mut Transaction, &Call.Spec.Intent.Owner).await? {
+            return Err(Invalid(
                 "A successful remote result needs durable cancellation before cost-only settlement",
             ));
         }
     }
-    let fingerprint = responseDigest(&payload)?;
-    let response = AcceptedResponse {
-        payload,
-        settlement: GatewaySettlement {
-            operationId: format!("remoteTerminal:{}", digest(id.as_bytes())),
-            attemptId: id.into(),
-            state: "settled".into(),
-            dispatchEvidence: GatewayDispatchEvidence::ResponseAccepted,
-            usage: value.usage.clone(),
-            costs: ArmillaryCore::Gateway::Accounting::attemptEstimate(&attempt, &value.usage)?,
-            resultDigest: Some(fingerprint.clone()),
-            errorCode: Some(
-                ArmillaryCore::Gateway::Operations::remoteTerminalCode(&value.state)?.into(),
+    let Fingerprint = ResponseDigest(&Payload)?;
+    let Response = AcceptedResponse {
+        Payload,
+        Settlement: GatewaySettlement {
+            OperationId: format!("remoteTerminal:{}", Digest(Id.as_bytes())),
+            AttemptId: Id.into(),
+            State: "Settled".into(),
+            DispatchEvidence: GatewayDispatchEvidence::ResponseAccepted,
+            Usage: Value.Usage.clone(),
+            Costs: ArmillaryCore::Gateway::Accounting::AttemptEstimate(&Attempt, &Value.Usage)?,
+            ResultDigest: Some(Fingerprint.clone()),
+            ErrorCode: Some(
+                ArmillaryCore::Gateway::Operations::RemoteTerminalCode(&Value.State)?.into(),
             ),
-            settledAtUnixMs: timestamp,
+            SettledAtUnixMs: Timestamp,
         },
     };
     sqlx::query("INSERT INTO GatewayResponses(AttemptId,Body) VALUES(?,?)")
-        .bind(id)
-        .bind(bounded(&response, crate::Limits::GATEWAY_RECORD_BYTES)?)
-        .execute(&mut **transaction)
+        .bind(Id)
+        .bind(Bounded(&Response, crate::Limits::GatewayRecordBytes)?)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    reconcile(&mut transaction, &attempt, &response).await?;
-    transaction.commit().await.map_err(database)?;
+        .map_err(Database)?;
+    Reconcile(&mut Transaction, &Attempt, &Response).await?;
+    Transaction.Commit().await.map_err(Database)?;
     Ok(())
 }
 
-pub(super) async fn reconcile(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &GatewayAttempt,
-    response: &AcceptedResponse,
+pub(super) async fn Reconcile(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &GatewayAttempt,
+    Response: &AcceptedResponse,
 ) -> Result<()> {
-    let id = &attempt.attemptId;
-    let confirmed: bool =
+    let Id = &Attempt.AttemptId;
+    let Confirmed: bool =
         sqlx::query_scalar("SELECT ModelConfirmed FROM GatewayAttempts WHERE Id=?")
-            .bind(id)
-            .fetch_one(&mut **transaction)
+            .bind(Id)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-    if confirmed {
-        Settlement::settleTransaction(transaction, &response.settlement).await?;
+            .map_err(Database)?;
+    if Confirmed {
+        Settlement::SettleTransaction(Transaction, &Response.Settlement).await?;
         return Ok(());
     }
-    let fingerprint = response
-        .settlement
-        .resultDigest
+    let Fingerprint = Response
+        .Settlement
+        .ResultDigest
         .as_deref()
-        .ok_or_else(|| invalid("Remote terminal digest is absent"))?;
+        .ok_or_else(|| Invalid("Remote terminal digest is absent"))?;
     // Retain the only final native receipt even if a derived cost projection fails.
-    savepoint(transaction, "remoteCost").await?;
-    let result = async {
-        charge(
-            transaction,
-            attempt,
-            &response.settlement.usage,
-            fingerprint,
+    Savepoint(Transaction, "remoteCost").await?;
+    let Result = async {
+        Charge(
+            Transaction,
+            Attempt,
+            &Response.Settlement.Usage,
+            Fingerprint,
         )
         .await?;
         sqlx::query("UPDATE GatewayAttempts SET ModelConfirmed=1 WHERE Id=?")
-            .bind(id)
-            .execute(&mut **transaction)
+            .bind(Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        Settlement::settleTransaction(transaction, &response.settlement).await?;
+            .map_err(Database)?;
+        Settlement::SettleTransaction(Transaction, &Response.Settlement).await?;
         Result::<()>::Ok(())
     }
     .await;
-    if let Err(error) = endSavepoint(transaction, "remoteCost", result).await? {
-        let mut pending = attempt.clone();
-        pending.errorCode = Some("gateway.accountingPending".into());
-        pending.resultDigest = response.settlement.resultDigest.clone();
-        pending.dispatchEvidence = GatewayDispatchEvidence::ResponseAccepted;
-        saveAttempt(transaction, &pending).await?;
+    if let Err(Error) = EndSavepoint(Transaction, "remoteCost", Result).await? {
+        let mut Pending = Attempt.clone();
+        Pending.ErrorCode = Some("Gateway.AccountingPending".into());
+        Pending.ResultDigest = Response.Settlement.ResultDigest.clone();
+        Pending.DispatchEvidence = GatewayDispatchEvidence::ResponseAccepted;
+        SaveAttempt(Transaction, &Pending).await?;
         sqlx::query("UPDATE GatewayAttempts SET AccountingError=? WHERE Id=?")
-            .bind(error.code)
-            .bind(id)
-            .execute(&mut **transaction)
+            .bind(Error.Code)
+            .bind(Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
         sqlx::query(
-            "UPDATE GatewayReservations SET Status='unknown' WHERE AttemptId=? AND Status='held'",
+            "UPDATE GatewayReservations SET Status='Unknown' WHERE AttemptId=? AND Status='Held'",
         )
-        .bind(id)
-        .execute(&mut **transaction)
+        .bind(Id)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
     }
     Ok(())
 }
 
-async fn charge(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &GatewayAttempt,
-    usage: &GatewayUsage,
-    fingerprint: &str,
+async fn Charge(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &GatewayAttempt,
+    Usage: &GatewayUsage,
+    Fingerprint: &str,
 ) -> Result<()> {
     // Only complete, reported top-level output tokens can release a reservation.
-    let actual = usage
-        .quantities
+    let Actual = Usage
+        .Quantities
         .iter()
-        .find(|quantity| {
-            quantity.metric == "output"
-                && quantity.unit == "token"
-                && quantity.includedIn.is_none()
-                && quantity.provenance == GatewayUsageProvenance::Reported
+        .find(|Quantity| {
+            Quantity.Metric == "Output"
+                && Quantity.Unit == "Token"
+                && Quantity.IncludedIn.is_none()
+                && Quantity.Provenance == GatewayUsageProvenance::Reported
         })
-        .and_then(|quantity| quantity.quantity.as_deref())
-        .and_then(|text| text.parse::<u64>().ok());
-    if let Some(reference) = &attempt.executionBudget {
-        let row = sqlx::query(
+        .and_then(|Quantity| Quantity.Quantity.as_deref())
+        .and_then(|Text| Text.parse::<u64>().ok());
+    if let Some(Reference) = &Attempt.ExecutionBudget {
+        let Row = sqlx::query(
             "SELECT ReservedTokens,ResultDigest FROM BudgetSamples WHERE AccountId=? AND Id=?",
         )
-        .bind(&reference.accountId)
-        .bind(&reference.reservationId)
-        .fetch_one(&mut **transaction)
+        .bind(&Reference.AccountId)
+        .bind(&Reference.ReservationId)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if row.get::<i64, _>("ReservedTokens") as u64 != reference.reservedOutputTokens
-            || row.get::<Option<String>, _>("ResultDigest").is_some()
+        .map_err(Database)?;
+        if Row.get::<i64, _>("ReservedTokens") as u64 != Reference.ReservedOutputTokens
+            || Row.get::<Option<String>, _>("ResultDigest").is_some()
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Remote receipt changed a confirmed sampling reservation",
             ));
         }
-        if let Some(actual) = actual {
-            crate::Budgets::chargeKnownReservation(
-                transaction,
-                &reference.accountId,
-                reference.reservedOutputTokens,
-                actual,
+        if let Some(Actual) = Actual {
+            crate::Budgets::ChargeKnownReservation(
+                Transaction,
+                &Reference.AccountId,
+                Reference.ReservedOutputTokens,
+                Actual,
             )
             .await?;
         }
         sqlx::query(
             "UPDATE BudgetSamples SET OutputTokens=?,ResultDigest=? WHERE AccountId=? AND Id=?",
         )
-        .bind(actual.map(|tokens| tokens as i64))
-        .bind(actual.map(|_| format!("remoteTerminal:{fingerprint}")))
-        .bind(&reference.accountId)
-        .bind(&reference.reservationId)
-        .execute(&mut **transaction)
+        .bind(Actual.map(|Tokens| Tokens as i64))
+        .bind(Actual.map(|_| format!("remoteTerminal:{Fingerprint}")))
+        .bind(&Reference.AccountId)
+        .bind(&Reference.ReservationId)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-        let call = callTransaction(transaction, &attempt.callId).await?;
-        if let GatewayCallOwner::Agent(owner) = call.spec.intent.owner {
-            sqlx::query("UPDATE AgentActivities SET OutputTokens=?,State='interrupted' WHERE AgentId=? AND ExecutionId=? AND Id=? AND Kind='model' AND Result IS NULL")
-                .bind(actual.map(|tokens| tokens as i64)).bind(owner.agentId).bind(owner.executionId)
-                .bind(&reference.reservationId).execute(&mut **transaction).await.map_err(database)?;
+        .map_err(Database)?;
+        let Call = CallTransaction(Transaction, &Attempt.CallId).await?;
+        if let GatewayCallOwner::Agent(Owner) = Call.Spec.Intent.Owner {
+            sqlx::query("UPDATE AgentActivities SET OutputTokens=?,State='Interrupted' WHERE AgentId=? AND ExecutionId=? AND Id=? AND Kind='Model' AND Result IS NULL")
+                .bind(Actual.map(|Tokens| Tokens as i64)).bind(Owner.AgentId).bind(Owner.ExecutionId)
+                .bind(&Reference.ReservationId).execute(&mut **Transaction).await.map_err(Database)?;
         }
-    } else if let Some(reference) = &attempt.workflowBudget {
-        if actual.is_some_and(|tokens| tokens > reference.reservedOutputTokens) {
-            return Err(Fault::new(
-                "budget.output",
+    } else if let Some(Reference) = &Attempt.WorkflowBudget {
+        if Actual.is_some_and(|Tokens| Tokens > Reference.ReservedOutputTokens) {
+            return Err(Fault::New(
+                "Budget.Output",
                 "Remote workflow cost exceeds its reservation",
             ));
         }
-        let changed = sqlx::query("UPDATE WorkflowActivities SET OutputTokens=?,State='interrupted' WHERE JobId=? AND StepPath=? AND Id=? AND Kind='model' AND Result IS NULL AND OutputTokens IS NULL AND ReservedTokens=?")
-            .bind(actual.map(|tokens| tokens as i64)).bind(&reference.jobId).bind(&reference.stepId)
-            .bind(&reference.reservationId).bind(reference.reservedOutputTokens as i64)
-            .execute(&mut **transaction).await.map_err(database)?.rows_affected();
-        if changed != 1 {
-            return Err(invalid("Remote workflow reservation is already confirmed"));
+        let Changed = sqlx::query("UPDATE WorkflowActivities SET OutputTokens=?,State='Interrupted' WHERE JobId=? AND StepPath=? AND Id=? AND Kind='Model' AND Result IS NULL AND OutputTokens IS NULL AND ReservedTokens=?")
+            .bind(Actual.map(|Tokens| Tokens as i64)).bind(&Reference.JobId).bind(&Reference.StepId)
+            .bind(&Reference.ReservationId).bind(Reference.ReservedOutputTokens as i64)
+            .execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+        if Changed != 1 {
+            return Err(Invalid("Remote workflow reservation is already confirmed"));
         }
-    } else if attempt.selectorBudget.is_some() {
-        return Err(invalid(
+    } else if Attempt.SelectorBudget.is_some() {
+        return Err(Invalid(
             "Selector profile cannot create background operations",
         ));
     }

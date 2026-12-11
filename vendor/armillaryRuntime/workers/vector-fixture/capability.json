@@ -1,1 +1,60 @@
-{"id":"laboratory.vector.encode","revision":1,"version":"1.0.0","inputSchema":{"type":"object","properties":{"text":{"type":"string","maxLength":4096},"mode":{"type":"string","enum":["normal","slow","oversize","crash","invalid","progress"]}},"required":["text"],"additionalProperties":false},"outputSchema":{"type":"object","properties":{"vector":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"sessionId":{"type":"string"},"credentialInherited":{"type":"boolean"}},"required":["vector","sessionId","credentialInherited"],"additionalProperties":false},"parametersSchema":{"type":"object","additionalProperties":false},"streaming":true,"sideEffect":"none"}
+{
+  "Id": "Laboratory.Vector.Encode",
+  "Revision": 1,
+  "Version": "1.0.0",
+  "InputSchema": {
+    "type": "object",
+    "properties": {
+      "Text": {
+        "type": "string",
+        "maxLength": 4096
+      },
+      "Mode": {
+        "type": "string",
+        "enum": [
+          "Normal",
+          "Slow",
+          "Oversize",
+          "Crash",
+          "Invalid",
+          "Progress"
+        ]
+      }
+    },
+    "required": [
+      "Text"
+    ],
+    "additionalProperties": false
+  },
+  "OutputSchema": {
+    "type": "object",
+    "properties": {
+      "Vector": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "SessionId": {
+        "type": "string"
+      },
+      "CredentialInherited": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "Vector",
+      "SessionId",
+      "CredentialInherited"
+    ],
+    "additionalProperties": false
+  },
+  "ParametersSchema": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "Streaming": true,
+  "SideEffect": "None"
+}

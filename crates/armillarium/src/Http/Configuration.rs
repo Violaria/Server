@@ -1,69 +1,69 @@
 use super::*;
 use ArmillaryHost::Caller;
 
-pub(crate) async fn listConfig(
-    State(service): State<Arc<Service>>,
-    RoutePath(kind): RoutePath<String>,
+pub(crate) async fn ListConfig(
+    State(Service): State<Arc<Service>>,
+    RoutePath(Kind): RoutePath<String>,
 ) -> Api<Vec<Value>> {
-    Ok(Json(service.host.configs(&kind).await?))
+    Ok(Json(Service.Host.Configs(&Kind).await?))
 }
-pub(crate) async fn getConfig(
-    State(service): State<Arc<Service>>,
-    RoutePath((kind, key, revision)): RoutePath<(String, String, u64)>,
+pub(crate) async fn GetConfig(
+    State(Service): State<Arc<Service>>,
+    RoutePath((Kind, Key, Revision)): RoutePath<(String, String, u64)>,
 ) -> Api<Value> {
-    Ok(Json(service.host.config(&kind, &key, revision).await?))
+    Ok(Json(Service.Host.Config(&Kind, &Key, Revision).await?))
 }
-pub(crate) async fn publishConfig(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(kind): RoutePath<String>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn PublishConfig(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Kind): RoutePath<String>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<Value> {
-    let expected = expectedRevision(&headers)?;
-    let value = document(body)?;
+    let Expected = ExpectedRevision(&Headers)?;
+    let Value = Document(Body)?;
     Ok(Json(
-        service
-            .host
-            .publishConfig(&caller, &kind, expected, value)
+        Service
+            .Host
+            .PublishConfig(&Caller, &Kind, Expected, Value)
             .await?,
     ))
 }
-pub(crate) async fn deleteConfig(
-    State(service): State<Arc<Service>>,
-    Extension(caller): Extension<Caller>,
-    RoutePath((kind, key)): RoutePath<(String, String)>,
-    headers: HeaderMap,
+pub(crate) async fn DeleteConfig(
+    State(Service): State<Arc<Service>>,
+    Extension(Caller): Extension<Caller>,
+    RoutePath((Kind, Key)): RoutePath<(String, String)>,
+    Headers: HeaderMap,
 ) -> Api<ConfigDeletion> {
-    let expected = expectedRevision(&headers)?;
+    let Expected = ExpectedRevision(&Headers)?;
     Ok(Json(
-        service
-            .host
-            .deleteConfig(&caller, &kind, &key, expected)
+        Service
+            .Host
+            .DeleteConfig(&Caller, &Kind, &Key, Expected)
             .await?,
     ))
 }
 /// The revision a configuration write expects to replace, from `If-Match`.
-fn expectedRevision(headers: &HeaderMap) -> Result<u64> {
-    headers
+fn ExpectedRevision(Headers: &HeaderMap) -> Result<u64> {
+    Headers
         .get(HeaderIfMatch)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|text| text.parse().ok())
+        .and_then(|Value| Value.to_str().ok())
+        .and_then(|Text| Text.parse().ok())
         .ok_or_else(|| {
-            Fault::new(
-                "config.expectedRevision",
+            Fault::New(
+                "Config.ExpectedRevision",
                 format!("{HeaderIfMatch} must contain the expected numeric revision"),
             )
         })
 }
-pub(crate) async fn renameRecipe(State(service): State<Arc<Service>>, body: Body) -> Api<Value> {
-    let request = serde_json::from_value(document(body)?)
-        .map_err(|error| Fault::new("config.invalid", error.to_string()))?;
-    Ok(Json(service.host.renameRecipe(request).await?))
+pub(crate) async fn RenameRecipe(State(Service): State<Arc<Service>>, Body: Body) -> Api<Value> {
+    let Request = serde_json::from_value(Document(Body)?)
+        .map_err(|Error| Fault::New("Config.Invalid", Error.to_string()))?;
+    Ok(Json(Service.Host.RenameRecipe(Request).await?))
 }
-pub(crate) async fn probeInstance(
-    State(service): State<Arc<Service>>,
-    RoutePath((key, revision)): RoutePath<(String, u64)>,
+pub(crate) async fn ProbeInstance(
+    State(Service): State<Arc<Service>>,
+    RoutePath((Key, Revision)): RoutePath<(String, u64)>,
 ) -> Api<Value> {
-    Ok(Json(service.host.probe(&key, revision).await?))
+    Ok(Json(Service.Host.Probe(&Key, Revision).await?))
 }

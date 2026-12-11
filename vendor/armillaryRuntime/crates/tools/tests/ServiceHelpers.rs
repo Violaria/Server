@@ -1,4 +1,4 @@
-use ArmillaryCore::{Control, SessionContext, digest};
+use ArmillaryCore::{Control, Digest, SessionContext};
 use ArmillaryProtocol::{SideEffect, ToolCall};
 use ArmillaryTools::{
     Executable,
@@ -10,145 +10,145 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-fn context(session: &str) -> SessionContext {
-    SessionContext{worktreeId: None,modelTools: Default::default(), gatewaySelection: None,modelControls: None,
-sessionId:session.into(),runId:format!("run-{session}"),workspaceId:"a".into(),control:Arc::new(Control::default()),snapshot:serde_json::from_value(json!({
-        "recipe":{"id":"recipe","revision":1,"modelBinding":{"id":"model","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":3,"maxOutputTokens":1024,"timeoutSeconds":10}},
-        "binding":{"id":"model","revision":1,"instance":{"id":"instance","revision":1},"providerModel":"fixture","contextTokens":8192,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{}},
-        "instance":{"id":"instance","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{}},"prompts":{},"toolDefinitions":[]
+fn Context(Session: &str) -> SessionContext {
+    SessionContext{WorktreeId: None,ModelTools: Default::default(), GatewaySelection: None,ModelControls: None,
+SessionId:Session.into(),RunId:format!("run-{Session}"),WorkspaceId:"a".into(),Control:Arc::new(Control::default()),Snapshot:serde_json::from_value(json!({
+        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
+        "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]
     })).unwrap()}
 }
-fn helpers(root: &Path, settings: Value) -> Mcp {
-    let source = include_bytes!("../../../workers/service-helpers/server.py");
-    std::fs::write(root.join("server.py"), source).unwrap();
-    let config = serde_json::to_vec(&settings).unwrap();
-    std::fs::write(root.join("helpers.json"), &config).unwrap();
-    let output = std::process::Command::new("/usr/bin/python3")
+fn Helpers(Root: &Path, Settings: Value) -> Mcp {
+    let Source = include_bytes!("../../../workers/service-helpers/server.py");
+    std::fs::write(Root.join("server.py"), Source).unwrap();
+    let Config = serde_json::to_vec(&Settings).unwrap();
+    std::fs::write(Root.join("helpers.json"), &Config).unwrap();
+    let Output = std::process::Command::new("/usr/bin/python3")
         .args([
             "-c",
             "import json, server; print(json.dumps(server.DESCRIPTORS))",
         ])
-        .current_dir(root)
+        .current_dir(Root)
         .output()
         .unwrap();
-    assert!(output.status.success());
-    let descriptors: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let program = PathBuf::from("/usr/bin/python3").canonicalize().unwrap();
-    let tools = [
+    assert!(Output.status.success());
+    let Descriptors: Value = serde_json::from_slice(&Output.stdout).unwrap();
+    let Program = PathBuf::from("/usr/bin/python3").canonicalize().unwrap();
+    let Tools = [
         ("time", "getCurrentTime"),
-        ("host", "getServerStatus"),
+        ("Host", "getServerStatus"),
         ("radio", "getRadioStatus"),
     ]
     .into_iter()
-    .filter(|(key, _)| settings.get(key).is_some())
-    .map(|(_, name)| McpBinding {
-        name: name.into(),
-        description: "Operator-owned service observation".into(),
-        descriptor: descriptors[name].clone(),
-        sideEffect: SideEffect::None,
+    .filter(|(Key, _)| Settings.get(Key).is_some())
+    .map(|(_, Name)| McpBinding {
+        Name: Name.into(),
+        Description: "Operator-owned service observation".into(),
+        Descriptor: Descriptors[Name].clone(),
+        SideEffect: SideEffect::None,
     })
     .collect();
-    Mcp::new(
+    Mcp::New(
         vec![McpConfig {
-            id: "helpers".into(),
-            protocolVersion: "2025-11-25".into(),
-            transport: McpTransport::Stdio {
-                program: Executable {
-                    sha256: digest(&std::fs::read(&program).unwrap()),
-                    path: program,
+            Id: "helpers".into(),
+            ProtocolVersion: "2025-11-25".into(),
+            Transport: McpTransport::Stdio {
+                Program: Executable {
+                    Sha256: Digest(&std::fs::read(&Program).unwrap()),
+                    Path: Program,
                 },
-                directory: root.into(),
-                arguments: vec![
+                Directory: Root.into(),
+                Arguments: vec![
                     "-u".into(),
                     "server.py".into(),
-                    root.join("helpers.json").to_str().unwrap().into(),
+                    Root.join("helpers.json").to_str().unwrap().into(),
                 ],
-                files: BTreeMap::from([
-                    ("server.py".into(), digest(source)),
-                    ("helpers.json".into(), digest(&config)),
+                Files: BTreeMap::from([
+                    ("server.py".into(), Digest(Source)),
+                    ("helpers.json".into(), Digest(&Config)),
                 ]),
-                environment: BTreeMap::new(),
-                secretEnvironment: BTreeMap::new(),
+                Environment: BTreeMap::new(),
+                SecretEnvironment: BTreeMap::new(),
             },
-            workspaces: vec!["a".into()],
-            timeoutSeconds: 4,
-            maxConnections: 2,
-            tools,
-            resources: false,
+            Workspaces: vec!["a".into()],
+            TimeoutSeconds: 4,
+            MaxConnections: 2,
+            Tools,
+            Resources: false,
         }],
         BTreeMap::new(),
     )
     .unwrap()
 }
-async fn invoke(mcp: &Mcp, name: &str) -> Value {
-    let result = mcp
-        .invoke(
-            &context("helpers"),
+async fn Invoke(Mcp: &Mcp, Name: &str) -> Value {
+    let Result = Mcp
+        .Invoke(
+            &Context("helpers"),
             &ToolCall {
-                id: name.into(),
-                name: name.into(),
-                arguments: json!({}),
+                Id: Name.into(),
+                Name: Name.into(),
+                Arguments: json!({}),
             },
         )
         .await
         .unwrap();
-    assert!(!result.isError, "{}", result.content);
-    result.content["structuredContent"].clone()
+    assert!(!Result.IsError, "{}", Result.Content);
+    Result.Content["structuredContent"].clone()
 }
 #[tokio::test]
-async fn migratedTimeHostAndRadioAreConfiguredStructuredAndIndependentOfLetta() {
+async fn MigratedTimeHostAndRadioAreConfiguredStructuredAndIndependentOfLetta() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let root = tempfile::tempdir().unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/station", listener.local_addr().unwrap());
-    let radio = tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let mut request = [0; 4096];
-        let mut used = 0;
-        while !request[..used].windows(4).any(|value| value == b"\r\n\r\n") {
-            assert!(used < request.len());
-            let count = stream.read(&mut request[used..]).await.unwrap();
-            assert!(count > 0);
-            used += count;
+    let Root = tempfile::tempdir().unwrap();
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}/station", Listener.local_addr().unwrap());
+    let Radio = tokio::spawn(async move {
+        let (mut Stream, _) = Listener.accept().await.unwrap();
+        let mut Request = [0; 4096];
+        let mut Used = 0;
+        while !Request[..Used].windows(4).any(|Value| Value == b"\r\n\r\n") {
+            assert!(Used < Request.len());
+            let Count = Stream.read(&mut Request[Used..]).await.unwrap();
+            assert!(Count > 0);
+            Used += Count;
         }
-        let body=json!({"is_online":true,"listeners":{"total":7},"now_playing":{"song":{"text":"星月"},"playlist":"night","is_request":false},"playing_next":{"song":{"text":"Luna"}}}).to_string();
-        stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+        let Body=json!({"is_online":true,"listeners":{"total":7},"now_playing":{"song":{"text":"星月"},"playlist":"night","is_request":false},"playing_next":{"song":{"text":"Luna"}}}).to_string();
+        Stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{Body}",Body.len()).as_bytes()).await.unwrap();
     });
-    let program = Path::new("/usr/bin/printf");
-    let settings = json!({"time":{"timezone":"Asia/Shanghai"},"host":{"timeoutSeconds":1,"maxOutputBytes":256,"commands":[{"name":"status","program":program,"sha256":digest(&std::fs::read(program).unwrap()),"arguments":["bounded status"]}]},"radio":{"endpoint":endpoint,"timeoutSeconds":1}});
-    let mcp = helpers(root.path(), settings);
-    assert_eq!(mcp.probe("helpers").await.unwrap().tools.len(), 3);
-    let time = invoke(&mcp, "getCurrentTime").await;
-    assert_eq!(time["timezone"], "Asia/Shanghai");
-    assert!(time["time"].as_str().unwrap().ends_with("+08:00"));
-    let host = invoke(&mcp, "getServerStatus").await;
-    assert_eq!(host["observations"][0]["output"], "bounded status");
-    assert_eq!(host["observations"][0]["status"], "ok");
-    let status = invoke(&mcp, "getRadioStatus").await;
-    assert_eq!(status["nowPlaying"], "星月");
-    assert_eq!(status["nextSong"], "Luna");
-    assert_eq!(status["listeners"], 7);
-    radio.await.unwrap();
-    mcp.shutdown().await;
+    let Program = Path::new("/usr/bin/printf");
+    let Settings = json!({"Time":{"Timezone":"Asia/Shanghai"},"Host":{"TimeoutSeconds":1,"MaxOutputBytes":256,"Commands":[{"Name":"status","Program":Program,"Sha256":Digest(&std::fs::read(Program).unwrap()),"Arguments":["bounded status"]}]},"radio":{"Endpoint":Endpoint,"TimeoutSeconds":1}});
+    let Mcp = Helpers(Root.path(), Settings);
+    assert_eq!(Mcp.Probe("helpers").await.unwrap().Tools.len(), 3);
+    let Time = Invoke(&Mcp, "getCurrentTime").await;
+    assert_eq!(Time["Timezone"], "Asia/Shanghai");
+    assert!(Time["Time"].as_str().unwrap().ends_with("+08:00"));
+    let Host = Invoke(&Mcp, "getServerStatus").await;
+    assert_eq!(Host["observations"][0]["Output"], "bounded status");
+    assert_eq!(Host["observations"][0]["Status"], "Ok");
+    let Status = Invoke(&Mcp, "getRadioStatus").await;
+    assert_eq!(Status["nowPlaying"], "星月");
+    assert_eq!(Status["nextSong"], "Luna");
+    assert_eq!(Status["listeners"], 7);
+    Radio.await.unwrap();
+    Mcp.Shutdown().await;
 }
 #[tokio::test]
-async fn migratedStatusRejectsChangedProgramAndBoundsOutputAndTimeout() {
-    let root = tempfile::tempdir().unwrap();
-    let program = Path::new("/usr/bin/python3").canonicalize().unwrap();
-    let sha = digest(&std::fs::read(&program).unwrap());
-    let mcp = helpers(
-        root.path(),
-        json!({"host":{"timeoutSeconds":1,"maxOutputBytes":256,"commands":[{"name":"changed","program":program,"sha256":"0".repeat(64),"arguments":["-c","print('not allowed')"]},{"name":"large","program":program,"sha256":sha,"arguments":["-c","print('x'*10000)"]},{"name":"slow","program":program,"sha256":sha,"arguments":["-c","import time; time.sleep(10)"]}]}}),
+async fn MigratedStatusRejectsChangedProgramAndBoundsOutputAndTimeout() {
+    let Root = tempfile::tempdir().unwrap();
+    let Program = Path::new("/usr/bin/python3").canonicalize().unwrap();
+    let Sha = Digest(&std::fs::read(&Program).unwrap());
+    let Mcp = Helpers(
+        Root.path(),
+        json!({"Host":{"TimeoutSeconds":1,"MaxOutputBytes":256,"Commands":[{"Name":"changed","Program":Program,"Sha256":"0".repeat(64),"Arguments":["-c","print('not allowed')"]},{"Name":"large","Program":Program,"Sha256":Sha,"Arguments":["-c","print('x'*10000)"]},{"Name":"slow","Program":Program,"Sha256":Sha,"Arguments":["-c","import time; time.sleep(10)"]}]}}),
     );
-    let result = invoke(&mcp, "getServerStatus").await;
-    for observation in result["observations"].as_array().unwrap() {
-        assert_eq!(observation["status"], "unavailable");
+    let Result = Invoke(&Mcp, "getServerStatus").await;
+    for Observation in Result["observations"].as_array().unwrap() {
+        assert_eq!(Observation["Status"], "Unavailable");
         assert!(
-            !observation["output"]
+            !Observation["Output"]
                 .as_str()
                 .unwrap()
-                .contains(root.path().to_str().unwrap())
+                .contains(Root.path().to_str().unwrap())
         );
     }
-    mcp.shutdown().await;
+    Mcp.Shutdown().await;
 }

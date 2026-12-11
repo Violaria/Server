@@ -1,82 +1,82 @@
 use super::*;
 
-pub(crate) fn dashboardPath(path: &str) -> bool {
-    HttpRoutes.iter().any(|route| {
-        route.path == path
-            && route.method == "get"
+pub(crate) fn DashboardPath(Path: &str) -> bool {
+    HttpRoutes.iter().any(|Route| {
+        Route.Path == Path
+            && Route.Method == "get"
             && matches!(
-                route.operation,
-                "discover" | "listAttention" | "attentionEvents"
+                Route.Operation,
+                "Discover" | "ListAttention" | "AttentionEvents"
             )
     })
 }
 
-pub(crate) fn dashboardReader(service: &Service, request: &Request) -> bool {
-    headerText(request, header::ORIGIN).is_some_and(|origin| {
-        service
-            .config
-            .dashboardReaders
+pub(crate) fn DashboardReader(Service: &Service, Request: &Request) -> bool {
+    HeaderText(Request, header::ORIGIN).is_some_and(|Origin| {
+        Service
+            .Config
+            .DashboardReaders
             .iter()
-            .any(|allowed| allowed == origin)
+            .any(|Allowed| Allowed == Origin)
     })
 }
 
-fn dashboardPreflight(request: &Request) -> bool {
-    if headerText(request, header::ACCESS_CONTROL_REQUEST_METHOD) != Some("GET") {
+fn DashboardPreflight(Request: &Request) -> bool {
+    if HeaderText(Request, header::ACCESS_CONTROL_REQUEST_METHOD) != Some("GET") {
         return false;
     }
-    let Some(headers) = headerText(request, header::ACCESS_CONTROL_REQUEST_HEADERS) else {
+    let Some(Headers) = HeaderText(Request, header::ACCESS_CONTROL_REQUEST_HEADERS) else {
         return false;
     };
-    let mut names = headers.split(',').map(str::trim);
-    let (Some(first), Some(second), None) = (names.next(), names.next(), names.next()) else {
+    let mut Names = Headers.split(',').map(str::trim);
+    let (Some(First), Some(Second), None) = (Names.next(), Names.next(), Names.next()) else {
         return false;
     };
-    let pair = |auth: &str, protocol: &str| {
-        auth.eq_ignore_ascii_case("Authorization") && protocol.eq_ignore_ascii_case(ProtocolHeader)
+    let Pair = |Auth: &str, Protocol: &str| {
+        Auth.eq_ignore_ascii_case("Authorization") && Protocol.eq_ignore_ascii_case(ProtocolHeader)
     };
-    pair(first, second) || pair(second, first)
+    Pair(First, Second) || Pair(Second, First)
 }
 
 /// Adds CORS only to the registered bearer read endpoints and their preflight.
-pub(crate) async fn dashboardCors(
-    State(service): State<Arc<Service>>,
-    request: Request,
-    next: Next,
+pub(crate) async fn DashboardCors(
+    State(Service): State<Arc<Service>>,
+    Request: Request,
+    Next: Next,
 ) -> Response {
-    if !dashboardPath(request.uri().path()) || !dashboardReader(&service, &request) {
-        return next.run(request).await;
+    if !DashboardPath(Request.uri().path()) || !DashboardReader(&Service, &Request) {
+        return Next.run(Request).await;
     }
-    let origin = request.headers()[header::ORIGIN].clone();
-    let mut response = match *request.method() {
-        Method::GET => next.run(request).await,
-        Method::OPTIONS if dashboardPreflight(&request) => {
-            let mut response = StatusCode::NO_CONTENT.into_response();
-            let headers = response.headers_mut();
-            headers.insert(
+    let Origin = Request.headers()[header::ORIGIN].clone();
+    let mut Response = match *Request.method() {
+        Method::GET => Next.run(Request).await,
+        Method::OPTIONS if DashboardPreflight(&Request) => {
+            let mut Response = StatusCode::NO_CONTENT.into_response();
+            let Headers = Response.headers_mut();
+            Headers.insert(
                 header::ACCESS_CONTROL_ALLOW_METHODS,
                 header::HeaderValue::from_static("GET"),
             );
-            headers.insert(
+            Headers.insert(
                 header::ACCESS_CONTROL_ALLOW_HEADERS,
                 header::HeaderValue::from_str(&format!("Authorization, {ProtocolHeader}"))
                     .expect("registered HTTP header"),
             );
-            response
+            Response
         }
-        _ => return next.run(request).await,
+        _ => return Next.run(Request).await,
     };
-    let headers = response.headers_mut();
-    headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
-    headers.append(
+    let Headers = Response.headers_mut();
+    Headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, Origin);
+    Headers.append(
         header::VARY,
         header::HeaderValue::from_static(
             "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
         ),
     );
-    headers.insert(
+    Headers.insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
     );
-    response
+    Response
 }

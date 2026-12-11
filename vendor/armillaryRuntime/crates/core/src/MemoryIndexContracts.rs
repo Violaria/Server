@@ -1,229 +1,229 @@
 //! Engine-independent derived index contracts. Hosts authorize both before a
 //! query and before reading its evidence; an engine candidate is never a grant.
-use crate::{Fault, Result, digest, MemoryChunks::Chunking};
+use crate::{Digest, Fault, MemoryChunks::Chunking, Result};
 use ArmillaryProtocol::*;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct EmbeddingSpec {
-    pub binding: VersionRef,
-    pub fingerprint: String,
-    pub dimensions: usize,
+    pub Binding: VersionRef,
+    pub Fingerprint: String,
+    pub Dimensions: usize,
 }
 impl EmbeddingSpec {
-    pub fn fromResolved(resolved: &ResolvedCapability, dimensions: usize) -> Result<Self> {
-        if resolved.capability.id != "text.embedding"
-            || resolved.capability.sideEffect != SideEffect::None
+    pub fn FromResolved(Resolved: &ResolvedCapability, Dimensions: usize) -> Result<Self> {
+        if Resolved.Capability.Id != "Text.Embedding"
+            || Resolved.Capability.SideEffect != SideEffect::None
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Index binding must provide side-effect-free text.embedding",
             ));
         }
-        let spec = Self {
-            binding: VersionRef {
-                id: resolved.binding.id.clone(),
-                revision: resolved.binding.revision,
+        let Spec = Self {
+            Binding: VersionRef {
+                Id: Resolved.Binding.Id.clone(),
+                Revision: Resolved.Binding.Revision,
             },
-            fingerprint: digest(&crate::StableJson::toVec(resolved).expect("resolved capability")),
-            dimensions,
+            Fingerprint: Digest(&crate::StableJson::ToVec(Resolved).expect("resolved capability")),
+            Dimensions,
         };
         IndexSpec {
-            chunking: Chunking::default(),
-            embedding: Some(spec.clone()),
+            Chunking: Chunking::default(),
+            Embedding: Some(Spec.clone()),
         }
-        .validate()?;
-        Ok(spec)
+        .Validate()?;
+        Ok(Spec)
     }
-    pub fn validateResolved(&self, resolved: &ResolvedCapability) -> Result<()> {
-        if Self::fromResolved(resolved, self.dimensions)? != *self {
-            return Err(invalid(
+    pub fn ValidateResolved(&self, Resolved: &ResolvedCapability) -> Result<()> {
+        if Self::FromResolved(Resolved, self.Dimensions)? != *self {
+            return Err(Invalid(
                 "Resolved embedding capability differs from generation fingerprint",
             ));
         }
         Ok(())
     }
-    pub fn vectors(&self, output: &serde_json::Value, count: usize) -> Result<Vec<Vec<f32>>> {
-        if output["dimensions"].as_u64() != Some(self.dimensions as u64) {
-            return Err(invalid(
+    pub fn Vectors(&self, Output: &serde_json::Value, Count: usize) -> Result<Vec<Vec<f32>>> {
+        if Output["Dimensions"].as_u64() != Some(self.Dimensions as u64) {
+            return Err(Invalid(
                 "Embedding result dimensions differ from generation",
             ));
         }
-        let rows = output["vectors"]
+        let Rows = Output["Vectors"]
             .as_array()
-            .filter(|items| items.len() == count && count > 0 && count <= 256)
-            .ok_or_else(|| invalid("Embedding result count differs from input"))?;
-        rows.iter()
-            .map(|row| {
-                let values = row
+            .filter(|Items| Items.len() == Count && Count > 0 && Count <= 256)
+            .ok_or_else(|| Invalid("Embedding result count differs from input"))?;
+        Rows.iter()
+            .map(|Row| {
+                let Values = Row
                     .as_array()
-                    .filter(|vector| vector.len() == self.dimensions)
-                    .ok_or_else(|| invalid("Embedding vector dimension mismatch"))?;
-                let vector = values
+                    .filter(|Vector| Vector.len() == self.Dimensions)
+                    .ok_or_else(|| Invalid("Embedding vector dimension mismatch"))?;
+                let Vector = Values
                     .iter()
-                    .map(|value| {
-                        value
+                    .map(|Value| {
+                        Value
                             .as_f64()
-                            .map(|number| number as f32)
-                            .ok_or_else(|| invalid("Non-numeric embedding value"))
+                            .map(|Number| Number as f32)
+                            .ok_or_else(|| Invalid("Non-numeric embedding value"))
                     })
                     .collect::<Result<Vec<_>>>()?;
-                validateVector(&vector, self.dimensions)?;
-                Ok(vector)
+                ValidateVector(&Vector, self.Dimensions)?;
+                Ok(Vector)
             })
             .collect()
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct IndexSpec {
-    pub chunking: Chunking,
-    pub embedding: Option<EmbeddingSpec>,
+    pub Chunking: Chunking,
+    pub Embedding: Option<EmbeddingSpec>,
 }
 impl IndexSpec {
-    pub fn validate(&self) -> Result<()> {
-        self.chunking.validate()?;
-        if let Some(embedding) = &self.embedding {
-            ValidateDocument("VersionRef", &json!(embedding.binding)).map_err(invalid)?;
-            if !(1..=8192).contains(&embedding.dimensions) || !isDigest(&embedding.fingerprint) {
-                return Err(invalid("Embedding dimensions or fingerprint is invalid"));
+    pub fn Validate(&self) -> Result<()> {
+        self.Chunking.Validate()?;
+        if let Some(Embedding) = &self.Embedding {
+            ValidateDocument("VersionRef", &json!(Embedding.Binding)).map_err(Invalid)?;
+            if !(1..=8192).contains(&Embedding.Dimensions) || !IsDigest(&Embedding.Fingerprint) {
+                return Err(Invalid("Embedding dimensions or fingerprint is invalid"));
             }
         }
         Ok(())
     }
     /// Identifies an index configuration as built by one engine identity.
-    pub fn fingerprint(&self, engine: &EngineIdentity) -> String {
-        crate::StableJson::digest(&json!([
-            engine.engine,
-            engine.tokenizer,
-            engine.metric,
+    pub fn Fingerprint(&self, Engine: &EngineIdentity) -> String {
+        crate::StableJson::Digest(&json!([
+            Engine.Engine,
+            Engine.Tokenizer,
+            Engine.Metric,
             self
         ]))
     }
 }
-pub fn isDigest(text: &str) -> bool {
-    text.len() == 64
-        && text
+pub fn IsDigest(Text: &str) -> bool {
+    Text.len() == 64
+        && Text
             .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            .all(|Byte| Byte.is_ascii_digit() || (b'a'..=b'f').contains(&Byte))
 }
-pub fn invalid(message: impl std::fmt::Display) -> Fault {
-    Fault::new("memory.indexInvalid", message.to_string())
+pub fn Invalid(Message: impl std::fmt::Display) -> Fault {
+    Fault::New("Memory.IndexInvalid", Message.to_string())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct IndexTarget {
-    pub space: MemorySpaceIdentity,
-    pub generation: String,
+    pub Space: MemorySpaceIdentity,
+    pub Generation: String,
     /// The generation whose stored index this one continues; its own when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lineage: Option<String>,
-    pub spec: IndexSpec,
+    pub Lineage: Option<String>,
+    pub Spec: IndexSpec,
 }
 impl IndexTarget {
     /// Generations of one lineage share their stored index, each as a frozen version of it.
-    pub fn lineage(&self) -> &str {
-        self.lineage.as_deref().unwrap_or(&self.generation)
+    pub fn Lineage(&self) -> &str {
+        self.Lineage.as_deref().unwrap_or(&self.Generation)
     }
-    pub fn validate(&self) -> Result<()> {
-        ValidateDocument("MemorySpaceIdentity", &json!(self.space)).map_err(invalid)?;
-        if !isDigest(&self.generation) || !isDigest(self.lineage()) {
-            return Err(invalid("Generation identity must be a digest"));
+    pub fn Validate(&self) -> Result<()> {
+        ValidateDocument("MemorySpaceIdentity", &json!(self.Space)).map_err(Invalid)?;
+        if !IsDigest(&self.Generation) || !IsDigest(self.Lineage()) {
+            return Err(Invalid("Generation identity must be a digest"));
         }
-        self.spec.validate()
+        self.Spec.Validate()
     }
     /// The engine-side name of this lineage as built by one engine identity.
-    pub fn tableName(&self, engine: &EngineIdentity) -> String {
+    pub fn TableName(&self, Engine: &EngineIdentity) -> String {
         format!(
             "g_{}",
-            crate::StableJson::digest(&json!([
-                self.space,
-                self.lineage(),
-                self.spec.fingerprint(engine)
+            crate::StableJson::Digest(&json!([
+                self.Space,
+                self.Lineage(),
+                self.Spec.Fingerprint(Engine)
             ]))
         )
     }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct IndexRow {
-    pub chunk: MemoryChunkRef,
-    pub text: String,
-    pub kind: MemorySourceKind,
-    pub actor: MemorySourceActor,
-    pub vector: Option<Vec<f32>>,
+    pub Chunk: MemoryChunkRef,
+    pub Text: String,
+    pub Kind: MemorySourceKind,
+    pub Actor: MemorySourceActor,
+    pub Vector: Option<Vec<f32>>,
 }
 impl IndexRow {
-    pub fn validate(&self, target: &IndexTarget) -> Result<()> {
-        ValidateDocument("MemoryChunkRef", &json!(self.chunk)).map_err(invalid)?;
-        if self.chunk.source.space != target.space
-            || self.text.is_empty()
-            || self.text.len() > target.spec.chunking.maxBytes
-            || self.chunk.range.end.checked_sub(self.chunk.range.start)
-                != Some(self.text.len() as u64)
+    pub fn Validate(&self, Target: &IndexTarget) -> Result<()> {
+        ValidateDocument("MemoryChunkRef", &json!(self.Chunk)).map_err(Invalid)?;
+        if self.Chunk.Source.Space != Target.Space
+            || self.Text.is_empty()
+            || self.Text.len() > Target.Spec.Chunking.MaxBytes
+            || self.Chunk.Range.End.checked_sub(self.Chunk.Range.Start)
+                != Some(self.Text.len() as u64)
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Index row does not match its source or byte bounds",
             ));
         }
-        match (&target.spec.embedding, &self.vector) {
+        match (&Target.Spec.Embedding, &self.Vector) {
             (None, None) => Ok(()),
-            (Some(embedding), Some(vector)) => validateVector(vector, embedding.dimensions),
-            _ => Err(invalid(
+            (Some(Embedding), Some(Vector)) => ValidateVector(Vector, Embedding.Dimensions),
+            _ => Err(Invalid(
                 "Vector presence differs from generation specification",
             )),
         }
     }
     /// The text this row is found by.
-    pub fn searchText(&self) -> String {
-        searchText(&self.chunk.headingPath, &self.kind, &self.text)
+    pub fn SearchText(&self) -> String {
+        SearchText(&self.Chunk.HeadingPath, &self.Kind, &self.Text)
     }
-    pub fn digest(&self) -> String {
-        digest(&crate::StableJson::toVec(self).expect("finite validated index row"))
+    pub fn Digest(&self) -> String {
+        Digest(&crate::StableJson::ToVec(self).expect("finite validated index row"))
     }
 }
 /// The text a passage is found and ranked by: under its headings, and for a
 /// tool result with the escapes of its JSON undone. Evidence is always quoted
 /// from the original.
-pub fn searchText(headings: &[String], kind: &MemorySourceKind, text: &str) -> String {
-    let mut out = headings.join(" > ");
-    if !out.is_empty() {
-        out.push('\n');
+pub fn SearchText(Headings: &[String], Kind: &MemorySourceKind, Text: &str) -> String {
+    let mut Out = Headings.join(" > ");
+    if !Out.is_empty() {
+        Out.push('\n');
     }
-    if *kind != MemorySourceKind::ToolResult {
-        out.push_str(text);
-        return out;
+    if *Kind != MemorySourceKind::ToolResult {
+        Out.push_str(Text);
+        return Out;
     }
-    let mut characters = text.chars();
-    while let Some(character) = characters.next() {
-        if character != '\\' {
-            out.push(character);
+    let mut Characters = Text.chars();
+    while let Some(Character) = Characters.next() {
+        if Character != '\\' {
+            Out.push(Character);
             continue;
         }
-        match characters.next() {
-            Some('n' | 'r' | 't') => out.push(' '),
-            Some(escaped @ ('"' | '\\' | '/')) => out.push(escaped),
-            Some(other) => out.extend(['\\', other]),
-            None => out.push('\\'),
+        match Characters.next() {
+            Some('n' | 'r' | 't') => Out.push(' '),
+            Some(Escaped @ ('"' | '\\' | '/')) => Out.push(Escaped),
+            Some(Other) => Out.extend(['\\', Other]),
+            None => Out.push('\\'),
         }
     }
-    out
+    Out
 }
-pub fn validateVector(vector: &[f32], dimensions: usize) -> Result<()> {
-    let norm: f64 = vector
+pub fn ValidateVector(Vector: &[f32], Dimensions: usize) -> Result<()> {
+    let Norm: f64 = Vector
         .iter()
-        .map(|component| (*component as f64).powi(2))
+        .map(|Component| (*Component as f64).powi(2))
         .sum();
-    if vector.len() != dimensions
-        || vector.iter().any(|component| !component.is_finite())
-        || !norm.is_finite()
-        || norm <= 0.0
+    if Vector.len() != Dimensions
+        || Vector.iter().any(|Component| !Component.is_finite())
+        || !Norm.is_finite()
+        || Norm <= 0.0
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Vector dimension, numeric values or cosine norm is invalid",
         ));
     }
@@ -232,19 +232,19 @@ pub fn validateVector(vector: &[f32], dimensions: usize) -> Result<()> {
 
 #[derive(Clone, Debug, Default)]
 pub struct CandidateFilter {
-    pub sourceIds: Vec<String>,
-    pub kind: Option<MemorySourceKind>,
-    pub actor: Option<MemorySourceActor>,
+    pub SourceIds: Vec<String>,
+    pub Kind: Option<MemorySourceKind>,
+    pub Actor: Option<MemorySourceActor>,
 }
 impl CandidateFilter {
-    pub fn validate(&self) -> Result<()> {
-        if self.sourceIds.len() > 100
+    pub fn Validate(&self) -> Result<()> {
+        if self.SourceIds.len() > 100
             || self
-                .sourceIds
+                .SourceIds
                 .iter()
-                .any(|id| id.is_empty() || id.len() > 256 || id.chars().any(char::is_control))
+                .any(|Id| Id.is_empty() || Id.len() > 256 || Id.chars().any(char::is_control))
         {
-            return Err(invalid("Candidate filter exceeds supported bounds"));
+            return Err(Invalid("Candidate filter exceeds supported bounds"));
         }
         Ok(())
     }
@@ -253,63 +253,63 @@ impl CandidateFilter {
 pub enum CandidateQuery {
     Lexical(String),
     Dense {
-        vector: Vec<f32>,
-        fingerprint: String,
+        Vector: Vec<f32>,
+        Fingerprint: String,
     },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct IndexSnapshot {
-    pub target: IndexTarget,
-    pub version: u64,
-    pub rows: u64,
-    pub manifestDigest: String,
+    pub Target: IndexTarget,
+    pub Version: u64,
+    pub Rows: u64,
+    pub ManifestDigest: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IndexCandidate {
-    pub chunk: MemoryChunkRef,
-    pub score: f64,
+    pub Chunk: MemoryChunkRef,
+    pub Score: f64,
 }
 /// What makes two engines interchangeable over the same stored index: the
 /// storage engine, its text analysis and its vector metric, each versioned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EngineIdentity {
-    pub engine: String,
-    pub tokenizer: String,
-    pub metric: String,
+    pub Engine: String,
+    pub Tokenizer: String,
+    pub Metric: String,
 }
 #[async_trait]
 pub trait MemoryIndexEngine: Send + Sync {
     /// Declared by the implementation; index fingerprints and table names are
     /// derived from the identity of the engine that holds the index.
-    fn identity(&self) -> EngineIdentity;
-    async fn create(&self, target: &IndexTarget) -> Result<()>;
+    fn Identity(&self) -> EngineIdentity;
+    async fn Create(&self, Target: &IndexTarget) -> Result<()>;
     /// Idempotent bounded batch; only the coordinator holding a staging lease writes.
-    async fn upsert(&self, target: &IndexTarget, rows: &[IndexRow]) -> Result<()>;
+    async fn Upsert(&self, Target: &IndexTarget, Rows: &[IndexRow]) -> Result<()>;
     /// Removes the rows a lineage carries that differ from `expected`, pairs of
     /// chunk ID and row digest, and returns the IDs of the ones already stored.
-    async fn reconcile(
+    async fn Reconcile(
         &self,
-        target: &IndexTarget,
-        expected: &[(String, String)],
+        Target: &IndexTarget,
+        Expected: &[(String, String)],
     ) -> Result<Vec<String>>;
     /// Validate a complete manifest and return an immutable engine snapshot.
     /// SQLite owns the atomic publication pointer; this does not publish it.
-    async fn snapshot(
+    async fn Snapshot(
         &self,
-        target: &IndexTarget,
-        expected: &[(String, String)],
+        Target: &IndexTarget,
+        Expected: &[(String, String)],
     ) -> Result<IndexSnapshot>;
-    async fn candidates(
+    async fn Candidates(
         &self,
-        snapshot: &IndexSnapshot,
-        query: &CandidateQuery,
-        filter: &CandidateFilter,
-        limit: usize,
+        Snapshot: &IndexSnapshot,
+        Query: &CandidateQuery,
+        Filter: &CandidateFilter,
+        Limit: usize,
     ) -> Result<Vec<IndexCandidate>>;
     /// Read the frozen manifest without mutating or republishing the index.
-    async fn verify(&self, snapshot: &IndexSnapshot) -> Result<()>;
-    async fn remove(&self, target: &IndexTarget) -> Result<()>;
+    async fn Verify(&self, Snapshot: &IndexSnapshot) -> Result<()>;
+    async fn Remove(&self, Target: &IndexTarget) -> Result<()>;
 }
 
 #[cfg(test)]
@@ -317,14 +317,14 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn aPassageIsFoundUnderItsHeadingsAndAToolResultWithoutItsEscapes() {
-        let headings = ["部署".to_string(), "备份".to_string()];
+    fn APassageIsFoundUnderItsHeadingsAndAToolResultWithoutItsEscapes() {
+        let Headings = ["部署".to_string(), "备份".to_string()];
         assert_eq!(
-            searchText(&headings, &MemorySourceKind::Document, "一\\n二"),
+            SearchText(&Headings, &MemorySourceKind::Document, "一\\n二"),
             "部署 > 备份\n一\\n二"
         );
         assert_eq!(
-            searchText(
+            SearchText(
                 &[],
                 &MemorySourceKind::ToolResult,
                 r#"{"text":"one\ntwo \"three\" \u001b"}"#

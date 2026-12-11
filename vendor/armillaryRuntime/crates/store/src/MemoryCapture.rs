@@ -1,80 +1,80 @@
 use super::*;
 use ArmillaryCore::{MemoryArchiveAccess, MemoryCapture};
 
-const MAX_ATTEMPTS: i64 = 5;
+const MaxAttempts: i64 = 5;
 
 #[derive(Clone, Debug)]
 pub struct CaptureLease {
-    pub id: String,
-    pub epoch: u64,
+    pub Id: String,
+    pub Epoch: u64,
 }
 
-async fn bindings(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    run: &str,
+async fn Bindings(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Run: &str,
 ) -> Result<(
     String,
     Vec<(MemoryArchiveDefinition, MemoryCollectionPolicy)>,
 )> {
-    let row = sqlx::query("SELECT r.Snapshot,s.WorkspaceId,s.Anonymous FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND s.Id=?")
-        .bind(run).bind(session).fetch_one(&mut **transaction).await.map_err(database)?;
-    let workspace: String = row.get("WorkspaceId");
+    let Row = sqlx::query("SELECT r.Snapshot,s.WorkspaceId,s.Anonymous FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND s.Id=?")
+        .bind(Run).bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
+    let Workspace: String = Row.get("WorkspaceId");
     // An anonymous Session's transcript is never captured.
-    if row.get::<bool, _>("Anonymous") {
-        return Ok((workspace, Vec::new()));
+    if Row.get::<bool, _>("Anonymous") {
+        return Ok((Workspace, Vec::new()));
     }
-    let snapshot: SessionSnapshot = decode(row.get("Snapshot"))?;
-    MemoryCapture::validatePolicy(&snapshot, Some(&workspace), None)?;
-    let mut out = Vec::new();
-    if let Some(policy) = &snapshot.recipe.sourceMemory {
-        for (alias, binding) in &policy.bindings {
-            out.push((
-                snapshot.memoryArchives.as_ref().expect("validated")[alias].clone(),
-                binding.policy.clone(),
+    let Snapshot: SessionSnapshot = Decode(Row.get("Snapshot"))?;
+    MemoryCapture::ValidatePolicy(&Snapshot, Some(&Workspace), None)?;
+    let mut Out = Vec::new();
+    if let Some(Policy) = &Snapshot.Recipe.SourceMemory {
+        for (Alias, Binding) in &Policy.Bindings {
+            Out.push((
+                Snapshot.MemoryArchives.as_ref().expect("validated")[Alias].clone(),
+                Binding.Policy.clone(),
             ));
         }
     }
-    Ok((workspace, out))
+    Ok((Workspace, Out))
 }
 
-pub(super) async fn enqueue(
-    transaction: &mut Transaction<'_, Sqlite>,
-    archive: &MemoryArchiveDefinition,
-    policy: &MemoryCollectionPolicy,
-    workspace: &str,
-    input: &MemorySourceWrite,
+pub(super) async fn Enqueue(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Archive: &MemoryArchiveDefinition,
+    Policy: &MemoryCollectionPolicy,
+    Workspace: &str,
+    Input: &MemorySourceWrite,
 ) -> Result<String> {
-    let key = digest(encode(&json!([archive.identity, input.sourceId]))?.as_bytes());
-    let provenance = &input.provenance;
-    let message = (provenance.kind == MemorySourceKind::Message).then_some(&provenance.recordId);
-    let call = provenance.callId.as_ref();
-    sqlx::query("INSERT INTO MemoryCaptures(Id,Authority,SpaceId,SourceId,WorkspaceId,Archive,Policy,Provenance,MessageId,BlockIndex,CallRunId,CallId,State) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending') ON CONFLICT(Authority,SpaceId,SourceId) DO NOTHING")
-        .bind(&key).bind(&archive.identity.authority).bind(&archive.identity.spaceId)
-        .bind(&input.sourceId).bind(workspace).bind(encode(archive)?).bind(encode(policy)?)
-        .bind(encode(provenance)?).bind(message).bind(provenance.blockIndex.map(|index| index as i64))
-        .bind(call.and(provenance.runId.as_ref())).bind(call)
-        .execute(&mut **transaction).await.map_err(database)?;
-    Ok(key)
+    let Key = Digest(Encode(&json!([Archive.Identity, Input.SourceId]))?.as_bytes());
+    let Provenance = &Input.Provenance;
+    let Message = (Provenance.Kind == MemorySourceKind::Message).then_some(&Provenance.RecordId);
+    let Call = Provenance.CallId.as_ref();
+    sqlx::query("INSERT INTO MemoryCaptures(Id,Authority,SpaceId,SourceId,WorkspaceId,Archive,Policy,Provenance,MessageId,BlockIndex,CallRunId,CallId,State) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'Pending') ON CONFLICT(Authority,SpaceId,SourceId) DO NOTHING")
+        .bind(&Key).bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId)
+        .bind(&Input.SourceId).bind(Workspace).bind(Encode(Archive)?).bind(Encode(Policy)?)
+        .bind(Encode(Provenance)?).bind(Message).bind(Provenance.BlockIndex.map(|Index| Index as i64))
+        .bind(Call.and(Provenance.RunId.as_ref())).bind(Call)
+        .execute(&mut **Transaction).await.map_err(Database)?;
+    Ok(Key)
 }
 
-pub(super) async fn messageTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    run: &str,
-    message: &Message,
+pub(super) async fn MessageTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Run: &str,
+    Message: &Message,
 ) -> Result<()> {
-    if !matches!(message.role.as_str(), "user" | "assistant") {
+    if !matches!(Message.Role.as_str(), "User" | "Assistant") {
         return Ok(());
     }
-    let (workspace, bindings) = bindings(transaction, session, run).await?;
-    for (archive, policy) in bindings {
-        if !policy.visibleMessages || (message.role == "assistant" && !policy.assistantText) {
+    let (Workspace, Bindings) = Bindings(Transaction, Session, Run).await?;
+    for (Archive, Policy) in Bindings {
+        if !Policy.VisibleMessages || (Message.Role == "Assistant" && !Policy.AssistantText) {
             continue;
         }
-        for index in 0..message.blocks.len() {
-            if let Some(input) = MemoryCapture::messageSource(session, run, message, index) {
-                enqueue(transaction, &archive, &policy, &workspace, &input).await?;
+        for Index in 0..Message.Blocks.len() {
+            if let Some(Input) = MemoryCapture::MessageSource(Session, Run, Message, Index) {
+                Enqueue(Transaction, &Archive, &Policy, &Workspace, &Input).await?;
             }
         }
     }
@@ -82,247 +82,249 @@ pub(super) async fn messageTransaction(
 }
 
 /// Enqueues the result of a call whose tool declares capture.
-pub(super) async fn toolTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    run: &str,
-    call: &ToolCall,
-    result: &ToolResult,
+pub(super) async fn ToolTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Run: &str,
+    Call: &ToolCall,
+    Result: &ToolResult,
 ) -> Result<()> {
-    let (workspace, bindings) = bindings(transaction, session, run).await?;
-    for (archive, policy) in bindings {
-        if policy.toolResults {
-            let input = MemoryCapture::toolSource(session, run, call, result)?;
-            enqueue(transaction, &archive, &policy, &workspace, &input).await?;
+    let (Workspace, Bindings) = Bindings(Transaction, Session, Run).await?;
+    for (Archive, Policy) in Bindings {
+        if Policy.ToolResults {
+            let Input = MemoryCapture::ToolSource(Session, Run, Call, Result)?;
+            Enqueue(Transaction, &Archive, &Policy, &Workspace, &Input).await?;
         }
     }
     Ok(())
 }
 
-fn view(row: &SqliteRow) -> Result<MemoryCaptureView> {
+fn View(Row: &SqliteRow) -> Result<MemoryCaptureView> {
     Ok(MemoryCaptureView {
-        id: row.get("Id"),
-        space: MemorySpaceIdentity {
-            authority: row.get("Authority"),
-            spaceId: row.get("SpaceId"),
+        Id: Row.get("Id"),
+        Space: MemorySpaceIdentity {
+            Authority: Row.get("Authority"),
+            SpaceId: Row.get("SpaceId"),
         },
-        sourceId: row.get("SourceId"),
-        provenance: decode(row.get("Provenance"))?,
-        state: decode(&encode(&row.get::<String, _>("State"))?)?,
-        attempt: row.get::<i64, _>("Attempt") as u64,
-        leaseEpoch: row.get::<i64, _>("LeaseEpoch") as u64,
-        nextAttemptAt: row.get::<i64, _>("NextAttemptAt") as u64,
-        source: row
+        SourceId: Row.get("SourceId"),
+        Provenance: Decode(Row.get("Provenance"))?,
+        State: Decode(&Encode(&Row.get::<String, _>("State"))?)?,
+        Attempt: Row.get::<i64, _>("Attempt") as u64,
+        LeaseEpoch: Row.get::<i64, _>("LeaseEpoch") as u64,
+        NextAttemptAt: Row.get::<i64, _>("NextAttemptAt") as u64,
+        Source: Row
             .get::<Option<String>, _>("Source")
-            .map(|encoded| decode(&encoded))
+            .map(|Encoded| Decode(&Encoded))
             .transpose()?,
-        errorCode: row.get("ErrorCode"),
+        ErrorCode: Row.get("ErrorCode"),
     })
 }
 
-async fn pinnedInput(
-    transaction: &mut Transaction<'_, Sqlite>,
-    row: &SqliteRow,
+async fn PinnedInput(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Row: &SqliteRow,
 ) -> Result<MemorySourceWrite> {
-    if let Some(input) = row.get::<Option<String>, _>("ScopedInput") {
-        let input: MemorySourceWrite = decode(&input)?;
-        if input.provenance.execution.is_none() {
-            return Err(MemoryArchiveAccess::invalid(
+    if let Some(Input) = Row.get::<Option<String>, _>("ScopedInput") {
+        let Input: MemorySourceWrite = Decode(&Input)?;
+        if Input.Provenance.Execution.is_none() {
+            return Err(MemoryArchiveAccess::Invalid(
                 "Private capture lacks its execution identity",
             ));
         }
-        return Ok(input);
+        return Ok(Input);
     }
-    let provenance: MemorySourceProvenance = decode(row.get("Provenance"))?;
-    let session = provenance
-        .sessionId
+    let Provenance: MemorySourceProvenance = Decode(Row.get("Provenance"))?;
+    let Session = Provenance
+        .SessionId
         .as_deref()
-        .ok_or_else(|| MemoryArchiveAccess::invalid("Capture has no source Session"))?;
-    let run = provenance
-        .runId
+        .ok_or_else(|| MemoryArchiveAccess::Invalid("Capture has no source Session"))?;
+    let Run = Provenance
+        .RunId
         .as_deref()
-        .ok_or_else(|| MemoryArchiveAccess::invalid("Capture has no source Run"))?;
-    if let Some(messageId) = row.get::<Option<String>, _>("MessageId") {
-        let body: String =
+        .ok_or_else(|| MemoryArchiveAccess::Invalid("Capture has no source Run"))?;
+    if let Some(MessageId) = Row.get::<Option<String>, _>("MessageId") {
+        let Body: String =
             sqlx::query_scalar("SELECT Body FROM Messages WHERE Id=? AND SessionId=? AND RunId=?")
-                .bind(messageId)
-                .bind(session)
-                .bind(run)
-                .fetch_one(&mut **transaction)
+                .bind(MessageId)
+                .bind(Session)
+                .bind(Run)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        let message: Message = decode(&body)?;
-        let block = provenance
-            .blockIndex
-            .ok_or_else(|| MemoryArchiveAccess::invalid("Pinned message has no block index"))?;
-        return MemoryCapture::messageSource(session, run, &message, block as usize)
-            .ok_or_else(|| MemoryArchiveAccess::invalid("Pinned message block is not visible text"));
+                .map_err(Database)?;
+        let Message: Message = Decode(&Body)?;
+        let Block = Provenance
+            .BlockIndex
+            .ok_or_else(|| MemoryArchiveAccess::Invalid("Pinned message has no block index"))?;
+        return MemoryCapture::MessageSource(Session, Run, &Message, Block as usize).ok_or_else(
+            || MemoryArchiveAccess::Invalid("Pinned message block is not visible text"),
+        );
     }
-    let callId: String = row.get("CallId");
-    let result = sqlx::query("SELECT c.Intent,c.Result FROM Calls c JOIN Runs r ON r.Id=c.RunId WHERE c.RunId=? AND c.CallId=? AND r.SessionId=?")
-        .bind(run).bind(callId).bind(session).fetch_one(&mut **transaction).await.map_err(database)?;
-    MemoryCapture::toolSource(
-        session,
-        run,
-        &decode(result.get("Intent"))?,
-        &decode(result.get::<String, _>("Result").as_str())?,
+    let CallId: String = Row.get("CallId");
+    let Result = sqlx::query("SELECT c.Intent,c.Result FROM Calls c JOIN Runs r ON r.Id=c.RunId WHERE c.RunId=? AND c.CallId=? AND r.SessionId=?")
+        .bind(Run).bind(CallId).bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
+    MemoryCapture::ToolSource(
+        Session,
+        Run,
+        &Decode(Result.get("Intent"))?,
+        &Decode(Result.get::<String, _>("Result").as_str())?,
     )
 }
 
 impl Store {
-    pub async fn cancelMemoryCapture(
+    pub async fn CancelMemoryCapture(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        id: &str,
-        epoch: u64,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        Id: &str,
+        Epoch: u64,
     ) -> Result<MemoryCaptureView> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        super::MemoryArchive::authorizeCurrent(&mut transaction, archive, workspace).await?;
-        let changed=sqlx::query("UPDATE MemoryCaptures SET State='cancelled',LeaseEpoch=LeaseEpoch+1,LeaseUntil=0,ErrorCode='memory.captureCancelled',ScopedInput=NULL,MessageId=NULL,BlockIndex=NULL,CallRunId=NULL,CallId=NULL WHERE Id=? AND Authority=? AND SpaceId=? AND State IN ('pending','running','failed') AND LeaseEpoch=?")
-            .bind(id).bind(&archive.identity.authority).bind(&archive.identity.spaceId).bind(i64::try_from(epoch).map_err(database)?)
-            .execute(&mut **transaction).await.map_err(database)?.rows_affected();
-        if changed != 1 {
-            return Err(Fault::new(
-                "memory.captureConflict",
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        super::MemoryArchive::AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
+        let Changed=sqlx::query("UPDATE MemoryCaptures SET State='Cancelled',LeaseEpoch=LeaseEpoch+1,LeaseUntil=0,ErrorCode='Memory.CaptureCancelled',ScopedInput=NULL,MessageId=NULL,BlockIndex=NULL,CallRunId=NULL,CallId=NULL WHERE Id=? AND Authority=? AND SpaceId=? AND State IN ('Pending','Running','Failed') AND LeaseEpoch=?")
+            .bind(Id).bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).bind(i64::try_from(Epoch).map_err(Database)?)
+            .execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+        if Changed != 1 {
+            return Err(Fault::New(
+                "Memory.CaptureConflict",
                 "Capture changed or already committed",
             ));
         }
-        let row = sqlx::query("SELECT * FROM MemoryCaptures WHERE Id=?")
-            .bind(id)
-            .fetch_one(&mut **transaction)
+        let Row = sqlx::query("SELECT * FROM MemoryCaptures WHERE Id=?")
+            .bind(Id)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let result = view(&row)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(result)
+            .map_err(Database)?;
+        let Result = View(&Row)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Result)
     }
-    pub async fn memoryCaptures(
+    pub async fn MemoryCaptures(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
     ) -> Result<MemoryCaptureList> {
-        MemoryArchiveAccess::authorize(archive, workspace)?;
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        super::MemoryArchive::authorizeCurrent(&mut transaction, archive, workspace).await?;
-        let rows = sqlx::query("SELECT * FROM MemoryCaptures WHERE Authority=? AND SpaceId=? ORDER BY Sequence DESC LIMIT 100")
-            .bind(&archive.identity.authority).bind(&archive.identity.spaceId).fetch_all(&mut *transaction).await.map_err(database)?;
+        MemoryArchiveAccess::Authorize(Archive, Workspace)?;
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        super::MemoryArchive::AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
+        let Rows = sqlx::query("SELECT * FROM MemoryCaptures WHERE Authority=? AND SpaceId=? ORDER BY Sequence DESC LIMIT 100")
+            .bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).fetch_all(&mut *Transaction).await.map_err(Database)?;
         Ok(MemoryCaptureList {
-            items: rows.iter().map(view).collect::<Result<_>>()?,
+            Items: Rows.iter().map(View).collect::<Result<_>>()?,
         })
     }
 
     /// Claims work independently of Session lifecycle. Abandoned leases become
     /// available by deadline; reopening the Host never replays the source tool.
-    pub async fn claimMemoryCapture(&self, now: u64, leaseMs: u64) -> Result<Option<CaptureLease>> {
-        if !(crate::Limits::MEMORY_LEASE_MIN_MS..=crate::Limits::MEMORY_LEASE_MAX_MS)
-            .contains(&leaseMs)
-            || now > ArmillaryCore::Limits::EXACT_TIMESTAMP_MS
+    pub async fn ClaimMemoryCapture(&self, Now: u64, LeaseMs: u64) -> Result<Option<CaptureLease>> {
+        if !(crate::Limits::MemoryLeaseMinMs..=crate::Limits::MemoryLeaseMaxMs).contains(&LeaseMs)
+            || Now > ArmillaryCore::Limits::ExactTimestampMs
         {
-            return Err(MemoryArchiveAccess::invalid("Invalid capture lease bounds"));
+            return Err(MemoryArchiveAccess::Invalid("Invalid capture lease bounds"));
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        sqlx::query("UPDATE MemoryCaptures SET State='failed',ErrorCode='memory.captureAttempts' WHERE State='running' AND LeaseUntil<=? AND Attempt>=?")
-            .bind(now as i64).bind(MAX_ATTEMPTS).execute(&mut **transaction).await.map_err(database)?;
-        let row = sqlx::query("SELECT Id,LeaseEpoch FROM MemoryCaptures WHERE Attempt<? AND ((State='pending' AND NextAttemptAt<=?) OR (State='running' AND LeaseUntil<=?)) ORDER BY Sequence LIMIT 1")
-            .bind(MAX_ATTEMPTS).bind(now as i64).bind(now as i64).fetch_optional(&mut **transaction).await.map_err(database)?;
-        let lease = if let Some(row) = row {
-            let lease = CaptureLease {
-                id: row.get("Id"),
-                epoch: row.get::<i64, _>("LeaseEpoch") as u64 + 1,
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        sqlx::query("UPDATE MemoryCaptures SET State='Failed',ErrorCode='Memory.CaptureAttempts' WHERE State='Running' AND LeaseUntil<=? AND Attempt>=?")
+            .bind(Now as i64).bind(MaxAttempts).execute(&mut **Transaction).await.map_err(Database)?;
+        let Row = sqlx::query("SELECT Id,LeaseEpoch FROM MemoryCaptures WHERE Attempt<? AND ((State='Pending' AND NextAttemptAt<=?) OR (State='Running' AND LeaseUntil<=?)) ORDER BY Sequence LIMIT 1")
+            .bind(MaxAttempts).bind(Now as i64).bind(Now as i64).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+        let Lease = if let Some(Row) = Row {
+            let Lease = CaptureLease {
+                Id: Row.get("Id"),
+                Epoch: Row.get::<i64, _>("LeaseEpoch") as u64 + 1,
             };
-            sqlx::query("UPDATE MemoryCaptures SET State='running',Attempt=Attempt+1,LeaseEpoch=?,LeaseUntil=?,ErrorCode=NULL WHERE Id=?")
-                .bind(lease.epoch as i64).bind((now+leaseMs) as i64).bind(&lease.id).execute(&mut **transaction).await.map_err(database)?;
-            Some(lease)
+            sqlx::query("UPDATE MemoryCaptures SET State='Running',Attempt=Attempt+1,LeaseEpoch=?,LeaseUntil=?,ErrorCode=NULL WHERE Id=?")
+                .bind(Lease.Epoch as i64).bind((Now+LeaseMs) as i64).bind(&Lease.Id).execute(&mut **Transaction).await.map_err(Database)?;
+            Some(Lease)
         } else {
             None
         };
-        transaction.commit().await.map_err(database)?;
-        Ok(lease)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Lease)
     }
 
-    pub async fn completeMemoryCapture(
+    pub async fn CompleteMemoryCapture(
         &self,
-        lease: &CaptureLease,
-        now: u64,
+        Lease: &CaptureLease,
+        Now: u64,
     ) -> Result<MemoryCaptureView> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = sqlx::query("SELECT * FROM MemoryCaptures WHERE Id=? AND State='running' AND LeaseEpoch=? AND LeaseUntil>?")
-            .bind(&lease.id).bind(lease.epoch as i64).bind(i64::try_from(now).map_err(database)?)
-            .fetch_optional(&mut **transaction).await.map_err(database)?
-            .ok_or_else(||Fault::new("memory.captureLease", "Capture lease is no longer current"))?;
-        let archive: MemoryArchiveDefinition = decode(row.get("Archive"))?;
-        let policy: MemoryCollectionPolicy = decode(row.get("Policy"))?;
-        let workspace: String = row.get("WorkspaceId");
-        savepoint(&mut transaction, "captureWrite").await?;
-        let result = async {
-            let input = pinnedInput(&mut transaction, &row).await?;
-            if input.sourceId != row.get::<String, _>("SourceId")
-                || encode(&input.provenance)? != row.get::<String, _>("Provenance")
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = sqlx::query("SELECT * FROM MemoryCaptures WHERE Id=? AND State='Running' AND LeaseEpoch=? AND LeaseUntil>?")
+            .bind(&Lease.Id).bind(Lease.Epoch as i64).bind(i64::try_from(Now).map_err(Database)?)
+            .fetch_optional(&mut **Transaction).await.map_err(Database)?
+            .ok_or_else(||Fault::New("Memory.CaptureLease", "Capture lease is no longer current"))?;
+        let Archive: MemoryArchiveDefinition = Decode(Row.get("Archive"))?;
+        let Policy: MemoryCollectionPolicy = Decode(Row.get("Policy"))?;
+        let Workspace: String = Row.get("WorkspaceId");
+        Savepoint(&mut Transaction, "captureWrite").await?;
+        let Result = async {
+            let Input = PinnedInput(&mut Transaction, &Row).await?;
+            if Input.SourceId != Row.get::<String, _>("SourceId")
+                || Encode(&Input.Provenance)? != Row.get::<String, _>("Provenance")
             {
-                return Err(MemoryArchiveAccess::invalid("Pinned capture identity changed"));
+                return Err(MemoryArchiveAccess::Invalid(
+                    "Pinned capture identity changed",
+                ));
             }
-            if input.content.len() as u64 > policy.maxRecordBytes {
-                return Err(Fault::new(
-                    "memory.quota",
+            if Input.Content.len() as u64 > Policy.MaxRecordBytes {
+                return Err(Fault::New(
+                    "Memory.Quota",
                     "Capture exceeds the pinned record byte limit",
                 ));
             }
-            super::MemoryArchive::writeTransaction(&mut transaction, &archive, &workspace, &input)
+            super::MemoryArchive::WriteTransaction(&mut Transaction, &Archive, &Workspace, &Input)
                 .await
         }
         .await;
-        match endSavepoint(&mut transaction, "captureWrite", result).await? {
-            Ok(version) => {
-                sqlx::query("UPDATE MemoryCaptures SET State='captured',Source=?,ScopedInput=NULL,MessageId=NULL,BlockIndex=NULL,CallRunId=NULL,CallId=NULL,LeaseUntil=0 WHERE Id=?")
-                    .bind(encode(&version.source)?).bind(&lease.id).execute(&mut **transaction).await.map_err(database)?;
+        match EndSavepoint(&mut Transaction, "captureWrite", Result).await? {
+            Ok(Version) => {
+                sqlx::query("UPDATE MemoryCaptures SET State='Captured',Source=?,ScopedInput=NULL,MessageId=NULL,BlockIndex=NULL,CallRunId=NULL,CallId=NULL,LeaseUntil=0 WHERE Id=?")
+                    .bind(Encode(&Version.Source)?).bind(&Lease.Id).execute(&mut **Transaction).await.map_err(Database)?;
             }
-            Err(error) => {
-                let attempt = row.get::<i64, _>("Attempt");
-                let retry = error.code == "storage.failure" && attempt < MAX_ATTEMPTS;
-                let delay = 1000_u64 << (attempt as u32).min(8);
+            Err(Error) => {
+                let Attempt = Row.get::<i64, _>("Attempt");
+                let Retry = Error.Code == "Storage.Failure" && Attempt < MaxAttempts;
+                let Delay = 1000_u64 << (Attempt as u32).min(8);
                 sqlx::query("UPDATE MemoryCaptures SET State=?,ErrorCode=?,NextAttemptAt=?,LeaseUntil=0 WHERE Id=?")
-                    .bind(if retry {"pending"} else {"failed"}).bind(error.code)
-                    .bind(now.saturating_add(delay).min(ArmillaryCore::Limits::EXACT_INTEGER) as i64).bind(&lease.id)
-                    .execute(&mut **transaction).await.map_err(database)?;
+                    .bind(if Retry {"Pending"} else {"Failed"}).bind(Error.Code)
+                    .bind(Now.saturating_add(Delay).min(ArmillaryCore::Limits::ExactInteger) as i64).bind(&Lease.Id)
+                    .execute(&mut **Transaction).await.map_err(Database)?;
             }
         }
-        let row = sqlx::query("SELECT * FROM MemoryCaptures WHERE Id=?")
-            .bind(&lease.id)
-            .fetch_one(&mut **transaction)
+        let Row = sqlx::query("SELECT * FROM MemoryCaptures WHERE Id=?")
+            .bind(&Lease.Id)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let result = view(&row)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(result)
+            .map_err(Database)?;
+        let Result = View(&Row)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Result)
     }
 
-    pub async fn retryMemoryCapture(
+    pub async fn RetryMemoryCapture(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        id: &str,
-        epoch: u64,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        Id: &str,
+        Epoch: u64,
     ) -> Result<MemoryCaptureView> {
-        MemoryArchiveAccess::authorize(archive, workspace)?;
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        super::MemoryArchive::authorizeCurrent(&mut transaction, archive, workspace).await?;
-        let changed = sqlx::query("UPDATE MemoryCaptures SET State='pending',Attempt=0,LeaseEpoch=LeaseEpoch+1,LeaseUntil=0,NextAttemptAt=0,ErrorCode=NULL,Archive=? WHERE Id=? AND Authority=? AND SpaceId=? AND State='failed' AND LeaseEpoch=?")
-            .bind(encode(archive)?).bind(id).bind(&archive.identity.authority).bind(&archive.identity.spaceId)
-            .bind(i64::try_from(epoch).map_err(database)?).execute(&mut **transaction).await.map_err(database)?.rows_affected();
-        if changed != 1 {
-            return Err(Fault::new(
-                "memory.captureConflict",
+        MemoryArchiveAccess::Authorize(Archive, Workspace)?;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        super::MemoryArchive::AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
+        let Changed = sqlx::query("UPDATE MemoryCaptures SET State='Pending',Attempt=0,LeaseEpoch=LeaseEpoch+1,LeaseUntil=0,NextAttemptAt=0,ErrorCode=NULL,Archive=? WHERE Id=? AND Authority=? AND SpaceId=? AND State='Failed' AND LeaseEpoch=?")
+            .bind(Encode(Archive)?).bind(Id).bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId)
+            .bind(i64::try_from(Epoch).map_err(Database)?).execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+        if Changed != 1 {
+            return Err(Fault::New(
+                "Memory.CaptureConflict",
                 "Capture changed or is not retryable",
             ));
         }
-        let row = sqlx::query("SELECT * FROM MemoryCaptures WHERE Id=?")
-            .bind(id)
-            .fetch_one(&mut **transaction)
+        let Row = sqlx::query("SELECT * FROM MemoryCaptures WHERE Id=?")
+            .bind(Id)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let result = view(&row)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(result)
+            .map_err(Database)?;
+        let Result = View(&Row)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Result)
     }
 }

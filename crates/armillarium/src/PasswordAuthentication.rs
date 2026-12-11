@@ -7,188 +7,192 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::{collections::HashMap, sync::Mutex};
 
-const SCHEME: &str = "pbkdf2-sha256";
+const Scheme: &str = "pbkdf2-sha256";
 /// Iterations of new hashes, as OWASP recommends for PBKDF2-HMAC-SHA256.
-const ITERATIONS: u32 = 600_000;
+const DefaultIterations: u32 = 600_000;
 /// The most iterations a stored hash may name, so a damaged file cannot stall a login.
-const MOST_ITERATIONS: u32 = 10_000_000;
+const MostIterations: u32 = 10_000_000;
 /// Compared when the account is unknown, so the reply takes as long as for a
 /// known account. No password derives an all-zero output.
-pub(crate) const UNKNOWN_ACCOUNT_HASH: &str = "pbkdf2-sha256$600000$00000000000000000000000000000000$0000000000000000000000000000000000000000000000000000000000000000";
+pub(crate) const UnknownAccountHash: &str = "pbkdf2-sha256$600000$00000000000000000000000000000000$0000000000000000000000000000000000000000000000000000000000000000";
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+fn Hex(Bytes: &[u8]) -> String {
+    Bytes.iter().map(|Byte| format!("{Byte:02x}")).collect()
 }
 /// PBKDF2 (RFC 8018) with HMAC-SHA256 and one 32-byte block.
-fn derive(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
-    let prf = Hmac::<Sha256>::new_from_slice(password).expect("HMAC accepts a key of any length");
-    let mut mac = prf.clone();
-    mac.update(salt);
-    mac.update(&1u32.to_be_bytes());
-    let mut block: [u8; 32] = mac.finalize().into_bytes().into();
-    let mut output = block;
-    for _ in 1..iterations {
-        let mut mac = prf.clone();
-        mac.update(&block);
-        block = mac.finalize().into_bytes().into();
-        for (out, byte) in output.iter_mut().zip(block) {
-            *out ^= byte;
+fn Derive(Password: &[u8], Salt: &[u8], Iterations: u32) -> [u8; 32] {
+    let Prf = Hmac::<Sha256>::new_from_slice(Password).expect("HMAC accepts a key of any length");
+    let mut Mac = Prf.clone();
+    Mac.update(Salt);
+    Mac.update(&1u32.to_be_bytes());
+    let mut Block: [u8; 32] = Mac.finalize().into_bytes().into();
+    let mut Output = Block;
+    for _ in 1..Iterations {
+        let mut Mac = Prf.clone();
+        Mac.update(&Block);
+        Block = Mac.finalize().into_bytes().into();
+        for (Out, Byte) in Output.iter_mut().zip(Block) {
+            *Out ^= Byte;
         }
     }
-    output
+    Output
 }
 /// A new salted hash of `password`.
-pub fn hashPassword(password: &str) -> String {
+pub fn HashPassword(Password: &str) -> String {
     // A version 4 UUID carries 122 bits from the operating system generator.
-    let salt = id().replace('-', "");
+    let Salt = Id().replace('-', "");
     format!(
-        "{SCHEME}${ITERATIONS}${salt}${}",
-        hex(&derive(password.as_bytes(), salt.as_bytes(), ITERATIONS))
+        "{Scheme}${DefaultIterations}${Salt}${}",
+        Hex(&Derive(
+            Password.as_bytes(),
+            Salt.as_bytes(),
+            DefaultIterations
+        ))
     )
 }
 /// Whether `password` matches `stored`, compared in constant time.
-pub(crate) fn verifyPassword(password: &str, stored: &str) -> bool {
-    let mut parts = stored.split('$');
-    let (Some(SCHEME), Some(iterations), Some(salt), Some(expected), None) = (
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
+pub(crate) fn VerifyPassword(Password: &str, Stored: &str) -> bool {
+    let mut Parts = Stored.split('$');
+    let (Some(Scheme), Some(Iterations), Some(Salt), Some(Expected), None) = (
+        Parts.next(),
+        Parts.next(),
+        Parts.next(),
+        Parts.next(),
+        Parts.next(),
     ) else {
         return false;
     };
-    let Ok(iterations) = iterations.parse::<u32>() else {
+    let Ok(Iterations) = Iterations.parse::<u32>() else {
         return false;
     };
-    if !(1..=MOST_ITERATIONS).contains(&iterations) {
+    if !(1..=MostIterations).contains(&Iterations) {
         return false;
     }
-    let derived = hex(&derive(password.as_bytes(), salt.as_bytes(), iterations));
-    bool::from(derived.as_bytes().ct_eq(expected.as_bytes()))
+    let Derived = Hex(&Derive(Password.as_bytes(), Salt.as_bytes(), Iterations));
+    bool::from(Derived.as_bytes().ct_eq(Expected.as_bytes()))
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Login {
     /// The key whose browser session the account opens.
-    pub keyId: String,
-    pub hash: String,
+    pub KeyId: String,
+    pub Hash: String,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Logins {
-    pub accounts: BTreeMap<String, Login>,
+    pub Accounts: BTreeMap<String, Login>,
 }
 /// The account file of a configuration: `logins.json` beside its browser session key.
-pub fn loginFile(config: &Config) -> PathBuf {
-    config.browserKeyFile.parent().map_or_else(
+pub fn LoginFile(Config: &Config) -> PathBuf {
+    Config.BrowserKeyFile.parent().map_or_else(
         || PathBuf::from("logins.json"),
-        |dir| dir.join("logins.json"),
+        |Dir| Dir.join("logins.json"),
     )
 }
 /// The accounts in `path`; no file means no accounts.
-pub async fn readLogins(path: &Path) -> Result<Logins> {
-    let place = || json!(path.display().to_string());
-    match tokio::fs::read(path).await {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
-            Fault::new("auth.file", "Login account file is not valid").param("path", place())
+pub async fn ReadLogins(Path: &Path) -> Result<Logins> {
+    let Place = || json!(Path.display().to_string());
+    match tokio::fs::read(Path).await {
+        Ok(Bytes) => serde_json::from_slice(&Bytes).map_err(|_| {
+            Fault::New("Auth.File", "Login account file is not valid").Param("Path", Place())
         }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Logins::default()),
+        Err(Error) if Error.kind() == std::io::ErrorKind::NotFound => Ok(Logins::default()),
         Err(_) => {
-            Err(Fault::new("auth.file", "Could not read login account file").param("path", place()))
+            Err(Fault::New("Auth.File", "Could not read login account file").Param("Path", Place()))
         }
     }
 }
-pub fn writeLogins(path: &Path, logins: &Logins) -> Result<()> {
-    let mut bytes = serde_json::to_vec_pretty(logins)
-        .map_err(|_| Fault::new("auth.file", "Could not encode login accounts"))?;
-    bytes.push(b'\n');
-    Session::writePrivate(path, &bytes)
-        .map_err(|_| Fault::new("auth.file", "Could not write login account file"))
+pub fn WriteLogins(Path: &Path, Logins: &Logins) -> Result<()> {
+    let mut Bytes = serde_json::to_vec_pretty(Logins)
+        .map_err(|_| Fault::New("Auth.File", "Could not encode login accounts"))?;
+    Bytes.push(b'\n');
+    Session::WritePrivate(Path, &Bytes)
+        .map_err(|_| Fault::New("Auth.File", "Could not write login account file"))
 }
 /// The check of an account name, matching the `PasswordLogin` schema.
-pub fn validAccount(account: &str) -> bool {
-    (1..=64).contains(&account.chars().count())
-        && !account.starts_with(char::is_whitespace)
-        && !account.chars().any(char::is_control)
+pub fn ValidAccount(Account: &str) -> bool {
+    (1..=64).contains(&Account.chars().count())
+        && !Account.starts_with(char::is_whitespace)
+        && !Account.chars().any(char::is_control)
 }
 
 /// Failures counted per account and for the whole Host.
-const ACCOUNT_FAILURES: u32 = 5;
-const HOST_FAILURES: u32 = 20;
+const AccountFailures: u32 = 5;
+const HostFailures: u32 = 20;
 /// Seconds within which failures count together.
-const WINDOW: u64 = 15 * 60;
-const FIRST_PAUSE: u64 = 60;
-const LONGEST_PAUSE: u64 = 15 * 60;
+const Window: u64 = 15 * 60;
+const FirstPause: u64 = 60;
+const LongestPause: u64 = 15 * 60;
 /// The entry of the whole Host; account names are never empty.
-const HOST: &str = "";
+const HostEntry: &str = "";
 
 #[derive(Clone, Copy)]
 struct Strikes {
-    windowStart: u64,
-    failures: u32,
-    blockedUntil: u64,
-    pause: u64,
+    WindowStart: u64,
+    Failures: u32,
+    BlockedUntil: u64,
+    Pause: u64,
 }
 impl Strikes {
-    fn fresh(now: u64) -> Self {
+    fn Fresh(Now: u64) -> Self {
         Self {
-            windowStart: now,
-            failures: 0,
-            blockedUntil: 0,
-            pause: FIRST_PAUSE,
+            WindowStart: Now,
+            Failures: 0,
+            BlockedUntil: 0,
+            Pause: FirstPause,
         }
     }
-    fn fail(&mut self, limit: u32, now: u64) {
-        if now >= self.windowStart + WINDOW {
-            self.windowStart = now;
-            self.failures = 0;
+    fn Fail(&mut self, Limit: u32, Now: u64) {
+        if Now >= self.WindowStart + Window {
+            self.WindowStart = Now;
+            self.Failures = 0;
         }
         // A quiet window after the last pause starts the pauses over.
-        if self.blockedUntil > 0 && now >= self.blockedUntil + WINDOW {
-            self.pause = FIRST_PAUSE;
+        if self.BlockedUntil > 0 && Now >= self.BlockedUntil + Window {
+            self.Pause = FirstPause;
         }
-        self.failures += 1;
-        if self.failures >= limit {
-            self.blockedUntil = now + self.pause;
-            self.pause = (self.pause * 2).min(LONGEST_PAUSE);
-            self.failures = 0;
-            self.windowStart = now;
+        self.Failures += 1;
+        if self.Failures >= Limit {
+            self.BlockedUntil = Now + self.Pause;
+            self.Pause = (self.Pause * 2).min(LongestPause);
+            self.Failures = 0;
+            self.WindowStart = Now;
         }
     }
-    fn stale(&self, now: u64) -> bool {
-        now >= self.windowStart + WINDOW && now >= self.blockedUntil + WINDOW
+    fn Stale(&self, Now: u64) -> bool {
+        Now >= self.WindowStart + Window && Now >= self.BlockedUntil + Window
     }
 }
 
 #[derive(Default)]
 pub(crate) struct LoginThrottle {
-    entries: Mutex<HashMap<String, Strikes>>,
+    Entries: Mutex<HashMap<String, Strikes>>,
 }
 impl LoginThrottle {
     /// When password login for `account` opens again, if it is paused.
-    pub(crate) fn blocked(&self, account: &str, now: u64) -> Option<u64> {
-        let entries = self.entries.lock().expect("Login throttle");
-        [account, HOST]
+    pub(crate) fn Blocked(&self, Account: &str, Now: u64) -> Option<u64> {
+        let Entries = self.Entries.lock().expect("Login throttle");
+        [Account, HostEntry]
             .iter()
-            .filter_map(|name| entries.get(*name))
-            .map(|strikes| strikes.blockedUntil)
-            .filter(|until| *until > now)
+            .filter_map(|Name| Entries.get(*Name))
+            .map(|Strikes| Strikes.BlockedUntil)
+            .filter(|Until| *Until > Now)
             .max()
     }
-    pub(crate) fn failed(&self, account: &str, now: u64) {
-        let mut entries = self.entries.lock().expect("Login throttle");
-        entries.retain(|_, strikes| !strikes.stale(now));
-        for (name, limit) in [(account, ACCOUNT_FAILURES), (HOST, HOST_FAILURES)] {
-            entries
-                .entry(name.into())
-                .or_insert_with(|| Strikes::fresh(now))
-                .fail(limit, now);
+    pub(crate) fn Failed(&self, Account: &str, Now: u64) {
+        let mut Entries = self.Entries.lock().expect("Login throttle");
+        Entries.retain(|_, Strikes| !Strikes.Stale(Now));
+        for (Name, Limit) in [(Account, AccountFailures), (HostEntry, HostFailures)] {
+            Entries
+                .entry(Name.into())
+                .or_insert_with(|| Strikes::Fresh(Now))
+                .Fail(Limit, Now);
         }
     }
-    pub(crate) fn succeeded(&self, account: &str) {
-        self.entries.lock().expect("Login throttle").remove(account);
+    pub(crate) fn Succeeded(&self, Account: &str) {
+        self.Entries.lock().expect("Login throttle").remove(Account);
     }
 }
 
@@ -196,70 +200,70 @@ impl LoginThrottle {
 mod Tests {
     use super::*;
     #[test]
-    fn derivationMatchesRfc7914Vectors() {
+    fn DerivationMatchesRfc7914Vectors() {
         assert_eq!(
-            hex(&derive(b"passwd", b"salt", 1)),
+            Hex(&Derive(b"passwd", b"salt", 1)),
             "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
         );
         assert_eq!(
-            hex(&derive(b"Password", b"NaCl", 80_000)),
+            Hex(&Derive(b"Password", b"NaCl", 80_000)),
             "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56"
         );
     }
     #[test]
-    fn hashesVerifyOnlyTheirPassword() {
-        let stored = hashPassword("星月 ē correct horse");
-        assert!(stored.starts_with("pbkdf2-sha256$600000$"));
-        assert!(verifyPassword("星月 ē correct horse", &stored));
-        assert!(!verifyPassword("星月 ē correct hors", &stored));
-        assert_ne!(stored, hashPassword("星月 ē correct horse"));
-        assert!(!verifyPassword("", UNKNOWN_ACCOUNT_HASH));
-        assert!(!verifyPassword("x", "plain"));
-        assert!(!verifyPassword("x", "pbkdf2-sha256$0$aa$bb"));
-        assert!(!verifyPassword("x", "pbkdf2-sha256$99999999$aa$bb"));
+    fn HashesVerifyOnlyTheirPassword() {
+        let Stored = HashPassword("星月 ē correct horse");
+        assert!(Stored.starts_with("pbkdf2-sha256$600000$"));
+        assert!(VerifyPassword("星月 ē correct horse", &Stored));
+        assert!(!VerifyPassword("星月 ē correct hors", &Stored));
+        assert_ne!(Stored, HashPassword("星月 ē correct horse"));
+        assert!(!VerifyPassword("", UnknownAccountHash));
+        assert!(!VerifyPassword("x", "plain"));
+        assert!(!VerifyPassword("x", "pbkdf2-sha256$0$aa$bb"));
+        assert!(!VerifyPassword("x", "pbkdf2-sha256$99999999$aa$bb"));
     }
     #[test]
-    fn accountNamesFollowTheSchema() {
-        assert!(validAccount("Nanako"));
-        assert!(validAccount("星月 ē"));
-        assert!(!validAccount(""));
-        assert!(!validAccount(" Nanako"));
-        assert!(!validAccount("a\nb"));
-        assert!(!validAccount(&"a".repeat(65)));
+    fn AccountNamesFollowTheSchema() {
+        assert!(ValidAccount("Nanako"));
+        assert!(ValidAccount("星月 ē"));
+        assert!(!ValidAccount(""));
+        assert!(!ValidAccount(" Nanako"));
+        assert!(!ValidAccount("a\nb"));
+        assert!(!ValidAccount(&"a".repeat(65)));
     }
     #[test]
-    fn failuresPauseTheAccountThenTheHost() {
-        let throttle = LoginThrottle::default();
-        let now = 1_000_000;
+    fn FailuresPauseTheAccountThenTheHost() {
+        let Throttle = LoginThrottle::default();
+        let Now = 1_000_000;
         for _ in 0..4 {
-            throttle.failed("Nanako", now);
+            Throttle.Failed("Nanako", Now);
         }
-        assert_eq!(throttle.blocked("Nanako", now), None);
-        throttle.failed("Nanako", now);
-        assert_eq!(throttle.blocked("Nanako", now), Some(now + 60));
-        assert_eq!(throttle.blocked("other", now), None);
+        assert_eq!(Throttle.Blocked("Nanako", Now), None);
+        Throttle.Failed("Nanako", Now);
+        assert_eq!(Throttle.Blocked("Nanako", Now), Some(Now + 60));
+        assert_eq!(Throttle.Blocked("other", Now), None);
         // The next pause of the same account is twice as long.
         for _ in 0..5 {
-            throttle.failed("Nanako", now + 60);
+            Throttle.Failed("Nanako", Now + 60);
         }
-        assert_eq!(throttle.blocked("Nanako", now + 60), Some(now + 180));
-        throttle.succeeded("Nanako");
-        assert_eq!(throttle.blocked("Nanako", now + 60), None);
+        assert_eq!(Throttle.Blocked("Nanako", Now + 60), Some(Now + 180));
+        Throttle.Succeeded("Nanako");
+        assert_eq!(Throttle.Blocked("Nanako", Now + 60), None);
         // Twenty failures across accounts pause the whole Host.
-        let host = LoginThrottle::default();
-        for index in 0..20 {
-            host.failed(&format!("guess{index}"), now);
+        let Host = LoginThrottle::default();
+        for Index in 0..20 {
+            Host.Failed(&format!("guess{Index}"), Now);
         }
-        assert_eq!(host.blocked("Nanako", now), Some(now + 60));
-        assert_eq!(host.blocked("Nanako", now + 60), None);
+        assert_eq!(Host.Blocked("Nanako", Now), Some(Now + 60));
+        assert_eq!(Host.Blocked("Nanako", Now + 60), None);
     }
     #[test]
-    fn failuresOutsideTheWindowDoNotAddUp() {
-        let throttle = LoginThrottle::default();
-        let now = 1_000_000;
-        for step in 0..8 {
-            throttle.failed("Nanako", now + step * WINDOW / 4);
+    fn FailuresOutsideTheWindowDoNotAddUp() {
+        let Throttle = LoginThrottle::default();
+        let Now = 1_000_000;
+        for Step in 0..8 {
+            Throttle.Failed("Nanako", Now + Step * Window / 4);
         }
-        assert_eq!(throttle.blocked("Nanako", now + 2 * WINDOW), None);
+        assert_eq!(Throttle.Blocked("Nanako", Now + 2 * Window), None);
     }
 }

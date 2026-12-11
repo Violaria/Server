@@ -1,182 +1,182 @@
 use super::*;
 
-fn missing() -> Fault {
-    Fault::new(
-        "model.selectionNotFound",
+fn Missing() -> Fault {
+    Fault::New(
+        "Model.SelectionNotFound",
         "Candidate result does not exist in this Session",
     )
 }
-fn summary(row: &SqliteRow) -> Result<ModelSelectionSummary> {
-    let saved: CandidateSelection = decode(row.get("SelectionBody"))?;
+fn Summary(Row: &SqliteRow) -> Result<ModelSelectionSummary> {
+    let Saved: CandidateSelection = Decode(Row.get("SelectionBody"))?;
     Ok(ModelSelectionSummary {
-        sequence: row.get::<i64, _>("Sequence") as u64,
-        attemptId: saved.attemptId,
-        resultId: saved.resultId,
-        resultDigest: saved.resultDigest,
-        policy: saved.policy,
-        candidateId: saved.candidateId,
-        owner: decode(row.get("Owner"))?,
+        Sequence: Row.get::<i64, _>("Sequence") as u64,
+        AttemptId: Saved.AttemptId,
+        ResultId: Saved.ResultId,
+        ResultDigest: Saved.ResultDigest,
+        Policy: Saved.Policy,
+        CandidateId: Saved.CandidateId,
+        Owner: Decode(Row.get("Owner"))?,
     })
 }
-async fn scoped(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    attempt: &str,
+async fn Scoped(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Attempt: &str,
 ) -> Result<ModelSelectionSummary> {
-    let row = sqlx::query("SELECT a.Sequence,s.Body AS SelectionBody,json_extract(c.Body,'$.spec.intent.owner') AS Owner FROM ModelCandidateSelections s JOIN GatewayAttempts a ON a.Id=s.AttemptId JOIN GatewayCalls c ON c.Id=a.CallId WHERE s.AttemptId=? AND json_extract(c.Body,'$.spec.intent.owner.sessionId')=?")
-        .bind(attempt).bind(session).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(missing)?;
-    summary(&row)
+    let Row = sqlx::query("SELECT a.Sequence,s.Body AS SelectionBody,json_extract(c.Body,'$.Spec.Intent.Owner') AS Owner FROM ModelCandidateSelections s JOIN GatewayAttempts a ON a.Id=s.AttemptId JOIN GatewayCalls c ON c.Id=a.CallId WHERE s.AttemptId=? AND json_extract(c.Body,'$.Spec.Intent.Owner.SessionId')=?")
+        .bind(Attempt).bind(Session).fetch_optional(&mut **Transaction).await.map_err(Database)?.ok_or_else(Missing)?;
+    Summary(&Row)
 }
 
 /// Resolve a live worker from storage, never from the public decision body.
-async fn currentAuthority(
-    transaction: &mut Transaction<'_, Sqlite>,
-    owner: &GatewayCallOwner,
+async fn CurrentAuthority(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Owner: &GatewayCallOwner,
 ) -> Result<DispatchAuthority> {
-    let fence = match owner {
+    let Fence = match Owner {
         GatewayCallOwner::Run(_) => None,
-        GatewayCallOwner::Agent(owner) => Some(GatewayExecutionFence {
-            kind: "agent".into(),
-            epoch: sqlx::query_scalar::<_, i64>(
+        GatewayCallOwner::Agent(Owner) => Some(GatewayExecutionFence {
+            Kind: "Agent".into(),
+            Epoch: sqlx::query_scalar::<_, i64>(
                 "SELECT Epoch FROM AgentExecutions WHERE Id=? AND AgentId=? AND SessionId=?",
             )
-            .bind(&owner.executionId)
-            .bind(&owner.agentId)
-            .bind(&owner.sessionId)
-            .fetch_optional(&mut **transaction)
+            .bind(&Owner.ExecutionId)
+            .bind(&Owner.AgentId)
+            .bind(&Owner.SessionId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
-            .ok_or_else(missing)? as u64,
+            .map_err(Database)?
+            .ok_or_else(Missing)? as u64,
         }),
-        GatewayCallOwner::Workflow(owner) => Some(GatewayExecutionFence {
-            kind: "workflow".into(),
-            epoch: sqlx::query_scalar::<_, i64>(
+        GatewayCallOwner::Workflow(Owner) => Some(GatewayExecutionFence {
+            Kind: "Workflow".into(),
+            Epoch: sqlx::query_scalar::<_, i64>(
                 "SELECT Attempt FROM WorkflowSteps WHERE JobId=? AND StepPath=?",
             )
-            .bind(&owner.jobId)
-            .bind(&owner.stepId)
-            .fetch_optional(&mut **transaction)
+            .bind(&Owner.JobId)
+            .bind(&Owner.StepId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
-            .ok_or_else(missing)? as u64,
+            .map_err(Database)?
+            .ok_or_else(Missing)? as u64,
         }),
-        _ => return Err(missing()),
+        _ => return Err(Missing()),
     };
     Ok(DispatchAuthority {
-        owner: owner.clone(),
-        fence,
+        Owner: Owner.clone(),
+        Fence,
     })
 }
 
 impl Store {
-    pub async fn modelCandidateSelections(
+    pub async fn ModelCandidateSelections(
         &self,
-        session: &str,
-        after: u64,
+        Session: &str,
+        After: u64,
     ) -> Result<ModelSelectionPage> {
-        if after > ArmillaryCore::Limits::EXACT_INTEGER {
-            return Err(Fault::new("request.invalid", "Invalid selection cursor"));
+        if After > ArmillaryCore::Limits::ExactInteger {
+            return Err(Fault::New("Request.Invalid", "Invalid selection cursor"));
         }
-        self.session(session).await?;
-        let rows = sqlx::query("SELECT a.Sequence,s.Body AS SelectionBody,json_extract(c.Body,'$.spec.intent.owner') AS Owner FROM ModelCandidateSelections s JOIN GatewayAttempts a ON a.Id=s.AttemptId JOIN GatewayCalls c ON c.Id=a.CallId WHERE a.Sequence>? AND json_extract(c.Body,'$.spec.intent.owner.sessionId')=? ORDER BY a.Sequence LIMIT 33")
-            .bind(after as i64).bind(session).fetch_all(&self.pool).await.map_err(database)?;
-        let more = rows.len() > 32;
-        let items = rows
+        self.Session(Session).await?;
+        let Rows = sqlx::query("SELECT a.Sequence,s.Body AS SelectionBody,json_extract(c.Body,'$.Spec.Intent.Owner') AS Owner FROM ModelCandidateSelections s JOIN GatewayAttempts a ON a.Id=s.AttemptId JOIN GatewayCalls c ON c.Id=a.CallId WHERE a.Sequence>? AND json_extract(c.Body,'$.Spec.Intent.Owner.SessionId')=? ORDER BY a.Sequence LIMIT 33")
+            .bind(After as i64).bind(Session).fetch_all(&self.Pool).await.map_err(Database)?;
+        let More = Rows.len() > 32;
+        let Items = Rows
             .iter()
             .take(32)
-            .map(summary)
+            .map(Summary)
             .collect::<Result<Vec<_>>>()?;
-        let nextSequence = more.then(|| items.last().expect("bounded page").sequence);
+        let NextSequence = More.then(|| Items.last().expect("bounded page").Sequence);
         Ok(ModelSelectionPage {
-            items,
-            nextSequence,
+            Items,
+            NextSequence,
         })
     }
 
-    pub async fn modelCandidateDetail(
+    pub async fn ModelCandidateDetail(
         &self,
-        session: &str,
-        attempt: &str,
+        Session: &str,
+        Attempt: &str,
     ) -> Result<ModelSelectionDetail> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let selection = scoped(&mut transaction, session, attempt).await?;
-        let outcome = receipt(&mut transaction, attempt).await?;
-        let ModelInferenceResult::Candidates(result) = outcome.result else {
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Selection = Scoped(&mut Transaction, Session, Attempt).await?;
+        let Outcome = Receipt(&mut Transaction, Attempt).await?;
+        let ModelInferenceResult::Candidates(Result) = Outcome.Result else {
             unreachable!()
         };
         Ok(ModelSelectionDetail {
-            selection,
-            outputTokens: outcome.outputTokens,
-            candidates: result
-                .candidates
+            Selection,
+            OutputTokens: Outcome.OutputTokens,
+            Candidates: Result
+                .Candidates
                 .into_iter()
-                .map(|candidate| ModelCandidatePreview {
-                    id: candidate.id,
-                    index: candidate.index,
-                    blocks: candidate.message.blocks,
+                .map(|Candidate| ModelCandidatePreview {
+                    Id: Candidate.Id,
+                    Index: Candidate.Index,
+                    Blocks: Candidate.Message.Blocks,
                 })
                 .collect(),
         })
     }
 
-    pub async fn decideModelCandidate(
+    pub async fn DecideModelCandidate(
         &self,
-        session: &str,
-        attempt: &str,
-        decision: &ModelCandidateDecision,
+        Session: &str,
+        Attempt: &str,
+        Decision: &ModelCandidateDecision,
     ) -> Result<ModelSelectionSummary> {
-        ValidateDocument("ModelCandidateDecision", &json!(decision))
-            .map_err(|_| Fault::new("request.invalid", "Invalid candidate decision"))?;
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        ValidateDocument("ModelCandidateDecision", &json!(Decision))
+            .map_err(|_| Fault::New("Request.Invalid", "Invalid candidate decision"))?;
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let mut view = scoped(&mut transaction, session, attempt).await?;
-        if view.resultDigest != decision.resultDigest
-            || view
-                .candidateId
+            .map_err(Database)?;
+        let mut View = Scoped(&mut Transaction, Session, Attempt).await?;
+        if View.ResultDigest != Decision.ResultDigest
+            || View
+                .CandidateId
                 .as_ref()
-                .is_some_and(|id| id != &decision.candidateId)
+                .is_some_and(|Id| Id != &Decision.CandidateId)
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
         // A confirmed repeat is read-only, including after completion or restart.
-        if view.candidateId.is_some() {
-            return Ok(view);
+        if View.CandidateId.is_some() {
+            return Ok(View);
         }
-        if !matches!(view.policy, ModelCandidateSelection::Manual(_)) {
-            return Err(Fault::new(
-                "model.selectionPolicyConflict",
+        if !matches!(View.Policy, ModelCandidateSelection::Manual(_)) {
+            return Err(Fault::New(
+                "Model.SelectionPolicyConflict",
                 "Only a manual policy accepts operator selection",
             ));
         }
-        let authority = currentAuthority(&mut transaction, &view.owner).await?;
-        authorize(&mut transaction, attempt, &authority).await?;
-        if let GatewayCallOwner::Run(owner) = &view.owner {
-            let account =
-                crate::Budgets::runAccount(&mut transaction, session, &owner.runId).await?;
-            crate::Budgets::state(&mut transaction, &account)
+        let Authority = CurrentAuthority(&mut Transaction, &View.Owner).await?;
+        Authorize(&mut Transaction, Attempt, &Authority).await?;
+        if let GatewayCallOwner::Run(Owner) = &View.Owner {
+            let Account =
+                crate::Budgets::RunAccount(&mut Transaction, Session, &Owner.RunId).await?;
+            crate::Budgets::State(&mut Transaction, &Account)
                 .await?
-                .deadline()?;
+                .Deadline()?;
         }
-        let mut saved = load(&mut transaction, attempt).await?.ok_or_else(missing)?;
-        saved.candidateId = Some(decision.candidateId.clone());
-        saved.output(&receipt(&mut transaction, attempt).await?)?;
+        let mut Saved = Load(&mut Transaction, Attempt).await?.ok_or_else(Missing)?;
+        Saved.CandidateId = Some(Decision.CandidateId.clone());
+        Saved.Output(&Receipt(&mut Transaction, Attempt).await?)?;
         sqlx::query("UPDATE ModelCandidateSelections SET Body=? WHERE AttemptId=?")
-            .bind(bounded(
-                &saved,
-                crate::Limits::GATEWAY_CANDIDATE_SELECTION_BYTES,
+            .bind(Bounded(
+                &Saved,
+                crate::Limits::GatewayCandidateSelectionBytes,
             )?)
-            .bind(attempt)
-            .execute(&mut **transaction)
+            .bind(Attempt)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        notice(&mut transaction, &view.owner, "extension.model.candidateSelected", json!({
-            "owner":view.owner,"attemptId":attempt,"resultId":saved.resultId,"resultDigest":saved.resultDigest,"candidateId":decision.candidateId
+            .map_err(Database)?;
+        Notice(&mut Transaction, &View.Owner, "Extension.Model.CandidateSelected", json!({
+            "Owner":View.Owner,"AttemptId":Attempt,"ResultId":Saved.ResultId,"ResultDigest":Saved.ResultDigest,"CandidateId":Decision.CandidateId
         })).await?;
-        view.candidateId = Some(decision.candidateId.clone());
-        transaction.commit().await.map_err(database)?;
-        Ok(view)
+        View.CandidateId = Some(Decision.CandidateId.clone());
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(View)
     }
 }

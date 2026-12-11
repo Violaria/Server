@@ -2,186 +2,186 @@
 use super::*;
 use ArmillaryCore::Workflow::NodeContext;
 
-async fn guard(transaction: &mut Transaction<'_, Sqlite>, context: &NodeContext) -> Result<()> {
-    let owned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs j JOIN Sessions s ON s.Id=j.SessionId JOIN WorkflowSteps w ON w.JobId=j.Id WHERE j.Id=? AND j.SessionId=? AND j.State='running' AND j.CancelRequested=0 AND s.State IN ('active','paused','pausing') AND w.StepPath=? AND w.Attempt=? AND w.State='running')")
-        .bind(&context.workflowId).bind(&context.session.sessionId).bind(&context.stepPath).bind(context.attempt as i64)
-        .fetch_one(&mut **transaction).await.map_err(database)?;
-    if !owned {
-        return Err(Fault::new(
-            "workflow.ownerInactive",
+async fn Guard(Transaction: &mut Transaction<'_, Sqlite>, Context: &NodeContext) -> Result<()> {
+    let Owned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs j JOIN Sessions s ON s.Id=j.SessionId JOIN WorkflowSteps w ON w.JobId=j.Id WHERE j.Id=? AND j.SessionId=? AND j.State='Running' AND j.CancelRequested=0 AND s.State IN ('Active','Paused','Pausing') AND w.StepPath=? AND w.Attempt=? AND w.State='Running')")
+        .bind(&Context.WorkflowId).bind(&Context.Session.SessionId).bind(&Context.StepPath).bind(Context.Attempt as i64)
+        .fetch_one(&mut **Transaction).await.map_err(Database)?;
+    if !Owned {
+        return Err(Fault::New(
+            "Workflow.OwnerInactive",
             "Iteration no longer has an executing owner",
         ));
     }
     Ok(())
 }
-fn observation(row: &SqliteRow) -> Result<WorkflowIteration> {
-    let output = row
+fn Observation(Row: &SqliteRow) -> Result<WorkflowIteration> {
+    let Output = Row
         .get::<Option<String>, _>("Output")
-        .map(|value| decode::<Value>(&value))
+        .map(|Value| Decode::<Value>(&Value))
         .transpose()?;
     Ok(WorkflowIteration {
-        loopPath: row.get("LoopPath"),
-        iteration: row.get::<i64, _>("Iteration") as u64,
-        state: row.get("State"),
-        inputDigest: row.get("InputDigest"),
-        stateDigest: row.get("StateDigest"),
-        done: output
+        LoopPath: Row.get("LoopPath"),
+        Iteration: Row.get::<i64, _>("Iteration") as u64,
+        State: Row.get("State"),
+        InputDigest: Row.get("InputDigest"),
+        StateDigest: Row.get("StateDigest"),
+        Done: Output
             .as_ref()
-            .map(|value| {
-                value["done"]
+            .map(|Value| {
+                Value["Done"]
                     .as_bool()
-                    .ok_or_else(|| database("Invalid committed iteration decision"))
+                    .ok_or_else(|| Database("Invalid committed iteration decision"))
             })
             .transpose()?,
-        updatedAt: row.get("UpdatedAt"),
+        UpdatedAt: Row.get("UpdatedAt"),
     })
 }
 impl Store {
-    pub async fn beginWorkflowIteration(
+    pub async fn BeginWorkflowIteration(
         &self,
-        context: &NodeContext,
-        iteration: u64,
-        input: &Value,
+        Context: &NodeContext,
+        Iteration: u64,
+        Input: &Value,
     ) -> Result<Option<Value>> {
-        ArmillaryCore::Workflow::bounded(input)?;
-        if iteration >= LimitWorkflowIterations {
-            return Err(Fault::new(
-                "workflow.expansionLimit",
+        ArmillaryCore::Workflow::Bounded(Input)?;
+        if Iteration >= LimitWorkflowIterations {
+            return Err(Fault::New(
+                "Workflow.ExpansionLimit",
                 "Iteration limit exceeded",
             ));
         }
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        guard(&mut transaction, context).await?;
-        let existing = sqlx::query(
+            .map_err(Database)?;
+        Guard(&mut Transaction, Context).await?;
+        let Existing = sqlx::query(
             "SELECT * FROM WorkflowIterations WHERE JobId=? AND LoopPath=? AND Iteration=?",
         )
-        .bind(&context.workflowId)
-        .bind(&context.stepPath)
-        .bind(iteration as i64)
-        .fetch_optional(&mut **transaction)
+        .bind(&Context.WorkflowId)
+        .bind(&Context.StepPath)
+        .bind(Iteration as i64)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if let Some(row) = existing {
-            if decode::<Value>(row.get("Input"))? != *input {
-                return Err(Fault::new(
-                    "workflow.iterationConflict",
+        .map_err(Database)?;
+        if let Some(Row) = Existing {
+            if Decode::<Value>(Row.get("Input"))? != *Input {
+                return Err(Fault::New(
+                    "Workflow.IterationConflict",
                     "Iteration input changed",
                 ));
             }
-            return row
+            return Row
                 .get::<Option<String>, _>("Output")
-                .map(|value| decode(&value))
+                .map(|Value| Decode(&Value))
                 .transpose();
         }
-        if iteration > 0 {
-            let previous:Option<String>=sqlx::query_scalar("SELECT Output FROM WorkflowIterations WHERE JobId=? AND LoopPath=? AND Iteration=? AND State='completed'")
-                .bind(&context.workflowId).bind(&context.stepPath).bind((iteration-1) as i64).fetch_optional(&mut **transaction).await.map_err(database)?;
-            let previous: Value = decode(&previous.ok_or_else(|| {
-                Fault::new(
-                    "workflow.iterationConflict",
+        if Iteration > 0 {
+            let Previous:Option<String>=sqlx::query_scalar("SELECT Output FROM WorkflowIterations WHERE JobId=? AND LoopPath=? AND Iteration=? AND State='Completed'")
+                .bind(&Context.WorkflowId).bind(&Context.StepPath).bind((Iteration-1) as i64).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+            let Previous: Value = Decode(&Previous.ok_or_else(|| {
+                Fault::New(
+                    "Workflow.IterationConflict",
                     "Previous iteration has not committed",
                 )
             })?)?;
-            if previous["done"] != false || previous["state"] != input["state"] {
-                return Err(Fault::new(
-                    "workflow.iterationConflict",
+            if Previous["Done"] != false || Previous["State"] != Input["State"] {
+                return Err(Fault::New(
+                    "Workflow.IterationConflict",
                     "Next state differs from the committed continuation",
                 ));
             }
         } else {
-            let initial: String = sqlx::query_scalar(
+            let Initial: String = sqlx::query_scalar(
                 "SELECT Input FROM WorkflowSteps WHERE JobId=? AND StepPath=? AND Attempt=?",
             )
-            .bind(&context.workflowId)
-            .bind(&context.stepPath)
-            .bind(context.attempt as i64)
-            .fetch_one(&mut **transaction)
+            .bind(&Context.WorkflowId)
+            .bind(&Context.StepPath)
+            .bind(Context.Attempt as i64)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-            if decode::<Value>(&initial)? != input["state"] {
-                return Err(Fault::new(
-                    "workflow.iterationConflict",
+            .map_err(Database)?;
+            if Decode::<Value>(&Initial)? != Input["State"] {
+                return Err(Fault::New(
+                    "Workflow.IterationConflict",
                     "Initial state differs from the accepted step",
                 ));
             }
         }
-        let count: i64 =
+        let Count: i64 =
             sqlx::query_scalar("SELECT count(*) FROM WorkflowIterations WHERE JobId=?")
-                .bind(&context.workflowId)
-                .fetch_one(&mut **transaction)
+                .bind(&Context.WorkflowId)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        if count >= LimitWorkflowExpandedNodes as i64 {
-            return Err(Fault::new(
-                "workflow.expansionLimit",
+                .map_err(Database)?;
+        if Count >= LimitWorkflowExpandedNodes as i64 {
+            return Err(Fault::New(
+                "Workflow.ExpansionLimit",
                 "Iteration checkpoints exceed the Job limit",
             ));
         }
-        sqlx::query("INSERT INTO WorkflowIterations(JobId,LoopPath,Iteration,State,Input,InputDigest) VALUES(?,?,?,'running',?,?)")
-            .bind(&context.workflowId).bind(&context.stepPath).bind(iteration as i64).bind(encode(input)?).bind(ArmillaryCore::StableJson::digest(input))
-            .execute(&mut **transaction).await.map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+        sqlx::query("INSERT INTO WorkflowIterations(JobId,LoopPath,Iteration,State,Input,InputDigest) VALUES(?,?,?,'Running',?,?)")
+            .bind(&Context.WorkflowId).bind(&Context.StepPath).bind(Iteration as i64).bind(Encode(Input)?).bind(ArmillaryCore::StableJson::Digest(Input))
+            .execute(&mut **Transaction).await.map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(None)
     }
-    pub async fn commitWorkflowIteration(
+    pub async fn CommitWorkflowIteration(
         &self,
-        context: &NodeContext,
-        iteration: u64,
-        input: &Value,
-        output: &Value,
+        Context: &NodeContext,
+        Iteration: u64,
+        Input: &Value,
+        Output: &Value,
     ) -> Result<()> {
-        ArmillaryCore::Workflow::bounded(output)?;
-        ValidateDocument("WorkflowLoopBodyOutput", output)
-            .map_err(|error| Fault::new("workflow.loopOutput", error))?;
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        ArmillaryCore::Workflow::Bounded(Output)?;
+        ValidateDocument("WorkflowLoopBodyOutput", Output)
+            .map_err(|Error| Fault::New("Workflow.LoopOutput", Error))?;
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        guard(&mut transaction, context).await?;
-        let changed=sqlx::query("UPDATE WorkflowIterations SET State='completed',Output=?,StateDigest=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND LoopPath=? AND Iteration=? AND State='running' AND InputDigest=?")
-            .bind(encode(output)?).bind(ArmillaryCore::StableJson::digest(&output["state"]))
-            .bind(&context.workflowId).bind(&context.stepPath).bind(iteration as i64).bind(ArmillaryCore::StableJson::digest(input))
-            .execute(&mut **transaction).await.map_err(database)?.rows_affected();
-        if changed != 1 {
-            return Err(Fault::new(
-                "workflow.iterationConflict",
+            .map_err(Database)?;
+        Guard(&mut Transaction, Context).await?;
+        let Changed=sqlx::query("UPDATE WorkflowIterations SET State='Completed',Output=?,StateDigest=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND LoopPath=? AND Iteration=? AND State='Running' AND InputDigest=?")
+            .bind(Encode(Output)?).bind(ArmillaryCore::StableJson::Digest(&Output["State"]))
+            .bind(&Context.WorkflowId).bind(&Context.StepPath).bind(Iteration as i64).bind(ArmillaryCore::StableJson::Digest(Input))
+            .execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+        if Changed != 1 {
+            return Err(Fault::New(
+                "Workflow.IterationConflict",
                 "Iteration changed before its decision committed",
             ));
         }
-        eventTransaction(&mut transaction,&context.session.sessionId,None,None,"extension.job.workflowIteration",json!({"jobId":context.workflowId,"loopPath":context.stepPath,"iteration":iteration,"done":output["done"]})).await?;
-        transaction.commit().await.map_err(database)?;
+        EventTransaction(&mut Transaction,&Context.Session.SessionId,None,None,"Extension.Job.WorkflowIteration",json!({"JobId":Context.WorkflowId,"LoopPath":Context.StepPath,"Iteration":Iteration,"Done":Output["Done"]})).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    pub async fn workflowIterations(
+    pub async fn WorkflowIterations(
         &self,
-        session: &str,
-        job: &str,
+        Session: &str,
+        Job: &str,
     ) -> Result<Vec<WorkflowIteration>> {
-        let owned: bool =
+        let Owned: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs WHERE Id=? AND SessionId=?)")
-                .bind(job)
-                .bind(session)
-                .fetch_one(&self.pool)
+                .bind(Job)
+                .bind(Session)
+                .fetch_one(&self.Pool)
                 .await
-                .map_err(database)?;
-        if !owned {
-            return Err(Fault::new("job.notFound", "Workflow owner is absent"));
+                .map_err(Database)?;
+        if !Owned {
+            return Err(Fault::New("Job.NotFound", "Workflow owner is absent"));
         }
         sqlx::query(
             "SELECT * FROM WorkflowIterations WHERE JobId=? ORDER BY LoopPath,Iteration LIMIT ?",
         )
-        .bind(job)
+        .bind(Job)
         .bind(LimitWorkflowExpandedNodes as i64)
-        .fetch_all(&self.pool)
+        .fetch_all(&self.Pool)
         .await
-        .map_err(database)?
+        .map_err(Database)?
         .iter()
-        .map(observation)
+        .map(Observation)
         .collect()
     }
 }

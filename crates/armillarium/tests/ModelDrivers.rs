@@ -1,7 +1,7 @@
 #[path = "../../../vendor/armillaryRuntime/crates/host/tests/Support/ModelRoutes.rs"]
 mod ModelRoutes;
 use Armillarium::{Config, Service};
-use ArmillaryCore::{EventSink, ModelOutput, Result, ToolSpec, Context, digest, textMessage};
+use ArmillaryCore::{Context, Digest, EventSink, ModelOutput, Result, TextMessage, ToolSpec};
 use ArmillaryHost::{HostExtensions, ModelDriver};
 use ArmillaryProtocol::*;
 use async_trait::async_trait;
@@ -13,192 +13,192 @@ use tokio::sync::Mutex;
 mod Candidates;
 
 /// Issues a key of an owner principal holding every scope and grant.
-async fn ownerKey(service: &Armillarium::Service) -> String {
-    let access = serde_json::json!({"scopes": ArmillaryProtocol::Scopes,
-        "grants": {"models": {"kind": "all"}, "recipes": {"kind": "all"}, "workspaces": {"kind": "all"}}});
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    if service.principal("owner").await.is_err() {
-        service
-            .createPrincipal(
-                &owner,
+async fn OwnerKey(Service: &Armillarium::Service) -> String {
+    let Access = serde_json::json!({"Scopes": ArmillaryProtocol::Scopes,
+        "Grants": {"Models": {"Kind": "All"}, "Recipes": {"Kind": "All"}, "Workspaces": {"Kind": "All"}}});
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    if Service.Principal("owner").await.is_err() {
+        Service
+            .CreatePrincipal(
+                &Owner,
                 serde_json::from_value(
-                    serde_json::json!({"id": "owner", "name": "Owner", "access": access}),
+                    serde_json::json!({"Id": "owner", "Name": "Owner", "Access": Access}),
                 )
                 .unwrap(),
             )
             .await
             .unwrap();
     }
-    service
-        .createKey(
-            &owner,
+    Service
+        .CreateKey(
+            &Owner,
             "owner",
-            serde_json::from_value(serde_json::json!({"name": "test", "access": access})).unwrap(),
+            serde_json::from_value(serde_json::json!({"Name": "test", "Access": Access})).unwrap(),
         )
         .await
         .unwrap()
-        .secret
+        .Secret
 }
 
 type NativeStore = Arc<Mutex<Option<Arc<ArmillaryCore::Native::NativeResponses>>>>;
 struct NativeModel(Arc<Mutex<Vec<Value>>>, NativeStore);
 #[async_trait]
 impl ModelDriver for NativeModel {
-    fn preflight(
+    fn Preflight(
         &self,
-        context: &ArmillaryCore::InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
+        Context: &ArmillaryCore::InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<ArmillaryCore::Gateway::Dispatch::ModelRequestCheck> {
-        let outputTokens = remaining.min(context.binding.maxOutputTokens);
+        let OutputTokens = Remaining.min(Context.Binding.MaxOutputTokens);
         Ok(ArmillaryCore::Gateway::Dispatch::ModelRequestCheck {
-            sequenceOutputTokens: None,
-            digest: ArmillaryCore::StableJson::digest(&json!({
-                "binding":context.binding,"messages":messages,"tools":tools,
-                "outputTokens":outputTokens,"controls":context.controls
+            SequenceOutputTokens: None,
+            Digest: ArmillaryCore::StableJson::Digest(&json!({
+                "Binding":Context.Binding,"Messages":Messages,"Tools":Tools,
+                "OutputTokens":OutputTokens,"Controls":Context.Controls
             })),
-            outputTokens,
+            OutputTokens,
         })
     }
 
-    fn nativeFormats(&self) -> &'static [&'static str] {
-        &["fixture.native"]
+    fn NativeFormats(&self) -> &'static [&'static str] {
+        &["Fixture.Native"]
     }
-    fn manifest(&self) -> DriverManifest {
+    fn Manifest(&self) -> DriverManifest {
         serde_json::from_value(
-            json!({"id":"fixtureNative","version":"1.0.0","protocol":"native-fixture",
-            "capabilities":["chat"],"remoteCancellation":false,
-            "instanceParametersSchema":{"type":"object","additionalProperties":true},
-            "modelParametersSchema":{"type":"object","additionalProperties":true},"modelRecipes":{"version":"1","profiles":["agent","candidates"]}}),
+            json!({"Id":"fixtureNative","Version":"1.0.0","Protocol":"native-fixture",
+            "Capabilities":["Chat"],"RemoteCancellation":false,
+            "InstanceParametersSchema":{"type":"object","additionalProperties":true},
+            "ModelParametersSchema":{"type":"object","additionalProperties":true},"ModelRecipes":{"Version":"1","Profiles":["Agent","Candidates"]}}),
         )
         .unwrap()
     }
-    fn implementationDigest(&self) -> String {
-        digest(b"nativeHttpFixture")
+    fn ImplementationDigest(&self) -> String {
+        Digest(b"nativeHttpFixture")
     }
-    fn validateInstance(&self, _: &BackendInstance) -> Result<()> {
+    fn ValidateInstance(&self, _: &BackendInstance) -> Result<()> {
         Ok(())
     }
-    fn validateBinding(&self, _: &BackendInstance, _: &ModelBinding) -> Result<()> {
+    fn ValidateBinding(&self, _: &BackendInstance, _: &ModelBinding) -> Result<()> {
         Ok(())
     }
-    async fn probe(&self, _: &BackendInstance) -> Result<Value> {
-        Ok(json!({"driver":"fixtureNative"}))
+    async fn Probe(&self, _: &BackendInstance) -> Result<Value> {
+        Ok(json!({"Driver":"fixtureNative"}))
     }
-    async fn measure(
+    async fn Measure(
         &self,
-        inference: &ArmillaryCore::InferenceContext<'_>,
+        Inference: &ArmillaryCore::InferenceContext<'_>,
         _: &[Message],
         _: &[ToolSpec],
-        remaining: u64,
+        Remaining: u64,
     ) -> Result<ContextMeasurement> {
-        Context::measurement(inference.binding, "utf8Estimate", 16, None, remaining)
+        Context::Measurement(Inference.Binding, "Utf8Estimate", 16, None, Remaining)
     }
-    async fn inferResultMeasured(
+    async fn InferResultMeasured(
         &self,
-        context: &ArmillaryCore::InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Context: &ArmillaryCore::InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ArmillaryCore::ModelOutcome> {
-        if context.binding.recipe.as_ref().unwrap().profile != "candidates" {
+        if Context.Binding.Recipe.as_ref().unwrap().Profile != "Candidates" {
             return Ok(self
-                .infer(context, messages, tools, remaining, events)
+                .Infer(Context, Messages, Tools, Remaining, Events)
                 .await?
                 .into());
         }
-        self.0.lock().await.push(json!({"candidates":true}));
-        let responses = self.1.lock().await.clone().unwrap();
-        let private = serde_json::from_value(json!({"version":"1","events":[{"data":"candidate response"}],"continuation":{"signature":"candidate-private-signature"}})).unwrap();
-        let mut candidates = vec![];
-        for index in 0..2 {
-            let message = responses
-                .capture(
-                    context,
-                    textMessage("assistant", format!("option {index}")),
-                    "fixture.native",
-                    &private,
+        self.0.lock().await.push(json!({"Candidates":true}));
+        let Responses = self.1.lock().await.clone().unwrap();
+        let Private = serde_json::from_value(json!({"Version":"1","Events":[{"Data":"candidate response"}],"Continuation":{"Signature":"candidate-private-signature"}})).unwrap();
+        let mut Candidates = vec![];
+        for Index in 0..2 {
+            let Message = Responses
+                .Capture(
+                    Context,
+                    TextMessage("Assistant", format!("option {Index}")),
+                    "Fixture.Native",
+                    &Private,
                 )
                 .await?;
-            candidates.push(ModelCandidate {
-                id: format!("choice-{index}"),
-                index,
-                message,
+            Candidates.push(ModelCandidate {
+                Id: format!("choice-{Index}"),
+                Index,
+                Message,
             });
         }
         Ok(ArmillaryCore::ModelOutcome {
-            result: ModelInferenceResult::Candidates(ModelCandidatesResult {
-                kind: "candidates".into(),
-                id: "candidate-result".into(),
-                candidates,
+            Result: ModelInferenceResult::Candidates(ModelCandidatesResult {
+                Kind: "Candidates".into(),
+                Id: "candidate-result".into(),
+                Candidates,
             }),
-            outputTokens: 6,
+            OutputTokens: 6,
         })
     }
-    async fn infer(
+    async fn Infer(
         &self,
-        context: &ArmillaryCore::InferenceContext<'_>,
+        Context: &ArmillaryCore::InferenceContext<'_>,
         _: &[Message],
         _: &[ToolSpec],
         _: u64,
-        events: &dyn EventSink,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput> {
         self.0
             .lock()
             .await
-            .push(json!({"parameters":context.binding.parameters,"controls":context.controls}));
-        events
-            .emit("assistant.delta", json!({"text":"native reply"}))
+            .push(json!({"Parameters":Context.Binding.Parameters,"Controls":Context.Controls}));
+        Events
+            .Emit("Assistant.Delta", json!({"Text":"native reply"}))
             .await?;
-        let responses = self.1.lock().await.clone().unwrap();
-        let message=responses.capture(context,textMessage("assistant","native reply"),"fixture.native",&serde_json::from_value(json!({"version":"1","events":[{"data":"{\"signature\":\"server-private-signature\"}"}],"continuation":{"signature":"server-private-signature"}})).unwrap()).await?;
+        let Responses = self.1.lock().await.clone().unwrap();
+        let Message=Responses.Capture(Context,TextMessage("Assistant","native reply"),"Fixture.Native",&serde_json::from_value(json!({"Version":"1","Events":[{"Data":"{\"Signature\":\"server-private-signature\"}"}],"Continuation":{"Signature":"server-private-signature"}})).unwrap()).await?;
         Ok(ModelOutput {
-            message,
-            outputTokens: 3,
+            Message,
+            OutputTokens: 3,
         })
     }
 }
 
 #[tokio::test]
-async fn authenticatedServicePreservesNativeConfigurationAndDispatchesRegisteredDriver() {
-    let directory = tempfile::tempdir().unwrap();
-    let mut config = Config::initial().unwrap();
-    config.bind = "127.0.0.1:0".parse().unwrap();
-    config.host.dataDir = directory.path().join("data");
-    config.browserKeyFile = directory.path().join("browser.key");
-    config
-        .host
-        .workspaces
-        .insert("project".into(), directory.path().into());
-    let calls = Arc::new(Mutex::new(vec![]));
-    let responses: NativeStore = Arc::new(Mutex::new(None));
-    let service = Service::newWithExtensions(
-        config,
+async fn AuthenticatedServicePreservesNativeConfigurationAndDispatchesRegisteredDriver() {
+    let Directory = tempfile::tempdir().unwrap();
+    let mut Config = Config::Initial().unwrap();
+    Config.Bind = "127.0.0.1:0".parse().unwrap();
+    Config.Host.DataDir = Directory.path().join("data");
+    Config.BrowserKeyFile = Directory.path().join("browser.key");
+    Config
+        .Host
+        .Workspaces
+        .insert("Project".into(), Directory.path().into());
+    let Calls = Arc::new(Mutex::new(vec![]));
+    let Responses: NativeStore = Arc::new(Mutex::new(None));
+    let Service = Service::NewWithExtensions(
+        Config,
         HostExtensions {
-            modelDrivers: vec![Arc::new(NativeModel(calls.clone(), responses.clone()))],
+            ModelDrivers: vec![Arc::new(NativeModel(Calls.clone(), Responses.clone()))],
             ..HostExtensions::default()
         },
     )
     .await
     .unwrap();
-    *responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::new(
-        Arc::new(service.host.store.clone()),
+    *Responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::New(
+        Arc::new(Service.Host.Store.clone()),
     )));
-    let token = ownerKey(&service).await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let router = service.router().unwrap();
-    let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let auth = |method, path: &str| {
-        client
-            .request(method, format!("{base}{path}"))
-            .bearer_auth(&token)
+    let Token = OwnerKey(&Service).await;
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Base = format!("http://{}", Listener.local_addr().unwrap());
+    let Router = Service.Router().unwrap();
+    let Task = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
+    let Client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let Auth = |Method, Path: &str| {
+        Client
+            .request(Method, format!("{Base}{Path}"))
+            .bearer_auth(&Token)
             .header("Armillary-Protocol", "2.0")
     };
-    let catalog: Value = auth(reqwest::Method::GET, "/api/v2/drivers")
+    let Catalog: Value = Auth(reqwest::Method::GET, "/Api/V3/Drivers")
         .send()
         .await
         .unwrap()
@@ -208,43 +208,43 @@ async fn authenticatedServicePreservesNativeConfigurationAndDispatchesRegistered
         .await
         .unwrap();
     assert!(
-        catalog["items"]
+        Catalog["Items"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|manifest| manifest["id"] == "fixtureNative"
-                && manifest["modelParametersSchema"]["additionalProperties"] == true)
+            .any(|Manifest| Manifest["Id"] == "fixtureNative"
+                && Manifest["ModelParametersSchema"]["additionalProperties"] == true)
     );
-    let parameters = json!({"unlisted_native":{"nested":[null,false,0]},"provider/extension":{"a.b":[]},"structured_outputs":{"json":{"type":"object"}},"top_k":17});
-    for (kind, body) in [
+    let Parameters = json!({"unlisted_native":{"nested":[null,false,0]},"provider/extension":{"a.b":[]},"structured_outputs":{"json":{"type":"object"}},"top_k":17});
+    for (Kind, Body) in [
         (
-            "instances",
-            json!({"id":"native","revision":1,"driver":"fixtureNative","endpoint":"http://127.0.0.1:1","resourceGroup":"native","maxConcurrency":1,"parameters":{}}),
+            "Instances",
+            json!({"Id":"native","Revision":1,"Driver":"fixtureNative","Endpoint":"http://127.0.0.1:1","ResourceGroup":"native","MaxConcurrency":1,"Parameters":{}}),
         ),
         (
-            "bindings",
-            json!({"id":"brain","revision":1,"instance":{"id":"native","revision":1},"providerModel":"opaque","contextTokens":8192,"maxOutputTokens":128,"capabilities":["chat"],"parameters":parameters,"recipe":{"version":"1","profile":"agent","controls":{"topK":{"kind":"integer","minimum":1,"maximum":100,"default":17,"path":"/top_k"}}}}),
+            "Bindings",
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"native","Revision":1},"ProviderModel":"opaque","ContextTokens":8192,"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":Parameters,"Recipe":{"Version":"1","Profile":"Agent","Controls":{"topK":{"Kind":"integer","Minimum":1,"Maximum":100,"Default":17,"Path":"/top_k"}}}}),
         ),
         (
-            "recipes",
-            json!({"id":"recipe","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":2,"maxOutputTokens":256,"timeoutSeconds":30}}),
+            "Recipes",
+            json!({"Id":"Recipe","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":2,"MaxOutputTokens":256,"TimeoutSeconds":30}}),
         ),
     ] {
-        if kind == "recipes" {
-            crate::ModelRoutes::single(&service.host.store, "brain", 1).await;
+        if Kind == "Recipes" {
+            crate::ModelRoutes::Single(&Service.Host.Store, "brain", 1).await;
         }
-        let response = auth(reqwest::Method::POST, &format!("/api/v2/config/{kind}"))
+        let Response = Auth(reqwest::Method::POST, &format!("/Api/V3/Config/{Kind}"))
             .header("If-Match", "0")
-            .json(&body)
+            .json(&Body)
             .send()
             .await
             .unwrap();
-        let status = response.status();
-        let result: Value = response.json().await.unwrap();
-        assert!(status.is_success(), "{kind}: {status} {result}");
+        let Status = Response.status();
+        let Result: Value = Response.json().await.unwrap();
+        assert!(Status.is_success(), "{Kind}: {Status} {Result}");
     }
-    let session: SessionView = auth(reqwest::Method::POST, "/api/v2/sessions")
-        .json(&json!({"recipe":{"id":"recipe","revision":1},"workspaceId":"project"}))
+    let Session: SessionView = Auth(reqwest::Method::POST, "/Api/V3/Sessions")
+        .json(&json!({"Recipe":{"Id":"Recipe","Revision":1},"WorkspaceId":"Project"}))
         .send()
         .await
         .unwrap()
@@ -253,12 +253,12 @@ async fn authenticatedServicePreservesNativeConfigurationAndDispatchesRegistered
         .json()
         .await
         .unwrap();
-    let run: RunView = auth(
+    let Run: RunView = Auth(
         reqwest::Method::POST,
-        &format!("/api/v2/sessions/{}/runs", session.id),
+        &format!("/Api/V3/Sessions/{}/Runs", Session.Id),
     )
     .header("Idempotency-Key", "native-http-run")
-    .json(&json!({"input":"Respond.","controls":{"topK":23}}))
+    .json(&json!({"Input":"Respond.","Controls":{"topK":23}}))
     .send()
     .await
     .unwrap()
@@ -269,16 +269,16 @@ async fn authenticatedServicePreservesNativeConfigurationAndDispatchesRegistered
     .unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let view = service
-                .run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+            let View = Service
+                .Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
                 .await
                 .unwrap();
-            if view.state == RunState::Completed {
+            if View.State == RunState::Completed {
                 break;
             }
             assert!(
-                matches!(view.state, RunState::Queued | RunState::Running),
-                "{view:?}"
+                matches!(View.State, RunState::Queued | RunState::Running),
+                "{View:?}"
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -286,41 +286,41 @@ async fn authenticatedServicePreservesNativeConfigurationAndDispatchesRegistered
     .await
     .unwrap();
     assert_eq!(
-        *calls.lock().await,
-        vec![json!({"parameters":parameters,"controls":{"topK":23}})]
+        *Calls.lock().await,
+        vec![json!({"Parameters":Parameters,"Controls":{"topK":23}})]
     );
-    assert_eq!(json!(run.controls), json!({"topK":23}));
-    let rejected = auth(
+    assert_eq!(json!(Run.Controls), json!({"topK":23}));
+    let Rejected = Auth(
         reqwest::Method::POST,
-        &format!("/api/v2/sessions/{}/runs", session.id),
+        &format!("/Api/V3/Sessions/{}/Runs", Session.Id),
     )
     .header("Idempotency-Key", "unknown-control")
-    .json(&json!({"input":"No dispatch.","controls":{"seed":1}}))
+    .json(&json!({"Input":"No dispatch.","Controls":{"seed":1}}))
     .send()
     .await
     .unwrap();
-    assert!(!rejected.status().is_success());
-    let error: Value = rejected.json().await.unwrap();
-    assert!(error.to_string().contains("controls.unknown"));
-    assert_eq!(calls.lock().await.len(), 1);
-    let snapshot = service
-        .host
-        .snapshot(&ArmillaryHost::Caller::LocalOwner, &session.id)
+    assert!(!Rejected.status().is_success());
+    let Error: Value = Rejected.json().await.unwrap();
+    assert!(Error.to_string().contains("Controls.Unknown"));
+    assert_eq!(Calls.lock().await.len(), 1);
+    let Snapshot = Service
+        .Host
+        .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session.Id)
         .await
         .unwrap();
-    assert!(!snapshot.to_string().contains("server-private-signature"));
-    let native = snapshot["messages"]
+    assert!(!Snapshot.to_string().contains("server-private-signature"));
+    let Native = Snapshot["Messages"]
         .as_array()
         .unwrap()
         .iter()
-        .find_map(|message| message.get("native"))
+        .find_map(|Message| Message.get("Native"))
         .unwrap();
-    let path = format!(
-        "/api/v2/artifacts/{}?sessionId={}",
-        native["artifact"]["id"].as_str().unwrap(),
-        session.id
+    let Path = format!(
+        "/Api/V3/Artifacts/{}?sessionId={}",
+        Native["Artifact"]["Id"].as_str().unwrap(),
+        Session.Id
     );
-    let payload: Value = auth(reqwest::Method::GET, &path)
+    let Payload: Value = Auth(reqwest::Method::GET, &Path)
         .send()
         .await
         .unwrap()
@@ -330,12 +330,12 @@ async fn authenticatedServicePreservesNativeConfigurationAndDispatchesRegistered
         .await
         .unwrap();
     assert_eq!(
-        payload["continuation"]["signature"],
+        Payload["Continuation"]["Signature"],
         "server-private-signature"
     );
     assert!(
-        !client
-            .get(format!("{base}{path}"))
+        !Client
+            .get(format!("{Base}{Path}"))
             .header("Armillary-Protocol", "2.0")
             .send()
             .await
@@ -343,16 +343,16 @@ async fn authenticatedServicePreservesNativeConfigurationAndDispatchesRegistered
             .status()
             .is_success()
     );
-    let wrong = path.replace(&session.id, "foreign");
+    let Wrong = Path.replace(&Session.Id, "foreign");
     assert!(
-        !auth(reqwest::Method::GET, &wrong)
+        !Auth(reqwest::Method::GET, &Wrong)
             .send()
             .await
             .unwrap()
             .status()
             .is_success()
     );
-    *responses.lock().await = None;
-    service.host.stop().await;
-    task.abort();
+    *Responses.lock().await = None;
+    Service.Host.Stop().await;
+    Task.abort();
 }

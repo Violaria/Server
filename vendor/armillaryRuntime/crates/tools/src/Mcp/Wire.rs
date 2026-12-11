@@ -10,321 +10,321 @@ use std::{
 };
 
 pub(super) struct Connection {
-    transport: Transport,
-    revision: String,
-    id: u64,
-    pending: Option<u64>,
-    serverInfo: Option<McpServerInfo>,
-    http: bool,
+    Transport: Transport,
+    Revision: String,
+    Id: u64,
+    Pending: Option<u64>,
+    ServerInfo: Option<McpServerInfo>,
+    Http: bool,
     /// Whether the server advertises resources.
-    resources: bool,
-    schemas: Arc<SchemaCache>,
+    Resources: bool,
+    Schemas: Arc<SchemaCache>,
 }
 impl Connection {
-    pub async fn open(
-        config: &McpConfig,
-        secrets: &BTreeMap<String, PathBuf>,
-        schemas: Arc<SchemaCache>,
+    pub async fn Open(
+        Config: &McpConfig,
+        Secrets: &BTreeMap<String, PathBuf>,
+        Schemas: Arc<SchemaCache>,
     ) -> Result<Self> {
-        let mut connection = Self {
-            transport: Transport::open(config, secrets).await?,
-            revision: config.protocolVersion.clone(),
-            id: 0,
-            pending: None,
-            serverInfo: None,
-            http: matches!(config.transport, McpTransport::StreamableHttp { .. }),
-            resources: false,
-            schemas,
+        let mut Connection = Self {
+            Transport: Transport::Open(Config, Secrets).await?,
+            Revision: Config.ProtocolVersion.clone(),
+            Id: 0,
+            Pending: None,
+            ServerInfo: None,
+            Http: matches!(Config.Transport, McpTransport::StreamableHttp { .. }),
+            Resources: false,
+            Schemas,
         };
-        let result = if connection.revision == MODERN {
-            let result = connection
-                .rpc("server/discover", json!({}), HeaderMap::new())
+        let Result = if Connection.Revision == ModernVersion {
+            let Result = Connection
+                .Rpc("server/discover", json!({}), HeaderMap::new())
                 .await?;
-            if !result["supportedVersions"]
+            if !Result["supportedVersions"]
                 .as_array()
-                .is_some_and(|items| items.iter().any(|value| value == MODERN))
+                .is_some_and(|Items| Items.iter().any(|Value| Value == ModernVersion))
             {
-                return Err(fault(
-                    "mcp.protocol",
+                return Err(Fault(
+                    "Mcp.Protocol",
                     "MCP server does not support the configured revision",
                 ));
             }
-            connection.serverInfo =
-                serverInfo(result.pointer("/_meta/io.modelcontextprotocol~1serverInfo"))?;
-            result
+            Connection.ServerInfo =
+                ServerInfo(Result.pointer("/_meta/io.modelcontextprotocol~1serverInfo"))?;
+            Result
         } else {
-            let result=connection.rpc("initialize",json!({"protocolVersion":config.protocolVersion,"capabilities":{},"clientInfo":{"name":"Armillary","version":env!("CARGO_PKG_VERSION")}}),HeaderMap::new()).await?;
-            if result["protocolVersion"] != config.protocolVersion {
-                return Err(fault(
-                    "mcp.protocol",
+            let Result=Connection.Rpc("initialize",json!({"protocolVersion":Config.ProtocolVersion,"capabilities":{},"clientInfo":{"name":"Armillary","version":env!("CARGO_PKG_VERSION")}}),HeaderMap::new()).await?;
+            if Result["protocolVersion"] != Config.ProtocolVersion {
+                return Err(Fault(
+                    "Mcp.Protocol",
                     "MCP server negotiated a different revision",
                 ));
             }
-            connection.serverInfo = serverInfo(result.get("serverInfo"))?;
-            connection
-                .transport
-                .notify(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}))
+            Connection.ServerInfo = ServerInfo(Result.get("serverInfo"))?;
+            Connection
+                .Transport
+                .Notify(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}))
                 .await?;
-            result
+            Result
         };
-        let offers = |kind: &str| result["capabilities"][kind].is_object();
-        if !offers("tools") && !(config.resources && offers("resources")) {
-            return Err(fault("mcp.protocol", "MCP server does not advertise tools"));
+        let Offers = |Kind: &str| Result["capabilities"][Kind].is_object();
+        if !Offers("tools") && !(Config.Resources && Offers("resources")) {
+            return Err(Fault("Mcp.Protocol", "MCP server does not advertise tools"));
         }
-        connection.resources = offers("resources");
-        Ok(connection)
+        Connection.Resources = Offers("resources");
+        Ok(Connection)
     }
-    async fn rpc(&mut self, method: &str, mut params: Value, extra: HeaderMap) -> Result<Value> {
-        self.id = self
-            .id
+    async fn Rpc(&mut self, Method: &str, mut Params: Value, Extra: HeaderMap) -> Result<Value> {
+        self.Id = self
+            .Id
             .checked_add(1)
-            .ok_or_else(|| fault("mcp.limit", "MCP request ID limit reached"))?;
-        if self.revision == MODERN {
-            params["_meta"] = json!({"io.modelcontextprotocol/protocolVersion":MODERN,"io.modelcontextprotocol/clientInfo":{"name":"Armillary","version":env!("CARGO_PKG_VERSION")},"io.modelcontextprotocol/clientCapabilities":{}});
+            .ok_or_else(|| Fault("Mcp.Limit", "MCP request ID limit reached"))?;
+        if self.Revision == ModernVersion {
+            Params["_meta"] = json!({"io.modelcontextprotocol/protocolVersion":ModernVersion,"io.modelcontextprotocol/clientInfo":{"name":"Armillary","version":env!("CARGO_PKG_VERSION")},"io.modelcontextprotocol/clientCapabilities":{}});
         }
-        let message = json!({"jsonrpc":"2.0","id":self.id,"method":method,"params":params});
-        if serde_json::to_vec(&message).map_or(true, |bytes| bytes.len() >= MAX_MESSAGE) {
-            return Err(fault("mcp.limit", "MCP request exceeds its limit"));
+        let Message = json!({"jsonrpc":"2.0","id":self.Id,"method":Method,"params":Params});
+        if serde_json::to_vec(&Message).map_or(true, |Bytes| Bytes.len() >= MaxMessage) {
+            return Err(Fault("Mcp.Limit", "MCP request exceeds its limit"));
         }
-        self.pending = Some(self.id);
-        let result = self.transport.exchange(&message, extra).await?;
-        self.pending = None;
-        if !result.is_object() {
-            return Err(fault("mcp.protocol", "MCP result must be an object"));
+        self.Pending = Some(self.Id);
+        let Result = self.Transport.Exchange(&Message, Extra).await?;
+        self.Pending = None;
+        if !Result.is_object() {
+            return Err(Fault("Mcp.Protocol", "MCP result must be an object"));
         }
-        if self.revision == MODERN && result["resultType"] != "complete" {
-            return Err(fault(
-                "mcp.protocol",
+        if self.Revision == ModernVersion && Result["resultType"] != "complete" {
+            return Err(Fault(
+                "Mcp.Protocol",
                 "MCP continuation and elicitation are not enabled",
             ));
         }
-        Ok(result)
+        Ok(Result)
     }
-    pub async fn cancel(&mut self) {
-        if let Some(id) = self.pending.take() {
-            let message = json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":id,"reason":"Cancelled by Armillary"}});
+    pub async fn Cancel(&mut self) {
+        if let Some(Id) = self.Pending.take() {
+            let Message = json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":Id,"reason":"Cancelled by Armillary"}});
             // Best-effort notice: the request is abandoned whether or not the server hears of it.
             let _ = tokio::time::timeout(
                 std::time::Duration::from_millis(100),
-                self.transport.notify(&message),
+                self.Transport.Notify(&Message),
             )
             .await;
         }
     }
-    pub async fn discover(&mut self, id: &str) -> Result<McpDiscovery> {
-        let mut cursor: Option<String> = None;
-        let mut cursors = BTreeSet::new();
-        let mut names = BTreeSet::new();
-        let mut tools = vec![];
-        let mut bytes = 0;
+    pub async fn Discover(&mut self, Id: &str) -> Result<McpDiscovery> {
+        let mut Cursor: Option<String> = None;
+        let mut Cursors = BTreeSet::new();
+        let mut Names = BTreeSet::new();
+        let mut Tools = vec![];
+        let mut Bytes = 0;
         for _ in 0..32 {
-            let params = cursor
+            let Params = Cursor
                 .as_ref()
-                .map_or_else(|| json!({}), |cursor| json!({"cursor":cursor}));
-            let result = self.rpc("tools/list", params, HeaderMap::new()).await?;
-            bytes += serde_json::to_vec(&result).expect("JSON").len();
-            if bytes > 4 * MAX_MESSAGE {
-                return Err(fault("mcp.limit", "MCP discovery exceeds its byte limit"));
+                .map_or_else(|| json!({}), |Cursor| json!({"cursor":Cursor}));
+            let Result = self.Rpc("tools/list", Params, HeaderMap::new()).await?;
+            Bytes += serde_json::to_vec(&Result).expect("JSON").len();
+            if Bytes > 4 * MaxMessage {
+                return Err(Fault("Mcp.Limit", "MCP discovery exceeds its byte limit"));
             }
-            let page = result["tools"]
+            let Page = Result["tools"]
                 .as_array()
-                .ok_or_else(|| fault("mcp.protocol", "MCP discovery has no tools array"))?;
-            for descriptor in page {
-                validateDescriptor(&self.schemas, descriptor)?;
-                let name = descriptor["name"].as_str().expect("validated name");
-                if !names.insert(name.to_owned()) || names.len() > MAX_TOOLS {
-                    return Err(fault(
-                        "mcp.limit",
+                .ok_or_else(|| Fault("Mcp.Protocol", "MCP discovery has no tools array"))?;
+            for Descriptor in Page {
+                ValidateDescriptor(&self.Schemas, Descriptor)?;
+                let Name = Descriptor["name"].as_str().expect("validated name");
+                if !Names.insert(Name.to_owned()) || Names.len() > MaxTools {
+                    return Err(Fault(
+                        "Mcp.Limit",
                         "MCP discovery has duplicate names or too many tools",
                     ));
                 }
                 // Modern HTTP requires clients to exclude descriptors whose
                 // parameter-header annotation cannot be implemented faithfully.
-                if self.revision == MODERN
-                    && self.http
-                    && Headers::fields(&descriptor["inputSchema"]).is_err()
+                if self.Revision == ModernVersion
+                    && self.Http
+                    && Headers::Fields(&Descriptor["inputSchema"]).is_err()
                 {
                     continue;
                 }
-                tools.push(McpDiscoveredTool {
-                    name: name.into(),
-                    descriptor: descriptor.clone(),
-                    digest: descriptorDigest(descriptor),
+                Tools.push(McpDiscoveredTool {
+                    Name: Name.into(),
+                    Descriptor: Descriptor.clone(),
+                    Digest: DescriptorDigest(Descriptor),
                 });
             }
-            match result.get("nextCursor") {
+            match Result.get("nextCursor") {
                 None => {
                     return Ok(McpDiscovery {
-                        serverId: id.into(),
-                        protocolVersion: self.revision.clone(),
-                        serverInfo: self.serverInfo.clone(),
-                        tools,
+                        ServerId: Id.into(),
+                        ProtocolVersion: self.Revision.clone(),
+                        ServerInfo: self.ServerInfo.clone(),
+                        Tools,
                     });
                 }
-                Some(Value::String(next))
-                    if !next.is_empty() && next.len() <= 4096 && cursors.insert(next.clone()) =>
+                Some(Value::String(Next))
+                    if !Next.is_empty() && Next.len() <= 4096 && Cursors.insert(Next.clone()) =>
                 {
-                    cursor = Some(next.clone())
+                    Cursor = Some(Next.clone())
                 }
                 _ => {
-                    return Err(fault(
-                        "mcp.protocol",
+                    return Err(Fault(
+                        "Mcp.Protocol",
                         "MCP discovery returned an invalid or repeated cursor",
                     ));
                 }
             }
         }
-        Err(fault("mcp.limit", "MCP discovery exceeds its page limit"))
+        Err(Fault("Mcp.Limit", "MCP discovery exceeds its page limit"))
     }
     /// The resources of the server.
-    pub async fn resources(&mut self) -> Result<Vec<Value>> {
-        if !self.resources {
+    pub async fn Resources(&mut self) -> Result<Vec<Value>> {
+        if !self.Resources {
             return Ok(Vec::new());
         }
-        let mut cursor: Option<String> = None;
-        let mut cursors = BTreeSet::new();
-        let mut found = Vec::new();
+        let mut Cursor: Option<String> = None;
+        let mut Cursors = BTreeSet::new();
+        let mut Found = Vec::new();
         loop {
-            let params = match &cursor {
-                Some(cursor) => json!({"cursor":cursor}),
+            let Params = match &Cursor {
+                Some(Cursor) => json!({"cursor":Cursor}),
                 None => json!({}),
             };
-            let result = self.rpc("resources/list", params, HeaderMap::new()).await?;
-            let page = result["resources"]
+            let Result = self.Rpc("resources/list", Params, HeaderMap::new()).await?;
+            let Page = Result["resources"]
                 .as_array()
-                .ok_or_else(|| fault("mcp.protocol", "MCP server listed no resources array"))?;
-            for resource in page {
-                found.push(Resources::listed(resource)?);
+                .ok_or_else(|| Fault("Mcp.Protocol", "MCP server listed no resources array"))?;
+            for Resource in Page {
+                Found.push(Resources::Listed(Resource)?);
             }
-            if found.len() > Resources::MOST {
-                return Err(fault("mcp.limit", "MCP server lists too many resources"));
+            if Found.len() > Resources::Most {
+                return Err(Fault("Mcp.Limit", "MCP server lists too many resources"));
             }
-            match result.get("nextCursor") {
-                None => return Ok(found),
-                Some(Value::String(next))
-                    if cursors.len() < 32 && next.len() <= 4096 && cursors.insert(next.clone()) =>
+            match Result.get("nextCursor") {
+                None => return Ok(Found),
+                Some(Value::String(Next))
+                    if Cursors.len() < 32 && Next.len() <= 4096 && Cursors.insert(Next.clone()) =>
                 {
-                    cursor = Some(next.clone());
+                    Cursor = Some(Next.clone());
                 }
                 _ => {
-                    return Err(fault(
-                        "mcp.protocol",
+                    return Err(Fault(
+                        "Mcp.Protocol",
                         "MCP resource list returned an invalid or repeated cursor",
                     ));
                 }
             }
         }
     }
-    pub async fn readResource(&mut self, uri: &str) -> Result<Vec<Value>> {
-        if !self.resources {
-            return Err(fault("mcp.protocol", "MCP server offers no resources"));
+    pub async fn ReadResource(&mut self, Uri: &str) -> Result<Vec<Value>> {
+        if !self.Resources {
+            return Err(Fault("Mcp.Protocol", "MCP server offers no resources"));
         }
-        let result = self
-            .rpc("resources/read", json!({"uri":uri}), HeaderMap::new())
+        let Result = self
+            .Rpc("resources/read", json!({"uri":Uri}), HeaderMap::new())
             .await?;
-        Resources::contents(&result)
+        Resources::Contents(&Result)
     }
-    pub async fn verify(&mut self, id: &str, descriptor: &Value) -> Result<()> {
-        let discovery = self.discover(id).await?;
-        if !discovery.tools.iter().any(|tool| {
-            descriptor["name"].as_str() == Some(tool.name.as_str())
-                && tool.digest == descriptorDigest(descriptor)
+    pub async fn Verify(&mut self, Id: &str, Descriptor: &Value) -> Result<()> {
+        let Discovery = self.Discover(Id).await?;
+        if !Discovery.Tools.iter().any(|Tool| {
+            Descriptor["name"].as_str() == Some(Tool.Name.as_str())
+                && Tool.Digest == DescriptorDigest(Descriptor)
         }) {
-            return Err(fault(
-                "mcp.contractChanged",
+            return Err(Fault(
+                "Mcp.ContractChanged",
                 "MCP tool descriptor changed or is unavailable",
             ));
         }
         Ok(())
     }
-    pub fn callHeaders(&self, descriptor: &Value, args: &Value) -> Result<HeaderMap> {
-        if self.revision == MODERN && self.http {
-            Headers::arguments(&descriptor["inputSchema"], args)
+    pub fn CallHeaders(&self, Descriptor: &Value, Args: &Value) -> Result<HeaderMap> {
+        if self.Revision == ModernVersion && self.Http {
+            Headers::Arguments(&Descriptor["inputSchema"], Args)
         } else {
             Ok(HeaderMap::new())
         }
     }
-    pub async fn call(
+    pub async fn Call(
         &mut self,
-        descriptor: &Value,
-        args: &Value,
-        extra: HeaderMap,
+        Descriptor: &Value,
+        Args: &Value,
+        Extra: HeaderMap,
     ) -> Result<Value> {
-        let result = self
-            .rpc(
+        let Result = self
+            .Rpc(
                 "tools/call",
-                json!({"name":descriptor["name"],"arguments":args}),
-                extra,
+                json!({"name":Descriptor["name"],"arguments":Args}),
+                Extra,
             )
             .await?;
-        if !result.get("content").is_some_and(Value::is_array)
-            || result
+        if !Result.get("content").is_some_and(Value::is_array)
+            || Result
                 .get("isError")
-                .is_some_and(|value| !value.is_boolean())
-            || result
+                .is_some_and(|Value| !Value.is_boolean())
+            || Result
                 .get("structuredContent")
-                .is_some_and(|value| !value.is_object())
+                .is_some_and(|Value| !Value.is_object())
         {
-            return Err(fault("mcp.protocol", "Invalid MCP tool result"));
+            return Err(Fault("Mcp.Protocol", "Invalid MCP tool result"));
         }
-        if result["content"].as_array().expect("array").len() > 256 {
-            return Err(fault("mcp.limit", "Too many MCP content blocks"));
+        if Result["content"].as_array().expect("array").len() > 256 {
+            return Err(Fault("Mcp.Limit", "Too many MCP content blocks"));
         }
-        for block in result["content"].as_array().expect("array") {
-            let valid = match block["type"].as_str() {
-                Some("text") => block["text"].is_string(),
+        for Block in Result["content"].as_array().expect("array") {
+            let Valid = match Block["type"].as_str() {
+                Some("text") => Block["text"].is_string(),
                 Some("image" | "audio") => {
-                    block["data"].is_string() && block["mimeType"].is_string()
+                    Block["data"].is_string() && Block["mimeType"].is_string()
                 }
-                Some("resource_link") => block["uri"].is_string() && block["name"].is_string(),
+                Some("resource_link") => Block["uri"].is_string() && Block["name"].is_string(),
                 Some("resource") => {
-                    block["resource"]["uri"].is_string()
-                        && (block["resource"]["text"].is_string()
-                            || block["resource"]["blob"].is_string())
+                    Block["resource"]["uri"].is_string()
+                        && (Block["resource"]["text"].is_string()
+                            || Block["resource"]["blob"].is_string())
                 }
                 _ => false,
             };
-            if !valid {
-                return Err(fault(
-                    "mcp.protocol",
+            if !Valid {
+                return Err(Fault(
+                    "Mcp.Protocol",
                     "Invalid or unsupported MCP content block",
                 ));
             }
         }
-        if let Some(output) = descriptor.get("outputSchema")
-            && result["isError"] != true
+        if let Some(Output) = Descriptor.get("outputSchema")
+            && Result["isError"] != true
         {
-            let structured = result.get("structuredContent").ok_or_else(|| {
-                fault(
-                    "mcp.protocol",
+            let Structured = Result.get("structuredContent").ok_or_else(|| {
+                Fault(
+                    "Mcp.Protocol",
                     "MCP result is missing its declared structured output",
                 )
             })?;
-            schema(&self.schemas, output)?
-                .validate(structured)
+            Schema(&self.Schemas, Output)?
+                .validate(Structured)
                 .map_err(|_| {
-                    fault(
-                        "mcp.protocol",
+                    Fault(
+                        "Mcp.Protocol",
                         "MCP result does not match its output schema",
                     )
                 })?;
         }
-        Ok(result)
+        Ok(Result)
     }
 }
-fn serverInfo(value: Option<&Value>) -> Result<Option<McpServerInfo>> {
-    let Some(value) = value else { return Ok(None) };
-    let field = |key: &str| {
-        value[key]
+fn ServerInfo(Value: Option<&Value>) -> Result<Option<McpServerInfo>> {
+    let Some(Value) = Value else { return Ok(None) };
+    let Field = |Key: &str| {
+        Value[Key]
             .as_str()
-            .filter(|text| {
-                !text.is_empty() && text.len() <= 256 && !text.chars().any(char::is_control)
+            .filter(|Text| {
+                !Text.is_empty() && Text.len() <= 256 && !Text.chars().any(char::is_control)
             })
             .map(str::to_owned)
-            .ok_or_else(|| fault("mcp.protocol", "Invalid MCP server identity"))
+            .ok_or_else(|| Fault("Mcp.Protocol", "Invalid MCP server identity"))
     };
     Ok(Some(McpServerInfo {
-        name: field("name")?,
-        version: field("version")?,
+        Name: Field("name")?,
+        Version: Field("version")?,
     }))
 }

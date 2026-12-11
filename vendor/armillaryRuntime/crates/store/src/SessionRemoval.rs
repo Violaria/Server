@@ -2,52 +2,52 @@
 use super::*;
 
 /// What an anonymous Session is refused: anything that would outlive it.
-pub(crate) fn anonymousRefusal() -> Fault {
-    Fault::new(
-        "session.anonymous",
+pub(crate) fn AnonymousRefusal() -> Fault {
+    Fault::New(
+        "Session.Anonymous",
         "An anonymous Session keeps no memory, crons or triggers",
     )
 }
 /// Whether `session` is anonymous; a missing Session is not.
-pub(crate) async fn anonymousTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
+pub(crate) async fn AnonymousTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
 ) -> Result<bool> {
     Ok(
         sqlx::query_scalar::<_, bool>("SELECT Anonymous FROM Sessions WHERE Id=?")
-            .bind(session)
-            .fetch_optional(&mut **transaction)
+            .bind(Session)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
             .unwrap_or(false),
     )
 }
 
 impl Store {
     /// Whether `session` is anonymous.
-    pub async fn anonymousSession(&self, session: &str) -> Result<bool> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let anonymous = anonymousTransaction(&mut transaction, session).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(anonymous)
+    pub async fn AnonymousSession(&self, Session: &str) -> Result<bool> {
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Anonymous = AnonymousTransaction(&mut Transaction, Session).await?;
+        Transaction.commit().await.map_err(Database)?;
+        Ok(Anonymous)
     }
-    pub async fn fileSession(&self, id: &str, archived: bool) -> Result<SessionView> {
-        let mut tx = self.write.begin(&self.pool).await.map_err(database)?;
+    pub async fn FileSession(&self, Id: &str, Archived: bool) -> Result<SessionView> {
+        let mut Tx = self.Write.Begin(&self.Pool).await.map_err(Database)?;
         sqlx::query("UPDATE Sessions SET Archived=? WHERE Id=?")
-            .bind(archived)
-            .bind(id)
-            .execute(&mut **tx)
+            .bind(Archived)
+            .bind(Id)
+            .execute(&mut **Tx)
             .await
-            .map_err(database)?;
-        if archived {
-            Self::putAwayOutcomes(&mut tx, id).await?;
+            .map_err(Database)?;
+        if Archived {
+            Self::PutAwayOutcomes(&mut Tx, Id).await?;
         }
-        let _guard = tx.commit().await.map_err(database)?;
-        self.session(id).await
+        let _Guard = Tx.Commit().await.map_err(Database)?;
+        self.Session(Id).await
     }
 
-    pub async fn deleteSession(&self, id: &str) -> Result<()> {
-        self.removeSession(id, false).await.map(drop)
+    pub async fn DeleteSession(&self, Id: &str) -> Result<()> {
+        self.RemoveSession(Id, false).await.map(drop)
     }
 
     /// Deletes a closed anonymous Session so nothing of it can be read again:
@@ -55,23 +55,23 @@ impl Store {
     /// lose their results and recovery projections, the removed rows are
     /// overwritten, the write-ahead log is checkpointed, and artifact files no
     /// other record uses are removed.
-    pub async fn eraseAnonymousSession(&self, id: &str) -> Result<()> {
-        let hashes = self.removeSession(id, true).await?;
+    pub async fn EraseAnonymousSession(&self, Id: &str) -> Result<()> {
+        let Hashes = self.RemoveSession(Id, true).await?;
         sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .execute(&self.pool)
+            .execute(&self.Pool)
             .await
-            .map_err(database)?;
-        for hash in hashes {
-            let used: bool =
+            .map_err(Database)?;
+        for Hash in Hashes {
+            let Used: bool =
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Artifacts WHERE Sha256=?)")
-                    .bind(&hash)
-                    .fetch_one(&self.pool)
+                    .bind(&Hash)
+                    .fetch_one(&self.Pool)
                     .await
-                    .map_err(database)?;
-            if !used {
-                match tokio::fs::remove_file(self.dataDir.join("artifacts").join(&hash)).await {
-                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                        return Err(Fault::new("artifact.storage", error.to_string()));
+                    .map_err(Database)?;
+            if !Used {
+                match tokio::fs::remove_file(self.DataDir.join("artifacts").join(&Hash)).await {
+                    Err(Error) if Error.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(Fault::New("Artifact.Storage", Error.to_string()));
                     }
                     _ => (),
                 }
@@ -81,32 +81,32 @@ impl Store {
     }
 
     /// The anonymous Sessions on record, open or closed.
-    pub async fn anonymousSessions(&self) -> Result<Vec<SessionView>> {
-        let rows = sqlx::query(concat!(
+    pub async fn AnonymousSessions(&self) -> Result<Vec<SessionView>> {
+        let Rows = sqlx::query(concat!(
             "SELECT ",
-            sessionColumns!(),
+            SessionColumns!(),
             " FROM Sessions WHERE Anonymous ORDER BY CreatedAt"
         ))
-        .fetch_all(&self.pool)
+        .fetch_all(&self.Pool)
         .await
-        .map_err(database)?;
-        rows.iter().map(crate::Sessions::sessionRow).collect()
+        .map_err(Database)?;
+        Rows.iter().map(crate::Sessions::SessionRow).collect()
     }
 
     /// Removes a closed Session's records and returns the artifact files they named.
-    async fn removeSession(&self, id: &str, erase: bool) -> Result<Vec<String>> {
-        let mut tx = self.write.begin(&self.pool).await.map_err(database)?;
-        let state: Option<String> = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
-            .bind(id)
-            .fetch_optional(&mut **tx)
+    async fn RemoveSession(&self, Id: &str, Erase: bool) -> Result<Vec<String>> {
+        let mut Tx = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let State: Option<String> = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
+            .bind(Id)
+            .fetch_optional(&mut **Tx)
             .await
-            .map_err(database)?;
-        match state.as_deref() {
-            None => return Err(Fault::new("session.notFound", "Session does not exist")),
-            Some("closed") => (),
+            .map_err(Database)?;
+        match State.as_deref() {
+            None => return Err(Fault::New("Session.NotFound", "Session does not exist")),
+            Some("Closed") => (),
             _ => {
-                return Err(Fault::new(
-                    "session.invalidTransition",
+                return Err(Fault::New(
+                    "Session.InvalidTransition",
                     "Close the session before deletion",
                 ));
             }
@@ -114,75 +114,75 @@ impl Store {
         // An uncertain attempt of a closed Session stays uncertain: nothing of the
         // Session can settle it. Its ledger row keeps the accounting, so it holds
         // the Session back only while a remote operation may still report.
-        let pending: bool = sqlx::query_scalar(
+        let Pending: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId
-              WHERE json_extract(c.Body,'$.spec.intent.owner.sessionId')=?1 AND a.State NOT IN ('settled','cancelled')
-              AND NOT (a.State='uncertain' AND NOT EXISTS(SELECT 1 FROM GatewayRemoteOperations o WHERE o.AttemptId=a.Id)))
-              OR EXISTS(SELECT 1 FROM Jobs WHERE SessionId=?1 AND State='reconcileRequired')
-              OR EXISTS(SELECT 1 FROM Runs WHERE SessionId=?1 AND State='reconcileRequired')
-              OR EXISTS(SELECT 1 FROM AgentExecutions WHERE SessionId=?1 AND State='reconcileRequired')
-              OR EXISTS(SELECT 1 FROM TriggerFires WHERE SessionId=?1 AND State='pending')"
-        ).bind(id).fetch_one(&mut **tx).await.map_err(database)?;
-        if pending {
-            return Err(Fault::new(
-                "session.invalidTransition",
+              WHERE json_extract(c.Body,'$.Spec.Intent.Owner.SessionId')=?1 AND a.State NOT IN ('Settled','Cancelled')
+              AND NOT (a.State='Uncertain' AND NOT EXISTS(SELECT 1 FROM GatewayRemoteOperations o WHERE o.AttemptId=a.Id)))
+              OR EXISTS(SELECT 1 FROM Jobs WHERE SessionId=?1 AND State='ReconcileRequired')
+              OR EXISTS(SELECT 1 FROM Runs WHERE SessionId=?1 AND State='ReconcileRequired')
+              OR EXISTS(SELECT 1 FROM AgentExecutions WHERE SessionId=?1 AND State='ReconcileRequired')
+              OR EXISTS(SELECT 1 FROM TriggerFires WHERE SessionId=?1 AND State='Pending')"
+        ).bind(Id).fetch_one(&mut **Tx).await.map_err(Database)?;
+        if Pending {
+            return Err(Fault::New(
+                "Session.InvalidTransition",
                 "Resolve outstanding work before deletion",
             ));
         }
-        let hashes: Vec<String> =
+        let Hashes: Vec<String> =
             sqlx::query_scalar("SELECT DISTINCT Sha256 FROM Artifacts WHERE SessionId=?")
-                .bind(id)
-                .fetch_all(&mut **tx)
+                .bind(Id)
+                .fetch_all(&mut **Tx)
                 .await
-                .map_err(database)?;
-        if erase {
-            let anonymous: bool = sqlx::query_scalar("SELECT Anonymous FROM Sessions WHERE Id=?")
-                .bind(id)
-                .fetch_one(&mut **tx)
+                .map_err(Database)?;
+        if Erase {
+            let Anonymous: bool = sqlx::query_scalar("SELECT Anonymous FROM Sessions WHERE Id=?")
+                .bind(Id)
+                .fetch_one(&mut **Tx)
                 .await
-                .map_err(database)?;
-            if !anonymous {
-                return Err(Fault::new(
-                    "session.invalidTransition",
+                .map_err(Database)?;
+            if !Anonymous {
+                return Err(Fault::New(
+                    "Session.InvalidTransition",
                     "Session is not anonymous",
                 ));
             }
             // Overwrites what this transaction removes, in the file and its log.
             sqlx::query("PRAGMA secure_delete=ON")
-                .execute(&mut **tx)
+                .execute(&mut **Tx)
                 .await
-                .map_err(database)?;
-            for statement in include_str!("sessionErasure.sql")
+                .map_err(Database)?;
+            for Statement in include_str!("sessionErasure.sql")
                 .split(';')
                 .map(str::trim)
-                .filter(|s| !s.is_empty())
+                .filter(|S| !S.is_empty())
             {
-                sqlx::query(statement)
-                    .bind(id)
-                    .execute(&mut **tx)
+                sqlx::query(Statement)
+                    .bind(Id)
+                    .execute(&mut **Tx)
                     .await
-                    .map_err(database)?;
+                    .map_err(Database)?;
             }
         }
         // Each statement binds the same Session ID. FK enforcement stays on throughout.
-        for statement in include_str!("sessionRemoval.sql")
+        for Statement in include_str!("sessionRemoval.sql")
             .split(';')
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .filter(|S| !S.is_empty())
         {
-            sqlx::query(statement)
-                .bind(id)
-                .execute(&mut **tx)
+            sqlx::query(Statement)
+                .bind(Id)
+                .execute(&mut **Tx)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         }
-        if erase {
+        if Erase {
             sqlx::query("PRAGMA secure_delete=OFF")
-                .execute(&mut **tx)
+                .execute(&mut **Tx)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         }
-        tx.commit().await.map_err(database)?;
-        Ok(hashes)
+        Tx.Commit().await.map_err(Database)?;
+        Ok(Hashes)
     }
 }

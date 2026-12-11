@@ -4,134 +4,134 @@ use super::*;
 // model are identical. Armillary adds durable per-instance accounting and keeps
 // the native transport's credential reference; URL is never an account key.
 #[tokio::test]
-async fn sameUrlAndModelKeepCredentialsAndSettledUsageOnTheSelectedAccount() {
-    let (dir, store, context, _, _) = fixture().await;
-    let (url, calls, server) = http().await;
-    let mut secrets = BTreeMap::new();
-    for id in ["a", "b"] {
-        let path = dir.path().join(format!("key-{id}"));
-        std::fs::write(&path, format!("fixture-key-{id}")).unwrap();
+async fn SameUrlAndModelKeepCredentialsAndSettledUsageOnTheSelectedAccount() {
+    let (Dir, Store, Context, _, _) = Fixture().await;
+    let (Url, Calls, Server) = Http().await;
+    let mut Secrets = BTreeMap::new();
+    for Id in ["a", "b"] {
+        let Path = Dir.path().join(format!("key-{Id}"));
+        std::fs::write(&Path, format!("fixture-key-{Id}")).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            std::fs::set_permissions(&Path, std::fs::Permissions::from_mode(0o600)).unwrap();
         }
-        secrets.insert(id.to_owned(), path);
+        Secrets.insert(Id.to_owned(), Path);
     }
-    let drivers = Arc::new(nativeDrivers(&store, secrets, None));
-    let mut requirements = requirements();
-    requirements.profiles.clear();
-    let messages = [textMessage("user", "account attribution")];
-    for id in ["a", "b"] {
-        let mut target = target(id, "local-brain");
-        target.model.instance.endpoint = url.clone();
-        vllmTarget(&mut target, &drivers);
-        target.model.instance.secretRef = Some(id.into());
-        persistTarget(&store, &target, &policy(), &requirements).await;
-        let prepared = PreparedModel::admit(
-            drivers.clone(),
-            &target,
-            &policy(),
-            &requirements,
+    let Drivers = Arc::new(NativeDrivers(&Store, Secrets, None));
+    let mut Requirements = Requirements();
+    Requirements.Profiles.clear();
+    let Messages = [TextMessage("User", "account attribution")];
+    for Id in ["a", "b"] {
+        let mut Target = Target(Id, "local-brain");
+        Target.Model.Instance.Endpoint = Url.clone();
+        VllmTarget(&mut Target, &Drivers);
+        Target.Model.Instance.SecretRef = Some(Id.into());
+        PersistTarget(&Store, &Target, &Policy(), &Requirements).await;
+        let Prepared = PreparedModel::Admit(
+            Drivers.clone(),
+            &Target,
+            &Policy(),
+            &Requirements,
             ModelInput {
-                owner: ArmillaryCore::InferenceOwner::Session(&context),
-                messages: &messages,
-                tools: &[],
-                remaining: 20,
+                Owner: ArmillaryCore::InferenceOwner::Session(&Context),
+                Messages: &Messages,
+                Tools: &[],
+                Remaining: 20,
             },
         )
         .unwrap();
-        let measured = admitAttempt(
-            &store,
-            &context,
-            &prepared,
-            &format!("measure-{id}"),
+        let Measured = AdmitAttempt(
+            &Store,
+            &Context,
+            &Prepared,
+            &format!("measure-{Id}"),
             GatewayPurpose::Measure,
             None,
         )
         .await;
-        let grant = prepared
-            .grant(
-                Arc::new(store.clone()),
-                &measured.attemptId,
+        let Grant = Prepared
+            .Grant(
+                Arc::new(Store.clone()),
+                &Measured.AttemptId,
                 ModelPhase::Measure,
             )
             .await
             .unwrap();
-        prepared.measure(grant).await.unwrap();
-        let attempt = admitAttempt(
-            &store,
-            &context,
-            &prepared,
-            id,
+        Prepared.Measure(Grant).await.unwrap();
+        let Attempt = AdmitAttempt(
+            &Store,
+            &Context,
+            &Prepared,
+            Id,
             GatewayPurpose::Generate,
             Some(20),
         )
         .await;
-        let grant = prepared
-            .grant(
-                Arc::new(store.clone()),
-                &attempt.attemptId,
+        let Grant = Prepared
+            .Grant(
+                Arc::new(Store.clone()),
+                &Attempt.AttemptId,
                 ModelPhase::Generate,
             )
             .await
             .unwrap();
-        let output = prepared
-            .generate(
-                grant,
+        let Output = Prepared
+            .Generate(
+                Grant,
                 &Events {
-                    store: store.clone(),
-                    attempt: attempt.attemptId.clone(),
+                    Store: Store.clone(),
+                    Attempt: Attempt.AttemptId.clone(),
                 },
             )
             .await
             .unwrap();
-        store
-            .journal("s", &context.runId)
-            .commitSampling(
+        Store
+            .Journal("s", &Context.RunId)
+            .CommitSampling(
                 &SamplingReservation {
-                    id: attempt.attemptId,
-                    tokens: 20,
+                    Id: Attempt.AttemptId,
+                    Tokens: 20,
                 },
-                &output,
+                &Output,
             )
             .await
             .unwrap();
     }
     assert_eq!(
-        *calls.credentials.lock().unwrap(),
+        *Calls.Credentials.lock().unwrap(),
         vec![
             Some("Bearer fixture-key-a".into()),
             Some("Bearer fixture-key-b".into())
         ]
     );
-    assert_eq!(calls.chat.load(Ordering::SeqCst), 2);
-    let store = Store::open(dir.path()).await.unwrap();
-    for id in ["a", "b"] {
-        let query:GatewayUsageQuery=serde_json::from_value(json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":10,"instanceId":id,"state":"settled"})).unwrap();
-        let page = store.gatewayUsage(&query).await.unwrap();
-        assert_eq!(page.items.len(), 2);
+    assert_eq!(Calls.Chat.load(Ordering::SeqCst), 2);
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    for Id in ["a", "b"] {
+        let Query:GatewayUsageQuery=serde_json::from_value(json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":10,"InstanceId":Id,"State":"Settled"})).unwrap();
+        let Page = Store.GatewayUsage(&Query).await.unwrap();
+        assert_eq!(Page.Items.len(), 2);
         assert!(
-            page.items
+            Page.Items
                 .iter()
-                .all(|item| item.attempt.decision.target.instance.id == id)
+                .all(|Item| Item.Attempt.Decision.Target.Instance.Id == Id)
         );
-        let generation = page
-            .items
+        let Generation = Page
+            .Items
             .iter()
-            .find(|item| item.call.callId == id)
+            .find(|Item| Item.Call.CallId == Id)
             .unwrap();
         assert_eq!(
-            generation.attempt.usage.as_ref().unwrap().quantities[0]
-                .quantity
+            Generation.Attempt.Usage.as_ref().unwrap().Quantities[0]
+                .Quantity
                 .as_deref(),
             Some("5")
         );
         assert!(
-            !serde_json::to_string(&page)
+            !serde_json::to_string(&Page)
                 .unwrap()
                 .contains("fixture-key")
         );
     }
-    server.abort();
+    Server.abort();
 }

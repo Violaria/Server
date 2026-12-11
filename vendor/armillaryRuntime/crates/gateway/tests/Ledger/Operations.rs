@@ -1,555 +1,555 @@
 use super::*;
 
-async fn fixture() -> (
+async fn Fixture() -> (
     tempfile::TempDir,
     Store,
     GatewayAttempt,
     ModelOperationResult,
 ) {
-    fixtureWithQuota(false).await
+    FixtureWithQuota(false).await
 }
-async fn fixtureWithQuota(
-    quota: bool,
+async fn FixtureWithQuota(
+    Quota: bool,
 ) -> (
     tempfile::TempDir,
     Store,
     GatewayAttempt,
     ModelOperationResult,
 ) {
-    let (dir, store, mut route) = setup("priority", quota).await;
-    backgroundRoute(&store, &mut route).await;
-    let run = run(&store).await;
-    let attempt = prepare(
-        &store,
-        &runSpec(&route, &run, "background"),
-        quota.then_some("60"),
+    let (Dir, Store, mut Route) = Setup("Priority", Quota).await;
+    BackgroundRoute(&Store, &mut Route).await;
+    let Run = Run(&Store).await;
+    let Attempt = Prepare(
+        &Store,
+        &RunSpec(&Route, &Run, "Background"),
+        Quota.then_some("60"),
         Some(ExecutionReservation::ReserveRun {
-            kind: SamplingKind::Main,
-            tokens: 60,
+            Kind: SamplingKind::Main,
+            Tokens: 60,
         }),
     )
     .await
     .unwrap();
-    let target = &attempt.decision.target;
-    let (_, binding) = ArmillaryCore::Gateway::targetReference(&target.target);
-    let operation = serde_json::from_value(json!({
-        "kind":"operation", "remoteId":"resp_original", "state":"queued",
-        "origin": {"version":"1", "driver":target.driver, "instance":target.instance,
-            "binding":binding,"model":target.model,"profile":"background",
-            "format":"responsesItems", "runId":run.id}
+    let Target = &Attempt.Decision.Target;
+    let (_, Binding) = ArmillaryCore::Gateway::TargetReference(&Target.Target);
+    let Operation = serde_json::from_value(json!({
+        "Kind":"Operation", "RemoteId":"resp_original", "State":"Queued",
+        "Origin": {"Version":"1", "Driver":Target.Driver, "Instance":Target.Instance,
+            "Binding":Binding,"Model":Target.Model,"Profile":"Background",
+            "Format":"responsesItems", "RunId":Run.Id}
     }))
     .unwrap();
-    (dir, store, attempt, operation)
+    (Dir, Store, Attempt, Operation)
 }
 
-async fn backgroundRoute(store: &Store, route: &mut GatewayRouteSnapshot) {
-    for target in &mut route.targets {
-        let GatewayFrozenTarget::Model(target) = target else {
+async fn BackgroundRoute(Store: &Store, Route: &mut GatewayRouteSnapshot) {
+    for Target in &mut Route.Targets {
+        let GatewayFrozenTarget::Model(Target) = Target else {
             unreachable!()
         };
-        target.model.binding.revision = 2;
-        target.model.binding.recipe =
-            Some(serde_json::from_value(json!({"version":"1","profile":"background"})).unwrap());
-        store
-            .publishConfig("bindings", 1, json!(target.model.binding))
+        Target.Model.Binding.Revision = 2;
+        Target.Model.Binding.Recipe =
+            Some(serde_json::from_value(json!({"Version":"1","Profile":"Background"})).unwrap());
+        Store
+            .PublishConfig("Bindings", 1, json!(Target.Model.Binding))
             .await
             .unwrap();
     }
-    route.route.revision = 2;
-    for candidate in &mut route.route.candidates {
-        let GatewayTargetRef::Model(target) = &mut candidate.target else {
+    Route.Route.Revision = 2;
+    for Candidate in &mut Route.Route.Candidates {
+        let GatewayTargetRef::Model(Target) = &mut Candidate.Target else {
             unreachable!()
         };
-        target.reference.revision = 2;
+        Target.Reference.Revision = 2;
     }
-    store
-        .publishGatewayConfiguration(&publish("background-route", "routes", json!(route.route)))
+    Store
+        .PublishGatewayConfiguration(&Publish("background-route", "Routes", json!(Route.Route)))
         .await
         .unwrap();
 }
 
 #[tokio::test]
-async fn remoteReceiptsRequireDispatchAndRetainIdentityWithoutAcceptingAResponse() {
-    let (dir, store, attempt, mut operation) = fixture().await;
-    let id = &attempt.attemptId;
+async fn RemoteReceiptsRequireDispatchAndRetainIdentityWithoutAcceptingAResponse() {
+    let (Dir, Store, Attempt, mut Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
     assert!(
-        store
-            .checkpointGatewayOperation(id, &operation, 1050)
+        Store
+            .CheckpointGatewayOperation(Id, &Operation, 1050)
             .await
             .is_err()
     );
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    let mut foreign = operation.clone();
-    foreign.origin.instance.id = "another-account".into();
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    let mut Foreign = Operation.clone();
+    Foreign.Origin.Instance.Id = "another-account".into();
     assert!(
-        store
-            .checkpointGatewayOperation(id, &foreign, 1051)
+        Store
+            .CheckpointGatewayOperation(Id, &Foreign, 1051)
             .await
             .is_err()
     );
-    store
-        .checkpointGatewayOperation(id, &operation, 1051)
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1051)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .acceptGatewayResponse(&response(
-                &attempt,
-                json!({"result":operation,"outputTokens":0}),
+        Store
+            .AcceptGatewayResponse(&Response(
+                &Attempt,
+                json!({"Result":Operation,"OutputTokens":0}),
                 Some("0")
             ))
             .await
             .unwrap_err()
-            .code,
-        "model.operationPending"
+            .Code,
+        "Model.OperationPending"
     );
-    store
-        .checkpointGatewayOperation(id, &operation, 1051)
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1051)
         .await
         .unwrap();
-    operation.state = "running".into();
-    operation.cursor = Some("cursor-one".into());
-    store
-        .checkpointGatewayOperation(id, &operation, 1052)
+    Operation.State = "Running".into();
+    Operation.Cursor = Some("cursor-one".into());
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1052)
         .await
         .unwrap();
-    store
-        .cancelGatewayOperation(id, "ownerCancelled", 1052)
+    Store
+        .CancelGatewayOperation(Id, "OwnerCancelled", 1052)
         .await
         .unwrap();
-    store
-        .cancelGatewayOperation(id, "deadlineElapsed", 1053)
+    Store
+        .CancelGatewayOperation(Id, "DeadlineElapsed", 1053)
         .await
         .unwrap();
-    store
-        .checkpointGatewayOperation(id, &operation, 1053)
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1053)
         .await
         .unwrap();
-    let saved = store.gatewayOperation(id).await.unwrap().unwrap();
-    assert_eq!(saved.cancelReason.as_deref(), Some("ownerCancelled"));
-    let mut replaced = operation.clone();
-    replaced.remoteId = "resp_duplicate".into();
+    let Saved = Store.GatewayOperation(Id).await.unwrap().unwrap();
+    assert_eq!(Saved.CancelReason.as_deref(), Some("OwnerCancelled"));
+    let mut Replaced = Operation.clone();
+    Replaced.RemoteId = "resp_duplicate".into();
     assert!(
-        store
-            .checkpointGatewayOperation(id, &replaced, 1053)
+        Store
+            .CheckpointGatewayOperation(Id, &Replaced, 1053)
             .await
             .is_err()
     );
-    replaced = operation.clone();
-    replaced.state = "queued".into();
+    Replaced = Operation.clone();
+    Replaced.State = "Queued".into();
     assert!(
-        store
-            .checkpointGatewayOperation(id, &replaced, 1053)
+        Store
+            .CheckpointGatewayOperation(Id, &Replaced, 1053)
             .await
             .is_err()
     );
-    assert!(store.gatewayResponse(id).await.unwrap().is_none());
+    assert!(Store.GatewayResponse(Id).await.unwrap().is_none());
     assert_eq!(
-        store.gatewayAttempt(id).await.unwrap().state,
+        Store.GatewayAttempt(Id).await.unwrap().State,
         GatewayAttemptState::Dispatched
     );
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    assert_eq!(store.gatewayOperation(id).await.unwrap(), Some(saved));
-    assert!(!store.dispatchGatewayAttempt(id, 1060).await.unwrap());
-    assert!(store.gatewayResponse(id).await.unwrap().is_none());
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    assert_eq!(Store.GatewayOperation(Id).await.unwrap(), Some(Saved));
+    assert!(!Store.DispatchGatewayAttempt(Id, 1060).await.unwrap());
+    assert!(Store.GatewayResponse(Id).await.unwrap().is_none());
 }
 
 #[tokio::test]
-async fn finalResponseCannotBeReplacedByDelayedPendingReceipt() {
-    let (_dir, store, attempt, operation) = fixture().await;
-    let id = &attempt.attemptId;
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    store
-        .checkpointGatewayOperation(id, &operation, 1051)
+async fn FinalResponseCannotBeReplacedByDelayedPendingReceipt() {
+    let (_Dir, Store, Attempt, Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1051)
         .await
         .unwrap();
-    store
-        .acceptGatewayResponse(&response(
-            &attempt,
-            json!({"result":{"kind":"message","message":textMessage("assistant", "done")},"outputTokens":7}),
+    Store
+        .AcceptGatewayResponse(&Response(
+            &Attempt,
+            json!({"Result":{"Kind":"Message","Message":TextMessage("Assistant", "Done")},"OutputTokens":7}),
             Some("7"),
         ))
         .await
         .unwrap();
     assert!(
-        store
-            .checkpointGatewayOperation(id, &operation, 1052)
+        Store
+            .CheckpointGatewayOperation(Id, &Operation, 1052)
             .await
             .is_err()
     );
-    assert!(store.gatewayResponse(id).await.unwrap().is_some());
+    assert!(Store.GatewayResponse(Id).await.unwrap().is_some());
     assert_eq!(
-        store
-            .gatewayOperation(id)
+        Store
+            .GatewayOperation(Id)
             .await
             .unwrap()
             .unwrap()
-            .operation
-            .remoteId,
+            .Operation
+            .RemoteId,
         "resp_original"
     );
 }
 
 #[tokio::test]
-async fn cancellationBeforeCreateReplyRetainsRemoteIdentityForCleanup() {
-    let (_dir, store, attempt, operation) = fixture().await;
-    let id = &attempt.attemptId;
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    store
-        .requestRunCancel(&operation.origin.runId)
+async fn CancellationBeforeCreateReplyRetainsRemoteIdentityForCleanup() {
+    let (_Dir, Store, Attempt, Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    Store
+        .RequestRunCancel(&Operation.Origin.RunId)
         .await
         .unwrap();
-    store
-        .checkpointGatewayOperation(id, &operation, 1051)
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1051)
         .await
         .unwrap();
-    let saved = store.gatewayOperation(id).await.unwrap().unwrap();
-    assert_eq!(saved.cancelReason.as_deref(), Some("ownerCancelled"));
-    assert_eq!(saved.operation.remoteId, "resp_original");
-    assert!(store.gatewayResponse(id).await.unwrap().is_none());
+    let Saved = Store.GatewayOperation(Id).await.unwrap().unwrap();
+    assert_eq!(Saved.CancelReason.as_deref(), Some("OwnerCancelled"));
+    assert_eq!(Saved.Operation.RemoteId, "resp_original");
+    assert!(Store.GatewayResponse(Id).await.unwrap().is_none());
     assert_eq!(
-        store.gatewayAttempt(id).await.unwrap().state,
+        Store.GatewayAttempt(Id).await.unwrap().State,
         GatewayAttemptState::Dispatched
     );
 }
 
 #[tokio::test]
-async fn providerCannotAttachOneRemoteJobToTwoBillableAttempts() {
-    let (_dir, store, attempt, operation) = fixture().await;
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+async fn ProviderCannotAttachOneRemoteJobToTwoBillableAttempts() {
+    let (_Dir, Store, Attempt, Operation) = Fixture().await;
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
         .await
         .unwrap();
-    store
-        .checkpointGatewayOperation(&attempt.attemptId, &operation, 1051)
+    Store
+        .CheckpointGatewayOperation(&Attempt.AttemptId, &Operation, 1051)
         .await
         .unwrap();
-    let mut call = store.gatewayCall(&attempt.callId).await.unwrap().spec;
-    call.intent.callId = "another-generation".into();
-    let second = prepare(
-        &store,
-        &call,
+    let mut Call = Store.GatewayCall(&Attempt.CallId).await.unwrap().Spec;
+    Call.Intent.CallId = "another-generation".into();
+    let Second = Prepare(
+        &Store,
+        &Call,
         None,
         Some(ExecutionReservation::ReserveRun {
-            kind: SamplingKind::Main,
-            tokens: 60,
+            Kind: SamplingKind::Main,
+            Tokens: 60,
         }),
     )
     .await
     .unwrap();
-    store
-        .dispatchGatewayAttempt(&second.attemptId, 1050)
+    Store
+        .DispatchGatewayAttempt(&Second.AttemptId, 1050)
         .await
         .unwrap();
     assert!(
-        store
-            .checkpointGatewayOperation(&second.attemptId, &operation, 1051)
+        Store
+            .CheckpointGatewayOperation(&Second.AttemptId, &Operation, 1051)
             .await
             .is_err()
     );
     assert!(
-        store
-            .gatewayOperation(&second.attemptId)
+        Store
+            .GatewayOperation(&Second.AttemptId)
             .await
             .unwrap()
             .is_none()
     );
     assert_eq!(
-        store
-            .gatewayOperation(&attempt.attemptId)
+        Store
+            .GatewayOperation(&Attempt.AttemptId)
             .await
             .unwrap()
             .unwrap()
-            .operation,
-        operation
+            .Operation,
+        Operation
     );
 }
 
-fn termination(
-    operation: &ModelOperationResult,
-    amount: Option<u64>,
+fn Termination(
+    Operation: &ModelOperationResult,
+    Amount: Option<u64>,
 ) -> ArmillaryCore::Gateway::Operations::RemoteTermination {
     ArmillaryCore::Gateway::Operations::RemoteTermination {
-        origin: operation.origin.clone(), remoteId: operation.remoteId.clone(), state: "cancelled".into(),
-        response: json!({"id":operation.remoteId,"status":"cancelled","usage":{"outputTokens":amount},"future":{"opaque":true}}).to_string(),
-        usage: serde_json::from_value(json!({"quantities":[{"metric":"output","unit":"token","quantity":amount.map(|value| value.to_string()),"provenance":if amount.is_some(){"reported"}else{"unavailable"}}]})).unwrap(),
+        Origin: Operation.Origin.clone(), RemoteId: Operation.RemoteId.clone(), State: "Cancelled".into(),
+        Response: json!({"Id":Operation.RemoteId,"Status":"Cancelled","Usage":{"OutputTokens":Amount},"future":{"opaque":true}}).to_string(),
+        Usage: serde_json::from_value(json!({"Quantities":[{"Metric":"Output","Unit":"Token","Quantity":Amount.map(|Value| Value.to_string()),"Provenance":if Amount.is_some(){"Reported"}else{"Unavailable"}}]})).unwrap(),
     }
 }
 
 #[tokio::test]
-async fn cancelledRemoteReceiptChargesOnceWithoutPublishingAMessage() {
-    let (dir, store, attempt, operation) = fixture().await;
-    let id = &attempt.attemptId;
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    store
-        .checkpointGatewayOperation(id, &operation, 1051)
+async fn CancelledRemoteReceiptChargesOnceWithoutPublishingAMessage() {
+    let (Dir, Store, Attempt, Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1051)
         .await
         .unwrap();
-    store
-        .requestRunCancel(&operation.origin.runId)
+    Store
+        .RequestRunCancel(&Operation.Origin.RunId)
         .await
         .unwrap();
-    let journal = store.journal("s", &operation.origin.runId);
-    journal.transition(RunState::Cancelled, None).await.unwrap();
-    let before = journal.messages().await.unwrap();
-    let terminal = termination(&operation, Some(7));
-    store
-        .terminateGatewayOperation(id, &terminal, 1100)
+    let Journal = Store.Journal("s", &Operation.Origin.RunId);
+    Journal.Transition(RunState::Cancelled, None).await.unwrap();
+    let Before = Journal.Messages().await.unwrap();
+    let Terminal = Termination(&Operation, Some(7));
+    Store
+        .TerminateGatewayOperation(Id, &Terminal, 1100)
         .await
         .unwrap();
-    store
-        .terminateGatewayOperation(id, &terminal, 1200)
+    Store
+        .TerminateGatewayOperation(Id, &Terminal, 1200)
         .await
         .unwrap();
-    let budget = journal.budgetState().await.unwrap();
-    assert_eq!((budget.ownTokens, budget.reservedTokens), (7, 0));
-    assert_eq!(journal.messages().await.unwrap(), before);
-    let accepted = store.gatewayResponse(id).await.unwrap().unwrap();
+    let Budget = Journal.BudgetState().await.unwrap();
+    assert_eq!((Budget.OwnTokens, Budget.ReservedTokens), (7, 0));
+    assert_eq!(Journal.Messages().await.unwrap(), Before);
+    let Accepted = Store.GatewayResponse(Id).await.unwrap().unwrap();
     assert_eq!(
-        accepted.payload["remoteTermination"]["response"],
-        terminal.response
+        Accepted.Payload["RemoteTermination"]["Response"],
+        Terminal.Response
     );
-    assert!(ArmillaryCore::ModelOutcome::fromReceipt(&accepted.payload).is_err());
+    assert!(ArmillaryCore::ModelOutcome::FromReceipt(&Accepted.Payload).is_err());
     assert_eq!(
-        store.gatewayAttempt(id).await.unwrap().state,
+        Store.GatewayAttempt(Id).await.unwrap().State,
         GatewayAttemptState::Settled
     );
     assert!(
-        store
-            .checkpointGatewayOperation(id, &operation, 1300)
+        Store
+            .CheckpointGatewayOperation(Id, &Operation, 1300)
             .await
             .is_err()
     );
     assert!(
-        store
-            .acceptGatewayResponse(&response(
-                &attempt,
-                json!({"result":{"kind":"message","message":textMessage("assistant", "late tools")},"outputTokens":7}),
+        Store
+            .AcceptGatewayResponse(&Response(
+                &Attempt,
+                json!({"Result":{"Kind":"Message","Message":TextMessage("Assistant", "late tools")},"OutputTokens":7}),
                 Some("7")
             ))
             .await
             .is_err()
     );
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    store
-        .terminateGatewayOperation(id, &terminal, 1400)
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store
+        .TerminateGatewayOperation(Id, &Terminal, 1400)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .journal("s", &operation.origin.runId)
-            .budgetState()
+        Store
+            .Journal("s", &Operation.Origin.RunId)
+            .BudgetState()
             .await
             .unwrap()
-            .ownTokens,
+            .OwnTokens,
         7
     );
     assert_eq!(
-        store.run(&operation.origin.runId).await.unwrap().state,
+        Store.Run(&Operation.Origin.RunId).await.unwrap().State,
         RunState::Cancelled
     );
 }
 
 #[tokio::test]
-async fn unknownOrExcessTerminalUsagePreservesTheUnresolvedReservationAndNativeReceipt() {
-    for amount in [None, Some(61)] {
-        let (_dir, store, attempt, operation) = fixture().await;
-        let id = &attempt.attemptId;
-        store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-        store
-            .checkpointGatewayOperation(id, &operation, 1051)
+async fn UnknownOrExcessTerminalUsagePreservesTheUnresolvedReservationAndNativeReceipt() {
+    for Amount in [None, Some(61)] {
+        let (_Dir, Store, Attempt, Operation) = Fixture().await;
+        let Id = &Attempt.AttemptId;
+        Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+        Store
+            .CheckpointGatewayOperation(Id, &Operation, 1051)
             .await
             .unwrap();
-        let terminal = termination(&operation, amount);
-        store
-            .terminateGatewayOperation(id, &terminal, 1100)
+        let Terminal = Termination(&Operation, Amount);
+        Store
+            .TerminateGatewayOperation(Id, &Terminal, 1100)
             .await
             .unwrap();
-        let budget = store
-            .journal("s", &operation.origin.runId)
-            .budgetState()
+        let Budget = Store
+            .Journal("s", &Operation.Origin.RunId)
+            .BudgetState()
             .await
             .unwrap();
-        assert_eq!((budget.ownTokens, budget.reservedTokens), (0, 60));
-        let accepted = store.gatewayResponse(id).await.unwrap().unwrap();
+        assert_eq!((Budget.OwnTokens, Budget.ReservedTokens), (0, 60));
+        let Accepted = Store.GatewayResponse(Id).await.unwrap().unwrap();
         assert_eq!(
-            accepted.payload["remoteTermination"]["response"],
-            terminal.response
+            Accepted.Payload["RemoteTermination"]["Response"],
+            Terminal.Response
         );
-        assert!(!store.dispatchGatewayAttempt(id, 1200).await.unwrap());
-        if amount.is_none() {
+        assert!(!Store.DispatchGatewayAttempt(Id, 1200).await.unwrap());
+        if Amount.is_none() {
             assert_eq!(
-                store.gatewayAttempt(id).await.unwrap().state,
+                Store.GatewayAttempt(Id).await.unwrap().State,
                 GatewayAttemptState::Settled
             );
         } else {
-            let page = store
-                .gatewayUsage(
-                    &serde_json::from_value(json!({"fromUnixMs":0,"untilUnixMs":2000,"limit":10}))
+            let Page = Store
+                .GatewayUsage(
+                    &serde_json::from_value(json!({"FromUnixMs":0,"UntilUnixMs":2000,"Limit":10}))
                         .unwrap(),
                 )
                 .await
                 .unwrap();
-            assert!(page.items.iter().any(|item| {
-                item.attempt.attemptId == *id
-                    && item
-                        .accounting
+            assert!(Page.Items.iter().any(|Item| {
+                Item.Attempt.AttemptId == *Id
+                    && Item
+                        .Accounting
                         .as_ref()
-                        .is_some_and(|accounting| accounting.pending)
+                        .is_some_and(|Accounting| Accounting.Pending)
             }));
         }
         assert!(
-            store
-                .journal("s", &operation.origin.runId)
-                .messages()
+            Store
+                .Journal("s", &Operation.Origin.RunId)
+                .Messages()
                 .await
                 .unwrap()
                 .iter()
-                .all(|message| message.role != "assistant")
+                .all(|Message| Message.Role != "Assistant")
         );
     }
 }
 
 #[tokio::test]
-async fn terminalReceiptRequiresOriginalIdentityAndConcurrentWinnerIsImmutable() {
-    let (_dir, store, attempt, operation) = fixture().await;
-    let id = &attempt.attemptId;
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    let terminal = termination(&operation, Some(7));
+async fn TerminalReceiptRequiresOriginalIdentityAndConcurrentWinnerIsImmutable() {
+    let (_Dir, Store, Attempt, Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    let Terminal = Termination(&Operation, Some(7));
     assert!(
-        store
-            .terminateGatewayOperation(id, &terminal, 1100)
+        Store
+            .TerminateGatewayOperation(Id, &Terminal, 1100)
             .await
             .is_err()
     );
-    store
-        .checkpointGatewayOperation(id, &operation, 1051)
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1051)
         .await
         .unwrap();
-    let mut foreign = terminal.clone();
-    foreign.origin.instance.id = "other".into();
+    let mut Foreign = Terminal.clone();
+    Foreign.Origin.Instance.Id = "other".into();
     assert!(
-        store
-            .terminateGatewayOperation(id, &foreign, 1100)
+        Store
+            .TerminateGatewayOperation(Id, &Foreign, 1100)
             .await
             .is_err()
     );
-    let changed = termination(&operation, Some(8));
-    let (first, second) = tokio::join!(
-        store.terminateGatewayOperation(id, &terminal, 1100),
-        store.terminateGatewayOperation(id, &changed, 1100)
+    let Changed = Termination(&Operation, Some(8));
+    let (First, Second) = tokio::join!(
+        Store.TerminateGatewayOperation(Id, &Terminal, 1100),
+        Store.TerminateGatewayOperation(Id, &Changed, 1100)
     );
-    assert_ne!(first.is_ok(), second.is_ok());
-    let budget = store
-        .journal("s", &operation.origin.runId)
-        .budgetState()
+    assert_ne!(First.is_ok(), Second.is_ok());
+    let Budget = Store
+        .Journal("s", &Operation.Origin.RunId)
+        .BudgetState()
         .await
         .unwrap();
-    assert_eq!(budget.ownTokens, if first.is_ok() { 7 } else { 8 });
-    assert_eq!(budget.reservedTokens, 0);
+    assert_eq!(Budget.OwnTokens, if First.is_ok() { 7 } else { 8 });
+    assert_eq!(Budget.ReservedTokens, 0);
 }
 
 #[tokio::test]
-async fn lateRemoteChildReceiptRefundsASealedParentWithoutReopeningExecution() {
+async fn LateRemoteChildReceiptRefundsASealedParentWithoutReopeningExecution() {
     use ArmillaryCore::AgentJournal;
-    let (dir, store, mut route) = setup("priority", false).await;
-    backgroundRoute(&store, &mut route).await;
-    let run = run(&store).await;
-    let request:AgentStartRequest=serde_json::from_value(json!({"agent":"research","input":"work","origin":{"kind":"run","runId":run.id},"budget":{"maxTurns":4,"maxOutputTokens":100,"maxTokensPerTurn":60,"timeoutSeconds":300},"contextMode":"empty","mode":"background"})).unwrap();
-    let agent = store
-        .acceptAgent("s", "remote-child", &request)
+    let (Dir, Store, mut Route) = Setup("Priority", false).await;
+    BackgroundRoute(&Store, &mut Route).await;
+    let Run = Run(&Store).await;
+    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Agent = Store
+        .AcceptAgent("s", "remote-child", &Request)
         .await
         .unwrap();
-    store
-        .claimAgentExecution("s", &agent.agentId, &agent.executionId)
+    Store
+        .ClaimAgentExecution("s", &Agent.AgentId, &Agent.ExecutionId)
         .await
         .unwrap();
-    let mut journal = store
-        .agentJournal("s", &agent.agentId, &agent.executionId, Default::default())
+    let mut Journal = Store
+        .AgentJournal("s", &Agent.AgentId, &Agent.ExecutionId, Default::default())
         .await
         .unwrap();
-    let reservation = journal.reserveModel(50).await.unwrap();
-    let mut call = spec(&route, "remote-child");
-    call.intent.owner = serde_json::from_value(json!({"kind":"agent","sessionId":"s","agentId":agent.agentId,"executionId":agent.executionId})).unwrap();
-    call.intent.executionFence = journal.gatewayAuthority().fence;
-    let attempt = prepare(
-        &store,
-        &call,
+    let Reservation = Journal.ReserveModel(50).await.unwrap();
+    let mut Call = Spec(&Route, "remote-child");
+    Call.Intent.Owner = serde_json::from_value(json!({"Kind":"Agent","SessionId":"s","AgentId":Agent.AgentId,"ExecutionId":Agent.ExecutionId})).unwrap();
+    Call.Intent.ExecutionFence = Journal.GatewayAuthority().Fence;
+    let Attempt = Prepare(
+        &Store,
+        &Call,
         None,
         Some(ExecutionReservation::Account(GatewayExecutionBudgetRef {
-            accountId: format!("agent:{}", agent.executionId),
-            reservationId: reservation.clone(),
-            reservedOutputTokens: 50,
+            AccountId: format!("agent:{}", Agent.ExecutionId),
+            ReservationId: Reservation.clone(),
+            ReservedOutputTokens: 50,
         })),
     )
     .await
     .unwrap();
-    let target = &attempt.decision.target;
-    let (_, binding) = ArmillaryCore::Gateway::targetReference(&target.target);
-    let operation:ModelOperationResult = serde_json::from_value(json!({"kind":"operation","remoteId":"remote_child","state":"running","origin":{"version":"1","driver":target.driver,"instance":target.instance,"binding":binding,"model":target.model,"profile":target.profile,"format":"responsesItems","runId":run.id}})).unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+    let Target = &Attempt.Decision.Target;
+    let (_, Binding) = ArmillaryCore::Gateway::TargetReference(&Target.Target);
+    let Operation:ModelOperationResult = serde_json::from_value(json!({"Kind":"Operation","RemoteId":"remote_child","State":"Running","Origin":{"Version":"1","Driver":Target.Driver,"Instance":Target.Instance,"Binding":Binding,"Model":Target.Model,"Profile":Target.Profile,"Format":"responsesItems","RunId":Run.Id}})).unwrap();
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
         .await
         .unwrap();
-    store
-        .checkpointGatewayOperation(&attempt.attemptId, &operation, 1051)
+    Store
+        .CheckpointGatewayOperation(&Attempt.AttemptId, &Operation, 1051)
         .await
         .unwrap();
-    let access = store
-        .authorizeGatewayOperation(&attempt.attemptId, &journal.gatewayAuthority())
+    let Access = Store
+        .AuthorizeGatewayOperation(&Attempt.AttemptId, &Journal.GatewayAuthority())
         .await
         .unwrap();
-    let pool = database(dir.path()).await;
+    let Pool = Database(Dir.path()).await;
     sqlx::query("UPDATE AgentExecutions SET Epoch=Epoch+1 WHERE Id=?")
-        .bind(&agent.executionId)
-        .execute(&pool)
+        .bind(&Agent.ExecutionId)
+        .execute(&Pool)
         .await
         .unwrap();
     assert!(
-        store
-            .authorizeGatewayOperation(&attempt.attemptId, &journal.gatewayAuthority())
+        Store
+            .AuthorizeGatewayOperation(&Attempt.AttemptId, &Journal.GatewayAuthority())
             .await
             .is_err()
     );
-    journal = store
-        .agentJournal("s", &agent.agentId, &agent.executionId, Default::default())
+    Journal = Store
+        .AgentJournal("s", &Agent.AgentId, &Agent.ExecutionId, Default::default())
         .await
         .unwrap();
-    let resumed = store
-        .authorizeGatewayOperation(&attempt.attemptId, &journal.gatewayAuthority())
+    let Resumed = Store
+        .AuthorizeGatewayOperation(&Attempt.AttemptId, &Journal.GatewayAuthority())
         .await
         .unwrap();
-    assert_eq!(resumed.deadlineUnixMs, access.deadlineUnixMs);
-    assert_eq!(resumed.operation, access.operation);
-    pool.close().await;
-    journal
-        .finishExecution(AgentExecutionState::Cancelled, None)
+    assert_eq!(Resumed.DeadlineUnixMs, Access.DeadlineUnixMs);
+    assert_eq!(Resumed.Operation, Access.Operation);
+    Pool.close().await;
+    Journal
+        .FinishExecution(AgentExecutionState::Cancelled, None)
         .await
         .unwrap();
-    let parent = store.journal("s", &run.id);
-    parent.transition(RunState::Cancelled, None).await.unwrap();
-    assert_eq!(parent.budgetState().await.unwrap().delegatedTokens, 50);
-    let terminal = termination(&operation, Some(7));
-    store
-        .terminateGatewayOperation(&attempt.attemptId, &terminal, 1100)
+    let Parent = Store.Journal("s", &Run.Id);
+    Parent.Transition(RunState::Cancelled, None).await.unwrap();
+    assert_eq!(Parent.BudgetState().await.unwrap().DelegatedTokens, 50);
+    let Terminal = Termination(&Operation, Some(7));
+    Store
+        .TerminateGatewayOperation(&Attempt.AttemptId, &Terminal, 1100)
         .await
         .unwrap();
-    store
-        .terminateGatewayOperation(&attempt.attemptId, &terminal, 1200)
+    Store
+        .TerminateGatewayOperation(&Attempt.AttemptId, &Terminal, 1200)
         .await
         .unwrap();
-    assert_eq!(parent.budgetState().await.unwrap().delegatedTokens, 7);
-    assert_eq!(journal.state().await.unwrap().chargedTokens, 7);
-    assert_eq!(store.run(&run.id).await.unwrap().state, RunState::Cancelled);
+    assert_eq!(Parent.BudgetState().await.unwrap().DelegatedTokens, 7);
+    assert_eq!(Journal.State().await.unwrap().ChargedTokens, 7);
+    assert_eq!(Store.Run(&Run.Id).await.unwrap().State, RunState::Cancelled);
     assert!(
-        journal
-            .commitModel(
-                &reservation,
+        Journal
+            .CommitModel(
+                &Reservation,
                 &ModelOutput {
-                    message: textMessage("assistant", "must not execute"),
-                    outputTokens: 7
+                    Message: TextMessage("Assistant", "must not execute"),
+                    OutputTokens: 7
                 }
             )
             .await
@@ -558,618 +558,618 @@ async fn lateRemoteChildReceiptRefundsASealedParentWithoutReopeningExecution() {
 }
 
 #[tokio::test]
-async fn remoteTerminalQuotaStaysUnknownWithoutReportedUsage() {
-    for amount in [None, Some(7)] {
-        let (_dir, store, attempt, operation) = fixtureWithQuota(true).await;
-        let id = &attempt.attemptId;
-        store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-        store
-            .checkpointGatewayOperation(id, &operation, 1051)
+async fn RemoteTerminalQuotaStaysUnknownWithoutReportedUsage() {
+    for Amount in [None, Some(7)] {
+        let (_Dir, Store, Attempt, Operation) = FixtureWithQuota(true).await;
+        let Id = &Attempt.AttemptId;
+        Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+        Store
+            .CheckpointGatewayOperation(Id, &Operation, 1051)
             .await
             .unwrap();
-        store
-            .terminateGatewayOperation(id, &termination(&operation, amount), 1100)
+        Store
+            .TerminateGatewayOperation(Id, &Termination(&Operation, Amount), 1100)
             .await
             .unwrap();
-        let page = store
-            .gatewayUsage(
-                &serde_json::from_value(json!({"fromUnixMs":0,"untilUnixMs":2000,"limit":10}))
+        let Page = Store
+            .GatewayUsage(
+                &serde_json::from_value(json!({"FromUnixMs":0,"UntilUnixMs":2000,"Limit":10}))
                     .unwrap(),
             )
             .await
             .unwrap();
-        let accounting = page
-            .items
+        let Accounting = Page
+            .Items
             .iter()
-            .find(|item| item.attempt.attemptId == *id)
+            .find(|Item| Item.Attempt.AttemptId == *Id)
             .unwrap()
-            .accounting
+            .Accounting
             .as_ref()
             .unwrap();
-        assert!(!accounting.pending);
+        assert!(!Accounting.Pending);
         assert_eq!(
-            accounting.unresolvedReservations.len(),
-            if amount.is_none() { 1 } else { 0 }
+            Accounting.UnresolvedReservations.len(),
+            if Amount.is_none() { 1 } else { 0 }
         );
-        let state = store
-            .journal("s", &operation.origin.runId)
-            .budgetState()
+        let State = Store
+            .Journal("s", &Operation.Origin.RunId)
+            .BudgetState()
             .await
             .unwrap();
-        assert_eq!(state.chargedTokens(), amount.unwrap_or(60));
+        assert_eq!(State.ChargedTokens(), Amount.unwrap_or(60));
     }
 }
 
 #[tokio::test]
-async fn failedRemoteTerminalCountsAgainstInstanceHealth() {
-    for (state, failed) in [("failed", 1), ("cancelled", 0)] {
-        let (_dir, store, attempt, operation) = fixture().await;
-        let id = &attempt.attemptId;
-        store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-        store
-            .checkpointGatewayOperation(id, &operation, 1051)
+async fn FailedRemoteTerminalCountsAgainstInstanceHealth() {
+    for (State, Failed) in [("Failed", 1), ("Cancelled", 0)] {
+        let (_Dir, Store, Attempt, Operation) = Fixture().await;
+        let Id = &Attempt.AttemptId;
+        Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+        Store
+            .CheckpointGatewayOperation(Id, &Operation, 1051)
             .await
             .unwrap();
-        let mut terminal = termination(&operation, Some(7));
-        terminal.state = state.into();
-        store
-            .terminateGatewayOperation(id, &terminal, 1100)
+        let mut Terminal = Termination(&Operation, Some(7));
+        Terminal.State = State.into();
+        Store
+            .TerminateGatewayOperation(Id, &Terminal, 1100)
             .await
             .unwrap();
-        let settled = store.gatewayAttempt(id).await.unwrap();
+        let Settled = Store.GatewayAttempt(Id).await.unwrap();
         assert_eq!(
-            settled.errorCode,
-            ArmillaryCore::Gateway::Operations::remoteTerminal(state).map(String::from)
+            Settled.ErrorCode,
+            ArmillaryCore::Gateway::Operations::RemoteTerminal(State).map(String::from)
         );
-        let health = store
-            .gatewayHealth(&attempt.decision.target.instance, 1100)
+        let Health = Store
+            .GatewayHealth(&Attempt.Decision.Target.Instance, 1100)
             .await
             .unwrap();
-        assert_eq!(health.state.rates(1100, 60), (0, failed), "{state}");
+        assert_eq!(Health.State.Rates(1100, 60), (0, Failed), "{State}");
     }
     assert_eq!(
-        ArmillaryCore::Gateway::Operations::remoteTerminal("failed"),
-        Some(ArmillaryCore::Gateway::Operations::REMOTE_FAILED)
+        ArmillaryCore::Gateway::Operations::RemoteTerminal("Failed"),
+        Some(ArmillaryCore::Gateway::Operations::RemoteFailed)
     );
 }
 
 #[tokio::test]
-async fn terminalEvidenceSurvivesFailedCostProjectionAndRecoveryChargesOnce() {
-    let (dir, store, attempt, operation) = fixture().await;
-    let id = &attempt.attemptId;
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    store
-        .checkpointGatewayOperation(id, &operation, 1051)
+async fn TerminalEvidenceSurvivesFailedCostProjectionAndRecoveryChargesOnce() {
+    let (Dir, Store, Attempt, Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1051)
         .await
         .unwrap();
-    let pool = database(dir.path()).await;
-    sqlx::query("CREATE TRIGGER remoteCostFailure BEFORE UPDATE OF OwnTokens ON AgentBudgetAccounts BEGIN SELECT RAISE(ABORT,'injected cost projection failure'); END").execute(&pool).await.unwrap();
-    let terminal = termination(&operation, Some(7));
-    store
-        .terminateGatewayOperation(id, &terminal, 1100)
+    let Pool = Database(Dir.path()).await;
+    sqlx::query("CREATE TRIGGER remoteCostFailure BEFORE UPDATE OF OwnTokens ON AgentBudgetAccounts BEGIN SELECT RAISE(ABORT,'injected cost projection failure'); END").execute(&Pool).await.unwrap();
+    let Terminal = Termination(&Operation, Some(7));
+    Store
+        .TerminateGatewayOperation(Id, &Terminal, 1100)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .journal("s", &operation.origin.runId)
-            .budgetState()
+        Store
+            .Journal("s", &Operation.Origin.RunId)
+            .BudgetState()
             .await
             .unwrap()
-            .reservedTokens,
+            .ReservedTokens,
         60
     );
-    assert!(store.gatewayResponse(id).await.unwrap().is_some());
+    assert!(Store.GatewayResponse(Id).await.unwrap().is_some());
     assert_eq!(
-        store.gatewayAttempt(id).await.unwrap().errorCode.as_deref(),
-        Some("gateway.accountingPending")
+        Store.GatewayAttempt(Id).await.unwrap().ErrorCode.as_deref(),
+        Some("Gateway.AccountingPending")
     );
     sqlx::query("DROP TRIGGER remoteCostFailure")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    store.recoverGatewayAttempts(1200).await.unwrap();
-    store.recoverGatewayAttempts(1300).await.unwrap();
-    store
-        .terminateGatewayOperation(id, &terminal, 1400)
+    Pool.close().await;
+    Store.RecoverGatewayAttempts(1200).await.unwrap();
+    Store.RecoverGatewayAttempts(1300).await.unwrap();
+    Store
+        .TerminateGatewayOperation(Id, &Terminal, 1400)
         .await
         .unwrap();
     assert_eq!(
-        store.gatewayAttempt(id).await.unwrap().state,
+        Store.GatewayAttempt(Id).await.unwrap().State,
         GatewayAttemptState::Settled
     );
-    let budget = store
-        .journal("s", &operation.origin.runId)
-        .budgetState()
+    let Budget = Store
+        .Journal("s", &Operation.Origin.RunId)
+        .BudgetState()
         .await
         .unwrap();
-    assert_eq!((budget.ownTokens, budget.reservedTokens), (7, 0));
+    assert_eq!((Budget.OwnTokens, Budget.ReservedTokens), (7, 0));
 }
 
 #[tokio::test]
-async fn workflowTerminalReceiptChargesItsRunOnceWithoutAddingTranscript() {
+async fn WorkflowTerminalReceiptChargesItsRunOnceWithoutAddingTranscript() {
     use ArmillaryCore::{AgentJournal, Control, SessionContext, Workflow::NodeContext};
-    let (dir, store, mut route) = setup("priority", false).await;
-    backgroundRoute(&store, &mut route).await;
-    let run = run(&store).await;
-    let pool = database(dir.path()).await;
+    let (Dir, Store, mut Route) = Setup("Priority", false).await;
+    BackgroundRoute(&Store, &mut Route).await;
+    let Run = Run(&Store).await;
+    let Pool = Database(Dir.path()).await;
     sqlx::query(
-        "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES(?,'remote-workflow','{}','none',1)",
+        "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES(?,'remote-workflow','{}','None',1)",
     )
-    .bind(&run.id)
-    .execute(&pool)
+    .bind(&Run.Id)
+    .execute(&Pool)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,ExecutionClass,State,Preview) VALUES('job','s',?,'remote-workflow','escapement','Workflow','running','{}')").bind(&run.id).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO WorkflowBudgets(JobId,MaxTurns,MaxOutputTokens) VALUES('job',8,8192)")
-        .execute(&pool)
+    sqlx::query("INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,ExecutionClass,State,Preview) VALUES('Job','s',?,'remote-workflow','Escapement','Workflow','Running','{}')").bind(&Run.Id).execute(&Pool).await.unwrap();
+    sqlx::query("INSERT INTO WorkflowBudgets(JobId,MaxTurns,MaxOutputTokens) VALUES('Job',8,8192)")
+        .execute(&Pool)
         .await
         .unwrap();
-    let node:WorkflowNode=serde_json::from_value(json!({"id":"brain","kind":"agent","config":{},"input":{"kind":"literal","value":null},"dependsOn":[],"timeoutSeconds":30,"maxAttempts":1})).unwrap();
-    let step = store
-        .beginWorkflowStep("s", "job", "nested/brain", &node, &json!(null), false)
+    let Node:WorkflowNode=serde_json::from_value(json!({"Id":"brain","Kind":"Agent","Config":{},"Input":{"Kind":"Literal","Value":null},"DependsOn":[],"TimeoutSeconds":30,"MaxAttempts":1})).unwrap();
+    let Step = Store
+        .BeginWorkflowStep("s", "Job", "nested/brain", &Node, &json!(null), false)
         .await
         .unwrap();
-    let context = NodeContext {
-        session: SessionContext {
-            worktreeId: None,
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            sessionId: "s".into(),
-            runId: run.id.clone(),
-            workspaceId: "w".into(),
-            snapshot: store.sessionSnapshot("s").await.unwrap(),
-            control: std::sync::Arc::new(Control::default()),
-            modelControls: None,
+    let Context = NodeContext {
+        Session: SessionContext {
+            WorktreeId: None,
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            SessionId: "s".into(),
+            RunId: Run.Id.clone(),
+            WorkspaceId: "w".into(),
+            Snapshot: Store.SessionSnapshot("s").await.unwrap(),
+            Control: std::sync::Arc::new(Control::default()),
+            ModelControls: None,
         },
-        workflowId: "job".into(),
-        nodeId: "brain".into(),
-        stepPath: "nested/brain".into(),
-        attempt: step.attempt,
-        deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(30),
+        WorkflowId: "Job".into(),
+        NodeId: "brain".into(),
+        StepPath: "nested/brain".into(),
+        Attempt: Step.Attempt,
+        Deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(30),
     };
-    let journal = store
-        .workflowJournal(context, None, json!({}))
+    let Journal = Store
+        .WorkflowJournal(Context, None, json!({}))
         .await
         .unwrap();
-    let reservation = journal.reserveModel(50).await.unwrap();
-    let mut call = spec(&route, "remote-workflow");
-    call.intent.owner = serde_json::from_value(
-        json!({"kind":"workflow","sessionId":"s","jobId":"job","stepId":"nested/brain"}),
+    let Reservation = Journal.ReserveModel(50).await.unwrap();
+    let mut Call = Spec(&Route, "remote-workflow");
+    Call.Intent.Owner = serde_json::from_value(
+        json!({"Kind":"Workflow","SessionId":"s","JobId":"Job","StepId":"nested/brain"}),
     )
     .unwrap();
-    call.intent.executionFence = journal.gatewayAuthority().fence;
-    let attempt = prepare(
-        &store,
-        &call,
+    Call.Intent.ExecutionFence = Journal.GatewayAuthority().Fence;
+    let Attempt = Prepare(
+        &Store,
+        &Call,
         None,
         Some(ExecutionReservation::Workflow(GatewayWorkflowBudgetRef {
-            sessionId: "s".into(),
-            jobId: "job".into(),
-            stepId: "nested/brain".into(),
-            reservationId: reservation.clone(),
-            reservedOutputTokens: 50,
+            SessionId: "s".into(),
+            JobId: "Job".into(),
+            StepId: "nested/brain".into(),
+            ReservationId: Reservation.clone(),
+            ReservedOutputTokens: 50,
         })),
     )
     .await
     .unwrap();
-    let target = &attempt.decision.target;
-    let (_, binding) = ArmillaryCore::Gateway::targetReference(&target.target);
-    let operation:ModelOperationResult = serde_json::from_value(json!({"kind":"operation","remoteId":"remote_workflow","state":"running","origin":{"version":"1","driver":target.driver,"instance":target.instance,"binding":binding,"model":target.model,"profile":target.profile,"format":"responsesItems","runId":run.id}})).unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+    let Target = &Attempt.Decision.Target;
+    let (_, Binding) = ArmillaryCore::Gateway::TargetReference(&Target.Target);
+    let Operation:ModelOperationResult = serde_json::from_value(json!({"Kind":"Operation","RemoteId":"remote_workflow","State":"Running","Origin":{"Version":"1","Driver":Target.Driver,"Instance":Target.Instance,"Binding":Binding,"Model":Target.Model,"Profile":Target.Profile,"Format":"responsesItems","RunId":Run.Id}})).unwrap();
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
         .await
         .unwrap();
-    store
-        .checkpointGatewayOperation(&attempt.attemptId, &operation, 1051)
+    Store
+        .CheckpointGatewayOperation(&Attempt.AttemptId, &Operation, 1051)
         .await
         .unwrap();
-    let access = store
-        .authorizeGatewayOperation(&attempt.attemptId, &journal.gatewayAuthority())
+    let Access = Store
+        .AuthorizeGatewayOperation(&Attempt.AttemptId, &Journal.GatewayAuthority())
         .await
         .unwrap();
     sqlx::query(
-        "UPDATE WorkflowSteps SET Attempt=Attempt+1 WHERE JobId='job' AND StepPath='nested/brain'",
+        "UPDATE WorkflowSteps SET Attempt=Attempt+1 WHERE JobId='Job' AND StepPath='nested/brain'",
     )
-    .execute(&pool)
+    .execute(&Pool)
     .await
     .unwrap();
     assert!(
-        store
-            .authorizeGatewayOperation(&attempt.attemptId, &journal.gatewayAuthority())
+        Store
+            .AuthorizeGatewayOperation(&Attempt.AttemptId, &Journal.GatewayAuthority())
             .await
             .is_err()
     );
-    let mut current = journal.gatewayAuthority();
-    current.fence.as_mut().unwrap().epoch += 1;
-    let resumed = store
-        .authorizeGatewayOperation(&attempt.attemptId, &current)
+    let mut Current = Journal.GatewayAuthority();
+    Current.Fence.as_mut().unwrap().Epoch += 1;
+    let Resumed = Store
+        .AuthorizeGatewayOperation(&Attempt.AttemptId, &Current)
         .await
         .unwrap();
-    assert_eq!(resumed.deadlineUnixMs, access.deadlineUnixMs);
-    assert_eq!(resumed.operation, access.operation);
-    sqlx::query("UPDATE Jobs SET CancelRequested=1,State='cancelled' WHERE Id='job'")
-        .execute(&pool)
+    assert_eq!(Resumed.DeadlineUnixMs, Access.DeadlineUnixMs);
+    assert_eq!(Resumed.Operation, Access.Operation);
+    sqlx::query("UPDATE Jobs SET CancelRequested=1,State='Cancelled' WHERE Id='Job'")
+        .execute(&Pool)
         .await
         .unwrap();
-    let terminal = termination(&operation, Some(7));
-    store
-        .terminateGatewayOperation(&attempt.attemptId, &terminal, 1100)
+    let Terminal = Termination(&Operation, Some(7));
+    Store
+        .TerminateGatewayOperation(&Attempt.AttemptId, &Terminal, 1100)
         .await
         .unwrap();
-    store
-        .terminateGatewayOperation(&attempt.attemptId, &terminal, 1200)
+    Store
+        .TerminateGatewayOperation(&Attempt.AttemptId, &Terminal, 1200)
         .await
         .unwrap();
-    assert_eq!(journal.state().await.unwrap().chargedTokens, 7);
+    assert_eq!(Journal.State().await.unwrap().ChargedTokens, 7);
     assert_eq!(
-        store
-            .journal("s", &run.id)
-            .budgetState()
+        Store
+            .Journal("s", &Run.Id)
+            .BudgetState()
             .await
             .unwrap()
-            .chargedTokens(),
+            .ChargedTokens(),
         7
     );
     assert!(
-        store
-            .workflowTranscript("s", "job", "nested/brain")
+        Store
+            .WorkflowTranscript("s", "Job", "nested/brain")
             .await
             .unwrap()
             .is_empty()
     );
     assert_eq!(
-        store
-            .gatewayAttempt(&attempt.attemptId)
+        Store
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Settled
     );
-    let result: Option<String> =
+    let Result: Option<String> =
         sqlx::query_scalar("SELECT Result FROM WorkflowActivities WHERE Id=?")
-            .bind(&reservation)
-            .fetch_one(&pool)
+            .bind(&Reservation)
+            .fetch_one(&Pool)
             .await
             .unwrap();
-    assert!(result.is_none());
-    pool.close().await;
+    assert!(Result.is_none());
+    Pool.close().await;
 }
 
 #[tokio::test]
-async fn completedRemoteCleanupRequiresCancellationAndNeverPublishesATurn() {
-    let (_dir, store, attempt, operation) = fixture().await;
-    let id = &attempt.attemptId;
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    store
-        .checkpointGatewayOperation(id, &operation, 1051)
+async fn CompletedRemoteCleanupRequiresCancellationAndNeverPublishesATurn() {
+    let (_Dir, Store, Attempt, Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1051)
         .await
         .unwrap();
-    let mut terminal = termination(&operation, Some(7));
-    terminal.state = "completed".into();
-    terminal.response = json!({"id":operation.remoteId,"status":"completed","output":[{"type":"function_call","name":"Read"}],"usage":{"outputTokens":7}}).to_string();
+    let mut Terminal = Termination(&Operation, Some(7));
+    Terminal.State = "Completed".into();
+    Terminal.Response = json!({"Id":Operation.RemoteId,"Status":"Completed","Output":[{"type":"function_call","Name":"Read"}],"Usage":{"OutputTokens":7}}).to_string();
     assert!(
-        store
-            .terminateGatewayOperation(id, &terminal, 1100)
+        Store
+            .TerminateGatewayOperation(Id, &Terminal, 1100)
             .await
             .is_err()
     );
-    assert!(store.gatewayResponse(id).await.unwrap().is_none());
-    store
-        .requestRunCancel(&operation.origin.runId)
+    assert!(Store.GatewayResponse(Id).await.unwrap().is_none());
+    Store
+        .RequestRunCancel(&Operation.Origin.RunId)
         .await
         .unwrap();
-    store
-        .terminateGatewayOperation(id, &terminal, 1100)
+    Store
+        .TerminateGatewayOperation(Id, &Terminal, 1100)
         .await
         .unwrap();
-    let accepted = store.gatewayResponse(id).await.unwrap().unwrap();
-    assert!(ArmillaryCore::ModelOutcome::fromReceipt(&accepted.payload).is_err());
+    let Accepted = Store.GatewayResponse(Id).await.unwrap().unwrap();
+    assert!(ArmillaryCore::ModelOutcome::FromReceipt(&Accepted.Payload).is_err());
     assert_eq!(
-        store
-            .journal("s", &operation.origin.runId)
-            .budgetState()
+        Store
+            .Journal("s", &Operation.Origin.RunId)
+            .BudgetState()
             .await
             .unwrap()
-            .ownTokens,
+            .OwnTokens,
         7
     );
     assert!(
-        store
-            .journal("s", &operation.origin.runId)
-            .messages()
+        Store
+            .Journal("s", &Operation.Origin.RunId)
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .all(|message| message.role != "assistant")
+            .all(|Message| Message.Role != "Assistant")
     );
 }
 
 #[tokio::test]
-async fn remoteRetrievalAuthoritySurvivesUncertainRecoveryWithoutNewBudgetOrSendMarker() {
-    let (_dir, store, attempt, operation) = fixture().await;
-    let id = &attempt.attemptId;
-    let call = store.gatewayCall(&attempt.callId).await.unwrap();
-    let authority = DispatchAuthority {
-        owner: call.spec.intent.owner,
-        fence: None,
+async fn RemoteRetrievalAuthoritySurvivesUncertainRecoveryWithoutNewBudgetOrSendMarker() {
+    let (_Dir, Store, Attempt, Operation) = Fixture().await;
+    let Id = &Attempt.AttemptId;
+    let Call = Store.GatewayCall(&Attempt.CallId).await.unwrap();
+    let Authority = DispatchAuthority {
+        Owner: Call.Spec.Intent.Owner,
+        Fence: None,
     };
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
     assert!(
-        store
-            .authorizeGatewayOperation(id, &authority)
+        Store
+            .AuthorizeGatewayOperation(Id, &Authority)
             .await
             .is_err()
     );
-    store
-        .checkpointGatewayOperation(id, &operation, 1051)
+    Store
+        .CheckpointGatewayOperation(Id, &Operation, 1051)
         .await
         .unwrap();
-    let before = store
-        .journal("s", &operation.origin.runId)
-        .budgetState()
+    let Before = Store
+        .Journal("s", &Operation.Origin.RunId)
+        .BudgetState()
         .await
         .unwrap();
-    let access = store
-        .authorizeGatewayOperation(id, &authority)
+    let Access = Store
+        .AuthorizeGatewayOperation(Id, &Authority)
         .await
         .unwrap();
     assert_eq!(
-        access.deadlineUnixMs,
-        before.deadlineAt.timestamp_millis() as u64
+        Access.DeadlineUnixMs,
+        Before.DeadlineAt.timestamp_millis() as u64
     );
-    store.recoverGatewayAttempts(1100).await.unwrap();
+    Store.RecoverGatewayAttempts(1100).await.unwrap();
     assert_eq!(
-        store.gatewayAttempt(id).await.unwrap().state,
+        Store.GatewayAttempt(Id).await.unwrap().State,
         GatewayAttemptState::Uncertain
     );
-    let resumed = store
-        .authorizeGatewayOperation(id, &authority)
+    let Resumed = Store
+        .AuthorizeGatewayOperation(Id, &Authority)
         .await
         .unwrap();
-    assert_eq!(resumed.operation.operation, operation);
-    assert_eq!(resumed.deadlineUnixMs, access.deadlineUnixMs);
-    assert!(!store.dispatchGatewayAttempt(id, 1200).await.unwrap());
-    let after = store
-        .journal("s", &operation.origin.runId)
-        .budgetState()
+    assert_eq!(Resumed.Operation.Operation, Operation);
+    assert_eq!(Resumed.DeadlineUnixMs, Access.DeadlineUnixMs);
+    assert!(!Store.DispatchGatewayAttempt(Id, 1200).await.unwrap());
+    let After = Store
+        .Journal("s", &Operation.Origin.RunId)
+        .BudgetState()
         .await
         .unwrap();
     assert_eq!(
-        (after.turns, after.reservedTokens, after.deadlineAt),
-        (before.turns, before.reservedTokens, before.deadlineAt)
+        (After.Turns, After.ReservedTokens, After.DeadlineAt),
+        (Before.Turns, Before.ReservedTokens, Before.DeadlineAt)
     );
-    store
-        .cancelGatewayOperation(id, "ownerCancelled", 1200)
+    Store
+        .CancelGatewayOperation(Id, "OwnerCancelled", 1200)
         .await
         .unwrap();
     assert!(
-        store
-            .authorizeGatewayOperation(id, &authority)
+        Store
+            .AuthorizeGatewayOperation(Id, &Authority)
             .await
             .is_err()
     );
 }
 
 #[tokio::test]
-async fn originalInputDeadlineAndOwnerAreRequiredForRemoteRetrieval() {
-    for mutation in ["source", "deadline", "owner", "cancel", "disabled"] {
-        let (dir, store, attempt, operation) = fixture().await;
-        let id = &attempt.attemptId;
-        let call = store.gatewayCall(&attempt.callId).await.unwrap();
-        let mut authority = DispatchAuthority {
-            owner: call.spec.intent.owner,
-            fence: None,
+async fn OriginalInputDeadlineAndOwnerAreRequiredForRemoteRetrieval() {
+    for Mutation in ["source", "deadline", "owner", "Cancel", "Disabled"] {
+        let (Dir, Store, Attempt, Operation) = Fixture().await;
+        let Id = &Attempt.AttemptId;
+        let Call = Store.GatewayCall(&Attempt.CallId).await.unwrap();
+        let mut Authority = DispatchAuthority {
+            Owner: Call.Spec.Intent.Owner,
+            Fence: None,
         };
-        store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-        store
-            .checkpointGatewayOperation(id, &operation, 1051)
+        Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+        Store
+            .CheckpointGatewayOperation(Id, &Operation, 1051)
             .await
             .unwrap();
-        match mutation {
-            "source" => store
-                .journal("s", &operation.origin.runId)
-                .appendMessage(&textMessage("user", "changed source"))
+        match Mutation {
+            "source" => Store
+                .Journal("s", &Operation.Origin.RunId)
+                .AppendMessage(&TextMessage("User", "changed source"))
                 .await
                 .unwrap(),
             "deadline" => {
-                let pool = database(dir.path()).await;
+                let Pool = Database(Dir.path()).await;
                 sqlx::query("UPDATE GatewayOperationContexts SET DeadlineMs=1 WHERE AttemptId=?")
-                    .bind(id)
-                    .execute(&pool)
+                    .bind(Id)
+                    .execute(&Pool)
                     .await
                     .unwrap();
-                pool.close().await;
+                Pool.close().await;
             }
             "owner" => {
-                if let GatewayCallOwner::Run(owner) = &mut authority.owner {
-                    owner.runId = "foreign".into();
+                if let GatewayCallOwner::Run(Owner) = &mut Authority.Owner {
+                    Owner.RunId = "foreign".into();
                 }
             }
-            "disabled" => {
-                let mut route = call.spec.route.as_ref().unwrap().route.clone();
-                route.revision += 1;
-                route.enabled = false;
-                store
-                    .publishGatewayConfiguration(&publish(
+            "Disabled" => {
+                let mut Route = Call.Spec.Route.as_ref().unwrap().Route.clone();
+                Route.Revision += 1;
+                Route.Enabled = false;
+                Store
+                    .PublishGatewayConfiguration(&Publish(
                         "disable-operation-route",
-                        "routes",
-                        json!(route),
+                        "Routes",
+                        json!(Route),
                     ))
                     .await
                     .unwrap();
             }
-            "cancel" => store
-                .requestRunCancel(&operation.origin.runId)
+            "Cancel" => Store
+                .RequestRunCancel(&Operation.Origin.RunId)
                 .await
                 .unwrap(),
             _ => unreachable!(),
         }
         assert!(
-            store
-                .authorizeGatewayOperation(id, &authority)
+            Store
+                .AuthorizeGatewayOperation(Id, &Authority)
                 .await
                 .is_err(),
-            "{mutation}"
+            "{Mutation}"
         );
         assert_eq!(
-            store.gatewayAttempt(id).await.unwrap().state,
+            Store.GatewayAttempt(Id).await.unwrap().State,
             GatewayAttemptState::Dispatched
         );
-        assert!(store.gatewayResponse(id).await.unwrap().is_none());
+        assert!(Store.GatewayResponse(Id).await.unwrap().is_none());
     }
 }
 
 #[tokio::test]
-async fn sourceDriftBeforeTransportBlocksQueuedAndMarkedBackgroundRequests() {
-    for marked in [false, true] {
-        let (_dir, store, attempt, operation) = fixture().await;
-        if marked {
-            store
-                .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+async fn SourceDriftBeforeTransportBlocksQueuedAndMarkedBackgroundRequests() {
+    for Marked in [false, true] {
+        let (_Dir, Store, Attempt, Operation) = Fixture().await;
+        if Marked {
+            Store
+                .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
                 .await
                 .unwrap();
         }
-        store
-            .journal("s", &operation.origin.runId)
-            .appendMessage(&textMessage("user", "different context"))
+        Store
+            .Journal("s", &Operation.Origin.RunId)
+            .AppendMessage(&TextMessage("User", "different context"))
             .await
             .unwrap();
-        let error = if marked {
-            store
-                .checkGatewayDispatch(&attempt.attemptId)
+        let Error = if Marked {
+            Store
+                .CheckGatewayDispatch(&Attempt.AttemptId)
                 .await
                 .unwrap_err()
         } else {
-            store
-                .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+            Store
+                .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
                 .await
                 .unwrap_err()
         };
-        assert_eq!(error.code, "model.operationContext");
-        let saved = store.gatewayAttempt(&attempt.attemptId).await.unwrap();
+        assert_eq!(Error.Code, "Model.OperationContext");
+        let Saved = Store.GatewayAttempt(&Attempt.AttemptId).await.unwrap();
         assert_eq!(
-            saved.state,
-            if marked {
+            Saved.State,
+            if Marked {
                 GatewayAttemptState::Dispatched
             } else {
                 GatewayAttemptState::Prepared
             }
         );
-        assert_eq!(saved.dispatchedAtUnixMs.is_some(), marked);
+        assert_eq!(Saved.DispatchedAtUnixMs.is_some(), Marked);
     }
 }
 
 #[tokio::test]
-async fn frozenRemoteInputRoundTripsNativeOptionsAndCannotBeReplacedAfterDispatch() {
+async fn FrozenRemoteInputRoundTripsNativeOptionsAndCannotBeReplacedAfterDispatch() {
     use ArmillaryCore::{
-        Control, SessionContext, Gateway::Operations::RemoteModelRequest, Inference::ModelRequest,
+        Control, Gateway::Operations::RemoteModelRequest, Inference::ModelRequest, SessionContext,
     };
-    let (dir, store, initial, operation) = fixture().await;
-    let mut call = store.gatewayCall(&initial.callId).await.unwrap().spec;
-    call.intent.callId = "freeze-original-request".into();
-    let mut context = SessionContext {
-        worktreeId: None,
-        sessionId: "s".into(),
-        runId: operation.origin.runId.clone(),
-        workspaceId: "w".into(),
-        snapshot: store.sessionSnapshot("s").await.unwrap(),
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        control: std::sync::Arc::new(Control::default()),
-        modelControls: Some(
+    let (Dir, Store, Initial, Operation) = Fixture().await;
+    let mut Call = Store.GatewayCall(&Initial.CallId).await.unwrap().Spec;
+    Call.Intent.CallId = "freeze-original-request".into();
+    let mut Context = SessionContext {
+        WorktreeId: None,
+        SessionId: "s".into(),
+        RunId: Operation.Origin.RunId.clone(),
+        WorkspaceId: "w".into(),
+        Snapshot: Store.SessionSnapshot("s").await.unwrap(),
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        Control: std::sync::Arc::new(Control::default()),
+        ModelControls: Some(
             serde_json::from_value(
-                json!({"parameters":{"future_native_option":{"opaque":[1,null,"exact"]}}}),
+                json!({"Parameters":{"future_native_option":{"opaque":[1,null,"exact"]}}}),
             )
             .unwrap(),
         ),
     };
-    context.snapshot.binding.recipe = Some(serde_json::from_value(json!({"version":"1","profile":"agent","requestOptions":{"headers":{"x-fixture":{"value":"unchanged"}},"query":[{"name":"native_option","value":{"value":"original"}}]}})).unwrap());
-    let messages = vec![textMessage("user", "original native input")];
-    let request = RemoteModelRequest::capture(ModelRequest {
-        context: &context,
-        messages: &messages,
-        tools: &[],
-        remainingTokens: 20,
+    Context.Snapshot.Binding.Recipe = Some(serde_json::from_value(json!({"Version":"1","Profile":"Agent","RequestOptions":{"Headers":{"x-fixture":{"Value":"Unchanged"}},"Query":[{"Name":"native_option","Value":{"Value":"original"}}]}})).unwrap());
+    let Messages = vec![TextMessage("User", "original native input")];
+    let Request = RemoteModelRequest::Capture(ModelRequest {
+        Context: &Context,
+        Messages: &Messages,
+        Tools: &[],
+        RemainingTokens: 20,
     });
-    call.intent.requestDigest = request.inputDigest();
-    let attempt = prepare(
-        &store,
-        &call,
+    Call.Intent.RequestDigest = Request.InputDigest();
+    let Attempt = Prepare(
+        &Store,
+        &Call,
         None,
         Some(ExecutionReservation::ReserveRun {
-            kind: SamplingKind::Main,
-            tokens: 20,
+            Kind: SamplingKind::Main,
+            Tokens: 20,
         }),
     )
     .await
     .unwrap();
-    let id = &attempt.attemptId;
-    let mut changed = request.clone();
-    changed.messages[0].blocks[0].text = Some("different input".into());
+    let Id = &Attempt.AttemptId;
+    let mut Changed = Request.clone();
+    Changed.Messages[0].Blocks[0].Text = Some("different input".into());
     assert!(
-        store
-            .bindGatewayOperationRequest(id, &changed)
+        Store
+            .BindGatewayOperationRequest(Id, &Changed)
             .await
             .is_err()
     );
-    store
-        .bindGatewayOperationRequest(id, &request)
+    Store
+        .BindGatewayOperationRequest(Id, &Request)
         .await
         .unwrap();
-    store
-        .bindGatewayOperationRequest(id, &request)
+    Store
+        .BindGatewayOperationRequest(Id, &Request)
         .await
         .unwrap();
     assert_eq!(
-        store.gatewayOperationRequest(id).await.unwrap(),
-        request.clone()
+        Store.GatewayOperationRequest(Id).await.unwrap(),
+        Request.clone()
     );
     // Internal tool disablement is not in the input hash, but it is
     // still part of the immutable full request and cannot be toggled on recovery.
-    changed = request.clone();
-    changed.toolsDisabled = true;
-    assert_eq!(changed.inputDigest(), request.inputDigest());
+    Changed = Request.clone();
+    Changed.ToolsDisabled = true;
+    assert_eq!(Changed.InputDigest(), Request.InputDigest());
     assert!(
-        store
-            .bindGatewayOperationRequest(id, &changed)
+        Store
+            .BindGatewayOperationRequest(Id, &Changed)
             .await
             .is_err()
     );
-    store.dispatchGatewayAttempt(id, 1050).await.unwrap();
-    store
-        .bindGatewayOperationRequest(id, &request)
+    Store.DispatchGatewayAttempt(Id, 1050).await.unwrap();
+    Store
+        .BindGatewayOperationRequest(Id, &Request)
         .await
         .unwrap();
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    let saved = store.gatewayOperationRequest(id).await.unwrap();
-    assert_eq!(saved, request);
-    let control = std::sync::Arc::new(Control::default());
-    let restored = saved.context(control.clone());
-    assert!(std::sync::Arc::ptr_eq(&restored.control, &control));
-    assert_eq!(saved.modelControls, context.modelControls);
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Saved = Store.GatewayOperationRequest(Id).await.unwrap();
+    assert_eq!(Saved, Request);
+    let Control = std::sync::Arc::new(Control::default());
+    let Restored = Saved.Context(Control.clone());
+    assert!(std::sync::Arc::ptr_eq(&Restored.Control, &Control));
+    assert_eq!(Saved.ModelControls, Context.ModelControls);
     assert_eq!(
-        saved.snapshot.binding.recipe,
-        context.snapshot.binding.recipe
+        Saved.Snapshot.Binding.Recipe,
+        Context.Snapshot.Binding.Recipe
     );
-    assert_eq!(saved.messages, messages);
+    assert_eq!(Saved.Messages, Messages);
     assert_eq!(
-        store
-            .gatewayOperationRequest(&initial.attemptId)
+        Store
+            .GatewayOperationRequest(&Initial.AttemptId)
             .await
             .unwrap_err()
-            .code,
-        "model.operationContext"
+            .Code,
+        "Model.OperationContext"
     );
     // A dispatched attempt cannot acquire an input after send.
-    store
-        .dispatchGatewayAttempt(&initial.attemptId, 1050)
+    Store
+        .DispatchGatewayAttempt(&Initial.AttemptId, 1050)
         .await
         .unwrap();
     assert!(
-        store
-            .bindGatewayOperationRequest(&initial.attemptId, &request)
+        Store
+            .BindGatewayOperationRequest(&Initial.AttemptId, &Request)
             .await
             .is_err()
     );

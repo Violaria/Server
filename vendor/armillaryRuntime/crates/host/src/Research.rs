@@ -1,86 +1,86 @@
 //! Host-owned network authority and frozen research configuration.
 use crate::*;
-use ArmillaryCore::{digest, Research::WebSearchProvider, StableJson};
+use ArmillaryCore::{Digest, Research::WebSearchProvider, StableJson};
 use ArmillaryDrivers::Research::{
+    Network::{Egress, Network, ParseUrl, Scope},
     SearchProviders,
-    Network::{Egress, Network, Scope, parseUrl},
 };
 
 pub(crate) struct Research {
-    pub(crate) providers: SearchProviders,
-    pub(crate) reader: ArmillaryDrivers::Research::PageReader,
-    pub(crate) descriptions: BTreeMap<String, String>,
-    egressDigests: BTreeMap<String, String>,
+    pub(crate) Providers: SearchProviders,
+    pub(crate) Reader: ArmillaryDrivers::Research::PageReader,
+    pub(crate) Descriptions: BTreeMap<String, String>,
+    EgressDigests: BTreeMap<String, String>,
 }
 
-pub(crate) fn validateEgress(
-    egress: &BTreeMap<String, Egress>,
-    secrets: &BTreeMap<String, PathBuf>,
+pub(crate) fn ValidateEgress(
+    Egress: &BTreeMap<String, Egress>,
+    Secrets: &BTreeMap<String, PathBuf>,
 ) -> Result<()> {
-    if egress.len() > 32
-        || StableJson::toVec(egress).expect("config").len() > crate::Limits::RESEARCH_EGRESS_BYTES
+    if Egress.len() > 32
+        || StableJson::ToVec(Egress).expect("config").len() > crate::Limits::ResearchEgressBytes
     {
-        return Err(Fault::new(
-            "research.egressConfig",
+        return Err(Fault::New(
+            "Research.EgressConfig",
             "Research egress configuration exceeds limits",
         ));
     }
-    for (key, value) in egress {
-        if key.is_empty()
-            || key.len() > 64
-            || !key
+    for (Key, Value) in Egress {
+        if Key.is_empty()
+            || Key.len() > 64
+            || !Key
                 .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+                .all(|Byte| Byte.is_ascii_alphanumeric() || b"_-".contains(&Byte))
         {
-            return Err(Fault::new(
-                "research.egressConfig",
+            return Err(Fault::New(
+                "Research.EgressConfig",
                 "Invalid research egress reference",
             ));
         }
-        Network::new(value.clone(), secrets.clone())?;
+        Network::New(Value.clone(), Secrets.clone())?;
     }
     Ok(())
 }
 
 impl Research {
-    pub fn new(config: &HostConfig, additional: Vec<Arc<dyn WebSearchProvider>>) -> Result<Self> {
-        let mut providers = SearchProviders::default();
-        let builtIn = ArmillaryDrivers::Research::builtIn(&config.researchEgress, &config.secrets)?;
-        for provider in builtIn.into_iter().chain(additional) {
-            providers.register(provider)?;
+    pub fn New(Config: &HostConfig, Additional: Vec<Arc<dyn WebSearchProvider>>) -> Result<Self> {
+        let mut Providers = SearchProviders::default();
+        let BuiltIn = ArmillaryDrivers::Research::BuiltIn(&Config.ResearchEgress, &Config.Secrets)?;
+        for Provider in BuiltIn.into_iter().chain(Additional) {
+            Providers.Register(Provider)?;
         }
-        let egressDigests = config
-            .researchEgress
+        let EgressDigests = Config
+            .ResearchEgress
             .iter()
-            .map(|(key, value)| {
+            .map(|(Key, Value)| {
                 // Secret reference names are frozen, contents may rotate independently.
                 (
-                    key.clone(),
-                    digest(&StableJson::toVec(value).expect("config")),
+                    Key.clone(),
+                    Digest(&StableJson::ToVec(Value).expect("config")),
                 )
             })
             .collect();
         Ok(Self {
-            providers,
-            reader: ArmillaryDrivers::Research::PageReader::new(
-                &config.researchEgress,
-                config.secrets.clone(),
+            Providers,
+            Reader: ArmillaryDrivers::Research::PageReader::New(
+                &Config.ResearchEgress,
+                Config.Secrets.clone(),
             )?,
-            descriptions: config
-                .toolDescriptions
+            Descriptions: Config
+                .ToolDescriptions
                 .iter()
-                .filter(|(key, _)| crate::ResearchTools::owns(key))
-                .map(|(key, value)| (key.clone(), value.clone()))
+                .filter(|(Key, _)| crate::ResearchTools::Owns(Key))
+                .map(|(Key, Value)| (Key.clone(), Value.clone()))
                 .collect(),
-            egressDigests,
+            EgressDigests,
         })
     }
 
-    pub fn capabilities(&self) -> ResearchCapabilities {
+    pub fn Capabilities(&self) -> ResearchCapabilities {
         ResearchCapabilities {
-            providers: self.providers.manifests(),
-            readerId: "htmlText".into(),
-            mediaTypes: [
+            Providers: self.Providers.Manifests(),
+            ReaderId: "htmlText".into(),
+            MediaTypes: [
                 "text/html",
                 "text/plain",
                 "text/markdown",
@@ -88,185 +88,189 @@ impl Research {
             ]
             .map(str::to_owned)
             .to_vec(),
-            configKinds: ["researchScopes", "searchInstances", "searchRecipes"]
+            ConfigKinds: ["ResearchScopes", "SearchInstances", "SearchRecipes"]
                 .into_iter()
-                .map(|kind| {
-                    let wire = ArmillaryCore::Configuration::wireType(kind)
+                .map(|Kind| {
+                    let Wire = ArmillaryCore::Configuration::WireType(Kind)
                         .expect("the Protocol registers every research kind");
-                    (kind.into(), wire.into())
+                    (Kind.into(), Wire.into())
                 })
                 .collect(),
-            egressRefs: self.egressDigests.keys().cloned().collect(),
-            collectionAvailable: Some(true),
-            sessionToolsAvailable: !self.descriptions.is_empty(),
-            tools: Some(self.descriptions.keys().cloned().collect()),
+            EgressRefs: self.EgressDigests.keys().cloned().collect(),
+            CollectionAvailable: Some(true),
+            SessionToolsAvailable: !self.Descriptions.is_empty(),
+            Tools: Some(self.Descriptions.keys().cloned().collect()),
         }
     }
 
-    pub fn validateScope(&self, scope: &ResearchScope) -> Result<()> {
-        ValidateDocument("ResearchScope", &json!(scope))
-            .map_err(|error| Fault::new("research.scope", error))?;
-        if !self.egressDigests.contains_key(&scope.egressRef) {
-            return Err(Fault::new(
-                "research.egressMissing",
+    pub fn ValidateScope(&self, Scope: &ResearchScope) -> Result<()> {
+        ValidateDocument("ResearchScope", &json!(Scope))
+            .map_err(|Error| Fault::New("Research.Scope", Error))?;
+        if !self.EgressDigests.contains_key(&Scope.EgressRef) {
+            return Err(Fault::New(
+                "Research.EgressMissing",
                 "Research egress is unavailable in this Host",
             ));
         }
-        if scope.allowedPorts.is_empty() || (!scope.publicWeb && scope.allowedOrigins.is_empty()) {
-            return Err(Fault::new(
-                "research.scope",
+        if Scope.AllowedPorts.is_empty() || (!Scope.PublicWeb && Scope.AllowedOrigins.is_empty()) {
+            return Err(Fault::New(
+                "Research.Scope",
                 "Network scope must authorize at least one destination and port",
             ));
         }
-        for origin in &scope.allowedOrigins {
-            let url = parseUrl(origin)?;
-            if url.origin().ascii_serialization() != *origin {
-                return Err(Fault::new(
-                    "research.scope",
+        for Origin in &Scope.AllowedOrigins {
+            let Url = ParseUrl(Origin)?;
+            if Url.origin().ascii_serialization() != *Origin {
+                return Err(Fault::New(
+                    "Research.Scope",
                     "Allowed destinations must be canonical origins",
                 ));
             }
-            Scope::from(scope).validateUrl(&url)?;
+            Scope::from(Scope).ValidateUrl(&Url)?;
         }
         Ok(())
     }
 
-    pub fn validateInstance(
+    pub fn ValidateInstance(
         &self,
-        instance: &WebSearchInstance,
-        scope: &ResearchScope,
+        Instance: &WebSearchInstance,
+        Scope: &ResearchScope,
     ) -> Result<()> {
-        self.validateScope(scope)?;
-        self.providers
-            .get(&instance.provider)?
-            .validateInstance(instance, scope)
+        self.ValidateScope(Scope)?;
+        self.Providers
+            .Get(&Instance.Provider)?
+            .ValidateInstance(Instance, Scope)
     }
 
-    pub fn validateSearch(&self, search: &ResolvedWebSearch) -> Result<()> {
-        self.validateInstance(&search.instance, &search.scope)?;
-        self.providers
-            .get(&search.instance.provider)?
-            .validate(search)
+    pub fn ValidateSearch(&self, Search: &ResolvedWebSearch) -> Result<()> {
+        self.ValidateInstance(&Search.Instance, &Search.Scope)?;
+        self.Providers
+            .Get(&Search.Instance.Provider)?
+            .Validate(Search)
     }
 
-    fn digests(&self, snapshot: &ResearchSnapshot) -> Result<BTreeMap<String, String>> {
-        snapshot
-            .search
+    fn Digests(&self, Snapshot: &ResearchSnapshot) -> Result<BTreeMap<String, String>> {
+        Snapshot
+            .Search
             .values()
-            .map(|search| &search.scope)
-            .chain(snapshot.fetchScope.iter())
-            .map(|scope| {
-                let digest = self.egressDigests.get(&scope.egressRef).ok_or_else(|| {
-                    Fault::new(
-                        "research.egressMissing",
+            .map(|Search| &Search.Scope)
+            .chain(Snapshot.FetchScope.iter())
+            .map(|Scope| {
+                let Digest = self.EgressDigests.get(&Scope.EgressRef).ok_or_else(|| {
+                    Fault::New(
+                        "Research.EgressMissing",
                         "Pinned research egress is unavailable",
                     )
                 })?;
-                Ok((scope.egressRef.clone(), digest.clone()))
+                Ok((Scope.EgressRef.clone(), Digest.clone()))
             })
             .collect()
     }
 
-    pub fn pin(&self, snapshot: &mut SessionSnapshot) -> Result<()> {
-        if let Some(research) = &mut snapshot.research {
-            research.egressDigests = self.digests(research)?;
+    pub fn Pin(&self, Snapshot: &mut SessionSnapshot) -> Result<()> {
+        if let Some(Research) = &mut Snapshot.Research {
+            Research.EgressDigests = self.Digests(Research)?;
         }
-        self.validateSnapshot(snapshot)
+        self.ValidateSnapshot(Snapshot)
     }
 
-    pub fn validateSnapshot(&self, snapshot: &SessionSnapshot) -> Result<()> {
-        match (&snapshot.recipe.research, &snapshot.research) {
+    pub fn ValidateSnapshot(&self, Snapshot: &SessionSnapshot) -> Result<()> {
+        match (&Snapshot.Recipe.Research, &Snapshot.Research) {
             (None, None) => Ok(()),
-            (Some(binding), Some(resolved)) => self.validateBinding(binding, resolved),
-            _ => Err(Fault::new(
-                "research.binding",
+            (Some(Binding), Some(Resolved)) => self.ValidateBinding(Binding, Resolved),
+            _ => Err(Fault::New(
+                "Research.Binding",
                 "Research binding and snapshot do not agree",
             )),
         }
     }
 
-    pub fn validateBinding(
+    pub fn ValidateBinding(
         &self,
-        binding: &ResearchBinding,
-        resolved: &ResearchSnapshot,
+        Binding: &ResearchBinding,
+        Resolved: &ResearchSnapshot,
     ) -> Result<()> {
-        ValidateDocument("ResearchBinding", &json!(binding))
-            .map_err(|error| Fault::new("research.binding", error))?;
-        ValidateDocument("ResearchSnapshot", &json!(resolved))
-            .map_err(|error| Fault::new("research.binding", error))?;
-        if (binding.search.is_empty() && binding.fetchScope.is_none())
-            || binding.search.len() != resolved.search.len()
+        ValidateDocument("ResearchBinding", &json!(Binding))
+            .map_err(|Error| Fault::New("Research.Binding", Error))?;
+        ValidateDocument("ResearchSnapshot", &json!(Resolved))
+            .map_err(|Error| Fault::New("Research.Binding", Error))?;
+        if (Binding.Search.is_empty() && Binding.FetchScope.is_none())
+            || Binding.Search.len() != Resolved.Search.len()
         {
-            return Err(Fault::new(
-                "research.binding",
+            return Err(Fault::New(
+                "Research.Binding",
                 "Research binding must have an exact nonempty dependency closure",
             ));
         }
-        for (alias, reference) in &binding.search {
-            let search = resolved.search.get(alias).ok_or_else(|| {
-                Fault::new("research.binding", "Pinned search binding is missing")
+        for (Alias, Reference) in &Binding.Search {
+            let Search = Resolved.Search.get(Alias).ok_or_else(|| {
+                Fault::New("Research.Binding", "Pinned search binding is missing")
             })?;
-            if search.recipe.id != reference.id || search.recipe.revision != reference.revision {
-                return Err(Fault::new(
-                    "research.binding",
+            // A reference by ID, as a configuration holds it, matches every revision.
+            if Search.Recipe.Id != Reference.Id
+                || (Reference.Resolved() && Search.Recipe.Revision != Reference.Revision)
+            {
+                return Err(Fault::New(
+                    "Research.Binding",
                     "Pinned search recipe revision does not match",
                 ));
             }
-            self.validateSearch(search)?;
+            self.ValidateSearch(Search)?;
         }
-        match (&binding.fetchScope, &resolved.fetchScope) {
-            (Some(reference), Some(scope))
-                if reference.id == scope.id && reference.revision == scope.revision =>
+        match (&Binding.FetchScope, &Resolved.FetchScope) {
+            (Some(Reference), Some(Scope))
+                if Reference.Id == Scope.Id
+                    && (!Reference.Resolved() || Reference.Revision == Scope.Revision) =>
             {
-                self.validateScope(scope)?
+                self.ValidateScope(Scope)?
             }
             (None, None) => {}
             _ => {
-                return Err(Fault::new(
-                    "research.binding",
+                return Err(Fault::New(
+                    "Research.Binding",
                     "Pinned page scope does not match",
                 ));
             }
         }
-        if resolved.egressDigests != self.digests(resolved)? {
-            return Err(Fault::new(
-                "research.egressChanged",
+        if Resolved.EgressDigests != self.Digests(Resolved)? {
+            return Err(Fault::New(
+                "Research.EgressChanged",
                 "Pinned research egress changed; create a new Session with the intended policy",
             ));
         }
         Ok(())
     }
 
-    pub fn pinBinding(
+    pub fn PinBinding(
         &self,
-        binding: &ResearchBinding,
-        resolved: &mut ResearchSnapshot,
+        Binding: &ResearchBinding,
+        Resolved: &mut ResearchSnapshot,
     ) -> Result<()> {
-        resolved.egressDigests = self.digests(resolved)?;
-        self.validateBinding(binding, resolved)
+        Resolved.EgressDigests = self.Digests(Resolved)?;
+        self.ValidateBinding(Binding, Resolved)
     }
 }
 
 impl Host {
-    pub fn researchCapabilities(&self) -> ResearchCapabilities {
-        self.research.capabilities()
+    pub fn ResearchCapabilities(&self) -> ResearchCapabilities {
+        self.Research.Capabilities()
     }
 }
 
 impl Host {
-    pub async fn collectResearchPage(
+    pub async fn CollectResearchPage(
         &self,
-        caller: &Caller,
-        request: ResearchCollectRequest,
+        Caller: &Caller,
+        Request: ResearchCollectRequest,
     ) -> Result<ResearchCollectReceipt> {
-        ValidateDocument("ResearchCollectRequest", &json!(request))
-            .map_err(|error| Fault::new("research.collection", error))?;
-        let session = self.reach(caller, &request.sessionId).await?;
-        let archive = self
-            .memoryArchiveConfig(&request.archive, &session.workspaceId)
+        ValidateDocument("ResearchCollectRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Research.Collection", Error))?;
+        let Session = self.Reach(Caller, &Request.SessionId).await?;
+        let Archive = self
+            .MemoryArchiveConfig(&Request.Archive, &Session.WorkspaceId)
             .await?;
-        self.store
-            .collectResearchPage(&archive, &session.workspaceId, &request)
+        self.Store
+            .CollectResearchPage(&Archive, &Session.WorkspaceId, &Request)
             .await
     }
 }

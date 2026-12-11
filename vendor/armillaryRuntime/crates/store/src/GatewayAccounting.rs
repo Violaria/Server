@@ -1,6 +1,6 @@
 //! Durable inference identity and admission. No provider request is made here.
 use super::*;
-use ArmillaryCore::Gateway::{Amount::Amount, invalid, Kinds, Ledger::*, Snapshot::*};
+use ArmillaryCore::Gateway::{Amount::Amount, Invalid, Kinds, Ledger::*, Snapshot::*};
 mod Accounting;
 mod Candidates;
 mod Execution;
@@ -20,764 +20,764 @@ pub(crate) mod Selection;
 mod Selectors;
 mod Settlement;
 
-fn bounded<T: serde::Serialize>(value: &T, maximum: usize) -> Result<String> {
-    let body = encode(value)?;
-    if body.len() > maximum {
-        return Err(invalid("Gateway record exceeds its byte limit"));
+fn Bounded<T: serde::Serialize>(Value: &T, Maximum: usize) -> Result<String> {
+    let Body = Encode(Value)?;
+    if Body.len() > Maximum {
+        return Err(Invalid("Gateway record exceeds its byte limit"));
     }
-    Ok(body)
+    Ok(Body)
 }
-async fn callTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    id: &str,
+async fn CallTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
 ) -> Result<CallRecord> {
-    let body: Option<String> = sqlx::query_scalar("SELECT Body FROM GatewayCalls WHERE Id=?")
-        .bind(id)
-        .fetch_optional(&mut **transaction)
+    let Body: Option<String> = sqlx::query_scalar("SELECT Body FROM GatewayCalls WHERE Id=?")
+        .bind(Id)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?;
-    decode(&body.ok_or_else(|| Fault::new("gateway.callMissing", "Call intent does not exist"))?)
+        .map_err(Database)?;
+    Decode(&Body.ok_or_else(|| Fault::New("Gateway.CallMissing", "Call intent does not exist"))?)
 }
-async fn attemptTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    id: &str,
+async fn AttemptTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
 ) -> Result<GatewayAttempt> {
-    let body: Option<String> = sqlx::query_scalar("SELECT Body FROM GatewayAttempts WHERE Id=?")
-        .bind(id)
-        .fetch_optional(&mut **transaction)
+    let Body: Option<String> = sqlx::query_scalar("SELECT Body FROM GatewayAttempts WHERE Id=?")
+        .bind(Id)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?;
-    decode(
-        &body.ok_or_else(|| {
-            Fault::new("gateway.attemptMissing", "Dispatch attempt does not exist")
+        .map_err(Database)?;
+    Decode(
+        &Body.ok_or_else(|| {
+            Fault::New("Gateway.AttemptMissing", "Dispatch attempt does not exist")
         })?,
     )
 }
-async fn saveAttempt(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &GatewayAttempt,
+async fn SaveAttempt(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &GatewayAttempt,
 ) -> Result<()> {
-    ValidateDocument("GatewayAttempt", &json!(attempt)).map_err(invalid)?;
+    ValidateDocument("GatewayAttempt", &json!(Attempt)).map_err(Invalid)?;
     sqlx::query("UPDATE GatewayAttempts SET Body=?,State=? WHERE Id=?")
-        .bind(encode(attempt)?)
-        .bind(wire(&attempt.state)?)
-        .bind(&attempt.attemptId)
-        .execute(&mut **transaction)
+        .bind(Encode(Attempt)?)
+        .bind(Wire(&Attempt.State)?)
+        .bind(&Attempt.AttemptId)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
     Ok(())
 }
-fn validateDecision(call: &CallRecord, decision: &GatewayRouteDecision) -> Result<()> {
-    ValidateDocument("GatewayRouteDecision", &json!(decision)).map_err(invalid)?;
-    if decision.callId != call.spec.intent.callId
-        || decision.selectionId != call.spec.selectionId
-        || decision.consumer != call.spec.intent.consumer
-        || decision.selectionOrdinal != call.ordinal
-        || decision.decidedAtUnixMs < call.spec.intent.createdAtUnixMs
+fn ValidateDecision(Call: &CallRecord, Decision: &GatewayRouteDecision) -> Result<()> {
+    ValidateDocument("GatewayRouteDecision", &json!(Decision)).map_err(Invalid)?;
+    if Decision.CallId != Call.Spec.Intent.CallId
+        || Decision.SelectionId != Call.Spec.SelectionId
+        || Decision.Consumer != Call.Spec.Intent.Consumer
+        || Decision.SelectionOrdinal != Call.Ordinal
+        || Decision.DecidedAtUnixMs < Call.Spec.Intent.CreatedAtUnixMs
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Decision identity, ordinal or time disagrees with accepted call",
         ));
     }
-    let selected: Vec<_> = decision
-        .candidates
+    let Selected: Vec<_> = Decision
+        .Candidates
         .iter()
-        .filter(|value| value.state == GatewayCandidateState::Selected)
+        .filter(|Value| Value.State == GatewayCandidateState::Selected)
         .collect();
-    if selected.len() != 1 {
-        return Err(invalid("Decision must select exactly one candidate"));
+    if Selected.len() != 1 {
+        return Err(Invalid("Decision must select exactly one candidate"));
     }
-    if let Some(snapshot) = &call.spec.route {
-        if decision.route != Some(version(&snapshot.route.id, snapshot.route.revision))
-            || decision.policy != Some(version(&snapshot.policy.id, snapshot.policy.revision))
+    if let Some(Snapshot) = &Call.Spec.Route {
+        if Decision.Route != Some(Version(&Snapshot.Route.Id, Snapshot.Route.Revision))
+            || Decision.Policy != Some(Version(&Snapshot.Policy.Id, Snapshot.Policy.Revision))
         {
-            return Err(invalid("Decision changed the frozen route or policy"));
+            return Err(Invalid("Decision changed the frozen route or policy"));
         }
-        let expected: std::collections::BTreeSet<_> = snapshot
-            .route
-            .candidates
+        let Expected: std::collections::BTreeSet<_> = Snapshot
+            .Route
+            .Candidates
             .iter()
-            .map(|candidate| candidate.id.as_str())
+            .map(|Candidate| Candidate.Id.as_str())
             .collect();
-        let actual: std::collections::BTreeSet<_> = decision
-            .candidates
+        let Actual: std::collections::BTreeSet<_> = Decision
+            .Candidates
             .iter()
-            .map(|candidate| candidate.candidateId.as_str())
+            .map(|Candidate| Candidate.CandidateId.as_str())
             .collect();
-        if actual != expected || actual.len() != decision.candidates.len() {
-            return Err(invalid("Decision candidate evidence is incomplete"));
+        if Actual != Expected || Actual.len() != Decision.Candidates.len() {
+            return Err(Invalid("Decision candidate evidence is incomplete"));
         }
-        let target = snapshot
-            .targets
+        let Target = Snapshot
+            .Targets
             .iter()
-            .find(|target| targetId(target) == selected[0].candidateId)
-            .ok_or_else(|| invalid("Selected target is outside the frozen pool"))?;
-        let policy = instancePolicy(target);
-        if targetIdentity(target) != decision.target
-            || decision.instancePolicy != Some(version(&policy.id, policy.revision))
+            .find(|Target| TargetId(Target) == Selected[0].CandidateId)
+            .ok_or_else(|| Invalid("Selected target is outside the frozen pool"))?;
+        let Policy = InstancePolicy(Target);
+        if TargetIdentity(Target) != Decision.Target
+            || Decision.InstancePolicy != Some(Version(&Policy.Id, Policy.Revision))
         {
-            return Err(invalid("Decision substituted the frozen target"));
+            return Err(Invalid("Decision substituted the frozen target"));
         }
-    } else if call.spec.fixedTarget.as_ref() != Some(&decision.target)
-        || decision.route.is_some()
-        || decision.policy.is_some()
-        || decision.candidates.len() != 1
+    } else if Call.Spec.FixedTarget.as_ref() != Some(&Decision.Target)
+        || Decision.Route.is_some()
+        || Decision.Policy.is_some()
+        || Decision.Candidates.len() != 1
     {
-        return Err(invalid("Fixed-target call cannot acquire a route pool"));
+        return Err(Invalid("Fixed-target call cannot acquire a route pool"));
     }
     Ok(())
 }
 /// The budget reservation an attempt was admitted under. Admission links at
 /// most one of the account, workflow and selector budgets.
-fn admittedReservation(attempt: &GatewayAttempt) -> Option<ExecutionReservation> {
-    attempt
-        .executionBudget
+fn AdmittedReservation(Attempt: &GatewayAttempt) -> Option<ExecutionReservation> {
+    Attempt
+        .ExecutionBudget
         .clone()
         .map(ExecutionReservation::Account)
         .or_else(|| {
-            attempt
-                .workflowBudget
+            Attempt
+                .WorkflowBudget
                 .clone()
                 .map(ExecutionReservation::Workflow)
         })
         .or_else(|| {
-            attempt
-                .selectorBudget
+            Attempt
+                .SelectorBudget
                 .as_ref()
-                .map(|budget| ExecutionReservation::Selector {
-                    id: budget.reservationId.clone(),
-                    candidateAttempt: budget.candidateAttemptId.clone(),
-                    resultDigest: budget.resultDigest.clone(),
+                .map(|Budget| ExecutionReservation::Selector {
+                    Id: Budget.ReservationId.clone(),
+                    CandidateAttempt: Budget.CandidateAttemptId.clone(),
+                    ResultDigest: Budget.ResultDigest.clone(),
                 })
         })
 }
-async fn currentTarget(
-    transaction: &mut Transaction<'_, Sqlite>,
-    decision: &GatewayRouteDecision,
+async fn CurrentTarget(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Decision: &GatewayRouteDecision,
 ) -> Result<()> {
-    let policyId: Option<String> = sqlx::query_scalar(
-        "SELECT ConfigId FROM GatewayInstances WHERE InstanceId=? ORDER BY InstanceRevision DESC LIMIT 1",
-    )
-    .bind(&decision.target.instance.id)
-    .fetch_optional(&mut **transaction)
-    .await
-    .map_err(database)?;
-    if policyId.as_deref()
-        != decision
-            .instancePolicy
+    let PolicyId: Option<String> =
+        sqlx::query_scalar("SELECT ConfigId FROM GatewayInstances WHERE InstanceId=?")
+            .bind(&Decision.Target.Instance.Id)
+            .fetch_optional(&mut **Transaction)
+            .await
+            .map_err(Database)?;
+    if PolicyId.as_deref()
+        != Decision
+            .InstancePolicy
             .as_ref()
-            .map(|policy| policy.id.as_str())
+            .map(|Policy| Policy.Id.as_str())
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Decision must retain the instance's published policy",
         ));
     }
-    if let Some(route) = &decision.route {
-        let GatewayConfiguration::Routes(current) =
-            Gateway::latest(transaction, Kinds::ROUTES, &route.id).await?
+    if let Some(Route) = &Decision.Route {
+        let GatewayConfiguration::Routes(Current) =
+            Gateway::Latest(Transaction, Kinds::Routes, &Route.Id).await?
         else {
-            return Err(invalid("Expected route"));
+            return Err(Invalid("Expected route"));
         };
-        if !current.value.enabled {
-            return Err(Fault::new(
-                "gateway.routeDisabled",
+        if !Current.Value.Enabled {
+            return Err(Fault::New(
+                "Gateway.RouteDisabled",
                 "Route is currently disabled",
             ));
         }
     }
-    if let Some(policy) = &decision.instancePolicy {
-        let GatewayConfiguration::InstancePolicies(current) =
-            Gateway::latest(transaction, Kinds::INSTANCE_POLICIES, &policy.id).await?
+    if let Some(Policy) = &Decision.InstancePolicy {
+        let GatewayConfiguration::InstancePolicies(Current) =
+            Gateway::Latest(Transaction, Kinds::InstancePolicies, &Policy.Id).await?
         else {
-            return Err(invalid("Expected instance policy"));
+            return Err(Invalid("Expected instance policy"));
         };
         // A policy belongs to an instance ID and serves every revision of it.
-        if !current.value.enabled || current.value.instance.id != decision.target.instance.id {
-            return Err(Fault::new(
-                "gateway.instanceDisabled",
+        if !Current.Value.Enabled || Current.Value.Instance.Id != Decision.Target.Instance.Id {
+            return Err(Fault::New(
+                "Gateway.InstanceDisabled",
                 "Instance policy is disabled or changed ownership",
             ));
         }
     }
-    let instance: BackendInstance = serde_json::from_value(
-        Gateway::existing(transaction, "instances", &decision.target.instance).await?,
+    let Instance: BackendInstance = serde_json::from_value(
+        Gateway::Existing(Transaction, "Instances", &Decision.Target.Instance).await?,
     )
-    .map_err(database)?;
+    .map_err(Database)?;
     // A binding may name a driver of the instance's family; a probe uses the instance driver.
-    let driver = match &decision.target.target {
+    let Driver = match &Decision.Target.Target {
         GatewayTargetRef::Instance(_) => None,
-        target => {
-            let (kind, reference) = ArmillaryCore::Gateway::targetReference(target);
-            Gateway::existing(transaction, kind, reference).await?["driver"]
+        Target => {
+            let (Kind, Reference) = ArmillaryCore::Gateway::TargetReference(Target);
+            Gateway::Existing(Transaction, Kind, Reference).await?["Driver"]
                 .as_str()
                 .map(str::to_owned)
         }
     };
-    if *driver.as_ref().unwrap_or(&instance.driver) != decision.target.driver {
-        return Err(invalid("Decision driver differs from binding"));
+    if *Driver.as_ref().unwrap_or(&Instance.Driver) != Decision.Target.Driver {
+        return Err(Invalid("Decision driver differs from binding"));
     }
-    if let GatewayTargetRef::Instance(target) = &decision.target.target {
-        if target.reference != decision.target.instance
-            || decision.target.model.is_some()
-            || decision.target.profile.is_some()
-            || decision.target.embeddingFingerprint.is_some()
+    if let GatewayTargetRef::Instance(Target) = &Decision.Target.Target {
+        if Target.Reference != Decision.Target.Instance
+            || Decision.Target.Model.is_some()
+            || Decision.Target.Profile.is_some()
+            || Decision.Target.EmbeddingFingerprint.is_some()
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Instance probe target must not claim a model binding",
             ));
         }
         return Ok(());
     }
-    let (kind, reference) = ArmillaryCore::Gateway::targetReference(&decision.target.target);
-    let binding = Gateway::existing(transaction, kind, reference).await?;
+    let (Kind, Reference) = ArmillaryCore::Gateway::TargetReference(&Decision.Target.Target);
+    let Binding = Gateway::Existing(Transaction, Kind, Reference).await?;
     // A model binding names its provider's model; a capability binding its own.
-    let model = match &decision.target.target {
-        GatewayTargetRef::Model(_) => "providerModel",
-        _ => "model",
+    let Model = match &Decision.Target.Target {
+        GatewayTargetRef::Model(_) => "ProviderModel",
+        _ => "Model",
     };
-    if binding["instance"] != json!(decision.target.instance)
-        || binding.get(model)
-            != decision
-                .target
-                .model
+    // A binding names its instance by ID; the decision also names the revision it ran on.
+    if Binding["Instance"]["Id"] != Decision.Target.Instance.Id.as_str()
+        || Binding.get(Model)
+            != Decision
+                .Target
+                .Model
                 .as_ref()
-                .map(|value| json!(value))
+                .map(|Value| json!(Value))
                 .as_ref()
     {
-        return Err(invalid("Selected model or instance differs from binding"));
+        return Err(Invalid("Selected model or instance differs from binding"));
     }
     Ok(())
 }
 
 #[async_trait]
 impl GatewayLedger for Store {
-    async fn checkpointGatewayInitial(
+    async fn CheckpointGatewayInitial(
         &self,
-        id: &str,
-        initial: &ArmillaryCore::Gateway::Operations::RemoteInitialResponse,
-        timestamp: u64,
+        Id: &str,
+        Initial: &ArmillaryCore::Gateway::Operations::RemoteInitialResponse,
+        Timestamp: u64,
     ) -> Result<()> {
-        OperationFrames::initial(self, id, initial, timestamp).await
+        OperationFrames::Initial(self, Id, Initial, Timestamp).await
     }
-    async fn gatewayInitialResponse(
+    async fn GatewayInitialResponse(
         &self,
-        id: &str,
-        operation: &ModelOperationResult,
+        Id: &str,
+        Operation: &ModelOperationResult,
     ) -> Result<Option<String>> {
-        OperationFrames::loadInitial(self, id, operation).await
+        OperationFrames::LoadInitial(self, Id, Operation).await
     }
 
-    fn supportsRemoteStream(&self) -> bool {
+    fn SupportsRemoteStream(&self) -> bool {
         true
     }
-    async fn checkpointGatewayFrame(
+    async fn CheckpointGatewayFrame(
         &self,
-        id: &str,
-        frame: &ArmillaryCore::Gateway::Operations::RemoteStreamFrame,
-        timestamp: u64,
+        Id: &str,
+        Frame: &ArmillaryCore::Gateway::Operations::RemoteStreamFrame,
+        Timestamp: u64,
     ) -> Result<()> {
-        OperationFrames::checkpoint(self, id, frame, timestamp).await
+        OperationFrames::Checkpoint(self, Id, Frame, Timestamp).await
     }
-    async fn gatewayOperationFrames(
+    async fn GatewayOperationFrames(
         &self,
-        id: &str,
-        operation: &ModelOperationResult,
+        Id: &str,
+        Operation: &ModelOperationResult,
     ) -> Result<Vec<NativeStreamEvent>> {
-        OperationFrames::load(self, id, operation).await
+        OperationFrames::Load(self, Id, Operation).await
     }
 
-    async fn authorizeGatewayCleanup(
+    async fn AuthorizeGatewayCleanup(
         &self,
-        id: &str,
-        timestamp: u64,
+        Id: &str,
+        Timestamp: u64,
     ) -> Result<Option<ArmillaryCore::Gateway::Operations::RemoteOperation>> {
-        OperationCleanup::authorize(self, id, timestamp).await
+        OperationCleanup::Authorize(self, Id, Timestamp).await
     }
 
-    async fn bindGatewayOperationRequest(
+    async fn BindGatewayOperationRequest(
         &self,
-        id: &str,
-        request: &ArmillaryCore::Gateway::Operations::RemoteModelRequest,
+        Id: &str,
+        Request: &ArmillaryCore::Gateway::Operations::RemoteModelRequest,
     ) -> Result<()> {
-        OperationRequest::bind(self, id, request).await
+        OperationRequest::Bind(self, Id, Request).await
     }
-    async fn gatewayOperationRequest(
+    async fn GatewayOperationRequest(
         &self,
-        id: &str,
+        Id: &str,
     ) -> Result<ArmillaryCore::Gateway::Operations::RemoteModelRequest> {
-        OperationRequest::load(self, id).await
+        OperationRequest::Load(self, Id).await
     }
 
-    async fn authorizeGatewayOperation(
+    async fn AuthorizeGatewayOperation(
         &self,
-        id: &str,
-        authority: &DispatchAuthority,
+        Id: &str,
+        Authority: &DispatchAuthority,
     ) -> Result<ArmillaryCore::Gateway::Operations::RemoteOperationAccess> {
-        OperationContext::authorize(self, id, authority).await
+        OperationContext::Authorize(self, Id, Authority).await
     }
 
-    async fn terminateGatewayOperation(
+    async fn TerminateGatewayOperation(
         &self,
-        id: &str,
-        receipt: &ArmillaryCore::Gateway::Operations::RemoteTermination,
-        timestamp: u64,
+        Id: &str,
+        Receipt: &ArmillaryCore::Gateway::Operations::RemoteTermination,
+        Timestamp: u64,
     ) -> Result<()> {
-        OperationTerminal::terminate(self, id, receipt, timestamp).await
+        OperationTerminal::Terminate(self, Id, Receipt, Timestamp).await
     }
 
-    async fn cancelGatewayOperation(&self, id: &str, reason: &str, timestamp: u64) -> Result<()> {
-        Operations::cancel(self, id, reason, timestamp).await
+    async fn CancelGatewayOperation(&self, Id: &str, Reason: &str, Timestamp: u64) -> Result<()> {
+        Operations::Cancel(self, Id, Reason, Timestamp).await
     }
-    async fn checkpointGatewayOperation(
+    async fn CheckpointGatewayOperation(
         &self,
-        id: &str,
-        operation: &ModelOperationResult,
-        timestamp: u64,
+        Id: &str,
+        Operation: &ModelOperationResult,
+        Timestamp: u64,
     ) -> Result<()> {
-        Operations::checkpoint(self, id, operation, timestamp).await
+        Operations::Checkpoint(self, Id, Operation, Timestamp).await
     }
-    async fn gatewayOperation(
+    async fn GatewayOperation(
         &self,
-        id: &str,
+        Id: &str,
     ) -> Result<Option<ArmillaryCore::Gateway::Operations::RemoteOperation>> {
-        Operations::load(self, id).await
+        Operations::Load(self, Id).await
     }
-    async fn observeGatewayUsage(&self, id: &str, usage: &GatewayUsage) -> Result<()> {
-        Accounting::observe(self, id, usage).await
+    async fn ObserveGatewayUsage(&self, Id: &str, Usage: &GatewayUsage) -> Result<()> {
+        Accounting::Observe(self, Id, Usage).await
     }
-    async fn gatewayHealth(
+    async fn GatewayHealth(
         &self,
-        instance: &VersionRef,
-        timestamp: u64,
+        Instance: &VersionRef,
+        Timestamp: u64,
     ) -> Result<ArmillaryCore::Gateway::Health::HealthView> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        Health::view(&mut transaction, instance, timestamp).await
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        Health::View(&mut Transaction, Instance, Timestamp).await
     }
-    async fn failGatewayAttempt(
+    async fn FailGatewayAttempt(
         &self,
-        id: &str,
-        fact: &ArmillaryCore::Gateway::Health::FailureRecord,
+        Id: &str,
+        Fact: &ArmillaryCore::Gateway::Health::FailureRecord,
     ) -> Result<GatewayAttempt> {
-        Health::failure(self, id, fact).await
+        Health::Failure(self, Id, Fact).await
     }
-    async fn latestGatewayAttempt(&self, call: &str) -> Result<Option<GatewayAttempt>> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        Retry::latest(&mut transaction, call).await
+    async fn LatestGatewayAttempt(&self, Call: &str) -> Result<Option<GatewayAttempt>> {
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        Retry::Latest(&mut Transaction, Call).await
     }
-    async fn acceptGatewayCall(&self, spec: &CallSpec) -> Result<CallRecord> {
-        ValidateDocument("GatewayCallIntent", &json!(spec.intent)).map_err(invalid)?;
-        if spec
-            .fixedTarget
+    async fn AcceptGatewayCall(&self, Spec: &CallSpec) -> Result<CallRecord> {
+        ValidateDocument("GatewayCallIntent", &json!(Spec.Intent)).map_err(Invalid)?;
+        if Spec
+            .FixedTarget
             .as_ref()
-            .is_some_and(|target| matches!(target.target, GatewayTargetRef::Instance(_)))
-            && (spec.intent.purpose != GatewayPurpose::Probe
-                || !matches!(spec.intent.owner, GatewayCallOwner::Host(_)))
+            .is_some_and(|Target| matches!(Target.Target, GatewayTargetRef::Instance(_)))
+            && (Spec.Intent.Purpose != GatewayPurpose::Probe
+                || !matches!(Spec.Intent.Owner, GatewayCallOwner::Host(_)))
         {
-            return Err(invalid("Instance targets are restricted to Host probes"));
+            return Err(Invalid("Instance targets are restricted to Host probes"));
         }
 
-        match (&spec.route, &spec.fixedTarget) {
-            (Some(route), None) => validateSnapshot(route)?,
-            (None, Some(target)) => {
-                ValidateDocument("GatewayTargetIdentity", &json!(target)).map_err(invalid)?
+        match (&Spec.Route, &Spec.FixedTarget) {
+            (Some(Route), None) => ValidateSnapshot(Route)?,
+            (None, Some(Target)) => {
+                ValidateDocument("GatewayTargetIdentity", &json!(Target)).map_err(Invalid)?
             }
             _ => {
-                return Err(invalid(
+                return Err(Invalid(
                     "Call requires one frozen route or one fixed target",
                 ));
             }
         }
-        if spec.selectionId.is_some() && spec.route.is_none() {
-            return Err(invalid("A selected call requires its frozen route"));
+        if Spec.SelectionId.is_some() && Spec.Route.is_none() {
+            return Err(Invalid("A selected call requires its frozen route"));
         }
-        let request = bounded(spec, crate::Limits::GATEWAY_RECORD_BYTES)?;
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let Request = Bounded(Spec, crate::Limits::GatewayRecordBytes)?;
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        if let Some(row) = sqlx::query("SELECT Request,Body FROM GatewayCalls WHERE Id=?")
-            .bind(&spec.intent.callId)
-            .fetch_optional(&mut **transaction)
+            .map_err(Database)?;
+        if let Some(Row) = sqlx::query("SELECT Request,Body FROM GatewayCalls WHERE Id=?")
+            .bind(&Spec.Intent.CallId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
         {
-            if row.get::<String, _>("Request") != request {
-                return Err(Fault::new(
-                    "gateway.callConflict",
+            if Row.get::<String, _>("Request") != Request {
+                return Err(Fault::New(
+                    "Gateway.CallConflict",
                     "Call ID has different accepted content",
                 ));
             }
-            return decode(row.get("Body"));
+            return Decode(Row.get("Body"));
         }
-        Execution::authorizeCall(&mut transaction, spec).await?;
-        let ordinal = if let Some(snapshot) = &spec.route {
-            validatePublishedRoute(&mut transaction, snapshot).await?;
-            if let Some(id) = &spec.selectionId {
-                let selected = Selection::load(&mut transaction, id).await?;
-                if selected.intent.owner != spec.intent.owner
-                    || selected.intent.route != *snapshot
-                    || selected.choice.is_none()
+        Execution::AuthorizeCall(&mut Transaction, Spec).await?;
+        let Ordinal = if let Some(Snapshot) = &Spec.Route {
+            ValidatePublishedRoute(&mut Transaction, Snapshot).await?;
+            if let Some(Id) = &Spec.SelectionId {
+                let Selected = Selection::Load(&mut Transaction, Id).await?;
+                if Selected.Intent.Owner != Spec.Intent.Owner
+                    || Selected.Intent.Route != *Snapshot
+                    || Selected.Choice.is_none()
                 {
-                    return Err(invalid("Call does not own its frozen model selection"));
+                    return Err(Invalid("Call does not own its frozen model selection"));
                 }
-                selected.ordinal
+                Selected.Ordinal
             } else {
-                allocateRouteOrdinal(&mut transaction, snapshot).await?
+                AllocateRouteOrdinal(&mut Transaction, Snapshot).await?
             }
         } else {
             0
         };
-        let record = CallRecord {
-            spec: spec.clone(),
-            ordinal,
-            workspaceId: Execution::workspace(&mut transaction, &spec.intent).await?,
+        let Record = CallRecord {
+            Spec: Spec.clone(),
+            Ordinal,
+            WorkspaceId: Execution::Workspace(&mut Transaction, &Spec.Intent).await?,
         };
         sqlx::query(
             "INSERT INTO GatewayCalls(Id,Request,Body,Consumer,CreatedMs) VALUES(?,?,?,?,?)",
         )
-        .bind(&spec.intent.callId)
-        .bind(request)
-        .bind(encode(&record)?)
-        .bind(&spec.intent.consumer)
-        .bind(spec.intent.createdAtUnixMs as i64)
-        .execute(&mut **transaction)
+        .bind(&Spec.Intent.CallId)
+        .bind(Request)
+        .bind(Encode(&Record)?)
+        .bind(&Spec.Intent.Consumer)
+        .bind(Spec.Intent.CreatedAtUnixMs as i64)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(record)
+        .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Record)
     }
-    async fn gatewayCall(&self, id: &str) -> Result<CallRecord> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        callTransaction(&mut transaction, id).await
+    async fn GatewayCall(&self, Id: &str) -> Result<CallRecord> {
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        CallTransaction(&mut Transaction, Id).await
     }
-    async fn gatewayQuotaRequirements(
+    async fn GatewayQuotaRequirements(
         &self,
-        decision: &GatewayRouteDecision,
+        Decision: &GatewayRouteDecision,
     ) -> Result<Vec<GatewayQuotaGroup>> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let call = callTransaction(&mut transaction, &decision.callId).await?;
-        validateDecision(&call, decision)?;
-        Selection::validateChoice(&mut transaction, &call, decision).await?;
-        Scopes::required(&mut transaction, &call, decision).await
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Call = CallTransaction(&mut Transaction, &Decision.CallId).await?;
+        ValidateDecision(&Call, Decision)?;
+        Selection::ValidateChoice(&mut Transaction, &Call, Decision).await?;
+        Scopes::Required(&mut Transaction, &Call, Decision).await
     }
-    async fn prepareGatewayAttempt(&self, admission: &Admission) -> Result<GatewayAttempt> {
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+    async fn PrepareGatewayAttempt(&self, Admission: &Admission) -> Result<GatewayAttempt> {
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let decision = &admission.decision;
-        let mut requestValue = json!({"decision":decision,"estimates":admission.estimates,"execution":Execution::request(&admission.execution)});
-        if let Some(digest) = &admission.effectiveRequestDigest {
-            requestValue["effectiveRequestDigest"] = json!(digest);
+            .map_err(Database)?;
+        let Decision = &Admission.Decision;
+        let mut RequestValue = json!({"Decision":Decision,"Estimates":Admission.Estimates,"Execution":Execution::Request(&Admission.Execution)});
+        if let Some(Digest) = &Admission.EffectiveRequestDigest {
+            RequestValue["EffectiveRequestDigest"] = json!(Digest);
         }
-        let request = bounded(&requestValue, crate::Limits::GATEWAY_ATTEMPT_REQUEST_BYTES)?;
-        if let Some(row) = sqlx::query("SELECT Admission,Body FROM GatewayAttempts WHERE Id=?")
-            .bind(&decision.attemptId)
-            .fetch_optional(&mut **transaction)
+        let Request = Bounded(&RequestValue, crate::Limits::GatewayAttemptRequestBytes)?;
+        if let Some(Row) = sqlx::query("SELECT Admission,Body FROM GatewayAttempts WHERE Id=?")
+            .bind(&Decision.AttemptId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
         {
-            if row.get::<String, _>("Admission") != request {
-                return Err(Fault::new(
-                    "gateway.attemptConflict",
+            if Row.get::<String, _>("Admission") != Request {
+                return Err(Fault::New(
+                    "Gateway.AttemptConflict",
                     "Attempt ID has different admission content",
                 ));
             }
-            return decode(row.get("Body"));
+            return Decode(Row.get("Body"));
         }
-        let call = callTransaction(&mut transaction, &decision.callId).await?;
-        validateDecision(&call, decision)?;
-        Selection::validateChoice(&mut transaction, &call, decision).await?;
-        Execution::authorizeCall(&mut transaction, &call.spec).await?;
-        Execution::checkWorkspace(&mut transaction, &call).await?;
-        currentTarget(&mut transaction, decision).await?;
-        let number = Retry::admit(&mut transaction, &call, decision).await?;
-        let (executionBudget, workflowBudget, selectorBudget) = Execution::reserve(
+        let Call = CallTransaction(&mut Transaction, &Decision.CallId).await?;
+        ValidateDecision(&Call, Decision)?;
+        Selection::ValidateChoice(&mut Transaction, &Call, Decision).await?;
+        Execution::AuthorizeCall(&mut Transaction, &Call.Spec).await?;
+        Execution::CheckWorkspace(&mut Transaction, &Call).await?;
+        CurrentTarget(&mut Transaction, Decision).await?;
+        let Number = Retry::Admit(&mut Transaction, &Call, Decision).await?;
+        let (ExecutionBudget, WorkflowBudget, SelectorBudget) = Execution::Reserve(
             self,
-            &mut transaction,
-            &call,
-            &admission.execution,
-            decision,
+            &mut Transaction,
+            &Call,
+            &Admission.Execution,
+            Decision,
         )
         .await?;
-        let mut attempt = GatewayAttempt {
-            attemptId: decision.attemptId.clone(),
-            callId: decision.callId.clone(),
-            number,
-            state: GatewayAttemptState::Prepared,
-            dispatchEvidence: GatewayDispatchEvidence::NotSent,
-            decision: decision.clone(),
-            reservations: Vec::new(),
-            executionBudget,
-            workflowBudget,
-            selectorBudget,
-            effectiveRequestDigest: admission.effectiveRequestDigest.clone(),
-            createdAtUnixMs: decision.decidedAtUnixMs,
-            dispatchedAtUnixMs: None,
-            streamStartedAtUnixMs: None,
-            remoteCapabilityId: None,
-            settledAtUnixMs: None,
-            usage: None,
-            costs: None,
-            priceSnapshot: None,
-            errorCode: None,
-            resultDigest: None,
+        let mut Attempt = GatewayAttempt {
+            AttemptId: Decision.AttemptId.clone(),
+            CallId: Decision.CallId.clone(),
+            Number,
+            State: GatewayAttemptState::Prepared,
+            DispatchEvidence: GatewayDispatchEvidence::NotSent,
+            Decision: Decision.clone(),
+            Reservations: Vec::new(),
+            ExecutionBudget,
+            WorkflowBudget,
+            SelectorBudget,
+            EffectiveRequestDigest: Admission.EffectiveRequestDigest.clone(),
+            CreatedAtUnixMs: Decision.DecidedAtUnixMs,
+            DispatchedAtUnixMs: None,
+            StreamStartedAtUnixMs: None,
+            RemoteCapabilityId: None,
+            SettledAtUnixMs: None,
+            Usage: None,
+            Costs: None,
+            PriceSnapshot: None,
+            ErrorCode: None,
+            ResultDigest: None,
         };
-        attempt.priceSnapshot = Some(Accounting::prices(&mut transaction, &attempt).await?);
-        Health::admit(
-            &mut transaction,
-            &call,
-            &attempt,
-            decision.decidedAtUnixMs,
+        Attempt.PriceSnapshot = Some(Accounting::Prices(&mut Transaction, &Attempt).await?);
+        Health::Admit(
+            &mut Transaction,
+            &Call,
+            &Attempt,
+            Decision.DecidedAtUnixMs,
             false,
         )
         .await?;
-        sqlx::query("INSERT INTO GatewayAttempts(Id,CallId,Number,State,InstanceId,Consumer,CreatedMs,Admission,Body,BudgetAccount,BudgetSample,WorkflowJob,WorkflowStep,WorkflowSample) VALUES(?,?,?,'prepared',?,?,?,?,?,?,?,?,?,?)")
-            .bind(&decision.attemptId).bind(&decision.callId).bind(number as i64).bind(&decision.target.instance.id).bind(&decision.consumer).bind(decision.decidedAtUnixMs as i64).bind(request).bind(encode(&attempt)?)
-            .bind(attempt.executionBudget.as_ref().map(|value|&value.accountId)).bind(attempt.executionBudget.as_ref().map(|value|&value.reservationId))
-            .bind(attempt.workflowBudget.as_ref().map(|value|&value.jobId)).bind(attempt.workflowBudget.as_ref().map(|value|&value.stepId)).bind(attempt.workflowBudget.as_ref().map(|value|&value.reservationId))
-            .execute(&mut **transaction).await.map_err(database)?;
-        OperationContext::prepare(&mut transaction, &call, &attempt).await?;
-        attempt.reservations = Quota::reserve(
-            &mut transaction,
-            &call,
-            &attempt,
-            &admission.estimates,
-            admission.bound.as_ref(),
+        sqlx::query("INSERT INTO GatewayAttempts(Id,CallId,Number,State,InstanceId,Consumer,CreatedMs,Admission,Body,BudgetAccount,BudgetSample,WorkflowJob,WorkflowStep,WorkflowSample) VALUES(?,?,?,'Prepared',?,?,?,?,?,?,?,?,?,?)")
+            .bind(&Decision.AttemptId).bind(&Decision.CallId).bind(Number as i64).bind(&Decision.Target.Instance.Id).bind(&Decision.Consumer).bind(Decision.DecidedAtUnixMs as i64).bind(Request).bind(Encode(&Attempt)?)
+            .bind(Attempt.ExecutionBudget.as_ref().map(|Value|&Value.AccountId)).bind(Attempt.ExecutionBudget.as_ref().map(|Value|&Value.ReservationId))
+            .bind(Attempt.WorkflowBudget.as_ref().map(|Value|&Value.JobId)).bind(Attempt.WorkflowBudget.as_ref().map(|Value|&Value.StepId)).bind(Attempt.WorkflowBudget.as_ref().map(|Value|&Value.ReservationId))
+            .execute(&mut **Transaction).await.map_err(Database)?;
+        OperationContext::Prepare(&mut Transaction, &Call, &Attempt).await?;
+        Attempt.Reservations = Quota::Reserve(
+            &mut Transaction,
+            &Call,
+            &Attempt,
+            &Admission.Estimates,
+            Admission.Bound.as_ref(),
         )
         .await?;
-        saveAttempt(&mut transaction, &attempt).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(attempt)
+        SaveAttempt(&mut Transaction, &Attempt).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Attempt)
     }
-    async fn dispatchGatewayAttempt(&self, id: &str, timestamp: u64) -> Result<bool> {
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+    async fn DispatchGatewayAttempt(&self, Id: &str, Timestamp: u64) -> Result<bool> {
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let mut attempt = attemptTransaction(&mut transaction, id).await?;
-        if attempt.state != GatewayAttemptState::Prepared {
+            .map_err(Database)?;
+        let mut Attempt = AttemptTransaction(&mut Transaction, Id).await?;
+        if Attempt.State != GatewayAttemptState::Prepared {
             return Ok(false);
         }
-        if timestamp < attempt.createdAtUnixMs || timestamp > ArmillaryCore::Limits::EXACT_INTEGER {
-            return Err(invalid("Invalid dispatch timestamp"));
+        if Timestamp < Attempt.CreatedAtUnixMs || Timestamp > ArmillaryCore::Limits::ExactInteger {
+            return Err(Invalid("Invalid dispatch timestamp"));
         }
-        let call = callTransaction(&mut transaction, &attempt.callId).await?;
-        Execution::authorizeCall(&mut transaction, &call.spec).await?;
-        Execution::checkWorkspace(&mut transaction, &call).await?;
-        currentTarget(&mut transaction, &attempt.decision).await?;
-        let budget = admittedReservation(&attempt);
-        Execution::reserve(self, &mut transaction, &call, &budget, &attempt.decision).await?;
-        OperationContext::check(&mut transaction, &call, &attempt).await?;
-        Quota::recheck(&mut transaction, &call, &attempt, timestamp).await?;
-        Health::admit(&mut transaction, &call, &attempt, timestamp, true).await?;
-        attempt.state = GatewayAttemptState::Dispatched;
-        attempt.dispatchEvidence = GatewayDispatchEvidence::MayHaveExecuted;
-        attempt.dispatchedAtUnixMs = Some(timestamp);
-        saveAttempt(&mut transaction, &attempt).await?;
-        transaction.commit().await.map_err(database)?;
+        let Call = CallTransaction(&mut Transaction, &Attempt.CallId).await?;
+        Execution::AuthorizeCall(&mut Transaction, &Call.Spec).await?;
+        Execution::CheckWorkspace(&mut Transaction, &Call).await?;
+        CurrentTarget(&mut Transaction, &Attempt.Decision).await?;
+        let Budget = AdmittedReservation(&Attempt);
+        Execution::Reserve(self, &mut Transaction, &Call, &Budget, &Attempt.Decision).await?;
+        OperationContext::Check(&mut Transaction, &Call, &Attempt).await?;
+        Quota::Recheck(&mut Transaction, &Call, &Attempt, Timestamp).await?;
+        Health::Admit(&mut Transaction, &Call, &Attempt, Timestamp, true).await?;
+        Attempt.State = GatewayAttemptState::Dispatched;
+        Attempt.DispatchEvidence = GatewayDispatchEvidence::MayHaveExecuted;
+        Attempt.DispatchedAtUnixMs = Some(Timestamp);
+        SaveAttempt(&mut Transaction, &Attempt).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(true)
     }
-    async fn checkpointCapability(&self, id: &str, remoteId: &str) -> Result<()> {
-        if remoteId.is_empty() || remoteId.len() > 256 || remoteId.chars().any(char::is_control) {
-            return Err(invalid("Invalid remote capability task ID"));
+    async fn CheckpointCapability(&self, Id: &str, RemoteId: &str) -> Result<()> {
+        if RemoteId.is_empty() || RemoteId.len() > 256 || RemoteId.chars().any(char::is_control) {
+            return Err(Invalid("Invalid remote capability task ID"));
         }
-        let mut tx = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Tx = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let mut attempt = attemptTransaction(&mut tx, id).await?;
-        let call = callTransaction(&mut tx, &attempt.callId).await?;
-        if call.spec.intent.purpose != GatewayPurpose::Capability
-            || attempt.state != GatewayAttemptState::Dispatched
-            || attempt
-                .remoteCapabilityId
+            .map_err(Database)?;
+        let mut Attempt = AttemptTransaction(&mut Tx, Id).await?;
+        let Call = CallTransaction(&mut Tx, &Attempt.CallId).await?;
+        if Call.Spec.Intent.Purpose != GatewayPurpose::Capability
+            || Attempt.State != GatewayAttemptState::Dispatched
+            || Attempt
+                .RemoteCapabilityId
                 .as_deref()
-                .is_some_and(|prior| prior != remoteId)
+                .is_some_and(|Prior| Prior != RemoteId)
         {
-            return Err(invalid("Remote receipt conflicts with its attempt"));
+            return Err(Invalid("Remote receipt conflicts with its attempt"));
         }
-        attempt.remoteCapabilityId = Some(remoteId.to_owned());
-        saveAttempt(&mut tx, &attempt).await?;
-        tx.commit().await.map_err(database)?;
+        Attempt.RemoteCapabilityId = Some(RemoteId.to_owned());
+        SaveAttempt(&mut Tx, &Attempt).await?;
+        Tx.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn checkCapabilityRetrieval(&self, id: &str) -> Result<()> {
-        let mut tx = self.pool.begin().await.map_err(database)?;
-        let attempt = attemptTransaction(&mut tx, id).await?;
-        let call = callTransaction(&mut tx, &attempt.callId).await?;
-        if call.spec.intent.purpose != GatewayPurpose::Capability
-            || attempt.remoteCapabilityId.is_none()
+    async fn CheckCapabilityRetrieval(&self, Id: &str) -> Result<()> {
+        let mut Tx = self.Pool.begin().await.map_err(Database)?;
+        let Attempt = AttemptTransaction(&mut Tx, Id).await?;
+        let Call = CallTransaction(&mut Tx, &Attempt.CallId).await?;
+        if Call.Spec.Intent.Purpose != GatewayPurpose::Capability
+            || Attempt.RemoteCapabilityId.is_none()
             || !matches!(
-                attempt.state,
+                Attempt.State,
                 GatewayAttemptState::Dispatched | GatewayAttemptState::Uncertain
             )
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Attempt does not have a retrievable capability task",
             ));
         }
-        Execution::authorizeCall(&mut tx, &call.spec).await?;
-        Execution::checkWorkspace(&mut tx, &call).await?;
-        currentTarget(&mut tx, &attempt.decision).await
+        Execution::AuthorizeCall(&mut Tx, &Call.Spec).await?;
+        Execution::CheckWorkspace(&mut Tx, &Call).await?;
+        CurrentTarget(&mut Tx, &Attempt.Decision).await
     }
-    async fn checkGatewayDispatch(&self, id: &str) -> Result<()> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let attempt = attemptTransaction(&mut transaction, id).await?;
-        if attempt.state != GatewayAttemptState::Dispatched {
-            return Err(Fault::new(
-                "gateway.state",
+    async fn CheckGatewayDispatch(&self, Id: &str) -> Result<()> {
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Attempt = AttemptTransaction(&mut Transaction, Id).await?;
+        if Attempt.State != GatewayAttemptState::Dispatched {
+            return Err(Fault::New(
+                "Gateway.State",
                 "Dispatch grant is no longer ready",
             ));
         }
-        let call = callTransaction(&mut transaction, &attempt.callId).await?;
-        Execution::authorizeCall(&mut transaction, &call.spec).await?;
-        Execution::checkWorkspace(&mut transaction, &call).await?;
-        OperationContext::check(&mut transaction, &call, &attempt).await?;
-        let budget = admittedReservation(&attempt);
-        Execution::reserve(self, &mut transaction, &call, &budget, &attempt.decision).await?;
-        currentTarget(&mut transaction, &attempt.decision).await?;
-        Health::admit(
-            &mut transaction,
-            &call,
-            &attempt,
-            crate::MemoryFederation::nowMs(),
+        let Call = CallTransaction(&mut Transaction, &Attempt.CallId).await?;
+        Execution::AuthorizeCall(&mut Transaction, &Call.Spec).await?;
+        Execution::CheckWorkspace(&mut Transaction, &Call).await?;
+        OperationContext::Check(&mut Transaction, &Call, &Attempt).await?;
+        let Budget = AdmittedReservation(&Attempt);
+        Execution::Reserve(self, &mut Transaction, &Call, &Budget, &Attempt.Decision).await?;
+        CurrentTarget(&mut Transaction, &Attempt.Decision).await?;
+        Health::Admit(
+            &mut Transaction,
+            &Call,
+            &Attempt,
+            crate::MemoryFederation::NowMs(),
             false,
         )
         .await?;
         Ok(())
     }
-    async fn cancelPreparedGatewayAttempt(
+    async fn CancelPreparedGatewayAttempt(
         &self,
-        id: &str,
-        code: &str,
-        timestamp: u64,
+        Id: &str,
+        Code: &str,
+        Timestamp: u64,
     ) -> Result<bool> {
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let attempt = attemptTransaction(&mut transaction, id).await?;
-        if attempt.state != GatewayAttemptState::Prepared {
+            .map_err(Database)?;
+        let Attempt = AttemptTransaction(&mut Transaction, Id).await?;
+        if Attempt.State != GatewayAttemptState::Prepared {
             return Ok(false);
         }
-        Settlement::settleTransaction(
-            &mut transaction,
+        Settlement::SettleTransaction(
+            &mut Transaction,
             &GatewaySettlement {
-                operationId: format!("unsent:{}", digest(id.as_bytes())),
-                attemptId: id.into(),
-                state: "cancelled".into(),
-                dispatchEvidence: GatewayDispatchEvidence::NotSent,
-                usage: GatewayUsage {
-                    quantities: vec![],
-                    raw: None,
+                OperationId: format!("unsent:{}", Digest(Id.as_bytes())),
+                AttemptId: Id.into(),
+                State: "Cancelled".into(),
+                DispatchEvidence: GatewayDispatchEvidence::NotSent,
+                Usage: GatewayUsage {
+                    Quantities: vec![],
+                    Raw: None,
                 },
-                costs: vec![],
-                resultDigest: None,
-                errorCode: Some(code.into()),
-                settledAtUnixMs: timestamp,
+                Costs: vec![],
+                ResultDigest: None,
+                ErrorCode: Some(Code.into()),
+                SettledAtUnixMs: Timestamp,
             },
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(true)
     }
-    async fn streamGatewayAttempt(&self, id: &str, timestamp: u64) -> Result<()> {
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+    async fn StreamGatewayAttempt(&self, Id: &str, Timestamp: u64) -> Result<()> {
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let mut attempt = attemptTransaction(&mut transaction, id).await?;
+            .map_err(Database)?;
+        let mut Attempt = AttemptTransaction(&mut Transaction, Id).await?;
         if !matches!(
-            attempt.state,
+            Attempt.State,
             GatewayAttemptState::Dispatched | GatewayAttemptState::Streaming
-        ) || attempt
-            .dispatchedAtUnixMs
-            .is_none_or(|sent| timestamp < sent)
-            || timestamp > ArmillaryCore::Limits::EXACT_INTEGER
+        ) || Attempt
+            .DispatchedAtUnixMs
+            .is_none_or(|Sent| Timestamp < Sent)
+            || Timestamp > ArmillaryCore::Limits::ExactInteger
         {
-            return Err(Fault::new(
-                "gateway.state",
+            return Err(Fault::New(
+                "Gateway.State",
                 "Attempt cannot enter streaming",
             ));
         }
-        if attempt.streamStartedAtUnixMs.is_none() {
-            attempt.streamStartedAtUnixMs = Some(timestamp);
+        if Attempt.StreamStartedAtUnixMs.is_none() {
+            Attempt.StreamStartedAtUnixMs = Some(Timestamp);
         }
-        attempt.state = GatewayAttemptState::Streaming;
-        saveAttempt(&mut transaction, &attempt).await?;
-        transaction.commit().await.map_err(database)?;
+        Attempt.State = GatewayAttemptState::Streaming;
+        SaveAttempt(&mut Transaction, &Attempt).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn acceptGatewayOperation(
+    async fn AcceptGatewayOperation(
         &self,
-        response: &AcceptedResponse,
-        authority: &DispatchAuthority,
+        Response: &AcceptedResponse,
+        Authority: &DispatchAuthority,
     ) -> Result<()> {
-        Settlement::acceptChecked(self, response, Some(authority)).await
+        Settlement::AcceptChecked(self, Response, Some(Authority)).await
     }
-    async fn acceptGatewayResponse(&self, response: &AcceptedResponse) -> Result<()> {
-        Settlement::accept(self, response).await
+    async fn AcceptGatewayResponse(&self, Response: &AcceptedResponse) -> Result<()> {
+        Settlement::Accept(self, Response).await
     }
-    async fn gatewayResponse(&self, id: &str) -> Result<Option<AcceptedResponse>> {
-        let body: Option<String> =
+    async fn GatewayResponse(&self, Id: &str) -> Result<Option<AcceptedResponse>> {
+        let Body: Option<String> =
             sqlx::query_scalar("SELECT Body FROM GatewayResponses WHERE AttemptId=?")
-                .bind(id)
-                .fetch_optional(&self.pool)
+                .bind(Id)
+                .fetch_optional(&self.Pool)
                 .await
-                .map_err(database)?;
-        body.as_deref().map(decode).transpose()
+                .map_err(Database)?;
+        Body.as_deref().map(Decode).transpose()
     }
-    async fn settleGatewayAttempt(&self, value: &GatewaySettlement) -> Result<GatewayAttempt> {
-        Settlement::settle(self, value).await
+    async fn SettleGatewayAttempt(&self, Value: &GatewaySettlement) -> Result<GatewayAttempt> {
+        Settlement::Settle(self, Value).await
     }
-    async fn gatewayAttempt(&self, id: &str) -> Result<GatewayAttempt> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        attemptTransaction(&mut transaction, id).await
+    async fn GatewayAttempt(&self, Id: &str) -> Result<GatewayAttempt> {
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        AttemptTransaction(&mut Transaction, Id).await
     }
-    async fn gatewayUsage(&self, query: &GatewayUsageQuery) -> Result<GatewayUsagePage> {
-        Recovery::usage(self, query).await
+    async fn GatewayUsage(&self, Query: &GatewayUsageQuery) -> Result<GatewayUsagePage> {
+        Recovery::Usage(self, Query).await
     }
-    async fn recoverGatewayAttempts(&self, timestamp: u64) -> Result<u64> {
-        Recovery::recover(self, timestamp).await
+    async fn RecoverGatewayAttempts(&self, Timestamp: u64) -> Result<u64> {
+        Recovery::Recover(self, Timestamp).await
     }
 }
 
-pub(crate) async fn confirmedAccount(
-    transaction: &mut Transaction<'_, Sqlite>,
-    account: &str,
-    sample: &str,
-    output: &ArmillaryCore::ModelOutput,
+pub(crate) async fn ConfirmedAccount(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Account: &str,
+    Sample: &str,
+    Output: &ArmillaryCore::ModelOutput,
 ) -> Result<()> {
-    let id: Option<String> = sqlx::query_scalar(
+    let Id: Option<String> = sqlx::query_scalar(
         "SELECT Id FROM GatewayAttempts WHERE BudgetAccount=? AND BudgetSample=?",
     )
-    .bind(account)
-    .bind(sample)
-    .fetch_optional(&mut **transaction)
+    .bind(Account)
+    .bind(Sample)
+    .fetch_optional(&mut **Transaction)
     .await
-    .map_err(database)?;
-    if let Some(id) = id {
-        Settlement::confirmModel(transaction, &id, output).await?;
+    .map_err(Database)?;
+    if let Some(Id) = Id {
+        Settlement::ConfirmModel(Transaction, &Id, Output).await?;
     }
     Ok(())
 }
-pub(crate) async fn confirmedWorkflow(
-    transaction: &mut Transaction<'_, Sqlite>,
-    job: &str,
-    path: &str,
-    sample: &str,
-    output: &ArmillaryCore::ModelOutput,
+pub(crate) async fn ConfirmedWorkflow(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Job: &str,
+    Path: &str,
+    Sample: &str,
+    Output: &ArmillaryCore::ModelOutput,
 ) -> Result<()> {
-    let id:Option<String>=sqlx::query_scalar("SELECT Id FROM GatewayAttempts WHERE WorkflowJob=? AND WorkflowStep=? AND WorkflowSample=?").bind(job).bind(path).bind(sample).fetch_optional(&mut **transaction).await.map_err(database)?;
-    if let Some(id) = id {
-        Settlement::confirmModel(transaction, &id, output).await?;
+    let Id:Option<String>=sqlx::query_scalar("SELECT Id FROM GatewayAttempts WHERE WorkflowJob=? AND WorkflowStep=? AND WorkflowSample=?").bind(Job).bind(Path).bind(Sample).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+    if let Some(Id) = Id {
+        Settlement::ConfirmModel(Transaction, &Id, Output).await?;
     }
     Ok(())
 }
@@ -785,106 +785,123 @@ pub(crate) async fn confirmedWorkflow(
 impl Store {
     /// Gives up the stored result of a settled attempt that nothing reads again;
     /// its accounting stays.
-    pub async fn discardGatewayResult(&self, attemptId: &str) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
+    pub async fn DiscardGatewayResult(&self, AttemptId: &str) -> Result<()> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
         sqlx::query(
-            "UPDATE GatewayResponses SET Body=json_set(Body,'$.payload',json('{}')) WHERE AttemptId=?",
+            "UPDATE GatewayResponses SET Body=json_set(Body,'$.Payload',json('{}')) WHERE AttemptId=?",
         )
-        .bind(attemptId)
-        .execute(&mut **transaction)
+        .bind(AttemptId)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+        .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
     /// Recheck the caller's actual lease/epoch before exposing an accepted result.
-    pub async fn authorizeGatewayOwner(&self, authority: &DispatchAuthority) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        authorizeDispatch(&mut transaction, authority).await
+    pub async fn AuthorizeGatewayOwner(&self, Authority: &DispatchAuthority) -> Result<()> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        AuthorizeDispatch(&mut Transaction, Authority).await
     }
 }
 
-async fn validatePublishedRoute(
-    transaction: &mut Transaction<'_, Sqlite>,
-    snapshot: &GatewayRouteSnapshot,
+/// A configuration as it is stored: references name their configuration by
+/// ID, where a frozen copy also names the revision it resolved to.
+fn Bare(Kind: &str, Value: impl serde::Serialize) -> Result<Value> {
+    let mut Body = serde_json::to_value(Value).map_err(Database)?;
+    ArmillaryCore::Configuration::StripRevisions(Kind, &mut Body);
+    Ok(Body)
+}
+
+async fn ValidatePublishedRoute(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Snapshot: &GatewayRouteSnapshot,
 ) -> Result<()> {
-    let route = &snapshot.route;
-    if Gateway::config(
-        transaction,
-        Kinds::ROUTES,
-        &version(&route.id, route.revision),
+    let Route = &Snapshot.Route;
+    let Published = Gateway::Config(
+        Transaction,
+        Kinds::Routes,
+        &Version(&Route.Id, Route.Revision),
     )
-    .await?
-        != GatewayConfiguration::Routes(GatewayRouteConfig {
-            kind: Kinds::ROUTES.into(),
-            value: route.clone(),
-        })
+    .await?;
+    if Bare(Kinds::Routes, Published)?
+        != Bare(
+            Kinds::Routes,
+            GatewayConfiguration::Routes(GatewayRouteConfig {
+                Kind: Kinds::Routes.into(),
+                Value: Route.clone(),
+            }),
+        )?
     {
-        return Err(invalid("Frozen route is not its published revision"));
+        return Err(Invalid("Frozen route is not its published revision"));
     }
-    let GatewayConfiguration::Policies(policy) =
-        Gateway::config(transaction, Kinds::POLICIES, &route.policy).await?
+    let GatewayConfiguration::Policies(Policy) =
+        Gateway::Config(Transaction, Kinds::Policies, &Route.Policy).await?
     else {
-        return Err(invalid("Expected route policy"));
+        return Err(Invalid("Expected route policy"));
     };
-    if policy.value != snapshot.policy {
-        return Err(invalid("Frozen policy is not its published revision"));
+    if Policy.Value != Snapshot.Policy {
+        return Err(Invalid("Frozen policy is not its published revision"));
     }
-    for target in &snapshot.targets {
-        let identity = targetIdentity(target);
-        let policy = instancePolicy(target);
-        let GatewayConfiguration::InstancePolicies(saved) = Gateway::config(
-            transaction,
-            Kinds::INSTANCE_POLICIES,
-            &version(&policy.id, policy.revision),
+    for Target in &Snapshot.Targets {
+        let Identity = TargetIdentity(Target);
+        let Policy = InstancePolicy(Target);
+        let GatewayConfiguration::InstancePolicies(Saved) = Gateway::Config(
+            Transaction,
+            Kinds::InstancePolicies,
+            &Version(&Policy.Id, Policy.Revision),
         )
         .await?
         else {
-            return Err(invalid("Expected instance policy"));
+            return Err(Invalid("Expected instance policy"));
         };
-        if saved.value != *policy {
-            return Err(invalid("Frozen instance policy was changed"));
+        if Bare(Kinds::InstancePolicies, json!({ "Value": Saved.Value }))?
+            != Bare(Kinds::InstancePolicies, json!({ "Value": Policy }))?
+        {
+            return Err(Invalid("Frozen instance policy was changed"));
         }
-        let (kind, reference) = ArmillaryCore::Gateway::targetReference(&identity.target);
+        let (Kind, Reference) = ArmillaryCore::Gateway::TargetReference(&Identity.Target);
         // Stored configurations compare in their typed form: a number keeps
         // its value, not the spelling it was published with.
-        let stored = |value: Value| value.to_string();
-        let changed = match target {
-            GatewayFrozenTarget::Model(target) => {
-                ArmillaryCore::Configuration::bindingInstance(
-                    decode::<BackendInstance>(&stored(
-                        Gateway::existing(transaction, "instances", &identity.instance).await?,
+        let Stored = |Value: Value| Value.to_string();
+        let Changed = match Target {
+            GatewayFrozenTarget::Model(Target) => {
+                ArmillaryCore::Configuration::BindingInstance(
+                    Decode::<BackendInstance>(&Stored(
+                        Gateway::Existing(Transaction, "Instances", &Identity.Instance).await?,
                     ))?,
-                    target.model.binding.driver.as_ref(),
-                ) != target.model.instance
-                    || decode::<ModelBinding>(&stored(
-                        Gateway::existing(transaction, kind, reference).await?,
-                    ))? != target.model.binding
+                    Target.Model.Binding.Driver.as_ref(),
+                ) != Target.Model.Instance
+                    || Bare(
+                        Kind,
+                        Decode::<ModelBinding>(&Stored(
+                            Gateway::Existing(Transaction, Kind, Reference).await?,
+                        ))?,
+                    )? != Bare(Kind, &Target.Model.Binding)?
             }
-            GatewayFrozenTarget::Capability(target) => {
-                let capability = &target.capability.capability;
-                if Gateway::existing(
-                    transaction,
-                    "capabilities",
-                    &version(&capability.id, capability.revision),
+            GatewayFrozenTarget::Capability(Target) => {
+                let Capability = &Target.Capability.Capability;
+                if Gateway::Existing(
+                    Transaction,
+                    "Capabilities",
+                    &Version(&Capability.Id, Capability.Revision),
                 )
                 .await?
-                    != json!(capability)
+                    != json!(Capability)
                 {
-                    return Err(invalid("Frozen capability was changed"));
+                    return Err(Invalid("Frozen capability was changed"));
                 }
-                ArmillaryCore::Configuration::bindingInstance(
-                    decode::<BackendInstance>(&stored(
-                        Gateway::existing(transaction, "instances", &identity.instance).await?,
+                ArmillaryCore::Configuration::BindingInstance(
+                    Decode::<BackendInstance>(&Stored(
+                        Gateway::Existing(Transaction, "Instances", &Identity.Instance).await?,
                     ))?,
-                    target.capability.binding.driver.as_ref(),
-                ) != target.capability.instance
-                    || Gateway::existing(transaction, kind, reference).await?
-                        != json!(target.capability.binding)
+                    Target.Capability.Binding.Driver.as_ref(),
+                ) != Target.Capability.Instance
+                    || Bare(Kind, Gateway::Existing(Transaction, Kind, Reference).await?)?
+                        != Bare(Kind, &Target.Capability.Binding)?
             }
         };
-        if changed {
-            return Err(invalid("Frozen backend or binding was changed"));
+        if Changed {
+            return Err(Invalid("Frozen backend or binding was changed"));
         }
     }
 
@@ -894,57 +911,57 @@ async fn validatePublishedRoute(
 impl Store {
     /// The next selection ordinal of a frozen Route, for strategies that
     /// rotate between candidates.
-    pub async fn nextRouteOrdinal(&self, snapshot: &GatewayRouteSnapshot) -> Result<u64> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let ordinal = allocateRouteOrdinal(&mut transaction, snapshot).await?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        Ok(ordinal)
+    pub async fn NextRouteOrdinal(&self, Snapshot: &GatewayRouteSnapshot) -> Result<u64> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Ordinal = AllocateRouteOrdinal(&mut Transaction, Snapshot).await?;
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        Ok(Ordinal)
     }
 }
 
-async fn allocateRouteOrdinal(
-    transaction: &mut Transaction<'_, Sqlite>,
-    snapshot: &GatewayRouteSnapshot,
+async fn AllocateRouteOrdinal(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Snapshot: &GatewayRouteSnapshot,
 ) -> Result<u64> {
-    let route = &snapshot.route;
-    let key = format!("{}@{}", route.id, route.revision);
+    let Route = &Snapshot.Route;
+    let Key = format!("{}@{}", Route.Id, Route.Revision);
     sqlx::query("INSERT OR IGNORE INTO GatewayRouteCounters(RouteKey,NextOrdinal) VALUES(?,0)")
-        .bind(&key)
-        .execute(&mut **transaction)
+        .bind(&Key)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    let ordinal: i64 =
+        .map_err(Database)?;
+    let Ordinal: i64 =
         sqlx::query_scalar("SELECT NextOrdinal FROM GatewayRouteCounters WHERE RouteKey=?")
-            .bind(&key)
-            .fetch_one(&mut **transaction)
+            .bind(&Key)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-    if ordinal >= ArmillaryCore::Limits::EXACT_INTEGER as i64 {
-        return Err(invalid("Route ordinal exhausted"));
+            .map_err(Database)?;
+    if Ordinal >= ArmillaryCore::Limits::ExactInteger as i64 {
+        return Err(Invalid("Route ordinal exhausted"));
     }
     sqlx::query("UPDATE GatewayRouteCounters SET NextOrdinal=NextOrdinal+1 WHERE RouteKey=?")
-        .bind(key)
-        .execute(&mut **transaction)
+        .bind(Key)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    Ok(ordinal as u64)
+        .map_err(Database)?;
+    Ok(Ordinal as u64)
 }
 
 /// Shared trusted execution guard, also used by independent network tools.
-pub(crate) async fn authorizeDispatch(
-    transaction: &mut Transaction<'_, Sqlite>,
-    authority: &DispatchAuthority,
+pub(crate) async fn AuthorizeDispatch(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Authority: &DispatchAuthority,
 ) -> Result<()> {
-    Execution::authorize(
-        transaction,
+    Execution::Authorize(
+        Transaction,
         &GatewayCallIntent {
-            callId: "authorization".into(),
-            owner: authority.owner.clone(),
-            executionFence: authority.fence.clone(),
-            consumer: "authorization".into(),
-            purpose: GatewayPurpose::Capability,
-            requestDigest: "0".repeat(64),
-            createdAtUnixMs: 0,
+            CallId: "authorization".into(),
+            Owner: Authority.Owner.clone(),
+            ExecutionFence: Authority.Fence.clone(),
+            Consumer: "authorization".into(),
+            Purpose: GatewayPurpose::Capability,
+            RequestDigest: "0".repeat(64),
+            CreatedAtUnixMs: 0,
         },
         None,
     )
@@ -952,53 +969,53 @@ pub(crate) async fn authorizeDispatch(
 }
 
 /// Keep a cancelled/expired remote result from entering a journal after acceptance.
-pub(crate) async fn guardRemoteCommit(
-    transaction: &mut Transaction<'_, Sqlite>,
-    id: &str,
+pub(crate) async fn GuardRemoteCommit(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
 ) -> Result<()> {
-    let row = sqlx::query("SELECT json_extract(o.Body,'$.cancelReason') AS Reason,c.DeadlineMs FROM GatewayRemoteOperations o LEFT JOIN GatewayOperationContexts c ON c.AttemptId=o.AttemptId WHERE o.AttemptId=?")
-        .bind(id).fetch_optional(&mut **transaction).await.map_err(database)?;
-    if let Some(row) = row {
-        if row.get::<Option<String>, _>("Reason").is_some() {
-            return Err(Fault::cancelled());
+    let Row = sqlx::query("SELECT json_extract(o.Body,'$.CancelReason') AS Reason,c.DeadlineMs FROM GatewayRemoteOperations o LEFT JOIN GatewayOperationContexts c ON c.AttemptId=o.AttemptId WHERE o.AttemptId=?")
+        .bind(Id).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+    if let Some(Row) = Row {
+        if Row.get::<Option<String>, _>("Reason").is_some() {
+            return Err(Fault::Cancelled());
         }
-        let deadline = row
+        let Deadline = Row
             .get::<Option<i64>, _>("DeadlineMs")
-            .ok_or_else(|| invalid("Remote result has no original deadline"))?;
-        if deadline as u64 <= crate::MemoryFederation::nowMs() {
-            return Err(Fault::new(
-                "budget.timeout",
+            .ok_or_else(|| Invalid("Remote result has no original deadline"))?;
+        if Deadline as u64 <= crate::MemoryFederation::NowMs() {
+            return Err(Fault::New(
+                "Budget.Timeout",
                 "Original remote inference deadline expired",
             ));
         }
     }
     Ok(())
 }
-pub(crate) async fn guardRemoteAccountCommit(
-    transaction: &mut Transaction<'_, Sqlite>,
-    account: &str,
-    sample: &str,
+pub(crate) async fn GuardRemoteAccountCommit(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Account: &str,
+    Sample: &str,
 ) -> Result<()> {
-    let id: Option<String> = sqlx::query_scalar("SELECT a.Id FROM GatewayAttempts a JOIN GatewayRemoteOperations o ON o.AttemptId=a.Id WHERE a.BudgetAccount=? AND a.BudgetSample=?")
-        .bind(account).bind(sample).fetch_optional(&mut **transaction).await.map_err(database)?;
-    if let Some(id) = id {
-        guardRemoteCommit(transaction, &id).await?;
+    let Id: Option<String> = sqlx::query_scalar("SELECT a.Id FROM GatewayAttempts a JOIN GatewayRemoteOperations o ON o.AttemptId=a.Id WHERE a.BudgetAccount=? AND a.BudgetSample=?")
+        .bind(Account).bind(Sample).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+    if let Some(Id) = Id {
+        GuardRemoteCommit(Transaction, &Id).await?;
     }
     Ok(())
 }
 
 impl Store {
     /// Records the models a probe of `instance` listed.
-    pub async fn recordProbedModels(
+    pub async fn RecordProbedModels(
         &self,
-        instance: &VersionRef,
-        models: Vec<String>,
-        details: Option<
+        Instance: &VersionRef,
+        Models: Vec<String>,
+        Details: Option<
             std::collections::BTreeMap<String, ArmillaryProtocol::GatewayDiscoveredModel>,
         >,
-        capabilities: Option<Value>,
-        timestamp: u64,
+        Capabilities: Option<Value>,
+        Timestamp: u64,
     ) -> Result<()> {
-        Health::recordModels(self, instance, models, details, capabilities, timestamp).await
+        Health::RecordModels(self, Instance, Models, Details, Capabilities, Timestamp).await
     }
 }

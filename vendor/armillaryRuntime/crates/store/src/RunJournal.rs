@@ -1,707 +1,719 @@
 //! The journal a main Run writes through.
 use super::*;
 
-pub(crate) fn parkedTurn(row: SqliteRow) -> Result<ParkedToolTurn> {
+pub(crate) fn ParkedTurn(Row: SqliteRow) -> Result<ParkedToolTurn> {
     Ok(ParkedToolTurn {
-        snapshot: decode(row.get("Snapshot"))?,
-        calls: decode(row.get("Calls"))?,
-        waitingCall: row.get("CallId"),
+        Snapshot: Decode(Row.get("Snapshot"))?,
+        Calls: Decode(Row.get("Calls"))?,
+        WaitingCall: Row.get("CallId"),
     })
 }
 
 pub struct StoreJournal {
-    pub(crate) store: Store,
-    pub(crate) sessionId: String,
-    pub(crate) runId: String,
+    pub(crate) Store: Store,
+    pub(crate) SessionId: String,
+    pub(crate) RunId: String,
 }
 #[async_trait]
 impl EventSink for StoreJournal {
-    fn executionAuthority(&self) -> Option<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
-        self.inferenceAuthority().ok()
+    fn ExecutionAuthority(&self) -> Option<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
+        self.InferenceAuthority().ok()
     }
-    async fn emit(&self, kind: &str, payload: Value) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn Emit(&self, Kind: &str, Payload: Value) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            &self.sessionId,
-            Some(&self.runId),
+            .map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            &self.SessionId,
+            Some(&self.RunId),
             None,
-            kind,
-            payload,
+            Kind,
+            Payload,
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }
 #[async_trait]
 impl Journal for StoreJournal {
-    async fn pendingSummaryProgram(&self) -> Result<Option<ArmillaryCore::SummaryProgram>> {
+    async fn PendingSummaryProgram(&self) -> Result<Option<ArmillaryCore::SummaryProgram>> {
         self.RecoverActiveSummary().await
     }
-    async fn beginSummaryProgram(
+    async fn BeginSummaryProgram(
         &self,
-        program: &ArmillaryCore::SummaryProgram,
+        Program: &ArmillaryCore::SummaryProgram,
     ) -> Result<ArmillaryCore::SummaryProgram> {
-        self.beginSummary(program).await
+        self.BeginSummary(Program).await
     }
-    async fn stageSummaryStep(
+    async fn StageSummaryStep(
         &self,
-        program: &ArmillaryCore::SummaryProgram,
-        step: &ArmillaryCore::SummaryStep,
+        Program: &ArmillaryCore::SummaryProgram,
+        Step: &ArmillaryCore::SummaryStep,
     ) -> Result<ArmillaryCore::SummaryProgram> {
-        self.stageSummary(program, step).await
+        self.StageSummary(Program, Step).await
     }
-    async fn commitSummaryStep(
+    async fn CommitSummaryStep(
         &self,
-        program: &ArmillaryCore::SummaryProgram,
-        output: &ArmillaryCore::ModelOutput,
+        Program: &ArmillaryCore::SummaryProgram,
+        Output: &ArmillaryCore::ModelOutput,
     ) -> Result<ArmillaryCore::SummaryProgram> {
-        self.commitSummaryProgress(program, output).await
+        self.CommitSummaryProgress(Program, Output).await
     }
 
-    async fn selectorSampling(
+    async fn SelectorSampling(
         &self,
-        parent: &ArmillaryCore::SamplingReservation,
+        Parent: &ArmillaryCore::SamplingReservation,
     ) -> Result<ArmillaryCore::ModelResults::Selectors::SelectorSampling> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        self.samplingGuard(&mut transaction, true).await?;
-        crate::ModelSelectors::Sampling::load(
-            &mut transaction,
-            &self.inferenceAuthority()?.owner,
-            parent,
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        self.SamplingGuard(&mut Transaction, true).await?;
+        crate::ModelSelectors::Sampling::Load(
+            &mut Transaction,
+            &self.InferenceAuthority()?.Owner,
+            Parent,
         )
         .await
     }
-    async fn pendingSampling(&self) -> Result<Option<ArmillaryCore::SamplingReservation>> {
-        if let Some(remote) = self.pendingRemoteSample().await? {
-            return Ok(Some(remote));
+    async fn PendingSampling(&self) -> Result<Option<ArmillaryCore::SamplingReservation>> {
+        if let Some(Remote) = self.PendingRemoteSample().await? {
+            return Ok(Some(Remote));
         }
-        self.pendingCandidateSample().await
+        self.PendingCandidateSample().await
     }
-    async fn toolCallIds(&self) -> Result<Vec<String>> {
+    async fn ToolCallIds(&self) -> Result<Vec<String>> {
         sqlx::query_scalar("SELECT CallId FROM Calls WHERE RunId=?")
-            .bind(&self.runId)
-            .fetch_all(&self.store.pool)
+            .bind(&self.RunId)
+            .fetch_all(&self.Store.Pool)
             .await
-            .map_err(database)
+            .map_err(Database)
     }
-    fn inferenceAuthority(&self) -> Result<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
+    fn InferenceAuthority(&self) -> Result<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
         Ok(ArmillaryCore::Gateway::Ledger::DispatchAuthority {
-            owner: GatewayCallOwner::Run(GatewayRunOwner {
-                kind: "run".into(),
-                sessionId: self.sessionId.clone(),
-                runId: self.runId.clone(),
-                agentExecutionId: None,
+            Owner: GatewayCallOwner::Run(GatewayRunOwner {
+                Kind: "Run".into(),
+                SessionId: self.SessionId.clone(),
+                RunId: self.RunId.clone(),
+                AgentExecutionId: None,
             }),
-            fence: None,
+            Fence: None,
         })
     }
-    async fn inferenceReservation(
+    async fn InferenceReservation(
         &self,
-        reservation: &ArmillaryCore::SamplingReservation,
+        Reservation: &ArmillaryCore::SamplingReservation,
     ) -> Result<ArmillaryCore::Gateway::Ledger::ExecutionReservation> {
-        let account: Option<String> = sqlx::query_scalar("SELECT b.AccountId FROM BudgetSamples b JOIN AgentBudgetAccounts a ON a.Id=b.AccountId WHERE b.Owner=? AND b.Id=? AND a.SessionId=? AND b.ReservedTokens=?")
-            .bind(format!("run:{}",self.runId)).bind(&reservation.id).bind(&self.sessionId).bind(reservation.tokens as i64).fetch_optional(&self.store.pool).await.map_err(database)?;
+        let Account: Option<String> = sqlx::query_scalar("SELECT b.AccountId FROM BudgetSamples b JOIN AgentBudgetAccounts a ON a.Id=b.AccountId WHERE b.Owner=? AND b.Id=? AND a.SessionId=? AND b.ReservedTokens=?")
+            .bind(format!("run:{}",self.RunId)).bind(&Reservation.Id).bind(&self.SessionId).bind(Reservation.Tokens as i64).fetch_optional(&self.Store.Pool).await.map_err(Database)?;
         Ok(
             ArmillaryCore::Gateway::Ledger::ExecutionReservation::Account(
                 GatewayExecutionBudgetRef {
-                    accountId: account.ok_or_else(|| {
-                        Fault::new("gateway.budget", "Journal reservation is absent or changed")
+                    AccountId: Account.ok_or_else(|| {
+                        Fault::New("Gateway.Budget", "Journal reservation is absent or changed")
                     })?,
-                    reservationId: reservation.id.clone(),
-                    reservedOutputTokens: reservation.tokens,
+                    ReservationId: Reservation.Id.clone(),
+                    ReservedOutputTokens: Reservation.Tokens,
                 },
             ),
         )
     }
 
-    async fn budgetState(&self) -> Result<ArmillaryCore::BudgetState> {
-        self.samplingState().await
+    async fn BudgetState(&self) -> Result<ArmillaryCore::BudgetState> {
+        self.SamplingState().await
     }
-    async fn reserveSampling(
+    async fn ReserveSampling(
         &self,
-        kind: ArmillaryCore::SamplingKind,
-        tokens: u64,
+        Kind: ArmillaryCore::SamplingKind,
+        Tokens: u64,
     ) -> Result<ArmillaryCore::SamplingReservation> {
-        self.reserveSample(kind, tokens, None).await
+        self.ReserveSample(Kind, Tokens, None).await
     }
-    async fn reserveSelectedSampling(
+    async fn ReserveSelectedSampling(
         &self,
-        kind: ArmillaryCore::SamplingKind,
-        tokens: u64,
-        selection: Option<&str>,
+        Kind: ArmillaryCore::SamplingKind,
+        Tokens: u64,
+        Selection: Option<&str>,
     ) -> Result<ArmillaryCore::SamplingReservation> {
-        self.reserveSample(kind, tokens, selection).await
+        self.ReserveSample(Kind, Tokens, Selection).await
     }
-    async fn commitSampling(
+    async fn CommitSampling(
         &self,
-        reservation: &ArmillaryCore::SamplingReservation,
-        output: &ArmillaryCore::ModelOutput,
+        Reservation: &ArmillaryCore::SamplingReservation,
+        Output: &ArmillaryCore::ModelOutput,
     ) -> Result<()> {
-        self.commitSample(reservation, output).await
+        self.CommitSample(Reservation, Output).await
     }
-    async fn freezeSourceMemory(
+    async fn FreezeSourceMemory(
         &self,
-        context: &SourceMemoryContext,
+        Context: &SourceMemoryContext,
     ) -> Result<SourceMemoryContext> {
-        self.freezeSourceContext(context).await
+        self.FreezeSourceContext(Context).await
     }
-    async fn freezeMemory(&self, context: &MemoryContext) -> Result<MemoryContext> {
-        self.freezeMemoryContext(context).await
+    async fn FreezeMemory(&self, Context: &MemoryContext) -> Result<MemoryContext> {
+        self.FreezeMemoryContext(Context).await
     }
-    async fn consumeInputs(&self, woke: bool) -> Result<()> {
-        self.consumeNextInputs(woke).await
+    async fn ConsumeInputs(&self, Woke: bool) -> Result<()> {
+        self.ConsumeNextInputs(Woke).await
     }
-    fn requiresEffectReconciliation(&self, effect: &SideEffect) -> bool {
-        *effect != SideEffect::None
+    fn RequiresEffectReconciliation(&self, Effect: &SideEffect) -> bool {
+        *Effect != SideEffect::None
     }
-    async fn savedCall(&self, call: &ToolCall) -> Result<Option<ToolResult>> {
-        self.savedSubmissionOrCall(call).await
+    async fn SavedCall(&self, Call: &ToolCall) -> Result<Option<ToolResult>> {
+        self.SavedSubmissionOrCall(Call).await
     }
-    async fn messages(&self) -> Result<Vec<Message>> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        let messages = Compaction::projection(&mut transaction, &self.sessionId).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(messages)
+    async fn RunStart(&self) -> Result<ArmillaryCore::RunStart> {
+        let First: Option<String> =
+            sqlx::query_scalar("SELECT Id FROM Messages WHERE RunId=? ORDER BY Ordinal LIMIT 1")
+                .bind(&self.RunId)
+                .fetch_optional(&self.Store.Pool)
+                .await
+                .map_err(Database)?;
+        Ok(First.map_or(
+            ArmillaryCore::RunStart::End,
+            ArmillaryCore::RunStart::Message,
+        ))
     }
-    async fn commitCompaction(&self, checkpoint: &ContextCompaction) -> Result<()> {
-        self.commitContext(checkpoint, None).await
+    async fn Messages(&self) -> Result<Vec<Message>> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        let Messages = Compaction::Projection(&mut Transaction, &self.SessionId).await?;
+        Transaction.commit().await.map_err(Database)?;
+        Ok(Messages)
     }
-    async fn reuseCompaction(&self, request: &CompactionReuse) -> Result<()> {
-        self.reuseContextCheckpoint(request).await
+    async fn CommitCompaction(&self, Checkpoint: &ContextCompaction) -> Result<()> {
+        self.CommitContext(Checkpoint, None).await
     }
-    async fn beginAutomaticCompaction(&self, attempt: &AutomaticCompactionAttempt) -> Result<bool> {
-        self.beginAutomatic(attempt).await
+    async fn ReuseCompaction(&self, Request: &CompactionReuse) -> Result<()> {
+        self.ReuseContextCheckpoint(Request).await
     }
-    async fn failAutomaticCompaction(&self, id: &str, error: &Fault) -> Result<()> {
-        self.failAutomatic(id, error).await
+    async fn BeginAutomaticCompaction(&self, Attempt: &AutomaticCompactionAttempt) -> Result<bool> {
+        self.BeginAutomatic(Attempt).await
     }
-    async fn commitAutomaticCompaction(
+    async fn FailAutomaticCompaction(&self, Id: &str, Error: &Fault) -> Result<()> {
+        self.FailAutomatic(Id, Error).await
+    }
+    async fn CommitAutomaticCompaction(
         &self,
-        id: &str,
-        checkpoint: &ContextCompaction,
+        Id: &str,
+        Checkpoint: &ContextCompaction,
     ) -> Result<()> {
-        self.commitContext(checkpoint, Some(id)).await
+        self.CommitContext(Checkpoint, Some(Id)).await
     }
-    async fn appendMessage(&self, message: &Message) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn AppendMessage(&self, Message: &Message) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        messageTransaction(&mut transaction, &self.sessionId, &self.runId, message).await?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        MessageTransaction(&mut Transaction, &self.SessionId, &self.RunId, Message).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn transition(&self, state: RunState, error: Option<&Fault>) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn Transition(&self, State: RunState, Error: Option<&Fault>) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        if state == RunState::Interrupted {
-            let parked = sqlx::query("UPDATE RunApprovalTurns SET NeedsWorker=1 WHERE RunId=? AND RunId IN (SELECT RunId FROM RecoverableApprovalTurns)")
-                .bind(&self.runId).execute(&mut **transaction).await.map_err(database)?.rows_affected();
-            if parked == 1 {
-                transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        if State == RunState::Interrupted {
+            let Parked = sqlx::query("UPDATE RunApprovalTurns SET NeedsWorker=1 WHERE RunId=? AND RunId IN (SELECT RunId FROM RecoverableApprovalTurns)")
+                .bind(&self.RunId).execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+            if Parked == 1 {
+                Transaction.Commit().await.map_err(Database)?;
                 return Ok(());
             }
         }
-        let mut state = state;
+        let mut State = State;
         if matches!(
-            state,
+            State,
             RunState::Completed
                 | RunState::Failed
                 | RunState::Cancelled
                 | RunState::Interrupted
                 | RunState::ReconcileRequired
-        ) && (state != RunState::Interrupted
-            || !SummaryJournal::preserve(&mut transaction, &self.runId).await?)
+        ) && (State != RunState::Interrupted
+            || !SummaryJournal::Preserve(&mut Transaction, &self.RunId).await?)
         {
-            SummaryJournal::abandon(&mut transaction, &self.runId).await?;
-            AutomaticCompaction::settleRun(&mut transaction, &self.runId).await?;
+            SummaryJournal::Abandon(&mut Transaction, &self.RunId).await?;
+            AutomaticCompaction::SettleRun(&mut Transaction, &self.RunId).await?;
         }
         // Cancellation/timeout is not proof that an external effect did not happen.
         if matches!(
-            state,
+            State,
             RunState::Failed | RunState::Cancelled | RunState::Interrupted
         ) {
-            let unknown: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM UnresolvedToolAttempts WHERE OwnerKind='run' AND OwnerId=?",
+            let Unknown: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM UnresolvedToolAttempts WHERE OwnerKind='Run' AND OwnerId=?",
             )
-            .bind(&self.runId)
-            .fetch_one(&mut **transaction)
+            .bind(&self.RunId)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-            if unknown > 0 {
-                state = RunState::ReconcileRequired;
+            .map_err(Database)?;
+            if Unknown > 0 {
+                State = RunState::ReconcileRequired;
             }
         }
-        let error = error.map(|error| error.errorInfo(&self.runId));
-        let next = wire(&state)?;
+        let Error = Error.map(|Error| Error.ErrorInfo(&self.RunId));
+        let Next = Wire(&State)?;
         if matches!(
-            state,
+            State,
             RunState::Failed | RunState::Cancelled | RunState::Interrupted
         ) {
-            repairResultsTransaction(&mut transaction, &self.sessionId, &self.runId).await?;
+            RepairResultsTransaction(&mut Transaction, &self.SessionId, &self.RunId).await?;
         }
-        enterRunState(
-            &mut transaction,
-            &self.runId,
-            &state,
-            error.as_ref().map(encode).transpose()?,
+        EnterRunState(
+            &mut Transaction,
+            &self.RunId,
+            &State,
+            Error.as_ref().map(Encode).transpose()?,
         )
         .await?;
         if !matches!(
-            state,
+            State,
             RunState::Queued | RunState::Running | RunState::AwaitingPermission
         ) {
             sqlx::query("DELETE FROM RunApprovalTurns WHERE RunId=?")
-                .bind(&self.runId)
-                .execute(&mut **transaction)
+                .bind(&self.RunId)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
-            sqlx::query("UPDATE ExecutionApprovals SET State='expired' WHERE OwnerKind='run' AND RunId=? AND State='pending'")
-                .bind(&self.runId)
-                .execute(&mut **transaction)
+                .map_err(Database)?;
+            sqlx::query("UPDATE ExecutionApprovals SET State='Expired' WHERE OwnerKind='Run' AND RunId=? AND State='Pending'")
+                .bind(&self.RunId)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         }
-        eventTransaction(
-            &mut transaction,
-            &self.sessionId,
-            Some(&self.runId),
+        EventTransaction(
+            &mut Transaction,
+            &self.SessionId,
+            Some(&self.RunId),
             None,
-            "run.state",
-            json!({"runId":self.runId,"state":next,"error":error}),
+            "Run.State",
+            json!({"RunId":self.RunId,"State":Next,"Error":Error}),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn beginCall(
+    async fn BeginCall(
         &self,
-        call: &ToolCall,
-        effect: &SideEffect,
-        attributes: &ToolAttributes,
+        Call: &ToolCall,
+        Effect: &SideEffect,
+        Attributes: &ToolAttributes,
     ) -> Result<Option<ToolResult>> {
-        self.beginPreparedCall(call, effect, None, attributes).await
+        self.BeginPreparedCall(Call, Effect, None, Attributes).await
     }
-    async fn beginPreparedCall(
+    async fn BeginPreparedCall(
         &self,
-        call: &ToolCall,
-        effect: &SideEffect,
-        preview: Option<&ToolPreview>,
-        attributes: &ToolAttributes,
+        Call: &ToolCall,
+        Effect: &SideEffect,
+        Preview: Option<&ToolPreview>,
+        Attributes: &ToolAttributes,
     ) -> Result<Option<ToolResult>> {
-        let body = preparedBody(call, preview)?;
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let Body = PreparedBody(Call, Preview)?;
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        if let Some(row) =
+            .map_err(Database)?;
+        if let Some(Row) =
             sqlx::query("SELECT Intent,Result,Effect FROM Calls WHERE RunId=? AND CallId=?")
-                .bind(&self.runId)
-                .bind(&call.id)
-                .fetch_optional(&mut **transaction)
+                .bind(&self.RunId)
+                .bind(&Call.Id)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?
+                .map_err(Database)?
         {
-            if decode::<Value>(&row.get::<String, _>("Intent"))? != body
-                || row.get::<String, _>("Effect") != wire(effect)?
+            if Decode::<Value>(&Row.get::<String, _>("Intent"))? != Body
+                || Row.get::<String, _>("Effect") != Wire(Effect)?
             {
-                return Err(Fault::new(
-                    "tool.callConflict",
+                return Err(Fault::New(
+                    "Tool.CallConflict",
                     "Tool call ID was reused with different arguments or effects",
                 ));
             }
-            return match row.get::<Option<String>, _>("Result") {
-                Some(result) => Ok(Some(decode(&result)?)),
-                None => Err(Fault::new(
-                    "tool.pendingEffect",
+            return match Row.get::<Option<String>, _>("Result") {
+                Some(Result) => Ok(Some(Decode(&Result)?)),
+                None => Err(Fault::New(
+                    "Tool.PendingEffect",
                     "Call already has an unresolved intent",
                 )),
             };
         }
-        crate::RunEffects::runCaller(&mut transaction, &self.runId).await?;
-        if let Some(row)=sqlx::query("SELECT Id,Body,State,Consumed FROM ExecutionApprovals WHERE OwnerKind='run' AND RunId=? AND CallId=? AND State!='expired'")
-            .bind(&self.runId).bind(&call.id).fetch_optional(&mut **transaction).await.map_err(database)? {
-            if row.get::<&str,_>("State")!="approved" || row.get::<bool,_>("Consumed") || decode::<Value>(row.get("Body"))? != body {
-                return Err(Fault::new("approval.expired","Dispatch requires the approved preview"));
+        crate::RunEffects::RunCaller(&mut Transaction, &self.RunId).await?;
+        if let Some(Row)=sqlx::query("SELECT Id,Body,State,Consumed FROM ExecutionApprovals WHERE OwnerKind='Run' AND RunId=? AND CallId=? AND State!='Expired'")
+            .bind(&self.RunId).bind(&Call.Id).fetch_optional(&mut **Transaction).await.map_err(Database)? {
+            if Row.get::<&str,_>("State")!="Approved" || Row.get::<bool,_>("Consumed") || Decode::<Value>(Row.get("Body"))? != Body {
+                return Err(Fault::New("Approval.Expired","Dispatch requires the approved preview"));
             }
-            sqlx::query("UPDATE ExecutionApprovals SET Consumed=1 WHERE Id=?").bind(row.get::<String,_>("Id")).execute(&mut **transaction).await.map_err(database)?;
+            sqlx::query("UPDATE ExecutionApprovals SET Consumed=1 WHERE Id=?").bind(Row.get::<String,_>("Id")).execute(&mut **Transaction).await.map_err(Database)?;
         }
         sqlx::query("INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture,DispatchRunId) VALUES(?1,?2,?3,?4,?5,?1)")
-            .bind(&self.runId)
-            .bind(&call.id)
-            .bind(encode(&body)?)
-            .bind(wire(effect)?)
-            .bind(attributes.capture)
-            .execute(&mut **transaction)
+            .bind(&self.RunId)
+            .bind(&Call.Id)
+            .bind(Encode(&Body)?)
+            .bind(Wire(Effect)?)
+            .bind(Attributes.Capture)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let mut payload = json!({"call":call,"sideEffect":effect});
-        if let Some(preview) = preview {
-            payload["preview"] = json!(preview);
+            .map_err(Database)?;
+        let mut Payload = json!({"Call":Call,"SideEffect":Effect});
+        if let Some(Preview) = Preview {
+            Payload["Preview"] = json!(Preview);
         }
-        eventTransaction(
-            &mut transaction,
-            &self.sessionId,
-            Some(&self.runId),
-            Some(&call.id),
-            "tool.intent",
-            payload,
+        EventTransaction(
+            &mut Transaction,
+            &self.SessionId,
+            Some(&self.RunId),
+            Some(&Call.Id),
+            "Tool.Intent",
+            Payload,
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(None)
     }
-    async fn recordCallResult(&self, result: &ToolResult) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn RecordCallResult(&self, Result: &ToolResult) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        let exists: i64 =
+            .map_err(Database)?;
+        let Exists: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM Calls WHERE RunId=? AND CallId=?")
-                .bind(&self.runId)
-                .bind(&result.callId)
-                .fetch_one(&mut **transaction)
+                .bind(&self.RunId)
+                .bind(&Result.CallId)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        if exists != 1 {
-            return Err(Fault::new(
-                "tool.missingIntent",
+                .map_err(Database)?;
+        if Exists != 1 {
+            return Err(Fault::New(
+                "Tool.MissingIntent",
                 "Result requires a durable call intent",
             ));
         }
-        saveResultTransaction(&mut transaction, &self.sessionId, &self.runId, result).await?;
-        transaction.commit().await.map_err(database)?;
+        SaveResultTransaction(&mut Transaction, &self.SessionId, &self.RunId, Result).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn recordRejection(
+    async fn RecordRejection(
         &self,
-        call: &ToolCall,
-        result: &ToolResult,
-        attributes: &ToolAttributes,
+        Call: &ToolCall,
+        Result: &ToolResult,
+        Attributes: &ToolAttributes,
     ) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        rejectResultTransaction(
-            &mut transaction,
-            &self.sessionId,
-            &self.runId,
-            call,
-            result,
-            attributes.capture,
+            .map_err(Database)?;
+        RejectResultTransaction(
+            &mut Transaction,
+            &self.SessionId,
+            &self.RunId,
+            Call,
+            Result,
+            Attributes.Capture,
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn finishCall(&self, result: &ToolResult) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn FinishCall(&self, Result: &ToolResult) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        finishResultTransaction(&mut transaction, &self.sessionId, &self.runId, result).await?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        FinishResultTransaction(&mut Transaction, &self.SessionId, &self.RunId, Result).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn judges(
+    async fn Judges(
         &self,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        hook: Option<&HookNotice>,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Hook: Option<&HookNotice>,
     ) -> Result<bool> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
         // A call already put to a person stays with the person.
-        let asked: bool =
+        let Asked: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Approvals WHERE RunId=? AND CallId=?)")
-                .bind(&self.runId)
-                .bind(&call.id)
-                .fetch_one(&mut *transaction)
+                .bind(&self.RunId)
+                .bind(&Call.Id)
+                .fetch_one(&mut *Transaction)
                 .await
-                .map_err(database)?;
-        let request = crate::PermissionRules::Request {
-            call,
-            preview,
-            hook,
+                .map_err(Database)?;
+        let Request = crate::PermissionRules::Request {
+            Call,
+            Preview,
+            Hook,
         };
-        Ok(!asked
-            && crate::ApprovalModes::judges(&mut transaction, &self.sessionId, &request).await?)
+        Ok(!Asked
+            && crate::ApprovalModes::Judges(&mut Transaction, &self.SessionId, &Request).await?)
     }
-    async fn planning(&self) -> Result<bool> {
-        Ok(self.store.approvalMode(&self.sessionId).await?.mode
+    async fn Planning(&self) -> Result<bool> {
+        Ok(self.Store.ApprovalMode(&self.SessionId).await?.Mode
             == ArmillaryProtocol::ApprovalMode::Plan)
     }
-    async fn parkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
-        let row = sqlx::query("SELECT Snapshot,Calls,CallId FROM RunApprovalTurns WHERE RunId=?")
-            .bind(&self.runId)
-            .fetch_optional(&self.store.pool)
+    async fn ParkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
+        let Row = sqlx::query("SELECT Snapshot,Calls,CallId FROM RunApprovalTurns WHERE RunId=?")
+            .bind(&self.RunId)
+            .fetch_optional(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        row.map(crate::RunJournal::parkedTurn).transpose()
+            .map_err(Database)?;
+        Row.map(crate::RunJournal::ParkedTurn).transpose()
     }
-    async fn approvalForTurn(
+    async fn ApprovalForTurn(
         &self,
-        context: &ArmillaryCore::SessionContext,
-        calls: &[ToolCall],
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        _attributes: &ToolAttributes,
-        notes: ArmillaryCore::ApprovalNotes<'_>,
+        Context: &ArmillaryCore::SessionContext,
+        Calls: &[ToolCall],
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        _Attributes: &ToolAttributes,
+        Notes: ArmillaryCore::ApprovalNotes<'_>,
     ) -> Result<bool> {
-        self.waitForApproval(
-            Some((context, calls)),
-            call,
-            preview,
-            notes,
-            &context.control.cancel,
+        self.WaitForApproval(
+            Some((Context, Calls)),
+            Call,
+            Preview,
+            Notes,
+            &Context.Control.Cancel,
         )
         .await
     }
-    async fn approval(
+    async fn Approval(
         &self,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        _attributes: &ToolAttributes,
-        hook: Option<&HookNotice>,
-        cancel: &CancellationToken,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        _Attributes: &ToolAttributes,
+        Hook: Option<&HookNotice>,
+        Cancel: &CancellationToken,
     ) -> Result<bool> {
-        let notes = ArmillaryCore::ApprovalNotes {
-            hook,
-            judgment: None,
+        let Notes = ArmillaryCore::ApprovalNotes {
+            Hook,
+            Judgment: None,
         };
-        self.waitForApproval(None, call, preview, notes, cancel)
+        self.WaitForApproval(None, Call, Preview, Notes, Cancel)
             .await
     }
-    async fn checkpoint(&self, label: &str) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn Checkpoint(&self, Label: &str) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        if matches!(label, "toolsCompleted" | "workflowSubmitted") {
+            .map_err(Database)?;
+        if matches!(Label, "ToolsCompleted" | "WorkflowSubmitted") {
             sqlx::query("DELETE FROM RunApprovalTurns WHERE RunId=?")
-                .bind(&self.runId)
-                .execute(&mut **transaction)
+                .bind(&self.RunId)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         }
-        if label == "paused" {
-            let changed =
-                sqlx::query("UPDATE Sessions SET State='paused' WHERE Id=? AND State='pausing'")
-                    .bind(&self.sessionId)
-                    .execute(&mut **transaction)
+        if Label == "Paused" {
+            let Changed =
+                sqlx::query("UPDATE Sessions SET State='Paused' WHERE Id=? AND State='Pausing'")
+                    .bind(&self.SessionId)
+                    .execute(&mut **Transaction)
                     .await
-                    .map_err(database)?
+                    .map_err(Database)?
                     .rows_affected();
-            if changed > 0 {
-                eventTransaction(
-                    &mut transaction,
-                    &self.sessionId,
-                    Some(&self.runId),
+            if Changed > 0 {
+                EventTransaction(
+                    &mut Transaction,
+                    &self.SessionId,
+                    Some(&self.RunId),
                     None,
-                    "session.state",
-                    json!({"state":"paused"}),
+                    "Session.State",
+                    json!({"State":"Paused"}),
                 )
                 .await?;
             }
         }
-        eventTransaction(
-            &mut transaction,
-            &self.sessionId,
-            Some(&self.runId),
+        EventTransaction(
+            &mut Transaction,
+            &self.SessionId,
+            Some(&self.RunId),
             None,
-            "checkpoint.saved",
-            json!({"label":label}),
+            "Checkpoint.Saved",
+            json!({"Label":Label}),
         )
         .await?;
         sqlx::query("INSERT INTO Checkpoints(RunId,Label,Sequence,Snapshot) SELECT r.Id,?,s.Seq,r.Snapshot FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? ON CONFLICT(RunId) DO UPDATE SET Label=excluded.Label,Sequence=excluded.Sequence,Snapshot=excluded.Snapshot")
-            .bind(label).bind(&self.runId).execute(&mut **transaction).await.map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+            .bind(Label).bind(&self.RunId).execute(&mut **Transaction).await.map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }
 
 impl StoreJournal {
-    async fn waitForApproval(
+    async fn WaitForApproval(
         &self,
-        turn: Option<(&ArmillaryCore::SessionContext, &[ToolCall])>,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        notes: ArmillaryCore::ApprovalNotes<'_>,
-        cancel: &CancellationToken,
+        Turn: Option<(&ArmillaryCore::SessionContext, &[ToolCall])>,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Notes: ArmillaryCore::ApprovalNotes<'_>,
+        Cancel: &CancellationToken,
     ) -> Result<bool> {
-        let hook = notes.hook;
-        let body = preparedBody(call, preview)?;
-        let key = loop {
-            let mut transaction = self
-                .store
-                .write
-                .begin(&self.store.pool)
+        let Hook = Notes.Hook;
+        let Body = PreparedBody(Call, Preview)?;
+        let Key = loop {
+            let mut Transaction = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
                 .await
-                .map_err(database)?;
-            if let Some((context, calls)) = turn {
+                .map_err(Database)?;
+            if let Some((Context, Calls)) = Turn {
                 sqlx::query("INSERT INTO RunApprovalTurns(RunId,CallId,Calls,Snapshot) VALUES(?,?,?,?) ON CONFLICT(RunId) DO UPDATE SET CallId=excluded.CallId,Calls=excluded.Calls,Snapshot=excluded.Snapshot")
-                    .bind(&self.runId).bind(&call.id).bind(encode(&calls)?).bind(encode(&context.snapshot)?)
-                    .execute(&mut **transaction).await.map_err(database)?;
+                    .bind(&self.RunId).bind(&Call.Id).bind(Encode(&Calls)?).bind(Encode(&Context.Snapshot)?)
+                    .execute(&mut **Transaction).await.map_err(Database)?;
             }
-            let prior = sqlx::query("SELECT Id,Body,State,Hook FROM Approvals WHERE RunId=? AND CallId=? AND State!='expired'").bind(&self.runId).bind(&call.id).fetch_optional(&mut **transaction).await.map_err(database)?;
-            let stale = prior.is_some();
-            if let Some(row) = prior {
-                let key: String = row.get("Id");
-                let state: String = row.get("State");
-                if state == "denied"
-                    || (row.get::<String, _>("Body") == encode(&body)?
-                        && crate::Hooks::rowNotice(&row)?.as_ref() == hook)
+            let Prior = sqlx::query("SELECT Id,Body,State,Hook FROM Approvals WHERE RunId=? AND CallId=? AND State!='Expired'").bind(&self.RunId).bind(&Call.Id).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+            let Stale = Prior.is_some();
+            if let Some(Row) = Prior {
+                let Key: String = Row.get("Id");
+                let State: String = Row.get("State");
+                if State == "Denied"
+                    || (Row.get::<String, _>("Body") == Encode(&Body)?
+                        && crate::Hooks::RowNotice(&Row)?.as_ref() == Hook)
                 {
-                    if state == "pending" {
-                        enterRunState(
-                            &mut transaction,
-                            &self.runId,
+                    if State == "Pending" {
+                        EnterRunState(
+                            &mut Transaction,
+                            &self.RunId,
                             &RunState::AwaitingPermission,
                             None,
                         )
                         .await?;
                     }
-                    transaction.commit().await.map_err(database)?;
-                    if state == "pending" {
-                        break key;
+                    Transaction.Commit().await.map_err(Database)?;
+                    if State == "Pending" {
+                        break Key;
                     }
-                    return Ok(state == "approved");
+                    return Ok(State == "Approved");
                 }
-                sqlx::query("UPDATE ExecutionApprovals SET State='expired' WHERE Id=?")
-                    .bind(key)
-                    .execute(&mut **transaction)
+                sqlx::query("UPDATE ExecutionApprovals SET State='Expired' WHERE Id=?")
+                    .bind(Key)
+                    .execute(&mut **Transaction)
                     .await
-                    .map_err(database)?;
+                    .map_err(Database)?;
             }
-            let key = id();
+            let Key = Id();
             // A request the mode, a permission rule or a judgment approves is
             // stored as approved and the Run goes on without waiting.
-            let request = crate::PermissionRules::Request {
-                call,
-                preview,
-                hook,
+            let Request = crate::PermissionRules::Request {
+                Call,
+                Preview,
+                Hook,
             };
-            let raised = crate::ApprovalModes::raised(
-                &mut transaction,
-                &self.sessionId,
-                &request,
-                notes.judgment,
-                stale,
+            let Raised = crate::ApprovalModes::Raised(
+                &mut Transaction,
+                &self.SessionId,
+                &Request,
+                Notes.Judgment,
+                Stale,
             )
             .await?;
-            let decider = raised.decider.as_ref().map(encode).transpose()?;
-            if raised.approved {
-                sqlx::query("INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,CallId,Body,State,Decider,Hook) VALUES('run',?,?,?,?,?,'approved',?,?)")
-                    .bind(&key).bind(&self.sessionId).bind(&self.runId).bind(&call.id).bind(encode(&body)?).bind(decider).bind(hook.map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
-                let approval = ApprovalView {
-                    id: key.clone(),
-                    sessionId: self.sessionId.clone(),
-                    runId: self.runId.clone(),
-                    call: call.clone(),
-                    status: "approved".into(),
-                    preview: preview.cloned(),
-                    workflow: None,
-                    decider: raised.decider,
-                    judgment: None,
-                    hook: hook.cloned(),
-                    suggestedRules: None,
+            let Decider = Raised.Decider.as_ref().map(Encode).transpose()?;
+            if Raised.Approved {
+                sqlx::query("INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,CallId,Body,State,Decider,Hook) VALUES('Run',?,?,?,?,?,'Approved',?,?)")
+                    .bind(&Key).bind(&self.SessionId).bind(&self.RunId).bind(&Call.Id).bind(Encode(&Body)?).bind(Decider).bind(Hook.map(Encode).transpose()?).execute(&mut **Transaction).await.map_err(Database)?;
+                let Approval = ApprovalView {
+                    Id: Key.clone(),
+                    SessionId: self.SessionId.clone(),
+                    RunId: self.RunId.clone(),
+                    Call: Call.clone(),
+                    Status: "Approved".into(),
+                    Preview: Preview.cloned(),
+                    Workflow: None,
+                    Decider: Raised.Decider,
+                    Judgment: None,
+                    Hook: Hook.cloned(),
+                    SuggestedRules: None,
                 };
-                eventTransaction(
-                    &mut transaction,
-                    &self.sessionId,
-                    Some(&self.runId),
-                    Some(&call.id),
-                    "approval.requested",
-                    json!(approval),
+                EventTransaction(
+                    &mut Transaction,
+                    &self.SessionId,
+                    Some(&self.RunId),
+                    Some(&Call.Id),
+                    "Approval.Requested",
+                    json!(Approval),
                 )
                 .await?;
-                transaction.commit().await.map_err(database)?;
+                Transaction.Commit().await.map_err(Database)?;
                 return Ok(true);
             }
-            sqlx::query("INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,CallId,Body,State,Decider,Hook) VALUES('run',?,?,?,?,?,'pending',?,?)")
-                .bind(&key).bind(&self.sessionId).bind(&self.runId).bind(&call.id).bind(encode(&body)?).bind(decider).bind(hook.map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
-            enterRunState(
-                &mut transaction,
-                &self.runId,
+            sqlx::query("INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,CallId,Body,State,Decider,Hook) VALUES('Run',?,?,?,?,?,'Pending',?,?)")
+                .bind(&Key).bind(&self.SessionId).bind(&self.RunId).bind(&Call.Id).bind(Encode(&Body)?).bind(Decider).bind(Hook.map(Encode).transpose()?).execute(&mut **Transaction).await.map_err(Database)?;
+            EnterRunState(
+                &mut Transaction,
+                &self.RunId,
                 &RunState::AwaitingPermission,
                 None,
             )
             .await?;
-            let approval = ApprovalView {
-                id: key.clone(),
-                sessionId: self.sessionId.clone(),
-                runId: self.runId.clone(),
-                call: call.clone(),
-                status: "pending".into(),
-                preview: preview.cloned(),
-                workflow: None,
-                decider: None,
-                judgment: raised.shown().1,
-                hook: hook.cloned(),
-                suggestedRules: request.suggestion("pending"),
+            let Approval = ApprovalView {
+                Id: Key.clone(),
+                SessionId: self.SessionId.clone(),
+                RunId: self.RunId.clone(),
+                Call: Call.clone(),
+                Status: "Pending".into(),
+                Preview: Preview.cloned(),
+                Workflow: None,
+                Decider: None,
+                Judgment: Raised.Shown().1,
+                Hook: Hook.cloned(),
+                SuggestedRules: Request.Suggestion("Pending"),
             };
-            eventTransaction(
-                &mut transaction,
-                &self.sessionId,
-                Some(&self.runId),
-                Some(&call.id),
-                "approval.requested",
-                json!(approval),
+            EventTransaction(
+                &mut Transaction,
+                &self.SessionId,
+                Some(&self.RunId),
+                Some(&Call.Id),
+                "Approval.Requested",
+                json!(Approval),
             )
             .await?;
-            eventTransaction(
-                &mut transaction,
-                &self.sessionId,
-                Some(&self.runId),
+            EventTransaction(
+                &mut Transaction,
+                &self.SessionId,
+                Some(&self.RunId),
                 None,
-                "run.state",
-                json!({"runId":self.runId,"state":"awaitingPermission"}),
+                "Run.State",
+                json!({"RunId":self.RunId,"State":"AwaitingPermission"}),
             )
             .await?;
-            transaction.commit().await.map_err(database)?;
-            break key;
+            Transaction.Commit().await.map_err(Database)?;
+            break Key;
         };
-        let mut approvals = self.store.subscribe(Topic::Approvals).await?;
+        let mut Approvals = self.Store.Subscribe(Topic::Approvals).await?;
         loop {
-            let state: String = sqlx::query_scalar("SELECT State FROM Approvals WHERE Id=?")
-                .bind(&key)
-                .fetch_one(&self.store.pool)
+            let State: String = sqlx::query_scalar("SELECT State FROM Approvals WHERE Id=?")
+                .bind(&Key)
+                .fetch_one(&self.Store.Pool)
                 .await
-                .map_err(database)?;
-            if state == "pending" {
-                tokio::select! { _ = cancel.cancelled() => return Err(Fault::cancelled()), _ = approvals.changed() => {} }
+                .map_err(Database)?;
+            if State == "Pending" {
+                tokio::select! { _ = Cancel.cancelled() => return Err(Fault::Cancelled()), _ = Approvals.Changed() => {} }
                 continue;
             }
             // An approval expires only when its Run left awaiting_permission
             // without a decision; that Run is no longer this caller's to resume.
-            if state == "expired" {
-                return Err(Fault::cancelled());
+            if State == "Expired" {
+                return Err(Fault::Cancelled());
             }
-            self.transition(RunState::Running, None).await?;
-            return Ok(state == "approved");
+            self.Transition(RunState::Running, None).await?;
+            return Ok(State == "Approved");
         }
     }
 }

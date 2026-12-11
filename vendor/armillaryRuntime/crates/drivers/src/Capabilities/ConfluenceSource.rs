@@ -1,119 +1,119 @@
 //! Confluence, in Atlassian's cloud or on a server of one's own: a search in
 //! CQL, which returns the pages it found with their text.
-use super::WikiText::{excerpt, terms};
+use super::WikiText::{Excerpt, Terms};
 use super::*;
 use scraper::{ElementRef, Html};
 
 pub struct Confluence {
-    pub transport: Arc<HttpTransport>,
+    pub Transport: Arc<HttpTransport>,
 }
 /// Characters of a query one search takes.
-const QUERY_CHARACTERS: usize = 300;
+const QueryCharacters: usize = 300;
 /// Words the second search of a question looks for.
-const QUERY_WORDS: usize = 8;
+const QueryWords: usize = 8;
 /// Pages one search returns with their text.
-const PAGES: u64 = 25;
+const Pages: u64 = 25;
 /// Spaces listed when a service is probed.
-const SPACES: &str = "250";
+const SpacePageSize: &str = "250";
 /// Elements nested deeper than this are read as plain text.
-const DEPTH: usize = 128;
+const Depth: usize = 128;
 
 /// The address that requests start from, and whether it is Atlassian's cloud,
 /// whose sites keep Confluence under `/wiki`.
-fn site(endpoint: &str) -> Result<(String, bool)> {
-    let host = url::Url::parse(endpoint)
+fn Site(Endpoint: &str) -> Result<(String, bool)> {
+    let Host = url::Url::parse(Endpoint)
         .ok()
-        .and_then(|url| url.host_str().map(str::to_owned))
-        .ok_or_else(|| Fault::new("instance.endpoint", "Endpoint URL is invalid"))?;
-    let cloud = host.ends_with(".atlassian.net") || host == "api.atlassian.com";
-    let endpoint = endpoint.trim_end_matches('/');
-    Ok(if cloud && !endpoint.ends_with("/wiki") {
-        (format!("{endpoint}/wiki"), true)
+        .and_then(|Url| Url.host_str().map(str::to_owned))
+        .ok_or_else(|| Fault::New("Instance.Endpoint", "Endpoint URL is invalid"))?;
+    let Cloud = Host.ends_with(".atlassian.net") || Host == "api.atlassian.com";
+    let Endpoint = Endpoint.trim_end_matches('/');
+    Ok(if Cloud && !Endpoint.ends_with("/wiki") {
+        (format!("{Endpoint}/wiki"), true)
     } else {
-        (endpoint.to_owned(), cloud)
+        (Endpoint.to_owned(), Cloud)
     })
 }
 /// Text as CQL's search reads it: words, without the signs its syntax gives a
 /// meaning.
-fn plain(query: &str) -> String {
-    let words: String = query
+fn Plain(Query: &str) -> String {
+    let Words: String = Query
         .chars()
-        .take(QUERY_CHARACTERS)
-        .map(|character| {
-            if character.is_alphanumeric() || "-_'.".contains(character) {
-                character
+        .take(QueryCharacters)
+        .map(|Character| {
+            if Character.is_alphanumeric() || "-_'.".contains(Character) {
+                Character
             } else {
                 ' '
             }
         })
         .collect();
-    words
+    Words
         .split_whitespace()
-        .map(|word| word.trim_matches(['-', '\'', '.']))
-        .filter(|word| !word.is_empty())
+        .map(|Word| Word.trim_matches(['-', '\'', '.']))
+        .filter(|Word| !Word.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
 }
 /// A search for pages that name every one of `texts` words, or any of them.
-fn search(resolved: &ResolvedCapability, texts: &[&str], limit: u64) -> Result<String> {
-    let named = texts
+fn Search(Resolved: &ResolvedCapability, Texts: &[&str], Limit: u64) -> Result<String> {
+    let Named = Texts
         .iter()
-        .map(|text| format!("text ~ \"{text}\""))
+        .map(|Text| format!("text ~ \"{Text}\""))
         .collect::<Vec<_>>()
         .join(" or ");
-    let mut cql = format!("type in (page, blogpost) and ({named})");
-    if let Some(spaces) = resolved.binding.parameters["spaces"].as_array() {
-        let keys: Vec<_> = spaces
+    let mut Cql = format!("type in (page, blogpost) and ({Named})");
+    if let Some(Spaces) = Resolved.Binding.Parameters["Spaces"].as_array() {
+        let Keys: Vec<_> = Spaces
             .iter()
             .filter_map(Value::as_str)
-            .map(|key| format!("\"{key}\""))
+            .map(|Key| format!("\"{Key}\""))
             .collect();
-        cql.push_str(&format!(" and space in ({})", keys.join(", ")));
+        Cql.push_str(&format!(" and space in ({})", Keys.join(", ")));
     }
-    let (site, _) = site(&resolved.instance.endpoint)?;
+    let (Site, _) = Site(&Resolved.Instance.Endpoint)?;
     url::Url::parse_with_params(
-        &format!("{site}/rest/api/content/search"),
+        &format!("{Site}/rest/api/content/search"),
         &[
-            ("cql", cql.as_str()),
-            ("limit", &limit.min(PAGES).to_string()),
+            ("cql", Cql.as_str()),
+            ("limit", &Limit.min(Pages).to_string()),
             ("expand", "space,body.view"),
         ],
     )
     .map(String::from)
-    .map_err(|_| Fault::new("instance.endpoint", "Endpoint URL is invalid"))
+    .map_err(|_| Fault::New("Instance.Endpoint", "Endpoint URL is invalid"))
 }
-fn results(answer: &Value) -> &[Value] {
-    answer["results"].as_array().map_or(&[], Vec::as_slice)
+fn Results(Answer: &Value) -> &[Value] {
+    Answer["results"].as_array().map_or(&[], Vec::as_slice)
 }
 
 /// The text of a page's markup: headings marked as in Markdown, one line for
 /// each paragraph, item and table row.
-fn prose(markup: &str) -> String {
-    let mut text = String::new();
-    write(
-        Html::parse_fragment(markup).root_element(),
-        &mut text,
+fn Prose(Markup: &str) -> String {
+    let mut Text = String::new();
+    Write(
+        Html::parse_fragment(Markup).root_element(),
+        &mut Text,
         Place::default(),
     );
-    text.trim().to_owned()
+    Text.trim().to_owned()
 }
 #[derive(Clone, Copy, Default)]
 struct Place {
-    depth: usize,
+    Depth: usize,
     /// Within a table cell, whose paragraphs share the row's line.
-    cell: bool,
-    preformatted: bool,
+    Cell: bool,
+    Preformatted: bool,
 }
-fn write(element: ElementRef, text: &mut String, mut place: Place) {
-    let name = element.value().name();
-    if matches!(name, "script" | "style") {
+fn Write(Element: ElementRef, Text: &mut String, mut Place: Place) {
+    let Name = Element.value().name();
+    if matches!(Name, "script" | "style") {
         return;
     }
-    place.depth += 1;
-    place.preformatted |= name == "pre";
-    let cell = matches!(name, "td" | "th");
-    let block = matches!(
-        name,
+    Place.Depth += 1;
+    Place.Preformatted |= Name == "pre";
+    let Cell = matches!(Name, "td" | "th");
+    let Block = matches!(
+        Name,
         "p" | "div"
             | "section"
             | "blockquote"
@@ -132,318 +132,322 @@ fn write(element: ElementRef, text: &mut String, mut place: Place) {
             | "h5"
             | "h6"
     );
-    if block {
-        line(text, place.cell);
+    if Block {
+        Line(Text, Place.Cell);
     }
-    match name {
-        "li" if !place.cell => text.push_str("- "),
-        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if !place.cell => {
-            let level = name[1..].parse().unwrap_or(1);
-            text.push_str(&"#".repeat(level));
-            text.push(' ');
+    match Name {
+        "li" if !Place.Cell => Text.push_str("- "),
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if !Place.Cell => {
+            let Level = Name[1..].parse().unwrap_or(1);
+            Text.push_str(&"#".repeat(Level));
+            Text.push(' ');
         }
         _ => {}
     }
-    place.cell |= cell;
-    if place.depth > DEPTH {
-        for piece in element.text() {
-            words(text, piece, place);
+    Place.Cell |= Cell;
+    if Place.Depth > Depth {
+        for Piece in Element.text() {
+            Words(Text, Piece, Place);
         }
     } else {
-        for child in element.children() {
-            if let Some(piece) = child.value().as_text() {
-                words(text, piece, place);
-            } else if let Some(child) = ElementRef::wrap(child) {
-                write(child, text, place);
+        for Child in Element.children() {
+            if let Some(Piece) = Child.value().as_text() {
+                Words(Text, Piece, Place);
+            } else if let Some(Child) = ElementRef::wrap(Child) {
+                Write(Child, Text, Place);
             }
         }
     }
-    if cell {
+    if Cell {
         // A paragraph that closed inside the cell already left a space.
-        text.truncate(text.trim_end_matches(' ').len());
-        text.push_str(" | ");
-    } else if block {
-        line(text, place.cell);
+        Text.truncate(Text.trim_end_matches(' ').len());
+        Text.push_str(" | ");
+    } else if Block {
+        Line(Text, Place.Cell);
     }
 }
-fn words(text: &mut String, piece: &str, place: Place) {
-    if place.preformatted && !place.cell {
-        text.push_str(piece);
+fn Words(Text: &mut String, Piece: &str, Place: Place) {
+    if Place.Preformatted && !Place.Cell {
+        Text.push_str(Piece);
         return;
     }
-    for (index, word) in piece.split_whitespace().enumerate() {
-        let apart = index > 0 || piece.starts_with(char::is_whitespace);
-        if apart && !text.is_empty() && !text.ends_with(char::is_whitespace) {
-            text.push(' ');
+    for (Index, Word) in Piece.split_whitespace().enumerate() {
+        let Apart = Index > 0 || Piece.starts_with(char::is_whitespace);
+        if Apart && !Text.is_empty() && !Text.ends_with(char::is_whitespace) {
+            Text.push(' ');
         }
-        text.push_str(word);
+        Text.push_str(Word);
     }
-    if piece.ends_with(char::is_whitespace)
-        && !text.is_empty()
-        && !text.ends_with(char::is_whitespace)
+    if Piece.ends_with(char::is_whitespace)
+        && !Text.is_empty()
+        && !Text.ends_with(char::is_whitespace)
     {
-        text.push(' ');
+        Text.push(' ');
     }
 }
 /// Ends a line that holds more than the mark it began with.
-fn line(text: &mut String, cell: bool) {
-    if text.is_empty() || text.ends_with('\n') {
+fn Line(Text: &mut String, Cell: bool) {
+    if Text.is_empty() || Text.ends_with('\n') {
         return;
     }
-    if cell {
-        if !text.ends_with(' ') {
-            text.push(' ');
+    if Cell {
+        if !Text.ends_with(' ') {
+            Text.push(' ');
         }
         return;
     }
-    let last = text.rsplit('\n').next().unwrap_or_default();
-    if last == "- " || (last.ends_with("# ") && last.trim_end().chars().all(|sign| sign == '#')) {
+    let Last = Text.rsplit('\n').next().unwrap_or_default();
+    if Last == "- " || (Last.ends_with("# ") && Last.trim_end().chars().all(|Sign| Sign == '#')) {
         return;
     }
-    text.truncate(text.trim_end().len());
-    text.push('\n');
+    Text.truncate(Text.trim_end().len());
+    Text.push('\n');
 }
-fn heading(line: &str) -> bool {
-    line.starts_with('#')
+fn Heading(Line: &str) -> bool {
+    Line.starts_with('#')
 }
 
 impl Provider for Confluence {
-    const ID: &'static str = "Confluence";
-    const CAPABILITY: &'static str = "text.retrieve";
-    const FAMILY: &'static str = "confluence";
-    const MODEL: bool = false;
-    const READS: bool = true;
+    const Id: &'static str = "Confluence";
+    const Capability: &'static str = "Text.Retrieve";
+    const Family: &'static str = "Confluence";
+    const Model: bool = false;
+    const Reads: bool = true;
     /// 401 and 403 refuse a credential, 429 a rate.
-    const REFUSALS: &'static [u16] = &[401, 403, 429];
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Refusals: &'static [u16] = &[401, 403, 429];
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
     /// A secret with a colon is a cloud account and its API token, any other
     /// the personal access token of a server.
-    fn authorize(
+    fn Authorize(
         &self,
-        request: reqwest::RequestBuilder,
-        secret: String,
+        Request: reqwest::RequestBuilder,
+        Secret: String,
     ) -> reqwest::RequestBuilder {
-        match secret.split_once(':') {
-            Some((account, token)) => request.basic_auth(account, Some(token)),
-            None => request.bearer_auth(secret),
+        match Secret.split_once(':') {
+            Some((Account, Token)) => Request.basic_auth(Account, Some(Token)),
+            None => Request.bearer_auth(Secret),
         }
     }
-    fn probeEndpoint(&self, instance: &BackendInstance) -> Option<String> {
-        let (site, cloud) = site(&instance.endpoint).ok()?;
-        let path = if cloud {
+    fn ProbeEndpoint(&self, Instance: &BackendInstance) -> Option<String> {
+        let (Site, Cloud) = Site(&Instance.Endpoint).ok()?;
+        let Path = if Cloud {
             "api/v2/spaces"
         } else {
             "rest/api/space"
         };
-        Some(format!("{site}/{path}?limit={SPACES}"))
+        Some(format!("{Site}/{Path}?limit={SpacePageSize}"))
     }
     /// The spaces people share; those of one person are left out.
-    fn collections(&self, body: &Value) -> Vec<Value> {
-        results(body)
+    fn Collections(&self, Body: &Value) -> Vec<Value> {
+        Results(Body)
             .iter()
-            .filter(|space| space["type"] != "personal")
-            .filter_map(|space| {
-                let key = space["key"].as_str()?;
-                Some(json!({"id":key,"name":space["name"].as_str().unwrap_or(key)}))
+            .filter(|Space| Space["type"] != "personal")
+            .filter_map(|Space| {
+                let Key = Space["key"].as_str()?;
+                Some(json!({"Id":Key,"Name":Space["name"].as_str().unwrap_or(Key)}))
             })
             .collect()
     }
-    fn parameters(&self, parameters: &serde_json::Map<String, Value>) -> Result<()> {
-        for (key, value) in parameters {
-            let valid = match key.as_str() {
-                "spaces" => value.as_array().is_some_and(|items| {
-                    (1..=64).contains(&items.len())
-                        && items.iter().all(|key| {
-                            boundedText(key, 255)
-                                && key.as_str().is_some_and(|key| {
-                                    key.bytes().all(|byte| {
-                                        byte.is_ascii_alphanumeric() || b"~_.-".contains(&byte)
+    fn Parameters(&self, Parameters: &serde_json::Map<String, Value>) -> Result<()> {
+        for (Key, Value) in Parameters {
+            let Valid = match Key.as_str() {
+                "Spaces" => Value.as_array().is_some_and(|Items| {
+                    (1..=64).contains(&Items.len())
+                        && Items.iter().all(|Key| {
+                            BoundedText(Key, 255)
+                                && Key.as_str().is_some_and(|Key| {
+                                    Key.bytes().all(|Byte| {
+                                        Byte.is_ascii_alphanumeric() || b"~_.-".contains(&Byte)
                                     })
                                 })
                         })
                 }),
-                _ => knowledgeParameter(key, value),
+                _ => KnowledgeParameter(Key, Value),
             };
-            if !valid {
-                return Err(unsupportedParameter(key));
+            if !Valid {
+                return Err(UnsupportedParameter(Key));
             }
         }
         Ok(())
     }
-    fn request(
+    fn Request(
         &self,
-        resolved: &ResolvedCapability,
-        _model: &str,
-        input: &Value,
+        Resolved: &ResolvedCapability,
+        _Model: &str,
+        Input: &Value,
     ) -> Result<(String, Value)> {
-        let (query, limit) = retrieval(input, &resolved.binding.parameters)?;
-        let query = plain(query);
-        if query.is_empty() {
-            return Err(invalidInput("The query names nothing to search for"));
+        let (Query, Limit) = Retrieval(Input, &Resolved.Binding.Parameters)?;
+        let Query = Plain(Query);
+        if Query.is_empty() {
+            return Err(InvalidInput("The query names nothing to search for"));
         }
-        Ok((search(resolved, &[&query], limit)?, json!({})))
+        Ok((Search(Resolved, &[&Query], Limit)?, json!({})))
     }
     /// A search asks for every word; one that finds nothing is made once more
     /// for any of the words that matter.
-    fn next(
+    fn Next(
         &self,
-        resolved: &ResolvedCapability,
-        input: &Value,
-        answers: &[Value],
+        Resolved: &ResolvedCapability,
+        Input: &Value,
+        Answers: &[Value],
     ) -> Result<Option<(String, Value)>> {
-        let (query, limit) = retrieval(input, &resolved.binding.parameters)?;
-        if answers.len() != 1 || !results(&answers[0]).is_empty() {
+        let (Query, Limit) = Retrieval(Input, &Resolved.Binding.Parameters)?;
+        if Answers.len() != 1 || !Results(&Answers[0]).is_empty() {
             return Ok(None);
         }
-        let query = plain(query);
-        let kept = terms(&query).unwrap_or_else(|| query.clone());
-        let words: Vec<_> = kept.split_whitespace().take(QUERY_WORDS).collect();
-        if words == [query.as_str()] {
+        let Query = Plain(Query);
+        let Kept = Terms(&Query).unwrap_or_else(|| Query.clone());
+        let Words: Vec<_> = Kept.split_whitespace().take(QueryWords).collect();
+        if Words == [Query.as_str()] {
             return Ok(None);
         }
-        Ok(Some((search(resolved, &words, limit)?, json!({}))))
+        Ok(Some((Search(Resolved, &Words, Limit)?, json!({}))))
     }
-    fn usage(&self, _body: &Value) -> Value {
+    fn Usage(&self, _Body: &Value) -> Value {
         json!({})
     }
-    fn output(
+    fn Output(
         &self,
-        resolved: &ResolvedCapability,
-        input: &Value,
-        body: &Value,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
+        Body: &Value,
     ) -> Result<(Value, Value)> {
-        let (query, limit) = retrieval(input, &resolved.binding.parameters)?;
+        let (Query, Limit) = Retrieval(Input, &Resolved.Binding.Parameters)?;
         // The answers of both searches, when there were two.
-        let answer = body
+        let Answer = Body
             .as_array()
-            .and_then(|answers| answers.last())
-            .unwrap_or(body);
-        if !answer["results"].is_array() {
-            return Err(invalidOutput("Confluence returned no list of pages"));
+            .and_then(|Answers| Answers.last())
+            .unwrap_or(Body);
+        if !Answer["results"].is_array() {
+            return Err(InvalidOutput("Confluence returned no list of pages"));
         }
-        let base = match answer["_links"]["base"].as_str() {
-            Some(base) => base.to_owned(),
-            None => site(&resolved.instance.endpoint)?.0,
+        let Base = match Answer["_links"]["base"].as_str() {
+            Some(Base) => Base.to_owned(),
+            None => Site(&Resolved.Instance.Endpoint)?.0,
         };
-        let passages: Vec<_> = results(answer)
+        let Passages: Vec<_> = Results(Answer)
             .iter()
-            .take(limit as usize)
-            .filter_map(|page| {
-                let text = prose(page["body"]["view"]["value"].as_str()?);
-                let (content, partial) = excerpt(&text, query, heading);
-                let link = page["_links"]["webui"]
+            .take(Limit as usize)
+            .filter_map(|Page| {
+                let Text = Prose(Page["body"]["view"]["value"].as_str()?);
+                let (Content, Partial) = Excerpt(&Text, Query, Heading);
+                let Link = Page["_links"]["webui"]
                     .as_str()
-                    .map(|path| format!("{base}{path}"));
-                let mut value = passage(
-                    &content,
-                    page["title"].as_str(),
-                    page["space"]["name"].as_str(),
-                    link.as_deref(),
+                    .map(|Path| format!("{Base}{Path}"));
+                let mut Value = Passage(
+                    &Content,
+                    Page["title"].as_str(),
+                    Page["space"]["name"].as_str(),
+                    Link.as_deref(),
                     None,
                 )?;
-                if partial {
-                    value["truncated"] = json!(true);
+                if Partial {
+                    Value["Truncated"] = json!(true);
                 }
-                Some(value)
+                Some(Value)
             })
             .collect();
-        let summary = json!({"passages":passages.len()});
-        Ok((json!({"passages":passages}), summary))
+        let Summary = json!({"Passages":Passages.len()});
+        Ok((json!({"Passages":Passages}), Summary))
     }
 }
-capabilityDriver!(Confluence, ArmillaryCore::Gateway::Accounting::opaqueUsage);
+ImplementCapabilityDriver!(Confluence, ArmillaryCore::Gateway::Accounting::OpaqueUsage);
 
 #[cfg(test)]
 mod Tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    fn resolved(endpoint: &str, parameters: Value) -> ResolvedCapability {
+    fn Resolved(Endpoint: &str, Parameters: Value) -> ResolvedCapability {
         serde_json::from_value(json!({
-            "capability":{"id":"text.retrieve","revision":1,"version":"1.0.0","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"parametersSchema":{"type":"object"},"streaming":false,"sideEffect":"none"},
-            "binding":{"id":"Wiki","revision":1,"capability":{"id":"text.retrieve","revision":1},"instance":{"id":"i","revision":1},"parameters":parameters,"timeoutSeconds":5,"maxOutputBytes":65536},
-            "instance":{"id":"i","revision":1,"driver":"Confluence","endpoint":endpoint,"resourceGroup":"g","maxConcurrency":1,"parameters":{}},
+            "capability":{"id":"Text.Retrieve","revision":1,"version":"1.0.0","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"parametersSchema":{"type":"object"},"streaming":false,"sideEffect":"none"},
+            "binding":{"id":"Wiki","revision":1,"capability":{"id":"Text.Retrieve","revision":1},"instance":{"id":"i","revision":1},"parameters":Parameters,"timeoutSeconds":5,"maxOutputBytes":65536},
+            "instance":{"id":"i","revision":1,"driver":"Confluence","endpoint":Endpoint,"resourceGroup":"g","maxConcurrency":1,"parameters":{}},
             "driverDigest":"0".repeat(64)
         }))
         .unwrap()
     }
-    fn driver() -> Confluence {
+    fn Driver() -> Confluence {
         Confluence {
-            transport: Arc::new(HttpTransport::new(BTreeMap::new()).unwrap()),
+            Transport: Arc::new(HttpTransport::New(BTreeMap::new()).unwrap()),
         }
     }
-    fn cql(address: &str) -> String {
-        url::Url::parse(address)
+    fn Cql(Address: &str) -> String {
+        url::Url::parse(Address)
             .unwrap()
             .query_pairs()
-            .find(|(key, _)| key == "cql")
+            .find(|(Key, _)| Key == "cql")
             .unwrap()
             .1
             .into_owned()
     }
 
     #[test]
-    fn aQueryIsSearchedInTheSpacesOfABaseAndCannotLeaveItsQuotes() {
-        let base = resolved(
+    fn AQueryIsSearchedInTheSpacesOfABaseAndCannotLeaveItsQuotes() {
+        let Base = Resolved(
             "https://x.atlassian.net",
             json!({"spaces":["OPS","~me"],"limit":3}),
         );
-        validate(&driver(), &base).unwrap();
-        let (url, _) = request(&driver(), &base, &json!({"query":"a\" or space = \"HR"})).unwrap();
-        assert!(url.starts_with("https://x.atlassian.net/wiki/rest/api/content/search?"));
-        assert!(url.contains("limit=3"));
+        Validate(&Driver(), &Base).unwrap();
+        let (Url, _) = Request(&Driver(), &Base, &json!({"query":"a\" or space = \"HR"})).unwrap();
+        assert!(Url.starts_with("https://x.atlassian.net/wiki/rest/api/content/search?"));
+        assert!(Url.contains("limit=3"));
         assert_eq!(
-            cql(&url),
+            Cql(&Url),
             "type in (page, blogpost) and (text ~ \"a or space HR\") and space in (\"OPS\", \"~me\")"
         );
-        for spaces in [json!([]), json!(["a\""]), json!("OPS")] {
-            assert!(validate(&driver(), &resolved("http://w", json!({"spaces":spaces}))).is_err());
+        for Spaces in [json!([]), json!(["a\""]), json!("OPS")] {
+            assert!(Validate(&Driver(), &Resolved("http://w", json!({"spaces":Spaces}))).is_err());
         }
-        assert!(request(&driver(), &base, &json!({"query":"\"?!"})).is_err());
+        assert!(Request(&Driver(), &Base, &json!({"query":"\"?!"})).is_err());
     }
     #[test]
-    fn aQuestionThatFindsNothingIsSearchedOnceMoreByItsWords() {
-        let base = resolved("http://w/confluence/", json!({}));
-        let input = json!({"query":"备份的策略是什么？"});
-        let none = json!({"results":[]});
-        let (url, _) = driver()
-            .next(&base, &input, std::slice::from_ref(&none))
+    fn AQuestionThatFindsNothingIsSearchedOnceMoreByItsWords() {
+        let Base = Resolved("http://w/confluence/", json!({}));
+        let Input = json!({"query":"备份的策略是什么？"});
+        let Empty = json!({"results":[]});
+        let (Url, _) = Driver()
+            .Next(&Base, &Input, std::slice::from_ref(&Empty))
             .unwrap()
             .unwrap();
-        assert!(url.starts_with("http://w/confluence/rest/api/content/search?"));
-        assert!(cql(&url).contains("(text ~ \"备份\" or text ~ \"策略\")"));
+        assert!(Url.starts_with("http://w/confluence/rest/api/content/search?"));
+        assert!(Cql(&Url).contains("(text ~ \"备份\" or text ~ \"策略\")"));
         assert!(
-            driver()
-                .next(&base, &input, &[none.clone(), none.clone()])
+            Driver()
+                .Next(&Base, &Input, &[Empty.clone(), Empty.clone()])
                 .unwrap()
                 .is_none()
         );
         assert!(
-            driver()
-                .next(&base, &json!({"query":"备份"}), std::slice::from_ref(&none))
+            Driver()
+                .Next(
+                    &Base,
+                    &json!({"query":"备份"}),
+                    std::slice::from_ref(&Empty)
+                )
                 .unwrap()
                 .is_none()
         );
-        let (data, _) = driver()
-            .output(&base, &input, &json!([none, none]))
+        let (Data, _) = Driver()
+            .Output(&Base, &Input, &json!([Empty, Empty]))
             .unwrap();
-        assert_eq!(data, json!({"passages":[]}));
+        assert_eq!(Data, json!({"Passages":[]}));
     }
     #[test]
-    fn thePagesOfAnAnswerBecomePassagesOfPlainText() {
-        let base = resolved("https://x.atlassian.net/wiki", json!({}));
-        let answer = json!({"results":[{
+    fn ThePagesOfAnAnswerBecomePassagesOfPlainText() {
+        let Base = Resolved("https://x.atlassian.net/wiki", json!({}));
+        let Answer = json!({"results":[{
             "title":"Backups","space":{"name":"Operations"},"_links":{"webui":"/spaces/OPS/pages/1"},
             "body":{"view":{"value":"<h1>Daily</h1><p>Runs at <b>03:00</b>.</p><ul><li><p>GitLab</p></li></ul><table><tr><td><p>a</p></td><td>b</td></tr></table>"}}
         }],"_links":{"base":"https://x.atlassian.net/wiki"}});
-        let (data, _) = driver()
-            .output(&base, &json!({"query":"backups"}), &answer)
+        let (Data, _) = Driver()
+            .Output(&Base, &json!({"query":"backups"}), &Answer)
             .unwrap();
         assert_eq!(
-            data,
-            json!({"passages":[{
+            Data,
+            json!({"Passages":[{
                 "text":"# Daily\nRuns at 03:00.\n- GitLab\na | b |",
                 "title":"Backups","location":"Operations",
                 "url":"https://x.atlassian.net/wiki/spaces/OPS/pages/1"

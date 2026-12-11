@@ -1,451 +1,451 @@
 use super::*;
 
-async fn validateSettlement(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &GatewayAttempt,
-    value: &GatewaySettlement,
+async fn ValidateSettlement(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &GatewayAttempt,
+    Value: &GatewaySettlement,
 ) -> Result<()> {
-    ValidateDocument("GatewaySettlement", &json!(value)).map_err(invalid)?;
-    ArmillaryCore::Gateway::validateUsage(&value.usage)?;
-    if value.attemptId != attempt.attemptId
-        || value.settledAtUnixMs < ArmillaryCore::Gateway::earliestSettlement(attempt)
+    ValidateDocument("GatewaySettlement", &json!(Value)).map_err(Invalid)?;
+    ArmillaryCore::Gateway::ValidateUsage(&Value.Usage)?;
+    if Value.AttemptId != Attempt.AttemptId
+        || Value.SettledAtUnixMs < ArmillaryCore::Gateway::EarliestSettlement(Attempt)
     {
-        return Err(invalid("Settlement identity or timestamp changed"));
+        return Err(Invalid("Settlement identity or timestamp changed"));
     }
-    if value.dispatchEvidence == GatewayDispatchEvidence::NotSent {
-        let provenUnsent = if attempt.dispatchedAtUnixMs.is_some() {
-            let body: Option<String> =
+    if Value.DispatchEvidence == GatewayDispatchEvidence::NotSent {
+        let ProvenUnsent = if Attempt.DispatchedAtUnixMs.is_some() {
+            let Body: Option<String> =
                 sqlx::query_scalar("SELECT Body FROM GatewayFailures WHERE AttemptId=?")
-                    .bind(&attempt.attemptId)
-                    .fetch_optional(&mut **transaction)
+                    .bind(&Attempt.AttemptId)
+                    .fetch_optional(&mut **Transaction)
                     .await
-                    .map_err(database)?;
-            body.as_deref()
-                .map(decode::<ArmillaryCore::Gateway::Health::FailureRecord>)
+                    .map_err(Database)?;
+            Body.as_deref()
+                .map(Decode::<ArmillaryCore::Gateway::Health::FailureRecord>)
                 .transpose()?
-                .is_some_and(|failureRecord| {
-                    failureRecord.evidence.kind
+                .is_some_and(|FailureRecord| {
+                    FailureRecord.Evidence.Kind
                         == ArmillaryCore::Gateway::Health::FailureKind::BeforeRequest
-                        && failureRecord.errorCode != "run.cancelled"
-                        && attempt.streamStartedAtUnixMs.is_none()
+                        && FailureRecord.ErrorCode != "Run.Cancelled"
+                        && Attempt.StreamStartedAtUnixMs.is_none()
                 })
         } else {
             true
         };
-        if !provenUnsent
-            || Accounting::observed(transaction, &attempt.attemptId)
+        if !ProvenUnsent
+            || Accounting::Observed(Transaction, &Attempt.AttemptId)
                 .await?
                 .is_some()
-            || value.resultDigest.is_some()
-            || value.state == "uncertain"
+            || Value.ResultDigest.is_some()
+            || Value.State == "Uncertain"
         {
-            return Err(Fault::new(
-                "gateway.evidence",
+            return Err(Fault::New(
+                "Gateway.Evidence",
                 "A possibly sent request cannot become not-sent",
             ));
         }
-        if value.usage.quantities.iter().any(|quantity| {
-            quantity.quantity.as_deref().is_some_and(|value| {
-                value
+        if Value.Usage.Quantities.iter().any(|Quantity| {
+            Quantity.Quantity.as_deref().is_some_and(|Value| {
+                Value
                     .parse::<Amount>()
-                    .is_ok_and(|amount| amount != Amount::ZERO)
+                    .is_ok_and(|Amount| Amount != Amount::Zero)
             })
-        }) || value.costs.iter().any(|cost| {
-            cost.amount.as_deref().is_some_and(|value| {
-                value
+        }) || Value.Costs.iter().any(|Cost| {
+            Cost.Amount.as_deref().is_some_and(|Value| {
+                Value
                     .parse::<Amount>()
-                    .is_ok_and(|amount| amount != Amount::ZERO)
+                    .is_ok_and(|Amount| Amount != Amount::Zero)
             })
         }) {
-            return Err(invalid("Unsent attempt cannot report provider consumption"));
+            return Err(Invalid("Unsent attempt cannot report provider consumption"));
         }
-    } else if attempt.dispatchedAtUnixMs.is_none() {
-        return Err(Fault::new(
-            "gateway.evidence",
+    } else if Attempt.DispatchedAtUnixMs.is_none() {
+        return Err(Fault::New(
+            "Gateway.Evidence",
             "No durable dispatch intent exists",
         ));
     }
-    if value.state == "settled"
-        && value.dispatchEvidence == GatewayDispatchEvidence::MayHaveExecuted
+    if Value.State == "Settled"
+        && Value.DispatchEvidence == GatewayDispatchEvidence::MayHaveExecuted
     {
-        return Err(invalid("Ambiguous dispatch is not a settled outcome"));
+        return Err(Invalid("Ambiguous dispatch is not a settled outcome"));
     }
-    if value.state == "uncertain"
-        && value.dispatchEvidence != GatewayDispatchEvidence::MayHaveExecuted
+    if Value.State == "Uncertain"
+        && Value.DispatchEvidence != GatewayDispatchEvidence::MayHaveExecuted
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Uncertainty must preserve ambiguous dispatch evidence",
         ));
     }
-    if value.dispatchEvidence == GatewayDispatchEvidence::ResponseAccepted
-        && value.resultDigest.is_none()
+    if Value.DispatchEvidence == GatewayDispatchEvidence::ResponseAccepted
+        && Value.ResultDigest.is_none()
     {
-        return Err(invalid("Accepted response requires a result digest"));
+        return Err(Invalid("Accepted response requires a result digest"));
     }
     Ok(())
 }
-pub(super) async fn accept(store: &Store, response: &AcceptedResponse) -> Result<()> {
-    acceptChecked(store, response, None).await
+pub(super) async fn Accept(Store: &Store, Response: &AcceptedResponse) -> Result<()> {
+    AcceptChecked(Store, Response, None).await
 }
-pub(super) async fn acceptChecked(
-    store: &Store,
-    response: &AcceptedResponse,
-    authority: Option<&DispatchAuthority>,
+pub(super) async fn AcceptChecked(
+    Store: &Store,
+    Response: &AcceptedResponse,
+    Authority: Option<&DispatchAuthority>,
 ) -> Result<()> {
-    if response.payload.get("remoteTermination").is_some() {
-        return Err(invalid(
+    if Response.Payload.get("RemoteTermination").is_some() {
+        return Err(Invalid(
             "Remote termination requires its identity and budget transaction",
         ));
     }
-    let body = bounded(response, crate::Limits::GATEWAY_RECORD_BYTES)?;
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+    let Body = Bounded(Response, crate::Limits::GatewayRecordBytes)?;
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    let attempt = attemptTransaction(&mut transaction, &response.settlement.attemptId).await?;
-    let call = callTransaction(&mut transaction, &attempt.callId).await?;
+        .map_err(Database)?;
+    let Attempt = AttemptTransaction(&mut Transaction, &Response.Settlement.AttemptId).await?;
+    let Call = CallTransaction(&mut Transaction, &Attempt.CallId).await?;
     if matches!(
-        call.spec.intent.purpose,
+        Call.Spec.Intent.Purpose,
         GatewayPurpose::Generate | GatewayPurpose::Summarize
-    ) && response.payload["result"]["kind"] == "operation"
+    ) && Response.Payload["Result"]["Kind"] == "Operation"
     {
-        return Err(Fault::new(
-            "model.operationPending",
+        return Err(Fault::New(
+            "Model.OperationPending",
             "A remote operation receipt cannot settle inference",
         ));
     }
-    validateSettlement(&mut transaction, &attempt, &response.settlement).await?;
-    if response.settlement.state != "settled"
-        || response.settlement.dispatchEvidence != GatewayDispatchEvidence::ResponseAccepted
-        || response.settlement.resultDigest.as_deref()
-            != Some(digest(encode(&response.payload)?.as_bytes()).as_str())
+    ValidateSettlement(&mut Transaction, &Attempt, &Response.Settlement).await?;
+    if Response.Settlement.State != "Settled"
+        || Response.Settlement.DispatchEvidence != GatewayDispatchEvidence::ResponseAccepted
+        || Response.Settlement.ResultDigest.as_deref()
+            != Some(Digest(Encode(&Response.Payload)?.as_bytes()).as_str())
     {
-        return Err(invalid("Accepted response payload and receipt disagree"));
+        return Err(Invalid("Accepted response payload and receipt disagree"));
     }
-    if let Some(authority) = authority {
-        OperationContext::authorizeTransaction(
-            store,
-            &mut transaction,
-            &attempt.attemptId,
-            authority,
+    if let Some(Authority) = Authority {
+        OperationContext::AuthorizeTransaction(
+            Store,
+            &mut Transaction,
+            &Attempt.AttemptId,
+            Authority,
         )
         .await?;
     }
-    if let Some(saved) =
+    if let Some(Saved) =
         sqlx::query_scalar::<_, String>("SELECT Body FROM GatewayResponses WHERE AttemptId=?")
-            .bind(&attempt.attemptId)
-            .fetch_optional(&mut **transaction)
+            .bind(&Attempt.AttemptId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
     {
-        if saved == body {
+        if Saved == Body {
             return Ok(());
         }
-        return Err(Fault::new(
-            "gateway.resultConflict",
+        return Err(Fault::New(
+            "Gateway.ResultConflict",
             "Attempt already has a different response",
         ));
     }
     if matches!(
-        attempt.state,
+        Attempt.State,
         GatewayAttemptState::Settled | GatewayAttemptState::Cancelled
     ) {
-        return Err(Fault::new(
-            "gateway.state",
+        return Err(Fault::New(
+            "Gateway.State",
             "Terminal attempt cannot accept a different result",
         ));
     }
     sqlx::query("INSERT INTO GatewayResponses(AttemptId,Body) VALUES(?,?)")
-        .bind(&attempt.attemptId)
-        .bind(body)
-        .execute(&mut **transaction)
+        .bind(&Attempt.AttemptId)
+        .bind(Body)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    if response
-        .payload
-        .pointer("/result/kind")
+        .map_err(Database)?;
+    if Response
+        .Payload
+        .pointer("/Result/Kind")
         .and_then(Value::as_str)
-        == Some("candidates")
-        && matches!(attempt.decision.target.target, GatewayTargetRef::Model(_))
+        == Some("Candidates")
+        && matches!(Attempt.Decision.Target.Target, GatewayTargetRef::Model(_))
     {
-        Candidates::ensure(&mut transaction, &attempt, true).await?;
+        Candidates::Ensure(&mut Transaction, &Attempt, true).await?;
     }
-    Selectors::accept(&mut transaction, &attempt, response).await?;
-    savepoint(&mut transaction, "gatewayHealthProjection").await?;
-    let projected = Health::outcome(
-        &mut transaction,
-        &attempt,
+    Selectors::Accept(&mut Transaction, &Attempt, Response).await?;
+    Savepoint(&mut Transaction, "gatewayHealthProjection").await?;
+    let Projected = Health::Outcome(
+        &mut Transaction,
+        &Attempt,
         Some(true),
-        response.settlement.settledAtUnixMs,
+        Response.Settlement.SettledAtUnixMs,
     )
     .await;
-    if let Err(error) = endSavepoint(&mut transaction, "gatewayHealthProjection", projected).await?
+    if let Err(Error) = EndSavepoint(&mut Transaction, "gatewayHealthProjection", Projected).await?
     {
         sqlx::query("UPDATE GatewayAttempts SET AccountingError=? WHERE Id=?")
-            .bind(error.code)
-            .bind(&attempt.attemptId)
-            .execute(&mut **transaction)
+            .bind(Error.Code)
+            .bind(&Attempt.AttemptId)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
     }
-    transaction.commit().await.map_err(database)?;
+    Transaction.Commit().await.map_err(Database)?;
     Ok(())
 }
-pub(super) async fn settle(store: &Store, value: &GatewaySettlement) -> Result<GatewayAttempt> {
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+pub(super) async fn Settle(Store: &Store, Value: &GatewaySettlement) -> Result<GatewayAttempt> {
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    let result = settleTransaction(&mut transaction, value).await?;
-    transaction.commit().await.map_err(database)?;
-    Ok(result)
+        .map_err(Database)?;
+    let Result = SettleTransaction(&mut Transaction, Value).await?;
+    Transaction.Commit().await.map_err(Database)?;
+    Ok(Result)
 }
-pub(super) async fn settleTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    value: &GatewaySettlement,
+pub(super) async fn SettleTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Value: &GatewaySettlement,
 ) -> Result<GatewayAttempt> {
-    let request = bounded(value, crate::Limits::GATEWAY_SETTLEMENT_BYTES)?;
-    if let Some(row) =
+    let Request = Bounded(Value, crate::Limits::GatewaySettlementBytes)?;
+    if let Some(Row) =
         sqlx::query("SELECT Request,Response FROM GatewaySettlements WHERE OperationId=?")
-            .bind(&value.operationId)
-            .fetch_optional(&mut **transaction)
+            .bind(&Value.OperationId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
     {
-        if row.get::<String, _>("Request") != request {
-            return Err(Fault::new(
-                "gateway.settlementConflict",
+        if Row.get::<String, _>("Request") != Request {
+            return Err(Fault::New(
+                "Gateway.SettlementConflict",
                 "Settlement operation was used for another receipt",
             ));
         }
-        return decode(row.get("Response"));
+        return Decode(Row.get("Response"));
     }
-    let mut attempt = attemptTransaction(transaction, &value.attemptId).await?;
-    validateSettlement(transaction, &attempt, value).await?;
+    let mut Attempt = AttemptTransaction(Transaction, &Value.AttemptId).await?;
+    ValidateSettlement(Transaction, &Attempt, Value).await?;
     if matches!(
-        attempt.state,
+        Attempt.State,
         GatewayAttemptState::Settled | GatewayAttemptState::Cancelled
     ) {
-        return Err(Fault::new(
-            "gateway.settlementConflict",
+        return Err(Fault::New(
+            "Gateway.SettlementConflict",
             "Terminal receipt is immutable",
         ));
     }
-    let response: Option<String> =
+    let Response: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayResponses WHERE AttemptId=?")
-            .bind(&attempt.attemptId)
-            .fetch_optional(&mut **transaction)
+            .bind(&Attempt.AttemptId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    if value.dispatchEvidence == GatewayDispatchEvidence::ResponseAccepted {
-        let response: AcceptedResponse = decode(&response.ok_or_else(|| {
-            Fault::new(
-                "gateway.resultMissing",
+            .map_err(Database)?;
+    if Value.DispatchEvidence == GatewayDispatchEvidence::ResponseAccepted {
+        let Response: AcceptedResponse = Decode(&Response.ok_or_else(|| {
+            Fault::New(
+                "Gateway.ResultMissing",
                 "Persist the accepted result before settling usage",
             )
         })?)?;
-        if response.settlement != *value {
-            return Err(Fault::new(
-                "gateway.resultConflict",
+        if Response.Settlement != *Value {
+            return Err(Fault::New(
+                "Gateway.ResultConflict",
                 "Usage differs from the accepted response",
             ));
         }
-    } else if response.is_some() {
-        return Err(Fault::new(
-            "gateway.resultConflict",
+    } else if Response.is_some() {
+        return Err(Fault::New(
+            "Gateway.ResultConflict",
             "An accepted result cannot be replaced by failure",
         ));
     }
-    let linked = attempt.executionBudget.is_some()
-        || attempt.workflowBudget.is_some()
-        || attempt.selectorBudget.is_some();
-    let confirmed: bool =
+    let Linked = Attempt.ExecutionBudget.is_some()
+        || Attempt.WorkflowBudget.is_some()
+        || Attempt.SelectorBudget.is_some();
+    let Confirmed: bool =
         sqlx::query_scalar("SELECT ModelConfirmed FROM GatewayAttempts WHERE Id=?")
-            .bind(&attempt.attemptId)
-            .fetch_one(&mut **transaction)
+            .bind(&Attempt.AttemptId)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-    if linked && value.dispatchEvidence == GatewayDispatchEvidence::ResponseAccepted && !confirmed {
-        return Err(Fault::new(
-            "gateway.executionPending",
+            .map_err(Database)?;
+    if Linked && Value.DispatchEvidence == GatewayDispatchEvidence::ResponseAccepted && !Confirmed {
+        return Err(Fault::New(
+            "Gateway.ExecutionPending",
             "The owning journal must accept the same model result",
         ));
     }
-    if value.dispatchEvidence == GatewayDispatchEvidence::NotSent {
-        Execution::releaseUnsent(transaction, &attempt).await?;
+    if Value.DispatchEvidence == GatewayDispatchEvidence::NotSent {
+        Execution::ReleaseUnsent(Transaction, &Attempt).await?;
     }
-    Quota::settle(transaction, &attempt, value).await?;
-    attempt.state = serde_json::from_value(json!(value.state)).map_err(database)?;
-    attempt.dispatchEvidence = value.dispatchEvidence.clone();
-    attempt.settledAtUnixMs = Some(value.settledAtUnixMs);
-    attempt.usage = Some(value.usage.clone());
-    attempt.costs = Some(value.costs.clone());
-    attempt.resultDigest = value.resultDigest.clone();
-    attempt.errorCode = value.errorCode.clone();
-    saveAttempt(transaction, &attempt).await?;
-    project(transaction, &attempt).await?;
-    let ok = if value.dispatchEvidence == GatewayDispatchEvidence::ResponseAccepted {
-        if value.errorCode.as_deref() == Some(ArmillaryCore::Gateway::Operations::REMOTE_FAILED) {
+    Quota::Settle(Transaction, &Attempt, Value).await?;
+    Attempt.State = serde_json::from_value(json!(Value.State)).map_err(Database)?;
+    Attempt.DispatchEvidence = Value.DispatchEvidence.clone();
+    Attempt.SettledAtUnixMs = Some(Value.SettledAtUnixMs);
+    Attempt.Usage = Some(Value.Usage.clone());
+    Attempt.Costs = Some(Value.Costs.clone());
+    Attempt.ResultDigest = Value.ResultDigest.clone();
+    Attempt.ErrorCode = Value.ErrorCode.clone();
+    SaveAttempt(Transaction, &Attempt).await?;
+    Project(Transaction, &Attempt).await?;
+    let Succeeded = if Value.DispatchEvidence == GatewayDispatchEvidence::ResponseAccepted {
+        if Value.ErrorCode.as_deref() == Some(ArmillaryCore::Gateway::Operations::RemoteFailed) {
             Some(false)
-        } else if value.errorCode.is_some() {
+        } else if Value.ErrorCode.is_some() {
             None
         } else {
             Some(true)
         }
-    } else if value
-        .errorCode
+    } else if Value
+        .ErrorCode
         .as_deref()
-        .is_some_and(|code| code.starts_with("model.") || code.starts_with("capability."))
+        .is_some_and(|Code| Code.starts_with("Model.") || Code.starts_with("Capability."))
     {
         Some(false)
     } else {
         None
     };
-    Health::outcome(transaction, &attempt, ok, value.settledAtUnixMs).await?;
+    Health::Outcome(Transaction, &Attempt, Succeeded, Value.SettledAtUnixMs).await?;
     sqlx::query("UPDATE GatewayAttempts SET AccountingError=NULL WHERE Id=?")
-        .bind(&attempt.attemptId)
-        .execute(&mut **transaction)
+        .bind(&Attempt.AttemptId)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
     sqlx::query(
         "INSERT INTO GatewaySettlements(OperationId,AttemptId,Request,Response) VALUES(?,?,?,?)",
     )
-    .bind(&value.operationId)
-    .bind(&attempt.attemptId)
-    .bind(request)
-    .bind(encode(&attempt)?)
-    .execute(&mut **transaction)
+    .bind(&Value.OperationId)
+    .bind(&Attempt.AttemptId)
+    .bind(Request)
+    .bind(Encode(&Attempt)?)
+    .execute(&mut **Transaction)
     .await
-    .map_err(database)?;
-    Ok(attempt)
+    .map_err(Database)?;
+    Ok(Attempt)
 }
 /// Rebuildable normalized facts retain inclusion edges; consumers must not add subsets.
-pub(super) async fn project(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &GatewayAttempt,
+pub(super) async fn Project(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &GatewayAttempt,
 ) -> Result<()> {
     sqlx::query("DELETE FROM GatewayUsageFacts WHERE AttemptId=?")
-        .bind(&attempt.attemptId)
-        .execute(&mut **transaction)
+        .bind(&Attempt.AttemptId)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    if let Some(usage) = &attempt.usage {
-        for quantity in &usage.quantities {
+        .map_err(Database)?;
+    if let Some(Usage) = &Attempt.Usage {
+        for Quantity in &Usage.Quantities {
             sqlx::query("INSERT INTO GatewayUsageFacts(AttemptId,Metric,Unit,Currency,Quantity,Provenance,IncludedIn) VALUES(?,?,?,'',?,?,?)")
-                .bind(&attempt.attemptId).bind(&quantity.metric).bind(&quantity.unit).bind(&quantity.quantity).bind(wire(&quantity.provenance)?).bind(&quantity.includedIn).execute(&mut **transaction).await.map_err(database)?;
+                .bind(&Attempt.AttemptId).bind(&Quantity.Metric).bind(&Quantity.Unit).bind(&Quantity.Quantity).bind(Wire(&Quantity.Provenance)?).bind(&Quantity.IncludedIn).execute(&mut **Transaction).await.map_err(Database)?;
         }
     }
     // Each pinned price estimate remains in the immutable attempt body. Mixed
     // currencies and reported versus estimated costs are separate projection keys.
-    let mut costs: BTreeMap<(String, String), Option<Amount>> = BTreeMap::new();
-    for cost in ArmillaryCore::Gateway::settledCosts(attempt) {
-        let Some(currency) = &cost.currency else {
+    let mut Costs: BTreeMap<(String, String), Option<Amount>> = BTreeMap::new();
+    for Cost in ArmillaryCore::Gateway::SettledCosts(Attempt) {
+        let Some(Currency) = &Cost.Currency else {
             continue;
         };
-        let entry = costs
-            .entry((currency.clone(), cost.provenance.clone()))
-            .or_insert(Some(Amount::ZERO));
-        *entry = match (*entry, cost.amount.as_deref()) {
-            (Some(total), Some(amount)) => Some(total.checkedAdd(amount.parse()?)?),
+        let Entry = Costs
+            .entry((Currency.clone(), Cost.Provenance.clone()))
+            .or_insert(Some(Amount::Zero));
+        *Entry = match (*Entry, Cost.Amount.as_deref()) {
+            (Some(Total), Some(Amount)) => Some(Total.CheckedAdd(Amount.parse()?)?),
             _ => None,
         };
     }
-    for ((currency, provenance), amount) in costs {
-        sqlx::query("INSERT INTO GatewayUsageFacts(AttemptId,Metric,Unit,Currency,Quantity,Provenance) VALUES(?,?,'currency',?,?,?)")
-            .bind(&attempt.attemptId).bind(format!("cost:{provenance}")).bind(currency).bind(amount.map(|value|value.to_string())).bind(provenance).execute(&mut **transaction).await.map_err(database)?;
+    for ((Currency, Provenance), Amount) in Costs {
+        sqlx::query("INSERT INTO GatewayUsageFacts(AttemptId,Metric,Unit,Currency,Quantity,Provenance) VALUES(?,?,'Currency',?,?,?)")
+            .bind(&Attempt.AttemptId).bind(format!("Cost:{Provenance}")).bind(Currency).bind(Amount.map(|Value|Value.to_string())).bind(Provenance).execute(&mut **Transaction).await.map_err(Database)?;
     }
     Ok(())
 }
 /// Called inside the existing budget/result/message transaction. A derived-statistics
 /// failure cannot roll back the accepted model output or cause another provider call.
-pub(crate) async fn confirmModel(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attemptId: &str,
-    output: &ArmillaryCore::ModelOutput,
+pub(crate) async fn ConfirmModel(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    AttemptId: &str,
+    Output: &ArmillaryCore::ModelOutput,
 ) -> Result<()> {
-    guardRemoteCommit(transaction, attemptId).await?;
-    let payload = ArmillaryCore::ModelOutcome::from(ArmillaryCore::ModelOutput {
-        message: output.message.clone(),
-        outputTokens: output.outputTokens,
+    GuardRemoteCommit(Transaction, AttemptId).await?;
+    let Payload = ArmillaryCore::ModelOutcome::from(ArmillaryCore::ModelOutput {
+        Message: Output.Message.clone(),
+        OutputTokens: Output.OutputTokens,
     })
-    .receipt();
-    let existing: Option<String> =
+    .Receipt();
+    let Existing: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayResponses WHERE AttemptId=?")
-            .bind(attemptId)
-            .fetch_optional(&mut **transaction)
+            .bind(AttemptId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let response = if let Some(body) = existing {
-        let response: AcceptedResponse = decode(&body)?;
-        if response.payload != payload {
+            .map_err(Database)?;
+    let Response = if let Some(Body) = Existing {
+        let Response: AcceptedResponse = Decode(&Body)?;
+        if Response.Payload != Payload {
             // Only a candidate result may differ from the journal's message; its
             // durable decision names the branch being confirmed.
-            let outcome = ArmillaryCore::ModelOutcome::fromReceipt(&response.payload)?;
-            if matches!(outcome.result, ModelInferenceResult::Message(_)) {
-                return Err(Fault::new(
-                    "gateway.resultConflict",
+            let Outcome = ArmillaryCore::ModelOutcome::FromReceipt(&Response.Payload)?;
+            if matches!(Outcome.Result, ModelInferenceResult::Message(_)) {
+                return Err(Fault::New(
+                    "Gateway.ResultConflict",
                     "Journal result differs from the durable provider response",
                 ));
             }
-            Candidates::confirm(transaction, attemptId, &outcome, output).await?;
+            Candidates::Confirm(Transaction, AttemptId, &Outcome, Output).await?;
         }
-        response
+        Response
     } else {
-        let attempt = attemptTransaction(transaction, attemptId).await?;
-        let Some(dispatched) = attempt.dispatchedAtUnixMs else {
-            return Err(Fault::new(
-                "gateway.evidence",
+        let Attempt = AttemptTransaction(Transaction, AttemptId).await?;
+        let Some(Dispatched) = Attempt.DispatchedAtUnixMs else {
+            return Err(Fault::New(
+                "Gateway.Evidence",
                 "Journal cannot confirm an unsent attempt",
             ));
         };
-        let timestamp = crate::MemoryFederation::nowMs().max(dispatched);
-        let usage = ArmillaryCore::Gateway::Accounting::estimatedOutput(output.outputTokens);
-        let response = AcceptedResponse {
-            payload: payload.clone(),
-            settlement: GatewaySettlement {
-                operationId: format!("confirmed:{}", digest(attemptId.as_bytes())),
-                attemptId: attemptId.into(),
-                state: "settled".into(),
-                dispatchEvidence: GatewayDispatchEvidence::ResponseAccepted,
-                costs: ArmillaryCore::Gateway::Accounting::attemptEstimate(&attempt, &usage)?,
-                usage,
-                resultDigest: Some(digest(encode(&payload)?.as_bytes())),
-                errorCode: None,
-                settledAtUnixMs: timestamp,
+        let Timestamp = crate::MemoryFederation::NowMs().max(Dispatched);
+        let Usage = ArmillaryCore::Gateway::Accounting::EstimatedOutput(Output.OutputTokens);
+        let Response = AcceptedResponse {
+            Payload: Payload.clone(),
+            Settlement: GatewaySettlement {
+                OperationId: format!("confirmed:{}", Digest(AttemptId.as_bytes())),
+                AttemptId: AttemptId.into(),
+                State: "Settled".into(),
+                DispatchEvidence: GatewayDispatchEvidence::ResponseAccepted,
+                Costs: ArmillaryCore::Gateway::Accounting::AttemptEstimate(&Attempt, &Usage)?,
+                Usage,
+                ResultDigest: Some(Digest(Encode(&Payload)?.as_bytes())),
+                ErrorCode: None,
+                SettledAtUnixMs: Timestamp,
             },
         };
         sqlx::query("INSERT INTO GatewayResponses(AttemptId,Body) VALUES(?,?)")
-            .bind(attemptId)
-            .bind(bounded(&response, crate::Limits::GATEWAY_RECORD_BYTES)?)
-            .execute(&mut **transaction)
+            .bind(AttemptId)
+            .bind(Bounded(&Response, crate::Limits::GatewayRecordBytes)?)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        response
+            .map_err(Database)?;
+        Response
     };
     sqlx::query("UPDATE GatewayAttempts SET ModelConfirmed=1 WHERE Id=?")
-        .bind(attemptId)
-        .execute(&mut **transaction)
+        .bind(AttemptId)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    savepoint(transaction, "gatewayAccounting").await?;
-    let settled = settleTransaction(transaction, &response.settlement).await;
-    match endSavepoint(transaction, "gatewayAccounting", settled).await? {
+        .map_err(Database)?;
+    Savepoint(Transaction, "gatewayAccounting").await?;
+    let Settled = SettleTransaction(Transaction, &Response.Settlement).await;
+    match EndSavepoint(Transaction, "gatewayAccounting", Settled).await? {
         Ok(_) => {}
-        Err(error) => {
-            let mut attempt = attemptTransaction(transaction, attemptId).await?;
-            attempt.errorCode = Some("gateway.accountingPending".into());
-            attempt.resultDigest = response.settlement.resultDigest.clone();
-            attempt.dispatchEvidence = GatewayDispatchEvidence::ResponseAccepted;
-            saveAttempt(transaction, &attempt).await?;
+        Err(Error) => {
+            let mut Attempt = AttemptTransaction(Transaction, AttemptId).await?;
+            Attempt.ErrorCode = Some("Gateway.AccountingPending".into());
+            Attempt.ResultDigest = Response.Settlement.ResultDigest.clone();
+            Attempt.DispatchEvidence = GatewayDispatchEvidence::ResponseAccepted;
+            SaveAttempt(Transaction, &Attempt).await?;
             sqlx::query("UPDATE GatewayAttempts SET AccountingError=? WHERE Id=?")
-                .bind(error.code)
-                .bind(attemptId)
-                .execute(&mut **transaction)
+                .bind(Error.Code)
+                .bind(AttemptId)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
-            sqlx::query("UPDATE GatewayReservations SET Status='unknown' WHERE AttemptId=? AND Status='held'").bind(attemptId).execute(&mut **transaction).await.map_err(database)?;
+                .map_err(Database)?;
+            sqlx::query("UPDATE GatewayReservations SET Status='Unknown' WHERE AttemptId=? AND Status='Held'").bind(AttemptId).execute(&mut **Transaction).await.map_err(Database)?;
         }
     }
     Ok(())

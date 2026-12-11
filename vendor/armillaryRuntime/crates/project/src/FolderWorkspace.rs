@@ -7,7 +7,7 @@ mod ToolReceipts;
 pub use ToolReceipts::{Entry, Ledger};
 
 use ArmillaryKernel::BuildFilePreview;
-use ArmillaryKernel::HashBytes as digest;
+use ArmillaryKernel::HashBytes as Digest;
 use ArmillaryProtocol::{
     ComputerFault, ComputerReply, FileChangePreview, FileChangeReceipt, FolderContext, ToolCall,
     ToolPreview, ToolResult,
@@ -24,506 +24,505 @@ use std::{
     sync::Arc,
 };
 
-const FILE_BYTES: usize = 131_072;
-const READ_BYTES: u64 = 65_536;
-const DEFAULT_READ_BYTES: u64 = 32_768;
+const FileBytes: usize = 131_072;
+const ReadBytes: u64 = 65_536;
+const DefaultReadBytes: u64 = 32_768;
 
 pub(crate) type Outcome<T> = Result<T, ComputerFault>;
 
-pub fn fault(code: &str, message: impl Into<String>) -> ComputerFault {
+pub fn Fault(Code: &str, Message: impl Into<String>) -> ComputerFault {
     ComputerFault {
-        code: code.into(),
-        message: message.into(),
-        unknown: None,
+        Code: Code.into(),
+        Message: Message.into(),
+        Unknown: None,
     }
 }
 /// The instructions and skills of a folder; `config` holds the operator's own skills.
-pub fn context(path: &Path, config: &Path) -> io::Result<FolderContext> {
-    let mut project = crate::Project::open(path)?;
-    project.loadSkills(config);
-    let instructions = project.instructions().trim().to_owned();
-    let skills = project.library.definitions();
+pub fn Context(Path: &Path, Config: &Path) -> io::Result<FolderContext> {
+    let mut Project = crate::Project::Open(Path)?;
+    Project.LoadSkills(Config);
+    let Instructions = Project.Instructions().trim().to_owned();
+    let Skills = Project.Library.Definitions();
     Ok(FolderContext {
         // The Host keeps 256 Ki characters.
-        instructions: (!instructions.is_empty())
-            .then(|| instructions.chars().take(262_144).collect()),
-        skills: (!skills.is_empty()).then_some(skills),
+        Instructions: (!Instructions.is_empty())
+            .then(|| Instructions.chars().take(262_144).collect()),
+        Skills: (!Skills.is_empty()).then_some(Skills),
     })
 }
-fn ioFault(error: impl std::fmt::Display) -> ComputerFault {
-    fault("file.io", error.to_string())
+fn IoFault(Error: impl std::fmt::Display) -> ComputerFault {
+    Fault("File.Io", Error.to_string())
 }
-fn conflict() -> ComputerFault {
-    fault(
-        "file.conflict",
+fn Conflict() -> ComputerFault {
+    Fault(
+        "File.Conflict",
         "File version changed; inspect it again before proposing a new change",
     )
 }
-fn arguments<T: serde::de::DeserializeOwned>(call: &ToolCall) -> Outcome<T> {
-    serde_json::from_value(call.arguments.clone())
-        .map_err(|error| fault("tool.invalidArguments", error.to_string()))
+fn Arguments<T: serde::de::DeserializeOwned>(Call: &ToolCall) -> Outcome<T> {
+    serde_json::from_value(Call.Arguments.clone())
+        .map_err(|Error| Fault("Tool.InvalidArguments", Error.to_string()))
 }
-fn place(path: &str) -> Outcome<PathBuf> {
-    crate::Files::projectPath(path)
-        .map_err(|_| fault("workspace.pathDenied", "Path must stay inside the folder"))
+fn Place(Path: &str) -> Outcome<PathBuf> {
+    crate::Files::ProjectPath(Path)
+        .map_err(|_| Fault("Workspace.PathDenied", "Path must stay inside the folder"))
 }
 
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct ReadArguments {
-    path: String,
-    offset: Option<u64>,
-    limit: Option<u64>,
+    Path: String,
+    Offset: Option<u64>,
+    Limit: Option<u64>,
 }
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct InspectArguments {
-    path: String,
+    Path: String,
 }
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct WriteArguments {
-    path: String,
-    expectedVersion: String,
-    content: String,
+    Path: String,
+    ExpectedVersion: String,
+    Content: String,
 }
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct EditArguments {
-    path: String,
-    expectedVersion: String,
-    oldText: String,
-    newText: String,
+    Path: String,
+    ExpectedVersion: String,
+    OldText: String,
+    NewText: String,
     #[serde(default)]
-    replaceAll: bool,
+    ReplaceAll: bool,
 }
 
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct NotebookArguments {
-    path: String,
-    expectedVersion: String,
+    Path: String,
+    ExpectedVersion: String,
 }
 
 struct Plan {
-    before: Option<String>,
-    after: String,
-    preview: FileChangePreview,
+    Before: Option<String>,
+    After: String,
+    Preview: FileChangePreview,
 }
 
 /// A folder of this computer.
 pub struct Folder {
-    root: PathBuf,
-    directory: Arc<Dir>,
-    history: Option<History::History>,
+    Root: PathBuf,
+    Directory: Arc<Dir>,
+    History: Option<History::History>,
 }
 impl Folder {
-    pub fn open(path: &Path) -> io::Result<Self> {
-        let root = path.canonicalize()?;
+    pub fn Open(Path: &Path) -> io::Result<Self> {
+        let Root = Path.canonicalize()?;
         Ok(Self {
-            directory: Arc::new(Dir::open_ambient_dir(&root, ambient_authority())?),
-            root,
-            history: None,
+            Directory: Arc::new(Dir::open_ambient_dir(&Root, ambient_authority())?),
+            Root,
+            History: None,
         })
     }
     /// Keeps what file changes replace under the state directory of the client.
-    pub fn keeping(mut self, state: &Path) -> Self {
-        self.history = Some(History::History::of(state, &self.root));
+    pub fn Keeping(mut self, State: &Path) -> Self {
+        self.History = Some(History::History::Of(State, &self.Root));
         self
     }
     /// The path that names this folder to the Host.
-    pub fn path(&self) -> String {
-        let path = self.root.to_string_lossy();
+    pub fn Path(&self) -> String {
+        let Path = self.Root.to_string_lossy();
         // Windows canonical paths carry a prefix that programs do not expect.
-        match path.strip_prefix(r"\\?\UNC\") {
-            Some(share) => format!(r"\\{share}"),
-            None => path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned(),
+        match Path.strip_prefix(r"\\?\UNC\") {
+            Some(Share) => format!(r"\\{Share}"),
+            None => Path.strip_prefix(r"\\?\").unwrap_or(&Path).to_owned(),
         }
     }
-    fn file(&self, path: &str) -> Outcome<File> {
-        let path = place(path)?;
-        let file = self
-            .directory
-            .open(&path)
-            .map_err(|error| fault("workspace.pathDenied", error.to_string()))?;
-        if !file.metadata().map_err(ioFault)?.is_file() {
-            return Err(fault(
-                "workspace.pathDenied",
+    fn File(&self, Path: &str) -> Outcome<File> {
+        let Path = Place(Path)?;
+        let File = self
+            .Directory
+            .open(&Path)
+            .map_err(|Error| Fault("Workspace.PathDenied", Error.to_string()))?;
+        if !File.metadata().map_err(IoFault)?.is_file() {
+            return Err(Fault(
+                "Workspace.PathDenied",
                 "Path must name a regular file",
             ));
         }
-        Ok(file)
+        Ok(File)
     }
-    fn read(&self, call: &ToolCall) -> Outcome<Value> {
-        let asked: ReadArguments = arguments(call)?;
-        let offset = asked.offset.unwrap_or(0);
-        let limit = asked.limit.unwrap_or(DEFAULT_READ_BYTES).min(READ_BYTES);
-        let mut file = self.file(&asked.path)?;
-        file.seek(SeekFrom::Start(offset)).map_err(ioFault)?;
-        let mut bytes = Vec::new();
-        file.take(limit + 1)
-            .read_to_end(&mut bytes)
-            .map_err(ioFault)?;
-        let truncated = bytes.len() as u64 > limit;
-        bytes.truncate(limit as usize);
+    fn Read(&self, Call: &ToolCall) -> Outcome<Value> {
+        let Asked: ReadArguments = Arguments(Call)?;
+        let Offset = Asked.Offset.unwrap_or(0);
+        let Limit = Asked.Limit.unwrap_or(DefaultReadBytes).min(ReadBytes);
+        let mut File = self.File(&Asked.Path)?;
+        File.seek(SeekFrom::Start(Offset)).map_err(IoFault)?;
+        let mut Bytes = Vec::new();
+        File.take(Limit + 1)
+            .read_to_end(&mut Bytes)
+            .map_err(IoFault)?;
+        let Truncated = Bytes.len() as u64 > Limit;
+        Bytes.truncate(Limit as usize);
         // A page that ends inside a character ends before it.
-        if let Err(error) = std::str::from_utf8(&bytes)
-            && error.error_len().is_none()
-            && truncated
+        if let Err(Error) = std::str::from_utf8(&Bytes)
+            && Error.error_len().is_none()
+            && Truncated
         {
-            bytes.truncate(error.valid_up_to());
+            Bytes.truncate(Error.valid_up_to());
         }
-        let text = String::from_utf8(bytes).map_err(|_| {
-            fault(
-                "tool.notText",
+        let Text = String::from_utf8(Bytes).map_err(|_| {
+            Fault(
+                "Tool.NotText",
                 "Read requires UTF-8 text; adjust offset to a character boundary",
             )
         })?;
-        Ok(json!({"path":asked.path,"offset":offset,"text":text,"truncated":truncated}))
+        Ok(json!({"Path":Asked.Path,"Offset":Offset,"Text":Text,"Truncated":Truncated}))
     }
     /// The text of a file to change, or nothing when there is none.
-    fn text(&self, path: &str) -> Outcome<Option<String>> {
-        let inside = place(path)?;
-        match self.directory.symlink_metadata(&inside) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(fault("workspace.pathDenied", error.to_string())),
-            Ok(metadata) if !metadata.is_file() => {
-                return Err(fault(
-                    "file.unsupported",
+    fn Text(&self, Path: &str) -> Outcome<Option<String>> {
+        let Inside = Place(Path)?;
+        match self.Directory.symlink_metadata(&Inside) {
+            Err(Error) if Error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(Error) => return Err(Fault("Workspace.PathDenied", Error.to_string())),
+            Ok(Metadata) if !Metadata.is_file() => {
+                return Err(Fault(
+                    "File.Unsupported",
                     "File tools require a regular file",
                 ));
             }
             Ok(_) => {}
         }
-        let mut bytes = Vec::new();
-        self.file(path)?
-            .take(FILE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(ioFault)?;
-        if bytes.len() > FILE_BYTES {
-            return Err(fault("file.limit", "File content exceeds 128 KiB"));
+        let mut Bytes = Vec::new();
+        self.File(Path)?
+            .take(FileBytes as u64 + 1)
+            .read_to_end(&mut Bytes)
+            .map_err(IoFault)?;
+        if Bytes.len() > FileBytes {
+            return Err(Fault("File.Limit", "File content exceeds 128 KiB"));
         }
-        let text = String::from_utf8(bytes)
-            .map_err(|_| fault("file.notText", "File is not UTF-8 text"))?;
-        checkText(&text)?;
-        Ok(Some(text))
+        let Text = String::from_utf8(Bytes)
+            .map_err(|_| Fault("File.NotText", "File is not UTF-8 text"))?;
+        CheckText(&Text)?;
+        Ok(Some(Text))
     }
-    fn inspect(&self, call: &ToolCall) -> Outcome<Value> {
-        let asked: InspectArguments = arguments(call)?;
-        let text = self.text(&asked.path)?;
-        let version = version(text.as_deref());
-        let sha256 = text.as_deref().map(|text| digest(text.as_bytes()));
-        let exists = text.is_some();
-        let text = text.unwrap_or_default();
+    fn Inspect(&self, Call: &ToolCall) -> Outcome<Value> {
+        let Asked: InspectArguments = Arguments(Call)?;
+        let Text = self.Text(&Asked.Path)?;
+        let Version = Version(Text.as_deref());
+        let Sha256 = Text.as_deref().map(|Text| Digest(Text.as_bytes()));
+        let Exists = Text.is_some();
+        let Text = Text.unwrap_or_default();
         Ok(
-            json!({"path":asked.path,"exists":exists,"size":text.len().to_string(),"text":text,"version":version,"sha256":sha256.unwrap_or_default()}),
+            json!({"Path":Asked.Path,"Exists":Exists,"Size":Text.len().to_string(),"Text":Text,"Version":Version,"Sha256":Sha256.unwrap_or_default()}),
         )
     }
-    fn plan(&self, call: &ToolCall) -> Outcome<Plan> {
-        let (path, before, after, operation) = if call.name == "Write" {
-            let asked: WriteArguments = arguments(call)?;
-            let before = self.text(&asked.path)?;
-            if version(before.as_deref()) != asked.expectedVersion {
-                return Err(conflict());
+    fn Plan(&self, Call: &ToolCall) -> Outcome<Plan> {
+        let (Path, Before, After, Operation) = if Call.Name == "Write" {
+            let Asked: WriteArguments = Arguments(Call)?;
+            let Before = self.Text(&Asked.Path)?;
+            if Version(Before.as_deref()) != Asked.ExpectedVersion {
+                return Err(Conflict());
             }
-            let operation = if before.is_some() {
-                "replace"
+            let Operation = if Before.is_some() {
+                "Replace"
             } else {
-                "create"
+                "Create"
             };
-            (asked.path, before, asked.content, operation)
-        } else if call.name == "NotebookEdit" {
-            let asked: NotebookArguments = arguments(call)?;
-            let before = self.text(&asked.path)?.ok_or_else(conflict)?;
-            if version(Some(&before)) != asked.expectedVersion {
-                return Err(conflict());
+            (Asked.Path, Before, Asked.Content, Operation)
+        } else if Call.Name == "NotebookEdit" {
+            let Asked: NotebookArguments = Arguments(Call)?;
+            let Before = self.Text(&Asked.Path)?.ok_or_else(Conflict)?;
+            if Version(Some(&Before)) != Asked.ExpectedVersion {
+                return Err(Conflict());
             }
-            let after = crate::Notebook::edit(Path::new(&asked.path), &before, &call.arguments)
-                .map_err(|error| fault("file.notebook", error.to_string()))?;
-            (asked.path, Some(before), after, "edit")
+            let After = crate::Notebook::Edit(Path::new(&Asked.Path), &Before, &Call.Arguments)
+                .map_err(|Error| Fault("File.Notebook", Error.to_string()))?;
+            (Asked.Path, Some(Before), After, "Edit")
         } else {
-            let asked: EditArguments = arguments(call)?;
-            let before = self.text(&asked.path)?.ok_or_else(conflict)?;
-            if version(Some(&before)) != asked.expectedVersion {
-                return Err(conflict());
+            let Asked: EditArguments = Arguments(Call)?;
+            let Before = self.Text(&Asked.Path)?.ok_or_else(Conflict)?;
+            if Version(Some(&Before)) != Asked.ExpectedVersion {
+                return Err(Conflict());
             }
-            let count = match asked.oldText.as_str() {
+            let Count = match Asked.OldText.as_str() {
                 "" => 0,
-                old => before.matches(old).count(),
+                Old => Before.matches(Old).count(),
             };
-            if count == 0 || (count > 1 && !asked.replaceAll) {
-                return Err(fault(
-                    "file.match",
+            if Count == 0 || (Count > 1 && !Asked.ReplaceAll) {
+                return Err(Fault(
+                    "File.Match",
                     format!(
-                        "Edit requires exactly one match unless replaceAll is true; found {count}"
+                        "Edit requires exactly one match unless ReplaceAll is true; found {Count}"
                     ),
                 ));
             }
-            let after = before.replace(&asked.oldText, &asked.newText);
-            (asked.path, Some(before), after, "edit")
+            let After = Before.replace(&Asked.OldText, &Asked.NewText);
+            (Asked.Path, Some(Before), After, "Edit")
         };
-        if after.len() > FILE_BYTES {
-            return Err(fault("file.limit", "File content exceeds 128 KiB"));
+        if After.len() > FileBytes {
+            return Err(Fault("File.Limit", "File content exceeds 128 KiB"));
         }
-        checkText(&after)?;
-        let old = before.as_deref().unwrap_or_default();
+        CheckText(&After)?;
+        let Old = Before.as_deref().unwrap_or_default();
         Ok(Plan {
-            preview: FileChangePreview {
-                diff: unifiedDiff(&path, old, &after, before.is_some()),
-                path,
-                operation: operation.into(),
-                beforeVersion: version(before.as_deref()),
-                beforeSha256: before
+            Preview: FileChangePreview {
+                Diff: UnifiedDiff(&Path, Old, &After, Before.is_some()),
+                Path,
+                Operation: Operation.into(),
+                BeforeVersion: Version(Before.as_deref()),
+                BeforeSha256: Before
                     .as_deref()
-                    .map(|text| digest(text.as_bytes()))
+                    .map(|Text| Digest(Text.as_bytes()))
                     .unwrap_or_default(),
-                afterSha256: digest(after.as_bytes()),
-                beforeSize: old.len().to_string(),
-                afterSize: after.len().to_string(),
+                AfterSha256: Digest(After.as_bytes()),
+                BeforeSize: Old.len().to_string(),
+                AfterSize: After.len().to_string(),
             },
-            before,
-            after,
+            Before,
+            After,
         })
     }
     /// The preview of a file change.
-    pub fn prepare(&self, call: &ToolCall) -> Outcome<ToolPreview> {
-        match call.name.as_str() {
+    pub fn Prepare(&self, Call: &ToolCall) -> Outcome<ToolPreview> {
+        match Call.Name.as_str() {
             "Write" | "Edit" | "NotebookEdit" => {
-                self.plan(call).map(|plan| BuildFilePreview(plan.preview))
+                self.Plan(Call).map(|Plan| BuildFilePreview(Plan.Preview))
             }
-            _ => Err(fault("tool.unknown", "This tool has no preview")),
+            _ => Err(Fault("Tool.Unknown", "This tool has no preview")),
         }
     }
-    fn change(&self, call: &ToolCall, preview: &ToolPreview) -> Outcome<ToolResult> {
-        let plan = self.plan(call)?;
-        if &BuildFilePreview(plan.preview.clone()) != preview {
-            return Err(conflict());
+    fn Change(&self, Call: &ToolCall, Preview: &ToolPreview) -> Outcome<ToolResult> {
+        let Plan = self.Plan(Call)?;
+        if &BuildFilePreview(Plan.Preview.clone()) != Preview {
+            return Err(Conflict());
         }
-        let path = place(&plan.preview.path)?;
-        let outcome = if plan.before.as_ref() == Some(&plan.after) {
-            "unchanged"
+        let Path = Place(&Plan.Preview.Path)?;
+        let Outcome = if Plan.Before.as_ref() == Some(&Plan.After) {
+            "Unchanged"
         } else {
-            let kept = self
-                .history
+            let Kept = self
+                .History
                 .as_ref()
-                .map(|history| {
-                    history.keep(
-                        &call.id,
-                        &plan.preview.path,
-                        plan.before.as_deref(),
-                        &plan.after,
+                .map(|History| {
+                    History.Keep(
+                        &Call.Id,
+                        &Plan.Preview.Path,
+                        Plan.Before.as_deref(),
+                        &Plan.After,
                     )
                 })
                 .transpose()
-                .map_err(ioFault)?;
-            if let Err(error) = self.store(&path, plan.before.is_some(), &plan.after) {
-                if let Some(kept) = kept {
+                .map_err(IoFault)?;
+            if let Err(Error) = self.Store(&Path, Plan.Before.is_some(), &Plan.After) {
+                if let Some(Kept) = Kept {
                     // The change was not made; its own error is the one to report.
-                    let _ = std::fs::remove_file(kept);
+                    let _ = std::fs::remove_file(Kept);
                 }
-                return Err(error);
+                return Err(Error);
             }
-            "applied"
+            "Applied"
         };
-        let change = plan.preview;
-        let mut result = answer(
-            call,
-            json!({"path":change.path,"version":change.afterSha256,"sha256":change.afterSha256,"size":change.afterSize,"outcome":outcome}),
+        let Change = Plan.Preview;
+        let mut Result = Answer(
+            Call,
+            json!({"Path":Change.Path,"Version":Change.AfterSha256,"Sha256":Change.AfterSha256,"Size":Change.AfterSize,"Outcome":Outcome}),
         );
-        result.receipt = Some(
+        Result.Receipt = Some(
             FileChangeReceipt {
-                preview: preview.clone(),
-                afterVersion: change.afterSha256,
-                outcome: outcome.into(),
+                Preview: Preview.clone(),
+                AfterVersion: Change.AfterSha256,
+                Outcome: Outcome.into(),
             }
             .into(),
         );
-        Ok(result)
+        Ok(Result)
     }
     /// Writes a file whole: a new one only where there is none.
-    fn store(&self, path: &Path, exists: bool, text: &str) -> Outcome<()> {
-        let name = path.file_name().ok_or_else(conflict)?;
-        let parent = match path.parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => parent,
+    fn Store(&self, Path: &Path, Exists: bool, Text: &str) -> Outcome<()> {
+        let Name = Path.file_name().ok_or_else(Conflict)?;
+        let Parent = match Path.parent() {
+            Some(Parent) if !Parent.as_os_str().is_empty() => Parent,
             _ => Path::new("."),
         };
-        if !exists {
-            self.directory.create_dir_all(parent).map_err(ioFault)?;
+        if !Exists {
+            self.Directory.create_dir_all(Parent).map_err(IoFault)?;
         }
-        let directory = self.directory.open_dir(parent).map_err(ioFault)?;
-        let stage = format!(".armillary-{}.tmp", uuid::Uuid::new_v4());
-        let target = if exists {
-            Path::new(&stage)
+        let Directory = self.Directory.open_dir(Parent).map_err(IoFault)?;
+        let Stage = format!(".armillary-{}.tmp", uuid::Uuid::new_v4());
+        let Target = if Exists {
+            Path::new(&Stage)
         } else {
-            Path::new(name)
+            Path::new(Name)
         };
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        let mut file = directory.open_with(target, &options).map_err(|error| {
-            if !exists && error.kind() == io::ErrorKind::AlreadyExists {
-                conflict()
+        let mut Options = OpenOptions::new();
+        Options.write(true).create_new(true);
+        let mut File = Directory.open_with(Target, &Options).map_err(|Error| {
+            if !Exists && Error.kind() == io::ErrorKind::AlreadyExists {
+                Conflict()
             } else {
-                ioFault(error)
+                IoFault(Error)
             }
         })?;
-        let written = (|| {
-            if exists {
-                file.set_permissions(directory.metadata(name)?.permissions())?;
+        let Written = (|| {
+            if Exists {
+                File.set_permissions(Directory.metadata(Name)?.permissions())?;
             }
-            file.write_all(text.as_bytes())?;
-            file.sync_all()?;
-            drop(file);
-            if exists {
-                directory.rename(&stage, &directory, name)?;
+            File.write_all(Text.as_bytes())?;
+            File.sync_all()?;
+            drop(File);
+            if Exists {
+                Directory.rename(&Stage, &Directory, Name)?;
             }
             Ok::<_, io::Error>(())
         })();
-        written.map_err(|error| {
+        Written.map_err(|Error| {
             // What could not be completed is taken away; the first error is the one to report.
-            let _ = directory.remove_file(target);
-            ioFault(error)
+            let _ = Directory.remove_file(Target);
+            IoFault(Error)
         })
     }
     /// Runs a call. `cancelled` completes when the call is no longer wanted.
-    pub async fn invoke(
+    pub async fn Invoke(
         self: Arc<Self>,
-        call: ToolCall,
-        preview: Option<ToolPreview>,
-        cancelled: impl Future<Output = ()> + Send,
+        Call: ToolCall,
+        Preview: Option<ToolPreview>,
+        Cancelled: impl Future<Output = ()> + Send,
     ) -> ComputerReply {
-        let outcome = match (call.name.as_str(), preview) {
-            ("Exec", Some(preview)) => Command::run(&self.root, &call, &preview, cancelled).await,
-            (name @ ("Read" | "InspectFile" | "Glob" | "Grep"), None) => {
-                let name = name.to_owned();
-                self.blocking(move |folder| {
-                    let content = match name.as_str() {
-                        "Read" => folder.read(&call)?,
-                        "InspectFile" => folder.inspect(&call)?,
-                        _ => Search::search(&folder.directory, &call)?,
+        let Outcome = match (Call.Name.as_str(), Preview) {
+            ("Exec", Some(Preview)) => Command::Run(&self.Root, &Call, &Preview, Cancelled).await,
+            (Name @ ("Read" | "InspectFile" | "Glob" | "Grep"), None) => {
+                let Name = Name.to_owned();
+                self.Blocking(move |Folder| {
+                    let Content = match Name.as_str() {
+                        "Read" => Folder.Read(&Call)?,
+                        "InspectFile" => Folder.Inspect(&Call)?,
+                        _ => Search::Search(&Folder.Directory, &Call)?,
                     };
-                    Ok(answer(&call, content))
+                    Ok(Answer(&Call, Content))
                 })
                 .await
             }
-            ("Write" | "Edit" | "NotebookEdit", Some(preview)) => {
-                self.blocking(move |folder| folder.change(&call, &preview))
+            ("Write" | "Edit" | "NotebookEdit", Some(Preview)) => {
+                self.Blocking(move |Folder| Folder.Change(&Call, &Preview))
                     .await
             }
-            ("WebBrowser", None) => desk(&call, crate::Desktop::read(&call.arguments).await),
-            ("PushNotification", None) => desk(&call, crate::Desktop::told(&call.arguments).await),
-            ("Exec" | "Write" | "Edit" | "NotebookEdit", None) => Err(fault(
-                "tool.previewRequired",
+            ("WebBrowser", None) => Desk(&Call, crate::Desktop::Read(&Call.Arguments).await),
+            ("PushNotification", None) => Desk(&Call, crate::Desktop::Told(&Call.Arguments).await),
+            ("Exec" | "Write" | "Edit" | "NotebookEdit", None) => Err(Fault(
+                "Tool.PreviewRequired",
                 "A change requires its approved preview",
             )),
-            (name, _) => Err(fault("tool.unknown", format!("Unknown tool: {name}"))),
+            (Name, _) => Err(Fault("Tool.Unknown", format!("Unknown tool: {Name}"))),
         };
-        reply(outcome)
+        Reply(Outcome)
     }
-    async fn blocking(
+    async fn Blocking(
         self: Arc<Self>,
-        work: impl FnOnce(&Self) -> Outcome<ToolResult> + Send + 'static,
+        Work: impl FnOnce(&Self) -> Outcome<ToolResult> + Send + 'static,
     ) -> Outcome<ToolResult> {
-        tokio::task::spawn_blocking(move || work(&self))
+        tokio::task::spawn_blocking(move || Work(&self))
             .await
-            .map_err(|error| fault("tool.join", error.to_string()))?
+            .map_err(|Error| Fault("Tool.Join", Error.to_string()))?
     }
 }
 
-fn desk(call: &ToolCall, outcome: io::Result<Value>) -> Outcome<ToolResult> {
-    outcome
-        .map(|content| answer(call, content))
-        .map_err(|error| fault("tool.failed", error.to_string()))
+fn Desk(Call: &ToolCall, Outcome: io::Result<Value>) -> Outcome<ToolResult> {
+    Outcome
+        .map(|Content| Answer(Call, Content))
+        .map_err(|Error| Fault("Tool.Failed", Error.to_string()))
 }
-pub fn reply(outcome: Outcome<ToolResult>) -> ComputerReply {
-    let (result, fault) = match outcome {
-        Ok(result) => (Some(result), None),
-        Err(fault) => (None, Some(fault)),
+pub fn Reply(Outcome: Outcome<ToolResult>) -> ComputerReply {
+    let (Result, Fault) = match Outcome {
+        Ok(Result) => (Some(Result), None),
+        Err(Fault) => (None, Some(Fault)),
     };
     ComputerReply {
-        context: None,
-        preview: None,
-        result,
-        fault,
+        Context: None,
+        Preview: None,
+        Result,
+        Fault,
     }
 }
-pub fn answer(call: &ToolCall, content: Value) -> ToolResult {
+pub fn Answer(Call: &ToolCall, Content: Value) -> ToolResult {
     ToolResult {
-        skill: None,
-        callId: call.id.clone(),
-        name: call.name.clone(),
-        content,
-        isError: false,
-        artifacts: vec![],
-        receipt: None,
+        Skill: None,
+        CallId: Call.Id.clone(),
+        Name: Call.Name.clone(),
+        Content,
+        IsError: false,
+        Artifacts: vec![],
+        Receipt: None,
     }
 }
-fn version(text: Option<&str>) -> String {
-    text.map_or_else(|| "missing".into(), |text| digest(text.as_bytes()))
+fn Version(Text: Option<&str>) -> String {
+    Text.map_or_else(|| "Missing".into(), |Text| Digest(Text.as_bytes()))
 }
-fn checkText(text: &str) -> Outcome<()> {
-    if text
+fn CheckText(Text: &str) -> Outcome<()> {
+    if Text
         .chars()
-        .any(|character| character.is_control() && !['\n', '\r', '\t'].contains(&character))
+        .any(|Character| Character.is_control() && !['\n', '\r', '\t'].contains(&Character))
     {
-        return Err(fault(
-            "file.notText",
+        return Err(Fault(
+            "File.NotText",
             "File tools accept UTF-8 text without binary control characters",
         ));
     }
     Ok(())
 }
-fn unifiedDiff(path: &str, before: &str, after: &str, existed: bool) -> String {
-    if existed && before == after {
+fn UnifiedDiff(Path: &str, Before: &str, After: &str, Existed: bool) -> String {
+    if Existed && Before == After {
         return String::new();
     }
-    let old: Vec<_> = before.split_inclusive('\n').collect();
-    let new: Vec<_> = after.split_inclusive('\n').collect();
-    let prefix = old
+    let Old: Vec<_> = Before.split_inclusive('\n').collect();
+    let New: Vec<_> = After.split_inclusive('\n').collect();
+    let Prefix = Old
         .iter()
-        .zip(&new)
-        .take_while(|(oldLine, newLine)| oldLine == newLine)
+        .zip(&New)
+        .take_while(|(OldLine, NewLine)| OldLine == NewLine)
         .count();
-    let suffix = old[prefix..]
+    let Suffix = Old[Prefix..]
         .iter()
         .rev()
-        .zip(new[prefix..].iter().rev())
-        .take_while(|(oldLine, newLine)| oldLine == newLine)
+        .zip(New[Prefix..].iter().rev())
+        .take_while(|(OldLine, NewLine)| OldLine == NewLine)
         .count();
-    let start = prefix.saturating_sub(3);
-    let oldEnd = (old.len() - suffix + 3).min(old.len());
-    let newEnd = (new.len() - suffix + 3).min(new.len());
-    let oldCount = oldEnd - start;
-    let newCount = newEnd - start;
-    let mut out = format!(
-        "--- {}\n+++ b/{path}\n@@ -{},{} +{},{} @@\n",
-        if existed {
-            format!("a/{path}")
+    let Start = Prefix.saturating_sub(3);
+    let OldEnd = (Old.len() - Suffix + 3).min(Old.len());
+    let NewEnd = (New.len() - Suffix + 3).min(New.len());
+    let OldCount = OldEnd - Start;
+    let NewCount = NewEnd - Start;
+    let mut Out = format!(
+        "--- {}\n+++ b/{Path}\n@@ -{},{} +{},{} @@\n",
+        if Existed {
+            format!("a/{Path}")
         } else {
             "/dev/null".into()
         },
-        if oldCount == 0 { start } else { start + 1 },
-        oldCount,
-        if newCount == 0 { start } else { start + 1 },
-        newCount
+        if OldCount == 0 { Start } else { Start + 1 },
+        OldCount,
+        if NewCount == 0 { Start } else { Start + 1 },
+        NewCount
     );
-    let mut line = |prefix: char, text: &str| {
-        out.push(prefix);
-        out.push_str(text);
-        if !text.ends_with('\n') {
-            out.push_str("\n\\ No newline at end of file\n");
+    let mut Line = |Prefix: char, Text: &str| {
+        Out.push(Prefix);
+        Out.push_str(Text);
+        if !Text.ends_with('\n') {
+            Out.push_str("\n\\ No newline at end of file\n");
         }
     };
-    for text in &old[start..prefix] {
-        line(' ', text);
+    for Text in &Old[Start..Prefix] {
+        Line(' ', Text);
     }
-    for text in &old[prefix..old.len() - suffix] {
-        line('-', text);
+    for Text in &Old[Prefix..Old.len() - Suffix] {
+        Line('-', Text);
     }
-    for text in &new[prefix..new.len() - suffix] {
-        line('+', text);
+    for Text in &New[Prefix..New.len() - Suffix] {
+        Line('+', Text);
     }
-    for text in &old[old.len() - suffix..oldEnd] {
-        line(' ', text);
+    for Text in &Old[Old.len() - Suffix..OldEnd] {
+        Line(' ', Text);
     }
-    out
+    Out
 }

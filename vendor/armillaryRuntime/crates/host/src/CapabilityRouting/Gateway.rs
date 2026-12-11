@@ -2,72 +2,73 @@
 use super::*;
 use ArmillaryCore::Gateway::Ledger::GatewayLedger;
 use ArmillaryCore::{
-    CapabilityOutput, ResourcePermit,
+    CapabilityOutput,
     Gateway::Dispatch::{CapabilityDispatch, DriverInfo},
+    ResourcePermit,
 };
 
 struct CapabilityUsage<'a> {
-    store: &'a Store,
-    attempt: &'a str,
+    Store: &'a Store,
+    Attempt: &'a str,
 }
 #[async_trait]
 impl ArmillaryCore::CapabilityUsageSink for CapabilityUsage<'_> {
-    async fn observe(&self, usage: &GatewayUsage) -> Result<()> {
-        self.store.observeGatewayUsage(self.attempt, usage).await
+    async fn Observe(&self, Usage: &GatewayUsage) -> Result<()> {
+        self.Store.ObserveGatewayUsage(self.Attempt, Usage).await
     }
 }
 impl Capabilities {
-    fn validateDispatchInput(&self, resolved: &ResolvedCapability, input: &Value) -> Result<()> {
-        self.validateResolved(resolved)?;
-        if ArmillaryCore::StableJson::toVec(input).expect("JSON").len()
-            > crate::Limits::CAPABILITY_INPUT_BYTES
+    fn ValidateDispatchInput(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<()> {
+        self.ValidateResolved(Resolved)?;
+        if ArmillaryCore::StableJson::ToVec(Input).expect("JSON").len()
+            > crate::Limits::CapabilityInputBytes
         {
-            return Err(Fault::new(
-                "capability.inputLimit",
+            return Err(Fault::New(
+                "Capability.InputLimit",
                 format!(
                     "Capability input exceeds {}",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::CAPABILITY_INPUT_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::CapabilityInputBytes)
                 ),
             ));
         }
-        self.validator(&resolved.capability.inputSchema)?
-            .validate(input)
+        self.Validator(&Resolved.Capability.InputSchema)?
+            .validate(Input)
             .map_err(|_| {
-                Fault::new(
-                    "capability.input",
+                Fault::New(
+                    "Capability.Input",
                     "Capability input does not match its frozen schema",
                 )
             })?;
         Ok(())
     }
-    pub(super) fn validateDispatchOutput(
+    pub(super) fn ValidateDispatchOutput(
         &self,
-        resolved: &ResolvedCapability,
-        output: &CapabilityOutput,
+        Resolved: &ResolvedCapability,
+        Output: &CapabilityOutput,
     ) -> Result<()> {
-        self.validator(&resolved.capability.outputSchema)?
-            .validate(&output.data)
+        self.Validator(&Resolved.Capability.OutputSchema)?
+            .validate(&Output.Data)
             .map_err(|_| {
-                Fault::new(
-                    "capability.output",
+                Fault::New(
+                    "Capability.Output",
                     "Capability output does not match its frozen schema",
                 )
             })?;
-        if ArmillaryCore::StableJson::toVec(&output.data)
+        if ArmillaryCore::StableJson::ToVec(&Output.Data)
             .expect("JSON")
             .len()
-            > resolved.binding.maxOutputBytes as usize
-            || ArmillaryCore::StableJson::toVec(&output.summary)
+            > Resolved.Binding.MaxOutputBytes as usize
+            || ArmillaryCore::StableJson::ToVec(&Output.Summary)
                 .expect("JSON")
                 .len()
-                > crate::Limits::CAPABILITY_SUMMARY_BYTES
-            || ArmillaryCore::StableJson::toVec(&output.usage)
+                > crate::Limits::CapabilitySummaryBytes
+            || ArmillaryCore::StableJson::ToVec(&Output.Usage)
                 .expect("JSON")
                 .len()
                 > 4096
         {
-            return Err(Fault::new(
-                "capability.outputLimit",
+            return Err(Fault::New(
+                "Capability.OutputLimit",
                 "Capability output exceeds its configured limits",
             ));
         }
@@ -77,116 +78,116 @@ impl Capabilities {
 
 #[async_trait]
 impl CapabilityDispatch for Capabilities {
-    fn nativeUsage(&self, resolved: &ResolvedCapability, usage: &Value) -> Result<GatewayUsage> {
-        Ok(self.driver(&resolved.instance.driver)?.nativeUsage(usage))
+    fn NativeUsage(&self, Resolved: &ResolvedCapability, Usage: &Value) -> Result<GatewayUsage> {
+        Ok(self.Driver(&Resolved.Instance.Driver)?.NativeUsage(Usage))
     }
-    fn scheduler(&self) -> Arc<ResourceScheduler> {
-        self.scheduler.clone()
+    fn Scheduler(&self) -> Arc<ResourceScheduler> {
+        self.Scheduler.clone()
     }
-    fn driverInfo(&self, id: &str) -> Result<DriverInfo> {
-        let driver = self.driver(id)?;
+    fn DriverInfo(&self, Id: &str) -> Result<DriverInfo> {
+        let Driver = self.Driver(Id)?;
         Ok(DriverInfo {
-            manifest: driver.manifest(),
-            digest: driver.implementationDigest(),
-            nativeFormats: vec![],
+            Manifest: Driver.Manifest(),
+            Digest: Driver.ImplementationDigest(),
+            NativeFormats: vec![],
         })
     }
-    fn checkRequest(
+    fn CheckRequest(
         &self,
-        resolved: &ResolvedCapability,
-        input: &Value,
-        service: bool,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
+        Service: bool,
     ) -> Result<String> {
-        self.validateDispatchInput(resolved, input)?;
-        let driver = self.driver(&resolved.instance.driver)?;
-        if service && !driver.supportsService() {
-            return Err(Fault::new(
-                "capability.serviceUnsupported",
+        self.ValidateDispatchInput(Resolved, Input)?;
+        let Driver = self.Driver(&Resolved.Instance.Driver)?;
+        if Service && !Driver.SupportsService() {
+            return Err(Fault::New(
+                "Capability.ServiceUnsupported",
                 "Driver has not opted into Host-owned dispatch",
             ));
         }
-        let digest = driver.preflight(resolved, input)?;
-        if !ArmillaryCore::MemoryIndexContracts::isDigest(&digest) {
-            return Err(Fault::new(
-                "capability.preflight",
+        let Digest = Driver.Preflight(Resolved, Input)?;
+        if !ArmillaryCore::MemoryIndexContracts::IsDigest(&Digest) {
+            return Err(Fault::New(
+                "Capability.Preflight",
                 "Invalid native request digest",
             ));
         }
-        Ok(digest)
+        Ok(Digest)
     }
-    async fn invokeGranted(
+    async fn InvokeGranted(
         &self,
-        permit: &ResourcePermit,
-        context: Option<&SessionContext>,
-        cancel: &CancellationToken,
-        resolved: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Permit: &ResourcePermit,
+        Context: Option<&SessionContext>,
+        Cancel: &CancellationToken,
+        Resolved: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        self.validateDispatchInput(resolved, input)?;
-        self.scheduler
-            .validatePermit(
-                permit,
-                &resolved.instance.resourceGroup,
-                resolved.instance.maxConcurrency,
+        self.ValidateDispatchInput(Resolved, Input)?;
+        self.Scheduler
+            .ValidatePermit(
+                Permit,
+                &Resolved.Instance.ResourceGroup,
+                Resolved.Instance.MaxConcurrency,
             )
             .await?;
-        let driver = self.driver(&resolved.instance.driver)?;
-        let invoke = async {
-            match context {
-                Some(context) if driver.remote().is_some() => {
-                    let remote = driver.remote().expect("selected remote capability");
-                    let attempt = self.store.gatewayAttempt(callId).await?;
-                    let id = match attempt.remoteCapabilityId {
-                        Some(id) => id,
+        let Driver = self.Driver(&Resolved.Instance.Driver)?;
+        let Invoke = async {
+            match Context {
+                Some(Context) if Driver.Remote().is_some() => {
+                    let Remote = Driver.Remote().expect("selected remote capability");
+                    let Attempt = self.Store.GatewayAttempt(CallId).await?;
+                    let Id = match Attempt.RemoteCapabilityId {
+                        Some(Id) => Id,
                         None => {
-                            let id = remote.submit(context, resolved, input).await?;
-                            self.store.checkpointCapability(callId, &id).await?;
-                            id
+                            let Id = Remote.Submit(Context, Resolved, Input).await?;
+                            self.Store.CheckpointCapability(CallId, &Id).await?;
+                            Id
                         }
                     };
-                    remote
-                        .retrieve(
-                            context,
-                            resolved,
-                            callId,
-                            input,
-                            &id,
+                    Remote
+                        .Retrieve(
+                            Context,
+                            Resolved,
+                            CallId,
+                            Input,
+                            &Id,
                             &CapabilityUsage {
-                                store: &self.store,
-                                attempt: callId,
+                                Store: &self.Store,
+                                Attempt: CallId,
                             },
                         )
                         .await
                 }
-                Some(context) => driver.invoke(context, resolved, callId, input).await,
-                None => driver.invokeService(cancel, resolved, callId, input).await,
+                Some(Context) => Driver.Invoke(Context, Resolved, CallId, Input).await,
+                None => Driver.InvokeService(Cancel, Resolved, CallId, Input).await,
             }
         };
-        let output = tokio::select! {
+        let Output = tokio::select! {
             biased;
-            _=cancel.cancelled()=>return Err(Fault::cancelled()),
-            value=tokio::time::timeout(Duration::from_secs(resolved.binding.timeoutSeconds),invoke)=>value.map_err(|_|Fault::new("capability.timeout", "Capability execution exceeded its deadline"))??,
+            _=Cancel.cancelled()=>return Err(Fault::Cancelled()),
+            Value=tokio::time::timeout(Duration::from_secs(Resolved.Binding.TimeoutSeconds),Invoke)=>Value.map_err(|_|Fault::New("Capability.Timeout", "Capability execution exceeded its deadline"))??,
         };
-        if output.artifacts.len() > 8 {
-            return Err(Fault::new("capability.output", "Too many media results"));
+        if Output.Artifacts.len() > 8 {
+            return Err(Fault::New("Capability.Output", "Too many media results"));
         }
-        for reference in &output.artifacts {
-            let session = context
-                .ok_or_else(|| Fault::new("capability.output", "Media needs an owning Session"))?;
-            let stored = self
-                .store
-                .openArtifact(&session.sessionId, &reference.id)
+        for Reference in &Output.Artifacts {
+            let Session = Context
+                .ok_or_else(|| Fault::New("Capability.Output", "Media needs an owning Session"))?;
+            let Stored = self
+                .Store
+                .OpenArtifact(&Session.SessionId, &Reference.Id)
                 .await?
                 .0;
-            if stored != *reference {
-                return Err(Fault::new(
-                    "artifact.identity",
+            if Stored != *Reference {
+                return Err(Fault::New(
+                    "Artifact.Identity",
                     "Capability returned an invalid media reference",
                 ));
             }
         }
-        self.validateDispatchOutput(resolved, &output)?;
-        Ok(output)
+        self.ValidateDispatchOutput(Resolved, &Output)?;
+        Ok(Output)
     }
 }

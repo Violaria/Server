@@ -8,74 +8,74 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-async fn seed(store: &Store) -> SessionSnapshot {
-    seedWithMemory(store, false).await
+async fn Seed(Store: &Store) -> SessionSnapshot {
+    SeedWithMemory(Store, false).await
 }
-async fn seedWithMemory(store: &Store, memory: bool) -> SessionSnapshot {
-    let mut snapshot: SessionSnapshot = serde_json::from_value(json!({
-        "recipe":{"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"},"compact":{"mode":"reference","reference":{"id":"summary","revision":1}}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":1024,"timeoutSeconds":10},"compaction":{"keepRecentRounds":1,"maxSummaryTokens":128}},
-        "binding":{"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"m","contextTokens":32768,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}},
-        "instance":{"id":"i","revision":1,"driver":"vLLM","endpoint":"http://localhost:1","resourceGroup":"g","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}},
-        "prompts":{"compact":{"reference":{"id":"summary","revision":1},"sha256":digest(b"External summary instruction"),"content":"External summary instruction","variables":{}}},"toolDefinitions":[],"configurationDigest":"fixture"
+async fn SeedWithMemory(Store: &Store, Memory: bool) -> SessionSnapshot {
+    let mut Snapshot: SessionSnapshot = serde_json::from_value(json!({
+        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10},"Compaction":{"KeepRecentRounds":1,"MaxSummaryTokens":128}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},
+        "Prompts":{"Compact":{"Reference":{"Id":"Summary","Revision":1},"Sha256":Digest(b"External summary instruction"),"Content":"External summary instruction","Variables":{}}},"ToolDefinitions":[],"ConfigurationDigest":"Fixture"
     })).unwrap();
-    if memory {
-        snapshot.recipe.memory=Some(serde_json::from_value(json!({"bindings":{"project":{"space":{"id":"notes","revision":1},"writable":false}},"indexMaxLines":200,"indexMaxBytes":25000})).unwrap());
-        snapshot.memorySpaces=Some(serde_json::from_value(json!({"project":{"id":"notes","revision":1,"store":"sqliteMemory","retriever":"textMemory","namespace":"w","workspaceIds":["w"],"maxDocumentBytes":131072,"maxTotalBytes":16777216,"maxDocuments":1024}})).unwrap());
-        snapshot.prompts.insert("memory".into(),serde_json::from_value(json!({"reference":{"id":"memory","revision":1},"content":"Do not summarize permanent memory.","sha256":digest(b"Do not summarize permanent memory."),"variables":{}})).unwrap());
+    if Memory {
+        Snapshot.Recipe.Memory=Some(serde_json::from_value(json!({"Bindings":{"Project":{"Space":{"Id":"notes","Revision":1},"Writable":false}},"IndexMaxLines":200,"IndexMaxBytes":25000})).unwrap());
+        Snapshot.MemorySpaces=Some(serde_json::from_value(json!({"Project":{"Id":"notes","Revision":1,"Store":"SqliteMemory","Retriever":"TextMemory","Namespace":"w","WorkspaceIds":["w"],"MaxDocumentBytes":131072,"MaxTotalBytes":16777216,"MaxDocuments":1024}})).unwrap());
+        Snapshot.Prompts.insert("Memory".into(),serde_json::from_value(json!({"Reference":{"Id":"memory","Revision":1},"Content":"Do not summarize permanent memory.","Sha256":Digest(b"Do not summarize permanent memory."),"Variables":{}})).unwrap());
     }
-    store
-        .createSession(
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let request: RunRequest =
-        serde_json::from_value(json!({"input":"old detail ".repeat(100)})).unwrap();
-    let (run, _) = store.acceptRun("s", "seed", &request).await.unwrap();
-    let journal = store.journal("s", &run.id);
-    for (role, content) in [
-        ("assistant", "old answer ".repeat(100)),
-        ("user", "recent request".into()),
-        ("assistant", "recent answer".into()),
+    let Request: RunRequest =
+        serde_json::from_value(json!({"Input":"old detail ".repeat(100)})).unwrap();
+    let (Run, _) = Store.AcceptRun("s", "seed", &Request).await.unwrap();
+    let Journal = Store.Journal("s", &Run.Id);
+    for (Role, Content) in [
+        ("Assistant", "old answer ".repeat(100)),
+        ("User", "recent request".into()),
+        ("Assistant", "recent answer".into()),
     ] {
-        journal
-            .appendMessage(&textMessage(role, content))
+        Journal
+            .AppendMessage(&TextMessage(Role, Content))
             .await
             .unwrap();
     }
-    journal.transition(RunState::Completed, None).await.unwrap();
-    snapshot
+    Journal.Transition(RunState::Completed, None).await.unwrap();
+    Snapshot
 }
 struct NoTools;
 #[async_trait]
 impl ToolHost for NoTools {
-    async fn loadMemory(&self, context: &SessionContext) -> Result<Option<MemoryContext>> {
-        let Some(policy) = &context.snapshot.recipe.memory else {
+    async fn LoadMemory(&self, Context: &SessionContext) -> Result<Option<MemoryContext>> {
+        let Some(Policy) = &Context.Snapshot.Recipe.Memory else {
             return Ok(None);
         };
         Ok(Some(MemoryContext {
-            sessionId: context.sessionId.clone(),
-            runId: context.runId.clone(),
-            loadedAt: "now".into(),
-            indexes: vec![Memory::index(
-                "project",
-                &policy.bindings["project"],
-                policy,
+            SessionId: Context.SessionId.clone(),
+            RunId: Context.RunId.clone(),
+            LoadedAt: "now".into(),
+            Indexes: vec![Memory::Index(
+                "Project",
+                &Policy.Bindings["Project"],
+                Policy,
                 None,
             )?],
         }))
     }
 
-    fn describe(&self) -> Vec<ToolSpec> {
+    fn Describe(&self) -> Vec<ToolSpec> {
         vec![]
     }
-    fn validate(&self, _: &ToolCall) -> Result<ToolSpec> {
+    fn Validate(&self, _: &ToolCall) -> Result<ToolSpec> {
         panic!("summary invoked tool")
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
         _: &SessionContext,
         _: &ToolCall,
@@ -85,366 +85,366 @@ impl ToolHost for NoTools {
     }
 }
 struct Model {
-    calls: AtomicUsize,
-    mode: &'static str,
-    store: Store,
+    Calls: AtomicUsize,
+    Mode: &'static str,
+    Store: Store,
 }
 #[async_trait]
 impl LanguageModel for Model {
-    async fn measureContext(
+    async fn MeasureContext(
         &self,
-        context: &SessionContext,
-        messages: &[Message],
+        Context: &SessionContext,
+        Messages: &[Message],
         _: &[ToolSpec],
-        budget: u64,
+        Budget: u64,
     ) -> Result<ContextMeasurement> {
-        let total = messages
+        let Total = Messages
             .iter()
-            .flat_map(|message| &message.blocks)
-            .filter_map(|block| block.text.as_ref())
-            .map(|text| text.len() as u64)
+            .flat_map(|Message| &Message.Blocks)
+            .filter_map(|Block| Block.Text.as_ref())
+            .map(|Text| Text.len() as u64)
             .sum::<u64>()
             + 16;
-        Context::measurement(
-            &context.snapshot.binding,
-            "utf8Estimate",
-            total,
+        Context::Measurement(
+            &Context.Snapshot.Binding,
+            "Utf8Estimate",
+            Total,
             None,
-            budget,
+            Budget,
         )
     }
-    async fn generate(
+    async fn Generate(
         &self,
-        context: &SessionContext,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        budget: u64,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Budget: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        assert!(tools.is_empty());
-        assert!(context.snapshot.memoryContext.is_none());
-        assert!(!context.snapshot.prompts.contains_key("memory"));
+        self.Calls.fetch_add(1, Ordering::SeqCst);
+        assert!(Tools.is_empty());
+        assert!(Context.Snapshot.MemoryContext.is_none());
+        assert!(!Context.Snapshot.Prompts.contains_key("Memory"));
         assert_eq!(
-            messages[messages.len() - 2].blocks[0].text.as_deref(),
+            Messages[Messages.len() - 2].Blocks[0].Text.as_deref(),
             Some("External summary instruction")
         );
-        assert_eq!(budget, 128);
+        assert_eq!(Budget, 128);
         assert_eq!(
-            context.snapshot.prompts["system"].content,
+            Context.Snapshot.Prompts["System"].Content,
             "External summary instruction"
         );
         assert!(
-            messages
+            Messages
                 .iter()
-                .flat_map(|message| &message.blocks)
-                .any(|block| block.text.as_deref() == Some("Keep paths"))
+                .flat_map(|Message| &Message.Blocks)
+                .any(|Block| Block.Text.as_deref() == Some("Keep paths"))
         );
-        events
-            .emit("model.text", json!({"text":"private partial"}))
+        Events
+            .Emit("Model.Text", json!({"Text":"private partial"}))
             .await?;
-        events
-            .emit(
-                "extension.context.measured",
+        Events
+            .Emit(
+                "Extension.Context.Measured",
                 json!({"invalid":"must not leak"}),
             )
             .await?;
-        match self.mode {
-            "cancel" => self.store.requestRunCancel(&context.runId).await?,
+        match self.Mode {
+            "Cancel" => self.Store.RequestRunCancel(&Context.RunId).await?,
             "interrupt" => {
-                context.control.interrupt();
-                return Err(Fault::cancelled());
+                Context.Control.Interrupt();
+                return Err(Fault::Cancelled());
             }
-            "source-limit" => return Err(Fault::new("model.contextLimit", "source too large")),
+            "source-limit" => return Err(Fault::New("Model.ContextLimit", "source too large")),
             "stale" => {
-                self.store
-                    .journal("s", &context.runId)
-                    .appendMessage(&textMessage("user", "concurrent change"))
+                self.Store
+                    .Journal("s", &Context.RunId)
+                    .AppendMessage(&TextMessage("User", "concurrent change"))
                     .await?
             }
             _ => (),
         }
-        let mut message = textMessage(
-            "assistant",
-            match self.mode {
-                "empty" => String::new(),
+        let mut Message = TextMessage(
+            "Assistant",
+            match self.Mode {
+                "Empty" => String::new(),
                 "larger" => "x".repeat(5000),
                 _ => "Summary of earlier work.".into(),
             },
         );
-        if self.mode == "tool" {
-            message.blocks.push(
+        if self.Mode == "Tool" {
+            Message.Blocks.push(
                 serde_json::from_value(
-                    json!({"kind":"toolCall","toolCall":{"id":"bad","name":"Read","arguments":{}}}),
+                    json!({"Kind":"ToolCall","ToolCall":{"Id":"bad","Name":"Read","Arguments":{}}}),
                 )
                 .unwrap(),
             );
         }
         Ok(ModelOutput {
-            message,
-            outputTokens: if self.mode == "budget" { 129 } else { 24 },
+            Message,
+            OutputTokens: if self.Mode == "budget" { 129 } else { 24 },
         })
     }
 }
-async fn compact(
-    store: &Store,
-    snapshot: SessionSnapshot,
-    key: &str,
-    mode: &'static str,
-    attempt: Option<String>,
+async fn Compact(
+    Store: &Store,
+    Snapshot: SessionSnapshot,
+    Key: &str,
+    Mode: &'static str,
+    Attempt: Option<String>,
 ) -> (RunView, Result<()>) {
-    let request: RunRequest = serde_json::from_value(
-        json!({"input":"/compact","compaction":{"instructions":"Keep paths"}}),
+    let Request: RunRequest = serde_json::from_value(
+        json!({"Input":"/compact","Compaction":{"Instructions":"Keep paths"}}),
     )
     .unwrap();
-    let request = RunRequest {
-        controls: None,
-        attemptOf: attempt,
-        ..request
+    let Request = RunRequest {
+        Controls: None,
+        AttemptOf: Attempt,
+        ..Request
     };
-    let (run, _) = store.acceptRun("s", key, &request).await.unwrap();
-    let runtime = Runtime {
-        model: Arc::new(Model {
-            calls: AtomicUsize::new(0),
-            mode,
-            store: store.clone(),
+    let (Run, _) = Store.AcceptRun("s", Key, &Request).await.unwrap();
+    let Runtime = Runtime {
+        Model: Arc::new(Model {
+            Calls: AtomicUsize::new(0),
+            Mode,
+            Store: Store.clone(),
         }),
-        tools: Arc::new(NoTools),
-        hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+        Tools: Arc::new(NoTools),
+        Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
     };
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: "s".into(),
-        runId: run.id.clone(),
-        workspaceId: "w".into(),
-        snapshot,
-        control: Arc::new(Control::default()),
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: "s".into(),
+        RunId: Run.Id.clone(),
+        WorkspaceId: "w".into(),
+        Snapshot,
+        Control: Arc::new(Control::default()),
     };
-    let result = runtime
-        .runCompaction(
-            context,
-            store.journal("s", &run.id),
-            request.compaction.as_ref().unwrap(),
+    let Result = Runtime
+        .RunCompaction(
+            Context,
+            Store.Journal("s", &Run.Id),
+            Request.Compaction.as_ref().unwrap(),
         )
         .await;
-    (store.run(&run.id).await.unwrap(), result)
+    (Store.Run(&Run.Id).await.unwrap(), Result)
 }
 #[tokio::test]
-async fn committedProjectionPreservesAuditAndSurvivesRepeatRestartBackupAndIdempotency() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("data")).await.unwrap();
-    let snapshot = seed(&store).await;
-    let original = store.snapshot("s").await.unwrap()["messages"].clone();
-    let queued: SessionInputRequest =
-        serde_json::from_value(json!({"input":"pending operator message","priority":"next"}))
+async fn CommittedProjectionPreservesAuditAndSurvivesRepeatRestartBackupAndIdempotency() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Dir.path().join("data")).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    let Original = Store.Snapshot("s").await.unwrap()["Messages"].clone();
+    let Queued: SessionInputRequest =
+        serde_json::from_value(json!({"Input":"pending operator message","Priority":"Next"}))
             .unwrap();
-    let queued = store.enqueueInput("s", "pending", &queued).await.unwrap();
-    let (run, result) = compact(&store, snapshot.clone(), "c1", "ok", None).await;
-    result.unwrap();
+    let Queued = Store.EnqueueInput("s", "Pending", &Queued).await.unwrap();
+    let (Run, Result) = Compact(&Store, Snapshot.clone(), "c1", "Ok", None).await;
+    Result.unwrap();
     assert_eq!(
-        store.input("s", &queued.id).await.unwrap().state,
+        Store.Input("s", &Queued.Id).await.unwrap().State,
         InputState::Pending
     );
-    assert_eq!(run.state, RunState::Completed);
-    let full = store.snapshot("s").await.unwrap();
-    assert_eq!(full["messages"], original);
-    assert!(full.get("contextMeasurement").is_none());
-    let projected = store.journal("s", &run.id).messages().await.unwrap();
-    assert_eq!(projected.len(), 2);
-    assert_eq!(projected[0].role, "user");
+    assert_eq!(Run.State, RunState::Completed);
+    let Full = Store.Snapshot("s").await.unwrap();
+    assert_eq!(Full["Messages"], Original);
+    assert!(Full.get("ContextMeasurement").is_none());
+    let Projected = Store.Journal("s", &Run.Id).Messages().await.unwrap();
+    assert_eq!(Projected.len(), 2);
+    assert_eq!(Projected[0].Role, "User");
     assert_eq!(
-        projected[1],
-        serde_json::from_value::<Message>(original[3].clone()).unwrap()
+        Projected[1],
+        serde_json::from_value::<Message>(Original[3].clone()).unwrap()
     );
-    let request = serde_json::from_value(
-        json!({"input":"/compact","compaction":{"instructions":"Keep paths"}}),
+    let Request = serde_json::from_value(
+        json!({"Input":"/compact","Compaction":{"Instructions":"Keep paths"}}),
     )
     .unwrap();
-    let (same, accepted) = store.acceptRun("s", "c1", &request).await.unwrap();
-    assert!(!accepted);
-    assert_eq!(same.id, run.id);
-    let events = store.events("s", 0, 256).await.unwrap();
-    assert!(!events.iter().any(|event| event.r#type == "model.text"));
+    let (Same, Accepted) = Store.AcceptRun("s", "c1", &Request).await.unwrap();
+    assert!(!Accepted);
+    assert_eq!(Same.Id, Run.Id);
+    let Events = Store.Events("s", 0, 256).await.unwrap();
+    assert!(!Events.iter().any(|Event| Event.Type == "Model.Text"));
     assert_eq!(
-        events
+        Events
             .iter()
-            .filter(|event| event.r#type == "run.state"
-                && event.runId.as_ref() == Some(&run.id)
-                && event.payload["state"] == "completed")
+            .filter(|Event| Event.Type == "Run.State"
+                && Event.RunId.as_ref() == Some(&Run.Id)
+                && Event.Payload["State"] == "Completed")
             .count(),
         1
     );
-    store.close().await;
-    let store = Store::open(&dir.path().join("data")).await.unwrap();
-    store.recover().await.unwrap();
+    Store.Close().await;
+    let Store = Store::Open(&Dir.path().join("data")).await.unwrap();
+    Store.Recover().await.unwrap();
     assert_eq!(
-        store.journal("s", &run.id).messages().await.unwrap(),
-        projected
+        Store.Journal("s", &Run.Id).Messages().await.unwrap(),
+        Projected
     );
-    store
-        .setSessionState("s", SessionState::Active)
+    Store
+        .SetSessionState("s", SessionState::Active)
         .await
         .unwrap();
-    let request = serde_json::from_value(json!({"input":"more detail ".repeat(100)})).unwrap();
-    let (next, _) = store.acceptRun("s", "next", &request).await.unwrap();
-    store
-        .journal("s", &next.id)
-        .appendMessage(&textMessage("assistant", "new answer"))
+    let Request = serde_json::from_value(json!({"Input":"more detail ".repeat(100)})).unwrap();
+    let (Next, _) = Store.AcceptRun("s", "Next", &Request).await.unwrap();
+    Store
+        .Journal("s", &Next.Id)
+        .AppendMessage(&TextMessage("Assistant", "new answer"))
         .await
         .unwrap();
-    store
-        .journal("s", &next.id)
-        .transition(RunState::Completed, None)
+    Store
+        .Journal("s", &Next.Id)
+        .Transition(RunState::Completed, None)
         .await
         .unwrap();
-    let audit = store.snapshot("s").await.unwrap()["messages"].clone();
-    let (_, result) = compact(&store, snapshot, "c2", "ok", None).await;
-    result.unwrap();
-    let twice = store.snapshot("s").await.unwrap();
-    assert_eq!(twice["compaction"]["parentId"], full["compaction"]["id"]);
-    assert_eq!(twice["messages"], audit);
-    store.backup(&dir.path().join("backup")).await.unwrap();
-    Store::restore(&dir.path().join("backup"), &dir.path().join("restored"))
+    let Audit = Store.Snapshot("s").await.unwrap()["Messages"].clone();
+    let (_, Result) = Compact(&Store, Snapshot, "c2", "Ok", None).await;
+    Result.unwrap();
+    let Twice = Store.Snapshot("s").await.unwrap();
+    assert_eq!(Twice["Compaction"]["ParentId"], Full["Compaction"]["Id"]);
+    assert_eq!(Twice["Messages"], Audit);
+    Store.Backup(&Dir.path().join("backup")).await.unwrap();
+    Store::Restore(&Dir.path().join("backup"), &Dir.path().join("restored"))
         .await
         .unwrap();
-    let restored = Store::open(&dir.path().join("restored")).await.unwrap();
-    assert_eq!(restored.snapshot("s").await.unwrap(), twice);
+    let Restored = Store::Open(&Dir.path().join("restored")).await.unwrap();
+    assert_eq!(Restored.Snapshot("s").await.unwrap(), Twice);
     assert_eq!(
-        restored.journal("s", &run.id).messages().await.unwrap(),
-        store.journal("s", &run.id).messages().await.unwrap()
+        Restored.Journal("s", &Run.Id).Messages().await.unwrap(),
+        Store.Journal("s", &Run.Id).Messages().await.unwrap()
     );
 }
 #[tokio::test]
-async fn failuresAndDurableCancelDoNotPublishAProjection() {
-    for mode in [
-        "cancel",
+async fn FailuresAndDurableCancelDoNotPublishAProjection() {
+    for Mode in [
+        "Cancel",
         "interrupt",
-        "empty",
+        "Empty",
         "larger",
-        "tool",
+        "Tool",
         "budget",
         "source-limit",
         "stale",
     ] {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).await.unwrap();
-        let snapshot = seed(&store).await;
-        let original = store.snapshot("s").await.unwrap()["messages"].clone();
-        let (run, result) = compact(&store, snapshot.clone(), "c", mode, None).await;
-        assert!(result.is_err(), "{mode}");
-        let view = store.snapshot("s").await.unwrap();
-        assert!(view.get("compaction").is_none(), "{mode}");
-        if mode != "stale" {
-            assert_eq!(view["messages"], original, "{mode}");
+        let Dir = tempfile::tempdir().unwrap();
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        let Snapshot = Seed(&Store).await;
+        let Original = Store.Snapshot("s").await.unwrap()["Messages"].clone();
+        let (Run, Result) = Compact(&Store, Snapshot.clone(), "c", Mode, None).await;
+        assert!(Result.is_err(), "{Mode}");
+        let View = Store.Snapshot("s").await.unwrap();
+        assert!(View.get("Compaction").is_none(), "{Mode}");
+        if Mode != "stale" {
+            assert_eq!(View["Messages"], Original, "{Mode}");
         }
         assert_eq!(
-            run.state,
-            match mode {
-                "cancel" => RunState::Cancelled,
+            Run.State,
+            match Mode {
+                "Cancel" => RunState::Cancelled,
                 "interrupt" => RunState::Interrupted,
                 _ => RunState::Failed,
             }
         );
-        if mode == "interrupt" {
-            let wrong: RunRequest =
-                serde_json::from_value(json!({"input":"hello","attemptOf":run.id})).unwrap();
+        if Mode == "interrupt" {
+            let Wrong: RunRequest =
+                serde_json::from_value(json!({"Input":"hello","AttemptOf":Run.Id})).unwrap();
             assert_eq!(
-                store
-                    .acceptRun("s", "wrong", &wrong)
+                Store
+                    .AcceptRun("s", "wrong", &Wrong)
                     .await
                     .unwrap_err()
-                    .code,
-                "workflow.attemptSelector"
+                    .Code,
+                "Workflow.AttemptSelector"
             );
-            let (_, retry) = compact(&store, snapshot, "retry", "ok", Some(run.id)).await;
-            retry.unwrap();
+            let (_, Retry) = Compact(&Store, Snapshot, "Retry", "Ok", Some(Run.Id)).await;
+            Retry.unwrap();
         }
     }
 }
 #[tokio::test]
-async fn acceptedCrashRecoversWithoutControlMessageOrPartialCheckpoint() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    let original = store.snapshot("s").await.unwrap()["messages"].clone();
-    let request = serde_json::from_value(
-        json!({"input":"/compact","compaction":{"instructions":"Keep paths"}}),
+async fn AcceptedCrashRecoversWithoutControlMessageOrPartialCheckpoint() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    let Original = Store.Snapshot("s").await.unwrap()["Messages"].clone();
+    let Request = serde_json::from_value(
+        json!({"Input":"/compact","Compaction":{"Instructions":"Keep paths"}}),
     )
     .unwrap();
-    let (run, _) = store.acceptRun("s", "crash", &request).await.unwrap();
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    store.recover().await.unwrap();
+    let (Run, _) = Store.AcceptRun("s", "crash", &Request).await.unwrap();
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store.Recover().await.unwrap();
     assert_eq!(
-        store.run(&run.id).await.unwrap().state,
+        Store.Run(&Run.Id).await.unwrap().State,
         RunState::Interrupted
     );
-    let full = store.snapshot("s").await.unwrap();
-    assert_eq!(full["messages"], original);
-    assert!(full.get("compaction").is_none());
-    let (_, result) = compact(&store, snapshot, "retry", "ok", Some(run.id)).await;
-    result.unwrap();
+    let Full = Store.Snapshot("s").await.unwrap();
+    assert_eq!(Full["Messages"], Original);
+    assert!(Full.get("Compaction").is_none());
+    let (_, Result) = Compact(&Store, Snapshot, "Retry", "Ok", Some(Run.Id)).await;
+    Result.unwrap();
 }
 
 #[tokio::test]
-async fn memoryIsFrozenForCompactionMeasurementButExcludedFromSummarySampling() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seedWithMemory(&store, true).await;
-    let (run, result) = compact(&store, snapshot, "memory-compact", "ok", None).await;
-    result.unwrap();
-    let frozen = store.runSnapshot(&run.id).await.unwrap();
-    assert!(frozen.memoryContext.is_some());
-    assert!(frozen.prompts.contains_key("memory"));
+async fn MemoryIsFrozenForCompactionMeasurementButExcludedFromSummarySampling() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = SeedWithMemory(&Store, true).await;
+    let (Run, Result) = Compact(&Store, Snapshot, "memory-compact", "Ok", None).await;
+    Result.unwrap();
+    let Frozen = Store.RunSnapshot(&Run.Id).await.unwrap();
+    assert!(Frozen.MemoryContext.is_some());
+    assert!(Frozen.Prompts.contains_key("Memory"));
     assert!(
-        store
-            .snapshot("s")
+        Store
+            .Snapshot("s")
             .await
             .unwrap()
-            .get("memoryContext")
+            .get("MemoryContext")
             .is_some()
     );
 }
 #[tokio::test]
-async fn theTaskMemoFollowsTheSummaryWithOpenTasksOnly() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("data")).await.unwrap();
-    let snapshot = seed(&store).await;
-    let request: RunRequest = serde_json::from_value(json!({"input":"note the tasks"})).unwrap();
-    let (run, _) = store.acceptRun("s", "memo", &request).await.unwrap();
-    let input: TaskMemoInput = serde_json::from_value(json!({
-        "operation":"update",
-        "summary":"Ship the release",
-        "tasks":[{"id":"t1","title":"Build","state":"done"},{"id":"t2","title":"Deploy","state":"pending"}]
+async fn TheTaskMemoFollowsTheSummaryWithOpenTasksOnly() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Dir.path().join("data")).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    let Request: RunRequest = serde_json::from_value(json!({"Input":"note the tasks"})).unwrap();
+    let (Run, _) = Store.AcceptRun("s", "memo", &Request).await.unwrap();
+    let Input: TaskMemoInput = serde_json::from_value(json!({
+        "Operation":"Update",
+        "Summary":"Ship the release",
+        "Tasks":[{"Id":"t1","Title":"Build","State":"Done"},{"Id":"t2","Title":"Deploy","State":"Pending"}]
     }))
     .unwrap();
-    store
-        .updateTaskMemo("s", &run.id, "call", &input)
+    Store
+        .UpdateTaskMemo("s", &Run.Id, "Call", &Input)
         .await
         .unwrap();
-    let journal = store.journal("s", &run.id);
-    journal
-        .appendMessage(&textMessage("assistant", "noted"))
+    let Journal = Store.Journal("s", &Run.Id);
+    Journal
+        .AppendMessage(&TextMessage("Assistant", "noted"))
         .await
         .unwrap();
-    journal.transition(RunState::Completed, None).await.unwrap();
-    let (compacted, result) = compact(&store, snapshot, "c1", "ok", None).await;
-    result.unwrap();
-    let projected = store.journal("s", &compacted.id).messages().await.unwrap();
-    let checkpoint = store.snapshot("s").await.unwrap()["compaction"]["id"]
+    Journal.Transition(RunState::Completed, None).await.unwrap();
+    let (Compacted, Result) = Compact(&Store, Snapshot, "c1", "Ok", None).await;
+    Result.unwrap();
+    let Projected = Store.Journal("s", &Compacted.Id).Messages().await.unwrap();
+    let Checkpoint = Store.Snapshot("s").await.unwrap()["Compaction"]["Id"]
         .as_str()
         .unwrap()
         .to_owned();
-    assert_eq!(projected[1].id, format!("compaction:{checkpoint}:taskMemo"));
-    let text = projected[1].blocks[0].text.as_deref().unwrap();
-    let memo: serde_json::Value = serde_json::from_str(text).unwrap();
-    assert_eq!(memo["taskMemo"]["summary"], "Ship the release");
+    assert_eq!(Projected[1].Id, format!("compaction:{Checkpoint}:taskMemo"));
+    let Text = Projected[1].Blocks[0].Text.as_deref().unwrap();
+    let Memo: serde_json::Value = serde_json::from_str(Text).unwrap();
+    assert_eq!(Memo["TaskMemo"]["Summary"], "Ship the release");
     assert_eq!(
-        memo["taskMemo"]["tasks"],
-        json!([{"id":"t2","title":"Deploy","state":"pending"}])
+        Memo["TaskMemo"]["Tasks"],
+        json!([{"Id":"t2","Title":"Deploy","State":"Pending"}])
     );
-    assert_eq!(memo["taskMemo"]["finished"], 1);
+    assert_eq!(Memo["TaskMemo"]["Finished"], 1);
 }

@@ -2,30 +2,30 @@ use super::*;
 use reqwest::Method;
 
 #[tokio::test]
-async fn approvalModeRouteRequiresItsOwnScope() {
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
-    let path = format!("/api/v2/sessions/{}/approvalMode", session.id);
-    let access = json!({"scopes":["sessions:read","sessions:write","approvals:write"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}});
-    fixture
-        .request(Method::POST, "/api/v2/principals")
-        .json(&json!({"id":"approver","name":"approver","access":access}))
+async fn ApprovalModeRouteRequiresItsOwnScope() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
+    let Path = format!("/Api/V3/Sessions/{}/ApprovalMode", Session.Id);
+    let Access = json!({"Scopes":["Sessions:Read","Sessions:Write","Approvals:Write"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}});
+    Fixture
+        .Request(Method::POST, "/Api/V3/Principals")
+        .json(&json!({"Id":"approver","Name":"approver","Access":Access}))
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let key = fixture.issue("approver", &access).await;
-    let refused = fixture
-        .with(&key, Method::POST, &path)
-        .json(&json!({"mode":"approveAll"}))
+    let Key = Fixture.Issue("approver", &Access).await;
+    let Refused = Fixture
+        .With(&Key, Method::POST, &Path)
+        .json(&json!({"Mode":"ApproveAll"}))
         .send()
         .await
         .unwrap();
-    assert_eq!(refused.status().as_u16(), 403);
-    let set: Value = fixture
-        .request(Method::POST, &path)
-        .json(&json!({"mode":"approveAll"}))
+    assert_eq!(Refused.status().as_u16(), 403);
+    let Set: Value = Fixture
+        .Request(Method::POST, &Path)
+        .json(&json!({"Mode":"ApproveAll"}))
         .send()
         .await
         .unwrap()
@@ -34,16 +34,16 @@ async fn approvalModeRouteRequiresItsOwnScope() {
         .json()
         .await
         .unwrap();
-    ValidateDocument("SessionApprovalMode", &set).unwrap();
-    assert_eq!(set["mode"], "approveAll");
-    let view: Value = fixture
-        .request(Method::GET, &format!("/api/v2/sessions/{}", session.id))
+    ValidateDocument("SessionApprovalMode", &Set).unwrap();
+    assert_eq!(Set["Mode"], "ApproveAll");
+    let View: Value = Fixture
+        .Request(Method::GET, &format!("/Api/V3/Sessions/{}", Session.Id))
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(view["session"]["approvalMode"]["mode"], "approveAll");
-    fixture.stop().await;
+    assert_eq!(View["Session"]["ApprovalMode"]["Mode"], "ApproveAll");
+    Fixture.Stop().await;
 }

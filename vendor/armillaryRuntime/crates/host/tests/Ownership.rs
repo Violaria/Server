@@ -5,377 +5,377 @@ use ArmillaryProtocol::*;
 use serde_json::json;
 use std::collections::BTreeMap;
 
-fn config(root: &std::path::Path) -> HostConfig {
+fn Config(Root: &std::path::Path) -> HostConfig {
     HostConfig {
-        displayName: "Test Host".into(),
-        sessionCron: None,
-        intervals: Default::default(),
-        capabilityDescription: None,
-        jobs: None,
-        worktrees: None,
-        dataDir: root.join("data"),
-        secrets: BTreeMap::new(),
-        workspaces: BTreeMap::from([("work".into(), root.into())]),
-        workers: vec![],
-        localPlugins: vec![],
-        researchEgress: Default::default(),
-        mcpServers: vec![],
-        readDescription: "Read configured workspace text".into(),
-        toolDescriptions: Default::default(),
-        execution: None,
-        executionNode: None,
-        executionTargets: Default::default(),
+        DisplayName: "Test Host".into(),
+        SessionCron: None,
+        Intervals: Default::default(),
+        CapabilityDescription: None,
+        Jobs: None,
+        Worktrees: None,
+        DataDir: Root.join("data"),
+        Secrets: BTreeMap::new(),
+        Workspaces: BTreeMap::from([("work".into(), Root.into())]),
+        Workers: vec![],
+        LocalPlugins: vec![],
+        ResearchEgress: Default::default(),
+        McpServers: vec![],
+        ReadDescription: "Read configured workspace text".into(),
+        ToolDescriptions: Default::default(),
+        Execution: None,
+        ExecutionNode: None,
+        ExecutionTargets: Default::default(),
     }
 }
-async fn seed(host: &Host) {
-    for (kind, body) in [
+async fn Seed(Host: &Host) {
+    for (Kind, Body) in [
         (
-            "instances",
-            json!({"id":"local","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"gpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}}),
+            "Instances",
+            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}}),
         ),
         (
-            "bindings",
-            json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+            "Bindings",
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
-            "recipes",
-            json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            "Recipes",
+            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
-        if kind == "recipes" {
-            crate::ModelRoutes::single(&host.store, "brain", 1).await;
+        if Kind == "Recipes" {
+            crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
         }
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, kind, 0, body)
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, Kind, 0, Body)
             .await
             .unwrap();
     }
 }
 
 #[tokio::test]
-async fn agentConfigurationIsFrozenWithoutChangingLegacySnapshots() {
-    let temp = tempfile::tempdir().unwrap();
-    let host = Host::open(
-        config(temp.path()),
+async fn AgentConfigurationIsFrozenWithoutChangingLegacySnapshots() {
+    let Temp = tempfile::tempdir().unwrap();
+    let Host = Host::Open(
+        Config(Temp.path()),
         ArmillaryHost::HostExtensions::default(),
     )
     .await
     .unwrap();
-    assert_eq!(host.meta().displayName.as_deref(), Some("Test Host"));
-    seed(&host).await;
+    assert_eq!(Host.Meta().DisplayName.as_deref(), Some("Test Host"));
+    Seed(&Host).await;
     assert!(
-        host.meta()
-            .features
+        Host.Meta()
+            .Features
             .iter()
-            .any(|feature| feature == "sessionAgents")
+            .any(|Feature| Feature == "sessionAgents")
     );
     // Imported definitions are frozen along with their dependency closure.
-    host.store.publishConfig("agents", 0, json!({
-        "id":"reader","revision":1,"modelRoute":{"id":"brain","revision":1},
-        "prompt":{"mode":"none"},"tools":["Read"],"delegates":[],
-        "budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20,"maxTokensPerTurn":512}
+    Host.Store.PublishConfig("Agents", 0, json!({
+        "Id":"reader","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},
+        "Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],
+        "Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20,"MaxTokensPerTurn":512}
     })).await.unwrap();
-    let mut recipe = host.config("recipes", "agent", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    recipe["agents"] = json!({"bindings":{"reader":{"id":"reader","revision":1}},"maxAgents":4,"maxActiveExecutions":2,"maxDepth":2,"maxExecutions":8,"maxInboxMessages":4,"maxInboxBytes":4096,"maxTranscriptBytes":131072});
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+    let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    Recipe["Agents"] = json!({"Bindings":{"reader":{"Id":"reader","Revision":1}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":4,"MaxInboxBytes":4096,"MaxTranscriptBytes":131072});
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
-    let configured = host
-        .createSession(
+    let Configured = Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 2,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 2,
                 }
                 .into(),
-                workspaceId: "work".into(),
+                WorkspaceId: "work".into(),
             },
         )
         .await
         .unwrap();
     assert!(
-        host.store
-            .sessionSnapshot(&configured.id)
+        Host.Store
+            .SessionSnapshot(&Configured.Id)
             .await
             .unwrap()
-            .agentDefinitions
+            .AgentDefinitions
             .is_some()
     );
-    let legacy = host
-        .createSession(
+    let Legacy = Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 1,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 1,
                 }
                 .into(),
-                workspaceId: "work".into(),
+                WorkspaceId: "work".into(),
             },
         )
         .await
         .unwrap();
     assert!(
-        host.store
-            .sessionSnapshot(&legacy.id)
+        Host.Store
+            .SessionSnapshot(&Legacy.Id)
             .await
             .unwrap()
-            .recipe
-            .agents
+            .Recipe
+            .Agents
             .is_none()
     );
-    host.stop().await;
+    Host.Stop().await;
 }
 #[tokio::test]
-async fn identitySurvivesRestartAndExcludesAnotherHost() {
-    let temp = tempfile::tempdir().unwrap();
-    let hostConfig = config(temp.path());
-    let host = Host::open(hostConfig.clone(), ArmillaryHost::HostExtensions::default())
+async fn IdentitySurvivesRestartAndExcludesAnotherHost() {
+    let Temp = tempfile::tempdir().unwrap();
+    let HostConfig = Config(Temp.path());
+    let Host = Host::Open(HostConfig.clone(), ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    let id = host.hostId.clone();
+    let Id = Host.HostId.clone();
     assert_eq!(
-        Host::open(hostConfig.clone(), ArmillaryHost::HostExtensions::default())
+        Host::Open(HostConfig.clone(), ArmillaryHost::HostExtensions::default())
             .await
             .err()
             .unwrap()
-            .code,
-        "server.dataInUse"
+            .Code,
+        "Server.DataInUse"
     );
-    host.stop().await;
-    host.store.close().await;
-    drop(host);
-    let restarted = Host::open(hostConfig, ArmillaryHost::HostExtensions::default())
+    Host.Stop().await;
+    Host.Store.Close().await;
+    drop(Host);
+    let Restarted = Host::Open(HostConfig, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    assert_eq!(restarted.hostId, id);
-    restarted.stop().await;
+    assert_eq!(Restarted.HostId, Id);
+    Restarted.Stop().await;
 }
 #[tokio::test]
-async fn acceptedRequestIsReturnedBeforeReboundWorkspaceValidation() {
-    let temp = tempfile::tempdir().unwrap();
-    let mut hostConfig = config(temp.path());
-    let host = Host::open(hostConfig.clone(), ArmillaryHost::HostExtensions::default())
+async fn AcceptedRequestIsReturnedBeforeReboundWorkspaceValidation() {
+    let Temp = tempfile::tempdir().unwrap();
+    let mut HostConfig = Config(Temp.path());
+    let Host = Host::Open(HostConfig.clone(), ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    seed(&host).await;
-    let session = host
-        .createSession(
+    Seed(&Host).await;
+    let Session = Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 1,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 1,
                 }
                 .into(),
-                workspaceId: "work".into(),
+                WorkspaceId: "work".into(),
             },
         )
         .await
         .unwrap();
-    let request = RunRequest {
-        compactionWindow: None,
-        controls: None,
-        compaction: None,
-        skill: None,
-        workflow: None,
-        input: "hello".into(),
-        attemptOf: None,
-        attachments: None,
+    let Request = RunRequest {
+        CompactionWindow: None,
+        Controls: None,
+        Compaction: None,
+        Skill: None,
+        Workflow: None,
+        Input: "hello".into(),
+        AttemptOf: None,
+        Attachments: None,
     };
     // An accepted request survived a crash before dispatch. Startup classifies it interrupted.
-    let (accepted, _) = host
-        .store
-        .acceptRun(&session.id, "same", &request)
+    let (Accepted, _) = Host
+        .Store
+        .AcceptRun(&Session.Id, "same", &Request)
         .await
         .unwrap();
-    host.stop().await;
-    host.store.close().await;
-    drop(host);
-    let other = tempfile::tempdir().unwrap();
-    hostConfig
-        .workspaces
-        .insert("work".into(), other.path().into());
-    let host = Host::open(hostConfig, ArmillaryHost::HostExtensions::default())
+    Host.Stop().await;
+    Host.Store.Close().await;
+    drop(Host);
+    let Other = tempfile::tempdir().unwrap();
+    HostConfig
+        .Workspaces
+        .insert("work".into(), Other.path().into());
+    let Host = Host::Open(HostConfig, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
     assert_eq!(
-        host.startRun(
+        Host.StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session.id,
+            &Session.Id,
             "same",
-            request.clone()
+            Request.clone()
         )
         .await
         .unwrap()
-        .id,
-        accepted.id
+        .Id,
+        Accepted.Id
     );
     assert_eq!(
-        host.startRun(
+        Host.StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session.id,
+            &Session.Id,
             "same",
             RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                workflow: None,
-                input: "changed".into(),
-                attemptOf: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Workflow: None,
+                Input: "changed".into(),
+                AttemptOf: None,
+                Attachments: None,
             }
         )
         .await
         .unwrap_err()
-        .code,
-        "idempotency.conflict"
+        .Code,
+        "Idempotency.Conflict"
     );
     assert_eq!(
-        host.startRun(
+        Host.StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session.id,
+            &Session.Id,
             "new",
-            request
+            Request
         )
         .await
         .unwrap_err()
-        .code,
-        "snapshot.mismatch"
+        .Code,
+        "Snapshot.Mismatch"
     );
-    host.stop().await;
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn commandRecipeCannotOmitExplicitApproval() {
-    let temp = tempfile::tempdir().unwrap();
-    let mut config = config(temp.path());
-    let executable = |path: &str| {
-        let path = std::path::PathBuf::from(path).canonicalize().unwrap();
+async fn CommandRecipeCannotOmitExplicitApproval() {
+    let Temp = tempfile::tempdir().unwrap();
+    let mut Config = Config(Temp.path());
+    let Executable = |Path: &str| {
+        let Path = std::path::PathBuf::from(Path).canonicalize().unwrap();
         ArmillaryTools::Executable {
-            sha256: ArmillaryCore::digest(&std::fs::read(&path).unwrap()),
-            path,
+            Sha256: ArmillaryCore::Digest(&std::fs::read(&Path).unwrap()),
+            Path,
         }
     };
-    config.execution = Some(ArmillaryTools::ExecutionConfig {
-        driver: "bubblewrap".into(),
-        launcher: executable("/usr/bin/bwrap"),
-        programs: BTreeMap::from([("bash".into(), executable("/usr/bin/bash"))]),
-        description: "Execute approved commands".into(),
-        timeoutSeconds: 3,
-        outputLimitBytes: 4096,
+    Config.Execution = Some(ArmillaryTools::ExecutionConfig {
+        Driver: "Bubblewrap".into(),
+        Launcher: Executable("/usr/bin/bwrap"),
+        Programs: BTreeMap::from([("bash".into(), Executable("/usr/bin/bash"))]),
+        Description: "Execute approved commands".into(),
+        TimeoutSeconds: 3,
+        OutputLimitBytes: 4096,
     });
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    seed(&host).await;
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 0, json!({"id":"bad","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Exec"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}})).await.unwrap();
-    let error = host
-        .createSession(
+    Seed(&Host).await;
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, json!({"Id":"bad","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Exec"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}})).await.unwrap();
+    let Error = Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "bad".into(),
-                    revision: 1,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "bad".into(),
+                    Revision: 1,
                 }
                 .into(),
-                workspaceId: "work".into(),
+                WorkspaceId: "work".into(),
             },
         )
         .await
         .unwrap_err();
-    assert_eq!(error.code, "permission.execApproval");
-    host.stop().await;
+    assert_eq!(Error.Code, "Permission.ExecApproval");
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn anOpenedArtifactStreamsItsOwnerOnly() {
+async fn AnOpenedArtifactStreamsItsOwnerOnly() {
     use tokio::io::AsyncReadExt;
-    let dir = tempfile::tempdir().unwrap();
-    let host = Host::open(config(dir.path()), ArmillaryHost::HostExtensions::default())
+    let Dir = tempfile::tempdir().unwrap();
+    let Host = Host::Open(Config(Dir.path()), ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    seed(&host).await;
-    let mut sessions = vec![];
+    Seed(&Host).await;
+    let mut Sessions = vec![];
     for _ in 0..2 {
-        sessions.push(
-            host.createSession(
+        Sessions.push(
+            Host.CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
                 SessionCreate {
-                    anonymous: None,
-                    approvalMode: None,
-                    worktree: None,
-                    model: None,
-                    controls: None,
-                    recipe: VersionRef {
-                        id: "agent".into(),
-                        revision: 1,
+                    Anonymous: None,
+                    ApprovalMode: None,
+                    Worktree: None,
+                    Model: None,
+                    Controls: None,
+                    Recipe: VersionRef {
+                        Id: "Agent".into(),
+                        Revision: 1,
                     }
                     .into(),
-                    workspaceId: "work".into(),
+                    WorkspaceId: "work".into(),
                 },
             )
             .await
             .unwrap()
-            .id,
+            .Id,
         );
     }
-    let content = vec![7_u8; 200_000];
-    let published = host
-        .store
-        .publishArtifact(
-            &sessions[0],
-            &content,
+    let Content = vec![7_u8; 200_000];
+    let Published = Host
+        .Store
+        .PublishArtifact(
+            &Sessions[0],
+            &Content,
             "application/octet-stream",
             json!({}),
         )
         .await
         .unwrap();
-    let (reference, mut file) = host
-        .openArtifact(
+    let (Reference, mut File) = Host
+        .OpenArtifact(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessions[0],
-            &published.id,
+            &Sessions[0],
+            &Published.Id,
         )
         .await
         .unwrap();
-    assert_eq!(reference, published);
-    let mut read = vec![];
-    file.read_to_end(&mut read).await.unwrap();
-    assert_eq!(read, content);
-    assert_eq!(ArmillaryCore::digest(&read), reference.sha256);
+    assert_eq!(Reference, Published);
+    let mut Read = vec![];
+    File.read_to_end(&mut Read).await.unwrap();
+    assert_eq!(Read, Content);
+    assert_eq!(ArmillaryCore::Digest(&Read), Reference.Sha256);
     assert_eq!(
-        host.openArtifact(
+        Host.OpenArtifact(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessions[1],
-            &published.id
+            &Sessions[1],
+            &Published.Id
         )
         .await
         .unwrap_err()
-        .code,
-        "artifact.notFound"
+        .Code,
+        "Artifact.NotFound"
     );
-    host.stop().await;
+    Host.Stop().await;
 }

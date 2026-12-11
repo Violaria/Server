@@ -2,111 +2,111 @@
 use super::*;
 use std::collections::BTreeMap;
 
-fn applies(
-    scope: &GatewayQuotaScope,
-    intent: &GatewayCallIntent,
-    workspace: Option<&str>,
-    principal: Option<&str>,
+fn Applies(
+    Scope: &GatewayQuotaScope,
+    Intent: &GatewayCallIntent,
+    Workspace: Option<&str>,
+    Principal: Option<&str>,
 ) -> bool {
-    match scope {
+    match Scope {
         GatewayQuotaScope::Host(_) => true,
-        GatewayQuotaScope::Consumer(scope) => scope.consumer == intent.consumer,
-        GatewayQuotaScope::Workspace(scope) => workspace == Some(scope.workspaceId.as_str()),
-        GatewayQuotaScope::Space(scope) => {
-            matches!(&intent.owner, GatewayCallOwner::SpaceJob(owner)
-            if owner.authority == scope.authority && owner.spaceId == scope.spaceId)
+        GatewayQuotaScope::Consumer(Scope) => Scope.Consumer == Intent.Consumer,
+        GatewayQuotaScope::Workspace(Scope) => Workspace == Some(Scope.WorkspaceId.as_str()),
+        GatewayQuotaScope::Space(Scope) => {
+            matches!(&Intent.Owner, GatewayCallOwner::SpaceJob(Owner)
+            if Owner.Authority == Scope.Authority && Owner.SpaceId == Scope.SpaceId)
         }
-        GatewayQuotaScope::Principal(scope) => principal == Some(scope.principalId.as_str()),
+        GatewayQuotaScope::Principal(Scope) => Principal == Some(Scope.PrincipalId.as_str()),
     }
 }
-pub(super) async fn required(
-    transaction: &mut Transaction<'_, Sqlite>,
-    call: &CallRecord,
-    decision: &GatewayRouteDecision,
+pub(super) async fn Required(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Call: &CallRecord,
+    Decision: &GatewayRouteDecision,
 ) -> Result<Vec<GatewayQuotaGroup>> {
-    let principal: Option<String> =
+    let Principal: Option<String> =
         sqlx::query_scalar("SELECT AccountingPrincipal FROM GatewayCalls WHERE Id=?")
-            .bind(&call.spec.intent.callId)
-            .fetch_one(&mut **transaction)
+            .bind(&Call.Spec.Intent.CallId)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let mut result = BTreeMap::new();
-    let mut cursor = String::new();
+            .map_err(Database)?;
+    let mut Result = BTreeMap::new();
+    let mut Cursor = String::new();
     loop {
-        let rows:Vec<(String,String)>=sqlx::query_as("SELECT h.Id,v.Body FROM GatewayConfigHeads h JOIN GatewayConfigVersions v USING(Kind,Id,Revision) WHERE h.Kind=? AND h.Id>? ORDER BY h.Id LIMIT 200")
-            .bind(Kinds::QUOTAS).bind(&cursor).fetch_all(&mut **transaction).await.map_err(database)?;
-        if rows.is_empty() {
+        let Rows:Vec<(String,String)>=sqlx::query_as("SELECT h.Id,v.Body FROM GatewayConfigHeads h JOIN GatewayConfigVersions v USING(Kind,Id,Revision) WHERE h.Kind=? AND h.Id>? ORDER BY h.Id LIMIT 200")
+            .bind(Kinds::Quotas).bind(&Cursor).fetch_all(&mut **Transaction).await.map_err(Database)?;
+        if Rows.is_empty() {
             break;
         }
-        for (id, body) in rows {
-            cursor = id;
-            let GatewayConfiguration::Quotas(value) = decode(&body)? else {
-                return Err(invalid("Expected quota group"));
+        for (Id, Body) in Rows {
+            Cursor = Id;
+            let GatewayConfiguration::Quotas(Value) = Decode(&Body)? else {
+                return Err(Invalid("Expected quota group"));
             };
-            if value.value.scope.as_ref().is_some_and(|scope| {
-                applies(
-                    scope,
-                    &call.spec.intent,
-                    call.workspaceId.as_deref(),
-                    principal.as_deref(),
+            if Value.Value.Scope.as_ref().is_some_and(|Scope| {
+                Applies(
+                    Scope,
+                    &Call.Spec.Intent,
+                    Call.WorkspaceId.as_deref(),
+                    Principal.as_deref(),
                 )
             }) {
-                result.insert(value.value.id.clone(), value.value);
+                Result.insert(Value.Value.Id.clone(), Value.Value);
             }
         }
     }
-    if let Some(policy) = &decision.instancePolicy {
-        let GatewayConfiguration::InstancePolicies(value) =
-            Gateway::latest(transaction, Kinds::INSTANCE_POLICIES, &policy.id).await?
+    if let Some(Policy) = &Decision.InstancePolicy {
+        let GatewayConfiguration::InstancePolicies(Value) =
+            Gateway::Latest(Transaction, Kinds::InstancePolicies, &Policy.Id).await?
         else {
-            return Err(invalid("Expected instance policy"));
+            return Err(Invalid("Expected instance policy"));
         };
-        if let Some(reference) = value.value.quotaGroup {
-            let GatewayConfiguration::Quotas(value) =
-                Gateway::latest(transaction, Kinds::QUOTAS, &reference.id).await?
+        if let Some(Reference) = Value.Value.QuotaGroup {
+            let GatewayConfiguration::Quotas(Value) =
+                Gateway::Latest(Transaction, Kinds::Quotas, &Reference.Id).await?
             else {
-                return Err(invalid("Expected quota group"));
+                return Err(Invalid("Expected quota group"));
             };
-            result.insert(value.value.id.clone(), value.value);
+            Result.insert(Value.Value.Id.clone(), Value.Value);
         }
     }
-    if result.len() > 64 {
-        return Err(invalid("Too many required quota groups"));
+    if Result.len() > 64 {
+        return Err(Invalid("Too many required quota groups"));
     }
-    Ok(result.into_values().collect())
+    Ok(Result.into_values().collect())
 }
 
 /// A newly imposed scope cannot erase calls that predate its publication. Require
 /// explicit reconciliation when facts for that scope were never collected.
-pub(super) async fn checkHistory(
-    transaction: &mut Transaction<'_, Sqlite>,
-    group: &GatewayQuotaGroup,
-    start: u64,
-    end: u64,
-    exclude: Option<&str>,
+pub(super) async fn CheckHistory(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Group: &GatewayQuotaGroup,
+    Start: u64,
+    End: u64,
+    Exclude: Option<&str>,
 ) -> Result<()> {
-    let Some(scope) = &group.scope else {
+    let Some(Scope) = &Group.Scope else {
         return Ok(());
     };
-    let mut cursor = 0_i64;
+    let mut Cursor = 0_i64;
     loop {
-        let rows=sqlx::query("SELECT a.Sequence,c.AccountingPrincipal,json_extract(c.Body,'$.spec.intent') AS Intent,json_extract(c.Body,'$.workspaceId') AS Workspace FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE a.Sequence>? AND (? IS NULL OR a.Id!=?) AND NOT EXISTS(SELECT 1 FROM GatewayScopes s WHERE s.AttemptId=a.Id AND s.GroupId=?) AND NOT(a.State='cancelled' AND json_extract(a.Body,'$.dispatchEvidence')='notSent') AND ((coalesce(json_extract(a.Body,'$.dispatchedAtUnixMs'),a.CreatedMs)>=? AND coalesce(json_extract(a.Body,'$.dispatchedAtUnixMs'),a.CreatedMs)<?) OR a.State IN ('prepared','dispatched','streaming','uncertain') OR json_extract(a.Body,'$.dispatchEvidence')='mayHaveExecuted') ORDER BY a.Sequence LIMIT 200")
-            .bind(cursor).bind(exclude).bind(exclude).bind(&group.id).bind(start as i64).bind(end as i64).fetch_all(&mut **transaction).await.map_err(database)?;
-        if rows.is_empty() {
+        let Rows=sqlx::query("SELECT a.Sequence,c.AccountingPrincipal,json_extract(c.Body,'$.Spec.Intent') AS Intent,json_extract(c.Body,'$.WorkspaceId') AS Workspace FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE a.Sequence>? AND (? IS NULL OR a.Id!=?) AND NOT EXISTS(SELECT 1 FROM GatewayScopes s WHERE s.AttemptId=a.Id AND s.GroupId=?) AND NOT(a.State='Cancelled' AND json_extract(a.Body,'$.DispatchEvidence')='NotSent') AND ((coalesce(json_extract(a.Body,'$.DispatchedAtUnixMs'),a.CreatedMs)>=? AND coalesce(json_extract(a.Body,'$.DispatchedAtUnixMs'),a.CreatedMs)<?) OR a.State IN ('Prepared','Dispatched','Streaming','Uncertain') OR json_extract(a.Body,'$.DispatchEvidence')='MayHaveExecuted') ORDER BY a.Sequence LIMIT 200")
+            .bind(Cursor).bind(Exclude).bind(Exclude).bind(&Group.Id).bind(Start as i64).bind(End as i64).fetch_all(&mut **Transaction).await.map_err(Database)?;
+        if Rows.is_empty() {
             return Ok(());
         }
-        for row in rows {
-            cursor = row.get("Sequence");
-            let intent: GatewayCallIntent = decode(row.get("Intent"))?;
-            let workspace: Option<String> = row.get("Workspace");
-            if applies(
-                scope,
-                &intent,
-                workspace.as_deref(),
-                row.get("AccountingPrincipal"),
+        for Row in Rows {
+            Cursor = Row.get("Sequence");
+            let Intent: GatewayCallIntent = Decode(Row.get("Intent"))?;
+            let Workspace: Option<String> = Row.get("Workspace");
+            if Applies(
+                Scope,
+                &Intent,
+                Workspace.as_deref(),
+                Row.get("AccountingPrincipal"),
             ) {
-                return Err(Fault::new(
-                    "gateway.quotaHistoryMissing",
+                return Err(Fault::New(
+                    "Gateway.QuotaHistoryMissing",
                     "Scoped quota lacks accounting evidence for existing calls",
                 ));
             }

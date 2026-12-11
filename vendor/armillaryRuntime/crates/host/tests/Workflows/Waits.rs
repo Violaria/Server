@@ -1,332 +1,332 @@
 use super::*;
-fn wait(id: &str, config: Value) -> Value {
-    json!({"id":id,"kind":"wait","config":config,"input":{"$input":""},"dependsOn":[],"timeoutSeconds":60,"maxAttempts":1})
+fn Wait(Id: &str, Config: Value) -> Value {
+    json!({"Id":Id,"Kind":"Wait","Config":Config,"Input":{"$Input":""},"DependsOn":[],"TimeoutSeconds":60,"MaxAttempts":1})
 }
-fn signal(path: &str, value: Value) -> WorkflowSignalRequest {
+fn Signal(Path: &str, Value: Value) -> WorkflowSignalRequest {
     WorkflowSignalRequest {
-        stepPath: path.into(),
-        signal: "continue".into(),
-        idempotencyKey: "event-1".into(),
-        payload: value,
+        StepPath: Path.into(),
+        Signal: "Continue".into(),
+        IdempotencyKey: "event-1".into(),
+        Payload: Value,
     }
 }
 #[tokio::test]
-async fn nestedWaitPreservesAttemptAndCompletedParallelBranch() {
-    let leaf = childFlow(
+async fn NestedWaitPreservesAttemptAndCompletedParallelBranch() {
+    let Leaf = ChildFlow(
         "leaf",
         vec![
-            wait("gate", json!({"signal":"continue"})),
-            node("after", json!({"$step":"gate","pointer":""}), json!({})),
+            Wait("gate", json!({"Signal":"Continue"})),
+            Node("after", json!({"$Step":"gate","Pointer":""}), json!({})),
         ],
-        json!({"$step":"after","pointer":""}),
+        json!({"$Step":"after","Pointer":""}),
     );
-    let mut fixture = Fixture::withChildren(
-        definition(
+    let mut Fixture = Fixture::WithChildren(
+        Definition(
             vec![
-                composed("child", "subflow", "leaf", json!({"$input":""}), 1),
-                node("sibling", json!(42), json!({"delayMs":100})),
+                Composed("Child", "Subflow", "leaf", json!({"$Input":""}), 1),
+                Node("sibling", json!(42), json!({"delayMs":100})),
             ],
-            json!({"$step":"child","pointer":""}),
+            json!({"$Step":"Child","Pointer":""}),
         ),
-        vec![leaf],
+        vec![Leaf],
     )
     .await;
-    let (sessionId, jobId) = fixture.launch().await;
-    let before = fixture.wait(&sessionId, &jobId, JobState::Waiting).await;
-    assert_eq!(fixture.probe.calls.lock().await["sibling"], 1);
-    assert_eq!(before.workflowWaits.as_ref().unwrap()[0].state, "waiting");
+    let (SessionId, JobId) = Fixture.Launch().await;
+    let Before = Fixture.Wait(&SessionId, &JobId, JobState::Waiting).await;
+    assert_eq!(Fixture.Probe.Calls.lock().await["sibling"], 1);
+    assert_eq!(Before.WorkflowWaits.as_ref().unwrap()[0].State, "Waiting");
     // Clean shutdown retains the parked Job, and a restart does not dispatch it early.
-    let config = fixture.host.config.clone();
-    fixture.host.stop().await;
-    drop(fixture.host);
-    fixture.host = Host::open(
-        config,
+    let Config = Fixture.Host.Config.clone();
+    Fixture.Host.Stop().await;
+    drop(Fixture.Host);
+    Fixture.Host = Host::Open(
+        Config,
         ArmillaryHost::HostExtensions {
-            workflowNodes: vec![fixture.probe.clone()],
+            WorkflowNodes: vec![Fixture.Probe.clone()],
             ..Default::default()
         },
     )
     .await
     .unwrap();
     assert_eq!(
-        fixture
-            .host
-            .job(&ArmillaryHost::Caller::LocalOwner, &sessionId, &jobId)
+        Fixture
+            .Host
+            .Job(&ArmillaryHost::Caller::LocalOwner, &SessionId, &JobId)
             .await
             .unwrap(),
-        before
+        Before
     );
-    fixture
-        .host
-        .signalWorkflow(
+    Fixture
+        .Host
+        .SignalWorkflow(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            &signal("child/gate", json!({"answer":42})),
+            &SessionId,
+            &JobId,
+            &Signal("child/gate", json!({"Answer":42})),
         )
         .await
         .unwrap();
-    let done = fixture.wait(&sessionId, &jobId, JobState::Completed).await;
+    let Done = Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
     assert_eq!(
-        flowOutput(&fixture, &sessionId, &done).await,
-        json!({"answer":42})
+        FlowOutput(&Fixture, &SessionId, &Done).await,
+        json!({"Answer":42})
     );
     assert!(
-        done.workflowSteps
+        Done.WorkflowSteps
             .as_ref()
             .unwrap()
             .iter()
-            .all(|step| step.attempt == 1)
+            .all(|Step| Step.Attempt == 1)
     );
-    assert_eq!(fixture.probe.calls.lock().await["sibling"], 1);
-    assert_eq!(done.workflowWaits.unwrap()[0].state, "completed");
-    fixture.finish().await;
+    assert_eq!(Fixture.Probe.Calls.lock().await["sibling"], 1);
+    assert_eq!(Done.WorkflowWaits.unwrap()[0].State, "Completed");
+    Fixture.Finish().await;
 }
 #[tokio::test]
-async fn waitsReleaseGlobalCapacityAndSignalDeliveryIsOwnedAndIdempotent() {
-    let mut fixture = Fixture::new(definition(
-        vec![wait("gate", json!({"signal":"continue"}))],
-        json!({"$step":"gate","pointer":""}),
+async fn WaitsReleaseGlobalCapacityAndSignalDeliveryIsOwnedAndIdempotent() {
+    let mut Fixture = Fixture::New(Definition(
+        vec![Wait("gate", json!({"Signal":"Continue"}))],
+        json!({"$Step":"gate","Pointer":""}),
     ))
     .await;
-    let mut config = fixture.host.config.clone();
-    config.jobs.as_mut().unwrap().maxConcurrent = 1;
-    fixture.host.stop().await;
-    drop(fixture.host);
-    fixture.host = Host::open(
-        config,
+    let mut Config = Fixture.Host.Config.clone();
+    Config.Jobs.as_mut().unwrap().MaxConcurrent = 1;
+    Fixture.Host.Stop().await;
+    drop(Fixture.Host);
+    Fixture.Host = Host::Open(
+        Config,
         ArmillaryHost::HostExtensions {
-            workflowNodes: vec![fixture.probe.clone()],
+            WorkflowNodes: vec![Fixture.Probe.clone()],
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.wait(&sessionId, &jobId, JobState::Waiting).await;
-    let (other, second) = fixture.launch().await;
-    fixture.wait(&other, &second, JobState::Waiting).await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &sessionId, "pause")
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Wait(&SessionId, &JobId, JobState::Waiting).await;
+    let (Other, Second) = Fixture.Launch().await;
+    Fixture.Wait(&Other, &Second, JobState::Waiting).await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &SessionId, "pause")
         .await
         .unwrap();
-    let request = signal("gate", json!({"ready":true}));
+    let Request = Signal("gate", json!({"Ready":true}));
     assert_eq!(
-        fixture
-            .host
-            .signalWorkflow(&ArmillaryHost::Caller::LocalOwner, &other, &jobId, &request)
+        Fixture
+            .Host
+            .SignalWorkflow(&ArmillaryHost::Caller::LocalOwner, &Other, &JobId, &Request)
             .await
             .unwrap_err()
-            .code,
-        "workflow.waitNotFound"
+            .Code,
+        "Workflow.WaitNotFound"
     );
-    let first = fixture
-        .host
-        .signalWorkflow(
+    let First = Fixture
+        .Host
+        .SignalWorkflow(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            &request,
+            &SessionId,
+            &JobId,
+            &Request,
         )
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .host
-            .signalWorkflow(
+        Fixture
+            .Host
+            .SignalWorkflow(
                 &ArmillaryHost::Caller::LocalOwner,
-                &sessionId,
-                &jobId,
-                &request
+                &SessionId,
+                &JobId,
+                &Request
             )
             .await
             .unwrap(),
-        first
+        First
     );
-    let mut conflict = request.clone();
-    conflict.payload = json!("different");
+    let mut Conflict = Request.clone();
+    Conflict.Payload = json!("different");
     assert_eq!(
-        fixture
-            .host
-            .signalWorkflow(
+        Fixture
+            .Host
+            .SignalWorkflow(
                 &ArmillaryHost::Caller::LocalOwner,
-                &sessionId,
-                &jobId,
-                &conflict
+                &SessionId,
+                &JobId,
+                &Conflict
             )
             .await
             .unwrap_err()
-            .code,
-        "workflow.signalConflict"
+            .Code,
+        "Workflow.SignalConflict"
     );
-    conflict = request.clone();
-    conflict.idempotencyKey = "other".into();
+    Conflict = Request.clone();
+    Conflict.IdempotencyKey = "other".into();
     assert_eq!(
-        fixture
-            .host
-            .signalWorkflow(
+        Fixture
+            .Host
+            .SignalWorkflow(
                 &ArmillaryHost::Caller::LocalOwner,
-                &sessionId,
-                &jobId,
-                &conflict
+                &SessionId,
+                &JobId,
+                &Conflict
             )
             .await
             .unwrap_err()
-            .code,
-        "workflow.signalConflict"
+            .Code,
+        "Workflow.SignalConflict"
     );
-    conflict = request.clone();
-    conflict.signal = "other".into();
+    Conflict = Request.clone();
+    Conflict.Signal = "other".into();
     assert_eq!(
-        fixture
-            .host
-            .signalWorkflow(
+        Fixture
+            .Host
+            .SignalWorkflow(
                 &ArmillaryHost::Caller::LocalOwner,
-                &sessionId,
-                &jobId,
-                &conflict
+                &SessionId,
+                &JobId,
+                &Conflict
             )
             .await
             .unwrap_err()
-            .code,
-        "workflow.signalName"
+            .Code,
+        "Workflow.SignalName"
     );
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(
-        fixture
-            .host
-            .job(&ArmillaryHost::Caller::LocalOwner, &sessionId, &jobId)
+        Fixture
+            .Host
+            .Job(&ArmillaryHost::Caller::LocalOwner, &SessionId, &JobId)
             .await
             .unwrap()
-            .summary
-            .state,
+            .Summary
+            .State,
         JobState::Waiting
     );
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &sessionId, "resume")
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &SessionId, "resume")
         .await
         .unwrap();
-    fixture.wait(&sessionId, &jobId, JobState::Completed).await;
+    Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
     assert_eq!(
-        fixture
-            .host
-            .signalWorkflow(
+        Fixture
+            .Host
+            .SignalWorkflow(
                 &ArmillaryHost::Caller::LocalOwner,
-                &sessionId,
-                &jobId,
-                &request
+                &SessionId,
+                &JobId,
+                &Request
             )
             .await
             .unwrap()
-            .state,
-        "completed"
+            .State,
+        "Completed"
     );
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &other, "close")
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Other, "close")
         .await
         .unwrap();
-    let cancelled = fixture.wait(&other, &second, JobState::Cancelled).await;
-    assert_eq!(cancelled.workflowWaits.unwrap()[0].state, "cancelled");
+    let Cancelled = Fixture.Wait(&Other, &Second, JobState::Cancelled).await;
+    assert_eq!(Cancelled.WorkflowWaits.unwrap()[0].State, "Cancelled");
     assert_eq!(
-        fixture
-            .host
-            .signalWorkflow(
+        Fixture
+            .Host
+            .SignalWorkflow(
                 &ArmillaryHost::Caller::LocalOwner,
-                &other,
-                &second,
-                &request
+                &Other,
+                &Second,
+                &Request
             )
             .await
             .unwrap_err()
-            .code,
-        "workflow.signalState"
+            .Code,
+        "Workflow.SignalState"
     );
     assert_eq!(
-        fixture.host.store.session(&other).await.unwrap().state,
+        Fixture.Host.Store.Session(&Other).await.unwrap().State,
         SessionState::Closed
     );
-    fixture.finish().await;
+    Fixture.Finish().await;
 }
 #[tokio::test]
-async fn timersWakeAutomaticallyButStepDeadlinesDoNotRefresh() {
-    let fixture = Fixture::new(definition(
+async fn TimersWakeAutomaticallyButStepDeadlinesDoNotRefresh() {
+    let Fixture = Fixture::New(Definition(
         vec![
-            wait("timer", json!({"seconds":1})),
-            node(
+            Wait("Timer", json!({"Seconds":1})),
+            Node(
                 "after",
-                json!({"$step":"timer","pointer":"/text"}),
+                json!({"$Step":"Timer","Pointer":"/Text"}),
                 json!({}),
             ),
         ],
-        json!({"$step":"after","pointer":""}),
+        json!({"$Step":"after","Pointer":""}),
     ))
     .await;
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.wait(&sessionId, &jobId, JobState::Waiting).await;
-    let done = fixture.wait(&sessionId, &jobId, JobState::Completed).await;
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Wait(&SessionId, &JobId, JobState::Waiting).await;
+    let Done = Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
     assert_eq!(
-        flowOutput(&fixture, &sessionId, &done).await,
+        FlowOutput(&Fixture, &SessionId, &Done).await,
         json!("hello 星")
     );
-    fixture.finish().await;
-    let mut timer = wait("timer", json!({"seconds":30}));
-    timer["timeoutSeconds"] = json!(1);
-    let fixture = Fixture::new(definition(
+    Fixture.Finish().await;
+    let mut Timer = Wait("Timer", json!({"Seconds":30}));
+    Timer["TimeoutSeconds"] = json!(1);
+    let Fixture = Fixture::New(Definition(
         vec![
-            timer,
-            node("after", json!({"$step":"timer","pointer":""}), json!({})),
+            Timer,
+            Node("after", json!({"$Step":"Timer","Pointer":""}), json!({})),
         ],
-        json!({"$step":"after","pointer":""}),
+        json!({"$Step":"after","Pointer":""}),
     ))
     .await;
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.wait(&sessionId, &jobId, JobState::Waiting).await;
-    let failed = fixture.wait(&sessionId, &jobId, JobState::Failed).await;
-    assert_eq!(failed.workflowWaits.unwrap()[0].state, "expired");
-    assert!(!fixture.probe.calls.lock().await.contains_key("after"));
-    fixture.finish().await;
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Wait(&SessionId, &JobId, JobState::Waiting).await;
+    let Failed = Fixture.Wait(&SessionId, &JobId, JobState::Failed).await;
+    assert_eq!(Failed.WorkflowWaits.unwrap()[0].State, "Expired");
+    assert!(!Fixture.Probe.Calls.lock().await.contains_key("After"));
+    Fixture.Finish().await;
 }
 #[tokio::test]
-async fn foreachWaitsKeepFinishedItemsAndSeparateSignalIdentity() {
-    let child = childFlow(
+async fn ForeachWaitsKeepFinishedItemsAndSeparateSignalIdentity() {
+    let Child = ChildFlow(
         "leaf",
         vec![
-            wait("gate", json!({"signal":"continue"})),
-            node("after", json!({"$step":"gate","pointer":""}), json!({})),
+            Wait("gate", json!({"Signal":"Continue"})),
+            Node("after", json!({"$Step":"gate","Pointer":""}), json!({})),
         ],
-        json!({"$step":"after","pointer":""}),
+        json!({"$Step":"after","Pointer":""}),
     );
-    let fixture = Fixture::withChildren(
-        definition(
-            vec![composed("batch", "foreach", "leaf", json!([{}, {}]), 2)],
-            json!({"$step":"batch","pointer":""}),
+    let Fixture = Fixture::WithChildren(
+        Definition(
+            vec![Composed("batch", "Foreach", "leaf", json!([{}, {}]), 2)],
+            json!({"$Step":"batch","Pointer":""}),
         ),
-        vec![child],
+        vec![Child],
     )
     .await;
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.wait(&sessionId, &jobId, JobState::Waiting).await;
-    fixture
-        .host
-        .signalWorkflow(
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Wait(&SessionId, &JobId, JobState::Waiting).await;
+    Fixture
+        .Host
+        .SignalWorkflow(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            &signal("batch/0/gate", json!("first")),
+            &SessionId,
+            &JobId,
+            &Signal("batch/0/gate", json!("First")),
         )
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let job = fixture
-                .host
-                .job(&ArmillaryHost::Caller::LocalOwner, &sessionId, &jobId)
+            let Job = Fixture
+                .Host
+                .Job(&ArmillaryHost::Caller::LocalOwner, &SessionId, &JobId)
                 .await
                 .unwrap();
-            if job.summary.state == JobState::Waiting && job.workflowWaits.unwrap().len() == 2 {
+            if Job.Summary.State == JobState::Waiting && Job.WorkflowWaits.unwrap().len() == 2 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -334,87 +334,87 @@ async fn foreachWaitsKeepFinishedItemsAndSeparateSignalIdentity() {
     })
     .await
     .unwrap();
-    fixture
-        .host
-        .signalWorkflow(
+    Fixture
+        .Host
+        .SignalWorkflow(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            &signal("batch/1/gate", json!("second")),
+            &SessionId,
+            &JobId,
+            &Signal("batch/1/gate", json!("Second")),
         )
         .await
         .unwrap();
-    let done = fixture.wait(&sessionId, &jobId, JobState::Completed).await;
+    let Done = Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
     assert_eq!(
-        flowOutput(&fixture, &sessionId, &done).await,
-        json!(["first", "second"])
+        FlowOutput(&Fixture, &SessionId, &Done).await,
+        json!(["First", "Second"])
     );
     assert!(
-        done.workflowSteps
+        Done.WorkflowSteps
             .unwrap()
             .iter()
-            .all(|step| step.attempt == 1)
+            .all(|Step| Step.Attempt == 1)
     );
-    assert_eq!(fixture.probe.calls.lock().await["batch/0/after"], 1);
-    fixture.finish().await;
+    assert_eq!(Fixture.Probe.Calls.lock().await["batch/0/after"], 1);
+    Fixture.Finish().await;
 }
 #[tokio::test]
-async fn actualProcessRestartWakesOnlyParkedTimer() {
-    const ENV: &str = "ARMILLARY_WAIT_CRASH_TEST";
-    if let Ok(path) = std::env::var(ENV) {
-        let fixture = Fixture::new(definition(
+async fn ActualProcessRestartWakesOnlyParkedTimer() {
+    const Env: &str = "ARMILLARY_WAIT_CRASH_TEST";
+    if let Ok(Path) = std::env::var(Env) {
+        let Fixture = Fixture::New(Definition(
             vec![
-                wait("timer", json!({"seconds":2})),
-                node("after", json!({"$step":"timer","pointer":""}), json!({})),
+                Wait("Timer", json!({"Seconds":2})),
+                Node("after", json!({"$Step":"Timer","Pointer":""}), json!({})),
             ],
-            json!({"$step":"after","pointer":""}),
+            json!({"$Step":"after","Pointer":""}),
         ))
         .await;
-        let (sessionId, jobId) = fixture.launch().await;
-        fixture.wait(&sessionId, &jobId, JobState::Waiting).await;
+        let (SessionId, JobId) = Fixture.Launch().await;
+        Fixture.Wait(&SessionId, &JobId, JobState::Waiting).await;
         std::fs::write(
-            path,
-            json!({"config":fixture.host.config,"session":sessionId,"job":jobId}).to_string(),
+            Path,
+            json!({"Config":Fixture.Host.Config,"Session":SessionId,"Job":JobId}).to_string(),
         )
         .unwrap();
         std::process::exit(77);
     }
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("state.json");
-    let status = tokio::process::Command::new(std::env::current_exe().unwrap())
+    let Temp = tempfile::tempdir().unwrap();
+    let Path = Temp.path().join("state.json");
+    let Status = tokio::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "DurableWaitTests::actualProcessRestartWakesOnlyParkedTimer",
+            "DurableWaitTests::ActualProcessRestartWakesOnlyParkedTimer",
             "--nocapture",
         ])
-        .env(ENV, &path)
+        .env(Env, &Path)
         .status()
         .await
         .unwrap();
-    assert_eq!(status.code(), Some(77));
-    let saved: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    let config: HostConfig = serde_json::from_value(saved["config"].clone()).unwrap();
-    let data = config.dataDir.parent().unwrap().to_path_buf();
-    let probe = Probe::new("v1");
-    let host = Host::open(
-        config,
+    assert_eq!(Status.code(), Some(77));
+    let Saved: Value = serde_json::from_slice(&std::fs::read(Path).unwrap()).unwrap();
+    let Config: HostConfig = serde_json::from_value(Saved["Config"].clone()).unwrap();
+    let Data = Config.DataDir.parent().unwrap().to_path_buf();
+    let Probe = Probe::New("v1");
+    let Host = Host::Open(
+        Config,
         ArmillaryHost::HostExtensions {
-            workflowNodes: vec![probe.clone()],
+            WorkflowNodes: vec![Probe.clone()],
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    let session = saved["session"].as_str().unwrap();
-    let jobId = saved["job"].as_str().unwrap();
+    let Session = Saved["Session"].as_str().unwrap();
+    let JobId = Saved["Job"].as_str().unwrap();
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
-            if host
-                .job(&ArmillaryHost::Caller::LocalOwner, session, jobId)
+            if Host
+                .Job(&ArmillaryHost::Caller::LocalOwner, Session, JobId)
                 .await
                 .unwrap()
-                .summary
-                .state
+                .Summary
+                .State
                 == JobState::Completed
             {
                 break;
@@ -424,152 +424,152 @@ async fn actualProcessRestartWakesOnlyParkedTimer() {
     })
     .await
     .unwrap();
-    assert_eq!(probe.calls.lock().await["after"], 1);
+    assert_eq!(Probe.Calls.lock().await["After"], 1);
     assert!(
-        host.job(&ArmillaryHost::Caller::LocalOwner, session, jobId)
+        Host.Job(&ArmillaryHost::Caller::LocalOwner, Session, JobId)
             .await
             .unwrap()
-            .workflowSteps
+            .WorkflowSteps
             .unwrap()
             .iter()
-            .all(|step| step.attempt == 1)
+            .all(|Step| Step.Attempt == 1)
     );
-    host.stop().await;
-    drop(host);
-    std::fs::remove_dir_all(data).unwrap();
+    Host.Stop().await;
+    drop(Host);
+    std::fs::remove_dir_all(Data).unwrap();
 }
 #[test]
-fn longWaitsDoNotExtendExecutionLeafLimits() {
-    let mut flow = definition(
-        vec![wait("gate", json!({"seconds":3600}))],
-        json!({"$step":"gate","pointer":""}),
+fn LongWaitsDoNotExtendExecutionLeafLimits() {
+    let mut Flow = Definition(
+        vec![Wait("gate", json!({"Seconds":3600}))],
+        json!({"$Step":"gate","Pointer":""}),
     );
-    flow["timeoutSeconds"] = json!(7200);
-    flow["nodes"][0]["timeoutSeconds"] = json!(7000);
-    assert!(ArmillaryProtocol::ValidateDocument("WorkflowDefinition", &flow).is_ok());
-    flow["nodes"][0]["kind"] = json!("testNode");
-    assert!(ArmillaryProtocol::ValidateDocument("WorkflowDefinition", &flow).is_err());
+    Flow["TimeoutSeconds"] = json!(7200);
+    Flow["Nodes"][0]["TimeoutSeconds"] = json!(7000);
+    assert!(ArmillaryProtocol::ValidateDocument("WorkflowDefinition", &Flow).is_ok());
+    Flow["Nodes"][0]["Kind"] = json!("testNode");
+    assert!(ArmillaryProtocol::ValidateDocument("WorkflowDefinition", &Flow).is_err());
 }
 
 #[tokio::test]
-async fn restartFinishesClosingOwnershipBeforeAnyWaitCanWake() {
-    for state in ["closing", "closed"] {
-        let mut fixture = Fixture::new(definition(
+async fn RestartFinishesClosingOwnershipBeforeAnyWaitCanWake() {
+    for State in ["Closing", "Closed"] {
+        let mut Fixture = Fixture::New(Definition(
             vec![
-                wait("gate", json!({"signal":"continue"})),
-                node("after", json!({"$step":"gate","pointer":""}), json!({})),
+                Wait("gate", json!({"Signal":"Continue"})),
+                Node("after", json!({"$Step":"gate","Pointer":""}), json!({})),
             ],
-            json!({"$step":"after","pointer":""}),
+            json!({"$Step":"after","Pointer":""}),
         ))
         .await;
-        let (sessionId, jobId) = fixture.launch().await;
-        fixture.wait(&sessionId, &jobId, JobState::Waiting).await;
-        let config = fixture.host.config.clone();
-        fixture.host.stop().await;
-        drop(fixture.host);
+        let (SessionId, JobId) = Fixture.Launch().await;
+        Fixture.Wait(&SessionId, &JobId, JobState::Waiting).await;
+        let Config = Fixture.Host.Config.clone();
+        Fixture.Host.Stop().await;
+        drop(Fixture.Host);
         // Exact transaction boundary: owner closing was committed, cancellation not yet drained.
-        let pool = sqlx::SqlitePool::connect_with(
+        let Pool = sqlx::SqlitePool::connect_with(
             sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(config.dataDir.join("armillarium.sqlite3")),
+                .filename(Config.DataDir.join("armillarium.sqlite3")),
         )
         .await
         .unwrap();
         sqlx::query("UPDATE Sessions SET State=? WHERE Id=?")
-            .bind(state)
-            .bind(&sessionId)
-            .execute(&pool)
+            .bind(State)
+            .bind(&SessionId)
+            .execute(&Pool)
             .await
             .unwrap();
-        pool.close().await;
-        fixture.host = Host::open(
-            config,
+        Pool.close().await;
+        Fixture.Host = Host::Open(
+            Config,
             ArmillaryHost::HostExtensions {
-                workflowNodes: vec![fixture.probe.clone()],
+                WorkflowNodes: vec![Fixture.Probe.clone()],
                 ..Default::default()
             },
         )
         .await
         .unwrap();
-        let cancelled = fixture
-            .host
-            .job(&ArmillaryHost::Caller::LocalOwner, &sessionId, &jobId)
+        let Cancelled = Fixture
+            .Host
+            .Job(&ArmillaryHost::Caller::LocalOwner, &SessionId, &JobId)
             .await
             .unwrap();
-        assert_eq!(cancelled.summary.state, JobState::Cancelled);
-        assert_eq!(cancelled.workflowWaits.unwrap()[0].state, "cancelled");
+        assert_eq!(Cancelled.Summary.State, JobState::Cancelled);
+        assert_eq!(Cancelled.WorkflowWaits.unwrap()[0].State, "Cancelled");
         assert_eq!(
-            fixture.host.store.session(&sessionId).await.unwrap().state,
+            Fixture.Host.Store.Session(&SessionId).await.unwrap().State,
             SessionState::Closed
         );
         assert!(
-            fixture
-                .host
-                .signalWorkflow(
+            Fixture
+                .Host
+                .SignalWorkflow(
                     &ArmillaryHost::Caller::LocalOwner,
-                    &sessionId,
-                    &jobId,
-                    &signal("gate", json!({}))
+                    &SessionId,
+                    &JobId,
+                    &Signal("gate", json!({}))
                 )
                 .await
                 .is_err()
         );
-        assert!(fixture.probe.calls.lock().await.is_empty());
-        fixture.finish().await;
+        assert!(Fixture.Probe.Calls.lock().await.is_empty());
+        Fixture.Finish().await;
     }
 }
 
 #[tokio::test]
-async fn claimedWakeupCrashRequiresExplicitResumeWithoutRepeatingWaitAttempt() {
-    let mut fixture = Fixture::new(definition(
+async fn ClaimedWakeupCrashRequiresExplicitResumeWithoutRepeatingWaitAttempt() {
+    let mut Fixture = Fixture::New(Definition(
         vec![
-            wait("gate", json!({"signal":"continue"})),
-            node("after", json!({"$step":"gate","pointer":""}), json!({})),
+            Wait("gate", json!({"Signal":"Continue"})),
+            Node("after", json!({"$Step":"gate","Pointer":""}), json!({})),
         ],
-        json!({"$step":"after","pointer":""}),
+        json!({"$Step":"after","Pointer":""}),
     ))
     .await;
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.wait(&sessionId, &jobId, JobState::Waiting).await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &sessionId, "pause")
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Wait(&SessionId, &JobId, JobState::Waiting).await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &SessionId, "pause")
         .await
         .unwrap();
-    fixture
-        .host
-        .signalWorkflow(
+    Fixture
+        .Host
+        .SignalWorkflow(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            &signal("gate", Value::Null),
+            &SessionId,
+            &JobId,
+            &Signal("gate", Value::Null),
         )
         .await
         .unwrap();
-    let config = fixture.host.config.clone();
-    fixture.host.stop().await;
-    drop(fixture.host);
+    let Config = Fixture.Host.Config.clone();
+    Fixture.Host.Stop().await;
+    drop(Fixture.Host);
     // Seed only the isolated database at the committed claim/before-dispatch boundary.
-    let pool = sqlx::SqlitePool::connect_with(
+    let Pool = sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(config.dataDir.join("armillarium.sqlite3")),
+            .filename(Config.DataDir.join("armillarium.sqlite3")),
     )
     .await
     .unwrap();
-    sqlx::query("UPDATE Jobs SET State='queued' WHERE Id=?")
-        .bind(&jobId)
-        .execute(&pool)
+    sqlx::query("UPDATE Jobs SET State='Queued' WHERE Id=?")
+        .bind(&JobId)
+        .execute(&Pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE Sessions SET State='active' WHERE Id=?")
-        .bind(&sessionId)
-        .execute(&pool)
+    sqlx::query("UPDATE Sessions SET State='Active' WHERE Id=?")
+        .bind(&SessionId)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    fixture.host = Host::open(
-        config,
+    Pool.close().await;
+    Fixture.Host = Host::Open(
+        Config,
         ArmillaryHost::HostExtensions {
-            workflowNodes: vec![fixture.probe.clone()],
+            WorkflowNodes: vec![Fixture.Probe.clone()],
             ..Default::default()
         },
     )
@@ -577,28 +577,28 @@ async fn claimedWakeupCrashRequiresExplicitResumeWithoutRepeatingWaitAttempt() {
     .unwrap();
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(
-        fixture
-            .host
-            .job(&ArmillaryHost::Caller::LocalOwner, &sessionId, &jobId)
+        Fixture
+            .Host
+            .Job(&ArmillaryHost::Caller::LocalOwner, &SessionId, &JobId)
             .await
             .unwrap()
-            .summary
-            .state,
+            .Summary
+            .State,
         JobState::Interrupted
     );
-    assert!(fixture.probe.calls.lock().await.is_empty());
-    fixture
-        .host
-        .resumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &sessionId, &jobId)
+    assert!(Fixture.Probe.Calls.lock().await.is_empty());
+    Fixture
+        .Host
+        .ResumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &SessionId, &JobId)
         .await
         .unwrap();
-    let done = fixture.wait(&sessionId, &jobId, JobState::Completed).await;
-    assert_eq!(flowOutput(&fixture, &sessionId, &done).await, Value::Null);
+    let Done = Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
+    assert_eq!(FlowOutput(&Fixture, &SessionId, &Done).await, Value::Null);
     assert!(
-        done.workflowSteps
+        Done.WorkflowSteps
             .unwrap()
             .iter()
-            .all(|step| step.attempt == 1)
+            .all(|Step| Step.Attempt == 1)
     );
-    fixture.finish().await;
+    Fixture.Finish().await;
 }

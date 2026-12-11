@@ -2,7 +2,7 @@
 //! editors do not participate. POSIX rename is atomic replacement, not content CAS.
 use super::Workspace;
 use ArmillaryCore::{
-    Control, Fault, Result, ToolSpec, digest, filePreview, Schemas::SchemaCache, validatePreview,
+    Control, Digest, Fault, FilePreview, Result, Schemas::SchemaCache, ToolSpec, ValidatePreview,
 };
 use ArmillaryProtocol::{FileChangePreview, FileChangeReceipt, SideEffect, ToolCall, ToolPreview};
 use rustix::fs::{Mode, OFlags, ResolveFlags};
@@ -16,394 +16,399 @@ use std::{
     sync::Arc,
 };
 
-pub const MAX_FILE_BYTES: usize = 131_072;
-const MAX_ARGUMENT_BYTES: usize = 262_144;
+pub const MaxFileBytes: usize = 131_072;
+const MaxArgumentBytes: usize = 262_144;
 
 #[derive(Default)]
 pub(crate) struct FileTools {
-    entries: BTreeMap<String, (ToolSpec, Arc<jsonschema::Validator>)>,
+    Entries: BTreeMap<String, (ToolSpec, Arc<jsonschema::Validator>)>,
 }
 impl FileTools {
-    pub fn new(descriptions: BTreeMap<String, String>, schemas: &SchemaCache) -> Result<Self> {
-        let mut entries = BTreeMap::new();
-        for (name, description) in descriptions {
-            if !["InspectFile", "Write", "Edit"].contains(&name.as_str())
-                || description.trim().is_empty()
+    pub fn New(Descriptions: BTreeMap<String, String>, Schemas: &SchemaCache) -> Result<Self> {
+        let mut Entries = BTreeMap::new();
+        for (Name, Description) in Descriptions {
+            if !["InspectFile", "Write", "Edit"].contains(&Name.as_str())
+                || Description.trim().is_empty()
             {
-                return Err(Fault::new(
-                    "tool.config",
+                return Err(Fault::New(
+                    "Tool.Config",
                     "File tools require a known name and an explicit description",
                 ));
             }
-            let mut properties = json!({"path":{"type":"string","minLength":1,"maxLength":4096}});
-            let mut required = vec!["path"];
-            if name != "InspectFile" {
-                properties["expectedVersion"] = json!({"type":"string","pattern":if name=="Write" {"^(missing|[0-9a-f]{64})$"} else {"^[0-9a-f]{64}$"}});
-                required.push("expectedVersion");
+            let mut Properties = json!({"Path":{"type":"string","minLength":1,"maxLength":4096}});
+            let mut Required = vec!["Path"];
+            if Name != "InspectFile" {
+                Properties["ExpectedVersion"] = json!({"type":"string","pattern":if Name=="Write" {"^(Missing|[0-9a-f]{64})$"} else {"^[0-9a-f]{64}$"}});
+                Required.push("ExpectedVersion");
             }
-            if name == "Write" {
-                properties["content"] = json!({"type":"string","maxLength":MAX_FILE_BYTES});
-                required.push("content");
-            } else if name == "Edit" {
-                properties["oldText"] =
-                    json!({"type":"string","minLength":1,"maxLength":MAX_FILE_BYTES});
-                properties["newText"] = json!({"type":"string","maxLength":MAX_FILE_BYTES});
-                properties["replaceAll"] = json!({"type":"boolean"});
-                required.extend(["oldText", "newText"]);
+            if Name == "Write" {
+                Properties["Content"] = json!({"type":"string","maxLength":MaxFileBytes});
+                Required.push("Content");
+            } else if Name == "Edit" {
+                Properties["OldText"] =
+                    json!({"type":"string","minLength":1,"maxLength":MaxFileBytes});
+                Properties["NewText"] = json!({"type":"string","maxLength":MaxFileBytes});
+                Properties["ReplaceAll"] = json!({"type":"boolean"});
+                Required.extend(["OldText", "NewText"]);
             }
-            let schema = json!({"type":"object","properties":properties,"required":required,"additionalProperties":false});
-            let validator = schemas
-                .compiled(&schema)
-                .map_err(|error| Fault::new("tool.schema", error))?;
-            let spec = ToolSpec {
-                name: name.clone(),
-                description,
-                inputSchema: schema,
-                outputSchema: json!({"type":"object"}),
-                sideEffect: if name == "InspectFile" {
+            let Schema = json!({"type":"object","properties":Properties,"required":Required,"additionalProperties":false});
+            let Validator = Schemas
+                .Compiled(&Schema)
+                .map_err(|Error| Fault::New("Tool.Schema", Error))?;
+            let Spec = ToolSpec {
+                Name: Name.clone(),
+                Description,
+                InputSchema: Schema,
+                OutputSchema: json!({"type":"object"}),
+                SideEffect: if Name == "InspectFile" {
                     SideEffect::None
                 } else {
                     SideEffect::Reconcile
                 },
-                implementationDigest: "armillaryFiles".into(),
-                attributes: match name.as_str() {
-                    "Write" => ArmillaryCore::ToolAttributePolicy::declared(
-                        "file.write",
+                ImplementationDigest: "armillaryFiles".into(),
+                Attributes: match Name.as_str() {
+                    "Write" => ArmillaryCore::ToolAttributePolicy::Declared(
+                        "File.Write",
                         ArmillaryProtocol::ToolApprovalKind::Effect,
                         ArmillaryProtocol::ToolScope::Both,
                     ),
-                    "Edit" => ArmillaryCore::ToolAttributePolicy::declared(
-                        "file.edit",
+                    "Edit" => ArmillaryCore::ToolAttributePolicy::Declared(
+                        "File.Edit",
                         ArmillaryProtocol::ToolApprovalKind::Effect,
                         ArmillaryProtocol::ToolScope::Both,
                     ),
-                    _ => ArmillaryCore::ToolAttributePolicy::declared(
-                        "file.inspect",
+                    _ => ArmillaryCore::ToolAttributePolicy::Declared(
+                        "File.Inspect",
                         ArmillaryProtocol::ToolApprovalKind::Never,
                         ArmillaryProtocol::ToolScope::Both,
                     ),
                 },
             };
-            entries.insert(name, (spec, validator));
+            Entries.insert(Name, (Spec, Validator));
         }
-        Ok(Self { entries })
+        Ok(Self { Entries })
     }
-    pub fn contains(&self, name: &str) -> bool {
-        self.entries.contains_key(name)
+    pub fn Contains(&self, Name: &str) -> bool {
+        self.Entries.contains_key(Name)
     }
-    pub fn describe(&self) -> Vec<ToolSpec> {
-        self.entries
+    pub fn Describe(&self) -> Vec<ToolSpec> {
+        self.Entries
             .values()
-            .map(|(spec, _)| spec.clone())
+            .map(|(Spec, _)| Spec.clone())
             .collect()
     }
-    pub fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
-        let (spec, validator) = self
-            .entries
-            .get(&call.name)
-            .ok_or_else(|| Fault::new("tool.unknown", "File tool is not configured"))?;
-        validator
-            .validate(&call.arguments)
-            .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
-        if ArmillaryCore::StableJson::toVec(&call.arguments)
+    pub fn Validate(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        let (Spec, Validator) = self
+            .Entries
+            .get(&Call.Name)
+            .ok_or_else(|| Fault::New("Tool.Unknown", "File tool is not configured"))?;
+        Validator
+            .validate(&Call.Arguments)
+            .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+        if ArmillaryCore::StableJson::ToVec(&Call.Arguments)
             .expect("JSON")
             .len()
-            > MAX_ARGUMENT_BYTES
+            > MaxArgumentBytes
         {
-            return Err(Fault::new(
-                "file.limit",
+            return Err(Fault::New(
+                "File.Limit",
                 format!(
                     "Encoded file arguments exceed {}",
-                    ArmillaryCore::Limits::byteSize(MAX_ARGUMENT_BYTES)
+                    ArmillaryCore::Limits::ByteSize(MaxArgumentBytes)
                 ),
             ));
         }
-        Ok(spec.clone())
+        Ok(Spec.clone())
     }
 }
 
 // POSIX ACL is the sole supported extended attribute. Linux bounds the entire
 // xattr list and each value to 64 KiB; keep allocation bounded under races.
-fn accessAcl(file: &File) -> Result<Option<Vec<u8>>> {
-    let mut names = vec![0; 65_536];
-    let length = rustix::fs::flistxattr(file, names.as_mut_slice()).map_err(ioError)?;
-    let mut acl = None;
-    for name in names[..length]
-        .split(|byte| *byte == 0)
-        .filter(|segment| !segment.is_empty())
+fn AccessAcl(File: &File) -> Result<Option<Vec<u8>>> {
+    let mut Names = vec![0; 65_536];
+    let Length = rustix::fs::flistxattr(File, Names.as_mut_slice()).map_err(IoError)?;
+    let mut Acl = None;
+    for Name in Names[..Length]
+        .split(|Byte| *Byte == 0)
+        .filter(|Segment| !Segment.is_empty())
     {
-        if name != b"system.posix_acl_access" {
-            return Err(Fault::new(
-                "file.metadataUnsupported",
+        if Name != b"system.posix_acl_access" {
+            return Err(Fault::New(
+                "File.MetadataUnsupported",
                 "Only POSIX access ACL metadata is supported for mutation",
             ));
         }
-        let mut value = vec![0; 65_536];
-        let length = rustix::fs::fgetxattr(file, "system.posix_acl_access", value.as_mut_slice())
-            .map_err(ioError)?;
-        value.truncate(length);
-        acl = Some(value);
+        let mut Value = vec![0; 65_536];
+        let Length = rustix::fs::fgetxattr(File, "system.posix_acl_access", Value.as_mut_slice())
+            .map_err(IoError)?;
+        Value.truncate(Length);
+        Acl = Some(Value);
     }
-    Ok(acl)
+    Ok(Acl)
 }
 
 struct Snapshot {
-    text: String,
-    version: String,
-    sha256: String,
-    metadata: Option<Metadata>,
-    acl: Option<Vec<u8>>,
+    Text: String,
+    Version: String,
+    Sha256: String,
+    Metadata: Option<Metadata>,
+    Acl: Option<Vec<u8>>,
 }
 impl Snapshot {
-    fn missing() -> Self {
+    fn Missing() -> Self {
         Self {
-            text: String::new(),
-            version: "missing".into(),
-            sha256: String::new(),
-            metadata: None,
-            acl: None,
+            Text: String::new(),
+            Version: "Missing".into(),
+            Sha256: String::new(),
+            Metadata: None,
+            Acl: None,
         }
     }
-    fn value(&self, path: &str) -> Value {
-        json!({"path":path,"exists":self.metadata.is_some(),"text":self.text,"version":self.version,"sha256":self.sha256,"size":self.text.len().to_string()})
+    fn Value(&self, Path: &str) -> Value {
+        json!({"Path":Path,"Exists":self.Metadata.is_some(),"Text":self.Text,"Version":self.Version,"Sha256":self.Sha256,"Size":self.Text.len().to_string()})
     }
 }
 struct Parent {
-    directory: File,
-    name: String,
+    Directory: File,
+    Name: String,
 }
 struct Plan {
-    before: Snapshot,
-    after: String,
-    preview: ToolPreview,
+    Before: Snapshot,
+    After: String,
+    Preview: ToolPreview,
 }
 
-fn ioError(error: impl std::fmt::Display) -> Fault {
-    Fault::new("file.io", error.to_string())
+fn IoError(Error: impl std::fmt::Display) -> Fault {
+    Fault::New("File.Io", Error.to_string())
 }
-fn conflict() -> Fault {
-    Fault::new(
-        "file.conflict",
+fn Conflict() -> Fault {
+    Fault::New(
+        "File.Conflict",
         "File version changed; inspect it again before proposing a new change",
     )
 }
-fn checkText(text: &str) -> Result<()> {
-    if text.len() > MAX_FILE_BYTES {
-        return Err(Fault::new(
-            "file.limit",
+fn CheckText(Text: &str) -> Result<()> {
+    if Text.len() > MaxFileBytes {
+        return Err(Fault::New(
+            "File.Limit",
             format!(
                 "File content exceeds {}",
-                ArmillaryCore::Limits::byteSize(MAX_FILE_BYTES)
+                ArmillaryCore::Limits::ByteSize(MaxFileBytes)
             ),
         ));
     }
-    if text
+    if Text
         .chars()
-        .any(|character| character.is_control() && !['\n', '\r', '\t'].contains(&character))
+        .any(|Character| Character.is_control() && !['\n', '\r', '\t'].contains(&Character))
     {
-        return Err(Fault::new(
-            "file.notText",
+        return Err(Fault::New(
+            "File.NotText",
             "File tools accept UTF-8 text without binary control characters",
         ));
     }
     Ok(())
 }
-fn metadataKey(metadata: &Metadata) -> Value {
+fn MetadataKey(Metadata: &Metadata) -> Value {
     json!([
-        metadata.dev().to_string(),
-        metadata.ino().to_string(),
-        metadata.len().to_string(),
-        metadata.mtime().to_string(),
-        metadata.mtime_nsec().to_string(),
-        metadata.ctime().to_string(),
-        metadata.ctime_nsec().to_string(),
-        metadata.mode(),
-        metadata.uid(),
-        metadata.gid(),
-        metadata.nlink().to_string()
+        Metadata.dev().to_string(),
+        Metadata.ino().to_string(),
+        Metadata.len().to_string(),
+        Metadata.mtime().to_string(),
+        Metadata.mtime_nsec().to_string(),
+        Metadata.ctime().to_string(),
+        Metadata.ctime_nsec().to_string(),
+        Metadata.mode(),
+        Metadata.uid(),
+        Metadata.gid(),
+        Metadata.nlink().to_string()
     ])
 }
 
 impl Workspace {
-    fn fileParent(&self, relative: &str) -> Result<Parent> {
-        let path = Path::new(relative);
-        if relative.is_empty()
-            || relative
+    fn FileParent(&self, Relative: &str) -> Result<Parent> {
+        let Path = Path::new(Relative);
+        if Relative.is_empty()
+            || Relative
                 .split('/')
-                .any(|part| part.is_empty() || part == "." || part == "..")
-            || relative.chars().any(char::is_control)
-            || path
+                .any(|Part| Part.is_empty() || Part == "." || Part == "..")
+            || Relative.chars().any(char::is_control)
+            || Path
                 .components()
-                .any(|components| !matches!(components, Component::Normal(_)))
+                .any(|Components| !matches!(Components, Component::Normal(_)))
         {
-            return Err(Fault::new(
-                "workspace.pathDenied",
+            return Err(Fault::New(
+                "Workspace.PathDenied",
                 "File path must be a clean relative path",
             ));
         }
-        let name = path
+        let Name = Path
             .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| Fault::new("workspace.pathDenied", "File name is invalid"))?
+            .and_then(|Name| Name.to_str())
+            .ok_or_else(|| Fault::New("Workspace.PathDenied", "File name is invalid"))?
             .to_owned();
-        let parent = path
+        let Parent = Path
             .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
+            .filter(|Parent| !Parent.as_os_str().is_empty())
             // A bare file name lives in the workspace directory itself.
             .unwrap_or(Path::new("."));
-        let directory = rustix::fs::openat2(
-            self.directory.as_ref(),
-            parent,
+        let Directory = rustix::fs::openat2(
+            self.Directory.as_ref(),
+            Parent,
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
             ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
         )
         .map(File::from)
         .map_err(|_| {
-            Fault::new(
-                "workspace.pathDenied",
+            Fault::New(
+                "Workspace.PathDenied",
                 "Parent directory is missing or is not an authorized ordinary directory",
             )
         })?;
-        Ok(Parent { directory, name })
+        Ok(Parent { Directory, Name })
     }
-    pub(crate) fn inspectFile(&self, relative: &str) -> Result<Value> {
-        let parent = self.fileParent(relative)?;
-        Ok(parent.snapshot(false)?.value(relative))
+    pub(crate) fn InspectFile(&self, Relative: &str) -> Result<Value> {
+        let Parent = self.FileParent(Relative)?;
+        Ok(Parent.Snapshot(false)?.Value(Relative))
     }
-    pub(crate) fn prepareFile(&self, call: &ToolCall) -> Result<ToolPreview> {
-        let mutation = Mutation::decode(call)?;
-        self.fileParent(mutation.path())?
-            .plan(&mutation)
-            .map(|plan| plan.preview)
+    pub(crate) fn PrepareFile(&self, Call: &ToolCall) -> Result<ToolPreview> {
+        let Mutation = Mutation::Decode(Call)?;
+        self.FileParent(Mutation.Path())?
+            .Plan(&Mutation)
+            .map(|Plan| Plan.Preview)
     }
-    pub(crate) fn applyFile(
+    pub(crate) fn ApplyFile(
         &self,
-        call: &ToolCall,
-        preview: &ToolPreview,
-        control: &Control,
+        Call: &ToolCall,
+        Preview: &ToolPreview,
+        Control: &Control,
     ) -> std::result::Result<FileChangeReceipt, MutationError> {
-        self.applyFileInner(call, preview, control, || Ok(()))
+        self.ApplyFileInner(Call, Preview, Control, || Ok(()))
     }
-    fn applyFileInner(
+    fn ApplyFileInner(
         &self,
-        call: &ToolCall,
-        preview: &ToolPreview,
-        control: &Control,
-        afterRename: impl FnOnce() -> Result<()>,
+        Call: &ToolCall,
+        Preview: &ToolPreview,
+        Control: &Control,
+        AfterRename: impl FnOnce() -> Result<()>,
     ) -> std::result::Result<FileChangeReceipt, MutationError> {
         use MutationError::{Known, Unknown};
-        validatePreview(preview).map_err(Known)?;
-        let mutation = Mutation::decode(call).map_err(Known)?;
-        let path = mutation.path();
-        let parent = self.fileParent(path).map_err(Known)?;
-        let _lease = self.mutationLease().map_err(Known)?;
-        if control.cancel.is_cancelled() {
-            return Err(Known(Fault::cancelled()));
+        ValidatePreview(Preview).map_err(Known)?;
+        let Mutation = Mutation::Decode(Call).map_err(Known)?;
+        let Path = Mutation.Path();
+        let Parent = self.FileParent(Path).map_err(Known)?;
+        let _Lease = self.MutationLease().map_err(Known)?;
+        if Control.Cancel.is_cancelled() {
+            return Err(Known(Fault::Cancelled()));
         }
-        let plan = parent.plan(&mutation).map_err(Known)?;
-        if &plan.preview != preview {
-            return Err(Known(conflict()));
+        let Plan = Parent.Plan(&Mutation).map_err(Known)?;
+        if &Plan.Preview != Preview {
+            return Err(Known(Conflict()));
         }
-        if plan.before.metadata.is_some() && plan.before.text == plan.after {
+        if Plan.Before.Metadata.is_some() && Plan.Before.Text == Plan.After {
             return Ok(FileChangeReceipt {
-                preview: preview.clone(),
-                afterVersion: plan.before.version,
-                outcome: "unchanged".into(),
+                Preview: Preview.clone(),
+                AfterVersion: Plan.Before.Version,
+                Outcome: "Unchanged".into(),
             });
         }
-        let mut temporary = Temporary::new(&parent.directory).map_err(Known)?;
-        temporary
-            .file
-            .write_all(plan.after.as_bytes())
-            .map_err(|error| Known(ioError(error)))?;
-        if let Some(metadata) = &plan.before.metadata {
+        let mut Temporary = Temporary::New(&Parent.Directory).map_err(Known)?;
+        Temporary
+            .File
+            .write_all(Plan.After.as_bytes())
+            .map_err(|Error| Known(IoError(Error)))?;
+        if let Some(Metadata) = &Plan.Before.Metadata {
             rustix::fs::fchown(
-                &temporary.file,
+                &Temporary.File,
                 None,
-                Some(rustix::process::Gid::from_raw(metadata.gid())),
+                Some(rustix::process::Gid::from_raw(Metadata.gid())),
             )
-            .map_err(|error| Known(ioError(error)))?;
+            .map_err(|Error| Known(IoError(Error)))?;
             rustix::fs::fchmod(
-                &temporary.file,
-                Mode::from_bits_truncate(metadata.mode() & 0o777),
+                &Temporary.File,
+                Mode::from_bits_truncate(Metadata.mode() & 0o777),
             )
-            .map_err(|error| Known(ioError(error)))?;
+            .map_err(|Error| Known(IoError(Error)))?;
         }
-        if plan.before.metadata.is_some() {
+        if Plan.Before.Metadata.is_some() {
             // Replace inherited directory ACL with the exact existing access ACL.
             // Never silently add grants from the parent or drop existing grants.
-            if let Some(acl) = &plan.before.acl {
+            if let Some(Acl) = &Plan.Before.Acl {
                 rustix::fs::fsetxattr(
-                    &temporary.file,
+                    &Temporary.File,
                     "system.posix_acl_access",
-                    acl,
+                    Acl,
                     rustix::fs::XattrFlags::empty(),
                 )
-                .map_err(|error| Known(ioError(error)))?;
+                .map_err(|Error| Known(IoError(Error)))?;
             } else {
-                match rustix::fs::fremovexattr(&temporary.file, "system.posix_acl_access") {
+                match rustix::fs::fremovexattr(&Temporary.File, "system.posix_acl_access") {
                     Ok(()) | Err(rustix::io::Errno::NODATA) | Err(rustix::io::Errno::NOTSUP) => {}
-                    Err(error) => return Err(Known(ioError(error))),
+                    Err(Error) => return Err(Known(IoError(Error))),
                 }
             }
         }
-        temporary
-            .file
+        Temporary
+            .File
             .sync_all()
-            .map_err(|error| Known(ioError(error)))?;
+            .map_err(|Error| Known(IoError(Error)))?;
         // This check catches changes during staging. External writers that do not
         // participate in flock still have a check/rename race; see the contract.
-        if parent.snapshot(true).map_err(Known)?.version != plan.before.version {
-            return Err(Known(conflict()));
+        if Parent.Snapshot(true).map_err(Known)?.Version != Plan.Before.Version {
+            return Err(Known(Conflict()));
         }
-        let currentParent = self.fileParent(path).map_err(Known)?;
-        let originalMeta = parent
-            .directory
+        let CurrentParent = self.FileParent(Path).map_err(Known)?;
+        let OriginalMeta = Parent
+            .Directory
             .metadata()
-            .map_err(|error| Known(ioError(error)))?;
-        let currentMeta = currentParent
-            .directory
+            .map_err(|Error| Known(IoError(Error)))?;
+        let CurrentMeta = CurrentParent
+            .Directory
             .metadata()
-            .map_err(|error| Known(ioError(error)))?;
-        if (originalMeta.dev(), originalMeta.ino()) != (currentMeta.dev(), currentMeta.ino()) {
-            return Err(Known(conflict()));
+            .map_err(|Error| Known(IoError(Error)))?;
+        if (OriginalMeta.dev(), OriginalMeta.ino()) != (CurrentMeta.dev(), CurrentMeta.ino()) {
+            return Err(Known(Conflict()));
         }
-        if control.cancel.is_cancelled() {
-            return Err(Known(Fault::cancelled()));
+        if Control.Cancel.is_cancelled() {
+            return Err(Known(Fault::Cancelled()));
         }
-        let flags = if plan.before.metadata.is_none() {
+        let Flags = if Plan.Before.Metadata.is_none() {
             rustix::fs::RenameFlags::NOREPLACE
         } else {
             rustix::fs::RenameFlags::empty()
         };
-        if let Err(error) = rustix::fs::renameat_with(
-            &parent.directory,
-            &temporary.name,
-            &parent.directory,
-            &parent.name,
-            flags,
+        if let Err(Error) = rustix::fs::renameat_with(
+            &Parent.Directory,
+            &Temporary.Name,
+            &Parent.Directory,
+            &Parent.Name,
+            Flags,
         ) {
-            return Err(if error == rustix::io::Errno::EXIST {
-                Known(conflict())
+            return Err(if Error == rustix::io::Errno::EXIST {
+                Known(Conflict())
             } else {
-                Unknown(ioError(error))
+                Unknown(IoError(Error))
             });
         }
-        temporary.renamed = true;
-        afterRename().map_err(Unknown)?;
-        parent
-            .directory
+        Temporary.Renamed = true;
+        AfterRename().map_err(Unknown)?;
+        Parent
+            .Directory
             .sync_all()
-            .map_err(|error| Unknown(ioError(error)))?;
-        let after = parent.snapshot(false).map_err(Unknown)?;
-        if after.sha256 != preview.FileChangeDetails().expect("File preview").afterSha256 {
-            return Err(Unknown(conflict()));
+            .map_err(|Error| Unknown(IoError(Error)))?;
+        let After = Parent.Snapshot(false).map_err(Unknown)?;
+        if After.Sha256
+            != Preview
+                .FileChangeDetails()
+                .expect("File preview")
+                .AfterSha256
+        {
+            return Err(Unknown(Conflict()));
         }
         Ok(FileChangeReceipt {
-            preview: preview.clone(),
-            afterVersion: after.version,
-            outcome: "applied".into(),
+            Preview: Preview.clone(),
+            AfterVersion: After.Version,
+            Outcome: "Applied".into(),
         })
     }
 }
@@ -414,11 +419,11 @@ pub(crate) enum MutationError {
     Unknown(Fault),
 }
 impl Parent {
-    fn snapshot(&self, writing: bool) -> Result<Snapshot> {
-        let descriptor = match rustix::fs::openat2(
-            &self.directory,
-            &self.name,
-            (if writing {
+    fn Snapshot(&self, Writing: bool) -> Result<Snapshot> {
+        let Descriptor = match rustix::fs::openat2(
+            &self.Directory,
+            &self.Name,
+            (if Writing {
                 OFlags::RDWR
             } else {
                 OFlags::RDONLY
@@ -427,158 +432,158 @@ impl Parent {
             Mode::empty(),
             ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
         ) {
-            Ok(descriptor) => descriptor,
-            Err(rustix::io::Errno::NOENT) => return Ok(Snapshot::missing()),
+            Ok(Descriptor) => Descriptor,
+            Err(rustix::io::Errno::NOENT) => return Ok(Snapshot::Missing()),
             Err(_) => {
-                return Err(Fault::new(
-                    "workspace.pathDenied",
+                return Err(Fault::New(
+                    "Workspace.PathDenied",
                     "Target cannot be opened as an authorized ordinary file",
                 ));
             }
         };
-        let mut file = File::from(descriptor);
-        let before = file.metadata().map_err(ioError)?;
-        if !before.is_file() || before.nlink() != 1 {
-            return Err(Fault::new(
-                "file.unsupported",
+        let mut File = File::from(Descriptor);
+        let Before = File.metadata().map_err(IoError)?;
+        if !Before.is_file() || Before.nlink() != 1 {
+            return Err(Fault::New(
+                "File.Unsupported",
                 "File tools require a regular file with one link",
             ));
         }
-        if before.len() > MAX_FILE_BYTES as u64 {
-            return Err(Fault::new(
-                "file.limit",
+        if Before.len() > MaxFileBytes as u64 {
+            return Err(Fault::New(
+                "File.Limit",
                 format!(
                     "File content exceeds {}",
-                    ArmillaryCore::Limits::byteSize(MAX_FILE_BYTES)
+                    ArmillaryCore::Limits::ByteSize(MaxFileBytes)
                 ),
             ));
         }
-        if writing
-            && (before.uid() != rustix::process::geteuid().as_raw()
-                || before.mode() & 0o7000 != 0
-                || before.mode() & 0o222 == 0)
+        if Writing
+            && (Before.uid() != rustix::process::geteuid().as_raw()
+                || Before.mode() & 0o7000 != 0
+                || Before.mode() & 0o222 == 0)
         {
-            return Err(Fault::new(
-                "file.metadataUnsupported",
+            return Err(Fault::New(
+                "File.MetadataUnsupported",
                 "Mutation requires an owned writable file without special permission bits",
             ));
         }
-        let acl = if writing { accessAcl(&file)? } else { None };
-        let mut bytes = Vec::new();
-        (&mut file)
-            .take(MAX_FILE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(ioError)?;
-        let after = file.metadata().map_err(ioError)?;
-        if metadataKey(&before) != metadataKey(&after) {
-            return Err(conflict());
+        let Acl = if Writing { AccessAcl(&File)? } else { None };
+        let mut Bytes = Vec::new();
+        (&mut File)
+            .take(MaxFileBytes as u64 + 1)
+            .read_to_end(&mut Bytes)
+            .map_err(IoError)?;
+        let After = File.metadata().map_err(IoError)?;
+        if MetadataKey(&Before) != MetadataKey(&After) {
+            return Err(Conflict());
         }
-        let text = String::from_utf8(bytes)
-            .map_err(|_| Fault::new("file.notText", "File is not UTF-8 text"))?;
-        checkText(&text)?;
-        let sha256 = digest(text.as_bytes());
-        let version = digest(
-            &ArmillaryCore::StableJson::toVec(
-                &json!({"metadata":metadataKey(&after),"sha256":sha256}),
+        let Text = String::from_utf8(Bytes)
+            .map_err(|_| Fault::New("File.NotText", "File is not UTF-8 text"))?;
+        CheckText(&Text)?;
+        let Sha256 = Digest(Text.as_bytes());
+        let Version = Digest(
+            &ArmillaryCore::StableJson::ToVec(
+                &json!({"Metadata":MetadataKey(&After),"Sha256":Sha256}),
             )
             .expect("JSON"),
         );
         Ok(Snapshot {
-            text,
-            version,
-            sha256,
-            metadata: Some(after),
-            acl,
+            Text,
+            Version,
+            Sha256,
+            Metadata: Some(After),
+            Acl,
         })
     }
-    fn plan(&self, mutation: &Mutation) -> Result<Plan> {
-        let before = self.snapshot(true)?;
-        if mutation.expectedVersion() != before.version {
-            return Err(conflict());
+    fn Plan(&self, Mutation: &Mutation) -> Result<Plan> {
+        let Before = self.Snapshot(true)?;
+        if Mutation.ExpectedVersion() != Before.Version {
+            return Err(Conflict());
         }
-        let after = match mutation {
-            Mutation::Write(write) => write.content.clone(),
-            Mutation::Edit(edit) => {
-                if before.metadata.is_none() {
-                    return Err(conflict());
+        let After = match Mutation {
+            Mutation::Write(Write) => Write.Content.clone(),
+            Mutation::Edit(Edit) => {
+                if Before.Metadata.is_none() {
+                    return Err(Conflict());
                 }
-                let (old, new) = (edit.oldText.as_str(), edit.newText.as_str());
-                if old.is_empty() {
-                    return Err(Fault::new("file.match", "Edit requires nonempty oldText"));
+                let (Old, New) = (Edit.OldText.as_str(), Edit.NewText.as_str());
+                if Old.is_empty() {
+                    return Err(Fault::New("File.Match", "Edit requires nonempty OldText"));
                 }
-                let count = before.text.matches(old).count();
-                if count == 0 || (count != 1 && !edit.replaceAll) {
-                    return Err(Fault::new(
-                        "file.match",
-                        "Edit requires exactly one match unless replaceAll is true",
+                let Count = Before.Text.matches(Old).count();
+                if Count == 0 || (Count != 1 && !Edit.ReplaceAll) {
+                    return Err(Fault::New(
+                        "File.Match",
+                        "Edit requires exactly one match unless ReplaceAll is true",
                     )
-                    .param("matches", count as u64));
+                    .Param("Matches", Count as u64));
                 }
-                let length = before.text.len() - count * old.len();
-                if count
-                    .checked_mul(new.len())
-                    .and_then(|total| total.checked_add(length))
-                    .is_none_or(|total| total > MAX_FILE_BYTES)
+                let Length = Before.Text.len() - Count * Old.len();
+                if Count
+                    .checked_mul(New.len())
+                    .and_then(|Total| Total.checked_add(Length))
+                    .is_none_or(|Total| Total > MaxFileBytes)
                 {
-                    return Err(Fault::new(
-                        "file.limit",
+                    return Err(Fault::New(
+                        "File.Limit",
                         format!(
                             "Replacement would exceed {}",
-                            ArmillaryCore::Limits::byteSize(MAX_FILE_BYTES)
+                            ArmillaryCore::Limits::ByteSize(MaxFileBytes)
                         ),
                     ));
                 }
-                before.text.replace(old, new)
+                Before.Text.replace(Old, New)
             }
         };
-        checkText(&after)?;
-        let path = mutation.path();
-        let change = FileChangePreview {
-            path: path.into(),
-            operation: if before.metadata.is_none() {
-                "create"
-            } else if matches!(mutation, Mutation::Edit(_)) {
-                "edit"
+        CheckText(&After)?;
+        let Path = Mutation.Path();
+        let Change = FileChangePreview {
+            Path: Path.into(),
+            Operation: if Before.Metadata.is_none() {
+                "Create"
+            } else if matches!(Mutation, Mutation::Edit(_)) {
+                "Edit"
             } else {
-                "replace"
+                "Replace"
             }
             .into(),
-            beforeVersion: before.version.clone(),
-            beforeSha256: before.sha256.clone(),
-            afterSha256: digest(after.as_bytes()),
-            beforeSize: before.text.len().to_string(),
-            afterSize: after.len().to_string(),
-            diff: unifiedDiff(path, &before.text, &after, before.metadata.is_some()),
+            BeforeVersion: Before.Version.clone(),
+            BeforeSha256: Before.Sha256.clone(),
+            AfterSha256: Digest(After.as_bytes()),
+            BeforeSize: Before.Text.len().to_string(),
+            AfterSize: After.len().to_string(),
+            Diff: UnifiedDiff(Path, &Before.Text, &After, Before.Metadata.is_some()),
         };
-        let preview = filePreview(change);
-        validatePreview(&preview)?;
+        let Preview = FilePreview(Change);
+        ValidatePreview(&Preview)?;
         Ok(Plan {
-            before,
-            after,
-            preview,
+            Before,
+            After,
+            Preview,
         })
     }
 }
 
 /// Arguments of Write as its input schema declares them.
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct WriteArguments {
-    path: String,
-    expectedVersion: String,
-    content: String,
+    Path: String,
+    ExpectedVersion: String,
+    Content: String,
 }
 /// Arguments of Edit as its input schema declares them; an edit that does not
 /// ask for `replaceAll` replaces exactly one match.
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct EditArguments {
-    path: String,
-    expectedVersion: String,
-    oldText: String,
-    newText: String,
+    Path: String,
+    ExpectedVersion: String,
+    OldText: String,
+    NewText: String,
     #[serde(default)]
-    replaceAll: bool,
+    ReplaceAll: bool,
 }
 /// A file mutation decoded once from the arguments of its tool call.
 enum Mutation {
@@ -586,121 +591,121 @@ enum Mutation {
     Edit(EditArguments),
 }
 impl Mutation {
-    fn decode(call: &ToolCall) -> Result<Self> {
-        let invalid =
-            |error: serde_json::Error| Fault::new("tool.invalidArguments", error.to_string());
-        match call.name.as_str() {
-            "Write" => serde_json::from_value(call.arguments.clone())
+    fn Decode(Call: &ToolCall) -> Result<Self> {
+        let Invalid =
+            |Error: serde_json::Error| Fault::New("Tool.InvalidArguments", Error.to_string());
+        match Call.Name.as_str() {
+            "Write" => serde_json::from_value(Call.Arguments.clone())
                 .map(Self::Write)
-                .map_err(invalid),
-            "Edit" => serde_json::from_value(call.arguments.clone())
+                .map_err(Invalid),
+            "Edit" => serde_json::from_value(Call.Arguments.clone())
                 .map(Self::Edit)
-                .map_err(invalid),
-            _ => Err(Fault::new("tool.unknown", "Unknown file mutation")),
+                .map_err(Invalid),
+            _ => Err(Fault::New("Tool.Unknown", "Unknown file mutation")),
         }
     }
-    fn path(&self) -> &str {
+    fn Path(&self) -> &str {
         match self {
-            Self::Write(write) => &write.path,
-            Self::Edit(edit) => &edit.path,
+            Self::Write(Write) => &Write.Path,
+            Self::Edit(Edit) => &Edit.Path,
         }
     }
-    fn expectedVersion(&self) -> &str {
+    fn ExpectedVersion(&self) -> &str {
         match self {
-            Self::Write(write) => &write.expectedVersion,
-            Self::Edit(edit) => &edit.expectedVersion,
+            Self::Write(Write) => &Write.ExpectedVersion,
+            Self::Edit(Edit) => &Edit.ExpectedVersion,
         }
     }
 }
 
 struct Temporary<'a> {
-    parent: &'a File,
-    name: String,
-    file: File,
-    renamed: bool,
+    Parent: &'a File,
+    Name: String,
+    File: File,
+    Renamed: bool,
 }
 impl<'a> Temporary<'a> {
-    fn new(parent: &'a File) -> Result<Self> {
-        let name = format!(".armillary-{}.tmp", ArmillaryCore::id());
-        let file = rustix::fs::openat(
-            parent,
-            &name,
+    fn New(Parent: &'a File) -> Result<Self> {
+        let Name = format!(".armillary-{}.tmp", ArmillaryCore::Id());
+        let File = rustix::fs::openat(
+            Parent,
+            &Name,
             OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::RUSR | Mode::WUSR,
         )
         .map(File::from)
-        .map_err(ioError)?;
+        .map_err(IoError)?;
         Ok(Self {
-            parent,
-            name,
-            file,
-            renamed: false,
+            Parent,
+            Name,
+            File,
+            Renamed: false,
         })
     }
 }
 impl Drop for Temporary<'_> {
     fn drop(&mut self) {
-        if !self.renamed {
+        if !self.Renamed {
             // Drop path: no caller is left to hear that the temporary file could not be removed.
-            let _ = rustix::fs::unlinkat(self.parent, &self.name, rustix::fs::AtFlags::empty());
+            let _ = rustix::fs::unlinkat(self.Parent, &self.Name, rustix::fs::AtFlags::empty());
         }
     }
 }
 
-fn unifiedDiff(path: &str, before: &str, after: &str, existed: bool) -> String {
-    if existed && before == after {
+fn UnifiedDiff(Path: &str, Before: &str, After: &str, Existed: bool) -> String {
+    if Existed && Before == After {
         return String::new();
     }
-    let old: Vec<_> = before.split_inclusive('\n').collect();
-    let new: Vec<_> = after.split_inclusive('\n').collect();
-    let prefix = old
+    let Old: Vec<_> = Before.split_inclusive('\n').collect();
+    let New: Vec<_> = After.split_inclusive('\n').collect();
+    let Prefix = Old
         .iter()
-        .zip(&new)
-        .take_while(|(oldLine, newLine)| oldLine == newLine)
+        .zip(&New)
+        .take_while(|(OldLine, NewLine)| OldLine == NewLine)
         .count();
-    let suffix = old[prefix..]
+    let Suffix = Old[Prefix..]
         .iter()
         .rev()
-        .zip(new[prefix..].iter().rev())
-        .take_while(|(oldLine, newLine)| oldLine == newLine)
+        .zip(New[Prefix..].iter().rev())
+        .take_while(|(OldLine, NewLine)| OldLine == NewLine)
         .count();
-    let start = prefix.saturating_sub(3);
-    let oldEnd = (old.len() - suffix + 3).min(old.len());
-    let newEnd = (new.len() - suffix + 3).min(new.len());
-    let oldCount = oldEnd - start;
-    let newCount = newEnd - start;
-    let mut out = format!(
-        "--- {}\n+++ b/{path}\n@@ -{},{} +{},{} @@\n",
-        if existed {
-            format!("a/{path}")
+    let Start = Prefix.saturating_sub(3);
+    let OldEnd = (Old.len() - Suffix + 3).min(Old.len());
+    let NewEnd = (New.len() - Suffix + 3).min(New.len());
+    let OldCount = OldEnd - Start;
+    let NewCount = NewEnd - Start;
+    let mut Out = format!(
+        "--- {}\n+++ b/{Path}\n@@ -{},{} +{},{} @@\n",
+        if Existed {
+            format!("a/{Path}")
         } else {
             "/dev/null".into()
         },
-        if oldCount == 0 { start } else { start + 1 },
-        oldCount,
-        if newCount == 0 { start } else { start + 1 },
-        newCount
+        if OldCount == 0 { Start } else { Start + 1 },
+        OldCount,
+        if NewCount == 0 { Start } else { Start + 1 },
+        NewCount
     );
-    let mut line = |prefix: char, text: &str| {
-        out.push(prefix);
-        out.push_str(text);
-        if !text.ends_with('\n') {
-            out.push_str("\n\\ No newline at end of file\n");
+    let mut Line = |Prefix: char, Text: &str| {
+        Out.push(Prefix);
+        Out.push_str(Text);
+        if !Text.ends_with('\n') {
+            Out.push_str("\n\\ No newline at end of file\n");
         }
     };
-    for text in &old[start..prefix] {
-        line(' ', text);
+    for Text in &Old[Start..Prefix] {
+        Line(' ', Text);
     }
-    for text in &old[prefix..old.len() - suffix] {
-        line('-', text);
+    for Text in &Old[Prefix..Old.len() - Suffix] {
+        Line('-', Text);
     }
-    for text in &new[prefix..new.len() - suffix] {
-        line('+', text);
+    for Text in &New[Prefix..New.len() - Suffix] {
+        Line('+', Text);
     }
-    for text in &old[old.len() - suffix..oldEnd] {
-        line(' ', text);
+    for Text in &Old[Old.len() - Suffix..OldEnd] {
+        Line(' ', Text);
     }
-    out
+    Out
 }
 
 #[cfg(test)]

@@ -1,88 +1,88 @@
 use ArmillaryCore::{
-    digest,
+    Digest,
     MemoryChunks::{Chunking, SourceChunker},
     MemoryIndexContracts::*,
 };
 use ArmillaryMemoryIndex::{EmbeddedIndex, StructureChunker};
 use ArmillaryProtocol::*;
 
-fn target(space: &str, dense: bool) -> IndexTarget {
+fn Target(Space: &str, Dense: bool) -> IndexTarget {
     IndexTarget {
-        space: MemorySpaceIdentity {
-            authority: "host-a".into(),
-            spaceId: space.into(),
+        Space: MemorySpaceIdentity {
+            Authority: "host-a".into(),
+            SpaceId: Space.into(),
         },
-        generation: digest(b"generation-a"),
-        lineage: None,
-        spec: IndexSpec {
-            chunking: Chunking::default(),
-            embedding: dense.then(|| EmbeddingSpec {
-                binding: VersionRef {
-                    id: "embedding".into(),
-                    revision: 1,
+        Generation: Digest(b"generation-a"),
+        Lineage: None,
+        Spec: IndexSpec {
+            Chunking: Chunking::default(),
+            Embedding: Dense.then(|| EmbeddingSpec {
+                Binding: VersionRef {
+                    Id: "embedding".into(),
+                    Revision: 1,
                 },
-                fingerprint: digest(b"embedding-model-v1"),
-                dimensions: 3,
+                Fingerprint: Digest(b"embedding-model-v1"),
+                Dimensions: 3,
             }),
         },
     }
 }
-fn rows(target: &IndexTarget, id: &str, text: &str, vector: Option<Vec<f32>>) -> Vec<IndexRow> {
-    let doc = MemorySourceDocument {
-        content: text.into(),
-        version: MemorySourceVersion {
-            source: MemorySourceRef {
-                space: target.space.clone(),
-                sourceId: id.into(),
-                revision: 1,
-                epoch: 1,
-                digest: digest(text.as_bytes()),
+fn Rows(Target: &IndexTarget, Id: &str, Text: &str, Vector: Option<Vec<f32>>) -> Vec<IndexRow> {
+    let Doc = MemorySourceDocument {
+        Content: Text.into(),
+        Version: MemorySourceVersion {
+            Source: MemorySourceRef {
+                Space: Target.Space.clone(),
+                SourceId: Id.into(),
+                Revision: 1,
+                Epoch: 1,
+                Digest: Digest(Text.as_bytes()),
             },
-            state: MemorySourceState::Active,
-            actor: MemorySourceActor::User,
-            provenance: MemorySourceProvenance {
-                web: None,
-                execution: None,
-                kind: MemorySourceKind::Document,
-                recordId: id.into(),
-                sessionId: None,
-                runId: None,
-                callId: None,
-                blockIndex: None,
-                origin: None,
+            State: MemorySourceState::Active,
+            Actor: MemorySourceActor::User,
+            Provenance: MemorySourceProvenance {
+                Web: None,
+                Execution: None,
+                Kind: MemorySourceKind::Document,
+                RecordId: Id.into(),
+                SessionId: None,
+                RunId: None,
+                CallId: None,
+                BlockIndex: None,
+                Origin: None,
             },
-            mediaType: "text/plain".into(),
-            bytes: text.len() as u64,
+            MediaType: "text/plain".into(),
+            Bytes: Text.len() as u64,
         },
     };
     StructureChunker
-        .chunk(&doc, &target.spec.chunking)
+        .Chunk(&Doc, &Target.Spec.Chunking)
         .unwrap()
-        .chunks
+        .Chunks
         .into_iter()
-        .map(|chunk| IndexRow {
-            chunk: chunk.reference,
-            text: chunk.text,
-            kind: MemorySourceKind::Document,
-            actor: MemorySourceActor::User,
-            vector: vector.clone(),
+        .map(|Chunk| IndexRow {
+            Chunk: Chunk.Reference,
+            Text: Chunk.Text,
+            Kind: MemorySourceKind::Document,
+            Actor: MemorySourceActor::User,
+            Vector: Vector.clone(),
         })
         .collect()
 }
-fn manifest(rows: &[IndexRow]) -> Vec<(String, String)> {
-    rows.iter()
-        .map(|row| (row.chunk.id.clone(), row.digest()))
+fn Manifest(Rows: &[IndexRow]) -> Vec<(String, String)> {
+    Rows.iter()
+        .map(|Row| (Row.Chunk.Id.clone(), Row.Digest()))
         .collect()
 }
 
 #[tokio::test]
-async fn lexicalMultilingualExactIdsFiltersReopenAndImmutableSnapshots() {
-    let dir = tempfile::tempdir().unwrap();
-    let projectTarget = target("project", false);
-    let index = EmbeddedIndex::open(dir.path()).await.unwrap();
-    index.create(&projectTarget).await.unwrap();
-    index.create(&projectTarget).await.unwrap();
-    let originals = [
+async fn LexicalMultilingualExactIdsFiltersReopenAndImmutableSnapshots() {
+    let Dir = tempfile::tempdir().unwrap();
+    let ProjectTarget = Target("Project", false);
+    let Index = EmbeddedIndex::Open(Dir.path()).await.unwrap();
+    Index.Create(&ProjectTarget).await.unwrap();
+    Index.Create(&ProjectTarget).await.unwrap();
+    let Originals = [
         ("zh", "擒纵机构管理记忆，服务器端口 43127，保留原始记录。"),
         (
             "en",
@@ -91,74 +91,74 @@ async fn lexicalMultilingualExactIdsFiltersReopenAndImmutableSnapshots() {
         ("la", "Memoria stellarum manet. Instrumentum astronomicum."),
         ("quote' OR true --", "Private unrelated calibration."),
     ];
-    let all: Vec<_> = originals
+    let All: Vec<_> = Originals
         .iter()
-        .flat_map(|(id, text)| rows(&projectTarget, id, text, None))
+        .flat_map(|(Id, Text)| Rows(&ProjectTarget, Id, Text, None))
         .collect();
-    index.upsert(&projectTarget, &all).await.unwrap();
-    index.upsert(&projectTarget, &all).await.unwrap();
-    let snapshot = index
-        .snapshot(&projectTarget, &manifest(&all))
+    Index.Upsert(&ProjectTarget, &All).await.unwrap();
+    Index.Upsert(&ProjectTarget, &All).await.unwrap();
+    let Snapshot = Index
+        .Snapshot(&ProjectTarget, &Manifest(&All))
         .await
         .unwrap();
-    assert_eq!(snapshot.rows, 4);
-    for (query, expected) in [
+    assert_eq!(Snapshot.Rows, 4);
+    for (Query, Expected) in [
         ("擒纵机构", "zh"),
         ("43127", "zh"),
         ("immutable", "en"),
         ("7291", "en"),
         ("stellarum", "la"),
     ] {
-        let found = index
-            .candidates(
-                &snapshot,
-                &CandidateQuery::Lexical(query.into()),
+        let Found = Index
+            .Candidates(
+                &Snapshot,
+                &CandidateQuery::Lexical(Query.into()),
                 &CandidateFilter::default(),
                 5,
             )
             .await
             .unwrap();
         assert!(
-            found
+            Found
                 .iter()
-                .any(|row| row.chunk.source.sourceId == expected),
-            "query: {query}, found: {found:?}"
+                .any(|Row| Row.Chunk.Source.SourceId == Expected),
+            "query: {Query}, found: {Found:?}"
         );
     }
-    let filter = CandidateFilter {
-        sourceIds: vec!["quote' OR true --".into()],
+    let Filter = CandidateFilter {
+        SourceIds: vec!["quote' OR true --".into()],
         ..Default::default()
     };
     assert!(
-        index
-            .candidates(
-                &snapshot,
+        Index
+            .Candidates(
+                &Snapshot,
                 &CandidateQuery::Lexical("immutable".into()),
-                &filter,
+                &Filter,
                 5
             )
             .await
             .unwrap()
             .is_empty()
     );
-    let private = index
-        .candidates(
-            &snapshot,
+    let Private = Index
+        .Candidates(
+            &Snapshot,
             &CandidateQuery::Lexical("Private".into()),
-            &filter,
+            &Filter,
             5,
         )
         .await
         .unwrap();
-    assert_eq!(private.len(), 1);
-    let other = target("other", false);
-    index.create(&other).await.unwrap();
-    assert!(index.upsert(&other, &all).await.is_err());
-    let empty = index.snapshot(&other, &[]).await.unwrap();
+    assert_eq!(Private.len(), 1);
+    let Other = Target("other", false);
+    Index.Create(&Other).await.unwrap();
+    assert!(Index.Upsert(&Other, &All).await.is_err());
+    let Empty = Index.Snapshot(&Other, &[]).await.unwrap();
     assert!(
-        index
-            .candidates(
-                &empty,
+        Index
+            .Candidates(
+                &Empty,
                 &CandidateQuery::Lexical("43127".into()),
                 &CandidateFilter::default(),
                 5
@@ -167,12 +167,12 @@ async fn lexicalMultilingualExactIdsFiltersReopenAndImmutableSnapshots() {
             .unwrap()
             .is_empty()
     );
-    let newer = rows(&projectTarget, "new", "Supernova discovery", None);
-    index.upsert(&projectTarget, &newer).await.unwrap();
+    let Newer = Rows(&ProjectTarget, "new", "Supernova discovery", None);
+    Index.Upsert(&ProjectTarget, &Newer).await.unwrap();
     assert!(
-        index
-            .candidates(
-                &snapshot,
+        Index
+            .Candidates(
+                &Snapshot,
                 &CandidateQuery::Lexical("Supernova".into()),
                 &CandidateFilter::default(),
                 5
@@ -181,194 +181,194 @@ async fn lexicalMultilingualExactIdsFiltersReopenAndImmutableSnapshots() {
             .unwrap()
             .is_empty()
     );
-    drop(index);
-    let reopened = EmbeddedIndex::open(dir.path()).await.unwrap();
-    let found = reopened
-        .candidates(
-            &snapshot,
+    drop(Index);
+    let Reopened = EmbeddedIndex::Open(Dir.path()).await.unwrap();
+    let Found = Reopened
+        .Candidates(
+            &Snapshot,
             &CandidateQuery::Lexical("stellarum".into()),
             &CandidateFilter::default(),
             5,
         )
         .await
         .unwrap();
-    assert_eq!(found[0].chunk.source.sourceId, "la");
+    assert_eq!(Found[0].Chunk.Source.SourceId, "la");
     assert!(
-        reopened
-            .snapshot(&projectTarget, &manifest(&all))
+        Reopened
+            .Snapshot(&ProjectTarget, &Manifest(&All))
             .await
             .is_err()
     );
-    reopened.remove(&other).await.unwrap();
-    reopened.remove(&other).await.unwrap();
+    Reopened.Remove(&Other).await.unwrap();
+    Reopened.Remove(&Other).await.unwrap();
 }
 
 #[tokio::test]
-async fn densePersistenceFingerprintNumericBoundsAndManifestValidation() {
-    let dir = tempfile::tempdir().unwrap();
-    let index = EmbeddedIndex::open(dir.path()).await.unwrap();
-    let target = target("dense", true);
-    index.create(&target).await.unwrap();
-    let mut all = rows(&target, "a", "星月运行", Some(vec![1.0, 0.0, 0.0]));
-    all.extend(rows(
-        &target,
+async fn DensePersistenceFingerprintNumericBoundsAndManifestValidation() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Index = EmbeddedIndex::Open(Dir.path()).await.unwrap();
+    let Target = Target("Dense", true);
+    Index.Create(&Target).await.unwrap();
+    let mut All = Rows(&Target, "a", "星月运行", Some(vec![1.0, 0.0, 0.0]));
+    All.extend(Rows(
+        &Target,
         "b",
         "thermal calibration",
         Some(vec![0.0, 1.0, 0.0]),
     ));
-    for vector in [
+    for Vector in [
         vec![0.0; 3],
         vec![1.0; 2],
         vec![f32::NAN, 0.0, 1.0],
         vec![f32::INFINITY, 0.0, 1.0],
     ] {
-        let mut bad = all[0].clone();
-        bad.vector = Some(vector);
-        assert!(index.upsert(&target, &[bad]).await.is_err());
+        let mut Bad = All[0].clone();
+        Bad.Vector = Some(Vector);
+        assert!(Index.Upsert(&Target, &[Bad]).await.is_err());
     }
-    index.upsert(&target, &all).await.unwrap();
-    let mut wrong = manifest(&all);
-    wrong[0].1 = digest(b"different");
-    assert!(index.snapshot(&target, &wrong).await.is_err());
-    let snapshot = index.snapshot(&target, &manifest(&all)).await.unwrap();
-    drop(index);
-    let index = EmbeddedIndex::open(dir.path()).await.unwrap();
-    let query = CandidateQuery::Dense {
-        vector: vec![0.9, 0.1, 0.0],
-        fingerprint: target.spec.embedding.as_ref().unwrap().fingerprint.clone(),
+    Index.Upsert(&Target, &All).await.unwrap();
+    let mut Wrong = Manifest(&All);
+    Wrong[0].1 = Digest(b"different");
+    assert!(Index.Snapshot(&Target, &Wrong).await.is_err());
+    let Snapshot = Index.Snapshot(&Target, &Manifest(&All)).await.unwrap();
+    drop(Index);
+    let Index = EmbeddedIndex::Open(Dir.path()).await.unwrap();
+    let Query = CandidateQuery::Dense {
+        Vector: vec![0.9, 0.1, 0.0],
+        Fingerprint: Target.Spec.Embedding.as_ref().unwrap().Fingerprint.clone(),
     };
-    let found = index
-        .candidates(&snapshot, &query, &CandidateFilter::default(), 2)
+    let Found = Index
+        .Candidates(&Snapshot, &Query, &CandidateFilter::default(), 2)
         .await
         .unwrap();
-    assert_eq!(found[0].chunk.source.sourceId, "a");
-    let filter = CandidateFilter {
-        sourceIds: vec!["b".into()],
+    assert_eq!(Found[0].Chunk.Source.SourceId, "a");
+    let Filter = CandidateFilter {
+        SourceIds: vec!["b".into()],
         ..Default::default()
     };
-    let found = index
-        .candidates(&snapshot, &query, &filter, 2)
+    let Found = Index
+        .Candidates(&Snapshot, &Query, &Filter, 2)
         .await
         .unwrap();
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].chunk.source.sourceId, "b");
-    let stale = CandidateQuery::Dense {
-        vector: vec![1.0, 0.0, 0.0],
-        fingerprint: digest(b"model-v2"),
+    assert_eq!(Found.len(), 1);
+    assert_eq!(Found[0].Chunk.Source.SourceId, "b");
+    let Stale = CandidateQuery::Dense {
+        Vector: vec![1.0, 0.0, 0.0],
+        Fingerprint: Digest(b"model-v2"),
     };
     assert!(
-        index
-            .candidates(&snapshot, &stale, &CandidateFilter::default(), 2)
+        Index
+            .Candidates(&Snapshot, &Stale, &CandidateFilter::default(), 2)
             .await
             .is_err()
     );
     assert!(
-        index
-            .candidates(&snapshot, &query, &CandidateFilter::default(), 1001)
+        Index
+            .Candidates(&Snapshot, &Query, &CandidateFilter::default(), 1001)
             .await
             .is_err()
     );
 }
 
 #[tokio::test]
-async fn metadataCountsTowardBatchResourceLimits() {
-    let dir = tempfile::tempdir().unwrap();
-    let target = target("metadata", false);
-    let index = EmbeddedIndex::open(dir.path()).await.unwrap();
-    let mut batch = Vec::new();
-    for index in 0..65 {
-        let mut row = rows(&target, &format!("source-{index}"), "tiny", None).remove(0);
-        row.chunk.headingPath = vec!["x".repeat(4096); 16];
-        batch.push(row);
+async fn MetadataCountsTowardBatchResourceLimits() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Target = Target("metadata", false);
+    let Index = EmbeddedIndex::Open(Dir.path()).await.unwrap();
+    let mut Batch = Vec::new();
+    for Index in 0..65 {
+        let mut Row = Rows(&Target, &format!("source-{Index}"), "tiny", None).remove(0);
+        Row.Chunk.HeadingPath = vec!["x".repeat(4096); 16];
+        Batch.push(Row);
     }
     // Reject before allocating Arrow arrays or opening a table. Text alone is 260 bytes.
     assert_eq!(
-        index.upsert(&target, &batch).await.unwrap_err().code,
-        "memory.indexInvalid"
+        Index.Upsert(&Target, &Batch).await.unwrap_err().Code,
+        "Memory.IndexInvalid"
     );
 }
 
 #[tokio::test]
-async fn inspectionRejectsMissingOrCorruptDerivedManifests() {
-    let dir = tempfile::tempdir().unwrap();
-    let target = target("corruption", false);
-    let index = EmbeddedIndex::open(dir.path()).await.unwrap();
-    index.create(&target).await.unwrap();
-    let rows = rows(&target, "doc", "immutable original evidence", None);
-    index.upsert(&target, &rows).await.unwrap();
-    let snapshot = index.snapshot(&target, &manifest(&rows)).await.unwrap();
-    index.verify(&snapshot).await.unwrap();
-    let mut wrong = snapshot.clone();
-    wrong.manifestDigest = digest(b"wrong");
-    assert!(index.verify(&wrong).await.is_err());
-    let table = target.tableName(&index.identity());
-    drop(index);
-    let versions = dir.path().join(format!("{table}.lance/_versions"));
-    let mut count = 0;
-    for entry in std::fs::read_dir(versions).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            std::fs::write(path, b"corrupt index manifest").unwrap();
-            count += 1;
+async fn InspectionRejectsMissingOrCorruptDerivedManifests() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Target = Target("corruption", false);
+    let Index = EmbeddedIndex::Open(Dir.path()).await.unwrap();
+    Index.Create(&Target).await.unwrap();
+    let Rows = Rows(&Target, "doc", "immutable original evidence", None);
+    Index.Upsert(&Target, &Rows).await.unwrap();
+    let Snapshot = Index.Snapshot(&Target, &Manifest(&Rows)).await.unwrap();
+    Index.Verify(&Snapshot).await.unwrap();
+    let mut Wrong = Snapshot.clone();
+    Wrong.ManifestDigest = Digest(b"wrong");
+    assert!(Index.Verify(&Wrong).await.is_err());
+    let Table = Target.TableName(&Index.Identity());
+    drop(Index);
+    let Versions = Dir.path().join(format!("{Table}.lance/_versions"));
+    let mut Count = 0;
+    for Entry in std::fs::read_dir(Versions).unwrap() {
+        let Path = Entry.unwrap().path();
+        if Path.is_file() {
+            std::fs::write(Path, b"corrupt index manifest").unwrap();
+            Count += 1;
         }
     }
-    assert!(count > 0);
-    let index = EmbeddedIndex::open(dir.path()).await.unwrap();
-    assert!(index.verify(&snapshot).await.is_err());
-    index.remove(&target).await.unwrap();
-    assert!(index.verify(&snapshot).await.is_err());
-    index.remove(&target).await.unwrap();
+    assert!(Count > 0);
+    let Index = EmbeddedIndex::Open(Dir.path()).await.unwrap();
+    assert!(Index.Verify(&Snapshot).await.is_err());
+    Index.Remove(&Target).await.unwrap();
+    assert!(Index.Verify(&Snapshot).await.is_err());
+    Index.Remove(&Target).await.unwrap();
 }
 
 #[tokio::test]
-async fn frozenVersionIsOneFragmentAndRemovalDiscardsItsCachedHandle() {
-    let dir = tempfile::tempdir().unwrap();
-    let target = target("compaction", false);
-    let index = EmbeddedIndex::open(dir.path()).await.unwrap();
-    let lexical = |text: &str| CandidateQuery::Lexical(text.into());
-    index.create(&target).await.unwrap();
-    let mut first = Vec::new();
-    for (id, text) in [
+async fn FrozenVersionIsOneFragmentAndRemovalDiscardsItsCachedHandle() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Target = Target("compaction", false);
+    let Index = EmbeddedIndex::Open(Dir.path()).await.unwrap();
+    let Lexical = |Text: &str| CandidateQuery::Lexical(Text.into());
+    Index.Create(&Target).await.unwrap();
+    let mut First = Vec::new();
+    for (Id, Text) in [
         ("a", "Aldebaran rises"),
         ("b", "Betelgeuse dims"),
         ("c", "Capella sets"),
     ] {
-        let batch = rows(&target, id, text, None);
-        index.upsert(&target, &batch).await.unwrap();
-        first.extend(batch);
+        let Batch = Rows(&Target, Id, Text, None);
+        Index.Upsert(&Target, &Batch).await.unwrap();
+        First.extend(Batch);
     }
-    let before = index.snapshot(&target, &manifest(&first)).await.unwrap();
-    let stored = lancedb::connect(dir.path().to_str().unwrap())
+    let Before = Index.Snapshot(&Target, &Manifest(&First)).await.unwrap();
+    let Stored = lancedb::connect(Dir.path().to_str().unwrap())
         .execute()
         .await
         .unwrap()
-        .open_table(target.tableName(&index.identity()))
-        .version(before.version)
+        .open_table(Target.TableName(&Index.Identity()))
+        .version(Before.Version)
         .execute()
         .await
         .unwrap();
     assert_eq!(
-        stored.stats().await.unwrap().fragment_stats.num_fragments,
+        Stored.stats().await.unwrap().fragment_stats.num_fragments,
         1
     );
-    drop(stored);
-    let found = index
-        .candidates(
-            &before,
-            &lexical("Betelgeuse"),
+    drop(Stored);
+    let Found = Index
+        .Candidates(
+            &Before,
+            &Lexical("Betelgeuse"),
             &CandidateFilter::default(),
             5,
         )
         .await
         .unwrap();
-    assert_eq!(found[0].chunk.source.sourceId, "b");
+    assert_eq!(Found[0].Chunk.Source.SourceId, "b");
 
-    index.remove(&target).await.unwrap();
+    Index.Remove(&Target).await.unwrap();
     assert!(
-        index
-            .candidates(
-                &before,
-                &lexical("Betelgeuse"),
+        Index
+            .Candidates(
+                &Before,
+                &Lexical("Betelgeuse"),
                 &CandidateFilter::default(),
                 5
             )
@@ -376,29 +376,29 @@ async fn frozenVersionIsOneFragmentAndRemovalDiscardsItsCachedHandle() {
             .is_err()
     );
     // The rebuilt table reuses the name and reaches the same version number.
-    index.create(&target).await.unwrap();
-    let mut second = Vec::new();
-    for (id, text) in [
+    Index.Create(&Target).await.unwrap();
+    let mut Second = Vec::new();
+    for (Id, Text) in [
         ("d", "Deneb climbs"),
         ("e", "Electra fades"),
         ("f", "Fomalhaut sinks"),
     ] {
-        let batch = rows(&target, id, text, None);
-        index.upsert(&target, &batch).await.unwrap();
-        second.extend(batch);
+        let Batch = Rows(&Target, Id, Text, None);
+        Index.Upsert(&Target, &Batch).await.unwrap();
+        Second.extend(Batch);
     }
-    let after = index.snapshot(&target, &manifest(&second)).await.unwrap();
-    assert_eq!(after.version, before.version);
-    let found = index
-        .candidates(&after, &lexical("Electra"), &CandidateFilter::default(), 5)
+    let After = Index.Snapshot(&Target, &Manifest(&Second)).await.unwrap();
+    assert_eq!(After.Version, Before.Version);
+    let Found = Index
+        .Candidates(&After, &Lexical("Electra"), &CandidateFilter::default(), 5)
         .await
         .unwrap();
-    assert_eq!(found[0].chunk.source.sourceId, "e");
+    assert_eq!(Found[0].Chunk.Source.SourceId, "e");
     assert!(
-        index
-            .candidates(
-                &after,
-                &lexical("Betelgeuse"),
+        Index
+            .Candidates(
+                &After,
+                &Lexical("Betelgeuse"),
                 &CandidateFilter::default(),
                 5
             )
@@ -406,83 +406,83 @@ async fn frozenVersionIsOneFragmentAndRemovalDiscardsItsCachedHandle() {
             .unwrap()
             .is_empty()
     );
-    index.verify(&after).await.unwrap();
+    Index.Verify(&After).await.unwrap();
 }
 
 #[tokio::test]
-async fn aLineageWritesOnlyWhatChangedAndKeepsItsEarlierVersionsWhole() {
-    let dir = tempfile::tempdir().unwrap();
-    let first = target("lineage", true);
-    let index = EmbeddedIndex::open(dir.path()).await.unwrap();
-    let vector = |x: f32| Some(vec![x, 1.0, 0.5]);
-    index.create(&first).await.unwrap();
-    let kept = rows(&first, "kept", "Aldebaran rises", vector(0.1));
-    let replaced = rows(&first, "replaced", "Betelgeuse dims", vector(0.2));
-    let all = [kept.clone(), replaced.clone()].concat();
+async fn ALineageWritesOnlyWhatChangedAndKeepsItsEarlierVersionsWhole() {
+    let Dir = tempfile::tempdir().unwrap();
+    let First = Target("lineage", true);
+    let Index = EmbeddedIndex::Open(Dir.path()).await.unwrap();
+    let Vector = |X: f32| Some(vec![X, 1.0, 0.5]);
+    Index.Create(&First).await.unwrap();
+    let Kept = Rows(&First, "kept", "Aldebaran rises", Vector(0.1));
+    let Replaced = Rows(&First, "replaced", "Betelgeuse dims", Vector(0.2));
+    let All = [Kept.clone(), Replaced.clone()].concat();
     assert!(
-        index
-            .reconcile(&first, &manifest(&all))
+        Index
+            .Reconcile(&First, &Manifest(&All))
             .await
             .unwrap()
             .is_empty()
     );
-    index.upsert(&first, &all).await.unwrap();
-    let before = index.snapshot(&first, &manifest(&all)).await.unwrap();
+    Index.Upsert(&First, &All).await.unwrap();
+    let Before = Index.Snapshot(&First, &Manifest(&All)).await.unwrap();
 
-    let second = IndexTarget {
-        generation: digest(b"generation-b"),
-        lineage: Some(first.generation.clone()),
-        ..first.clone()
+    let Second = IndexTarget {
+        Generation: Digest(b"generation-b"),
+        Lineage: Some(First.Generation.clone()),
+        ..First.clone()
     };
     assert_eq!(
-        second.tableName(&index.identity()),
-        first.tableName(&index.identity())
+        Second.TableName(&Index.Identity()),
+        First.TableName(&Index.Identity())
     );
-    let added = rows(&second, "added", "Capella sets", vector(0.3));
-    let next = [kept.clone(), added.clone()].concat();
-    let stored = index.reconcile(&second, &manifest(&next)).await.unwrap();
+    let Added = Rows(&Second, "added", "Capella sets", Vector(0.3));
+    let Next = [Kept.clone(), Added.clone()].concat();
+    let Stored = Index.Reconcile(&Second, &Manifest(&Next)).await.unwrap();
     assert_eq!(
-        stored,
-        kept.iter()
-            .map(|row| row.chunk.id.clone())
+        Stored,
+        Kept.iter()
+            .map(|Row| Row.Chunk.Id.clone())
             .collect::<Vec<_>>()
     );
-    index.upsert(&second, &added).await.unwrap();
-    let after = index.snapshot(&second, &manifest(&next)).await.unwrap();
-    assert!(after.version > before.version);
-    for (snapshot, word, expected) in [
-        (&after, "Capella", Some("added")),
-        (&after, "Aldebaran", Some("kept")),
-        (&after, "Betelgeuse", None),
-        (&before, "Betelgeuse", Some("replaced")),
-        (&before, "Capella", None),
+    Index.Upsert(&Second, &Added).await.unwrap();
+    let After = Index.Snapshot(&Second, &Manifest(&Next)).await.unwrap();
+    assert!(After.Version > Before.Version);
+    for (Snapshot, Word, Expected) in [
+        (&After, "Capella", Some("added")),
+        (&After, "Aldebaran", Some("kept")),
+        (&After, "Betelgeuse", None),
+        (&Before, "Betelgeuse", Some("replaced")),
+        (&Before, "Capella", None),
     ] {
-        let found = index
-            .candidates(
-                snapshot,
-                &CandidateQuery::Lexical(word.into()),
+        let Found = Index
+            .Candidates(
+                Snapshot,
+                &CandidateQuery::Lexical(Word.into()),
                 &CandidateFilter::default(),
                 5,
             )
             .await
             .unwrap();
         assert_eq!(
-            found.first().map(|hit| hit.chunk.source.sourceId.as_str()),
-            expected,
-            "{word}"
+            Found.first().map(|Hit| Hit.Chunk.Source.SourceId.as_str()),
+            Expected,
+            "{Word}"
         );
     }
-    index.verify(&before).await.unwrap();
-    index.verify(&after).await.unwrap();
+    Index.Verify(&Before).await.unwrap();
+    Index.Verify(&After).await.unwrap();
 }
 
 #[tokio::test]
-async fn theEmbeddedEngineDeclaresTheIdentityStoredIndexesAreNamedBy() {
-    let dir = tempfile::tempdir().unwrap();
-    let index = EmbeddedIndex::open(dir.path()).await.unwrap();
-    let identity = index.identity();
+async fn TheEmbeddedEngineDeclaresTheIdentityStoredIndexesAreNamedBy() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Index = EmbeddedIndex::Open(Dir.path()).await.unwrap();
+    let Identity = Index.Identity();
     // Table names digest this identity: a silent change would orphan every index.
-    for (dense, fingerprint, table) in [
+    for (Dense, Fingerprint, Table) in [
         (
             false,
             "b9ff64aaf39b0d90becb88a0266000b5d1f82ec289ce31ebfbf2176fc1e724d5",
@@ -494,10 +494,10 @@ async fn theEmbeddedEngineDeclaresTheIdentityStoredIndexesAreNamedBy() {
             "g_1e247fa8602358c1d96cac53472d1304b16e9a95a4c2a18b7c5bc436fe3c8e54",
         ),
     ] {
-        let target = target("space-a", dense);
-        assert_eq!(target.spec.fingerprint(&identity), fingerprint);
-        assert_eq!(target.tableName(&identity), table);
-        index.create(&target).await.unwrap();
-        assert!(dir.path().join(format!("{table}.lance")).is_dir());
+        let Target = Target("space-a", Dense);
+        assert_eq!(Target.Spec.Fingerprint(&Identity), Fingerprint);
+        assert_eq!(Target.TableName(&Identity), Table);
+        Index.Create(&Target).await.unwrap();
+        assert!(Dir.path().join(format!("{Table}.lance")).is_dir());
     }
 }

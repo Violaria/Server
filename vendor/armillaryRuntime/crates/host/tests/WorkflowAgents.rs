@@ -2,7 +2,7 @@
 mod ModelRoutes;
 #[path = "WorkflowAgents/Effects.rs"]
 mod WorkflowEffects;
-use ArmillaryCore::id;
+use ArmillaryCore::Id;
 use ArmillaryHost::{Host, HostConfig};
 use ArmillaryProtocol::*;
 use axum::{Json, Router, extract::State, http::header, response::IntoResponse, routing::post};
@@ -11,275 +11,275 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Semaphore};
 
 struct Backend {
-    requests: Mutex<Vec<Value>>,
-    gate: Semaphore,
+    Requests: Mutex<Vec<Value>>,
+    Gate: Semaphore,
 }
 impl Default for Backend {
     fn default() -> Self {
         Self {
-            requests: Mutex::new(Vec::new()),
-            gate: Semaphore::new(0),
+            Requests: Mutex::new(Vec::new()),
+            Gate: Semaphore::new(0),
         }
     }
 }
-async fn chat(State(backend): State<Arc<Backend>>, Json(body): Json<Value>) -> impl IntoResponse {
-    backend.requests.lock().await.push(body.clone());
-    let messages = body["messages"].as_array().unwrap();
-    let last = messages.last().unwrap();
-    let first = messages
+async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> impl IntoResponse {
+    Backend.Requests.lock().await.push(Body.clone());
+    let Messages = Body["Messages"].as_array().unwrap();
+    let Last = Messages.last().unwrap();
+    let First = Messages
         .iter()
-        .find(|message| message["role"] == "user")
-        .unwrap()["content"]
+        .find(|Message| Message["Role"] == "User")
+        .unwrap()["Content"]
         .as_str()
         .unwrap();
-    let mut calls = vec![];
-    let text;
-    if body["model"] == "root" {
-        if last["role"] == "tool" {
-            text = "Submitted".to_owned();
+    let mut Calls = vec![];
+    let Text;
+    if Body["Model"] == "root" {
+        if Last["Role"] == "Tool" {
+            Text = "Submitted".to_owned();
         } else {
-            text = String::new();
-            calls.push(json!({"index":0,"id":"launch","type":"function","function":{"name":"StartJob","arguments":json!({"kind":"escapement","input":{"workflow":"flow","input":{}}}).to_string()}}));
+            Text = String::new();
+            Calls.push(json!({"Index":0,"Id":"Launch","type":"function","function":{"Name":"StartJob","Arguments":json!({"Kind":"Escapement","Input":{"Workflow":"flow","Input":{}}}).to_string()}}));
         }
     } else {
-        if first == "blocked" || first == "pause" {
-            backend.gate.acquire().await.unwrap().forget();
+        if First == "Blocked" || First == "pause" {
+            Backend.Gate.acquire().await.unwrap().forget();
         }
-        let count = messages
+        let Count = Messages
             .iter()
-            .filter(|message| message["role"] == "assistant")
+            .filter(|Message| Message["Role"] == "Assistant")
             .count();
-        if first == "crash" && count > 0 {
-            backend.gate.acquire().await.unwrap().forget();
+        if First == "crash" && Count > 0 {
+            Backend.Gate.acquire().await.unwrap().forget();
         }
-        let rounds = if first == "accepted-once" {
+        let Rounds = if First == "accepted-once" {
             0
-        } else if first == "pages" {
+        } else if First == "pages" {
             5
         } else {
             1
         };
-        if count < rounds {
-            text = String::new();
-            calls.push(json!({"index":0,"id":format!("read-{count}"),"type":"function","function":{"name":if first == "denied" {"Write"} else {"Read"},"arguments":json!({"path":"input.txt"}).to_string()}}));
-            if first == "effect" {
-                calls[0]["function"]["name"] = json!("Write");
-                calls[0]["function"]["arguments"]=json!(json!({"path":"agent.txt","expectedVersion":"missing","content":"agent effect"}).to_string());
+        if Count < Rounds {
+            Text = String::new();
+            Calls.push(json!({"Index":0,"Id":format!("read-{Count}"),"type":"function","function":{"Name":if First == "Denied" {"Write"} else {"Read"},"Arguments":json!({"Path":"input.txt"}).to_string()}}));
+            if First == "Effect" {
+                Calls[0]["function"]["Name"] = json!("Write");
+                Calls[0]["function"]["Arguments"]=json!(json!({"Path":"agent.txt","ExpectedVersion":"missing","Content":"agent effect"}).to_string());
             }
-            if first == "partial" {
-                calls.push(json!({"index":1,"id":"pending","type":"function","function":{"name":"CallCapability","arguments":json!({"binding":"slow","input":{"texts":["pause"]}}).to_string()}}));
+            if First == "Partial" {
+                Calls.push(json!({"Index":1,"Id":"Pending","type":"function","function":{"Name":"CallCapability","Arguments":json!({"Binding":"slow","Input":{"Texts":["pause"]}}).to_string()}}));
             }
         } else {
-            text = if first == "accepted-once" {
+            Text = if First == "accepted-once" {
                 "accepted gateway result".to_owned()
             } else {
-                messages
+                Messages
                     .iter()
-                    .filter(|message| message["role"] == "tool")
-                    .map(|message| message["content"].as_str().unwrap())
+                    .filter(|Message| Message["Role"] == "Tool")
+                    .map(|Message| Message["Content"].as_str().unwrap())
                     .collect::<Vec<_>>()
                     .join("\n")
             };
         }
     }
-    let delta = if calls.is_empty() {
-        json!({"content":text})
+    let Delta = if Calls.is_empty() {
+        json!({"Content":Text})
     } else {
-        json!({"tool_calls":calls})
+        json!({"tool_calls":Calls})
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":delta,"finish_reason":if calls.is_empty(){"stop"}else{"tool_calls"}}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Calls.is_empty(){"Stop"}else{"tool_calls"}}]}),
             json!({"choices":[],"usage":{"completion_tokens":7}})
         ),
     )
 }
-async fn embed(State(backend): State<Arc<Backend>>, Json(body): Json<Value>) -> Json<Value> {
-    backend
-        .requests
+async fn Embed(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> Json<Value> {
+    Backend
+        .Requests
         .lock()
         .await
-        .push(json!({"embedding":true}));
-    backend.gate.acquire().await.unwrap().forget();
-    Json(json!({"model":body["model"],"data":[{"index":0,"embedding":[1.0,2.0]}]}))
+        .push(json!({"Embedding":true}));
+    Backend.Gate.acquire().await.unwrap().forget();
+    Json(json!({"Model":Body["Model"],"Data":[{"Index":0,"Embedding":[1.0,2.0]}]}))
 }
-fn node(name: &str, kind: &str, input: Value, config: Value) -> Value {
-    json!({"id":name,"kind":kind,"config":config,"input":input,"dependsOn":[],"timeoutSeconds":30,"maxAttempts":3})
+fn Node(Name: &str, Kind: &str, Input: Value, Config: Value) -> Value {
+    json!({"Id":Name,"Kind":Kind,"Config":Config,"Input":Input,"DependsOn":[],"TimeoutSeconds":30,"MaxAttempts":3})
 }
-fn agent(input: &str) -> Value {
-    node(
-        "agent",
-        "agent",
-        json!(input),
-        json!({"model":"helper","prompt":"review","tools":["Read"],"maxTurns":8,"maxOutputTokens":2048,"maxTokensPerTurn":128}),
+fn Agent(Input: &str) -> Value {
+    Node(
+        "Agent",
+        "Agent",
+        json!(Input),
+        json!({"Model":"helper","Prompt":"Review","Tools":["Read"],"MaxTurns":8,"MaxOutputTokens":2048,"MaxTokensPerTurn":128}),
     )
 }
 struct Fixture {
-    dir: tempfile::TempDir,
-    host: Arc<Host>,
-    backend: Arc<Backend>,
-    _task: tokio::task::JoinHandle<()>,
+    Dir: tempfile::TempDir,
+    Host: Arc<Host>,
+    Backend: Arc<Backend>,
+    _Task: tokio::task::JoinHandle<()>,
 }
 impl Fixture {
-    async fn new(nodes: Vec<Value>) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("input.txt"), "persisted original 星").unwrap();
-        let backend = Arc::new(Backend::default());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let serverState = backend.clone();
-        let task = tokio::spawn(async move {
+    async fn New(Nodes: Vec<Value>) -> Self {
+        let Dir = tempfile::tempdir().unwrap();
+        std::fs::write(Dir.path().join("input.txt"), "persisted original 星").unwrap();
+        let Backend = Arc::new(Backend::default());
+        let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+        let ServerState = Backend.clone();
+        let Task = tokio::spawn(async move {
             axum::serve(
-                listener,
+                Listener,
                 Router::new()
-                    .route("/v1/chat/completions", post(chat))
-                    .route("/v1/embeddings", post(embed))
-                    .with_state(serverState),
+                    .route("/v1/chat/completions", post(Chat))
+                    .route("/v1/embeddings", post(Embed))
+                    .with_state(ServerState),
             )
             .await
             .unwrap();
         });
-        let config:HostConfig = serde_json::from_value(json!({"toolDescriptions":{"Write":"Write a versioned file.","Edit":"Edit a versioned file."},"capabilityDescription":"Invoke a bound capability.","dataDir":dir.path().join("data"),"workspaces":{"work":dir.path()},"jobs":{"workflowDescription":"Submit a workflow.","maxConcurrent":2,"maxActivePerSession":4,"descriptions":{"StartJob":"Submit.","GetJob":"Inspect.","CancelJob":"Cancel."}}})).unwrap();
-        let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+        let Config:HostConfig = serde_json::from_value(json!({"toolDescriptions":{"Write":"Write a versioned file.","Edit":"Edit a versioned file."},"capabilityDescription":"Invoke a bound capability.","DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"Jobs":{"workflowDescription":"Submit a workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit.","GetJob":"Inspect.","CancelJob":"Cancel."}}})).unwrap();
+        let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        for name in ["root", "helper"] {
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":name,"revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":name,"maxConcurrency":2,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":name,"revision":1,"instance":{"id":name,"revision":1},"providerModel":name,"parameters":{},"contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
+        for Name in ["root", "helper"] {
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":Name,"Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":Name,"MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":Name,"Revision":1,"Instance":{"Id":Name,"Revision":1},"ProviderModel":Name,"Parameters":{},"ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
         }
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner,
-            "prompts",
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner,
+            "Prompts",
             0,
-            json!({"id":"review","revision":1,"content":"Configured review prompt.","variables":[]}),
+            json!({"Id":"Review","Revision":1,"Content":"Configured review prompt.","Variables":[]}),
         )
         .await
         .unwrap();
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "workflows",0,json!({"id":"flow","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":nodes,"output":{"$step":nodes[0]["id"],"pointer":""},"maxConcurrent":2,"timeoutSeconds":120})).await.unwrap();
-        crate::ModelRoutes::single(&host.store, "root", 1).await;
-        crate::ModelRoutes::single(&host.store, "helper", 1).await;
-        let mut recipe = json!({"id":"r","revision":1,"modelRoute":{"id":"root","revision":1},"modelRoutes":[{"modelBinding":{"id":"helper","revision":1},"route":{"id":"helper","revision":1}}],"modelBindings":{"helper":{"id":"helper","revision":1}},"workflowBindings":{"flow":{"id":"flow","revision":1}},"prompts":{"system":{"mode":"none"},"review":{"mode":"reference","reference":{"id":"review","revision":1}}},"permissions":{"allowedTools":["Read","StartJob","GetJob","CancelJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":8,"maxOutputTokens":4096,"timeoutSeconds":30}});
-        if nodes
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows",0,json!({"Id":"flow","Revision":1,"InputSchema":{"type":"object"},"OutputSchema":{},"Nodes":Nodes,"Output":{"$Step":Nodes[0]["Id"],"Pointer":""},"MaxConcurrent":2,"TimeoutSeconds":120})).await.unwrap();
+        crate::ModelRoutes::Single(&Host.Store, "root", 1).await;
+        crate::ModelRoutes::Single(&Host.Store, "helper", 1).await;
+        let mut Recipe = json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"root","Revision":1},"ModelRoutes":[{"ModelBinding":{"Id":"helper","Revision":1},"Route":{"Id":"helper","Revision":1}}],"ModelBindings":{"helper":{"Id":"helper","Revision":1}},"WorkflowBindings":{"flow":{"Id":"flow","Revision":1}},"Prompts":{"System":{"Mode":"None"},"review":{"Mode":"Reference","Reference":{"Id":"Review","Revision":1}}},"Permissions":{"AllowedTools":["Read","StartJob","GetJob","CancelJob"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"TimeoutSeconds":30}});
+        if Nodes
             .iter()
-            .any(|node| node["kind"] == "toolWithEffects" || node["kind"] == "agentWithEffects")
+            .any(|Node| Node["Kind"] == "ToolWithEffects" || Node["Kind"] == "AgentWithEffects")
         {
-            recipe["permissions"]["allowedTools"]
+            Recipe["Permissions"]["AllowedTools"]
                 .as_array_mut()
                 .unwrap()
                 .extend([json!("Write"), json!("Edit")]);
-            recipe["permissions"]["requireApproval"]
+            Recipe["Permissions"]["RequireApproval"]
                 .as_array_mut()
                 .unwrap()
                 .extend([json!("Write"), json!("Edit")]);
         }
-        if nodes.iter().any(|node| node["input"] == "partial") {
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"slow","revision":1,"driver":"OpenAI-Embeddings","endpoint":endpoint,"resourceGroup":"slow","maxConcurrency":1,"parameters":{}})).await.unwrap();
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "capabilities",0,json!({"id":"text.embedding","revision":1,"version":"1.0.0","inputSchema":{"type":"object","required":["texts"]},"outputSchema":{"type":"object","required":["vectors","dimensions"]},"parametersSchema":{"type":"object","additionalProperties":false},"streaming":false,"sideEffect":"none"})).await.unwrap();
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "capabilityBindings",0,json!({"id":"slow","revision":1,"capability":{"id":"text.embedding","revision":1},"instance":{"id":"slow","revision":1},"model":"fixture","parameters":{},"timeoutSeconds":30,"maxOutputBytes":4096})).await.unwrap();
-            recipe["capabilityBindings"] = json!({"slow":{"id":"slow","revision":1}});
-            recipe["permissions"]["allowedTools"]
+        if Nodes.iter().any(|Node| Node["Input"] == "Partial") {
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"slow","Revision":1,"Driver":"OpenAI-Embeddings","Endpoint":Endpoint,"ResourceGroup":"slow","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Capabilities",0,json!({"Id":"Text.Embedding","Revision":1,"Version":"1.0.0","InputSchema":{"type":"object","required":["Texts"]},"OutputSchema":{"type":"object","required":["Vectors","Dimensions"]},"ParametersSchema":{"type":"object","additionalProperties":false},"Streaming":false,"SideEffect":"None"})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"slow","Revision":1,"Capability":{"Id":"Text.Embedding","Revision":1},"Instance":{"Id":"slow","Revision":1},"Model":"Fixture","Parameters":{},"TimeoutSeconds":30,"MaxOutputBytes":4096})).await.unwrap();
+            Recipe["CapabilityBindings"] = json!({"slow":{"Id":"slow","Revision":1}});
+            Recipe["Permissions"]["AllowedTools"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!("CallCapability"));
         }
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "memorySpaces",0,json!({"id":"parent-memory","revision":1,"store":"sqliteMemory","retriever":"textMemory","namespace":"parent","workspaceIds":["work"],"maxDocumentBytes":131072,"maxTotalBytes":16777216,"maxDocuments":1024})).await.unwrap();
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "prompts",0,json!({"id":"memory","revision":1,"content":"PRIVATE MAIN AGENT MEMORY INSTRUCTIONS","variables":[]})).await.unwrap();
-        recipe["memory"] = json!({"bindings":{"project":{"space":{"id":"parent-memory","revision":1},"writable":false}},"indexMaxLines":200,"indexMaxBytes":25000});
-        recipe["prompts"]["memory"] =
-            json!({"mode":"reference","reference":{"id":"memory","revision":1}});
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 0, recipe)
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "MemorySpaces",0,json!({"Id":"parent-memory","Revision":1,"Store":"SqliteMemory","Retriever":"TextMemory","Namespace":"Parent","WorkspaceIds":["work"],"MaxDocumentBytes":131072,"MaxTotalBytes":16777216,"MaxDocuments":1024})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Prompts",0,json!({"Id":"memory","Revision":1,"Content":"PRIVATE MAIN AGENT MEMORY INSTRUCTIONS","Variables":[]})).await.unwrap();
+        Recipe["Memory"] = json!({"Bindings":{"Project":{"Space":{"Id":"parent-memory","Revision":1},"Writable":false}},"IndexMaxLines":200,"IndexMaxBytes":25000});
+        Recipe["Prompts"]["Memory"] =
+            json!({"Mode":"Reference","Reference":{"Id":"memory","Revision":1}});
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, Recipe)
             .await
             .unwrap();
         Self {
-            dir,
-            host,
-            backend,
-            _task: task,
+            Dir,
+            Host,
+            Backend,
+            _Task: Task,
         }
     }
-    async fn session(&self) -> ArmillaryCore::Result<SessionView> {
-        self.host
-            .createSession(
+    async fn Session(&self) -> ArmillaryCore::Result<SessionView> {
+        self.Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
                 SessionCreate {
-                    anonymous: None,
-                    approvalMode: None,
-                    worktree: None,
-                    model: None,
-                    controls: None,
-                    recipe: VersionRef {
-                        id: "r".into(),
-                        revision: 1,
+                    Anonymous: None,
+                    ApprovalMode: None,
+                    Worktree: None,
+                    Model: None,
+                    Controls: None,
+                    Recipe: VersionRef {
+                        Id: "r".into(),
+                        Revision: 1,
                     }
                     .into(),
-                    workspaceId: "work".into(),
+                    WorkspaceId: "work".into(),
                 },
             )
             .await
     }
-    async fn launch(&self) -> (String, String) {
-        let session = self.session().await.unwrap().id;
-        let run = self
-            .host
-            .startRun(
+    async fn Launch(&self) -> (String, String) {
+        let Session = self.Session().await.unwrap().Id;
+        let Run = self
+            .Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
-                &id(),
+                &Session,
+                &Id(),
                 RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "launch".into(),
-                    attemptOf: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "Launch".into(),
+                    AttemptOf: None,
+                    Attachments: None,
                 },
             )
             .await
             .unwrap();
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let snapshot = self
-                    .host
-                    .snapshot(&ArmillaryHost::Caller::LocalOwner, &session)
+                let Snapshot = self
+                    .Host
+                    .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session)
                     .await
                     .unwrap();
-                for approval in
-                    snapshot["approvals"]
+                for Approval in
+                    Snapshot["Approvals"]
                         .as_array()
                         .unwrap()
                         .iter()
-                        .filter(|approval| {
-                            approval["status"] == "pending" && approval["workflow"].is_null()
+                        .filter(|Approval| {
+                            Approval["Status"] == "Pending" && Approval["Workflow"].is_null()
                         })
                 {
-                    assert!(approval["preview"]["job"]["prepared"]["nodeDependencies"].is_object());
-                    self.host
-                        .decidePreparedApproval(
+                    assert!(Approval["Preview"]["Job"]["Prepared"]["NodeDependencies"].is_object());
+                    self.Host
+                        .DecidePreparedApproval(
                             &ArmillaryHost::Caller::LocalOwner,
-                            approval["id"].as_str().unwrap(),
-                            "approve",
-                            approval["preview"]["digest"].as_str(),
+                            Approval["Id"].as_str().unwrap(),
+                            "Approve",
+                            Approval["Preview"]["Digest"].as_str(),
                         )
                         .await
                         .unwrap();
                 }
                 if self
-                    .host
-                    .run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+                    .Host
+                    .Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
                     .await
                     .unwrap()
-                    .state
+                    .State
                     == RunState::Completed
                 {
-                    let jobs = self
-                        .host
-                        .jobs(&ArmillaryHost::Caller::LocalOwner, &session, None)
+                    let Jobs = self
+                        .Host
+                        .Jobs(&ArmillaryHost::Caller::LocalOwner, &Session, None)
                         .await
                         .unwrap();
-                    return (session, jobs.items[0].id.clone());
+                    return (Session, Jobs.Items[0].Id.clone());
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -287,50 +287,50 @@ impl Fixture {
         .await
         .unwrap()
     }
-    async fn wait(&self, session: &str, jobId: &str, want: JobState) -> JobView {
-        let result = tokio::time::timeout(Duration::from_secs(10), async {
+    async fn Wait(&self, Session: &str, JobId: &str, Want: JobState) -> JobView {
+        let Result = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let job = self
-                    .host
-                    .job(&ArmillaryHost::Caller::LocalOwner, session, jobId)
+                let Job = self
+                    .Host
+                    .Job(&ArmillaryHost::Caller::LocalOwner, Session, JobId)
                     .await
                     .unwrap();
-                if job.summary.state == want {
-                    return job;
+                if Job.Summary.State == Want {
+                    return Job;
                 }
                 assert!(
                     matches!(
-                        job.summary.state,
+                        Job.Summary.State,
                         JobState::Queued | JobState::Running | JobState::Waiting
                     ),
-                    "{job:?}"
+                    "{Job:?}"
                 );
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await;
-        match result {
-            Ok(job) => job,
-            Err(error) => panic!(
-                "waiting for {want:?}: {error:?}; current={:?}",
-                self.host
-                    .job(&ArmillaryHost::Caller::LocalOwner, session, jobId)
+        match Result {
+            Ok(Job) => Job,
+            Err(Error) => panic!(
+                "waiting for {Want:?}: {Error:?}; current={:?}",
+                self.Host
+                    .Job(&ArmillaryHost::Caller::LocalOwner, Session, JobId)
                     .await
             ),
         }
     }
-    async fn sampled(&self, count: usize) {
+    async fn Sampled(&self, Count: usize) {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 if self
-                    .backend
-                    .requests
+                    .Backend
+                    .Requests
                     .lock()
                     .await
                     .iter()
-                    .filter(|request| request["model"] == "helper")
+                    .filter(|Request| Request["Model"] == "helper")
                     .count()
-                    >= count
+                    >= Count
                 {
                     return;
                 }
@@ -338,96 +338,96 @@ impl Fixture {
             }
         })
         .await
-        .unwrap_or_else(|error| panic!("timed out awaiting helper request {count}: {error:?}"));
+        .unwrap_or_else(|Error| panic!("timed out awaiting helper request {Count}: {Error:?}"));
     }
 }
 
 #[tokio::test]
-async fn agentAndToolNodesPinDependenciesAndKeepTranscriptsPrivate() {
-    let fixture = Fixture::new(vec![
-        agent("ordinary"),
-        node(
-            "read",
-            "tool",
-            json!({"path":"input.txt"}),
-            json!({"tool":"Read"}),
+async fn AgentAndToolNodesPinDependenciesAndKeepTranscriptsPrivate() {
+    let Fixture = Fixture::New(vec![
+        Agent("ordinary"),
+        Node(
+            "Read",
+            "Tool",
+            json!({"Path":"input.txt"}),
+            json!({"Tool":"Read"}),
         ),
     ])
     .await;
-    let (sessionId, jobId) = fixture.launch().await;
-    let done = fixture.wait(&sessionId, &jobId, JobState::Completed).await;
-    let steps = done.workflowSteps.as_ref().unwrap();
-    let output = steps
+    let (SessionId, JobId) = Fixture.Launch().await;
+    let Done = Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
+    let Steps = Done.WorkflowSteps.as_ref().unwrap();
+    let Output = Steps
         .iter()
-        .find(|step| step.nodeId == "agent")
+        .find(|Step| Step.NodeId == "Agent")
         .unwrap()
-        .output
+        .Output
         .as_ref()
         .unwrap();
     assert!(
-        output["text"]
+        Output["Text"]
             .as_str()
             .unwrap()
             .contains("persisted original")
     );
-    assert_eq!(output["turns"], 2);
-    assert_eq!(output["chargedTokens"], 14);
-    assert_eq!(output["artifacts"].as_array().unwrap().len(), 1);
-    let page = fixture
-        .host
-        .workflowActivities(
+    assert_eq!(Output["Turns"], 2);
+    assert_eq!(Output["ChargedTokens"], 14);
+    assert_eq!(Output["Artifacts"].as_array().unwrap().len(), 1);
+    let Page = Fixture
+        .Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            "agent",
+            &SessionId,
+            &JobId,
+            "Agent",
             0,
         )
         .await
         .unwrap();
-    assert_eq!(page.items.len(), 3);
+    assert_eq!(Page.Items.len(), 3);
     assert!(
-        page.items
+        Page.Items
             .iter()
-            .all(|activity| activity.state == WorkflowActivityState::Completed)
+            .all(|Activity| Activity.State == WorkflowActivityState::Completed)
     );
-    ArmillaryProtocol::ValidateDocument("WorkflowActivityPage", &json!(page)).unwrap();
+    ArmillaryProtocol::ValidateDocument("WorkflowActivityPage", &json!(Page)).unwrap();
     assert_eq!(
-        fixture
-            .host
-            .workflowActivities(
+        Fixture
+            .Host
+            .WorkflowActivities(
                 &ArmillaryHost::Caller::LocalOwner,
-                &sessionId,
-                &jobId,
-                "read",
+                &SessionId,
+                &JobId,
+                "Read",
                 0
             )
             .await
             .unwrap()
-            .items
+            .Items
             .len(),
         1
     );
-    let other = fixture.session().await.unwrap();
+    let Other = Fixture.Session().await.unwrap();
     assert!(
-        fixture
-            .host
-            .workflowActivities(
+        Fixture
+            .Host
+            .WorkflowActivities(
                 &ArmillaryHost::Caller::LocalOwner,
-                &other.id,
-                &jobId,
-                "agent",
+                &Other.Id,
+                &JobId,
+                "Agent",
                 0
             )
             .await
             .is_err()
     );
     assert!(
-        fixture
-            .host
-            .workflowActivities(
+        Fixture
+            .Host
+            .WorkflowActivities(
                 &ArmillaryHost::Caller::LocalOwner,
-                &sessionId,
-                &jobId,
+                &SessionId,
+                &JobId,
                 "agent/../read",
                 0
             )
@@ -435,383 +435,383 @@ async fn agentAndToolNodesPinDependenciesAndKeepTranscriptsPrivate() {
             .is_err()
     );
     assert!(
-        fixture
-            .host
-            .workflowActivities(
+        Fixture
+            .Host
+            .WorkflowActivities(
                 &ArmillaryHost::Caller::LocalOwner,
-                &sessionId,
-                &jobId,
-                "agent",
+                &SessionId,
+                &JobId,
+                "Agent",
                 u64::MAX
             )
             .await
             .is_err()
     );
-    let parent = fixture
-        .host
-        .snapshot(&ArmillaryHost::Caller::LocalOwner, &sessionId)
+    let Parent = Fixture
+        .Host
+        .Snapshot(&ArmillaryHost::Caller::LocalOwner, &SessionId)
         .await
         .unwrap();
     assert!(
-        !parent["messages"]
+        !Parent["Messages"]
             .to_string()
             .contains("persisted original")
     );
-    let requests = fixture.backend.requests.lock().await;
-    for request in requests
+    let Requests = Fixture.Backend.Requests.lock().await;
+    for Request in Requests
         .iter()
-        .filter(|request| request["model"] == "helper")
+        .filter(|Request| Request["Model"] == "helper")
     {
         assert_eq!(
-            request["messages"][0]["content"],
+            Request["Messages"][0]["Content"],
             "Configured review prompt."
         );
-        assert!(!request.to_string().contains("PRIVATE MAIN AGENT MEMORY"));
-        assert!(!request.to_string().contains("memoryContext"));
-        assert_eq!(request["tools"].as_array().unwrap().len(), 1);
-        assert_eq!(request["tools"][0]["function"]["name"], "Read");
+        assert!(!Request.to_string().contains("PRIVATE MAIN AGENT MEMORY"));
+        assert!(!Request.to_string().contains("memoryContext"));
+        assert_eq!(Request["Tools"].as_array().unwrap().len(), 1);
+        assert_eq!(Request["Tools"][0]["function"]["Name"], "Read");
     }
-    drop(requests);
-    fixture.host.stop().await;
+    drop(Requests);
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn activitiesPaginateAndToolDenialsAreRecordedWithoutEffects() {
-    let fixture = Fixture::new(vec![agent("pages")]).await;
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.wait(&sessionId, &jobId, JobState::Completed).await;
-    let first = fixture
-        .host
-        .workflowActivities(
+async fn ActivitiesPaginateAndToolDenialsAreRecordedWithoutEffects() {
+    let Fixture = Fixture::New(vec![Agent("pages")]).await;
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
+    let First = Fixture
+        .Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            "agent",
+            &SessionId,
+            &JobId,
+            "Agent",
             0,
         )
         .await
         .unwrap();
-    assert_eq!(first.items.len(), 8);
-    assert!(!first.complete);
-    let second = fixture
-        .host
-        .workflowActivities(
+    assert_eq!(First.Items.len(), 8);
+    assert!(!First.Complete);
+    let Second = Fixture
+        .Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            "agent",
-            first.nextCursor.parse().unwrap(),
+            &SessionId,
+            &JobId,
+            "Agent",
+            First.NextCursor.parse().unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(second.items.len(), 3);
-    assert!(second.complete);
+    assert_eq!(Second.Items.len(), 3);
+    assert!(Second.Complete);
     assert!(
-        second.items[0].sequence.parse::<u64>().unwrap() > first.nextCursor.parse::<u64>().unwrap()
+        Second.Items[0].Sequence.parse::<u64>().unwrap() > First.NextCursor.parse::<u64>().unwrap()
     );
-    fixture.host.stop().await;
-    let fixture = Fixture::new(vec![agent("denied")]).await;
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.wait(&sessionId, &jobId, JobState::Completed).await;
-    let page = fixture
-        .host
-        .workflowActivities(
+    Fixture.Host.Stop().await;
+    let Fixture = Fixture::New(vec![Agent("Denied")]).await;
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
+    let Page = Fixture
+        .Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            "agent",
+            &SessionId,
+            &JobId,
+            "Agent",
             0,
         )
         .await
         .unwrap();
-    assert_eq!(page.items[1].result.as_ref().unwrap()["isError"], true);
+    assert_eq!(Page.Items[1].Result.as_ref().unwrap()["IsError"], true);
     assert_eq!(
-        std::fs::read_to_string(fixture.dir.path().join("input.txt")).unwrap(),
+        std::fs::read_to_string(Fixture.Dir.path().join("input.txt")).unwrap(),
         "persisted original 星"
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn rejectsUnknownModelsPromptsToolsAndExpandedBudgetsAtSessionBinding() {
-    for (key, value) in [
-        ("model", json!("missing")),
-        ("prompt", json!("missing")),
-        ("tools", json!(["StartJob"])),
-        ("tools", json!(["Write"])),
+async fn RejectsUnknownModelsPromptsToolsAndExpandedBudgetsAtSessionBinding() {
+    for (Key, Value) in [
+        ("Model", json!("missing")),
+        ("Prompt", json!("missing")),
+        ("Tools", json!(["StartJob"])),
+        ("Tools", json!(["Write"])),
         ("maxTurns", json!(9)),
         ("maxOutputTokens", json!(8192)),
         ("maxTokensPerTurn", json!(2048)),
     ] {
-        let mut node = agent("ordinary");
-        node["config"][key] = value;
-        let fixture = Fixture::new(vec![node]).await;
-        assert!(fixture.session().await.is_err(), "{key}");
-        fixture.host.stop().await;
+        let mut Node = Agent("ordinary");
+        Node["Config"][Key] = Value;
+        let Fixture = Fixture::New(vec![Node]).await;
+        assert!(Fixture.Session().await.is_err(), "{Key}");
+        Fixture.Host.Stop().await;
     }
 }
 
 #[tokio::test]
-async fn pauseBlocksToolDispatchAndCancelPropagatesToSampling() {
-    let fixture = Fixture::new(vec![agent("pause")]).await;
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.sampled(1).await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &sessionId, "pause")
+async fn PauseBlocksToolDispatchAndCancelPropagatesToSampling() {
+    let Fixture = Fixture::New(vec![Agent("pause")]).await;
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Sampled(1).await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &SessionId, "pause")
         .await
         .unwrap();
-    fixture.backend.gate.add_permits(1);
+    Fixture.Backend.Gate.add_permits(1);
     tokio::time::sleep(Duration::from_millis(150)).await;
-    let page = fixture
-        .host
-        .workflowActivities(
+    let Page = Fixture
+        .Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            "agent",
+            &SessionId,
+            &JobId,
+            "Agent",
             0,
         )
         .await
         .unwrap();
-    assert_eq!(page.items.len(), 1);
-    assert_eq!(page.items[0].state, WorkflowActivityState::Completed);
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &sessionId, "resume")
+    assert_eq!(Page.Items.len(), 1);
+    assert_eq!(Page.Items[0].State, WorkflowActivityState::Completed);
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &SessionId, "resume")
         .await
         .unwrap();
-    fixture.sampled(2).await;
-    fixture
-        .host
-        .cancelJob(&ArmillaryHost::Caller::LocalOwner, &sessionId, &jobId)
+    Fixture.Sampled(2).await;
+    Fixture
+        .Host
+        .CancelJob(&ArmillaryHost::Caller::LocalOwner, &SessionId, &JobId)
         .await
         .unwrap();
-    fixture.wait(&sessionId, &jobId, JobState::Cancelled).await;
-    let page = fixture
-        .host
-        .workflowActivities(
+    Fixture.Wait(&SessionId, &JobId, JobState::Cancelled).await;
+    let Page = Fixture
+        .Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            "agent",
+            &SessionId,
+            &JobId,
+            "Agent",
             0,
         )
         .await
         .unwrap();
     assert_eq!(
-        page.items.last().unwrap().state,
+        Page.Items.last().unwrap().State,
         WorkflowActivityState::Interrupted
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn interruptedSamplingKeepsReservationsAndPinnedConfiguration() {
-    let mut node = agent("blocked");
-    node["config"]["maxTurns"] = json!(1);
-    let mut fixture = Fixture::new(vec![node]).await;
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.sampled(1).await;
-    let before = fixture
-        .host
-        .store
-        .sessionSnapshot(&sessionId)
+async fn InterruptedSamplingKeepsReservationsAndPinnedConfiguration() {
+    let mut Node = Agent("Blocked");
+    Node["Config"]["MaxTurns"] = json!(1);
+    let mut Fixture = Fixture::New(vec![Node]).await;
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Sampled(1).await;
+    let Before = Fixture
+        .Host
+        .Store
+        .SessionSnapshot(&SessionId)
         .await
         .unwrap();
-    fixture.host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings",1,json!({"id":"helper","revision":2,"instance":{"id":"helper","revision":1},"providerModel":"replacement","parameters":{},"contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
-    let config = fixture.host.config.clone();
-    fixture.host.stop().await;
-    drop(fixture.host);
-    fixture.host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    Fixture.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",1,json!({"Id":"helper","Revision":2,"Instance":{"Id":"helper","Revision":1},"ProviderModel":"replacement","Parameters":{},"ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+    let Config = Fixture.Host.Config.clone();
+    Fixture.Host.Stop().await;
+    drop(Fixture.Host);
+    Fixture.Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .host
-            .store
-            .sessionSnapshot(&sessionId)
+        Fixture
+            .Host
+            .Store
+            .SessionSnapshot(&SessionId)
             .await
             .unwrap(),
-        before
+        Before
     );
-    fixture
-        .host
-        .resumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &sessionId, &jobId)
+    Fixture
+        .Host
+        .ResumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &SessionId, &JobId)
         .await
         .unwrap();
-    let done = fixture.wait(&sessionId, &jobId, JobState::Failed).await;
+    let Done = Fixture.Wait(&SessionId, &JobId, JobState::Failed).await;
     assert!(
-        json!(done)
+        json!(Done)
             .to_string()
-            .contains("gateway.reconcileRequired")
+            .contains("Gateway.ReconcileRequired")
     );
-    let page = fixture
-        .host
-        .workflowActivities(
+    let Page = Fixture
+        .Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            "agent",
+            &SessionId,
+            &JobId,
+            "Agent",
             0,
         )
         .await
         .unwrap();
-    assert_eq!(page.items.len(), 1);
-    assert_eq!(page.items[0].reservedTokens, Some(128));
-    assert_eq!(page.items[0].outputTokens, None);
+    assert_eq!(Page.Items.len(), 1);
+    assert_eq!(Page.Items[0].ReservedTokens, Some(128));
+    assert_eq!(Page.Items[0].OutputTokens, None);
     assert_eq!(
-        fixture
-            .backend
-            .requests
+        Fixture
+            .Backend
+            .Requests
             .lock()
             .await
             .iter()
-            .filter(|request| request["model"] == "helper")
+            .filter(|Request| Request["Model"] == "helper")
             .count(),
         1
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn acceptedGatewayResultSurvivesJournalFailureWithoutAnotherModelRequest() {
+async fn AcceptedGatewayResultSurvivesJournalFailureWithoutAnotherModelRequest() {
     use ArmillaryCore::Gateway::Ledger::GatewayLedger;
-    let mut node = agent("accepted-once");
-    node["config"]["maxTurns"] = json!(1);
-    node["config"]["maxOutputTokens"] = json!(128);
-    let mut fixture = Fixture::new(vec![node]).await;
-    let database = sqlx::SqlitePool::connect_with(
+    let mut Node = Agent("accepted-once");
+    Node["Config"]["MaxTurns"] = json!(1);
+    Node["Config"]["MaxOutputTokens"] = json!(128);
+    let mut Fixture = Fixture::New(vec![Node]).await;
+    let Database = sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(fixture.host.config.dataDir.join("armillarium.sqlite3")),
+            .filename(Fixture.Host.Config.DataDir.join("armillarium.sqlite3")),
     )
     .await
     .unwrap();
     sqlx::query("CREATE TRIGGER rejectProjection BEFORE INSERT ON WorkflowMessages WHEN NEW.Id='model:1' BEGIN SELECT RAISE(ABORT,'injected journal projection failure'); END")
-        .execute(&database).await.unwrap();
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.wait(&sessionId, &jobId, JobState::Failed).await;
-    let query: GatewayUsageQuery = serde_json::from_value(json!({"fromUnixMs":0,
-        "untilUnixMs":9007199254740991_u64,"limit":100,"consumer":"escapement.generate"}))
+        .execute(&Database).await.unwrap();
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Wait(&SessionId, &JobId, JobState::Failed).await;
+    let Query: GatewayUsageQuery = serde_json::from_value(json!({"FromUnixMs":0,
+        "UntilUnixMs":9007199254740991_u64,"Limit":100,"Consumer":"Escapement.Generate"}))
     .unwrap();
-    let ledger = fixture.host.store.gatewayUsage(&query).await.unwrap();
-    assert_eq!(ledger.items.len(), 1);
-    let attempt = ledger.items[0].attempt.attemptId.clone();
-    let accepted = fixture
-        .host
-        .store
-        .gatewayResponse(&attempt)
+    let Ledger = Fixture.Host.Store.GatewayUsage(&Query).await.unwrap();
+    assert_eq!(Ledger.Items.len(), 1);
+    let Attempt = Ledger.Items[0].Attempt.AttemptId.clone();
+    let Accepted = Fixture
+        .Host
+        .Store
+        .GatewayResponse(&Attempt)
         .await
         .unwrap()
         .unwrap();
-    let activities = fixture
-        .host
-        .workflowActivities(
+    let Activities = Fixture
+        .Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            &sessionId,
-            &jobId,
-            "agent",
+            &SessionId,
+            &JobId,
+            "Agent",
             0,
         )
         .await
         .unwrap();
-    assert_eq!(activities.items.len(), 1);
-    assert_eq!(activities.items[0].reservedTokens, Some(128));
-    assert_eq!(activities.items[0].outputTokens, None);
-    let config = fixture.host.config.clone();
-    fixture.host.stop().await;
-    drop(fixture.host);
+    assert_eq!(Activities.Items.len(), 1);
+    assert_eq!(Activities.Items[0].ReservedTokens, Some(128));
+    assert_eq!(Activities.Items[0].OutputTokens, None);
+    let Config = Fixture.Host.Config.clone();
+    Fixture.Host.Stop().await;
+    drop(Fixture.Host);
     sqlx::query("DROP TRIGGER rejectProjection")
-        .execute(&database)
+        .execute(&Database)
         .await
         .unwrap();
-    database.close().await;
-    fixture.host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    Database.close().await;
+    Fixture.Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    fixture
-        .host
-        .resumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &sessionId, &jobId)
+    Fixture
+        .Host
+        .ResumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &SessionId, &JobId)
         .await
         .unwrap();
-    let done = fixture.wait(&sessionId, &jobId, JobState::Completed).await;
-    let output = done
-        .workflowSteps
+    let Done = Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
+    let Output = Done
+        .WorkflowSteps
         .as_ref()
         .unwrap()
         .iter()
         .rev()
-        .find(|step| step.nodeId == "agent")
+        .find(|Step| Step.NodeId == "Agent")
         .unwrap()
-        .output
+        .Output
         .as_ref()
-        .unwrap_or_else(|| panic!("completed workflow has no output: {done:?}"));
-    assert_eq!(output["text"], "accepted gateway result");
-    assert_eq!(output["turns"], 1);
-    assert_eq!(output["chargedTokens"], 7);
+        .unwrap_or_else(|| panic!("completed workflow has no output: {Done:?}"));
+    assert_eq!(Output["Text"], "accepted gateway result");
+    assert_eq!(Output["Turns"], 1);
+    assert_eq!(Output["ChargedTokens"], 7);
     assert_eq!(
-        fixture
-            .backend
-            .requests
+        Fixture
+            .Backend
+            .Requests
             .lock()
             .await
             .iter()
-            .filter(|request| request["model"] == "helper")
+            .filter(|Request| Request["Model"] == "helper")
             .count(),
         1
     );
-    let ledger = fixture.host.store.gatewayUsage(&query).await.unwrap();
-    assert_eq!(ledger.items.len(), 1);
-    assert_eq!(ledger.items[0].attempt.state, GatewayAttemptState::Settled);
+    let Ledger = Fixture.Host.Store.GatewayUsage(&Query).await.unwrap();
+    assert_eq!(Ledger.Items.len(), 1);
+    assert_eq!(Ledger.Items[0].Attempt.State, GatewayAttemptState::Settled);
     assert_eq!(
-        fixture
-            .host
-            .store
-            .gatewayResponse(&attempt)
+        Fixture
+            .Host
+            .Store
+            .GatewayResponse(&Attempt)
             .await
             .unwrap()
             .unwrap(),
-        accepted
+        Accepted
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
-const AGENT_CRASH_ENV: &str = "ARMILLARY_AGENT_CRASH";
+const AgentCrashEnv: &str = "ARMILLARY_AGENT_CRASH";
 
 // Runs in the child process: reaches the recorded point, saves where it was and exits.
-async fn exitProcessAtTheRecordedAgentState(path: String) {
-    let mode = std::env::var("ARMILLARY_AGENT_CRASH_MODE").unwrap();
-    let mut node = agent(&mode);
-    if mode == "partial" {
-        node["config"]["tools"] = json!(["Read", "CallCapability"]);
+async fn ExitProcessAtTheRecordedAgentState(Path: String) {
+    let Mode = std::env::var("ARMILLARY_AGENT_CRASH_MODE").unwrap();
+    let mut Node = Agent(&Mode);
+    if Mode == "Partial" {
+        Node["Config"]["Tools"] = json!(["Read", "CallCapability"]);
     }
-    let fixture = Fixture::new(vec![node]).await;
-    let (sessionId, jobId) = fixture.launch().await;
-    if mode == "crash" {
-        fixture.sampled(2).await;
+    let Fixture = Fixture::New(vec![Node]).await;
+    let (SessionId, JobId) = Fixture.Launch().await;
+    if Mode == "crash" {
+        Fixture.Sampled(2).await;
     } else {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let page = fixture
-                    .host
-                    .workflowActivities(
+                let Page = Fixture
+                    .Host
+                    .WorkflowActivities(
                         &ArmillaryHost::Caller::LocalOwner,
-                        &sessionId,
-                        &jobId,
-                        "agent",
+                        &SessionId,
+                        &JobId,
+                        "Agent",
                         0,
                     )
                     .await
                     .unwrap();
-                if page.items.iter().any(|value| {
-                    value.id == "read-0" && value.state == WorkflowActivityState::Completed
-                }) && fixture
-                    .backend
-                    .requests
+                if Page.Items.iter().any(|Value| {
+                    Value.Id == "read-0" && Value.State == WorkflowActivityState::Completed
+                }) && Fixture
+                    .Backend
+                    .Requests
                     .lock()
                     .await
                     .iter()
-                    .any(|request| request["embedding"] == true)
+                    .any(|Request| Request["Embedding"] == true)
                 {
                     break;
                 }
@@ -821,39 +821,39 @@ async fn exitProcessAtTheRecordedAgentState(path: String) {
         .await
         .unwrap();
     }
-    let snapshot = fixture
-        .host
-        .store
-        .sessionSnapshot(&sessionId)
+    let Snapshot = Fixture
+        .Host
+        .Store
+        .SessionSnapshot(&SessionId)
         .await
         .unwrap();
-    std::fs::write(path,json!({"config":fixture.host.config,"session":sessionId,"job":jobId,"endpoint":snapshot.instance.endpoint}).to_string()).unwrap();
+    std::fs::write(Path,json!({"Config":Fixture.Host.Config,"Session":SessionId,"Job":JobId,"Endpoint":Snapshot.Instance.Endpoint}).to_string()).unwrap();
     std::process::exit(74);
 }
 
-async fn assertRecoveryAfterProcessExit(mode: &str) {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("crash.json");
-    let status = tokio::process::Command::new(std::env::current_exe().unwrap())
+async fn AssertRecoveryAfterProcessExit(Mode: &str) {
+    let Temp = tempfile::tempdir().unwrap();
+    let Path = Temp.path().join("crash.json");
+    let Status = tokio::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "actualProcessExitPreservesReceiptsAndBlocksUnknownModelReplay",
+            "ActualProcessExitPreservesReceiptsAndBlocksUnknownModelReplay",
             "--nocapture",
         ])
-        .env(AGENT_CRASH_ENV, &path)
-        .env("ARMILLARY_AGENT_CRASH_MODE", mode)
+        .env(AgentCrashEnv, &Path)
+        .env("ARMILLARY_AGENT_CRASH_MODE", Mode)
         .status()
         .await
         .unwrap();
-    assert_eq!(status.code(), Some(74));
-    let saved: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    let config: HostConfig = serde_json::from_value(saved["config"].clone()).unwrap();
-    let root = config.dataDir.parent().unwrap().to_owned();
-    std::fs::write(root.join("input.txt"), "changed after crash").unwrap();
-    let sharedBackend = Arc::new(Backend::default());
-    sharedBackend.gate.add_permits(1);
-    let listener = tokio::net::TcpListener::bind(
-        saved["endpoint"]
+    assert_eq!(Status.code(), Some(74));
+    let Saved: Value = serde_json::from_slice(&std::fs::read(Path).unwrap()).unwrap();
+    let Config: HostConfig = serde_json::from_value(Saved["Config"].clone()).unwrap();
+    let Root = Config.DataDir.parent().unwrap().to_owned();
+    std::fs::write(Root.join("input.txt"), "changed after crash").unwrap();
+    let SharedBackend = Arc::new(Backend::default());
+    SharedBackend.Gate.add_permits(1);
+    let Listener = tokio::net::TcpListener::bind(
+        Saved["Endpoint"]
             .as_str()
             .unwrap()
             .strip_prefix("http://")
@@ -861,266 +861,266 @@ async fn assertRecoveryAfterProcessExit(mode: &str) {
     )
     .await
     .unwrap();
-    let router = Router::new()
-        .route("/v1/chat/completions", post(chat))
-        .route("/v1/embeddings", post(embed))
-        .with_state(sharedBackend.clone());
-    let task = tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap();
+    let Router = Router::new()
+        .route("/v1/chat/completions", post(Chat))
+        .route("/v1/embeddings", post(Embed))
+        .with_state(SharedBackend.clone());
+    let Task = tokio::spawn(async move {
+        axum::serve(Listener, Router).await.unwrap();
     });
-    let host = Host::open(config.clone(), ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config.clone(), ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    let (sessionId, jobId) = (
-        saved["session"].as_str().unwrap(),
-        saved["job"].as_str().unwrap(),
+    let (SessionId, JobId) = (
+        Saved["Session"].as_str().unwrap(),
+        Saved["Job"].as_str().unwrap(),
     );
     assert_eq!(
-        host.job(&ArmillaryHost::Caller::LocalOwner, sessionId, jobId)
+        Host.Job(&ArmillaryHost::Caller::LocalOwner, SessionId, JobId)
             .await
             .unwrap()
-            .summary
-            .state,
+            .Summary
+            .State,
         JobState::Interrupted
     );
-    let before = host
-        .workflowActivities(
+    let Before = Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            sessionId,
-            jobId,
-            "agent",
+            SessionId,
+            JobId,
+            "Agent",
             0,
         )
         .await
         .unwrap();
-    assert_eq!(before.items.len(), 3);
-    assert_eq!(before.items[0].state, WorkflowActivityState::Completed);
-    let savedRead = before
-        .items
+    assert_eq!(Before.Items.len(), 3);
+    assert_eq!(Before.Items[0].State, WorkflowActivityState::Completed);
+    let SavedRead = Before
+        .Items
         .iter()
-        .find(|activity| activity.id == "read-0")
+        .find(|Activity| Activity.Id == "read-0")
         .unwrap();
-    assert_eq!(savedRead.state, WorkflowActivityState::Completed);
+    assert_eq!(SavedRead.State, WorkflowActivityState::Completed);
     assert_eq!(
-        before
-            .items
+        Before
+            .Items
             .iter()
-            .filter(|activity| activity.state == WorkflowActivityState::Interrupted)
+            .filter(|Activity| Activity.State == WorkflowActivityState::Interrupted)
             .count(),
         1
     );
-    host.resumeWorkflow(&ArmillaryHost::Caller::LocalOwner, sessionId, jobId)
+    Host.ResumeWorkflow(&ArmillaryHost::Caller::LocalOwner, SessionId, JobId)
         .await
         .unwrap();
-    let expected = if mode == "crash" {
+    let Expected = if Mode == "crash" {
         JobState::Failed
     } else {
         JobState::Completed
     };
-    let done = tokio::time::timeout(Duration::from_secs(10), async {
+    let Done = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let job = host
-                .job(&ArmillaryHost::Caller::LocalOwner, sessionId, jobId)
+            let Job = Host
+                .Job(&ArmillaryHost::Caller::LocalOwner, SessionId, JobId)
                 .await
                 .unwrap();
-            if job.summary.state == expected {
-                break job;
+            if Job.Summary.State == Expected {
+                break Job;
             }
             assert!(
                 matches!(
-                    job.summary.state,
+                    Job.Summary.State,
                     JobState::Queued | JobState::Running | JobState::Waiting
                 ),
-                "{job:?}"
+                "{Job:?}"
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    if mode == "crash" {
+    if Mode == "crash" {
         assert!(
-            json!(done)
+            json!(Done)
                 .to_string()
-                .contains("gateway.reconcileRequired")
+                .contains("Gateway.ReconcileRequired")
         );
         assert!(
-            sharedBackend.requests.lock().await.is_empty(),
+            SharedBackend.Requests.lock().await.is_empty(),
             "unknown inference must not be resent"
         );
     } else {
-        let output = done
-            .workflowSteps
+        let Output = Done
+            .WorkflowSteps
             .as_ref()
             .unwrap()
             .last()
             .unwrap()
-            .output
+            .Output
             .as_ref()
             .unwrap();
         assert!(
-            output["text"]
+            Output["Text"]
                 .as_str()
                 .unwrap()
                 .contains("persisted original")
         );
-        assert_eq!(output["turns"], 2);
-        assert_eq!(output["chargedTokens"], 14);
+        assert_eq!(Output["Turns"], 2);
+        assert_eq!(Output["ChargedTokens"], 14);
         assert_eq!(
-            sharedBackend
-                .requests
+            SharedBackend
+                .Requests
                 .lock()
                 .await
                 .iter()
-                .filter(|request| request["model"] == "helper")
+                .filter(|Request| Request["Model"] == "helper")
                 .count(),
             1
         );
     }
-    let after = host
-        .workflowActivities(
+    let After = Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            sessionId,
-            jobId,
-            "agent",
+            SessionId,
+            JobId,
+            "Agent",
             0,
         )
         .await
         .unwrap();
-    assert_eq!(after.items.len(), if mode == "crash" { 3 } else { 4 });
+    assert_eq!(After.Items.len(), if Mode == "crash" { 3 } else { 4 });
     assert_eq!(
-        after
-            .items
+        After
+            .Items
             .iter()
-            .find(|activity| activity.id == "read-0")
+            .find(|Activity| Activity.Id == "read-0")
             .unwrap(),
-        savedRead
+        SavedRead
     );
-    host.stop().await;
-    drop(host);
-    task.abort();
-    assertRestoredStoreKeepsAgentActivities(
-        temp.path(),
-        &config.dataDir,
-        sessionId,
-        jobId,
-        mode,
-        &after,
+    Host.Stop().await;
+    drop(Host);
+    Task.abort();
+    AssertRestoredStoreKeepsAgentActivities(
+        Temp.path(),
+        &Config.DataDir,
+        SessionId,
+        JobId,
+        Mode,
+        &After,
     )
     .await;
-    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_dir_all(Root).unwrap();
 }
 
-async fn assertRestoredStoreKeepsAgentActivities(
-    temp: &std::path::Path,
-    dataDir: &std::path::Path,
-    sessionId: &str,
-    jobId: &str,
-    mode: &str,
-    after: &WorkflowActivityPage,
+async fn AssertRestoredStoreKeepsAgentActivities(
+    Temp: &std::path::Path,
+    DataDir: &std::path::Path,
+    SessionId: &str,
+    JobId: &str,
+    Mode: &str,
+    After: &WorkflowActivityPage,
 ) {
-    let store = ArmillaryStore::Store::open(dataDir).await.unwrap();
-    let backup = temp.join("backup");
-    store.backup(&backup).await.unwrap();
-    store.close().await;
-    let restored = temp.join("restored");
-    ArmillaryStore::Store::restore(&backup, &restored)
+    let Store = ArmillaryStore::Store::Open(DataDir).await.unwrap();
+    let Backup = Temp.join("backup");
+    Store.Backup(&Backup).await.unwrap();
+    Store.Close().await;
+    let Restored = Temp.join("restored");
+    ArmillaryStore::Store::Restore(&Backup, &Restored)
         .await
         .unwrap();
-    let store = ArmillaryStore::Store::open(&restored).await.unwrap();
+    let Store = ArmillaryStore::Store::Open(&Restored).await.unwrap();
     assert_eq!(
-        store
-            .workflowActivities(sessionId, jobId, "agent", 0)
+        Store
+            .WorkflowActivities(SessionId, JobId, "Agent", 0)
             .await
             .unwrap(),
-        *after
+        *After
     );
     assert_eq!(
-        store
-            .workflowTranscript(sessionId, jobId, "agent")
+        Store
+            .WorkflowTranscript(SessionId, JobId, "Agent")
             .await
             .unwrap()
             .len(),
-        if mode == "crash" { 3 } else { 5 }
+        if Mode == "crash" { 3 } else { 5 }
     );
-    store.close().await;
+    Store.Close().await;
 }
 
 #[tokio::test]
-async fn actualProcessExitPreservesReceiptsAndBlocksUnknownModelReplay() {
-    if let Ok(path) = std::env::var(AGENT_CRASH_ENV) {
-        exitProcessAtTheRecordedAgentState(path).await;
+async fn ActualProcessExitPreservesReceiptsAndBlocksUnknownModelReplay() {
+    if let Ok(Path) = std::env::var(AgentCrashEnv) {
+        ExitProcessAtTheRecordedAgentState(Path).await;
     }
-    for mode in ["crash", "partial"] {
-        assertRecoveryAfterProcessExit(mode).await;
+    for Mode in ["crash", "Partial"] {
+        AssertRecoveryAfterProcessExit(Mode).await;
     }
 }
 
 #[tokio::test]
-async fn aReadOnlyToolNodeAsksAgainOnItsNextAttempt() {
-    let fixture = Fixture::new(vec![node(
-        "read",
-        "tool",
-        json!({"path":"late.txt"}),
-        json!({"tool":"Read"}),
+async fn AReadOnlyToolNodeAsksAgainOnItsNextAttempt() {
+    let Fixture = Fixture::New(vec![Node(
+        "Read",
+        "Tool",
+        json!({"Path":"late.txt"}),
+        json!({"Tool":"Read"}),
     )])
     .await;
-    let (sessionId, jobId) = fixture.launch().await;
-    fixture.wait(&sessionId, &jobId, JobState::Failed).await;
-    std::fs::write(fixture.dir.path().join("late.txt"), "arrived later").unwrap();
-    fixture
-        .host
-        .resumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &sessionId, &jobId)
+    let (SessionId, JobId) = Fixture.Launch().await;
+    Fixture.Wait(&SessionId, &JobId, JobState::Failed).await;
+    std::fs::write(Fixture.Dir.path().join("late.txt"), "arrived later").unwrap();
+    Fixture
+        .Host
+        .ResumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &SessionId, &JobId)
         .await
         .unwrap();
-    let done = fixture.wait(&sessionId, &jobId, JobState::Completed).await;
-    let last = done.workflowSteps.unwrap().pop().unwrap();
+    let Done = Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
+    let Last = Done.WorkflowSteps.unwrap().pop().unwrap();
     assert_eq!(
-        (last.attempt, last.state),
+        (Last.Attempt, Last.State),
         (2, WorkflowStepState::Completed)
     );
-    assert!(json!(last.output).to_string().contains("arrived later"));
+    assert!(json!(Last.Output).to_string().contains("arrived later"));
 }
 
 #[tokio::test]
-async fn retryPolicyRequiresEveryToolToDeclareReadOnlyRetry() {
-    let fixture = Fixture::new(vec![node(
-        "read",
-        "tool",
-        json!({"path":"input.txt"}),
-        json!({"tool":"Read"}),
+async fn RetryPolicyRequiresEveryToolToDeclareReadOnlyRetry() {
+    let Fixture = Fixture::New(vec![Node(
+        "Read",
+        "Tool",
+        json!({"Path":"input.txt"}),
+        json!({"Tool":"Read"}),
     )])
     .await;
-    let retry = json!({"mode":"retry","retryOn":["upstream"],"initialDelayMilliseconds":10,"maxDelayMilliseconds":10});
-    let mut revision = 1;
-    let mut publish = |mut candidate: Value| {
-        candidate["failurePolicy"] = retry.clone();
-        revision += 1;
-        let host = fixture.host.clone();
-        let current = revision;
+    let Retry = json!({"Mode":"Retry","RetryOn":["Upstream"],"InitialDelayMilliseconds":10,"MaxDelayMilliseconds":10});
+    let mut Revision = 1;
+    let mut Publish = |mut Candidate: Value| {
+        Candidate["FailurePolicy"] = Retry.clone();
+        Revision += 1;
+        let Host = Fixture.Host.clone();
+        let Current = Revision;
         async move {
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "workflows",current-1,json!({"id":"flow","revision":current,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[candidate],"output":{"$step":"step","pointer":""},"maxConcurrent":2,"timeoutSeconds":120})).await
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows",Current-1,json!({"Id":"flow","Revision":Current,"InputSchema":{"type":"object"},"OutputSchema":{},"Nodes":[Candidate],"Output":{"$Step":"step","Pointer":""},"MaxConcurrent":2,"TimeoutSeconds":120})).await
         }
     };
     // An Agent that only samples its model qualifies: confirmed replies are
     // reused and unknown samples never retry.
-    let mut sampling = agent("ordinary");
-    sampling["id"] = json!("step");
-    sampling["config"]["tools"] = json!([]);
-    publish(sampling.clone()).await.unwrap();
+    let mut Sampling = Agent("ordinary");
+    Sampling["Id"] = json!("step");
+    Sampling["Config"]["Tools"] = json!([]);
+    Publish(Sampling.clone()).await.unwrap();
     // Read and GetJob have no side effects but declare no retry authority.
-    for tool in ["Read", "GetJob"] {
-        let undeclaredTool = node("step", "tool", json!({}), json!({"tool":tool}));
+    for Tool in ["Read", "GetJob"] {
+        let UndeclaredTool = Node("step", "Tool", json!({}), json!({"Tool":Tool}));
         assert_eq!(
-            publish(undeclaredTool).await.unwrap_err().code,
-            "workflow.retryPolicy"
+            Publish(UndeclaredTool).await.unwrap_err().Code,
+            "Workflow.RetryPolicy"
         );
-        let mut agentWithUndeclared = sampling.clone();
-        agentWithUndeclared["config"]["tools"] = json!([tool]);
+        let mut AgentWithUndeclared = Sampling.clone();
+        AgentWithUndeclared["Config"]["Tools"] = json!([Tool]);
         assert_eq!(
-            publish(agentWithUndeclared).await.unwrap_err().code,
-            "workflow.retryPolicy"
+            Publish(AgentWithUndeclared).await.unwrap_err().Code,
+            "Workflow.RetryPolicy"
         );
     }
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }

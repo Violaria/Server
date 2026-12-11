@@ -8,342 +8,342 @@ use axum::routing::{MethodFilter, MethodRouter, on};
 /// Serves one operation under the method its route declares.
 type Bind = Box<dyn Fn(MethodFilter) -> MethodRouter<Arc<Service>>>;
 pub(crate) struct Operation {
-    name: String,
-    bind: Bind,
+    Name: String,
+    Bind: Bind,
 }
 /// The entry of `MemoryOperations` or `GatewayOperations` a route serves,
 /// attached to the request by that route.
 #[derive(Clone)]
 pub(crate) struct FamilyOperation(pub(crate) &'static str);
 
-fn routeFault(message: String) -> Fault {
-    Fault::new("server.routes", message)
+fn RouteFault(Message: String) -> Fault {
+    Fault::New("Server.Routes", Message)
 }
-fn operation<H, T>(name: &str, handler: H) -> Operation
+fn Operation<H, T>(Name: &str, Handler: H) -> Operation
 where
     H: Handler<T, Arc<Service>>,
     T: 'static,
 {
     Operation {
-        name: name.into(),
-        bind: Box::new(move |filter| on(filter, handler.clone())),
+        Name: Name.into(),
+        Bind: Box::new(move |Filter| on(Filter, Handler.clone())),
     }
 }
-fn operationWithLimit<H, T>(name: &str, handler: H, bytes: u64) -> Operation
+fn OperationWithLimit<H, T>(Name: &str, Handler: H, Bytes: u64) -> Operation
 where
     H: Handler<T, Arc<Service>>,
     T: 'static,
 {
     Operation {
-        name: name.into(),
-        bind: Box::new(move |filter| {
-            on(filter, handler.clone())
-                .layer::<_, Infallible>(DefaultBodyLimit::max(bytes as usize))
+        Name: Name.into(),
+        Bind: Box::new(move |Filter| {
+            on(Filter, Handler.clone())
+                .layer::<_, Infallible>(DefaultBodyLimit::max(Bytes as usize))
         }),
     }
 }
 
 /// One operation per entry of `family`, under the name the entry declares.
-fn familyOperations<H, T>(
-    family: &'static [(&'static str, &'static str, &'static str, &'static str)],
-    handler: H,
-    bodyLimit: u64,
+fn FamilyOperations<H, T>(
+    Family: &'static [(&'static str, &'static str, &'static str, &'static str)],
+    Handler: H,
+    BodyLimit: u64,
 ) -> Vec<Operation>
 where
     H: Handler<T, Arc<Service>>,
     T: 'static,
 {
-    family
+    Family
         .iter()
-        .map(|(path, _, _, name)| {
-            let handler = handler.clone();
+        .map(|(Path, _, _, Name)| {
+            let Handler = Handler.clone();
             Operation {
-                name: (*name).into(),
-                bind: Box::new(move |filter| {
-                    let limit = DefaultBodyLimit::max(bodyLimit as usize);
-                    on(filter, handler.clone())
-                        .layer::<_, Infallible>(Extension(FamilyOperation(path)))
-                        .layer::<_, Infallible>(limit)
+                Name: (*Name).into(),
+                Bind: Box::new(move |Filter| {
+                    let Limit = DefaultBodyLimit::max(BodyLimit as usize);
+                    on(Filter, Handler.clone())
+                        .layer::<_, Infallible>(Extension(FamilyOperation(Path)))
+                        .layer::<_, Infallible>(Limit)
                 }),
             }
         })
         .collect()
 }
 /// Every handler of the service under the name of the operation it serves.
-pub(crate) fn operations() -> Vec<Operation> {
-    let mut operations = vec![
-        operation("discover", discover),
-        operation("health", health),
-        operation("listWorkspaces", listWorkspaces),
-        operation("toolDefinitions", toolDefinitions),
-        operation("listDrivers", listDrivers),
-        operation("listWorkflowNodes", listWorkflowNodes),
-        operation("checkWorkflow", checkWorkflow),
-        operation("currentIdentity", currentIdentity),
-        operation("browserLogin", browserLogin),
-        operation("browserLogout", browserLogout),
-        operation("passwordLogin", passwordLogin),
-        operation("listSessions", listSessions),
-        operation("createSession", createSession),
-        operation("sessionSnapshot", sessionSnapshot),
-        operation("sessionHistory", sessionHistory),
-        operation("createSessionBranch", createSessionBranch),
-        operation("observeWorkspaceLanguage", observeWorkspaceLanguage),
-        operation("sessionCapabilities", sessionCapabilities),
-        operation("sessionSettings", sessionSettings),
-        operation("publishSessionSettings", publishSessionSettings),
-        operation("setApprovalMode", setApprovalMode),
-        operation("sessionEvents", sessionEvents),
-        operation("pauseSession", pauseSession),
-        operation("resumeSession", resumeSession),
-        operation("closeSession", closeSession),
-        operation("archiveSession", archiveSession),
-        operation("restoreSession", restoreSession),
-        operation("labelSession", labelSession),
-        operation("moveSession", moveSession),
-        operation("deleteSession", deleteSession),
-        operation("createRun", createRun),
-        operation("getRun", getRun),
-        operation("previewWorkflowSubmission", previewWorkflowSubmission),
-        operation("getRunEffect", getRunEffect),
-        operation("cancelRun", cancelRun),
-        operation("runSnapshot", runSnapshot),
-        operation("reconcileRun", reconcileRun),
-        operation("resolveRun", resolveRun),
-        operation("decideApproval", decideApproval),
-        operation("listConfig", listConfig),
-        operation("publishConfig", publishConfig),
-        operation("getConfig", getConfig),
-        operation("deleteConfig", deleteConfig),
-        operation("renameRecipe", renameRecipe),
-        operation("probeInstance", probeInstance),
-        operation("getArtifact", getArtifact),
-        operation("listSessionMedia", listSessionMedia),
-        operationWithLimit(
-            "importSessionAttachment",
-            importSessionAttachment,
+pub(crate) fn Operations() -> Vec<Operation> {
+    let mut Operations = vec![
+        Operation("Discover", Discover),
+        Operation("Health", Health),
+        Operation("ListWorkspaces", ListWorkspaces),
+        Operation("ToolDefinitions", ToolDefinitions),
+        Operation("ListDrivers", ListDrivers),
+        Operation("ListWorkflowNodes", ListWorkflowNodes),
+        Operation("CheckWorkflow", CheckWorkflow),
+        Operation("CurrentIdentity", CurrentIdentity),
+        Operation("BrowserLogin", BrowserLogin),
+        Operation("BrowserLogout", BrowserLogout),
+        Operation("PasswordLogin", PasswordLogin),
+        Operation("ListSessions", ListSessions),
+        Operation("CreateSession", CreateSession),
+        Operation("SessionSnapshot", SessionSnapshot),
+        Operation("SessionHistory", SessionHistory),
+        Operation("CreateSessionBranch", CreateSessionBranch),
+        Operation("ObserveWorkspaceLanguage", ObserveWorkspaceLanguage),
+        Operation("SessionCapabilities", SessionCapabilities),
+        Operation("SessionSettings", SessionSettings),
+        Operation("PublishSessionSettings", PublishSessionSettings),
+        Operation("SetApprovalMode", SetApprovalMode),
+        Operation("SessionEvents", SessionEvents),
+        Operation("PauseSession", PauseSession),
+        Operation("ResumeSession", ResumeSession),
+        Operation("CloseSession", CloseSession),
+        Operation("ArchiveSession", ArchiveSession),
+        Operation("RestoreSession", RestoreSession),
+        Operation("LabelSession", LabelSession),
+        Operation("MoveSession", MoveSession),
+        Operation("DeleteSession", DeleteSession),
+        Operation("CreateRun", CreateRun),
+        Operation("GetRun", GetRun),
+        Operation("PreviewWorkflowSubmission", PreviewWorkflowSubmission),
+        Operation("GetRunEffect", GetRunEffect),
+        Operation("CancelRun", CancelRun),
+        Operation("RunSnapshot", RunSnapshot),
+        Operation("ReconcileRun", ReconcileRun),
+        Operation("ResolveRun", ResolveRun),
+        Operation("DecideApproval", DecideApproval),
+        Operation("ListConfig", ListConfig),
+        Operation("PublishConfig", PublishConfig),
+        Operation("GetConfig", GetConfig),
+        Operation("DeleteConfig", DeleteConfig),
+        Operation("RenameRecipe", RenameRecipe),
+        Operation("ProbeInstance", ProbeInstance),
+        Operation("GetArtifact", GetArtifact),
+        Operation("ListSessionMedia", ListSessionMedia),
+        OperationWithLimit(
+            "ImportSessionAttachment",
+            ImportSessionAttachment,
             LimitMediaAttachmentBytes,
         ),
-        operation("listComputers", listComputers),
-        operation("connectComputer", connectComputer),
-        operation("deleteComputer", deleteComputer),
-        operation("openFolder", openFolder),
-        operation("computerCalls", computerCalls),
-        operationWithLimit("replyComputerCall", replyComputerCall, REPLY_BYTES),
-        operation("listWorktrees", listWorktrees),
-        operation("removeWorktree", removeWorktree),
-        operation("listJobs", listJobs),
-        operation("prepareExecution", prepareExecution),
-        operation("acceptExecution", acceptExecution),
-        operation("getExecution", getExecution),
-        operation("renewExecution", renewExecution),
-        operation("cancelExecution", cancelExecution),
-        operation("getJob", getJob),
-        operation("enqueueJobNotice", enqueueJobNotice),
-        operation("jobOutput", jobOutput),
-        operation("observeJob", observeJob),
-        operation("interactJob", interactJob),
-        operation("cancelJob", cancelJob),
-        operation("reconcileJob", reconcileJob),
-        operation("resumeWorkflow", resumeWorkflow),
-        operation("workflowActivities", workflowActivities),
-        operation("reconcileWorkflowActivity", reconcileWorkflowActivity),
-        operation("signalWorkflow", signalWorkflow),
-        operation("listTriggers", listTriggers),
-        operation("publishTrigger", publishTrigger),
-        operation("previewTrigger", previewTrigger),
-        operation("getTrigger", getTrigger),
-        operation("setTriggerState", setTriggerState),
-        operation("deliverTriggerEvent", deliverTriggerEvent),
-        operation("triggerHistory", triggerHistory),
-        operation("triggerFire", triggerFire),
-        operation("decideTriggerFire", decideTriggerFire),
-        operation("stageSettings", stageSettings),
-        operation("publishStageSettings", publishStageSettings),
-        operation("compactionSettings", compactionSettings),
-        operation("publishCompactionSettings", publishCompactionSettings),
-        operation("listSessionInputs", listSessionInputs),
-        operation("enqueueSessionInput", enqueueSessionInput),
-        operation("getSessionInput", getSessionInput),
-        operation("withdrawSessionInput", withdrawSessionInput),
-        operation("listSessionCrons", listSessionCrons),
-        operation("createSessionCron", createSessionCron),
-        operation("getSessionCron", getSessionCron),
-        operation("deleteSessionCron", deleteSessionCron),
-        operation("decideSessionCron", decideSessionCron),
-        operation("sessionCronHistory", sessionCronHistory),
-        operation("listAgents", listAgents),
-        operation("startAgent", startAgent),
-        operation("acceptedAgent", acceptedAgent),
-        operation("getAgent", getAgent),
-        operation("agentExecutions", agentExecutions),
-        operation("continueAgent", continueAgent),
-        operation("agentInbox", agentInbox),
-        operation("sendAgentMessage", sendAgentMessage),
-        operation("acceptedAgentMessage", acceptedAgentMessage),
-        operation("stopAgent", stopAgent),
-        operation("getAgentExecution", getAgentExecution),
-        operation("recoverAgent", recoverAgent),
-        operation("agentActivities", agentActivities),
-        operation("agentTranscript", agentTranscript),
-        operation("reconcileAgent", reconcileAgent),
-        operation("getAgentApproval", getAgentApproval),
-        operation("decideAgentApproval", decideAgentApproval),
-        operation("listMcpConnections", listMcpConnections),
-        operation("probeMcpConnection", probeMcpConnection),
-        operation("listHooks", listHooks),
-        operation("listPermissionRules", listPermissionRules),
-        operation("createPermissionRule", createPermissionRule),
-        operation("deletePermissionRule", deletePermissionRule),
-        operation("researchCapabilities", researchCapabilities),
-        operation("collectResearchPage", collectResearchPage),
-        operation("modelSelections", modelSelections),
-        operation("modelSelection", modelSelection),
-        operation("chooseModelCandidate", chooseModelCandidate),
-        operation("recoverRunCandidates", recoverRunCandidates),
-        operation("listAttention", listAttention),
-        operation("attentionEvents", attentionEvents),
-        operation("markSessionSeen", markSessionSeen),
-        operation("listModels", listModels),
-        operation("getModel", getModel),
-        operation("createModelCall", createModelCall),
-        operation("previewModelCall", previewModelCall),
-        operation("listModelCalls", listModelCalls),
-        operation("getModelCall", getModelCall),
-        operation("modelCallEvents", modelCallEvents),
-        operation("cancelModelCall", cancelModelCall),
-        operation("listRecipes", listRecipes),
-        operation("getRecipe", getRecipe),
-        operation("createRecipeRun", createRecipeRun),
-        operation("listPrincipals", listPrincipals),
-        operation("createPrincipal", createPrincipal),
-        operation("getPrincipal", getPrincipal),
-        operation("setPrincipalAccess", setPrincipalAccess),
-        operation("disablePrincipal", disablePrincipal),
-        operation("enablePrincipal", enablePrincipal),
-        operation("listKeys", listKeys),
-        operation("createKey", createKey),
-        operation("getKey", getKey),
-        operation("revokeKey", revokeKey),
+        Operation("ListComputers", ListComputers),
+        Operation("ConnectComputer", ConnectComputer),
+        Operation("DeleteComputer", DeleteComputer),
+        Operation("OpenFolder", OpenFolder),
+        Operation("ComputerCalls", ComputerCalls),
+        OperationWithLimit("ReplyComputerCall", ReplyComputerCall, ReplyBytes),
+        Operation("ListWorktrees", ListWorktrees),
+        Operation("RemoveWorktree", RemoveWorktree),
+        Operation("ListJobs", ListJobs),
+        Operation("PrepareExecution", PrepareExecution),
+        Operation("AcceptExecution", AcceptExecution),
+        Operation("GetExecution", GetExecution),
+        Operation("RenewExecution", RenewExecution),
+        Operation("CancelExecution", CancelExecution),
+        Operation("GetJob", GetJob),
+        Operation("EnqueueJobNotice", EnqueueJobNotice),
+        Operation("JobOutput", JobOutput),
+        Operation("ObserveJob", ObserveJob),
+        Operation("InteractJob", InteractJob),
+        Operation("CancelJob", CancelJob),
+        Operation("ReconcileJob", ReconcileJob),
+        Operation("ResumeWorkflow", ResumeWorkflow),
+        Operation("WorkflowActivities", WorkflowActivities),
+        Operation("ReconcileWorkflowActivity", ReconcileWorkflowActivity),
+        Operation("SignalWorkflow", SignalWorkflow),
+        Operation("ListTriggers", ListTriggers),
+        Operation("PublishTrigger", PublishTrigger),
+        Operation("PreviewTrigger", PreviewTrigger),
+        Operation("GetTrigger", GetTrigger),
+        Operation("SetTriggerState", SetTriggerState),
+        Operation("DeliverTriggerEvent", DeliverTriggerEvent),
+        Operation("TriggerHistory", TriggerHistory),
+        Operation("TriggerFire", TriggerFire),
+        Operation("DecideTriggerFire", DecideTriggerFire),
+        Operation("StageSettings", StageSettings),
+        Operation("PublishStageSettings", PublishStageSettings),
+        Operation("CompactionSettings", CompactionSettings),
+        Operation("PublishCompactionSettings", PublishCompactionSettings),
+        Operation("ListSessionInputs", ListSessionInputs),
+        Operation("EnqueueSessionInput", EnqueueSessionInput),
+        Operation("GetSessionInput", GetSessionInput),
+        Operation("WithdrawSessionInput", WithdrawSessionInput),
+        Operation("ListSessionCrons", ListSessionCrons),
+        Operation("CreateSessionCron", CreateSessionCron),
+        Operation("GetSessionCron", GetSessionCron),
+        Operation("DeleteSessionCron", DeleteSessionCron),
+        Operation("DecideSessionCron", DecideSessionCron),
+        Operation("SessionCronHistory", SessionCronHistory),
+        Operation("ListAgents", ListAgents),
+        Operation("StartAgent", StartAgent),
+        Operation("AcceptedAgent", AcceptedAgent),
+        Operation("GetAgent", GetAgent),
+        Operation("AgentExecutions", AgentExecutions),
+        Operation("ContinueAgent", ContinueAgent),
+        Operation("AgentInbox", AgentInbox),
+        Operation("SendAgentMessage", SendAgentMessage),
+        Operation("AcceptedAgentMessage", AcceptedAgentMessage),
+        Operation("StopAgent", StopAgent),
+        Operation("GetAgentExecution", GetAgentExecution),
+        Operation("RecoverAgent", RecoverAgent),
+        Operation("AgentActivities", AgentActivities),
+        Operation("AgentTranscript", AgentTranscript),
+        Operation("ReconcileAgent", ReconcileAgent),
+        Operation("GetAgentApproval", GetAgentApproval),
+        Operation("DecideAgentApproval", DecideAgentApproval),
+        Operation("ListMcpConnections", ListMcpConnections),
+        Operation("ProbeMcpConnection", ProbeMcpConnection),
+        Operation("ListHooks", ListHooks),
+        Operation("ListPermissionRules", ListPermissionRules),
+        Operation("CreatePermissionRule", CreatePermissionRule),
+        Operation("DeletePermissionRule", DeletePermissionRule),
+        Operation("ResearchCapabilities", ResearchCapabilities),
+        Operation("CollectResearchPage", CollectResearchPage),
+        Operation("ModelSelections", ModelSelections),
+        Operation("ModelSelection", ModelSelection),
+        Operation("ChooseModelCandidate", ChooseModelCandidate),
+        Operation("RecoverRunCandidates", RecoverRunCandidates),
+        Operation("ListAttention", ListAttention),
+        Operation("AttentionEvents", AttentionEvents),
+        Operation("MarkSessionSeen", MarkSessionSeen),
+        Operation("ListModels", ListModels),
+        Operation("GetModel", GetModel),
+        Operation("CreateModelCall", CreateModelCall),
+        Operation("PreviewModelCall", PreviewModelCall),
+        Operation("ListModelCalls", ListModelCalls),
+        Operation("GetModelCall", GetModelCall),
+        Operation("ModelCallEvents", ModelCallEvents),
+        Operation("CancelModelCall", CancelModelCall),
+        Operation("ListRecipes", ListRecipes),
+        Operation("GetRecipe", GetRecipe),
+        Operation("CreateRecipeRun", CreateRecipeRun),
+        Operation("ListPrincipals", ListPrincipals),
+        Operation("CreatePrincipal", CreatePrincipal),
+        Operation("GetPrincipal", GetPrincipal),
+        Operation("SetPrincipalAccess", SetPrincipalAccess),
+        Operation("DisablePrincipal", DisablePrincipal),
+        Operation("EnablePrincipal", EnablePrincipal),
+        Operation("ListKeys", ListKeys),
+        Operation("CreateKey", CreateKey),
+        Operation("GetKey", GetKey),
+        Operation("RevokeKey", RevokeKey),
     ];
-    operations.extend(familyOperations(
+    Operations.extend(FamilyOperations(
         MemoryOperations,
-        memoryOperation,
+        MemoryOperation,
         LimitMemoryRequestBytes,
     ));
-    operations.extend(familyOperations(
+    Operations.extend(FamilyOperations(
         GatewayOperations,
-        gatewayOperation,
+        GatewayOperation,
         LimitRequestBytes,
     ));
-    operations
+    Operations
 }
 /// The router of `routes`, each served by the operation of its name. Fails
 /// when a route has no operation or an operation has no route.
-pub(crate) fn apiRouter(
-    routes: &[Route],
-    operations: Vec<Operation>,
+pub(crate) fn ApiRouter(
+    Routes: &[Route],
+    Operations: Vec<Operation>,
 ) -> Result<Router<Arc<Service>>> {
-    let mut binds = BTreeMap::new();
-    for operation in operations {
-        if binds.contains_key(&operation.name) {
-            return Err(routeFault(format!(
+    let mut Binds = BTreeMap::new();
+    for Operation in Operations {
+        if Binds.contains_key(&Operation.Name) {
+            return Err(RouteFault(format!(
                 "Operation {} has two handlers",
-                operation.name
+                Operation.Name
             )));
         }
-        binds.insert(operation.name, operation.bind);
+        Binds.insert(Operation.Name, Operation.Bind);
     }
-    let mut unrouted: std::collections::BTreeSet<&str> = binds.keys().map(String::as_str).collect();
-    let mut router = Router::new();
-    for route in routes {
-        let bind = binds
-            .get(route.operation)
-            .ok_or_else(|| routeFault(format!("Route {} has no handler", route.operation)))?;
-        let method = Method::from_bytes(route.method.to_ascii_uppercase().as_bytes())
-            .map_err(|error| routeFault(format!("Route {}: {error}", route.operation)))?;
-        let filter = MethodFilter::try_from(method)
-            .map_err(|error| routeFault(format!("Route {}: {error}", route.operation)))?;
-        let mut served = bind(filter);
-        if let Some(scope) = route.scope {
-            let scope: Scope = serde_json::from_value(json!(scope))
-                .map_err(|error| routeFault(format!("Route {}: {error}", route.operation)))?;
-            if scope == Scope::ExecutionsRun {
-                served = served.layer::<_, Infallible>(DefaultBodyLimit::max(
+    let mut Unrouted: std::collections::BTreeSet<&str> = Binds.keys().map(String::as_str).collect();
+    let mut Router = Router::new();
+    for Route in Routes {
+        let Bind = Binds
+            .get(Route.Operation)
+            .ok_or_else(|| RouteFault(format!("Route {} has no handler", Route.Operation)))?;
+        let Method = Method::from_bytes(Route.Method.to_ascii_uppercase().as_bytes())
+            .map_err(|Error| RouteFault(format!("Route {}: {Error}", Route.Operation)))?;
+        let Filter = MethodFilter::try_from(Method)
+            .map_err(|Error| RouteFault(format!("Route {}: {Error}", Route.Operation)))?;
+        let mut Served = Bind(Filter);
+        if let Some(Scope) = Route.Scope {
+            let Scope: Scope = serde_json::from_value(json!(Scope))
+                .map_err(|Error| RouteFault(format!("Route {}: {Error}", Route.Operation)))?;
+            if Scope == Scope::ExecutionsRun {
+                Served = Served.layer::<_, Infallible>(DefaultBodyLimit::max(
                     LimitExecutionRequestBytes as usize,
                 ));
             }
-            served = served.layer(middleware::from_fn(move |request, next| {
-                requireScope(scope.clone(), request, next)
+            Served = Served.layer(middleware::from_fn(move |Request, Next| {
+                RequireScope(Scope.clone(), Request, Next)
             }));
         }
-        router = router.route(route.path, served);
-        unrouted.remove(route.operation);
+        Router = Router.route(Route.Path, Served);
+        Unrouted.remove(Route.Operation);
     }
-    if let Some(name) = unrouted.first() {
-        return Err(routeFault(format!("Handler {name} has no route")));
+    if let Some(Name) = Unrouted.first() {
+        return Err(RouteFault(format!("Handler {Name} has no route")));
     }
-    Ok(router.layer(DefaultBodyLimit::max(LimitRequestBytes as usize)))
+    Ok(Router.layer(DefaultBodyLimit::max(LimitRequestBytes as usize)))
 }
 
 #[cfg(test)]
 mod Tests {
     use super::*;
-    fn refusal(result: Result<Router<Arc<Service>>>) -> Fault {
-        match result {
-            Ok(_) => Fault::new("fixture.accepted", "Router was built"),
-            Err(fault) => fault,
+    fn Refusal(Result: Result<Router<Arc<Service>>>) -> Fault {
+        match Result {
+            Ok(_) => Fault::New("Fixture.Accepted", "Router was built"),
+            Err(Fault) => Fault,
         }
     }
     #[test]
-    fn everyProtocolRouteHasExactlyOneHandler() {
-        assert!(apiRouter(HttpRoutes, operations()).is_ok());
-        assert_eq!(operations().len(), HttpRoutes.len());
+    fn EveryProtocolRouteHasExactlyOneHandler() {
+        assert!(ApiRouter(HttpRoutes, Operations()).is_ok());
+        assert_eq!(Operations().len(), HttpRoutes.len());
     }
     #[test]
-    fn routeWithoutHandlerFailsConstruction() {
-        let mut table = operations();
-        table.retain(|operation| operation.name != "getRun");
-        let fault = refusal(apiRouter(HttpRoutes, table));
-        assert_eq!(fault.code, "server.routes");
-        assert_eq!(fault.message, "Route getRun has no handler");
+    fn RouteWithoutHandlerFailsConstruction() {
+        let mut Table = Operations();
+        Table.retain(|Operation| Operation.Name != "getRun");
+        let Fault = Refusal(ApiRouter(HttpRoutes, Table));
+        assert_eq!(Fault.Code, "Server.Routes");
+        assert_eq!(Fault.Message, "Route getRun has no handler");
     }
     #[test]
-    fn handlerWithoutRouteFailsConstruction() {
-        let mut table = operations();
-        table.push(operation("absentOperation", notFound));
-        let fault = refusal(apiRouter(HttpRoutes, table));
-        assert_eq!(fault.code, "server.routes");
-        assert_eq!(fault.message, "Handler absentOperation has no route");
+    fn HandlerWithoutRouteFailsConstruction() {
+        let mut Table = Operations();
+        Table.push(Operation("absentOperation", NotFound));
+        let Fault = Refusal(ApiRouter(HttpRoutes, Table));
+        assert_eq!(Fault.Code, "Server.Routes");
+        assert_eq!(Fault.Message, "Handler absentOperation has no route");
         // The same holds when the registry stops naming a served operation.
-        let fault = refusal(apiRouter(&HttpRoutes[1..], operations()));
+        let Fault = Refusal(ApiRouter(&HttpRoutes[1..], Operations()));
         assert_eq!(
-            fault.message,
-            format!("Handler {} has no route", HttpRoutes[0].operation)
+            Fault.Message,
+            format!("Handler {} has no route", HttpRoutes[0].Operation)
         );
     }
     #[test]
-    fn handlerRegisteredTwiceFailsConstruction() {
-        let mut table = operations();
-        table.push(operation("getRun", notFound));
-        let fault = refusal(apiRouter(HttpRoutes, table));
-        assert_eq!(fault.message, "Operation getRun has two handlers");
+    fn HandlerRegisteredTwiceFailsConstruction() {
+        let mut Table = Operations();
+        Table.push(Operation("GetRun", NotFound));
+        let Fault = Refusal(ApiRouter(HttpRoutes, Table));
+        assert_eq!(Fault.Message, "Operation getRun has two handlers");
     }
     #[test]
-    fn familyOperationsNameEveryRegistryEntryOnce() {
-        for (family, limit) in [
+    fn FamilyOperationsNameEveryRegistryEntryOnce() {
+        for (Family, Limit) in [
             (MemoryOperations, LimitMemoryRequestBytes),
             (GatewayOperations, LimitRequestBytes),
         ] {
-            let served = familyOperations(family, notFound, limit);
-            assert_eq!(served.len(), family.len());
-            for (operation, (path, _, _, name)) in served.iter().zip(family) {
-                let route = HttpRoutes
+            let Served = FamilyOperations(Family, NotFound, Limit);
+            assert_eq!(Served.len(), Family.len());
+            for (Operation, (Path, _, _, Name)) in Served.iter().zip(Family) {
+                let Route = HttpRoutes
                     .iter()
-                    .find(|route| route.operation == operation.name)
+                    .find(|Route| Route.Operation == Operation.Name)
                     .unwrap();
-                assert_eq!(operation.name, *name);
-                assert!(route.path.starts_with(ApiPrefix) && route.path.ends_with(path));
+                assert_eq!(Operation.Name, *Name);
+                assert!(Route.Path.starts_with(ApiPrefix) && Route.Path.ends_with(Path));
             }
         }
     }

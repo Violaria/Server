@@ -1,6 +1,6 @@
 #[path = "Support/ModelRoutes.rs"]
 mod ModelRoutes;
-use ArmillaryCore::{Control, Journal, SessionContext, ToolHost, digest};
+use ArmillaryCore::{Control, Digest, Journal, SessionContext, ToolHost};
 use ArmillaryHost::{Host, HostConfig};
 use ArmillaryProtocol::*;
 use ArmillaryTools::{Tools, Workers, Workspace};
@@ -8,178 +8,178 @@ use serde_json::json;
 use std::{collections::BTreeMap, sync::Arc};
 
 #[tokio::test]
-async fn actualCommandEffectSurvivesProcessExitWithPreparedIntent() {
-    const ENV: &str = "ARMILLARY_EXEC_EFFECT_CRASH_TEST";
-    if let Some(path) = std::env::var_os(ENV) {
-        let path = std::path::PathBuf::from(path);
-        let descriptions = BTreeMap::new();
-        let executable = |path: &str| ArmillaryTools::Executable {
-            path: path.into(),
-            sha256: digest(&std::fs::read(path).unwrap()),
+async fn ActualCommandEffectSurvivesProcessExitWithPreparedIntent() {
+    const Env: &str = "ARMILLARY_EXEC_EFFECT_CRASH_TEST";
+    if let Some(Path) = std::env::var_os(Env) {
+        let Path = std::path::PathBuf::from(Path);
+        let Descriptions = BTreeMap::new();
+        let Executable = |Path: &str| ArmillaryTools::Executable {
+            Path: Path.into(),
+            Sha256: Digest(&std::fs::read(Path).unwrap()),
         };
-        let execution = ArmillaryTools::ExecutionConfig {
-            driver: "bubblewrap".into(),
-            launcher: executable("/usr/bin/bwrap"),
-            programs: BTreeMap::from([("bash".into(), executable("/usr/bin/bash"))]),
-            description: "Execute an approved command".into(),
-            timeoutSeconds: 3,
-            outputLimitBytes: 4096,
+        let Execution = ArmillaryTools::ExecutionConfig {
+            Driver: "Bubblewrap".into(),
+            Launcher: Executable("/usr/bin/bwrap"),
+            Programs: BTreeMap::from([("bash".into(), Executable("/usr/bin/bash"))]),
+            Description: "Execute an approved command".into(),
+            TimeoutSeconds: 3,
+            OutputLimitBytes: 4096,
         };
-        let host = Host::open(
+        let Host = Host::Open(
             HostConfig {
-                displayName: "Test Host".into(),
-                sessionCron: None,
-                intervals: Default::default(),
-                capabilityDescription: None,
-                jobs: None,
-                worktrees: None,
-                dataDir: path.join("data"),
-                workspaces: BTreeMap::from([("work".into(), path.clone())]),
-                secrets: BTreeMap::new(),
-                workers: vec![],
-                localPlugins: vec![],
-                researchEgress: Default::default(),
-                mcpServers: vec![],
-                readDescription: String::new(),
-                toolDescriptions: descriptions.clone(),
-                execution: Some(execution.clone()),
-                executionNode: None,
-                executionTargets: Default::default(),
+                DisplayName: "Test Host".into(),
+                SessionCron: None,
+                Intervals: Default::default(),
+                CapabilityDescription: None,
+                Jobs: None,
+                Worktrees: None,
+                DataDir: Path.join("data"),
+                Workspaces: BTreeMap::from([("work".into(), Path.clone())]),
+                Secrets: BTreeMap::new(),
+                Workers: vec![],
+                LocalPlugins: vec![],
+                ResearchEgress: Default::default(),
+                McpServers: vec![],
+                ReadDescription: String::new(),
+                ToolDescriptions: Descriptions.clone(),
+                Execution: Some(Execution.clone()),
+                ExecutionNode: None,
+                ExecutionTargets: Default::default(),
             },
             ArmillaryHost::HostExtensions::default(),
         )
         .await
         .unwrap();
-        for (kind, body) in [
+        for (Kind, Body) in [
             (
-                "instances",
-                json!({"id":"local","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}}),
+                "Instances",
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}}),
             ),
             (
-                "bindings",
-                json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+                "Bindings",
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
-                "recipes",
-                json!({"id":"files","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Exec"],"requireApproval":["Exec"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+                "Recipes",
+                json!({"Id":"files","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Exec"],"RequireApproval":["Exec"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
             ),
         ] {
-            if kind == "recipes" {
-                crate::ModelRoutes::single(&host.store, "brain", 1).await;
+            if Kind == "Recipes" {
+                crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
             }
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, kind, 0, body)
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, Kind, 0, Body)
                 .await
                 .unwrap();
         }
-        let session = host
-            .createSession(
+        let Session = Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
                 SessionCreate {
-                    anonymous: None,
-                    approvalMode: None,
-                    worktree: None,
-                    model: None,
-                    controls: None,
-                    recipe: VersionRef {
-                        id: "files".into(),
-                        revision: 1,
+                    Anonymous: None,
+                    ApprovalMode: None,
+                    Worktree: None,
+                    Model: None,
+                    Controls: None,
+                    Recipe: VersionRef {
+                        Id: "files".into(),
+                        Revision: 1,
                     }
                     .into(),
-                    workspaceId: "work".into(),
+                    WorkspaceId: "work".into(),
                 },
             )
             .await
             .unwrap();
-        let (run, _) = host
-            .store
-            .acceptRun(
-                &session.id,
-                "once",
+        let (Run, _) = Host
+            .Store
+            .AcceptRun(
+                &Session.Id,
+                "Once",
                 &RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "write".into(),
-                    attemptOf: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "write".into(),
+                    AttemptOf: None,
+                    Attachments: None,
                 },
             )
             .await
             .unwrap();
-        let context = SessionContext {
-            worktreeId: None,
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            modelControls: None,
-            sessionId: session.id.clone(),
-            runId: run.id.clone(),
-            workspaceId: "work".into(),
-            snapshot: host.store.sessionSnapshot(&session.id).await.unwrap(),
-            control: Arc::new(Control::default()),
+        let Context = SessionContext {
+            WorktreeId: None,
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            ModelControls: None,
+            SessionId: Session.Id.clone(),
+            RunId: Run.Id.clone(),
+            WorkspaceId: "work".into(),
+            Snapshot: Host.Store.SessionSnapshot(&Session.Id).await.unwrap(),
+            Control: Arc::new(Control::default()),
         };
-        let tools = Tools::new(
-            BTreeMap::from([("work".into(), Workspace::open(&path).unwrap())]),
+        let Tools = Tools::New(
+            BTreeMap::from([("work".into(), Workspace::Open(&Path).unwrap())]),
             Workers::default(),
             String::new(),
         )
         .unwrap()
-        .withFileTools(descriptions)
+        .WithFileTools(Descriptions)
         .unwrap()
-        .withExecution(Some(execution))
+        .WithExecution(Some(Execution))
         .unwrap();
-        let call = ToolCall {
-            id: "command".into(),
-            name: "Exec".into(),
-            arguments: json!({"program":"bash","arguments":["-c","printf 'confirmed command effect' >> proof.txt"]}),
+        let Call = ToolCall {
+            Id: "Command".into(),
+            Name: "Exec".into(),
+            Arguments: json!({"Program":"bash","Arguments":["-c","printf 'confirmed command effect' >> proof.txt"]}),
         };
-        let preview = tools.prepare(&context, &call).await.unwrap().unwrap();
-        let journal = host.store.journal(&session.id, &run.id);
-        journal
-            .beginPreparedCall(
-                &call,
+        let Preview = Tools.Prepare(&Context, &Call).await.unwrap().unwrap();
+        let Journal = Host.Store.Journal(&Session.Id, &Run.Id);
+        Journal
+            .BeginPreparedCall(
+                &Call,
                 &SideEffect::Reconcile,
-                Some(&preview),
-                &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+                Some(&Preview),
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
             )
             .await
             .unwrap();
-        let result = tools
-            .invokePrepared(&context, &call, Some(&preview), journal.as_ref())
+        let Result = Tools
+            .InvokePrepared(&Context, &Call, Some(&Preview), Journal.as_ref())
             .await
             .unwrap();
-        assert!(!result.isError);
-        assert!(result.receipt.is_some());
+        assert!(!Result.IsError);
+        assert!(Result.Receipt.is_some());
         std::process::exit(73);
     }
-    let dir = tempfile::tempdir().unwrap();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
+    let Dir = tempfile::tempdir().unwrap();
+    let Status = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "actualCommandEffectSurvivesProcessExitWithPreparedIntent",
+            "ActualCommandEffectSurvivesProcessExitWithPreparedIntent",
             "--nocapture",
         ])
-        .env(ENV, dir.path())
+        .env(Env, Dir.path())
         .status()
         .unwrap();
-    assert_eq!(status.code(), Some(73));
-    let store = ArmillaryStore::Store::open(&dir.path().join("data"))
+    assert_eq!(Status.code(), Some(73));
+    let Store = ArmillaryStore::Store::Open(&Dir.path().join("data"))
         .await
         .unwrap();
-    let run = store.recover().await.unwrap().remove(0);
-    assert_eq!(run.state, RunState::ReconcileRequired);
-    let bytes = std::fs::read(dir.path().join("proof.txt")).unwrap();
-    assert_eq!(bytes, b"confirmed command effect");
-    let events = store.events(&run.sessionId, 0, 128).await.unwrap();
-    let intent = events
+    let Run = Store.Recover().await.unwrap().remove(0);
+    assert_eq!(Run.State, RunState::ReconcileRequired);
+    let Bytes = std::fs::read(Dir.path().join("proof.txt")).unwrap();
+    assert_eq!(Bytes, b"confirmed command effect");
+    let Events = Store.Events(&Run.SessionId, 0, 128).await.unwrap();
+    let Intent = Events
         .iter()
-        .find(|event| event.r#type == "tool.intent")
+        .find(|Event| Event.Type == "Tool.Intent")
         .unwrap();
-    assert_eq!(intent.payload["preview"]["kind"], "command");
-    assert_eq!(intent.payload["preview"]["command"]["programId"], "bash");
-    assert_eq!(intent.payload["preview"]["command"]["network"], "disabled");
-    assert!(!events.iter().any(|event| event.r#type == "tool.result"));
-    assert!(store.recover().await.unwrap().is_empty());
-    assert_eq!(std::fs::read(dir.path().join("proof.txt")).unwrap(), bytes);
+    assert_eq!(Intent.Payload["Preview"]["Kind"], "Command");
+    assert_eq!(Intent.Payload["Preview"]["Command"]["ProgramId"], "bash");
+    assert_eq!(Intent.Payload["Preview"]["Command"]["Network"], "Disabled");
+    assert!(!Events.iter().any(|Event| Event.Type == "Tool.Result"));
+    assert!(Store.Recover().await.unwrap().is_empty());
+    assert_eq!(std::fs::read(Dir.path().join("proof.txt")).unwrap(), Bytes);
 }

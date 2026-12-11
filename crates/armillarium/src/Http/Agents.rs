@@ -1,12 +1,12 @@
 use super::*;
 /// Agent commands bound the key they are recorded under.
-fn key(headers: &HeaderMap) -> Result<&str> {
-    idempotencyKey(headers)
+fn Key(Headers: &HeaderMap) -> Result<&str> {
+    IdempotencyKey(Headers)
         .ok()
-        .filter(|key| !key.is_empty() && key.len() <= 128)
+        .filter(|Key| !Key.is_empty() && Key.len() <= 128)
         .ok_or_else(|| {
-            Fault::new(
-                "idempotency.required",
+            Fault::New(
+                "Idempotency.Required",
                 format!("{HeaderIdempotencyKey} must contain 1..128 bytes"),
             )
         })
@@ -14,250 +14,250 @@ fn key(headers: &HeaderMap) -> Result<&str> {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AgentCursor {
-    after: Option<String>,
+    After: Option<String>,
 }
 impl AgentCursor {
-    fn value(&self) -> Result<u64> {
+    fn Value(&self) -> Result<u64> {
         // `after` is optional in the Protocol; a request without it reads from the start.
-        let Some(text) = self.after.as_deref() else {
-            return Ok(START_CURSOR);
+        let Some(Text) = self.After.as_deref() else {
+            return Ok(StartCursor);
         };
-        if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(Fault::new(
-                "agent.cursor",
+        if Text.is_empty() || !Text.bytes().all(|Byte| Byte.is_ascii_digit()) {
+            return Err(Fault::New(
+                "Agent.Cursor",
                 "Cursor must be a decimal string",
             ));
         }
-        text.parse()
-            .map_err(|_| Fault::new("agent.cursor", "Cursor is out of range"))
+        Text.parse()
+            .map_err(|_| Fault::New("Agent.Cursor", "Cursor is out of range"))
     }
 }
-pub(crate) async fn listAgents(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
+pub(crate) async fn ListAgents(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
 ) -> Api<AgentList> {
-    Ok(Json(service.agents(&caller, &session).await?))
+    Ok(Json(Service.Agents(&Caller, &Session).await?))
 }
-pub(crate) async fn getAgent(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent)): RoutePath<(String, String)>,
+pub(crate) async fn GetAgent(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent)): RoutePath<(String, String)>,
 ) -> Api<AgentView> {
-    Ok(Json(service.agent(&caller, &session, &agent).await?))
+    Ok(Json(Service.Agent(&Caller, &Session, &Agent).await?))
 }
-pub(crate) async fn acceptedAgent(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, key)): RoutePath<(String, String)>,
+pub(crate) async fn AcceptedAgent(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Key)): RoutePath<(String, String)>,
 ) -> Api<AgentAcceptance> {
     Ok(Json(
-        service
-            .acceptedAgent(&caller, &session, &key)
+        Service
+            .AcceptedAgent(&Caller, &Session, &Key)
             .await?
-            .ok_or_else(|| Fault::new("agent.notFound", "Agent acceptance is not recorded"))?,
+            .ok_or_else(|| Fault::New("Agent.NotFound", "Agent acceptance is not recorded"))?,
     ))
 }
-pub(crate) async fn startAgent(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn StartAgent(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<AgentAcceptance> {
     Ok(Json(
-        service
-            .host
-            .startAgent(
-                &caller,
-                &session,
-                key(&headers)?,
-                &parse(body, "AgentStartRequest")?,
+        Service
+            .Host
+            .StartAgent(
+                &Caller,
+                &Session,
+                Key(&Headers)?,
+                &Parse(Body, "AgentStartRequest")?,
             )
             .await?,
     ))
 }
-pub(crate) async fn continueAgent(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent)): RoutePath<(String, String)>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn ContinueAgent(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent)): RoutePath<(String, String)>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<AgentAcceptance> {
     Ok(Json(
-        service
-            .host
-            .continueAgent(
-                &caller,
-                &session,
-                &agent,
-                key(&headers)?,
-                &parse(body, "AgentContinueRequest")?,
+        Service
+            .Host
+            .ContinueAgent(
+                &Caller,
+                &Session,
+                &Agent,
+                Key(&Headers)?,
+                &Parse(Body, "AgentContinueRequest")?,
             )
             .await?,
     ))
 }
-pub(crate) async fn agentExecutions(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent)): RoutePath<(String, String)>,
-    Query(cursor): Query<AgentCursor>,
+pub(crate) async fn AgentExecutions(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent)): RoutePath<(String, String)>,
+    Query(Cursor): Query<AgentCursor>,
 ) -> Api<AgentExecutionPage> {
     Ok(Json(
-        service
-            .agentExecutions(&caller, &session, &agent, cursor.value()?)
+        Service
+            .AgentExecutions(&Caller, &Session, &Agent, Cursor.Value()?)
             .await?,
     ))
 }
-pub(crate) async fn agentInbox(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent)): RoutePath<(String, String)>,
-    Query(cursor): Query<AgentCursor>,
+pub(crate) async fn AgentInbox(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent)): RoutePath<(String, String)>,
+    Query(Cursor): Query<AgentCursor>,
 ) -> Api<AgentInboxPage> {
     Ok(Json(
-        service
-            .agentInbox(&caller, &session, &agent, cursor.value()?)
+        Service
+            .AgentInbox(&Caller, &Session, &Agent, Cursor.Value()?)
             .await?,
     ))
 }
-pub(crate) async fn acceptedAgentMessage(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent, key)): RoutePath<(String, String, String)>,
+pub(crate) async fn AcceptedAgentMessage(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent, Key)): RoutePath<(String, String, String)>,
 ) -> Api<AgentInboxMessage> {
     Ok(Json(
-        service
-            .acceptedAgentMessage(&caller, &session, &agent, &key)
+        Service
+            .AcceptedAgentMessage(&Caller, &Session, &Agent, &Key)
             .await?
-            .ok_or_else(|| Fault::new("agent.notFound", "Message acceptance is not recorded"))?,
+            .ok_or_else(|| Fault::New("Agent.NotFound", "Message acceptance is not recorded"))?,
     ))
 }
-pub(crate) async fn sendAgentMessage(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent)): RoutePath<(String, String)>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn SendAgentMessage(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent)): RoutePath<(String, String)>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<AgentInboxMessage> {
     Ok(Json(
-        service
-            .sendAgentMessage(
-                &caller,
-                &session,
-                &agent,
-                key(&headers)?,
-                &parse(body, "AgentMessageRequest")?,
+        Service
+            .SendAgentMessage(
+                &Caller,
+                &Session,
+                &Agent,
+                Key(&Headers)?,
+                &Parse(Body, "AgentMessageRequest")?,
             )
             .await?,
     ))
 }
-pub(crate) async fn stopAgent(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent)): RoutePath<(String, String)>,
-    headers: HeaderMap,
+pub(crate) async fn StopAgent(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent)): RoutePath<(String, String)>,
+    Headers: HeaderMap,
 ) -> Api<AgentView> {
     Ok(Json(
-        service
-            .stopAgent(&caller, &session, &agent, key(&headers)?)
+        Service
+            .StopAgent(&Caller, &Session, &Agent, Key(&Headers)?)
             .await?,
     ))
 }
-pub(crate) async fn getAgentExecution(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent, execution)): RoutePath<(String, String, String)>,
+pub(crate) async fn GetAgentExecution(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent, Execution)): RoutePath<(String, String, String)>,
 ) -> Api<AgentExecution> {
     Ok(Json(
-        service
-            .agentExecution(&caller, &session, &agent, &execution)
+        Service
+            .AgentExecution(&Caller, &Session, &Agent, &Execution)
             .await?,
     ))
 }
-pub(crate) async fn recoverAgent(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent, execution)): RoutePath<(String, String, String)>,
-    headers: HeaderMap,
+pub(crate) async fn RecoverAgent(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent, Execution)): RoutePath<(String, String, String)>,
+    Headers: HeaderMap,
 ) -> Api<AgentExecution> {
     Ok(Json(
-        service
-            .host
-            .recoverAgent(&caller, &session, &agent, &execution, key(&headers)?)
+        Service
+            .Host
+            .RecoverAgent(&Caller, &Session, &Agent, &Execution, Key(&Headers)?)
             .await?,
     ))
 }
-pub(crate) async fn agentActivities(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent, execution)): RoutePath<(String, String, String)>,
-    Query(cursor): Query<AgentCursor>,
+pub(crate) async fn AgentActivities(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent, Execution)): RoutePath<(String, String, String)>,
+    Query(Cursor): Query<AgentCursor>,
 ) -> Api<AgentActivityPage> {
     Ok(Json(
-        service
-            .agentActivities(&caller, &session, &agent, &execution, cursor.value()?)
+        Service
+            .AgentActivities(&Caller, &Session, &Agent, &Execution, Cursor.Value()?)
             .await?,
     ))
 }
-pub(crate) async fn agentTranscript(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent, execution)): RoutePath<(String, String, String)>,
-    Query(cursor): Query<AgentCursor>,
+pub(crate) async fn AgentTranscript(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent, Execution)): RoutePath<(String, String, String)>,
+    Query(Cursor): Query<AgentCursor>,
 ) -> Api<AgentTranscriptPage> {
     Ok(Json(
-        service
-            .agentTranscript(&caller, &session, &agent, &execution, cursor.value()?)
+        Service
+            .AgentTranscript(&Caller, &Session, &Agent, &Execution, Cursor.Value()?)
             .await?,
     ))
 }
-pub(crate) async fn reconcileAgent(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent, execution)): RoutePath<(String, String, String)>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn ReconcileAgent(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent, Execution)): RoutePath<(String, String, String)>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<AgentExecution> {
     Ok(Json(
-        service
-            .reconcileAgent(
-                &caller,
-                &session,
-                &agent,
-                &execution,
-                key(&headers)?,
-                &parse(body, "AgentReconcileRequest")?,
+        Service
+            .ReconcileAgent(
+                &Caller,
+                &Session,
+                &Agent,
+                &Execution,
+                Key(&Headers)?,
+                &Parse(Body, "AgentReconcileRequest")?,
             )
             .await?,
     ))
 }
-pub(crate) async fn getAgentApproval(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent, execution, approval)): RoutePath<(String, String, String, String)>,
+pub(crate) async fn GetAgentApproval(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent, Execution, Approval)): RoutePath<(String, String, String, String)>,
 ) -> Api<AgentApprovalView> {
     Ok(Json(
-        service
-            .agentApproval(&caller, &session, &agent, &execution, &approval)
+        Service
+            .AgentApproval(&Caller, &Session, &Agent, &Execution, &Approval)
             .await?,
     ))
 }
-pub(crate) async fn decideAgentApproval(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, agent, execution, approval)): RoutePath<(String, String, String, String)>,
-    body: Body,
+pub(crate) async fn DecideAgentApproval(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Agent, Execution, Approval)): RoutePath<(String, String, String, String)>,
+    Body: Body,
 ) -> Api<AgentApprovalView> {
     Ok(Json(
-        service
-            .decideAgentApproval(
-                &caller,
-                &session,
-                &agent,
-                &execution,
-                &approval,
-                &parse(body, "ApprovalDecision")?,
+        Service
+            .DecideAgentApproval(
+                &Caller,
+                &Session,
+                &Agent,
+                &Execution,
+                &Approval,
+                &Parse(Body, "ApprovalDecision")?,
             )
             .await?,
     ))

@@ -1,8 +1,9 @@
 //! Validate the complete DNS answer and pin the connection, including through
 //! an HTTP proxy. Never hand a validated hostname back to a proxy for resolution.
 use ArmillaryCore::{
-    Fault, Result,
+    Fault,
     Research::{DispatchGuard, ProbeDispatch},
+    Result,
 };
 use base64::Engine;
 use http_body_util::{BodyExt, Empty};
@@ -30,164 +31,166 @@ use tokio_util::sync::CancellationToken;
 /// Host-private configuration. Credential contents and implicit environment
 /// proxies never enter published Recipes, errors, debug output or receipts.
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct Egress {
-    pub mode: EgressMode,
-    pub proxyEndpoint: Option<String>,
-    pub proxySecretRef: Option<String>,
-    pub resolver: Option<Resolver>,
+    pub Mode: EgressMode,
+    pub ProxyEndpoint: Option<String>,
+    pub ProxySecretRef: Option<String>,
+    pub Resolver: Option<Resolver>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
 pub enum EgressMode {
     RequiredProxy,
     Direct,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "Kind",
+    deny_unknown_fields
+)]
 pub enum Resolver {
     /// JSON DNS over verified HTTPS; pinned bootstrap avoids Fake-IP recursion.
     Https {
-        endpoint: String,
-        addresses: Vec<IpAddr>,
+        Endpoint: String,
+        Addresses: Vec<IpAddr>,
     },
     /// Explicit trusted LAN/loopback resolver, preserving the operator's DNS
     /// egress policy. This never allows direct public DNS or changes system DNS.
-    Tcp { endpoint: SocketAddr },
+    Tcp { Endpoint: SocketAddr },
 }
 #[derive(Clone, Debug)]
 pub struct Scope {
-    pub publicWeb: bool,
-    pub allowedOrigins: Vec<String>,
-    pub allowedPorts: Vec<u16>,
-    pub maxWireBytes: usize,
-    pub maxDecodedBytes: usize,
-    pub timeoutMs: u64,
+    pub PublicWeb: bool,
+    pub AllowedOrigins: Vec<String>,
+    pub AllowedPorts: Vec<u16>,
+    pub MaxWireBytes: usize,
+    pub MaxDecodedBytes: usize,
+    pub TimeoutMs: u64,
 }
 pub struct Response {
-    pub status: u16,
-    pub headers: HeaderMap,
+    pub Status: u16,
+    pub Headers: HeaderMap,
     /// HTTP entity before Content-Encoding decompression, without framing.
-    pub wire: Vec<u8>,
-    pub decoded: Vec<u8>,
-    pub addresses: Vec<IpAddr>,
+    pub Wire: Vec<u8>,
+    pub Decoded: Vec<u8>,
+    pub Addresses: Vec<IpAddr>,
 }
 #[derive(Clone)]
 pub struct Network {
-    egress: Egress,
-    secrets: BTreeMap<String, PathBuf>,
-    tls: Arc<ClientConfig>,
+    Egress: Egress,
+    Secrets: BTreeMap<String, PathBuf>,
+    Tls: Arc<ClientConfig>,
 }
 trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 type Stream = Box<dyn Io>;
 /// Smallest byte allowance with which a request is still dispatched.
-pub const MIN_BODY_BYTES: usize = 1024;
-fn fail(code: &str, message: &str) -> Fault {
-    Fault::new(code, message)
+pub const MinBodyBytes: usize = 1024;
+fn Fail(Code: &str, Message: &str) -> Fault {
+    Fault::New(Code, Message)
 }
 
-pub fn parseUrl(value: &str) -> Result<Url> {
-    let url = Url::parse(value).map_err(|_| fail("research.url", "Invalid web URL"))?;
-    if value.len() > 2048
-        || value.chars().any(char::is_control)
-        || !matches!(url.scheme(), "http" | "https")
-        || url.host_str().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
+pub fn ParseUrl(Value: &str) -> Result<Url> {
+    let Url = Url::parse(Value).map_err(|_| Fail("Research.Url", "Invalid web URL"))?;
+    if Value.len() > 2048
+        || Value.chars().any(char::is_control)
+        || !matches!(Url.scheme(), "http" | "https")
+        || Url.host_str().is_none()
+        || !Url.username().is_empty()
+        || Url.password().is_some()
+        || Url.fragment().is_some()
     {
-        return Err(fail(
-            "research.url",
+        return Err(Fail(
+            "Research.Url",
             "Expected HTTP(S) URL without credentials or fragment",
         ));
     }
-    Ok(url)
+    Ok(Url)
 }
 /// Fragments identify evidence locations; they are never sent over HTTP.
-pub fn documentUrl(value: &str) -> Result<(String, Url)> {
-    let mut url = Url::parse(value).map_err(|_| fail("research.url", "Invalid document URL"))?;
-    if value.len() > 2048 || value.chars().any(char::is_control) {
-        return Err(fail("research.url", "Invalid bounded document URL"));
+pub fn DocumentUrl(Value: &str) -> Result<(String, Url)> {
+    let mut Url = Url::parse(Value).map_err(|_| Fail("Research.Url", "Invalid document URL"))?;
+    if Value.len() > 2048 || Value.chars().any(char::is_control) {
+        return Err(Fail("Research.Url", "Invalid bounded document URL"));
     }
-    let original = url.to_string();
-    url.set_fragment(None);
-    parseUrl(url.as_str())?;
-    Ok((original, url))
+    let Original = Url.to_string();
+    Url.set_fragment(None);
+    ParseUrl(Url.as_str())?;
+    Ok((Original, Url))
 }
 /// Conservative public-unicast policy, including mapped IPv4, Fake-IP,
 /// carrier NAT, documentation, transition, reserved and metadata networks.
-pub fn publicAddress(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            let [first, second, third, _] = ip.octets();
-            !(first == 0
-                || first == 10
-                || first == 127
-                || first >= 224
-                || (first == 100 && (64..=127).contains(&second))
-                || (first == 169 && second == 254)
-                || (first == 172 && (16..=31).contains(&second))
-                || (first == 192
-                    && (second == 168
-                        || (second == 0 && matches!(third, 0 | 2))
-                        || (second == 88 && third == 99)))
-                || (first == 198
-                    && (second == 18 || second == 19 || (second == 51 && third == 100)))
-                || (first == 203 && second == 0 && third == 113))
+pub fn PublicAddress(Ip: IpAddr) -> bool {
+    match Ip {
+        IpAddr::V4(Ip) => {
+            let [First, Second, Third, _] = Ip.octets();
+            !(First == 0
+                || First == 10
+                || First == 127
+                || First >= 224
+                || (First == 100 && (64..=127).contains(&Second))
+                || (First == 169 && Second == 254)
+                || (First == 172 && (16..=31).contains(&Second))
+                || (First == 192
+                    && (Second == 168
+                        || (Second == 0 && matches!(Third, 0 | 2))
+                        || (Second == 88 && Third == 99)))
+                || (First == 198
+                    && (Second == 18 || Second == 19 || (Second == 51 && Third == 100)))
+                || (First == 203 && Second == 0 && Third == 113))
         }
-        IpAddr::V6(ip) => {
-            if let Some(mapped) = ip.to_ipv4_mapped() {
-                return publicAddress(IpAddr::V4(mapped));
+        IpAddr::V6(Ip) => {
+            if let Some(Mapped) = Ip.to_ipv4_mapped() {
+                return PublicAddress(IpAddr::V4(Mapped));
             }
-            let segments = ip.segments();
-            (segments[0] & 0xe000) == 0x2000
-                && segments[0] != 0x2002
-                && !(segments[0] == 0x2001 && (segments[1] < 0x0200 || segments[1] == 0x0db8))
-                && !(segments[0] == 0x3fff && segments[1] < 0x1000)
+            let Segments = Ip.segments();
+            (Segments[0] & 0xe000) == 0x2000
+                && Segments[0] != 0x2002
+                && !(Segments[0] == 0x2001 && (Segments[1] < 0x0200 || Segments[1] == 0x0db8))
+                && !(Segments[0] == 0x3fff && Segments[1] < 0x1000)
         }
     }
 }
 /// Port of a destination; a URL whose scheme implies none is outside every scope.
-fn destinationPort(url: &Url) -> Result<u16> {
-    url.port_or_known_default().ok_or_else(|| {
-        fail(
-            "research.destination",
+fn DestinationPort(Url: &Url) -> Result<u16> {
+    Url.port_or_known_default().ok_or_else(|| {
+        Fail(
+            "Research.Destination",
             "Destination port is outside the network scope",
         )
     })
 }
 impl Scope {
-    pub fn validateUrl(&self, url: &Url) -> Result<bool> {
-        if url
+    pub fn ValidateUrl(&self, Url: &Url) -> Result<bool> {
+        if Url
             .port_or_known_default()
-            .is_none_or(|port| !self.allowedPorts.contains(&port))
+            .is_none_or(|Port| !self.AllowedPorts.contains(&Port))
         {
-            return Err(fail(
-                "research.destination",
+            return Err(Fail(
+                "Research.Destination",
                 "Destination port is outside the network scope",
             ));
         }
-        let internal = self
-            .allowedOrigins
+        let Internal = self
+            .AllowedOrigins
             .iter()
-            .any(|origin| *origin == url.origin().ascii_serialization());
-        if !internal && !self.publicWeb {
-            return Err(fail(
-                "research.destination",
+            .any(|Origin| *Origin == Url.origin().ascii_serialization());
+        if !Internal && !self.PublicWeb {
+            return Err(Fail(
+                "Research.Destination",
                 "Destination origin is outside the network scope",
             ));
         }
-        Ok(internal)
+        Ok(Internal)
     }
-    pub fn validateAddresses(&self, url: &Url, ips: &[IpAddr]) -> Result<()> {
-        let internal = self.validateUrl(url)?;
-        if ips.is_empty()
-            || ips.len() > 64
-            || (!internal && ips.iter().any(|ip| !publicAddress(*ip)))
+    pub fn ValidateAddresses(&self, Url: &Url, Ips: &[IpAddr]) -> Result<()> {
+        let Internal = self.ValidateUrl(Url)?;
+        if Ips.is_empty()
+            || Ips.len() > 64
+            || (!Internal && Ips.iter().any(|Ip| !PublicAddress(*Ip)))
         {
-            return Err(fail(
-                "research.destination",
+            return Err(Fail(
+                "Research.Destination",
                 "DNS answer is empty or outside the network scope",
             ));
         }
@@ -195,259 +198,259 @@ impl Scope {
     }
 }
 impl Network {
-    pub fn new(egress: Egress, secrets: BTreeMap<String, PathBuf>) -> Result<Self> {
-        match egress.mode {
+    pub fn New(Egress: Egress, Secrets: BTreeMap<String, PathBuf>) -> Result<Self> {
+        match Egress.Mode {
             EgressMode::RequiredProxy => {
-                let url =
-                    parseUrl(egress.proxyEndpoint.as_deref().ok_or_else(|| {
-                        fail("research.proxyConfig", "Required proxy is missing")
+                let Url =
+                    ParseUrl(Egress.ProxyEndpoint.as_deref().ok_or_else(|| {
+                        Fail("Research.ProxyConfig", "Required proxy is missing")
                     })?)?;
-                if url.scheme() != "http" || url.query().is_some() || url.path() != "/" {
-                    return Err(fail(
-                        "research.proxyConfig",
+                if Url.scheme() != "http" || Url.query().is_some() || Url.path() != "/" {
+                    return Err(Fail(
+                        "Research.ProxyConfig",
                         "Expected an HTTP CONNECT proxy origin",
                     ));
                 }
             }
             EgressMode::Direct
-                if egress.proxyEndpoint.is_some() || egress.proxySecretRef.is_some() =>
+                if Egress.ProxyEndpoint.is_some() || Egress.ProxySecretRef.is_some() =>
             {
-                return Err(fail(
-                    "research.proxyConfig",
+                return Err(Fail(
+                    "Research.ProxyConfig",
                     "Direct egress cannot contain proxy configuration",
                 ));
             }
             _ => {}
         }
         if let Some(Resolver::Https {
-            endpoint,
-            addresses,
-        }) = &egress.resolver
+            Endpoint,
+            Addresses,
+        }) = &Egress.Resolver
         {
-            let url = parseUrl(endpoint)?;
-            if url.scheme() != "https"
-                || url.query().is_some()
-                || addresses.is_empty()
-                || addresses.len() > 8
-                || addresses.iter().any(|address| !publicAddress(*address))
+            let Url = ParseUrl(Endpoint)?;
+            if Url.scheme() != "https"
+                || Url.query().is_some()
+                || Addresses.is_empty()
+                || Addresses.len() > 8
+                || Addresses.iter().any(|Address| !PublicAddress(*Address))
             {
-                return Err(fail(
-                    "research.resolverConfig",
+                return Err(Fail(
+                    "Research.ResolverConfig",
                     "HTTPS resolver needs explicit public bootstrap addresses",
                 ));
             }
         }
-        if let Some(Resolver::Tcp { endpoint }) = &egress.resolver {
-            let internal = match endpoint.ip() {
-                IpAddr::V4(ip) => ip.is_loopback() || ip.is_private(),
-                IpAddr::V6(ip) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
+        if let Some(Resolver::Tcp { Endpoint }) = &Egress.Resolver {
+            let Internal = match Endpoint.ip() {
+                IpAddr::V4(Ip) => Ip.is_loopback() || Ip.is_private(),
+                IpAddr::V6(Ip) => Ip.is_loopback() || (Ip.segments()[0] & 0xfe00) == 0xfc00,
             };
-            if !internal || endpoint.port() == 0 {
-                return Err(fail(
-                    "research.resolverConfig",
+            if !Internal || Endpoint.port() == 0 {
+                return Err(Fail(
+                    "Research.ResolverConfig",
                     "TCP DNS requires an explicit internal resolver",
                 ));
             }
         }
-        if egress
-            .proxySecretRef
+        if Egress
+            .ProxySecretRef
             .as_ref()
-            .is_some_and(|key| !secrets.contains_key(key))
+            .is_some_and(|Key| !Secrets.contains_key(Key))
         {
-            return Err(fail(
-                "research.proxyConfig",
+            return Err(Fail(
+                "Research.ProxyConfig",
                 "Proxy credential reference is unavailable",
             ));
         }
-        let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let tls = ClientConfig::builder_with_provider(Arc::new(
+        let Roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let Tls = ClientConfig::builder_with_provider(Arc::new(
             tokio_rustls::rustls::crypto::ring::default_provider(),
         ))
         .with_safe_default_protocol_versions()
-        .map_err(|_| fail("research.tlsConfig", "TLS configuration failed"))?
-        .with_root_certificates(roots)
+        .map_err(|_| Fail("Research.TlsConfig", "TLS configuration failed"))?
+        .with_root_certificates(Roots)
         .with_no_client_auth();
         Ok(Self {
-            egress,
-            secrets,
-            tls: Arc::new(tls),
+            Egress,
+            Secrets,
+            Tls: Arc::new(Tls),
         })
     }
-    pub async fn get(
+    pub async fn Get(
         &self,
-        url: &Url,
-        scope: &Scope,
-        headers: HeaderMap,
-        cancel: &CancellationToken,
+        Url: &Url,
+        Scope: &Scope,
+        Headers: HeaderMap,
+        Cancel: &CancellationToken,
     ) -> Result<Response> {
-        self.getWithDispatch(url, scope, headers, cancel, &ProbeDispatch)
+        self.GetWithDispatch(Url, Scope, Headers, Cancel, &ProbeDispatch)
             .await
     }
-    pub async fn getWithDispatch(
+    pub async fn GetWithDispatch(
         &self,
-        url: &Url,
-        scope: &Scope,
-        headers: HeaderMap,
-        cancel: &CancellationToken,
-        dispatch: &dyn DispatchGuard,
+        Url: &Url,
+        Scope: &Scope,
+        Headers: HeaderMap,
+        Cancel: &CancellationToken,
+        Dispatch: &dyn DispatchGuard,
     ) -> Result<Response> {
-        if url.as_str().len() > 65536
-            || !matches!(url.scheme(), "http" | "https")
-            || url.host_str().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.fragment().is_some()
+        if Url.as_str().len() > 65536
+            || !matches!(Url.scheme(), "http" | "https")
+            || Url.host_str().is_none()
+            || !Url.username().is_empty()
+            || Url.password().is_some()
+            || Url.fragment().is_some()
         {
-            return Err(fail("research.url", "Invalid bounded HTTP request URL"));
+            return Err(Fail("Research.Url", "Invalid bounded HTTP request URL"));
         }
-        scope.validateUrl(url)?;
-        if !(100..=120000).contains(&scope.timeoutMs)
-            || !(MIN_BODY_BYTES..=20971520).contains(&scope.maxWireBytes)
-            || !(MIN_BODY_BYTES..=20971520).contains(&scope.maxDecodedBytes)
+        Scope.ValidateUrl(Url)?;
+        if !(100..=120000).contains(&Scope.TimeoutMs)
+            || !(MinBodyBytes..=20971520).contains(&Scope.MaxWireBytes)
+            || !(MinBodyBytes..=20971520).contains(&Scope.MaxDecodedBytes)
         {
-            return Err(fail("research.limits", "Invalid request bounds"));
+            return Err(Fail("Research.Limits", "Invalid request bounds"));
         }
         // No automatic retries: a response can be lost after a billable request.
         tokio::select! {
             biased;
-            _=cancel.cancelled()=>Err(fail("research.cancelled","Research request was cancelled")),
-            result=tokio::time::timeout(Duration::from_millis(scope.timeoutMs),async {
-                let ips=self.resolve(url).await?;
-                scope.validateAddresses(url,&ips)?;
-                let mut response=self.exchange(url,ips[0],headers,scope.maxWireBytes,scope.maxDecodedBytes,Some(dispatch)).await?;
-                response.addresses=ips;
-                Ok(response)
-            })=>result.map_err(|_|fail("research.timeout","Research request exceeded its deadline"))?,
+            _=Cancel.cancelled()=>Err(Fail("Research.Cancelled","Research request was cancelled")),
+            Result=tokio::time::timeout(Duration::from_millis(Scope.TimeoutMs),async {
+                let Ips=self.Resolve(Url).await?;
+                Scope.ValidateAddresses(Url,&Ips)?;
+                let mut Response=self.Exchange(Url,Ips[0],Headers,Scope.MaxWireBytes,Scope.MaxDecodedBytes,Some(Dispatch)).await?;
+                Response.Addresses=Ips;
+                Ok(Response)
+            })=>Result.map_err(|_|Fail("Research.Timeout","Research request exceeded its deadline"))?,
         }
     }
-    async fn resolve(&self, url: &Url) -> Result<Vec<IpAddr>> {
-        let host = url
+    async fn Resolve(&self, Url: &Url) -> Result<Vec<IpAddr>> {
+        let Host = Url
             .host_str()
             .expect("validated host")
             .trim_matches(['[', ']']);
-        if let Ok(ip) = host.parse() {
-            return Ok(vec![ip]);
+        if let Ok(Ip) = Host.parse() {
+            return Ok(vec![Ip]);
         }
-        if let Some(Resolver::Tcp { endpoint }) = &self.egress.resolver {
-            return tcpDns(*endpoint, host).await;
+        if let Some(Resolver::Tcp { Endpoint }) = &self.Egress.Resolver {
+            return TcpDns(*Endpoint, Host).await;
         }
         if let Some(Resolver::Https {
-            endpoint,
-            addresses,
-        }) = &self.egress.resolver
+            Endpoint,
+            Addresses,
+        }) = &self.Egress.Resolver
         {
-            let mut ips = Vec::new();
-            for kind in ["A", "AAAA"] {
-                let mut query = parseUrl(endpoint)?;
-                query
+            let mut Ips = Vec::new();
+            for Kind in ["A", "AAAA"] {
+                let mut Query = ParseUrl(Endpoint)?;
+                Query
                     .query_pairs_mut()
-                    .append_pair("name", host)
-                    .append_pair("type", kind)
+                    .append_pair("name", Host)
+                    .append_pair("type", Kind)
                     .append_pair("edns_client_subnet", "0.0.0.0/0");
-                let response = self
-                    .exchange(&query, addresses[0], HeaderMap::new(), 65536, 65536, None)
+                let Response = self
+                    .Exchange(&Query, Addresses[0], HeaderMap::new(), 65536, 65536, None)
                     .await?;
-                if response.status != 200 {
-                    return Err(fail("research.dns", "HTTPS resolver rejected the query"));
+                if Response.Status != 200 {
+                    return Err(Fail("Research.Dns", "HTTPS resolver rejected the query"));
                 }
-                let data: serde_json::Value = serde_json::from_slice(&response.decoded)
-                    .map_err(|_| fail("research.dns", "Malformed HTTPS DNS response"))?;
-                if data["Status"].as_u64() != Some(0) || data["TC"] == true {
-                    return Err(fail("research.dns", "HTTPS resolution failed"));
+                let Data: serde_json::Value = serde_json::from_slice(&Response.Decoded)
+                    .map_err(|_| Fail("Research.Dns", "Malformed HTTPS DNS response"))?;
+                if Data["Status"].as_u64() != Some(0) || Data["TC"] == true {
+                    return Err(Fail("Research.Dns", "HTTPS resolution failed"));
                 }
-                for answer in data["Answer"].as_array().into_iter().flatten() {
-                    if matches!(answer["type"].as_u64(), Some(1 | 28)) {
-                        ips.push(
-                            answer["data"]
+                for Answer in Data["Answer"].as_array().into_iter().flatten() {
+                    if matches!(Answer["type"].as_u64(), Some(1 | 28)) {
+                        Ips.push(
+                            Answer["data"]
                                 .as_str()
-                                .and_then(|text| text.parse().ok())
-                                .ok_or_else(|| fail("research.dns", "Invalid DNS address"))?,
+                                .and_then(|Text| Text.parse().ok())
+                                .ok_or_else(|| Fail("Research.Dns", "Invalid DNS address"))?,
                         );
                     }
                 }
             }
-            ips.sort();
-            ips.dedup();
-            Ok(ips)
+            Ips.sort();
+            Ips.dedup();
+            Ok(Ips)
         } else {
-            let mut ips = tokio::net::lookup_host((host, destinationPort(url)?))
+            let mut Ips = tokio::net::lookup_host((Host, DestinationPort(Url)?))
                 .await
-                .map_err(|_| fail("research.dns", "Host resolution failed"))?
-                .map(|socket| socket.ip())
+                .map_err(|_| Fail("Research.Dns", "Host resolution failed"))?
+                .map(|Socket| Socket.ip())
                 .collect::<Vec<_>>();
-            ips.sort();
-            ips.dedup();
-            Ok(ips)
+            Ips.sort();
+            Ips.dedup();
+            Ok(Ips)
         }
     }
-    async fn connect(&self, url: &Url, ip: IpAddr) -> Result<Stream> {
-        let target = SocketAddr::new(ip, destinationPort(url)?);
-        let mut stream = if self.egress.mode == EgressMode::RequiredProxy {
-            let proxy = parseUrl(
-                self.egress
-                    .proxyEndpoint
+    async fn Connect(&self, Url: &Url, Ip: IpAddr) -> Result<Stream> {
+        let Target = SocketAddr::new(Ip, DestinationPort(Url)?);
+        let mut Stream = if self.Egress.Mode == EgressMode::RequiredProxy {
+            let Proxy = ParseUrl(
+                self.Egress
+                    .ProxyEndpoint
                     .as_deref()
                     .expect("validated proxy"),
             )?;
-            let mut stream = TcpStream::connect((
-                proxy
+            let mut Stream = TcpStream::connect((
+                Proxy
                     .host_str()
                     .expect("proxy host")
                     .trim_matches(['[', ']']),
-                proxy.port_or_known_default().ok_or_else(|| {
-                    fail(
-                        "research.proxyConfig",
+                Proxy.port_or_known_default().ok_or_else(|| {
+                    Fail(
+                        "Research.ProxyConfig",
                         "Expected an HTTP CONNECT proxy origin",
                     )
                 })?,
             ))
             .await
-            .map_err(|_| fail("research.proxy", "Required proxy connection failed"))?;
-            let mut auth = String::new();
-            if let Some(key) = &self.egress.proxySecretRef {
-                let file = tokio::fs::File::open(&self.secrets[key])
+            .map_err(|_| Fail("Research.Proxy", "Required proxy connection failed"))?;
+            let mut Auth = String::new();
+            if let Some(Key) = &self.Egress.ProxySecretRef {
+                let File = tokio::fs::File::open(&self.Secrets[Key])
                     .await
-                    .map_err(|_| fail("research.credential", "Proxy credential is unavailable"))?;
-                let mut bytes = Vec::new();
-                file.take(8193).read_to_end(&mut bytes).await.map_err(|_| {
-                    fail("research.credential", "Proxy credential could not be read")
+                    .map_err(|_| Fail("Research.Credential", "Proxy credential is unavailable"))?;
+                let mut Bytes = Vec::new();
+                File.take(8193).read_to_end(&mut Bytes).await.map_err(|_| {
+                    Fail("Research.Credential", "Proxy credential could not be read")
                 })?;
-                if bytes.is_empty()
-                    || bytes.len() > 8192
-                    || !bytes.contains(&b':')
-                    || bytes.iter().any(|byte| byte.is_ascii_control())
+                if Bytes.is_empty()
+                    || Bytes.len() > 8192
+                    || !Bytes.contains(&b':')
+                    || Bytes.iter().any(|Byte| Byte.is_ascii_control())
                 {
-                    return Err(fail(
-                        "research.credential",
+                    return Err(Fail(
+                        "Research.Credential",
                         "Expected bounded user:password proxy credential",
                     ));
                 }
-                auth = format!(
+                Auth = format!(
                     "Proxy-Authorization: Basic {}\r\n",
-                    base64::engine::general_purpose::STANDARD.encode(&bytes)
+                    base64::engine::general_purpose::STANDARD.encode(&Bytes)
                 );
             }
-            let connect = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{auth}\r\n");
-            stream
-                .write_all(connect.as_bytes())
+            let Connect = format!("CONNECT {Target} HTTP/1.1\r\nHost: {Target}\r\n{Auth}\r\n");
+            Stream
+                .write_all(Connect.as_bytes())
                 .await
-                .map_err(|_| fail("research.proxy", "Proxy tunnel request failed"))?;
-            let mut reply = Vec::new();
-            while !reply.ends_with(b"\r\n\r\n") {
-                if reply.len() >= 16384 {
-                    return Err(fail(
-                        "research.proxy",
+                .map_err(|_| Fail("Research.Proxy", "Proxy tunnel request failed"))?;
+            let mut Reply = Vec::new();
+            while !Reply.ends_with(b"\r\n\r\n") {
+                if Reply.len() >= 16384 {
+                    return Err(Fail(
+                        "Research.Proxy",
                         "Proxy response headers exceed limit",
                     ));
                 }
-                reply.push(stream.read_u8().await.map_err(|_| {
-                    fail("research.proxy", "Proxy tunnel response was interrupted")
+                Reply.push(Stream.read_u8().await.map_err(|_| {
+                    Fail("Research.Proxy", "Proxy tunnel response was interrupted")
                 })?);
             }
-            let line = std::str::from_utf8(&reply)
-                .map_err(|_| fail("research.proxy", "Invalid proxy tunnel response"))?;
+            let Line = std::str::from_utf8(&Reply)
+                .map_err(|_| Fail("Research.Proxy", "Invalid proxy tunnel response"))?;
             if !matches!(
-                line.split("\r\n")
+                Line.split("\r\n")
                     .next()
                     // `split` always yields a first piece; the fallback is unreachable.
                     .unwrap_or("")
@@ -455,54 +458,54 @@ impl Network {
                     .nth(1),
                 Some("200")
             ) {
-                return Err(fail("research.proxy", "Required proxy refused the tunnel"));
+                return Err(Fail("Research.Proxy", "Required proxy refused the tunnel"));
             }
-            stream
+            Stream
         } else {
-            TcpStream::connect(target)
+            TcpStream::connect(Target)
                 .await
-                .map_err(|_| fail("research.connect", "Destination connection failed"))?
+                .map_err(|_| Fail("Research.Connect", "Destination connection failed"))?
         };
-        stream
+        Stream
             .flush()
             .await
-            .map_err(|_| fail("research.connect", "Connection flush failed"))?;
-        if url.scheme() == "https" {
-            let name = ServerName::try_from(
-                url.host_str()
+            .map_err(|_| Fail("Research.Connect", "Connection flush failed"))?;
+        if Url.scheme() == "https" {
+            let Name = ServerName::try_from(
+                Url.host_str()
                     .expect("host")
                     .trim_matches(['[', ']'])
                     .to_owned(),
             )
-            .map_err(|_| fail("research.tls", "Invalid TLS server name"))?;
+            .map_err(|_| Fail("Research.Tls", "Invalid TLS server name"))?;
             Ok(Box::new(
-                TlsConnector::from(self.tls.clone())
-                    .connect(name, stream)
+                TlsConnector::from(self.Tls.clone())
+                    .connect(Name, Stream)
                     .await
-                    .map_err(|_| fail("research.tls", "Destination TLS verification failed"))?,
+                    .map_err(|_| Fail("Research.Tls", "Destination TLS verification failed"))?,
             ))
         } else {
-            Ok(Box::new(stream))
+            Ok(Box::new(Stream))
         }
     }
-    async fn exchange(
+    async fn Exchange(
         &self,
-        url: &Url,
-        ip: IpAddr,
-        headers: HeaderMap,
-        maxWire: usize,
-        maxDecoded: usize,
-        dispatch: Option<&dyn DispatchGuard>,
+        Url: &Url,
+        Ip: IpAddr,
+        Headers: HeaderMap,
+        MaxWire: usize,
+        MaxDecoded: usize,
+        Dispatch: Option<&dyn DispatchGuard>,
     ) -> Result<Response> {
-        let stream = self.connect(url, ip).await?;
-        let (mut sender, connection) = hyper::client::conn::http1::Builder::new()
+        let Stream = self.Connect(Url, Ip).await?;
+        let (mut Sender, Connection) = hyper::client::conn::http1::Builder::new()
             .max_buf_size(32768)
-            .handshake(TokioIo::new(stream))
+            .handshake(TokioIo::new(Stream))
             .await
-            .map_err(|_| fail("research.http", "HTTP handshake failed"))?;
-        let task = tokio::spawn(async move {
+            .map_err(|_| Fail("Research.Http", "HTTP handshake failed"))?;
+        let Task = tokio::spawn(async move {
             // Connection errors reach the caller through the request sender; this task has no one else to tell.
-            let _ = connection.await;
+            let _ = Connection.await;
         });
         struct Abort(tokio::task::JoinHandle<()>);
         impl Drop for Abort {
@@ -510,24 +513,24 @@ impl Network {
                 self.0.abort();
             }
         }
-        let _guard = Abort(task);
-        let mut request = Request::builder()
+        let _Guard = Abort(Task);
+        let mut Request = Request::builder()
             .method("GET")
-            .uri(&url[url::Position::BeforePath..]);
-        request = request
+            .uri(&Url[url::Position::BeforePath..]);
+        Request = Request
             .header(
                 "host",
-                &url[url::Position::BeforeHost..url::Position::AfterPort],
+                &Url[url::Position::BeforeHost..url::Position::AfterPort],
             )
             .header("accept-encoding", "gzip, deflate")
             .header("user-agent", "Armillary/0.1 web-research")
             .header("connection", "close");
-        let requestHeaders = request
+        let RequestHeaders = Request
             .headers_mut()
-            .ok_or_else(|| fail("research.http", "Invalid HTTP request"))?;
-        for (key, value) in &headers {
+            .ok_or_else(|| Fail("Research.Http", "Invalid HTTP request"))?;
+        for (Key, Value) in &Headers {
             if matches!(
-                key.as_str(),
+                Key.as_str(),
                 "host"
                     | "proxy-authorization"
                     | "connection"
@@ -535,195 +538,195 @@ impl Network {
                     | "content-length"
                     | "accept-encoding"
             ) {
-                return Err(fail("research.headers", "Reserved transport header"));
+                return Err(Fail("Research.Headers", "Reserved transport header"));
             }
-            requestHeaders.insert(key, value.clone());
+            RequestHeaders.insert(Key, Value.clone());
         }
-        let request = request
+        let Request = Request
             .body(Empty::<Bytes>::new())
-            .map_err(|_| fail("research.http", "Invalid HTTP request"))?;
-        if let Some(dispatch) = dispatch {
-            dispatch.beforeSend().await?;
+            .map_err(|_| Fail("Research.Http", "Invalid HTTP request"))?;
+        if let Some(Dispatch) = Dispatch {
+            Dispatch.BeforeSend().await?;
         }
-        let response = sender.send_request(request).await.map_err(|_| {
-            fail(
-                "research.httpUncertain",
+        let Response = Sender.send_request(Request).await.map_err(|_| {
+            Fail(
+                "Research.HttpUncertain",
                 "Request was dispatched but no complete response is available",
             )
         })?;
-        let status = response.status().as_u16();
-        let headers = response.headers().clone();
-        let mut body = response.into_body();
-        let mut wire = Vec::new();
-        while let Some(frame) = body.frame().await {
-            let frame = frame
-                .map_err(|_| fail("research.httpUncertain", "Response body was interrupted"))?;
-            if let Ok(data) = frame.into_data() {
-                if wire.len() + data.len() > maxWire {
-                    return Err(fail(
-                        "research.wireLimit",
+        let Status = Response.status().as_u16();
+        let Headers = Response.headers().clone();
+        let mut Body = Response.into_body();
+        let mut Wire = Vec::new();
+        while let Some(Frame) = Body.frame().await {
+            let Frame = Frame
+                .map_err(|_| Fail("Research.HttpUncertain", "Response body was interrupted"))?;
+            if let Ok(Data) = Frame.into_data() {
+                if Wire.len() + Data.len() > MaxWire {
+                    return Err(Fail(
+                        "Research.WireLimit",
                         "Response exceeds wire byte limit",
                     ));
                 }
-                wire.extend_from_slice(&data);
+                Wire.extend_from_slice(&Data);
             }
         }
-        let encoding = headers
+        let Encoding = Headers
             .get("content-encoding")
-            .map(|value| {
-                value
+            .map(|Value| {
+                Value
                     .to_str()
-                    .map_err(|_| fail("research.encoding", "Invalid HTTP content encoding"))
+                    .map_err(|_| Fail("Research.Encoding", "Invalid HTTP content encoding"))
             })
             .transpose()?
             // RFC 9110: a response without Content-Encoding is in the identity encoding.
             .unwrap_or("identity");
-        let decoded = decode(&wire, encoding, maxDecoded)?;
+        let Decoded = Decode(&Wire, Encoding, MaxDecoded)?;
         Ok(Response {
-            status,
-            headers,
-            wire,
-            decoded,
-            addresses: vec![ip],
+            Status,
+            Headers,
+            Wire,
+            Decoded,
+            Addresses: vec![Ip],
         })
     }
 }
-async fn tcpDns(endpoint: SocketAddr, host: &str) -> Result<Vec<IpAddr>> {
+async fn TcpDns(Endpoint: SocketAddr, Host: &str) -> Result<Vec<IpAddr>> {
     use hickory_proto::{
         op::{Message, MessageType, Query, ResponseCode},
         rr::{Name, RData, RecordType},
     };
     use std::sync::atomic::{AtomicU16, Ordering};
-    static ID: AtomicU16 = AtomicU16::new(1);
-    let name = Name::from_ascii(host).map_err(|_| fail("research.dns", "Invalid DNS hostname"))?;
-    let mut ips = Vec::new();
-    for recordType in [RecordType::A, RecordType::AAAA] {
-        let query = Query::query(name.clone(), recordType);
-        let id = ID.fetch_add(1, Ordering::Relaxed);
-        let mut message = Message::new();
-        message
-            .set_id(id)
+    static NextId: AtomicU16 = AtomicU16::new(1);
+    let Name = Name::from_ascii(Host).map_err(|_| Fail("Research.Dns", "Invalid DNS hostname"))?;
+    let mut Ips = Vec::new();
+    for RecordType in [RecordType::A, RecordType::AAAA] {
+        let Query = Query::query(Name.clone(), RecordType);
+        let Id = NextId.fetch_add(1, Ordering::Relaxed);
+        let mut Message = Message::new();
+        Message
+            .set_id(Id)
             .set_recursion_desired(true)
-            .add_query(query.clone());
-        let bytes = message
+            .add_query(Query.clone());
+        let Bytes = Message
             .to_vec()
-            .map_err(|_| fail("research.dns", "Cannot encode DNS question"))?;
-        let mut stream = TcpStream::connect(endpoint)
+            .map_err(|_| Fail("Research.Dns", "Cannot encode DNS question"))?;
+        let mut Stream = TcpStream::connect(Endpoint)
             .await
-            .map_err(|_| fail("research.dns", "Internal DNS connection failed"))?;
-        stream
-            .write_u16(bytes.len() as u16)
+            .map_err(|_| Fail("Research.Dns", "Internal DNS connection failed"))?;
+        Stream
+            .write_u16(Bytes.len() as u16)
             .await
-            .map_err(|_| fail("research.dns", "DNS request failed"))?;
-        stream
-            .write_all(&bytes)
+            .map_err(|_| Fail("Research.Dns", "DNS request failed"))?;
+        Stream
+            .write_all(&Bytes)
             .await
-            .map_err(|_| fail("research.dns", "DNS request failed"))?;
-        let length = stream
+            .map_err(|_| Fail("Research.Dns", "DNS request failed"))?;
+        let Length = Stream
             .read_u16()
             .await
-            .map_err(|_| fail("research.dns", "DNS response was interrupted"))?;
-        if !(12..=32768).contains(&length) {
-            return Err(fail("research.dns", "DNS response size is invalid"));
+            .map_err(|_| Fail("Research.Dns", "DNS response was interrupted"))?;
+        if !(12..=32768).contains(&Length) {
+            return Err(Fail("Research.Dns", "DNS response size is invalid"));
         }
-        let mut bytes = vec![0; length as usize];
-        stream
-            .read_exact(&mut bytes)
+        let mut Bytes = vec![0; Length as usize];
+        Stream
+            .read_exact(&mut Bytes)
             .await
-            .map_err(|_| fail("research.dns", "DNS response was interrupted"))?;
-        let response = Message::from_vec(&bytes)
-            .map_err(|_| fail("research.dns", "Malformed DNS response"))?;
-        if response.id() != id
-            || response.message_type() != MessageType::Response
-            || response.op_code() != message.op_code()
-            || response.queries() != [query]
-            || response.truncated()
-            || response.response_code() != ResponseCode::NoError
+            .map_err(|_| Fail("Research.Dns", "DNS response was interrupted"))?;
+        let Response = Message::from_vec(&Bytes)
+            .map_err(|_| Fail("Research.Dns", "Malformed DNS response"))?;
+        if Response.id() != Id
+            || Response.message_type() != MessageType::Response
+            || Response.op_code() != Message.op_code()
+            || Response.queries() != [Query]
+            || Response.truncated()
+            || Response.response_code() != ResponseCode::NoError
         {
-            return Err(fail(
-                "research.dns",
+            return Err(Fail(
+                "Research.Dns",
                 "DNS response does not confirm the requested lookup",
             ));
         }
-        for record in response.answers() {
-            match record.data() {
-                Some(RData::A(address)) => ips.push(IpAddr::V4(address.0)),
-                Some(RData::AAAA(address)) => ips.push(IpAddr::V6(address.0)),
+        for Record in Response.answers() {
+            match Record.data() {
+                Some(RData::A(Address)) => Ips.push(IpAddr::V4(Address.0)),
+                Some(RData::AAAA(Address)) => Ips.push(IpAddr::V6(Address.0)),
                 _ => {}
             }
         }
-        if ips.len() > 64 {
-            return Err(fail("research.dns", "DNS answer exceeds address limit"));
+        if Ips.len() > 64 {
+            return Err(Fail("Research.Dns", "DNS answer exceeds address limit"));
         }
     }
-    ips.sort();
-    ips.dedup();
-    Ok(ips)
+    Ips.sort();
+    Ips.dedup();
+    Ok(Ips)
 }
 
-fn decode(wire: &[u8], encoding: &str, limit: usize) -> Result<Vec<u8>> {
+fn Decode(Wire: &[u8], Encoding: &str, Limit: usize) -> Result<Vec<u8>> {
     use std::io::Read;
-    let reader: Box<dyn Read + '_> = match encoding.trim() {
-        "" | "identity" => Box::new(wire),
-        "gzip" => Box::new(flate2::read::MultiGzDecoder::new(wire)),
-        "deflate" => Box::new(flate2::read::ZlibDecoder::new(wire)),
+    let Reader: Box<dyn Read + '_> = match Encoding.trim() {
+        "" | "identity" => Box::new(Wire),
+        "gzip" => Box::new(flate2::read::MultiGzDecoder::new(Wire)),
+        "deflate" => Box::new(flate2::read::ZlibDecoder::new(Wire)),
         _ => {
-            return Err(fail(
-                "research.encoding",
+            return Err(Fail(
+                "Research.Encoding",
                 "Unsupported HTTP content encoding",
             ));
         }
     };
-    let mut decoded = Vec::new();
-    reader
-        .take(limit as u64 + 1)
-        .read_to_end(&mut decoded)
-        .map_err(|_| fail("research.encoding", "Invalid encoded response"))?;
-    if decoded.len() > limit {
-        return Err(fail(
-            "research.decodedLimit",
+    let mut Decoded = Vec::new();
+    Reader
+        .take(Limit as u64 + 1)
+        .read_to_end(&mut Decoded)
+        .map_err(|_| Fail("Research.Encoding", "Invalid encoded response"))?;
+    if Decoded.len() > Limit {
+        return Err(Fail(
+            "Research.DecodedLimit",
             "Response exceeds decompressed byte limit",
         ));
     }
-    Ok(decoded)
+    Ok(Decoded)
 }
 
 #[cfg(test)]
 mod Tests {
     use super::*;
     use tokio::net::TcpListener;
-    fn scope() -> Scope {
+    fn Scope() -> Scope {
         Scope {
-            publicWeb: true,
-            allowedOrigins: vec![],
-            allowedPorts: vec![80, 443],
-            maxWireBytes: 1024,
-            maxDecodedBytes: 2048,
-            timeoutMs: 1000,
+            PublicWeb: true,
+            AllowedOrigins: vec![],
+            AllowedPorts: vec![80, 443],
+            MaxWireBytes: 1024,
+            MaxDecodedBytes: 2048,
+            TimeoutMs: 1000,
         }
     }
-    fn direct() -> Network {
-        Network::new(
+    fn Direct() -> Network {
+        Network::New(
             Egress {
-                mode: EgressMode::Direct,
-                proxyEndpoint: None,
-                proxySecretRef: None,
-                resolver: None,
+                Mode: EgressMode::Direct,
+                ProxyEndpoint: None,
+                ProxySecretRef: None,
+                Resolver: None,
             },
             BTreeMap::new(),
         )
         .unwrap()
     }
-    async fn head(stream: &mut TcpStream) -> String {
-        let mut bytes = Vec::new();
-        while !bytes.ends_with(b"\r\n\r\n") {
-            bytes.push(stream.read_u8().await.unwrap());
+    async fn Head(Stream: &mut TcpStream) -> String {
+        let mut Bytes = Vec::new();
+        while !Bytes.ends_with(b"\r\n\r\n") {
+            Bytes.push(Stream.read_u8().await.unwrap());
         }
-        String::from_utf8(bytes).unwrap()
+        String::from_utf8(Bytes).unwrap()
     }
     #[test]
-    fn deniesNonpublicAddressesAndMixedDnsAnswers() {
-        for ip in [
+    fn DeniesNonpublicAddressesAndMixedDnsAnswers() {
+        for Ip in [
             "127.0.0.1",
             "10.1.2.3",
             "172.16.0.1",
@@ -741,106 +744,106 @@ mod Tests {
             "2002:7f00:1::1",
             "64:ff9b::7f00:1",
         ] {
-            assert!(!publicAddress(ip.parse().unwrap()), "{ip}");
+            assert!(!PublicAddress(Ip.parse().unwrap()), "{Ip}");
         }
-        let url = parseUrl("https://example.com/").unwrap();
+        let Url = ParseUrl("https://example.com/").unwrap();
         assert!(
-            scope()
-                .validateAddresses(
-                    &url,
+            Scope()
+                .ValidateAddresses(
+                    &Url,
                     &["1.1.1.1".parse().unwrap(), "10.0.0.1".parse().unwrap()]
                 )
                 .is_err()
         );
-        for ip in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"] {
-            assert!(publicAddress(ip.parse().unwrap()));
+        for Ip in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"] {
+            assert!(PublicAddress(Ip.parse().unwrap()));
         }
-        assert!(scope().validateAddresses(&url, &[]).is_err());
+        assert!(Scope().ValidateAddresses(&Url, &[]).is_err());
     }
     #[test]
-    fn urlAndDecompressionLimits() {
-        for url in [
+    fn UrlAndDecompressionLimits() {
+        for Url in [
             "file:///etc/passwd",
             "http://user:secret@example.com/",
             "https://example.com/#fragment",
             "http://example.com/\r\nX:bad",
         ] {
-            assert!(parseUrl(url).is_err());
+            assert!(ParseUrl(Url).is_err());
         }
-        assert!(!publicAddress(
-            parseUrl("http://2130706433/")
+        assert!(!PublicAddress(
+            ParseUrl("http://2130706433/")
                 .unwrap()
                 .host_str()
                 .unwrap()
                 .parse()
                 .unwrap()
         ));
-        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
-        std::io::Write::write_all(&mut encoder, &vec![b'a'; 8192]).unwrap();
+        let mut Encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        std::io::Write::write_all(&mut Encoder, &vec![b'a'; 8192]).unwrap();
         assert_eq!(
-            decode(&encoder.finish().unwrap(), "gzip", 2048)
+            Decode(&Encoder.finish().unwrap(), "gzip", 2048)
                 .unwrap_err()
-                .code,
-            "research.decodedLimit"
+                .Code,
+            "Research.DecodedLimit"
         );
         assert_eq!(
-            decode(b"bad", "br", 2048).unwrap_err().code,
-            "research.encoding"
+            Decode(b"bad", "br", 2048).unwrap_err().Code,
+            "Research.Encoding"
         );
     }
     #[tokio::test]
-    async fn internalTcpDnsIsBoundedAndRejectsMismatchedResponses() {
+    async fn InternalTcpDnsIsBoundedAndRejectsMismatchedResponses() {
         use hickory_proto::{
             op::{Message, MessageType},
             rr::{RData, Record, RecordType, rdata::A},
         };
-        for mismatch in [false, true] {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let endpoint = listener.local_addr().unwrap();
-            let server = tokio::spawn(async move {
-                for _ in 0..if mismatch { 1 } else { 2 } {
-                    let (mut socket, _) = listener.accept().await.unwrap();
-                    let length = socket.read_u16().await.unwrap();
-                    let mut bytes = vec![0; length as usize];
-                    socket.read_exact(&mut bytes).await.unwrap();
-                    let request = Message::from_vec(&bytes).unwrap();
-                    let mut response = Message::new();
-                    response
-                        .set_id(if mismatch {
-                            request.id().wrapping_add(1)
+        for Mismatch in [false, true] {
+            let Listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let Endpoint = Listener.local_addr().unwrap();
+            let Server = tokio::spawn(async move {
+                for _ in 0..if Mismatch { 1 } else { 2 } {
+                    let (mut Socket, _) = Listener.accept().await.unwrap();
+                    let Length = Socket.read_u16().await.unwrap();
+                    let mut Bytes = vec![0; Length as usize];
+                    Socket.read_exact(&mut Bytes).await.unwrap();
+                    let Request = Message::from_vec(&Bytes).unwrap();
+                    let mut Response = Message::new();
+                    Response
+                        .set_id(if Mismatch {
+                            Request.id().wrapping_add(1)
                         } else {
-                            request.id()
+                            Request.id()
                         })
                         .set_message_type(MessageType::Response)
-                        .add_queries(request.queries().iter().cloned());
-                    if request.queries()[0].query_type() == RecordType::A {
-                        response.add_answer(Record::from_rdata(
-                            request.queries()[0].name().clone(),
+                        .add_queries(Request.queries().iter().cloned());
+                    if Request.queries()[0].query_type() == RecordType::A {
+                        Response.add_answer(Record::from_rdata(
+                            Request.queries()[0].name().clone(),
                             60,
                             RData::A(A::new(1, 1, 1, 1)),
                         ));
                     }
-                    let bytes = response.to_vec().unwrap();
-                    socket.write_u16(bytes.len() as u16).await.unwrap();
-                    socket.write_all(&bytes).await.unwrap();
+                    let Bytes = Response.to_vec().unwrap();
+                    Socket.write_u16(Bytes.len() as u16).await.unwrap();
+                    Socket.write_all(&Bytes).await.unwrap();
                 }
             });
-            let result = tcpDns(endpoint, "example.com").await;
-            if mismatch {
-                assert_eq!(result.unwrap_err().code, "research.dns");
+            let Result = TcpDns(Endpoint, "example.com").await;
+            if Mismatch {
+                assert_eq!(Result.unwrap_err().Code, "Research.Dns");
             } else {
-                assert_eq!(result.unwrap(), vec!["1.1.1.1".parse::<IpAddr>().unwrap()]);
+                assert_eq!(Result.unwrap(), vec!["1.1.1.1".parse::<IpAddr>().unwrap()]);
             }
-            server.await.unwrap();
+            Server.await.unwrap();
         }
         assert!(
-            Network::new(
+            Network::New(
                 Egress {
-                    mode: EgressMode::Direct,
-                    proxyEndpoint: None,
-                    proxySecretRef: None,
-                    resolver: Some(Resolver::Tcp {
-                        endpoint: "8.8.8.8:53".parse().unwrap()
+                    Mode: EgressMode::Direct,
+                    ProxyEndpoint: None,
+                    ProxySecretRef: None,
+                    Resolver: Some(Resolver::Tcp {
+                        Endpoint: "8.8.8.8:53".parse().unwrap()
                     })
                 },
                 BTreeMap::new()
@@ -849,112 +852,112 @@ mod Tests {
         );
     }
     #[tokio::test]
-    async fn proxyConnectUsesValidatedIpAndOriginHost() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let connect = head(&mut socket).await;
-            assert!(connect.starts_with("CONNECT 1.1.1.1:80 HTTP/1.1\r\n"));
-            socket
+    async fn ProxyConnectUsesValidatedIpAndOriginHost() {
+        let Listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+        let Server = tokio::spawn(async move {
+            let (mut Socket, _) = Listener.accept().await.unwrap();
+            let Connect = Head(&mut Socket).await;
+            assert!(Connect.starts_with("CONNECT 1.1.1.1:80 HTTP/1.1\r\n"));
+            Socket
                 .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 .await
                 .unwrap();
-            let request = head(&mut socket).await;
-            assert!(request.to_ascii_lowercase().contains("host: 1.1.1.1\r\n"));
-            assert!(!request.to_ascii_lowercase().contains("proxy-authorization"));
-            socket
+            let Request = Head(&mut Socket).await;
+            assert!(Request.to_ascii_lowercase().contains("host: 1.1.1.1\r\n"));
+            assert!(!Request.to_ascii_lowercase().contains("proxy-authorization"));
+            Socket
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
                 .await
                 .unwrap();
         });
-        let network = Network::new(
+        let Network = Network::New(
             Egress {
-                mode: EgressMode::RequiredProxy,
-                proxyEndpoint: Some(endpoint),
-                proxySecretRef: None,
-                resolver: None,
+                Mode: EgressMode::RequiredProxy,
+                ProxyEndpoint: Some(Endpoint),
+                ProxySecretRef: None,
+                Resolver: None,
             },
             BTreeMap::new(),
         )
         .unwrap();
-        let response = network
-            .get(
-                &parseUrl("http://1.1.1.1/path?q=hello").unwrap(),
-                &scope(),
+        let Response = Network
+            .Get(
+                &ParseUrl("http://1.1.1.1/path?q=hello").unwrap(),
+                &Scope(),
                 HeaderMap::new(),
                 &CancellationToken::new(),
             )
             .await
             .unwrap();
-        assert_eq!(response.decoded, b"ok");
-        server.await.unwrap();
+        assert_eq!(Response.Decoded, b"ok");
+        Server.await.unwrap();
     }
     #[tokio::test]
-    async fn proxyFailureNeverContactsDestinationDirectly() {
-        let destination = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let proxyEndpoint = format!("http://{}", proxy.local_addr().unwrap());
-        drop(proxy);
-        let url = parseUrl(&format!("http://{}/", destination.local_addr().unwrap())).unwrap();
-        let mut scope = scope();
-        scope.allowedPorts = vec![url.port().unwrap()];
-        scope.allowedOrigins = vec![url.origin().ascii_serialization()];
-        let network = Network::new(
+    async fn ProxyFailureNeverContactsDestinationDirectly() {
+        let Destination = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ProxyEndpoint = format!("http://{}", Proxy.local_addr().unwrap());
+        drop(Proxy);
+        let Url = ParseUrl(&format!("http://{}/", Destination.local_addr().unwrap())).unwrap();
+        let mut Scope = Scope();
+        Scope.AllowedPorts = vec![Url.port().unwrap()];
+        Scope.AllowedOrigins = vec![Url.origin().ascii_serialization()];
+        let Network = Network::New(
             Egress {
-                mode: EgressMode::RequiredProxy,
-                proxyEndpoint: Some(proxyEndpoint),
-                proxySecretRef: None,
-                resolver: None,
+                Mode: EgressMode::RequiredProxy,
+                ProxyEndpoint: Some(ProxyEndpoint),
+                ProxySecretRef: None,
+                Resolver: None,
             },
             BTreeMap::new(),
         )
         .unwrap();
         assert_eq!(
-            network
-                .get(&url, &scope, HeaderMap::new(), &CancellationToken::new())
+            Network
+                .Get(&Url, &Scope, HeaderMap::new(), &CancellationToken::new())
                 .await
                 .err()
                 .unwrap()
-                .code,
-            "research.proxy"
+                .Code,
+            "Research.Proxy"
         );
         assert!(
-            tokio::time::timeout(Duration::from_millis(50), destination.accept())
+            tokio::time::timeout(Duration::from_millis(50), Destination.accept())
                 .await
                 .is_err()
         );
     }
     #[tokio::test]
-    async fn privateTargetRejectedBeforeConnectionAndCancelClosesSocket() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = parseUrl(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-        let mut scope = scope();
-        scope.allowedPorts = vec![url.port().unwrap()];
+    async fn PrivateTargetRejectedBeforeConnectionAndCancelClosesSocket() {
+        let Listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Url = ParseUrl(&format!("http://{}/", Listener.local_addr().unwrap())).unwrap();
+        let mut Scope = Scope();
+        Scope.AllowedPorts = vec![Url.port().unwrap()];
         assert_eq!(
-            direct()
-                .get(&url, &scope, HeaderMap::new(), &CancellationToken::new())
+            Direct()
+                .Get(&Url, &Scope, HeaderMap::new(), &CancellationToken::new())
                 .await
                 .err()
                 .unwrap()
-                .code,
-            "research.destination"
+                .Code,
+            "Research.Destination"
         );
         assert!(
-            tokio::time::timeout(Duration::from_millis(50), listener.accept())
+            tokio::time::timeout(Duration::from_millis(50), Listener.accept())
                 .await
                 .is_err()
         );
-        scope.allowedOrigins = vec![url.origin().ascii_serialization()];
-        let cancel = CancellationToken::new();
-        let trigger = cancel.clone();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            head(&mut socket).await;
-            trigger.cancel();
-            let mut byte = [0];
+        Scope.AllowedOrigins = vec![Url.origin().ascii_serialization()];
+        let Cancel = CancellationToken::new();
+        let Trigger = Cancel.clone();
+        let Server = tokio::spawn(async move {
+            let (mut Socket, _) = Listener.accept().await.unwrap();
+            Head(&mut Socket).await;
+            Trigger.cancel();
+            let mut Byte = [0];
             assert_eq!(
-                tokio::time::timeout(Duration::from_secs(1), socket.read(&mut byte))
+                tokio::time::timeout(Duration::from_secs(1), Socket.read(&mut Byte))
                     .await
                     .unwrap()
                     .unwrap(),
@@ -962,42 +965,42 @@ mod Tests {
             );
         });
         assert_eq!(
-            direct()
-                .get(&url, &scope, HeaderMap::new(), &cancel)
+            Direct()
+                .Get(&Url, &Scope, HeaderMap::new(), &Cancel)
                 .await
                 .err()
                 .unwrap()
-                .code,
-            "research.cancelled"
+                .Code,
+            "Research.Cancelled"
         );
-        server.await.unwrap();
+        Server.await.unwrap();
     }
     #[tokio::test]
-    async fn bodyLimitAndNoAutomaticRedirect() {
-        for (body, expected) in [
-            (vec![b'a'; 2048], Some("research.wireLimit")),
+    async fn BodyLimitAndNoAutomaticRedirect() {
+        for (Body, Expected) in [
+            (vec![b'a'; 2048], Some("Research.WireLimit")),
             (b"redirect".to_vec(), None),
         ] {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let url = parseUrl(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-            let mut scope = scope();
-            scope.allowedPorts = vec![url.port().unwrap()];
-            scope.allowedOrigins = vec![url.origin().ascii_serialization()];
-            let server = tokio::spawn(async move {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                head(&mut socket).await;
-                socket.write_all(format!("HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/\r\nContent-Length: {}\r\n\r\n",body.len()).as_bytes()).await.unwrap();
-                socket.write_all(&body).await.unwrap();
+            let Listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let Url = ParseUrl(&format!("http://{}/", Listener.local_addr().unwrap())).unwrap();
+            let mut Scope = Scope();
+            Scope.AllowedPorts = vec![Url.port().unwrap()];
+            Scope.AllowedOrigins = vec![Url.origin().ascii_serialization()];
+            let Server = tokio::spawn(async move {
+                let (mut Socket, _) = Listener.accept().await.unwrap();
+                Head(&mut Socket).await;
+                Socket.write_all(format!("HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/\r\nContent-Length: {}\r\n\r\n",Body.len()).as_bytes()).await.unwrap();
+                Socket.write_all(&Body).await.unwrap();
             });
-            let result = direct()
-                .get(&url, &scope, HeaderMap::new(), &CancellationToken::new())
+            let Result = Direct()
+                .Get(&Url, &Scope, HeaderMap::new(), &CancellationToken::new())
                 .await;
-            if let Some(code) = expected {
-                assert_eq!(result.err().unwrap().code, code);
+            if let Some(Code) = Expected {
+                assert_eq!(Result.err().unwrap().Code, Code);
             } else {
-                assert_eq!(result.unwrap().status, 302);
+                assert_eq!(Result.unwrap().Status, 302);
             }
-            server.await.unwrap();
+            Server.await.unwrap();
         }
     }
 }

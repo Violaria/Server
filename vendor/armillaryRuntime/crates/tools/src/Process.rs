@@ -5,32 +5,32 @@ use tokio::process::Child;
 /// descendants. The group is killed when this value is dropped while armed, so
 /// no exit path of the caller can leave a descendant running.
 pub(crate) struct ProcessGroup {
-    leader: rustix::process::Pid,
-    armed: bool,
+    Leader: rustix::process::Pid,
+    Armed: bool,
 }
 impl ProcessGroup {
     /// `None` when the child has already been reaped and has no identifier.
-    pub fn of(child: &Child) -> Option<Self> {
-        let leader = rustix::process::Pid::from_raw(i32::try_from(child.id()?).ok()?)?;
+    pub fn Of(Child: &Child) -> Option<Self> {
+        let Leader = rustix::process::Pid::from_raw(i32::try_from(Child.id()?).ok()?)?;
         Some(Self {
-            leader,
-            armed: true,
+            Leader,
+            Armed: true,
         })
     }
-    pub fn terminate(&self) {
-        if self.armed {
+    pub fn Terminate(&self) {
+        if self.Armed {
             // The group may already be gone; a kill that finds nothing leaves nothing to clean up.
-            let _ = rustix::process::kill_process_group(self.leader, rustix::process::Signal::KILL);
+            let _ = rustix::process::kill_process_group(self.Leader, rustix::process::Signal::KILL);
         }
     }
     /// The leader has been reaped: its identifier may now belong to another
     /// process and must not be signalled again.
-    pub fn disarm(&mut self) {
-        self.armed = false;
+    pub fn Disarm(&mut self) {
+        self.Armed = false;
     }
 }
 impl Drop for ProcessGroup {
     fn drop(&mut self) {
-        self.terminate();
+        self.Terminate();
     }
 }

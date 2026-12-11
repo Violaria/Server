@@ -1,334 +1,334 @@
 //! Atomic summary sample/progress checkpoints, private to the execution journal.
 use super::*;
 use ArmillaryCore::{ModelOutput, SamplingKind, SamplingReservation, SummaryProgram, SummaryStep};
-fn conflict() -> Fault {
-    Fault::new(
-        "compaction.program",
+fn Conflict() -> Fault {
+    Fault::New(
+        "Compaction.Program",
         "Summary program no longer matches its durable checkpoint",
     )
 }
-fn encodeProgram(program: &SummaryProgram) -> Result<String> {
-    let body = encode(program)?;
-    if body.len() > crate::Limits::SUMMARY_PROGRAM_BYTES {
-        return Err(conflict());
+fn EncodeProgram(Program: &SummaryProgram) -> Result<String> {
+    let Body = Encode(Program)?;
+    if Body.len() > crate::Limits::SummaryProgramBytes {
+        return Err(Conflict());
     }
-    Ok(body)
+    Ok(Body)
 }
-async fn load(
-    transaction: &mut Transaction<'_, Sqlite>,
-    run: &str,
+async fn Load(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Run: &str,
 ) -> Result<Option<SummaryProgram>> {
-    let body: Option<String> =
-        sqlx::query_scalar("SELECT Body FROM SummaryPrograms WHERE RunId=? AND State='active'")
-            .bind(run)
-            .fetch_optional(&mut **transaction)
+    let Body: Option<String> =
+        sqlx::query_scalar("SELECT Body FROM SummaryPrograms WHERE RunId=? AND State='Active'")
+            .bind(Run)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    body.as_deref().map(decode).transpose()
+            .map_err(Database)?;
+    Body.as_deref().map(Decode).transpose()
 }
-async fn save(transaction: &mut Transaction<'_, Sqlite>, program: &SummaryProgram) -> Result<()> {
-    sqlx::query("UPDATE SummaryPrograms SET Body=? WHERE Id=? AND State='active'")
-        .bind(encodeProgram(program)?)
-        .bind(&program.id)
-        .execute(&mut **transaction)
+async fn Save(Transaction: &mut Transaction<'_, Sqlite>, Program: &SummaryProgram) -> Result<()> {
+    sqlx::query("UPDATE SummaryPrograms SET Body=? WHERE Id=? AND State='Active'")
+        .bind(EncodeProgram(Program)?)
+        .bind(&Program.Id)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
     Ok(())
 }
 impl StoreJournal {
-    async fn guardSummary(
+    async fn GuardSummary(
         &self,
-        transaction: &mut Transaction<'_, Sqlite>,
-        program: &SummaryProgram,
+        Transaction: &mut Transaction<'_, Sqlite>,
+        Program: &SummaryProgram,
     ) -> Result<()> {
-        self.samplingGuard(transaction, true).await?;
-        if program.original.runId != self.runId
-            || program.original.sessionId != self.sessionId
-            || program.split == 0
-            || program.split as usize > program.original.messages.len()
-            || program.sourceDigest
-                != ArmillaryCore::Compaction::sourceDigest(&program.original.messages)
-            || program.sourceDigest
-                != ArmillaryCore::Compaction::sourceDigest(
-                    &crate::Compaction::projection(transaction, &self.sessionId).await?,
+        self.SamplingGuard(Transaction, true).await?;
+        if Program.Original.RunId != self.RunId
+            || Program.Original.SessionId != self.SessionId
+            || Program.Split == 0
+            || Program.Split as usize > Program.Original.Messages.len()
+            || Program.SourceDigest
+                != ArmillaryCore::Compaction::SourceDigest(&Program.Original.Messages)
+            || Program.SourceDigest
+                != ArmillaryCore::Compaction::SourceDigest(
+                    &crate::Compaction::Projection(Transaction, &self.SessionId).await?,
                 )
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        ArmillaryCore::Compaction::validatePolicy(&program.original.snapshot)?;
-        let account = crate::Budgets::runAccount(transaction, &self.sessionId, &self.runId).await?;
-        crate::Budgets::state(transaction, &account)
+        ArmillaryCore::Compaction::ValidatePolicy(&Program.Original.Snapshot)?;
+        let Account = crate::Budgets::RunAccount(Transaction, &self.SessionId, &self.RunId).await?;
+        crate::Budgets::State(Transaction, &Account)
             .await?
-            .deadline()?;
+            .Deadline()?;
         Ok(())
     }
     pub(crate) async fn RecoverActiveSummary(&self) -> Result<Option<SummaryProgram>> {
-        let mut transaction = self
-            .store
-            .write
-            .beginImmediate(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .BeginImmediate(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        let Some(mut program) = load(&mut transaction, &self.runId).await? else {
-            transaction.rollback().await.map_err(database)?;
+            .map_err(Database)?;
+        let Some(mut Program) = Load(&mut Transaction, &self.RunId).await? else {
+            Transaction.Rollback().await.map_err(Database)?;
             return Ok(None);
         };
-        self.guardSummary(&mut transaction, &program).await?;
-        if let Some(step) = program.pending.as_ref() {
-            let sample =
+        self.GuardSummary(&mut Transaction, &Program).await?;
+        if let Some(Step) = Program.Pending.as_ref() {
+            let Sample =
                 sqlx::query("SELECT OutputTokens FROM BudgetSamples WHERE Owner=? AND Id=?")
-                    .bind(format!("run:{}", self.runId))
-                    .bind(&step.sampleId)
-                    .fetch_one(&mut **transaction)
+                    .bind(format!("run:{}", self.RunId))
+                    .bind(&Step.SampleId)
+                    .fetch_one(&mut **Transaction)
                     .await
-                    .map_err(database)?;
-            if sample.get::<Option<i64>, _>("OutputTokens") == Some(0) {
+                    .map_err(Database)?;
+            if Sample.get::<Option<i64>, _>("OutputTokens") == Some(0) {
                 // Only proven unsent admission may reuse its refunded allowance.
-                let unsent: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM GatewayAttempts WHERE BudgetSample=? AND State='cancelled' AND json_extract(Body,'$.dispatchedAtUnixMs') IS NULL) AND NOT EXISTS(SELECT 1 FROM GatewayAttempts WHERE BudgetSample=? AND json_extract(Body,'$.dispatchedAtUnixMs') IS NOT NULL)")
-                    .bind(&step.sampleId).bind(&step.sampleId).fetch_one(&mut **transaction).await.map_err(database)?;
-                if !unsent {
-                    return Err(conflict());
+                let Unsent: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM GatewayAttempts WHERE BudgetSample=? AND State='Cancelled' AND json_extract(Body,'$.DispatchedAtUnixMs') IS NULL) AND NOT EXISTS(SELECT 1 FROM GatewayAttempts WHERE BudgetSample=? AND json_extract(Body,'$.DispatchedAtUnixMs') IS NOT NULL)")
+                    .bind(&Step.SampleId).bind(&Step.SampleId).fetch_one(&mut **Transaction).await.map_err(Database)?;
+                if !Unsent {
+                    return Err(Conflict());
                 }
-                let replacement = id();
-                self.reserveSampleTransaction(
-                    &mut transaction,
+                let Replacement = Id();
+                self.ReserveSampleTransaction(
+                    &mut Transaction,
                     SamplingKind::Summary,
-                    step.tokens,
-                    &replacement,
-                    program.sampling(),
+                    Step.Tokens,
+                    &Replacement,
+                    Program.Sampling(),
                 )
                 .await?;
-                program.pending.as_mut().unwrap().sampleId = replacement;
-                save(&mut transaction, &program).await?;
+                Program.Pending.as_mut().unwrap().SampleId = Replacement;
+                Save(&mut Transaction, &Program).await?;
             }
         }
-        transaction.commit().await.map_err(database)?;
-        Ok(Some(program))
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Some(Program))
     }
-    pub(crate) async fn beginSummary(&self, proposed: &SummaryProgram) -> Result<SummaryProgram> {
-        let mut transaction = self
-            .store
-            .write
-            .beginImmediate(&self.store.pool)
+    pub(crate) async fn BeginSummary(&self, Proposed: &SummaryProgram) -> Result<SummaryProgram> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .BeginImmediate(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guardSummary(&mut transaction, proposed).await?;
-        if load(&mut transaction, &self.runId).await?.is_some()
-            || proposed.done
-            || proposed.pending.is_some()
-            || proposed.used != 0
-            || !proposed.steps.is_empty()
-            || !proposed.summary.is_empty()
-            || proposed.automaticId.is_some()
+            .map_err(Database)?;
+        self.GuardSummary(&mut Transaction, Proposed).await?;
+        if Load(&mut Transaction, &self.RunId).await?.is_some()
+            || Proposed.Done
+            || Proposed.Pending.is_some()
+            || Proposed.Used != 0
+            || !Proposed.Steps.is_empty()
+            || !Proposed.Summary.is_empty()
+            || Proposed.AutomaticId.is_some()
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        let snapshot = self.samplingGuard(&mut transaction, true).await?;
-        let snapshot = crate::Compaction::selectedSnapshot(
-            &mut transaction,
-            &snapshot,
-            &self.sessionId,
-            &self.runId,
-            proposed.selection(),
+        let Snapshot = self.SamplingGuard(&mut Transaction, true).await?;
+        let Snapshot = crate::Compaction::SelectedSnapshot(
+            &mut Transaction,
+            &Snapshot,
+            &self.SessionId,
+            &self.RunId,
+            Proposed.Selection(),
         )
         .await?;
-        if snapshot.binding != proposed.original.snapshot.binding
-            || snapshot.instance != proposed.original.snapshot.instance
-            || snapshot.recipe.compaction != proposed.original.snapshot.recipe.compaction
+        if Snapshot.Binding != Proposed.Original.Snapshot.Binding
+            || Snapshot.Instance != Proposed.Original.Snapshot.Instance
+            || Snapshot.Recipe.Compaction != Proposed.Original.Snapshot.Recipe.Compaction
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        let policy = snapshot.recipe.compaction.as_ref().ok_or_else(conflict)?;
+        let Policy = Snapshot.Recipe.Compaction.as_ref().ok_or_else(Conflict)?;
         // Summaries on a summary Route are limited by both models.
-        let summarizer = match proposed.summarySelectionId.as_deref() {
-            Some(selection) => {
-                let original = self.samplingGuard(&mut transaction, true).await?;
-                crate::Compaction::selectedSnapshot(
-                    &mut transaction,
-                    &original,
-                    &self.sessionId,
-                    &self.runId,
-                    Some(selection),
+        let Summarizer = match Proposed.SummarySelectionId.as_deref() {
+            Some(Selection) => {
+                let Original = self.SamplingGuard(&mut Transaction, true).await?;
+                crate::Compaction::SelectedSnapshot(
+                    &mut Transaction,
+                    &Original,
+                    &self.SessionId,
+                    &self.RunId,
+                    Some(Selection),
                 )
                 .await?
             }
-            None => snapshot.clone(),
+            None => Snapshot.clone(),
         };
-        let total = |snapshot: &SessionSnapshot| {
-            ArmillaryCore::Compaction::summaryBudget(
-                snapshot,
-                proposed.original.remainingTokens,
-                proposed.automatic,
+        let Total = |Snapshot: &SessionSnapshot| {
+            ArmillaryCore::Compaction::SummaryBudget(
+                Snapshot,
+                Proposed.Original.RemainingTokens,
+                Proposed.Automatic,
             )
         };
-        let split =
-            ArmillaryCore::Compaction::split(&proposed.original.messages, policy.keepRecentRounds)?;
-        if proposed.total != total(&snapshot).min(total(&summarizer))
-            || proposed.perCall
-                != policy
-                    .maxSummaryTokens
-                    .min(summarizer.binding.maxOutputTokens)
+        let Split =
+            ArmillaryCore::Compaction::Split(&Proposed.Original.Messages, Policy.KeepRecentRounds)?;
+        if Proposed.Total != Total(&Snapshot).min(Total(&Summarizer))
+            || Proposed.PerCall
+                != Policy
+                    .MaxSummaryTokens
+                    .min(Summarizer.Binding.MaxOutputTokens)
             // Retained rounds that leave no room for a summary are summarized too.
-            || (proposed.split as usize != split
-                && proposed.split as usize != proposed.original.messages.len())
+            || (Proposed.Split as usize != Split
+                && Proposed.Split as usize != Proposed.Original.Messages.len())
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        let mut program = proposed.clone();
-        let automatic: Option<String> = sqlx::query_scalar(
-            "SELECT Id FROM AutomaticCompactionAttempts WHERE RunId=? AND State='started'",
+        let mut Program = Proposed.clone();
+        let Automatic: Option<String> = sqlx::query_scalar(
+            "SELECT Id FROM AutomaticCompactionAttempts WHERE RunId=? AND State='Started'",
         )
-        .bind(&self.runId)
-        .fetch_optional(&mut **transaction)
+        .bind(&self.RunId)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if program.automatic != automatic.is_some() {
-            return Err(conflict());
+        .map_err(Database)?;
+        if Program.Automatic != Automatic.is_some() {
+            return Err(Conflict());
         }
-        program.automaticId = automatic;
-        sqlx::query("INSERT INTO SummaryPrograms(Id,RunId,State,Body) VALUES(?,?,'active',?)")
-            .bind(&program.id)
-            .bind(&self.runId)
-            .bind(encodeProgram(&program)?)
-            .execute(&mut **transaction)
+        Program.AutomaticId = Automatic;
+        sqlx::query("INSERT INTO SummaryPrograms(Id,RunId,State,Body) VALUES(?,?,'Active',?)")
+            .bind(&Program.Id)
+            .bind(&self.RunId)
+            .bind(EncodeProgram(&Program)?)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(program)
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Program)
     }
-    pub(crate) async fn stageSummary(
+    pub(crate) async fn StageSummary(
         &self,
-        expected: &SummaryProgram,
-        step: &SummaryStep,
+        Expected: &SummaryProgram,
+        Step: &SummaryStep,
     ) -> Result<SummaryProgram> {
-        let mut transaction = self
-            .store
-            .write
-            .beginImmediate(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .BeginImmediate(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guardSummary(&mut transaction, expected).await?;
-        if load(&mut transaction, &self.runId).await?.as_ref() != Some(expected)
-            || expected.pending.is_some()
-            || expected.done
-            || step.tokens == 0
-            || step.tokens != expected.nextBudget()
-            || !step.sampleId.is_empty()
-            || step.input.is_empty()
+            .map_err(Database)?;
+        self.GuardSummary(&mut Transaction, Expected).await?;
+        if Load(&mut Transaction, &self.RunId).await?.as_ref() != Some(Expected)
+            || Expected.Pending.is_some()
+            || Expected.Done
+            || Step.Tokens == 0
+            || Step.Tokens != Expected.NextBudget()
+            || !Step.SampleId.is_empty()
+            || Step.Input.is_empty()
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        if expected.chunked {
-            let chunked = expected
-                .original
-                .snapshot
-                .recipe
-                .compaction
+        if Expected.Chunked {
+            let Chunked = Expected
+                .Original
+                .Snapshot
+                .Recipe
+                .Compaction
                 .as_ref()
-                .and_then(|policy| policy.chunked.as_ref())
-                .ok_or_else(conflict)?;
-            if expected.steps.len() as u64 >= chunked.maxCalls
-                || step.end <= expected.offset()
-                || step.end > expected.sourceBytes
-                || step.measurement.as_ref().is_none_or(|measurement| {
-                    !measurement.fits || measurement.reservedOutputTokens != step.tokens
+                .and_then(|Policy| Policy.Chunked.as_ref())
+                .ok_or_else(Conflict)?;
+            if Expected.Steps.len() as u64 >= Chunked.MaxCalls
+                || Step.End <= Expected.Offset()
+                || Step.End > Expected.SourceBytes
+                || Step.Measurement.as_ref().is_none_or(|Measurement| {
+                    !Measurement.Fits || Measurement.ReservedOutputTokens != Step.Tokens
                 })
             {
-                return Err(conflict());
+                return Err(Conflict());
             }
-        } else if step.end != 0 || step.measurement.is_some() {
-            return Err(conflict());
+        } else if Step.End != 0 || Step.Measurement.is_some() {
+            return Err(Conflict());
         }
-        let mut next = expected.clone();
-        let mut step = step.clone();
-        step.sampleId = id();
-        self.reserveSampleTransaction(
-            &mut transaction,
+        let mut Next = Expected.clone();
+        let mut Step = Step.clone();
+        Step.SampleId = Id();
+        self.ReserveSampleTransaction(
+            &mut Transaction,
             SamplingKind::Summary,
-            step.tokens,
-            &step.sampleId,
-            next.sampling(),
+            Step.Tokens,
+            &Step.SampleId,
+            Next.Sampling(),
         )
         .await?;
-        next.pending = Some(step);
-        save(&mut transaction, &next).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(next)
+        Next.Pending = Some(Step);
+        Save(&mut Transaction, &Next).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Next)
     }
-    pub(crate) async fn commitSummaryProgress(
+    pub(crate) async fn CommitSummaryProgress(
         &self,
-        expected: &SummaryProgram,
-        output: &ModelOutput,
+        Expected: &SummaryProgram,
+        Output: &ModelOutput,
     ) -> Result<SummaryProgram> {
-        let mut transaction = self
-            .store
-            .write
-            .beginImmediate(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .BeginImmediate(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guardSummary(&mut transaction, expected).await?;
-        if load(&mut transaction, &self.runId).await?.as_ref() != Some(expected) {
-            return Err(conflict());
+            .map_err(Database)?;
+        self.GuardSummary(&mut Transaction, Expected).await?;
+        if Load(&mut Transaction, &self.RunId).await?.as_ref() != Some(Expected) {
+            return Err(Conflict());
         }
-        let next = expected.completed(output)?;
-        let step = expected.pending.as_ref().ok_or_else(conflict)?;
-        let owner = format!("run:{}", self.runId);
-        let account: String = sqlx::query_scalar(
-            "SELECT AccountId FROM BudgetSamples WHERE Owner=? AND Id=? AND Kind='summary'",
+        let Next = Expected.Completed(Output)?;
+        let Step = Expected.Pending.as_ref().ok_or_else(Conflict)?;
+        let Owner = format!("run:{}", self.RunId);
+        let Account: String = sqlx::query_scalar(
+            "SELECT AccountId FROM BudgetSamples WHERE Owner=? AND Id=? AND Kind='Summary'",
         )
-        .bind(&owner)
-        .bind(&step.sampleId)
-        .fetch_one(&mut **transaction)
+        .bind(&Owner)
+        .bind(&Step.SampleId)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        crate::Budgets::confirm(
-            &mut transaction,
-            &account,
-            &owner,
+        .map_err(Database)?;
+        crate::Budgets::Confirm(
+            &mut Transaction,
+            &Account,
+            &Owner,
             &SamplingReservation {
-                id: step.sampleId.clone(),
-                tokens: step.tokens,
+                Id: Step.SampleId.clone(),
+                Tokens: Step.Tokens,
             },
-            output,
+            Output,
         )
         .await?;
-        save(&mut transaction, &next).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(next)
+        Save(&mut Transaction, &Next).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Next)
     }
 }
 
-pub(crate) async fn finish(
-    transaction: &mut Transaction<'_, Sqlite>,
-    run: &str,
-    checkpoint: &ContextCompaction,
+pub(crate) async fn Finish(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Run: &str,
+    Checkpoint: &ContextCompaction,
 ) -> Result<()> {
-    if let Some(program) = load(transaction, run).await? {
-        if !program.done
-            || program.pending.is_some()
-            || program.id != checkpoint.id
-            || program.sourceDigest != checkpoint.sourceDigest
-            || program.summary != checkpoint.summary
-            || program.used != checkpoint.summaryOutputTokens
+    if let Some(Program) = Load(Transaction, Run).await? {
+        if !Program.Done
+            || Program.Pending.is_some()
+            || Program.Id != Checkpoint.Id
+            || Program.SourceDigest != Checkpoint.SourceDigest
+            || Program.Summary != Checkpoint.Summary
+            || Program.Used != Checkpoint.SummaryOutputTokens
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        sqlx::query("UPDATE SummaryPrograms SET State='committed' WHERE Id=?")
-            .bind(&program.id)
-            .execute(&mut **transaction)
+        sqlx::query("UPDATE SummaryPrograms SET State='Committed' WHERE Id=?")
+            .bind(&Program.Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
     }
     Ok(())
 }
-pub(crate) async fn preserve(transaction: &mut Transaction<'_, Sqlite>, run: &str) -> Result<bool> {
-    Ok(load(transaction, run).await?.is_some())
+pub(crate) async fn Preserve(Transaction: &mut Transaction<'_, Sqlite>, Run: &str) -> Result<bool> {
+    Ok(Load(Transaction, Run).await?.is_some())
 }
-pub(crate) async fn abandon(transaction: &mut Transaction<'_, Sqlite>, run: &str) -> Result<()> {
-    sqlx::query("UPDATE SummaryPrograms SET State='closed' WHERE RunId=? AND State='active'")
-        .bind(run)
-        .execute(&mut **transaction)
+pub(crate) async fn Abandon(Transaction: &mut Transaction<'_, Sqlite>, Run: &str) -> Result<()> {
+    sqlx::query("UPDATE SummaryPrograms SET State='Closed' WHERE RunId=? AND State='Active'")
+        .bind(Run)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
     Ok(())
 }

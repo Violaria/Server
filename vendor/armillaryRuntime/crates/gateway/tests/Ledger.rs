@@ -7,1012 +7,1011 @@ mod Selection;
 #[path = "Ledger/SelectorSampling.rs"]
 mod SelectorSampling;
 use ArmillaryCore::{
-    Journal, ModelOutput, SamplingKind, SamplingReservation,
     Gateway::{GatewayConfigurationStore, Ledger::*},
-    textMessage,
+    Journal, ModelOutput, SamplingKind, SamplingReservation, TextMessage,
 };
 use ArmillaryGateway::*;
 use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
 use serde_json::{Value, json};
 
-fn snapshot(strategy: &str) -> GatewayRouteSnapshot {
-    let policy = json!({"id":"local","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16});
-    let mut candidates = Vec::new();
-    let mut targets = Vec::new();
-    for (id, weight, priority) in [("a", 2, 1), ("b", 1, 0)] {
-        let reference = json!({"id":id,"revision":1});
-        let binding = json!({"id":id,"revision":1,"instance":reference,"providerModel":"same-model","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{"native_extension":{"opaque":true}},"recipe":{"version":"1","profile":"agent"}});
-        let instance = json!({"id":id,"revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:8000","secretRef":id,"resourceGroup":"shared-gpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}});
-        candidates.push(json!({"id":id,"target":{"kind":"model","reference":reference},"weight":weight,"priority":priority}));
-        targets.push(json!({"id":id,"kind":"model","model":{"binding":binding,"instance":instance},"driverDigest":"a".repeat(64),"instancePolicy":{"id":id,"revision":1,"instance":reference,"enabled":true}}));
+fn Snapshot(Strategy: &str) -> GatewayRouteSnapshot {
+    let Policy = json!({"Id":"local","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":1000,"MaxQueued":16});
+    let mut Candidates = Vec::new();
+    let mut Targets = Vec::new();
+    for (Id, Weight, Priority) in [("a", 2, 1), ("b", 1, 0)] {
+        let Reference = json!({"Id":Id,"Revision":1});
+        let Binding = json!({"Id":Id,"Revision":1,"Instance":Reference,"ProviderModel":"same-model","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{"native_extension":{"opaque":true}},"Recipe":{"Version":"1","Profile":"Agent"}});
+        let Instance = json!({"Id":Id,"Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:8000","SecretRef":Id,"ResourceGroup":"shared-gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}});
+        Candidates.push(json!({"Id":Id,"Target":{"Kind":"Model","Reference":Reference},"Weight":Weight,"Priority":Priority}));
+        Targets.push(json!({"Id":Id,"Kind":"Model","Model":{"Binding":Binding,"Instance":Instance},"DriverDigest":"a".repeat(64),"InstancePolicy":{"Id":Id,"Revision":1,"Instance":Reference,"Enabled":true}}));
     }
-    serde_json::from_value(json!({"route":{"id":"main","revision":1,"enabled":true,"aliases":["brain"],"strategy":strategy,"policy":{"id":"local","revision":1},"requirements":{"capabilities":["chat"],"profiles":[],"continuationFormats":[]},"candidates":candidates},"policy":policy,"targets":targets})).unwrap()
+    serde_json::from_value(json!({"Route":{"Id":"main","Revision":1,"Enabled":true,"Aliases":["brain"],"Strategy":Strategy,"Policy":{"Id":"local","Revision":1},"Requirements":{"Capabilities":["Chat"],"Profiles":[],"ContinuationFormats":[]},"Candidates":Candidates},"Policy":Policy,"Targets":Targets})).unwrap()
 }
 
-fn admissions() -> Vec<CandidateAdmission> {
+fn Admissions() -> Vec<CandidateAdmission> {
     ["a", "b"]
         .into_iter()
-        .map(|id| CandidateAdmission {
-            id: id.into(),
-            rejection: None,
+        .map(|Id| CandidateAdmission {
+            Id: Id.into(),
+            Rejection: None,
         })
         .collect()
 }
 
-fn publish(operation: &str, kind: &str, value: Value) -> GatewayPublishRequest {
-    serde_json::from_value(json!({"operationId":operation,"expectedRevision":value["revision"].as_u64().unwrap()-1,"configuration":{"kind":kind,"value":value}})).unwrap()
+fn Publish(Operation: &str, Kind: &str, Value: Value) -> GatewayPublishRequest {
+    serde_json::from_value(json!({"OperationId":Operation,"ExpectedRevision":Value["Revision"].as_u64().unwrap()-1,"Configuration":{"Kind":Kind,"Value":Value}})).unwrap()
 }
-async fn setup(strategy: &str, quota: bool) -> (tempfile::TempDir, Store, GatewayRouteSnapshot) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let mut snapshot = snapshot(strategy);
-    if quota {
-        store.publishGatewayConfiguration(&publish("quota","quotas",json!({"id":"shared","revision":1,"enabled":true,"limits":[{"id":"output","metric":"output","unit":"token","limit":"100","periodSeconds":60,"periodAnchorUnixMs":0,"timeZone":"UTC"}]}))).await.unwrap();
+async fn Setup(Strategy: &str, Quota: bool) -> (tempfile::TempDir, Store, GatewayRouteSnapshot) {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let mut Snapshot = Snapshot(Strategy);
+    if Quota {
+        Store.PublishGatewayConfiguration(&Publish("Quota","Quotas",json!({"Id":"shared","Revision":1,"Enabled":true,"Limits":[{"Id":"Output","Metric":"Output","Unit":"Token","Limit":"100","PeriodSeconds":60,"PeriodAnchorUnixMs":0,"TimeZone":"UTC"}]}))).await.unwrap();
     }
-    store
-        .publishGatewayConfiguration(&publish("policy", "policies", json!(snapshot.policy)))
+    Store
+        .PublishGatewayConfiguration(&Publish("policy", "Policies", json!(Snapshot.Policy)))
         .await
         .unwrap();
-    for target in &mut snapshot.targets {
-        let GatewayFrozenTarget::Model(target) = target else {
+    for Target in &mut Snapshot.Targets {
+        let GatewayFrozenTarget::Model(Target) = Target else {
             unreachable!()
         };
-        store
-            .publishConfig("instances", 0, json!(target.model.instance))
+        Store
+            .PublishConfig("Instances", 0, json!(Target.Model.Instance))
             .await
             .unwrap();
-        store
-            .publishConfig("bindings", 0, json!(target.model.binding))
+        Store
+            .PublishConfig("Bindings", 0, json!(Target.Model.Binding))
             .await
             .unwrap();
-        if quota {
-            target.instancePolicy.quotaGroup = Some(VersionRef {
-                id: "shared".into(),
-                revision: 1,
+        if Quota {
+            Target.InstancePolicy.QuotaGroup = Some(VersionRef {
+                Id: "shared".into(),
+                Revision: 1,
             });
         }
-        store
-            .publishGatewayConfiguration(&publish(
-                &format!("instance-{}", target.id),
-                "instancePolicies",
-                json!(target.instancePolicy),
+        Store
+            .PublishGatewayConfiguration(&Publish(
+                &format!("instance-{}", Target.Id),
+                "InstancePolicies",
+                json!(Target.InstancePolicy),
             ))
             .await
             .unwrap();
     }
-    store
-        .publishGatewayConfiguration(&publish("route", "routes", json!(snapshot.route)))
+    Store
+        .PublishGatewayConfiguration(&Publish("route", "Routes", json!(Snapshot.Route)))
         .await
         .unwrap();
-    (dir, store, snapshot)
+    (Dir, Store, Snapshot)
 }
-fn spec(snapshot: &GatewayRouteSnapshot, id: &str) -> CallSpec {
-    CallSpec{selectionId: None,intent:serde_json::from_value(json!({"callId":id,"owner":{"kind":"host","operationId":id},"consumer":"main","purpose":"generate","requestDigest":"b".repeat(64),"createdAtUnixMs":1000})).unwrap(),route:Some(snapshot.clone()),fixedTarget:None}
+fn Spec(Snapshot: &GatewayRouteSnapshot, Id: &str) -> CallSpec {
+    CallSpec{SelectionId: None,Intent:serde_json::from_value(json!({"CallId":Id,"Owner":{"Kind":"Host","OperationId":Id},"Consumer":"main","Purpose":"Generate","RequestDigest":"b".repeat(64),"CreatedAtUnixMs":1000})).unwrap(),Route:Some(Snapshot.clone()),FixedTarget:None}
 }
-async fn prepare(
-    store: &Store,
-    spec: &CallSpec,
-    estimate: Option<&str>,
-    execution: Option<ExecutionReservation>,
+async fn Prepare(
+    Store: &Store,
+    Spec: &CallSpec,
+    Estimate: Option<&str>,
+    Execution: Option<ExecutionReservation>,
 ) -> ArmillaryCore::Result<GatewayAttempt> {
-    let id = format!("attempt:{}", spec.intent.callId);
-    prepareRoutedCall(
-        store,
-        spec,
+    let Id = format!("attempt:{}", Spec.Intent.CallId);
+    PrepareRoutedCall(
+        Store,
+        Spec,
         RoutedAdmission {
-            bound: None,
-            effectiveRequestDigests: Default::default(),
-            attemptId: &id,
-            candidates: &admissions(),
-            estimates: estimate
-                .map(|quantity| {
+            Bound: None,
+            EffectiveRequestDigests: Default::default(),
+            AttemptId: &Id,
+            Candidates: &Admissions(),
+            Estimates: Estimate
+                .map(|Quantity| {
                     vec![QuotaEstimate {
-                        group: VersionRef {
-                            id: "shared".into(),
-                            revision: 1,
+                        Group: VersionRef {
+                            Id: "shared".into(),
+                            Revision: 1,
                         },
-                        limitId: "output".into(),
-                        quantity: quantity.into(),
+                        LimitId: "Output".into(),
+                        Quantity: Quantity.into(),
                     }]
                 })
                 .unwrap_or_default(),
-            execution,
-            nowUnixMs: spec.intent.createdAtUnixMs,
+            Execution,
+            NowUnixMs: Spec.Intent.CreatedAtUnixMs,
         },
     )
     .await
 }
-fn response(attempt: &GatewayAttempt, payload: Value, amount: Option<&str>) -> AcceptedResponse {
+fn Response(Attempt: &GatewayAttempt, Payload: Value, Amount: Option<&str>) -> AcceptedResponse {
     AcceptedResponse {
-        settlement: GatewaySettlement {
-            operationId: format!("settle:{}", attempt.attemptId),
-            attemptId: attempt.attemptId.clone(),
-            state: "settled".into(),
-            dispatchEvidence: GatewayDispatchEvidence::ResponseAccepted,
-            usage: GatewayUsage {
-                quantities: vec![GatewayUsageQuantity {
-                    metric: "output".into(),
-                    unit: "token".into(),
-                    quantity: amount.map(str::to_string),
-                    provenance: if amount.is_some() {
+        Settlement: GatewaySettlement {
+            OperationId: format!("settle:{}", Attempt.AttemptId),
+            AttemptId: Attempt.AttemptId.clone(),
+            State: "Settled".into(),
+            DispatchEvidence: GatewayDispatchEvidence::ResponseAccepted,
+            Usage: GatewayUsage {
+                Quantities: vec![GatewayUsageQuantity {
+                    Metric: "Output".into(),
+                    Unit: "Token".into(),
+                    Quantity: Amount.map(str::to_string),
+                    Provenance: if Amount.is_some() {
                         GatewayUsageProvenance::Reported
                     } else {
                         GatewayUsageProvenance::Unavailable
                     },
-                    includedIn: None,
+                    IncludedIn: None,
                 }],
-                raw: None,
+                Raw: None,
             },
-            costs: vec![],
-            resultDigest: Some(responseDigest(&payload).unwrap()),
-            errorCode: None,
-            settledAtUnixMs: 1100,
+            Costs: vec![],
+            ResultDigest: Some(ResponseDigest(&Payload).unwrap()),
+            ErrorCode: None,
+            SettledAtUnixMs: 1100,
         },
-        payload,
+        Payload,
     }
 }
-fn query() -> GatewayUsageQuery {
-    serde_json::from_value(json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":200}))
+fn Query() -> GatewayUsageQuery {
+    serde_json::from_value(json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":200}))
         .unwrap()
 }
-async fn run(store: &Store) -> RunView {
-    sessionRun(store, "s", None).await
+async fn Run(Store: &Store) -> RunView {
+    SessionRun(Store, "s", None).await
 }
-async fn sessionRun(store: &Store, session: &str, principal: Option<&str>) -> RunView {
-    let mut snapshot: SessionSnapshot =
+async fn SessionRun(Store: &Store, Session: &str, Principal: Option<&str>) -> RunView {
+    let mut Snapshot: SessionSnapshot =
         serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
-    snapshot.recipe.budget.maxOutputTokens = 200;
-    store
-        .createSession(
-            session,
+    Snapshot.Recipe.Budget.MaxOutputTokens = 200;
+    Store
+        .CreateSession(
+            Session,
             "w",
-            &snapshot,
+            &Snapshot,
             &ArmillaryStore::SessionTerms {
-                principalId: principal.map(str::to_owned),
-                ..ArmillaryStore::SessionTerms::persistent()
+                PrincipalId: Principal.map(str::to_owned),
+                ..ArmillaryStore::SessionTerms::Persistent()
             },
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRunSelected(
-            session,
+    let (Run, _) = Store
+        .AcceptRunSelected(
+            Session,
             "root",
-            &serde_json::from_value(json!({"input":"root"})).unwrap(),
+            &serde_json::from_value(json!({"Input":"root"})).unwrap(),
             ArmillaryStore::RunAdmission {
-                caller: Some(&ArmillaryCore::Principals::Caller::LocalOwner),
+                Caller: Some(&ArmillaryCore::Principals::Caller::LocalOwner),
                 ..Default::default()
             },
         )
         .await
         .unwrap();
-    store
-        .journal(session, &run.id)
-        .transition(RunState::Running, None)
+    Store
+        .Journal(Session, &Run.Id)
+        .Transition(RunState::Running, None)
         .await
         .unwrap();
-    run
+    Run
 }
-fn runSpec(snapshot: &GatewayRouteSnapshot, run: &RunView, id: &str) -> CallSpec {
-    let mut call = spec(snapshot, id);
-    call.intent.owner =
-        serde_json::from_value(json!({"kind":"run","sessionId":"s","runId":run.id})).unwrap();
-    call
+fn RunSpec(Snapshot: &GatewayRouteSnapshot, Run: &RunView, Id: &str) -> CallSpec {
+    let mut Call = Spec(Snapshot, Id);
+    Call.Intent.Owner =
+        serde_json::from_value(json!({"Kind":"Run","SessionId":"s","RunId":Run.Id})).unwrap();
+    Call
 }
 #[tokio::test]
-async fn durableOrdinalsFreezeAllStrategiesAndReplayIgnoresNewHealth() {
-    for strategy in ["priority", "roundRobin", "weighted"] {
-        let (dir, store, snapshot) = setup(strategy, false).await;
-        let attempt = prepare(&store, &spec(&snapshot, "first"), None, None)
+async fn DurableOrdinalsFreezeAllStrategiesAndReplayIgnoresNewHealth() {
+    for Strategy in ["Priority", "RoundRobin", "Weighted"] {
+        let (Dir, Store, Snapshot) = Setup(Strategy, false).await;
+        let Attempt = Prepare(&Store, &Spec(&Snapshot, "First"), None, None)
             .await
             .unwrap();
-        let secondAttempt = prepare(&store, &spec(&snapshot, "second"), None, None)
+        let SecondAttempt = Prepare(&Store, &Spec(&Snapshot, "Second"), None, None)
             .await
             .unwrap();
-        assert_eq!(attempt.decision.selectionOrdinal, 0);
-        assert_eq!(secondAttempt.decision.selectionOrdinal, 1);
-        store.close().await;
-        let store = Store::open(dir.path()).await.unwrap();
-        let replay = prepareRoutedCall(
-            &store,
-            &spec(&snapshot, "first"),
+        assert_eq!(Attempt.Decision.SelectionOrdinal, 0);
+        assert_eq!(SecondAttempt.Decision.SelectionOrdinal, 1);
+        Store.Close().await;
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        let Replay = PrepareRoutedCall(
+            &Store,
+            &Spec(&Snapshot, "First"),
             RoutedAdmission {
-                bound: None,
-                effectiveRequestDigests: Default::default(),
-                attemptId: &attempt.attemptId,
-                candidates: &[],
-                estimates: vec![],
-                execution: None,
-                nowUnixMs: 9999,
+                Bound: None,
+                EffectiveRequestDigests: Default::default(),
+                AttemptId: &Attempt.AttemptId,
+                Candidates: &[],
+                Estimates: vec![],
+                Execution: None,
+                NowUnixMs: 9999,
             },
         )
         .await
         .unwrap();
-        assert_eq!(replay, attempt);
-        let mut altered = spec(&snapshot, "first");
-        altered.intent.requestDigest = "c".repeat(64);
+        assert_eq!(Replay, Attempt);
+        let mut Altered = Spec(&Snapshot, "First");
+        Altered.Intent.RequestDigest = "c".repeat(64);
         assert_eq!(
-            store.acceptGatewayCall(&altered).await.unwrap_err().code,
-            "gateway.callConflict"
+            Store.AcceptGatewayCall(&Altered).await.unwrap_err().Code,
+            "Gateway.CallConflict"
         );
-        let thirdAttempt = prepare(&store, &spec(&snapshot, "third"), None, None)
+        let ThirdAttempt = Prepare(&Store, &Spec(&Snapshot, "third"), None, None)
             .await
             .unwrap();
-        assert_eq!(thirdAttempt.decision.selectionOrdinal, 2);
-        let expected = if strategy == "priority" {
+        assert_eq!(ThirdAttempt.Decision.SelectionOrdinal, 2);
+        let Expected = if Strategy == "Priority" {
             vec!["b", "b", "b"]
-        } else if strategy == "weighted" {
+        } else if Strategy == "Weighted" {
             vec!["a", "a", "b"]
         } else {
             vec!["a", "b", "a"]
         };
         assert_eq!(
-            [attempt, secondAttempt, thirdAttempt]
+            [Attempt, SecondAttempt, ThirdAttempt]
                 .iter()
-                .map(|attempt| attempt.decision.target.instance.id.as_str())
+                .map(|Attempt| Attempt.Decision.Target.Instance.Id.as_str())
                 .collect::<Vec<_>>(),
-            expected
+            Expected
         );
     }
 }
 #[tokio::test]
-async fn independentConnectionsShareQuotaWithoutMergingSameUrlIdentities() {
-    let (dir, store, snapshot) = setup("roundRobin", true).await;
-    let other = Store::open(dir.path()).await.unwrap();
-    let one = spec(&snapshot, "one");
-    let two = spec(&snapshot, "two");
-    let (first, second) = tokio::join!(
-        prepare(&store, &one, Some("60"), None),
-        prepare(&other, &two, Some("60"), None)
+async fn IndependentConnectionsShareQuotaWithoutMergingSameUrlIdentities() {
+    let (Dir, Store, Snapshot) = Setup("RoundRobin", true).await;
+    let Other = Store::Open(Dir.path()).await.unwrap();
+    let One = Spec(&Snapshot, "one");
+    let Two = Spec(&Snapshot, "two");
+    let (First, Second) = tokio::join!(
+        Prepare(&Store, &One, Some("60"), None),
+        Prepare(&Other, &Two, Some("60"), None)
     );
-    assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+    assert_eq!(usize::from(First.is_ok()) + usize::from(Second.is_ok()), 1);
     assert_eq!(
-        first.err().or(second.err()).unwrap().code,
-        "gateway.quotaExceeded"
+        First.err().or(Second.err()).unwrap().Code,
+        "Gateway.QuotaExceeded"
     );
-    assert_eq!(store.gatewayUsage(&query()).await.unwrap().items.len(), 1);
+    assert_eq!(Store.GatewayUsage(&Query()).await.unwrap().Items.len(), 1);
 }
 #[tokio::test]
-async fn preparedRefundsButDispatchedSurvivesRestartAndPeriodRollover() {
-    let (dir, store, snapshot) = setup("roundRobin", true).await;
-    let attempt = prepare(&store, &spec(&snapshot, "unsent"), Some("60"), None)
+async fn PreparedRefundsButDispatchedSurvivesRestartAndPeriodRollover() {
+    let (Dir, Store, Snapshot) = Setup("RoundRobin", true).await;
+    let Attempt = Prepare(&Store, &Spec(&Snapshot, "unsent"), Some("60"), None)
         .await
         .unwrap();
-    assert_eq!(store.recoverGatewayAttempts(1100).await.unwrap(), 1);
+    assert_eq!(Store.RecoverGatewayAttempts(1100).await.unwrap(), 1);
     assert_eq!(
-        store
-            .gatewayAttempt(&attempt.attemptId)
+        Store
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Cancelled
     );
-    let attempt = prepare(&store, &spec(&snapshot, "sent"), Some("60"), None)
+    let Attempt = Prepare(&Store, &Spec(&Snapshot, "sent"), Some("60"), None)
         .await
         .unwrap();
     assert!(
-        store
-            .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+        Store
+            .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
             .await
             .unwrap()
     );
     assert!(
-        !store
-            .dispatchGatewayAttempt(&attempt.attemptId, 1051)
+        !Store
+            .DispatchGatewayAttempt(&Attempt.AttemptId, 1051)
             .await
             .unwrap()
     );
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    assert_eq!(store.recoverGatewayAttempts(2000).await.unwrap(), 1);
-    assert_eq!(store.recoverGatewayAttempts(2001).await.unwrap(), 0);
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    assert_eq!(Store.RecoverGatewayAttempts(2000).await.unwrap(), 1);
+    assert_eq!(Store.RecoverGatewayAttempts(2001).await.unwrap(), 0);
     assert!(
-        !store
-            .dispatchGatewayAttempt(&attempt.attemptId, 2002)
+        !Store
+            .DispatchGatewayAttempt(&Attempt.AttemptId, 2002)
             .await
             .unwrap()
     );
-    let mut next = spec(&snapshot, "next");
-    next.intent.createdAtUnixMs = 61000;
+    let mut Next = Spec(&Snapshot, "Next");
+    Next.Intent.CreatedAtUnixMs = 61000;
     assert_eq!(
-        prepare(&store, &next, Some("1"), None)
+        Prepare(&Store, &Next, Some("1"), None)
             .await
             .unwrap_err()
-            .code,
-        "gateway.quotaUncertain"
+            .Code,
+        "Gateway.QuotaUncertain"
     );
-    let mut lie = response(&attempt, json!({}), Some("0")).settlement;
-    lie.state = "cancelled".into();
-    lie.dispatchEvidence = GatewayDispatchEvidence::NotSent;
-    lie.resultDigest = None;
-    lie.settledAtUnixMs = 3000;
+    let mut Lie = Response(&Attempt, json!({}), Some("0")).Settlement;
+    Lie.State = "Cancelled".into();
+    Lie.DispatchEvidence = GatewayDispatchEvidence::NotSent;
+    Lie.ResultDigest = None;
+    Lie.SettledAtUnixMs = 3000;
     assert_eq!(
-        store.settleGatewayAttempt(&lie).await.unwrap_err().code,
-        "gateway.evidence"
+        Store.SettleGatewayAttempt(&Lie).await.unwrap_err().Code,
+        "Gateway.Evidence"
     );
 }
 #[tokio::test]
-async fn journalAndGatewayCommitOnceAndFailedAdmissionRollsBackRunBudget() {
-    let (_dir, store, snapshot) = setup("priority", true).await;
-    let run = run(&store).await;
-    let journal = store.journal("s", &run.id);
-    let reserve = || {
+async fn JournalAndGatewayCommitOnceAndFailedAdmissionRollsBackRunBudget() {
+    let (_Dir, Store, Snapshot) = Setup("Priority", true).await;
+    let Run = Run(&Store).await;
+    let Journal = Store.Journal("s", &Run.Id);
+    let Reserve = || {
         Some(ExecutionReservation::ReserveRun {
-            kind: SamplingKind::Main,
-            tokens: 60,
+            Kind: SamplingKind::Main,
+            Tokens: 60,
         })
     };
-    let attempt = prepare(
-        &store,
-        &runSpec(&snapshot, &run, "first"),
+    let Attempt = Prepare(
+        &Store,
+        &RunSpec(&Snapshot, &Run, "First"),
         Some("60"),
-        reserve(),
+        Reserve(),
     )
     .await
     .unwrap();
     assert_eq!(
-        prepare(
-            &store,
-            &runSpec(&snapshot, &run, "second"),
+        Prepare(
+            &Store,
+            &RunSpec(&Snapshot, &Run, "Second"),
             Some("60"),
-            reserve()
+            Reserve()
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.quotaExceeded"
+        .Code,
+        "Gateway.QuotaExceeded"
     );
-    assert_eq!(journal.budgetState().await.unwrap().chargedTokens(), 60);
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+    assert_eq!(Journal.BudgetState().await.unwrap().ChargedTokens(), 60);
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
         .await
         .unwrap();
-    let output = ModelOutput {
-        message: textMessage("assistant", "answer"),
-        outputTokens: 10,
+    let Output = ModelOutput {
+        Message: TextMessage("Assistant", "answer"),
+        OutputTokens: 10,
     };
-    let result = response(
-        &attempt,
-        json!({"result":{"kind":"message","message":output.message},"outputTokens":10}),
+    let Result = Response(
+        &Attempt,
+        json!({"Result":{"Kind":"Message","Message":Output.Message},"OutputTokens":10}),
         Some("10"),
     );
-    store.acceptGatewayResponse(&result).await.unwrap();
+    Store.AcceptGatewayResponse(&Result).await.unwrap();
     assert_eq!(
-        store
-            .settleGatewayAttempt(&result.settlement)
+        Store
+            .SettleGatewayAttempt(&Result.Settlement)
             .await
             .unwrap_err()
-            .code,
-        "gateway.executionPending"
+            .Code,
+        "Gateway.ExecutionPending"
     );
-    let sample = SamplingReservation {
-        id: attempt
-            .executionBudget
+    let Sample = SamplingReservation {
+        Id: Attempt
+            .ExecutionBudget
             .as_ref()
             .unwrap()
-            .reservationId
+            .ReservationId
             .clone(),
-        tokens: 60,
+        Tokens: 60,
     };
-    journal.commitSampling(&sample, &output).await.unwrap();
-    journal.commitSampling(&sample, &output).await.unwrap();
-    assert_eq!(journal.budgetState().await.unwrap().chargedTokens(), 10);
+    Journal.CommitSampling(&Sample, &Output).await.unwrap();
+    Journal.CommitSampling(&Sample, &Output).await.unwrap();
+    assert_eq!(Journal.BudgetState().await.unwrap().ChargedTokens(), 10);
     assert_eq!(
-        store
-            .gatewayAttempt(&attempt.attemptId)
+        Store
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Settled
     );
     assert_eq!(
-        store
-            .settleGatewayAttempt(&result.settlement)
+        Store
+            .SettleGatewayAttempt(&Result.Settlement)
             .await
             .unwrap(),
-        store.gatewayAttempt(&attempt.attemptId).await.unwrap()
+        Store.GatewayAttempt(&Attempt.AttemptId).await.unwrap()
     );
     assert_eq!(
-        journal
-            .messages()
+        Journal
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .filter(|message| message.role == "assistant")
+            .filter(|Message| Message.Role == "Assistant")
             .count(),
         1
     );
 }
 #[tokio::test]
-async fn resultsAreDurableBeforeStatisticsAndRecoveryDoesNotSend() {
-    let (dir, store, snapshot) = setup("priority", true).await;
-    let attempt = prepare(&store, &spec(&snapshot, "result"), Some("60"), None)
+async fn ResultsAreDurableBeforeStatisticsAndRecoveryDoesNotSend() {
+    let (Dir, Store, Snapshot) = Setup("Priority", true).await;
+    let Attempt = Prepare(&Store, &Spec(&Snapshot, "result"), Some("60"), None)
         .await
         .unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
         .await
         .unwrap();
-    let result = response(&attempt, json!({"answer":"saved"}), Some("10"));
-    store.acceptGatewayResponse(&result).await.unwrap();
-    store.acceptGatewayResponse(&result).await.unwrap();
-    let mut conflict = result.clone();
-    conflict.payload = json!({"answer":"different"});
-    conflict.settlement.resultDigest = Some(responseDigest(&conflict.payload).unwrap());
+    let Result = Response(&Attempt, json!({"Answer":"saved"}), Some("10"));
+    Store.AcceptGatewayResponse(&Result).await.unwrap();
+    Store.AcceptGatewayResponse(&Result).await.unwrap();
+    let mut Conflict = Result.clone();
+    Conflict.Payload = json!({"Answer":"different"});
+    Conflict.Settlement.ResultDigest = Some(ResponseDigest(&Conflict.Payload).unwrap());
     assert_eq!(
-        store
-            .acceptGatewayResponse(&conflict)
+        Store
+            .AcceptGatewayResponse(&Conflict)
             .await
             .unwrap_err()
-            .code,
-        "gateway.resultConflict"
+            .Code,
+        "Gateway.ResultConflict"
     );
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    store.recoverGatewayAttempts(1200).await.unwrap();
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store.RecoverGatewayAttempts(1200).await.unwrap();
     assert_eq!(
-        store.gatewayResponse(&attempt.attemptId).await.unwrap(),
-        Some(result)
+        Store.GatewayResponse(&Attempt.AttemptId).await.unwrap(),
+        Some(Result)
     );
     assert_eq!(
-        store
-            .gatewayAttempt(&attempt.attemptId)
+        Store
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Settled
     );
     assert!(
-        !store
-            .dispatchGatewayAttempt(&attempt.attemptId, 1300)
+        !Store
+            .DispatchGatewayAttempt(&Attempt.AttemptId, 1300)
             .await
             .unwrap()
     );
 }
 
-async fn database(dir: &std::path::Path) -> sqlx::SqlitePool {
+async fn Database(Dir: &std::path::Path) -> sqlx::SqlitePool {
     sqlx::SqlitePool::connect_with(
-        sqlx::sqlite::SqliteConnectOptions::new().filename(dir.join("armillarium.sqlite3")),
+        sqlx::sqlite::SqliteConnectOptions::new().filename(Dir.join("armillarium.sqlite3")),
     )
     .await
     .unwrap()
 }
 #[tokio::test]
-async fn statisticsFailurePreservesTheAcceptedJournalAndCanBeRepaired() {
-    let (dir, store, snapshot) = setup("priority", true).await;
-    let run = run(&store).await;
-    let journal = store.journal("s", &run.id);
-    let attempt = prepare(
-        &store,
-        &runSpec(&snapshot, &run, "repair"),
+async fn StatisticsFailurePreservesTheAcceptedJournalAndCanBeRepaired() {
+    let (Dir, Store, Snapshot) = Setup("Priority", true).await;
+    let Run = Run(&Store).await;
+    let Journal = Store.Journal("s", &Run.Id);
+    let Attempt = Prepare(
+        &Store,
+        &RunSpec(&Snapshot, &Run, "repair"),
         Some("60"),
         Some(ExecutionReservation::ReserveRun {
-            kind: SamplingKind::Main,
-            tokens: 60,
+            Kind: SamplingKind::Main,
+            Tokens: 60,
         }),
     )
     .await
     .unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
         .await
         .unwrap();
-    let output = ModelOutput {
-        message: textMessage("assistant", "durable"),
-        outputTokens: 10,
+    let Output = ModelOutput {
+        Message: TextMessage("Assistant", "Durable"),
+        OutputTokens: 10,
     };
-    let result = response(
-        &attempt,
-        json!({"result":{"kind":"message","message":output.message},"outputTokens":10}),
+    let Result = Response(
+        &Attempt,
+        json!({"Result":{"Kind":"Message","Message":Output.Message},"OutputTokens":10}),
         Some("10"),
     );
-    store.acceptGatewayResponse(&result).await.unwrap();
-    let pool = database(dir.path()).await;
-    sqlx::query("CREATE TRIGGER failProjection BEFORE INSERT ON GatewayUsageFacts BEGIN SELECT RAISE(ABORT,'fixture statistics failure'); END").execute(&pool).await.unwrap();
-    let sample = SamplingReservation {
-        id: attempt.attemptId.clone(),
-        tokens: 60,
+    Store.AcceptGatewayResponse(&Result).await.unwrap();
+    let Pool = Database(Dir.path()).await;
+    sqlx::query("CREATE TRIGGER failProjection BEFORE INSERT ON GatewayUsageFacts BEGIN SELECT RAISE(ABORT,'fixture statistics failure'); END").execute(&Pool).await.unwrap();
+    let Sample = SamplingReservation {
+        Id: Attempt.AttemptId.clone(),
+        Tokens: 60,
     };
-    journal.commitSampling(&sample, &output).await.unwrap();
-    assert_eq!(journal.budgetState().await.unwrap().chargedTokens(), 10);
+    Journal.CommitSampling(&Sample, &Output).await.unwrap();
+    assert_eq!(Journal.BudgetState().await.unwrap().ChargedTokens(), 10);
     assert_eq!(
-        journal
-            .messages()
+        Journal
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .filter(|message| message.role == "assistant")
+            .filter(|Message| Message.Role == "Assistant")
             .count(),
         1
     );
-    let pending = store.gatewayAttempt(&attempt.attemptId).await.unwrap();
+    let Pending = Store.GatewayAttempt(&Attempt.AttemptId).await.unwrap();
     assert_eq!(
-        pending.errorCode.as_deref(),
-        Some("gateway.accountingPending")
+        Pending.ErrorCode.as_deref(),
+        Some("Gateway.AccountingPending")
     );
     assert_eq!(
-        store.gatewayResponse(&attempt.attemptId).await.unwrap(),
-        Some(result)
+        Store.GatewayResponse(&Attempt.AttemptId).await.unwrap(),
+        Some(Result)
     );
     assert!(
-        !store
-            .dispatchGatewayAttempt(&attempt.attemptId, 1200)
+        !Store
+            .DispatchGatewayAttempt(&Attempt.AttemptId, 1200)
             .await
             .unwrap()
     );
     sqlx::query("DROP TRIGGER failProjection")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    assert_eq!(store.recoverGatewayAttempts(1300).await.unwrap(), 1);
+    Pool.close().await;
+    assert_eq!(Store.RecoverGatewayAttempts(1300).await.unwrap(), 1);
     assert_eq!(
-        store
-            .gatewayAttempt(&attempt.attemptId)
+        Store
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Settled
     );
-    journal.commitSampling(&sample, &output).await.unwrap();
-    assert_eq!(journal.budgetState().await.unwrap().chargedTokens(), 10);
+    Journal.CommitSampling(&Sample, &Output).await.unwrap();
+    assert_eq!(Journal.BudgetState().await.unwrap().ChargedTokens(), 10);
 }
 #[tokio::test]
-async fn unsentRunRefundAndSentRunHoldAreRecoveredBeforeClosingAccounts() {
-    let (_dir, store, snapshot) = setup("priority", false).await;
-    let run = run(&store).await;
-    let journal = store.journal("s", &run.id);
-    let attempt = prepare(
-        &store,
-        &runSpec(&snapshot, &run, "unsent"),
+async fn UnsentRunRefundAndSentRunHoldAreRecoveredBeforeClosingAccounts() {
+    let (_Dir, Store, Snapshot) = Setup("Priority", false).await;
+    let Run = Run(&Store).await;
+    let Journal = Store.Journal("s", &Run.Id);
+    let Attempt = Prepare(
+        &Store,
+        &RunSpec(&Snapshot, &Run, "unsent"),
         None,
         Some(ExecutionReservation::ReserveRun {
-            kind: SamplingKind::Main,
-            tokens: 60,
+            Kind: SamplingKind::Main,
+            Tokens: 60,
         }),
     )
     .await
     .unwrap();
-    let sentAttempt = prepare(
-        &store,
-        &runSpec(&snapshot, &run, "sent"),
+    let SentAttempt = Prepare(
+        &Store,
+        &RunSpec(&Snapshot, &Run, "sent"),
         None,
         Some(ExecutionReservation::ReserveRun {
-            kind: SamplingKind::Main,
-            tokens: 60,
+            Kind: SamplingKind::Main,
+            Tokens: 60,
         }),
     )
     .await
     .unwrap();
-    store
-        .dispatchGatewayAttempt(&sentAttempt.attemptId, 1050)
+    Store
+        .DispatchGatewayAttempt(&SentAttempt.AttemptId, 1050)
         .await
         .unwrap();
-    assert_eq!(journal.budgetState().await.unwrap().chargedTokens(), 120);
-    store.recover().await.unwrap();
-    assert_eq!(journal.budgetState().await.unwrap().chargedTokens(), 60);
+    assert_eq!(Journal.BudgetState().await.unwrap().ChargedTokens(), 120);
+    Store.Recover().await.unwrap();
+    assert_eq!(Journal.BudgetState().await.unwrap().ChargedTokens(), 60);
     assert_eq!(
-        store
-            .gatewayAttempt(&attempt.attemptId)
+        Store
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Cancelled
     );
     assert_eq!(
-        store
-            .gatewayAttempt(&sentAttempt.attemptId)
+        Store
+            .GatewayAttempt(&SentAttempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Uncertain
     );
-    assert_eq!(store.recoverGatewayAttempts(2000).await.unwrap(), 0);
+    assert_eq!(Store.RecoverGatewayAttempts(2000).await.unwrap(), 0);
 }
 #[tokio::test]
-async fn paginationProjectionAndBackupPreserveTruth() {
-    let (dir, store, snapshot) = setup("roundRobin", false).await;
-    for id in ["one", "two", "three"] {
-        let attempt = prepare(&store, &spec(&snapshot, id), None, None)
+async fn PaginationProjectionAndBackupPreserveTruth() {
+    let (Dir, Store, Snapshot) = Setup("RoundRobin", false).await;
+    for Id in ["one", "two", "three"] {
+        let Attempt = Prepare(&Store, &Spec(&Snapshot, Id), None, None)
             .await
             .unwrap();
-        store
-            .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+        Store
+            .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
             .await
             .unwrap();
-        let response = response(&attempt, json!({"id":id}), Some("0.000000000000000001"));
-        store.acceptGatewayResponse(&response).await.unwrap();
-        store
-            .settleGatewayAttempt(&response.settlement)
+        let Response = Response(&Attempt, json!({"Id":Id}), Some("0.000000000000000001"));
+        Store.AcceptGatewayResponse(&Response).await.unwrap();
+        Store
+            .SettleGatewayAttempt(&Response.Settlement)
             .await
             .unwrap();
     }
-    let mut secondQuery = query();
-    secondQuery.limit = 2;
-    let first = store.gatewayUsage(&secondQuery).await.unwrap();
-    assert_eq!(first.items.len(), 2);
-    secondQuery.afterSequence = first.nextSequence;
-    let last = store.gatewayUsage(&secondQuery).await.unwrap();
-    assert_eq!(last.items.len(), 1);
-    assert!(last.nextSequence.is_none());
-    assert!(first.items[1].sequence < last.items[0].sequence);
-    let pool = database(dir.path()).await;
+    let mut SecondQuery = Query();
+    SecondQuery.Limit = 2;
+    let First = Store.GatewayUsage(&SecondQuery).await.unwrap();
+    assert_eq!(First.Items.len(), 2);
+    SecondQuery.AfterSequence = First.NextSequence;
+    let Last = Store.GatewayUsage(&SecondQuery).await.unwrap();
+    assert_eq!(Last.Items.len(), 1);
+    assert!(Last.NextSequence.is_none());
+    assert!(First.Items[1].Sequence < Last.Items[0].Sequence);
+    let Pool = Database(Dir.path()).await;
     sqlx::query("DELETE FROM GatewayUsageFacts")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    let cursor = store.rebuildGatewayUsage(0, 2).await.unwrap().unwrap();
+    let Cursor = Store.RebuildGatewayUsage(0, 2).await.unwrap().unwrap();
     assert!(
-        store
-            .rebuildGatewayUsage(cursor, 2)
+        Store
+            .RebuildGatewayUsage(Cursor, 2)
             .await
             .unwrap()
             .is_none()
     );
-    let count: i64 = sqlx::query_scalar(
+    let Count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM GatewayUsageFacts WHERE Quantity='0.000000000000000001'",
     )
-    .fetch_one(&pool)
+    .fetch_one(&Pool)
     .await
     .unwrap();
-    assert_eq!(count, 3);
-    pool.close().await;
-    let backup = dir.path().join("backup");
-    store.backup(&backup).await.unwrap();
-    let restored = dir.path().join("restored");
-    Store::restore(&backup, &restored).await.unwrap();
-    let copy = Store::open(&restored).await.unwrap();
+    assert_eq!(Count, 3);
+    Pool.close().await;
+    let Backup = Dir.path().join("backup");
+    Store.Backup(&Backup).await.unwrap();
+    let Restored = Dir.path().join("restored");
+    Store::Restore(&Backup, &Restored).await.unwrap();
+    let Copy = Store::Open(&Restored).await.unwrap();
     assert_eq!(
-        copy.gatewayUsage(&query()).await.unwrap(),
-        store.gatewayUsage(&query()).await.unwrap()
+        Copy.GatewayUsage(&Query()).await.unwrap(),
+        Store.GatewayUsage(&Query()).await.unwrap()
     );
-    copy.close().await;
+    Copy.Close().await;
 }
 #[tokio::test]
-async fn oldKnownMetricsExpireButUnknownMetricsAndTightenedPolicyDoNotDisappear() {
-    let (_dir, store, snapshot) = setup("priority", true).await;
-    let attempt = prepare(&store, &spec(&snapshot, "one"), Some("60"), None)
+async fn OldKnownMetricsExpireButUnknownMetricsAndTightenedPolicyDoNotDisappear() {
+    let (_Dir, Store, Snapshot) = Setup("Priority", true).await;
+    let Attempt = Prepare(&Store, &Spec(&Snapshot, "one"), Some("60"), None)
         .await
         .unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
         .await
         .unwrap();
-    let response = response(&attempt, json!({}), Some("60"));
-    store.acceptGatewayResponse(&response).await.unwrap();
-    store
-        .settleGatewayAttempt(&response.settlement)
+    let Response = Response(&Attempt, json!({}), Some("60"));
+    Store.AcceptGatewayResponse(&Response).await.unwrap();
+    Store
+        .SettleGatewayAttempt(&Response.Settlement)
         .await
         .unwrap();
-    let mut next = spec(&snapshot, "next");
-    next.intent.createdAtUnixMs = 61000;
-    let attempt = prepare(&store, &next, Some("60"), None).await.unwrap();
-    store.publishGatewayConfiguration(&publish("tighten","quotas",json!({"id":"shared","revision":2,"enabled":true,"limits":[{"id":"output","metric":"output","unit":"token","limit":"50","periodSeconds":60,"periodAnchorUnixMs":0,"timeZone":"UTC"}]}))).await.unwrap();
+    let mut Next = Spec(&Snapshot, "Next");
+    Next.Intent.CreatedAtUnixMs = 61000;
+    let Attempt = Prepare(&Store, &Next, Some("60"), None).await.unwrap();
+    Store.PublishGatewayConfiguration(&Publish("tighten","Quotas",json!({"Id":"shared","Revision":2,"Enabled":true,"Limits":[{"Id":"Output","Metric":"Output","Unit":"Token","Limit":"50","PeriodSeconds":60,"PeriodAnchorUnixMs":0,"TimeZone":"UTC"}]}))).await.unwrap();
     assert_eq!(
-        store
-            .dispatchGatewayAttempt(&attempt.attemptId, 61001)
+        Store
+            .DispatchGatewayAttempt(&Attempt.AttemptId, 61001)
             .await
             .unwrap_err()
-            .code,
-        "gateway.quotaExceeded"
+            .Code,
+        "Gateway.QuotaExceeded"
     );
-    let mut forged = spec(&snapshot, "forged");
-    if let GatewayFrozenTarget::Model(target) = &mut forged.route.as_mut().unwrap().targets[0] {
-        target.model.instance.endpoint = "http://127.0.0.1:9999".into();
+    let mut Forged = Spec(&Snapshot, "forged");
+    if let GatewayFrozenTarget::Model(Target) = &mut Forged.Route.as_mut().unwrap().Targets[0] {
+        Target.Model.Instance.Endpoint = "http://127.0.0.1:9999".into();
     }
-    assert!(store.acceptGatewayCall(&forged).await.is_err());
+    assert!(Store.AcceptGatewayCall(&Forged).await.is_err());
 }
 
 #[tokio::test]
-async fn agentBudgetLinksDoNotDoubleChargeParentAndUnsentRefundsActivity() {
+async fn AgentBudgetLinksDoNotDoubleChargeParentAndUnsentRefundsActivity() {
     use ArmillaryCore::AgentJournal;
-    let (_dir, store, snapshot) = setup("priority", false).await;
-    let run = run(&store).await;
-    let request:AgentStartRequest=serde_json::from_value(json!({"agent":"research","input":"work","origin":{"kind":"run","runId":run.id},"budget":{"maxTurns":4,"maxOutputTokens":100,"maxTokensPerTurn":60,"timeoutSeconds":300},"contextMode":"empty","mode":"background"})).unwrap();
-    let agent = store.acceptAgent("s", "child", &request).await.unwrap();
-    store
-        .claimAgentExecution("s", &agent.agentId, &agent.executionId)
+    let (_Dir, Store, Snapshot) = Setup("Priority", false).await;
+    let Run = Run(&Store).await;
+    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Agent = Store.AcceptAgent("s", "Child", &Request).await.unwrap();
+    Store
+        .ClaimAgentExecution("s", &Agent.AgentId, &Agent.ExecutionId)
         .await
         .unwrap();
-    let journal = store
-        .agentJournal("s", &agent.agentId, &agent.executionId, Default::default())
+    let Journal = Store
+        .AgentJournal("s", &Agent.AgentId, &Agent.ExecutionId, Default::default())
         .await
         .unwrap();
-    for (id, sent) in [("unsent-agent", false), ("sent-agent", true)] {
-        let reservation = journal.reserveModel(50).await.unwrap();
-        let mut call = spec(&snapshot, id);
-        call.intent.owner=serde_json::from_value(json!({"kind":"agent","sessionId":"s","agentId":agent.agentId,"executionId":agent.executionId})).unwrap();
-        call.intent.executionFence = journal.gatewayAuthority().fence;
-        let attempt = prepare(
-            &store,
-            &call,
+    for (Id, Sent) in [("unsent-agent", false), ("sent-agent", true)] {
+        let Reservation = Journal.ReserveModel(50).await.unwrap();
+        let mut Call = Spec(&Snapshot, Id);
+        Call.Intent.Owner=serde_json::from_value(json!({"Kind":"Agent","SessionId":"s","AgentId":Agent.AgentId,"ExecutionId":Agent.ExecutionId})).unwrap();
+        Call.Intent.ExecutionFence = Journal.GatewayAuthority().Fence;
+        let Attempt = Prepare(
+            &Store,
+            &Call,
             None,
             Some(ExecutionReservation::Account(GatewayExecutionBudgetRef {
-                accountId: format!("agent:{}", agent.executionId),
-                reservationId: reservation.clone(),
-                reservedOutputTokens: 50,
+                AccountId: format!("agent:{}", Agent.ExecutionId),
+                ReservationId: Reservation.clone(),
+                ReservedOutputTokens: 50,
             })),
         )
         .await
         .unwrap();
-        if sent {
-            store
-                .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+        if Sent {
+            Store
+                .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
                 .await
                 .unwrap();
-            let output = ModelOutput {
-                message: textMessage("assistant", "child result"),
-                outputTokens: 10,
+            let Output = ModelOutput {
+                Message: TextMessage("Assistant", "child result"),
+                OutputTokens: 10,
             };
-            let receipt = response(
-                &attempt,
-                json!({"result":{"kind":"message","message":output.message},"outputTokens":10}),
+            let Receipt = Response(
+                &Attempt,
+                json!({"Result":{"Kind":"Message","Message":Output.Message},"OutputTokens":10}),
                 Some("10"),
             );
-            store.acceptGatewayResponse(&receipt).await.unwrap();
-            journal.commitModel(&reservation, &output).await.unwrap();
+            Store.AcceptGatewayResponse(&Receipt).await.unwrap();
+            Journal.CommitModel(&Reservation, &Output).await.unwrap();
             assert_eq!(
-                store
-                    .gatewayAttempt(&attempt.attemptId)
+                Store
+                    .GatewayAttempt(&Attempt.AttemptId)
                     .await
                     .unwrap()
-                    .state,
+                    .State,
                 GatewayAttemptState::Settled
             );
         } else {
-            store.recoverGatewayAttempts(1100).await.unwrap();
-            assert_eq!(journal.state().await.unwrap().chargedTokens, 0);
+            Store.RecoverGatewayAttempts(1100).await.unwrap();
+            assert_eq!(Journal.State().await.unwrap().ChargedTokens, 0);
         }
     }
-    journal
-        .finishExecution(AgentExecutionState::Completed, None)
+    Journal
+        .FinishExecution(AgentExecutionState::Completed, None)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .journal("s", &run.id)
-            .budgetState()
+        Store
+            .Journal("s", &Run.Id)
+            .BudgetState()
             .await
             .unwrap()
-            .chargedTokens(),
+            .ChargedTokens(),
         10
     );
 }
-async fn workflowNode(
-    store: &Store,
-    dir: &std::path::Path,
-    session: &str,
-    run: &RunView,
+async fn WorkflowNode(
+    Store: &Store,
+    Dir: &std::path::Path,
+    Session: &str,
+    Run: &RunView,
 ) -> ArmillaryCore::Workflow::NodeContext {
     use ArmillaryCore::{Control, SessionContext, Workflow::NodeContext};
     // Fixture of an already accepted workflow Job. All model activity and receipt
     // operations below use the real workflow journal and its transaction hooks.
-    let pool = database(dir).await;
+    let Pool = Database(Dir).await;
     sqlx::query(
-        "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES(?,'workflow-call','{}','none',1)",
+        "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES(?,'workflow-call','{}','None',1)",
     )
-    .bind(&run.id)
-    .execute(&pool)
+    .bind(&Run.Id)
+    .execute(&Pool)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,ExecutionClass,State,Preview) VALUES('job',?,?,'workflow-call','escapement','Workflow','running','{}')").bind(session).bind(&run.id).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO WorkflowBudgets(JobId,MaxTurns,MaxOutputTokens) VALUES('job',8,8192)")
-        .execute(&pool)
+    sqlx::query("INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,ExecutionClass,State,Preview) VALUES('Job',?,?,'workflow-call','Escapement','Workflow','Running','{}')").bind(Session).bind(&Run.Id).execute(&Pool).await.unwrap();
+    sqlx::query("INSERT INTO WorkflowBudgets(JobId,MaxTurns,MaxOutputTokens) VALUES('Job',8,8192)")
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    let node:WorkflowNode=serde_json::from_value(json!({"id":"brain","kind":"agent","config":{},"input":{"kind":"literal","value":null},"dependsOn":[],"timeoutSeconds":30,"maxAttempts":1})).unwrap();
-    let step = store
-        .beginWorkflowStep(session, "job", "nested/brain", &node, &json!(null), false)
+    Pool.close().await;
+    let Node:WorkflowNode=serde_json::from_value(json!({"Id":"brain","Kind":"Agent","Config":{},"Input":{"Kind":"Literal","Value":null},"DependsOn":[],"TimeoutSeconds":30,"MaxAttempts":1})).unwrap();
+    let Step = Store
+        .BeginWorkflowStep(Session, "Job", "nested/brain", &Node, &json!(null), false)
         .await
         .unwrap();
     NodeContext {
-        session: SessionContext {
-            worktreeId: None,
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            sessionId: session.into(),
-            runId: run.id.clone(),
-            workspaceId: "w".into(),
-            snapshot: store.sessionSnapshot(session).await.unwrap(),
-            control: std::sync::Arc::new(Control::default()),
-            modelControls: None,
+        Session: SessionContext {
+            WorktreeId: None,
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            SessionId: Session.into(),
+            RunId: Run.Id.clone(),
+            WorkspaceId: "w".into(),
+            Snapshot: Store.SessionSnapshot(Session).await.unwrap(),
+            Control: std::sync::Arc::new(Control::default()),
+            ModelControls: None,
         },
-        workflowId: "job".into(),
-        nodeId: "brain".into(),
-        stepPath: "nested/brain".into(),
-        attempt: step.attempt,
-        deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(30),
+        WorkflowId: "Job".into(),
+        NodeId: "brain".into(),
+        StepPath: "nested/brain".into(),
+        Attempt: Step.Attempt,
+        Deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(30),
     }
 }
 
 #[tokio::test]
-async fn workflowLinkChargesItsNestedStepAndParentRun() {
+async fn WorkflowLinkChargesItsNestedStepAndParentRun() {
     use ArmillaryCore::AgentJournal;
-    let (dir, store, snapshot) = setup("priority", false).await;
-    let run = run(&store).await;
-    let context = workflowNode(&store, dir.path(), "s", &run).await;
-    let journal = store
-        .workflowJournal(context, None, json!({}))
+    let (Dir, Store, Snapshot) = Setup("Priority", false).await;
+    let Run = Run(&Store).await;
+    let Context = WorkflowNode(&Store, Dir.path(), "s", &Run).await;
+    let Journal = Store
+        .WorkflowJournal(Context, None, json!({}))
         .await
         .unwrap();
-    let reservation = journal.reserveModel(50).await.unwrap();
-    let mut call = spec(&snapshot, "workflow");
-    call.intent.owner = serde_json::from_value(
-        json!({"kind":"workflow","sessionId":"s","jobId":"job","stepId":"nested/brain"}),
+    let Reservation = Journal.ReserveModel(50).await.unwrap();
+    let mut Call = Spec(&Snapshot, "Workflow");
+    Call.Intent.Owner = serde_json::from_value(
+        json!({"Kind":"Workflow","SessionId":"s","JobId":"Job","StepId":"nested/brain"}),
     )
     .unwrap();
-    call.intent.executionFence = journal.gatewayAuthority().fence;
-    let attempt = prepare(
-        &store,
-        &call,
+    Call.Intent.ExecutionFence = Journal.GatewayAuthority().Fence;
+    let Attempt = Prepare(
+        &Store,
+        &Call,
         None,
         Some(ExecutionReservation::Workflow(GatewayWorkflowBudgetRef {
-            sessionId: "s".into(),
-            jobId: "job".into(),
-            stepId: "nested/brain".into(),
-            reservationId: reservation.clone(),
-            reservedOutputTokens: 50,
+            SessionId: "s".into(),
+            JobId: "Job".into(),
+            StepId: "nested/brain".into(),
+            ReservationId: Reservation.clone(),
+            ReservedOutputTokens: 50,
         })),
     )
     .await
     .unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
         .await
         .unwrap();
-    let output = ModelOutput {
-        message: textMessage("assistant", "workflow result"),
-        outputTokens: 10,
+    let Output = ModelOutput {
+        Message: TextMessage("Assistant", "workflow result"),
+        OutputTokens: 10,
     };
-    let result = response(
-        &attempt,
-        json!({"result":{"kind":"message","message":output.message},"outputTokens":10}),
+    let Result = Response(
+        &Attempt,
+        json!({"Result":{"Kind":"Message","Message":Output.Message},"OutputTokens":10}),
         Some("10"),
     );
-    store.acceptGatewayResponse(&result).await.unwrap();
-    journal.commitModel(&reservation, &output).await.unwrap();
-    assert_eq!(journal.state().await.unwrap().chargedTokens, 10);
+    Store.AcceptGatewayResponse(&Result).await.unwrap();
+    Journal.CommitModel(&Reservation, &Output).await.unwrap();
+    assert_eq!(Journal.State().await.unwrap().ChargedTokens, 10);
     assert_eq!(
-        store
-            .journal("s", &run.id)
-            .budgetState()
+        Store
+            .Journal("s", &Run.Id)
+            .BudgetState()
             .await
             .unwrap()
-            .chargedTokens(),
+            .ChargedTokens(),
         10
     );
     assert_eq!(
-        store
-            .gatewayAttempt(&attempt.attemptId)
+        Store
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Settled
     );
     assert_eq!(
-        store
-            .workflowTranscript("s", "job", "nested/brain")
+        Store
+            .WorkflowTranscript("s", "Job", "nested/brain")
             .await
             .unwrap()
             .len(),
         1
     );
-    let reservation = journal.reserveModel(50).await.unwrap();
-    call.intent.callId = "workflow-stale-attempt".into();
-    let stale = prepare(
-        &store,
-        &call,
+    let Reservation = Journal.ReserveModel(50).await.unwrap();
+    Call.Intent.CallId = "workflow-stale-attempt".into();
+    let Stale = Prepare(
+        &Store,
+        &Call,
         None,
         Some(ExecutionReservation::Workflow(GatewayWorkflowBudgetRef {
-            sessionId: "s".into(),
-            jobId: "job".into(),
-            stepId: "nested/brain".into(),
-            reservationId: reservation,
-            reservedOutputTokens: 50,
+            SessionId: "s".into(),
+            JobId: "Job".into(),
+            StepId: "nested/brain".into(),
+            ReservationId: Reservation,
+            ReservedOutputTokens: 50,
         })),
     )
     .await
     .unwrap();
-    let pool = database(dir.path()).await;
+    let Pool = Database(Dir.path()).await;
     sqlx::query(
-        "UPDATE WorkflowSteps SET Attempt=Attempt+1 WHERE JobId='job' AND StepPath='nested/brain'",
+        "UPDATE WorkflowSteps SET Attempt=Attempt+1 WHERE JobId='Job' AND StepPath='nested/brain'",
     )
-    .execute(&pool)
+    .execute(&Pool)
     .await
     .unwrap();
     assert_eq!(
-        store
-            .dispatchGatewayAttempt(&stale.attemptId, 1200)
+        Store
+            .DispatchGatewayAttempt(&Stale.AttemptId, 1200)
             .await
             .unwrap_err()
-            .code,
-        "gateway.executionFence"
+            .Code,
+        "Gateway.ExecutionFence"
     );
     assert!(
-        store
-            .cancelPreparedGatewayAttempt(&stale.attemptId, "gateway.executionFence", 1300)
+        Store
+            .CancelPreparedGatewayAttempt(&Stale.AttemptId, "Gateway.ExecutionFence", 1300)
             .await
             .unwrap()
     );
 }
 #[tokio::test]
-async fn pageTotalsPreserveExactValuesProvenanceInclusionAndMissingUsage() {
-    let (_dir, store, snapshot) = setup("priority", true).await;
-    let attempt = prepare(&store, &spec(&snapshot, "totals"), Some("10"), None)
+async fn PageTotalsPreserveExactValuesProvenanceInclusionAndMissingUsage() {
+    let (_Dir, Store, Snapshot) = Setup("Priority", true).await;
+    let Attempt = Prepare(&Store, &Spec(&Snapshot, "totals"), Some("10"), None)
         .await
         .unwrap();
-    store
-        .dispatchGatewayAttempt(&attempt.attemptId, 1050)
+    Store
+        .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
         .await
         .unwrap();
-    let mut response = response(&attempt, json!({}), None);
-    response.settlement.usage.quantities.push(
+    let mut Response = Response(&Attempt, json!({}), None);
+    Response.Settlement.Usage.Quantities.push(
         serde_json::from_value(
-            json!({"metric":"input","unit":"token","quantity":"10","provenance":"reported"}),
+            json!({"Metric":"Input","Unit":"Token","Quantity":"10","Provenance":"Reported"}),
         )
         .unwrap(),
     );
-    response.settlement.usage.quantities.push(serde_json::from_value(json!({"metric":"cache","unit":"token","quantity":"4","provenance":"reported","includedIn":"input"})).unwrap());
-    for (currency, amount) in [("USD", "0.000000000000000001"), ("EUR", "2")] {
-        response.settlement.costs.push(
+    Response.Settlement.Usage.Quantities.push(serde_json::from_value(json!({"Metric":"cache","Unit":"Token","Quantity":"4","Provenance":"Reported","IncludedIn":"Input"})).unwrap());
+    for (Currency, Amount) in [("USD", "0.000000000000000001"), ("EUR", "2")] {
+        Response.Settlement.Costs.push(
             serde_json::from_value(
-                json!({"provenance":"providerConfirmed","currency":currency,"amount":amount,"prices":[]}),
+                json!({"Provenance":"ProviderConfirmed","Currency":Currency,"Amount":Amount,"Prices":[]}),
             )
             .unwrap(),
         );
     }
-    store.acceptGatewayResponse(&response).await.unwrap();
-    store
-        .settleGatewayAttempt(&response.settlement)
+    Store.AcceptGatewayResponse(&Response).await.unwrap();
+    Store
+        .SettleGatewayAttempt(&Response.Settlement)
         .await
         .unwrap();
-    let totals = pageTotals(&store.gatewayUsage(&query()).await.unwrap()).unwrap();
+    let Totals = PageTotals(&Store.GatewayUsage(&Query()).await.unwrap()).unwrap();
     assert_eq!(
-        totals
+        Totals
             .iter()
-            .find(|total| total.metric == "output")
+            .find(|Total| Total.Metric == "Output")
             .unwrap()
-            .unknownAttempts,
+            .UnknownAttempts,
         1
     );
     assert_eq!(
-        totals
+        Totals
             .iter()
-            .find(|total| total.metric == "cache")
+            .find(|Total| Total.Metric == "cache")
             .unwrap()
-            .includedIn
+            .IncludedIn
             .as_deref(),
-        Some("input")
+        Some("Input")
     );
     assert_eq!(
-        totals
+        Totals
             .iter()
-            .find(|total| total.currency.as_deref() == Some("USD"))
+            .find(|Total| Total.Currency.as_deref() == Some("USD"))
             .unwrap()
-            .knownQuantity,
+            .KnownQuantity,
         "0.000000000000000001"
     );
     assert_eq!(
-        totals
+        Totals
             .iter()
-            .find(|total| total.metric == "input")
+            .find(|Total| Total.Metric == "Input")
             .unwrap()
-            .knownQuantity,
+            .KnownQuantity,
         "10"
     );
     assert_eq!(
-        prepare(
-            &store,
-            &spec(&snapshot, "unknown-is-not-zero"),
+        Prepare(
+            &Store,
+            &Spec(&Snapshot, "unknown-is-not-zero"),
             Some("1"),
             None
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.quotaUncertain"
+        .Code,
+        "Gateway.QuotaUncertain"
     );
 }
 

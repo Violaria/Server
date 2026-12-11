@@ -2,662 +2,662 @@ use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
 use serde_json::json;
 
-fn snapshot() -> SessionSnapshot {
+fn Snapshot() -> SessionSnapshot {
     serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap()
 }
-fn origin() -> AgentOrigin {
-    serde_json::from_value(json!({"kind":"host"})).unwrap()
+fn Origin() -> AgentOrigin {
+    serde_json::from_value(json!({"Kind":"Host"})).unwrap()
 }
-fn request(name: &str) -> AgentStartRequest {
-    serde_json::from_value(json!({"agent":"research","input":"Read the fixture","origin":{"kind":"host"},"budget":{"maxTurns":8,"maxOutputTokens":8192,"timeoutSeconds":300,"maxTokensPerTurn":2048},"contextMode":"empty","mode":"background","name":name})).unwrap()
+fn Request(Name: &str) -> AgentStartRequest {
+    serde_json::from_value(json!({"Agent":"Research","Input":"Read the fixture","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":8192,"TimeoutSeconds":300,"MaxTokensPerTurn":2048},"ContextMode":"Empty","Mode":"Background","Name":Name})).unwrap()
 }
-async fn seeded() -> (tempfile::TempDir, Store) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    store
-        .createSession(
+async fn Seeded() -> (tempfile::TempDir, Store) {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot(),
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot(),
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    store
-        .createSession(
+    Store
+        .CreateSession(
             "other",
             "w",
-            &snapshot(),
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot(),
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    (dir, store)
+    (Dir, Store)
 }
 
 #[tokio::test]
-async fn concurrentAcceptanceKeysNamesAndForeignReads() {
-    let (_dir, store) = seeded().await;
-    let request = request("reader");
-    let (first, second) = tokio::join!(
-        store.acceptAgent("s", "start", &request),
-        store.acceptAgent("s", "start", &request)
+async fn ConcurrentAcceptanceKeysNamesAndForeignReads() {
+    let (_Dir, Store) = Seeded().await;
+    let Request = Request("reader");
+    let (First, Second) = tokio::join!(
+        Store.AcceptAgent("s", "start", &Request),
+        Store.AcceptAgent("s", "start", &Request)
     );
-    let accepted = first.unwrap();
-    assert_eq!(accepted, second.unwrap());
-    assert_eq!(store.agents("s").await.unwrap().items.len(), 1);
-    let mut different = request.clone();
-    different.input = "another request".into();
+    let Accepted = First.unwrap();
+    assert_eq!(Accepted, Second.unwrap());
+    assert_eq!(Store.Agents("s").await.unwrap().Items.len(), 1);
+    let mut Different = Request.clone();
+    Different.Input = "another request".into();
     assert_eq!(
-        store
-            .acceptAgent("s", "start", &different)
+        Store
+            .AcceptAgent("s", "start", &Different)
             .await
             .unwrap_err()
-            .code,
-        "agent.idempotencyConflict"
+            .Code,
+        "Agent.IdempotencyConflict"
     );
     assert_eq!(
-        store
-            .acceptAgent("s", "other-key", &request)
+        Store
+            .AcceptAgent("s", "other-key", &Request)
             .await
             .unwrap_err()
-            .code,
-        "agent.nameConflict"
+            .Code,
+        "Agent.NameConflict"
     );
-    assert!(store.agent("other", &accepted.agentId).await.is_err());
+    assert!(Store.Agent("other", &Accepted.AgentId).await.is_err());
     assert!(
-        store
-            .agentExecution("other", &accepted.agentId, &accepted.executionId)
+        Store
+            .AgentExecution("other", &Accepted.AgentId, &Accepted.ExecutionId)
             .await
             .is_err()
     );
     assert!(
-        store
-            .agentTranscript("other", &accepted.agentId, &accepted.executionId, 0)
+        Store
+            .AgentTranscript("other", &Accepted.AgentId, &Accepted.ExecutionId, 0)
             .await
             .is_err()
     );
     assert!(
-        store
-            .agentExecutions("s", &accepted.agentId, u64::MAX)
+        Store
+            .AgentExecutions("s", &Accepted.AgentId, u64::MAX)
             .await
             .is_err()
     );
-    store
-        .setSessionState("s", SessionState::Closing)
+    Store
+        .SetSessionState("s", SessionState::Closing)
         .await
         .unwrap();
-    store
-        .setSessionState("s", SessionState::Closed)
+    Store
+        .SetSessionState("s", SessionState::Closed)
         .await
         .unwrap();
     assert_eq!(
-        store.acceptAgent("s", "start", &request).await.unwrap(),
-        accepted
+        Store.AcceptAgent("s", "start", &Request).await.unwrap(),
+        Accepted
     );
-    assert!(store.acceptAgent("s", "new", &different).await.is_err());
+    assert!(Store.AcceptAgent("s", "new", &Different).await.is_err());
     assert_eq!(
-        store.acceptedAgent("s", "start").await.unwrap(),
-        Some(accepted)
+        Store.AcceptedAgent("s", "start").await.unwrap(),
+        Some(Accepted)
     );
 }
 
 #[tokio::test]
-async fn inboxIsIdempotentAndConsumptionIsADurableAtomicProjection() {
-    let (dir, store) = seeded().await;
-    let accepted = store
-        .acceptAgent("s", "start", &request("reader"))
+async fn InboxIsIdempotentAndConsumptionIsADurableAtomicProjection() {
+    let (Dir, Store) = Seeded().await;
+    let Accepted = Store
+        .AcceptAgent("s", "start", &Request("reader"))
         .await
         .unwrap();
-    let message = AgentMessageRequest {
-        input: "Remember this next step".into(),
+    let Message = AgentMessageRequest {
+        Input: "Remember this next step".into(),
     };
-    let firstReceipt = store
-        .sendAgentMessage("s", &accepted.agentId, "message", &origin(), &message)
+    let FirstReceipt = Store
+        .SendAgentMessage("s", &Accepted.AgentId, "Message", &Origin(), &Message)
         .await
         .unwrap();
-    let secondReceipt = store
-        .sendAgentMessage("s", &accepted.agentId, "message", &origin(), &message)
+    let SecondReceipt = Store
+        .SendAgentMessage("s", &Accepted.AgentId, "Message", &Origin(), &Message)
         .await
         .unwrap();
-    assert_eq!(firstReceipt, secondReceipt);
+    assert_eq!(FirstReceipt, SecondReceipt);
     assert!(
-        store
-            .sendAgentMessage("other", &accepted.agentId, "message", &origin(), &message)
+        Store
+            .SendAgentMessage("other", &Accepted.AgentId, "Message", &Origin(), &Message)
             .await
             .is_err()
     );
     assert_eq!(
-        store
-            .consumeAgentMessages("s", &accepted.agentId, &accepted.executionId)
+        Store
+            .ConsumeAgentMessages("s", &Accepted.AgentId, &Accepted.ExecutionId)
             .await
             .unwrap_err()
-            .code,
-        "agent.state"
+            .Code,
+        "Agent.State"
     );
-    store
-        .claimAgentExecution("s", &accepted.agentId, &accepted.executionId)
+    Store
+        .ClaimAgentExecution("s", &Accepted.AgentId, &Accepted.ExecutionId)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .consumeAgentMessages("s", &accepted.agentId, &accepted.executionId)
+        Store
+            .ConsumeAgentMessages("s", &Accepted.AgentId, &Accepted.ExecutionId)
             .await
             .unwrap(),
         1
     );
     assert_eq!(
-        store
-            .consumeAgentMessages("s", &accepted.agentId, &accepted.executionId)
+        Store
+            .ConsumeAgentMessages("s", &Accepted.AgentId, &Accepted.ExecutionId)
             .await
             .unwrap(),
         0
     );
-    let consumed = store
-        .acceptedAgentMessage("s", &accepted.agentId, "message")
+    let Consumed = Store
+        .AcceptedAgentMessage("s", &Accepted.AgentId, "Message")
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(consumed.state, AgentInboxState::Consumed);
-    let transcript = store
-        .agentTranscript("s", &accepted.agentId, &accepted.executionId, 0)
+    assert_eq!(Consumed.State, AgentInboxState::Consumed);
+    let Transcript = Store
+        .AgentTranscript("s", &Accepted.AgentId, &Accepted.ExecutionId, 0)
         .await
         .unwrap();
-    assert_eq!(transcript.items.len(), 2);
-    assert_eq!(transcript.items[1].id, consumed.messageId.unwrap());
+    assert_eq!(Transcript.Items.len(), 2);
+    assert_eq!(Transcript.Items[1].Id, Consumed.MessageId.unwrap());
     assert_eq!(
-        transcript.items[1].blocks[0].text.as_deref(),
-        Some(message.input.as_str())
+        Transcript.Items[1].Blocks[0].Text.as_deref(),
+        Some(Message.Input.as_str())
     );
-    drop(store);
-    let store = Store::open(dir.path()).await.unwrap();
-    store.recover().await.unwrap();
-    let view = store
-        .agentExecution("s", &accepted.agentId, &accepted.executionId)
+    drop(Store);
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store.Recover().await.unwrap();
+    let View = Store
+        .AgentExecution("s", &Accepted.AgentId, &Accepted.ExecutionId)
         .await
         .unwrap();
-    assert_eq!(view.state, AgentExecutionState::Interrupted);
+    assert_eq!(View.State, AgentExecutionState::Interrupted);
     assert_eq!(
-        store
-            .agentTranscript("s", &accepted.agentId, &accepted.executionId, 0)
+        Store
+            .AgentTranscript("s", &Accepted.AgentId, &Accepted.ExecutionId, 0)
             .await
             .unwrap(),
-        transcript
+        Transcript
     );
-    let next = AgentMessageRequest {
-        input: "queued while stopped".into(),
+    let Next = AgentMessageRequest {
+        Input: "queued while stopped".into(),
     };
-    store
-        .sendAgentMessage("s", &accepted.agentId, "next", &origin(), &next)
+    Store
+        .SendAgentMessage("s", &Accepted.AgentId, "Next", &Origin(), &Next)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .agentExecution("s", &accepted.agentId, &accepted.executionId)
+        Store
+            .AgentExecution("s", &Accepted.AgentId, &Accepted.ExecutionId)
             .await
             .unwrap()
-            .state,
+            .State,
         AgentExecutionState::Interrupted
     );
     assert_eq!(
-        store
-            .acceptAgent("s", "start", &request("reader"))
+        Store
+            .AcceptAgent("s", "start", &Request("reader"))
             .await
             .unwrap(),
-        accepted
+        Accepted
     );
 }
 
 #[tokio::test]
-async fn inboxAndTranscriptLimitsFailWithoutPartialReceipts() {
-    let (_dir, store) = seeded().await;
-    let mut small = snapshot();
-    small.recipe.agents.as_mut().unwrap().maxTranscriptBytes = 1024;
-    store
-        .createSession(
+async fn InboxAndTranscriptLimitsFailWithoutPartialReceipts() {
+    let (_Dir, Store) = Seeded().await;
+    let mut Small = Snapshot();
+    Small.Recipe.Agents.as_mut().unwrap().MaxTranscriptBytes = 1024;
+    Store
+        .CreateSession(
             "small",
             "w",
-            &small,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Small,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let accepted = store
-        .acceptAgent("small", "start", &request("reader"))
+    let Accepted = Store
+        .AcceptAgent("small", "start", &Request("reader"))
         .await
         .unwrap();
-    store
-        .claimAgentExecution("small", &accepted.agentId, &accepted.executionId)
+    Store
+        .ClaimAgentExecution("small", &Accepted.AgentId, &Accepted.ExecutionId)
         .await
         .unwrap();
-    let message = AgentMessageRequest {
-        input: "汉".repeat(300),
+    let Message = AgentMessageRequest {
+        Input: "汉".repeat(300),
     };
-    store
-        .sendAgentMessage("small", &accepted.agentId, "long", &origin(), &message)
+    Store
+        .SendAgentMessage("small", &Accepted.AgentId, "long", &Origin(), &Message)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .consumeAgentMessages("small", &accepted.agentId, &accepted.executionId)
+        Store
+            .ConsumeAgentMessages("small", &Accepted.AgentId, &Accepted.ExecutionId)
             .await
             .unwrap_err()
-            .code,
-        "agent.transcriptLimit"
+            .Code,
+        "Agent.TranscriptLimit"
     );
     assert_eq!(
-        store
-            .acceptedAgentMessage("small", &accepted.agentId, "long")
+        Store
+            .AcceptedAgentMessage("small", &Accepted.AgentId, "long")
             .await
             .unwrap()
             .unwrap()
-            .state,
+            .State,
         AgentInboxState::Queued
     );
     assert_eq!(
-        store
-            .agentTranscript("small", &accepted.agentId, &accepted.executionId, 0)
+        Store
+            .AgentTranscript("small", &Accepted.AgentId, &Accepted.ExecutionId, 0)
             .await
             .unwrap()
-            .items
+            .Items
             .len(),
         1
     );
-    for index in 0..3 {
-        store
-            .sendAgentMessage(
+    for Index in 0..3 {
+        Store
+            .SendAgentMessage(
                 "small",
-                &accepted.agentId,
-                &format!("m{index}"),
-                &origin(),
+                &Accepted.AgentId,
+                &format!("m{Index}"),
+                &Origin(),
                 &AgentMessageRequest {
-                    input: "next".into(),
+                    Input: "Next".into(),
                 },
             )
             .await
             .unwrap();
     }
     assert_eq!(
-        store
-            .sendAgentMessage("small", &accepted.agentId, "overflow", &origin(), &message)
+        Store
+            .SendAgentMessage("small", &Accepted.AgentId, "overflow", &Origin(), &Message)
             .await
             .unwrap_err()
-            .code,
-        "agent.inboxFull"
+            .Code,
+        "Agent.InboxFull"
     );
-    let unicode = AgentMessageRequest {
-        input: "汉".repeat(30000),
+    let Unicode = AgentMessageRequest {
+        Input: "汉".repeat(30000),
     };
     assert_eq!(
-        store
-            .sendAgentMessage("small", &accepted.agentId, "bytes", &origin(), &unicode)
+        Store
+            .SendAgentMessage("small", &Accepted.AgentId, "bytes", &Origin(), &Unicode)
             .await
             .unwrap_err()
-            .code,
-        "agent.invalid"
+            .Code,
+        "Agent.Invalid"
     );
 }
 
 #[tokio::test]
-async fn delegationRequiresActualParentScopeAndAtomicallyReservesCapacity() {
-    let (_dir, store) = seeded().await;
-    let mut snapshot = snapshot();
-    snapshot
-        .agentDefinitions
+async fn DelegationRequiresActualParentScopeAndAtomicallyReservesCapacity() {
+    let (_Dir, Store) = Seeded().await;
+    let mut Snapshot = Snapshot();
+    Snapshot
+        .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("research")
+        .get_mut("Research")
         .unwrap()
-        .definition
-        .delegates = vec!["research".into()];
-    store
-        .createSession(
+        .Definition
+        .Delegates = vec!["Research".into()];
+    Store
+        .CreateSession(
             "nested",
             "w",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let parent = store
-        .acceptAgent("nested", "parent", &request("parent"))
+    let Parent = Store
+        .AcceptAgent("nested", "Parent", &Request("Parent"))
         .await
         .unwrap();
-    store
-        .claimAgentExecution("nested", &parent.agentId, &parent.executionId)
+    Store
+        .ClaimAgentExecution("nested", &Parent.AgentId, &Parent.ExecutionId)
         .await
         .unwrap();
-    let mut child = request("child");
-    child.origin =
-        serde_json::from_value(json!({"kind":"execution","executionId":parent.executionId}))
+    let mut Child = Request("Child");
+    Child.Origin =
+        serde_json::from_value(json!({"Kind":"Execution","ExecutionId":Parent.ExecutionId}))
             .unwrap();
-    child.budget.maxOutputTokens = 4096;
-    let acceptance = store.acceptAgent("nested", "child", &child).await.unwrap();
+    Child.Budget.MaxOutputTokens = 4096;
+    let Acceptance = Store.AcceptAgent("nested", "Child", &Child).await.unwrap();
     assert_eq!(
-        store
-            .agentExecution("nested", &parent.agentId, &parent.executionId)
+        Store
+            .AgentExecution("nested", &Parent.AgentId, &Parent.ExecutionId)
             .await
             .unwrap()
-            .usage
-            .delegatedTokens,
+            .Usage
+            .DelegatedTokens,
         4096
     );
-    let view = store.agent("nested", &acceptance.agentId).await.unwrap();
-    assert_eq!(view.identity.depth, 2);
-    assert_eq!(view.identity.parentAgentId, Some(parent.agentId.clone()));
-    let mut denied = child.clone();
-    denied.name = Some("other".into());
+    let View = Store.Agent("nested", &Acceptance.AgentId).await.unwrap();
+    assert_eq!(View.Identity.Depth, 2);
+    assert_eq!(View.Identity.ParentAgentId, Some(Parent.AgentId.clone()));
+    let mut Denied = Child.clone();
+    Denied.Name = Some("other".into());
     assert_eq!(
-        store
-            .acceptAgent("nested", "full", &denied)
+        Store
+            .AcceptAgent("nested", "Full", &Denied)
             .await
             .unwrap_err()
-            .code,
-        "agent.capacity"
+            .Code,
+        "Agent.Capacity"
     );
-    store
-        .claimAgentExecution("nested", &acceptance.agentId, &acceptance.executionId)
+    Store
+        .ClaimAgentExecution("nested", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
-    denied.origin =
-        serde_json::from_value(json!({"kind":"execution","executionId":acceptance.executionId}))
+    Denied.Origin =
+        serde_json::from_value(json!({"Kind":"Execution","ExecutionId":Acceptance.ExecutionId}))
             .unwrap();
     assert_eq!(
-        store
-            .acceptAgent("nested", "depth", &denied)
+        Store
+            .AcceptAgent("nested", "depth", &Denied)
             .await
             .unwrap_err()
-            .code,
-        "agent.depth"
+            .Code,
+        "Agent.Depth"
     );
-    let mut foreign = request("foreign");
-    foreign.origin = child.origin;
-    assert!(store.acceptAgent("s", "foreign", &foreign).await.is_err());
-    let undelegating = store
-        .acceptAgent("s", "reader", &request("reader"))
+    let mut Foreign = Request("foreign");
+    Foreign.Origin = Child.Origin;
+    assert!(Store.AcceptAgent("s", "foreign", &Foreign).await.is_err());
+    let Undelegating = Store
+        .AcceptAgent("s", "reader", &Request("reader"))
         .await
         .unwrap();
-    store
-        .claimAgentExecution("s", &undelegating.agentId, &undelegating.executionId)
+    Store
+        .ClaimAgentExecution("s", &Undelegating.AgentId, &Undelegating.ExecutionId)
         .await
         .unwrap();
-    let mut forbidden = request("forbidden");
-    forbidden.origin =
-        serde_json::from_value(json!({"kind":"execution","executionId":undelegating.executionId}))
+    let mut Forbidden = Request("Forbidden");
+    Forbidden.Origin =
+        serde_json::from_value(json!({"Kind":"Execution","ExecutionId":Undelegating.ExecutionId}))
             .unwrap();
     assert_eq!(
-        store
-            .acceptAgent("s", "forbidden", &forbidden)
+        Store
+            .AcceptAgent("s", "Forbidden", &Forbidden)
             .await
             .unwrap_err()
-            .code,
-        "agent.permission"
+            .Code,
+        "Agent.Permission"
     );
 }
 
 #[tokio::test]
-async fn restartAndBackupPreserveAllAgentRecordsAndOldSessions() {
-    let (dir, store) = seeded().await;
-    let original = store.snapshot("other").await.unwrap();
-    let acceptance = store
-        .acceptAgent("s", "start", &request("reader"))
+async fn RestartAndBackupPreserveAllAgentRecordsAndOldSessions() {
+    let (Dir, Store) = Seeded().await;
+    let Original = Store.Snapshot("other").await.unwrap();
+    let Acceptance = Store
+        .AcceptAgent("s", "start", &Request("reader"))
         .await
         .unwrap();
-    let message = store
-        .sendAgentMessage(
+    let Message = Store
+        .SendAgentMessage(
             "s",
-            &acceptance.agentId,
-            "message",
-            &origin(),
+            &Acceptance.AgentId,
+            "Message",
+            &Origin(),
             &AgentMessageRequest {
-                input: "persist".into(),
+                Input: "persist".into(),
             },
         )
         .await
         .unwrap();
-    let backup = dir.path().join("backup");
-    store.backup(&backup).await.unwrap();
-    let restored = dir.path().join("restored");
-    Store::restore(&backup, &restored).await.unwrap();
-    let restore = Store::open(&restored).await.unwrap();
+    let Backup = Dir.path().join("backup");
+    Store.Backup(&Backup).await.unwrap();
+    let Restored = Dir.path().join("restored");
+    Store::Restore(&Backup, &Restored).await.unwrap();
+    let Restore = Store::Open(&Restored).await.unwrap();
     assert_eq!(
-        restore.acceptedAgent("s", "start").await.unwrap(),
-        Some(acceptance.clone())
+        Restore.AcceptedAgent("s", "start").await.unwrap(),
+        Some(Acceptance.clone())
     );
     assert_eq!(
-        restore
-            .agentInbox("s", &acceptance.agentId, 0)
+        Restore
+            .AgentInbox("s", &Acceptance.AgentId, 0)
             .await
             .unwrap()
-            .items,
-        vec![message]
+            .Items,
+        vec![Message]
     );
-    assert_eq!(restore.snapshot("other").await.unwrap(), original);
-    restore.recover().await.unwrap();
+    assert_eq!(Restore.Snapshot("other").await.unwrap(), Original);
+    Restore.Recover().await.unwrap();
     assert_eq!(
-        restore
-            .agentExecution("s", &acceptance.agentId, &acceptance.executionId)
+        Restore
+            .AgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
             .await
             .unwrap()
-            .state,
+            .State,
         AgentExecutionState::Interrupted
     );
     assert!(
-        restore
-            .claimAgentExecution("s", &acceptance.agentId, &acceptance.executionId)
+        Restore
+            .ClaimAgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
             .await
             .is_err()
     );
 }
 
 #[tokio::test]
-async fn sessionWithoutAgentPolicyKeepsItsSnapshotAndCannotStartAgents() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let mut old = snapshot();
-    old.recipe.agents = None;
-    old.agentDefinitions = None;
-    let original = ArmillaryCore::StableJson::toString(&old).unwrap();
-    store
-        .createSession(
+async fn SessionWithoutAgentPolicyKeepsItsSnapshotAndCannotStartAgents() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let mut Old = Snapshot();
+    Old.Recipe.Agents = None;
+    Old.AgentDefinitions = None;
+    let Original = ArmillaryCore::StableJson::ToString(&Old).unwrap();
+    Store
+        .CreateSession(
             "old",
             "w",
-            &old,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Old,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
     assert_eq!(
-        ArmillaryCore::StableJson::toString(&store.sessionSnapshot("old").await.unwrap()).unwrap(),
-        original
+        ArmillaryCore::StableJson::ToString(&Store.SessionSnapshot("old").await.unwrap()).unwrap(),
+        Original
     );
-    assert!(store.agents("old").await.unwrap().items.is_empty());
+    assert!(Store.Agents("old").await.unwrap().Items.is_empty());
     assert_eq!(
-        store
-            .acceptAgent("old", "start", &request("reader"))
+        Store
+            .AcceptAgent("old", "start", &Request("reader"))
             .await
             .unwrap_err()
-            .code,
-        "agent.disabled"
+            .Code,
+        "Agent.Disabled"
     );
-    let backup = dir.path().join("backup16");
-    store.backup(&backup).await.unwrap();
-    let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(backup.join("backup.json")).unwrap())
+    let Backup = Dir.path().join("backup16");
+    Store.Backup(&Backup).await.unwrap();
+    let Manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(Backup.join("backup.json")).unwrap())
             .unwrap();
-    assert_eq!(manifest["schemaVersion"], ArmillaryStore::SCHEMA_VERSION);
+    assert_eq!(Manifest["SchemaVersion"], ArmillaryStore::SchemaVersion);
 }
 
 #[tokio::test]
-async fn mainRunOriginReservesADurableBudgetBeforeCreatingAgent() {
+async fn MainRunOriginReservesADurableBudgetBeforeCreatingAgent() {
     use ArmillaryCore::Journal;
-    let (_dir, store) = seeded().await;
-    let (run, _) = store
-        .acceptRun(
+    let (_Dir, Store) = Seeded().await;
+    let (Run, _) = Store
+        .AcceptRun(
             "s",
-            "run",
-            &serde_json::from_value(json!({"input":"parent"})).unwrap(),
+            "Run",
+            &serde_json::from_value(json!({"Input":"Parent"})).unwrap(),
         )
         .await
         .unwrap();
-    store
-        .journal("s", &run.id)
-        .transition(RunState::Running, None)
+    Store
+        .Journal("s", &Run.Id)
+        .Transition(RunState::Running, None)
         .await
         .unwrap();
-    let mut start = request("child");
-    start.origin = serde_json::from_value(json!({"kind":"run","runId":run.id})).unwrap();
-    let accepted = store.acceptAgent("s", "start", &start).await.unwrap();
-    let journal = store.journal("s", &run.id);
-    let budget = journal.budgetState().await.unwrap();
-    assert_eq!(budget.delegatedTokens, start.budget.maxOutputTokens);
-    assert_eq!(budget.remainingTokens(), 8192);
+    let mut Start = Request("Child");
+    Start.Origin = serde_json::from_value(json!({"Kind":"Run","RunId":Run.Id})).unwrap();
+    let Accepted = Store.AcceptAgent("s", "start", &Start).await.unwrap();
+    let Journal = Store.Journal("s", &Run.Id);
+    let Budget = Journal.BudgetState().await.unwrap();
+    assert_eq!(Budget.DelegatedTokens, Start.Budget.MaxOutputTokens);
+    assert_eq!(Budget.RemainingTokens(), 8192);
     assert_eq!(
-        store.acceptedAgent("s", "start").await.unwrap(),
-        Some(accepted)
+        Store.AcceptedAgent("s", "start").await.unwrap(),
+        Some(Accepted)
     );
 }
 
 #[tokio::test]
-async fn queuedScanReportsAnUnreadableExecutionBesideTheReadableOnes() {
+async fn QueuedScanReportsAnUnreadableExecutionBesideTheReadableOnes() {
     use ArmillaryStore::Topic;
-    let (dir, store) = seeded().await;
-    let mut queue = store.subscribe(Topic::AgentExecutions).await.unwrap();
-    let first = store.acceptAgent("s", "a", &request("a")).await.unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(3), queue.changed())
+    let (Dir, Store) = Seeded().await;
+    let mut Queue = Store.Subscribe(Topic::AgentExecutions).await.unwrap();
+    let First = Store.AcceptAgent("s", "a", &Request("a")).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(3), Queue.Changed())
         .await
         .unwrap();
-    let second = store.acceptAgent("s", "b", &request("b")).await.unwrap();
-    let pool = sqlx::SqlitePool::connect(&format!(
+    let Second = Store.AcceptAgent("s", "b", &Request("b")).await.unwrap();
+    let Pool = sqlx::SqlitePool::connect(&format!(
         "sqlite:{}",
-        dir.path().join("armillarium.sqlite3").display()
+        Dir.path().join("armillarium.sqlite3").display()
     ))
     .await
     .unwrap();
     sqlx::query("UPDATE AgentExecutions SET Body='{' WHERE Id=?")
-        .bind(&first.executionId)
-        .execute(&pool)
+        .bind(&First.ExecutionId)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    let queued = store.queuedAgents().await.unwrap();
+    Pool.close().await;
+    let Queued = Store.QueuedAgents().await.unwrap();
     assert_eq!(
-        queued
+        Queued
             .iter()
-            .map(|row| row.key.as_str())
+            .map(|Row| Row.Key.as_str())
             .collect::<Vec<_>>(),
-        [first.executionId.as_str(), second.executionId.as_str()]
+        [First.ExecutionId.as_str(), Second.ExecutionId.as_str()]
     );
     assert_eq!(
-        queued[0].record.as_ref().err().unwrap().code,
-        "storage.failure"
+        Queued[0].Record.as_ref().err().unwrap().Code,
+        "Storage.Failure"
     );
-    assert_eq!(queued[1].record.as_ref().unwrap().id, second.executionId);
+    assert_eq!(Queued[1].Record.as_ref().unwrap().Id, Second.ExecutionId);
 }
 
 #[tokio::test]
-async fn anAgentForkCanOnlyExpandExplicitlyDelegatedSkills() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = Store::open(directory.path()).await.unwrap();
-    let mut frozen = snapshot();
-    let skill = |id: &str| -> SkillDefinition {
-        serde_json::from_value(json!({"id":id,"revision":1,"description":"Review instructions","content":"Read carefully."})).unwrap()
+async fn AnAgentForkCanOnlyExpandExplicitlyDelegatedSkills() {
+    let Directory = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Directory.path()).await.unwrap();
+    let mut Frozen = Snapshot();
+    let Skill = |Id: &str| -> SkillDefinition {
+        serde_json::from_value(json!({"Id":Id,"Revision":1,"Description":"Review instructions","Content":"Read carefully."})).unwrap()
     };
-    frozen.recipe.skillBindings = Some(
-        ["review", "root-only"]
+    Frozen.Recipe.SkillBindings = Some(
+        ["Review", "root-only"]
             .into_iter()
-            .map(|id| {
+            .map(|Id| {
                 (
-                    id.into(),
+                    Id.into(),
                     VersionRef {
-                        id: id.into(),
-                        revision: 1,
+                        Id: Id.into(),
+                        Revision: 1,
                     },
                 )
             })
             .collect(),
     );
-    frozen.skillDefinitions = Some(
-        ["review", "root-only"]
+    Frozen.SkillDefinitions = Some(
+        ["Review", "root-only"]
             .into_iter()
-            .map(|id| (id.into(), skill(id)))
+            .map(|Id| (Id.into(), Skill(Id)))
             .collect(),
     );
-    frozen
-        .agentDefinitions
+    Frozen
+        .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("research")
+        .get_mut("Research")
         .unwrap()
-        .definition
-        .skillAliases = Some(vec!["review".into()]);
-    store
-        .createSession(
-            "skills",
+        .Definition
+        .SkillAliases = Some(vec!["Review".into()]);
+    Store
+        .CreateSession(
+            "Skills",
             "w",
-            &frozen,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Frozen,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
-            "skills",
+    let (Run, _) = Store
+        .AcceptRun(
+            "Skills",
             "root-run",
-            &serde_json::from_value::<RunRequest>(json!({"input":"root fixture"})).unwrap(),
+            &serde_json::from_value::<RunRequest>(json!({"Input":"root fixture"})).unwrap(),
         )
         .await
         .unwrap();
-    let mut historical = ArmillaryCore::textMessage("user", "existing input");
-    historical.skill = Some(
-        ArmillaryCore::Skills::expand("root-only", &skill("root-only"), "", "skills").unwrap(),
+    let mut Historical = ArmillaryCore::TextMessage("User", "existing input");
+    Historical.Skill = Some(
+        ArmillaryCore::Skills::Expand("root-only", &Skill("root-only"), "", "Skills").unwrap(),
     );
-    ArmillaryCore::Journal::appendMessage(store.journal("skills", &run.id).as_ref(), &historical)
+    ArmillaryCore::Journal::AppendMessage(Store.Journal("Skills", &Run.Id).as_ref(), &Historical)
         .await
         .unwrap();
 
-    let mut request = request("reviewer");
-    request.contextMode = AgentContextMode::Fork;
-    request.input = "/root-only".into();
-    request.skill = Some(serde_json::from_value(json!({"skill":"root-only"})).unwrap());
+    let mut Request = Request("reviewer");
+    Request.ContextMode = AgentContextMode::Fork;
+    Request.Input = "/root-only".into();
+    Request.Skill = Some(serde_json::from_value(json!({"Skill":"root-only"})).unwrap());
     assert_eq!(
-        store
-            .acceptAgent("skills", "refused", &request)
+        Store
+            .AcceptAgent("Skills", "refused", &Request)
             .await
             .unwrap_err()
-            .code,
-        "skill.notFound"
+            .Code,
+        "Skill.NotFound"
     );
-    assert!(store.agents("skills").await.unwrap().items.is_empty());
+    assert!(Store.Agents("Skills").await.unwrap().Items.is_empty());
 
-    request.input = "/review".into();
-    request.skill = Some(serde_json::from_value(json!({"skill":"review"})).unwrap());
-    let receipt = store
-        .acceptAgent("skills", "allowed", &request)
+    Request.Input = "/review".into();
+    Request.Skill = Some(serde_json::from_value(json!({"Skill":"Review"})).unwrap());
+    let Receipt = Store
+        .AcceptAgent("Skills", "allowed", &Request)
         .await
         .unwrap();
     assert_eq!(
-        receipt,
-        store
-            .acceptAgent("skills", "allowed", &request)
+        Receipt,
+        Store
+            .AcceptAgent("Skills", "allowed", &Request)
             .await
             .unwrap()
     );
-    let page = store
-        .agentTranscript("skills", &receipt.agentId, &receipt.executionId, 0)
+    let Page = Store
+        .AgentTranscript("Skills", &Receipt.AgentId, &Receipt.ExecutionId, 0)
         .await
         .unwrap();
-    let inherited = page
-        .items
+    let Inherited = Page
+        .Items
         .iter()
-        .find(|item| {
-            item.blocks
+        .find(|Item| {
+            Item.Blocks
                 .iter()
-                .any(|block| block.text.as_deref() == Some("existing input"))
+                .any(|Block| Block.Text.as_deref() == Some("existing input"))
         })
         .unwrap();
-    assert!(inherited.skill.is_none());
-    let expansion = page.items.last().unwrap().skill.as_ref().unwrap();
-    assert_eq!(expansion.reference.id, "review");
-    assert_eq!(expansion.content, "Read carefully.");
+    assert!(Inherited.Skill.is_none());
+    let Expansion = Page.Items.last().unwrap().Skill.as_ref().unwrap();
+    assert_eq!(Expansion.Reference.Id, "Review");
+    assert_eq!(Expansion.Content, "Read carefully.");
 }

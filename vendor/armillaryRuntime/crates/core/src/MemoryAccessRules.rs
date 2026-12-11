@@ -1,34 +1,34 @@
 //! Stable role grants and private execution identities, independent of transport.
 use crate::*;
 
-pub fn validateDefinition(definition: &AgentDefinition) -> Result<()> {
-    if let Some(policy) = &definition.sourceMemory {
-        if policy.contributions.is_some() {
-            return Err(crate::MemoryArchiveAccess::invalid(
+pub fn ValidateDefinition(Definition: &AgentDefinition) -> Result<()> {
+    if let Some(Policy) = &Definition.SourceMemory {
+        if Policy.Contributions.is_some() {
+            return Err(crate::MemoryArchiveAccess::Invalid(
                 "Transient contributions require a main Session submission, not an Agent role",
             ));
         }
-        if policy.knowledge.is_some() {
-            return Err(crate::MemoryArchiveAccess::invalid(
+        if Policy.Knowledge.is_some() {
+            return Err(crate::MemoryArchiveAccess::Invalid(
                 "Knowledge bases are recalled for a main Session's input, not for an Agent role",
             ));
         }
-        ValidateDocument("SourceMemoryPolicy", &json!(policy)).map_err(Agents::invalid)?;
-        let recalls = policy
-            .bindings
+        ValidateDocument("SourceMemoryPolicy", &json!(Policy)).map_err(Agents::Invalid)?;
+        let Recalls = Policy
+            .Bindings
             .values()
-            .any(|binding| binding.recall.is_some());
-        if recalls != policy.context.is_some()
-            || (recalls && definition.sourceMemoryPrompt.is_none())
+            .any(|Binding| Binding.Recall.is_some());
+        if Recalls != Policy.Context.is_some()
+            || (Recalls && Definition.SourceMemoryPrompt.is_none())
         {
-            return Err(Fault::new(
-                "memory.rolePolicy",
+            return Err(Fault::New(
+                "Memory.RolePolicy",
                 "Role recall requires explicit context and prompt policy",
             ));
         }
-    } else if definition.sourceMemoryPrompt.is_some() {
-        return Err(Fault::new(
-            "memory.rolePolicy",
+    } else if Definition.SourceMemoryPrompt.is_some() {
+        return Err(Fault::New(
+            "Memory.RolePolicy",
             "Role prompt has no source memory policy",
         ));
     }
@@ -36,60 +36,60 @@ pub fn validateDefinition(definition: &AgentDefinition) -> Result<()> {
 }
 
 /// Replace every inherited memory field before installing the explicit role.
-pub fn install(snapshot: &mut SessionSnapshot, resolved: &ResolvedAgentDefinition) -> Result<()> {
-    let definition = &resolved.definition;
-    validateDefinition(definition)?;
-    snapshot.recipe.memory = None;
-    snapshot.memorySpaces = None;
-    snapshot.memoryContext = None;
-    snapshot.prompts.remove("memory");
-    snapshot.recipe.prompts.remove("memory");
-    snapshot.sourceMemoryContext = None;
-    snapshot.sourceMemoryExecution = None;
-    snapshot.sourceMemoryContributions = None;
-    snapshot.prompts.remove("sourceMemory");
-    snapshot.recipe.prompts.remove("sourceMemory");
-    snapshot.recipe.sourceMemory = definition.sourceMemory.clone();
-    snapshot.memoryArchives = resolved.memoryArchives.clone();
-    if let Some(binding) = &definition.sourceMemoryPrompt {
-        snapshot
-            .recipe
-            .prompts
-            .insert("sourceMemory".into(), binding.clone());
-        match (&binding.mode, &resolved.sourceMemoryPrompt) {
+pub fn Install(Snapshot: &mut SessionSnapshot, Resolved: &ResolvedAgentDefinition) -> Result<()> {
+    let Definition = &Resolved.Definition;
+    ValidateDefinition(Definition)?;
+    Snapshot.Recipe.Memory = None;
+    Snapshot.MemorySpaces = None;
+    Snapshot.MemoryContext = None;
+    Snapshot.Prompts.remove("Memory");
+    Snapshot.Recipe.Prompts.remove("Memory");
+    Snapshot.SourceMemoryContext = None;
+    Snapshot.SourceMemoryExecution = None;
+    Snapshot.SourceMemoryContributions = None;
+    Snapshot.Prompts.remove("SourceMemory");
+    Snapshot.Recipe.Prompts.remove("SourceMemory");
+    Snapshot.Recipe.SourceMemory = Definition.SourceMemory.clone();
+    Snapshot.MemoryArchives = Resolved.MemoryArchives.clone();
+    if let Some(Binding) = &Definition.SourceMemoryPrompt {
+        Snapshot
+            .Recipe
+            .Prompts
+            .insert("SourceMemory".into(), Binding.clone());
+        match (&Binding.Mode, &Resolved.SourceMemoryPrompt) {
             (PromptMode::None, None) => {}
-            (PromptMode::Reference, Some(prompt))
-                if binding.reference.as_ref() == Some(&prompt.reference)
-                    && prompt.sha256 == digest(prompt.content.as_bytes()) =>
+            (PromptMode::Reference, Some(Prompt))
+                if Binding.Reference.as_ref() == Some(&Prompt.Reference)
+                    && Prompt.Sha256 == Digest(Prompt.Content.as_bytes()) =>
             {
-                snapshot
-                    .prompts
-                    .insert("sourceMemory".into(), prompt.clone());
+                Snapshot
+                    .Prompts
+                    .insert("SourceMemory".into(), Prompt.clone());
             }
             _ => {
-                return Err(Fault::new(
-                    "memory.rolePrompt",
+                return Err(Fault::New(
+                    "Memory.RolePrompt",
                     "Role memory prompt differs from its pinned reference",
                 ));
             }
         }
-    } else if resolved.sourceMemoryPrompt.is_some() {
-        return Err(Fault::new(
-            "memory.rolePrompt",
+    } else if Resolved.SourceMemoryPrompt.is_some() {
+        return Err(Fault::New(
+            "Memory.RolePrompt",
             "Role memory prompt is unbound",
         ));
     }
-    MemoryCapture::validatePolicy(snapshot, None, None)?;
-    SourceContext::policy(snapshot)?;
-    for archive in snapshot
-        .memoryArchives
+    MemoryCapture::ValidatePolicy(Snapshot, None, None)?;
+    SourceContext::Policy(Snapshot)?;
+    for Archive in Snapshot
+        .MemoryArchives
         .as_ref()
         .into_iter()
-        .flat_map(|archives| archives.values())
+        .flat_map(|Archives| Archives.values())
     {
-        if archive.scope.kind == MemoryScopeKind::AgentRole && archive.scope.key != definition.id {
-            return Err(Fault::new(
-                "memory.roleScope",
+        if Archive.Scope.Kind == MemoryScopeKind::AgentRole && Archive.Scope.Key != Definition.Id {
+            return Err(Fault::New(
+                "Memory.RoleScope",
                 "Stable-role archive key differs from the Agent definition ID",
             ));
         }
@@ -97,29 +97,29 @@ pub fn install(snapshot: &mut SessionSnapshot, resolved: &ResolvedAgentDefinitio
     Ok(())
 }
 
-pub fn validateExecution(scope: &MemoryExecutionScope, run: &str) -> Result<()> {
-    ValidateDocument("MemoryExecutionScope", &json!(scope)).map_err(Agents::invalid)?;
-    if let MemoryExecutionScope::Agent(execution) = scope
-        && execution.executionId != run
+pub fn ValidateExecution(Scope: &MemoryExecutionScope, Run: &str) -> Result<()> {
+    ValidateDocument("MemoryExecutionScope", &json!(Scope)).map_err(Agents::Invalid)?;
+    if let MemoryExecutionScope::Agent(Execution) = Scope
+        && Execution.ExecutionId != Run
     {
-        return Err(Fault::new(
-            "memory.executionScope",
+        return Err(Fault::New(
+            "Memory.ExecutionScope",
             "Private recall belongs to another Agent execution",
         ));
     }
     Ok(())
 }
 
-pub fn identity(session: &str, run: &str, scope: &MemoryExecutionScope) -> String {
-    crate::StableJson::digest(&json!([session, run, scope]))
+pub fn Identity(Session: &str, Run: &str, Scope: &MemoryExecutionScope) -> String {
+    crate::StableJson::Digest(&json!([Session, Run, Scope]))
 }
 
-pub fn agent(snapshot: &mut SessionSnapshot, id: &str, execution: &str) {
-    snapshot.sourceMemoryExecution = snapshot.recipe.sourceMemory.as_ref().map(|_| {
+pub fn Agent(Snapshot: &mut SessionSnapshot, Id: &str, Execution: &str) {
+    Snapshot.SourceMemoryExecution = Snapshot.Recipe.SourceMemory.as_ref().map(|_| {
         MemoryExecutionScope::Agent(AgentMemoryExecution {
-            kind: "agent".into(),
-            agentId: id.into(),
-            executionId: execution.into(),
+            Kind: "Agent".into(),
+            AgentId: Id.into(),
+            ExecutionId: Execution.into(),
         })
     });
 }
@@ -128,61 +128,61 @@ pub fn agent(snapshot: &mut SessionSnapshot, id: &str, execution: &str) {
 mod Tests {
     use super::*;
     #[test]
-    fn roleScopeIsDefinitionOwnedAndUnboundChildInheritsNoParentMemory() {
-        let mut snapshot: SessionSnapshot =
+    fn RoleScopeIsDefinitionOwnedAndUnboundChildInheritsNoParentMemory() {
+        let mut Snapshot: SessionSnapshot =
             serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
-        let mut role = snapshot.agentDefinitions.as_ref().unwrap()["research"].clone();
-        role.definition.sourceMemory=Some(serde_json::from_value(json!({"bindings":{"role":{"archive":{"id":"a","revision":1},"policy":{"revision":1,"visibleMessages":true,"assistantText":false,"toolResults":true,"maxRecordBytes":4096}}}})).unwrap());
-        let mut archive:MemoryArchiveDefinition=serde_json::from_value(json!({"id":"a","revision":1,"identity":{"authority":"host","spaceId":"role"},"scope":{"kind":"agentRole","key":"other-role"},"workspaceIds":["w"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":100})).unwrap();
-        role.memoryArchives = Some(BTreeMap::from([("role".into(), archive.clone())]));
+        let mut Role = Snapshot.AgentDefinitions.as_ref().unwrap()["Research"].clone();
+        Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"Role":{"Archive":{"Id":"a","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":4096}}}})).unwrap());
+        let mut Archive:MemoryArchiveDefinition=serde_json::from_value(json!({"Id":"a","Revision":1,"Identity":{"Authority":"Host","SpaceId":"role"},"Scope":{"Kind":"AgentRole","Key":"other-role"},"WorkspaceIds":["w"],"MaxSourceBytes":4096,"MaxTotalBytes":65536,"MaxVersions":100})).unwrap();
+        Role.MemoryArchives = Some(BTreeMap::from([("role".into(), Archive.clone())]));
         assert_eq!(
-            install(&mut snapshot, &role).unwrap_err().code,
-            "memory.roleScope"
+            Install(&mut Snapshot, &Role).unwrap_err().Code,
+            "Memory.RoleScope"
         );
-        archive.scope.key = role.definition.id.clone();
-        role.memoryArchives = Some(BTreeMap::from([("role".into(), archive)]));
-        install(&mut snapshot, &role).unwrap();
-        agent(&mut snapshot, "private", "execution");
-        assert!(snapshot.sourceMemoryExecution.is_some());
-        let bare = snapshot.agentDefinitions.as_ref().unwrap()["research"].clone();
-        install(&mut snapshot, &bare).unwrap();
+        Archive.Scope.Key = Role.Definition.Id.clone();
+        Role.MemoryArchives = Some(BTreeMap::from([("role".into(), Archive)]));
+        Install(&mut Snapshot, &Role).unwrap();
+        Agent(&mut Snapshot, "private", "Execution");
+        assert!(Snapshot.SourceMemoryExecution.is_some());
+        let Bare = Snapshot.AgentDefinitions.as_ref().unwrap()["Research"].clone();
+        Install(&mut Snapshot, &Bare).unwrap();
         assert!(
-            snapshot.recipe.sourceMemory.is_none()
-                && snapshot.memoryArchives.is_none()
-                && snapshot.sourceMemoryExecution.is_none()
+            Snapshot.Recipe.SourceMemory.is_none()
+                && Snapshot.MemoryArchives.is_none()
+                && Snapshot.SourceMemoryExecution.is_none()
         );
     }
     #[test]
-    fn workflowQueriesDoNotAliasMainRunOtherStepsOrPrivateExecutions() {
-        let scope = |path: &str| {
+    fn WorkflowQueriesDoNotAliasMainRunOtherStepsOrPrivateExecutions() {
+        let Scope = |Path: &str| {
             MemoryExecutionScope::Workflow(WorkflowMemoryExecution {
-                kind: "workflow".into(),
-                jobId: "j".into(),
-                stepPath: path.into(),
+                Kind: "Workflow".into(),
+                JobId: "j".into(),
+                StepPath: Path.into(),
             })
         };
-        let first = scope("a");
-        let second = scope("b");
-        let queries = [
-            SourceContext::scopedOperation("s", "r", "role", None),
-            SourceContext::scopedOperation("s", "r", "role", Some(&first)),
-            SourceContext::scopedOperation("s", "r", "role", Some(&second)),
+        let First = Scope("a");
+        let Second = Scope("b");
+        let Queries = [
+            SourceContext::ScopedOperation("s", "r", "role", None),
+            SourceContext::ScopedOperation("s", "r", "role", Some(&First)),
+            SourceContext::ScopedOperation("s", "r", "role", Some(&Second)),
         ];
         assert_eq!(
-            queries
+            Queries
                 .into_iter()
                 .collect::<std::collections::BTreeSet<_>>()
                 .len(),
             3
         );
-        let agent = MemoryExecutionScope::Agent(AgentMemoryExecution {
-            kind: "agent".into(),
-            agentId: "a".into(),
-            executionId: "e".into(),
+        let Agent = MemoryExecutionScope::Agent(AgentMemoryExecution {
+            Kind: "Agent".into(),
+            AgentId: "a".into(),
+            ExecutionId: "e".into(),
         });
         assert_eq!(
-            validateExecution(&agent, "other").unwrap_err().code,
-            "memory.executionScope"
+            ValidateExecution(&Agent, "other").unwrap_err().Code,
+            "Memory.ExecutionScope"
         );
     }
 }

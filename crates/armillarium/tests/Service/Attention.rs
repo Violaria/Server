@@ -1,13 +1,13 @@
-use super::ClientApi::{readUntil, refusal};
+use super::ClientApi::{ReadUntil, Refusal};
 use super::*;
 use reqwest::Method;
 
 /// Waits until the caller's attention list satisfies `ready`.
-async fn listed(fixture: &Fixture, key: &str, ready: impl Fn(&Value) -> bool) -> Value {
+async fn Listed(Fixture: &Fixture, Key: &str, Ready: impl Fn(&Value) -> bool) -> Value {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let list: Value = fixture
-                .with(key, Method::GET, "/api/v2/attention")
+            let List: Value = Fixture
+                .With(Key, Method::GET, "/Api/V3/Attention")
                 .send()
                 .await
                 .unwrap()
@@ -16,9 +16,9 @@ async fn listed(fixture: &Fixture, key: &str, ready: impl Fn(&Value) -> bool) ->
                 .json()
                 .await
                 .unwrap();
-            ValidateDocument("AttentionList", &list).unwrap();
-            if ready(&list) {
-                return list;
+            ValidateDocument("AttentionList", &List).unwrap();
+            if Ready(&List) {
+                return List;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -26,109 +26,109 @@ async fn listed(fixture: &Fixture, key: &str, ready: impl Fn(&Value) -> bool) ->
     .await
     .unwrap()
 }
-fn kinds(list: &Value) -> Vec<&str> {
-    list["items"]
+fn Kinds(List: &Value) -> Vec<&str> {
+    List["Items"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|item| item["kind"].as_str().unwrap())
+        .map(|Item| Item["Kind"].as_str().unwrap())
         .collect()
 }
 
 #[tokio::test]
-async fn attentionFollowsARunAcrossItsApprovalAndCompletionUntilSeen() {
-    let fixture = Fixture::new(true).await;
-    let owner = fixture.token.clone();
-    let access = json!({"scopes":["sessions:read"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"ids","ids":["b"]}}});
-    fixture
-        .request(Method::POST, "/api/v2/principals")
-        .json(&json!({"id":"guest","name":"Guest","access":access}))
+async fn AttentionFollowsARunAcrossItsApprovalAndCompletionUntilSeen() {
+    let Fixture = Fixture::New(true).await;
+    let Owner = Fixture.Token.clone();
+    let Access = json!({"Scopes":["Sessions:Read"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"Ids","Ids":["b"]}}});
+    Fixture
+        .Request(Method::POST, "/Api/V3/Principals")
+        .json(&json!({"Id":"guest","Name":"Guest","Access":Access}))
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let guest = fixture.issue("guest", &access).await;
-    let start: Value = fixture
-        .with(&owner, Method::GET, "/api/v2/attention")
+    let Guest = Fixture.Issue("guest", &Access).await;
+    let Start: Value = Fixture
+        .With(&Owner, Method::GET, "/Api/V3/Attention")
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    let streaming = reqwest::Client::builder().no_proxy().build().unwrap();
-    let stream = streaming
+    let Streaming = reqwest::Client::builder().no_proxy().build().unwrap();
+    let Stream = Streaming
         .get(format!(
-            "{}/api/v2/attention/events?after={}",
-            fixture.url,
-            start["cursor"].as_str().unwrap()
+            "{}/Api/V3/Attention/Events?after={}",
+            Fixture.Url,
+            Start["Cursor"].as_str().unwrap()
         ))
-        .bearer_auth(&owner)
+        .bearer_auth(&Owner)
         .header("Armillary-Protocol", "2.0")
         .send()
         .await
         .unwrap();
-    assert!(stream.status().is_success());
+    assert!(Stream.status().is_success());
 
-    let session = fixture.session("a").await;
-    fixture.send(&session, "read", "first").await;
-    let waiting = listed(&fixture, &owner, |list| kinds(list) == ["approval"]).await;
-    let item = &waiting["items"][0];
-    assert_eq!(item["subject"]["sessionId"], session.id.as_str());
-    assert_eq!(item["workspaceId"], "a");
-    let sessions: Value = fixture
-        .request(Method::GET, "/api/v2/sessions")
+    let Session = Fixture.Session("a").await;
+    Fixture.Send(&Session, "Read", "First").await;
+    let Waiting = Listed(&Fixture, &Owner, |List| Kinds(List) == ["Approval"]).await;
+    let Item = &Waiting["Items"][0];
+    assert_eq!(Item["Subject"]["SessionId"], Session.Id.as_str());
+    assert_eq!(Item["WorkspaceId"], "a");
+    let Sessions: Value = Fixture
+        .Request(Method::GET, "/Api/V3/Sessions")
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(sessions[0]["activity"], "waiting");
-    let text = readUntil(stream, "attention.upserted", Duration::from_secs(5)).await;
-    assert!(text.contains(item["id"].as_str().unwrap()), "{text}");
+    assert_eq!(Sessions[0]["Activity"], "Waiting");
+    let Text = ReadUntil(Stream, "Attention.Upserted", Duration::from_secs(5)).await;
+    assert!(Text.contains(Item["Id"].as_str().unwrap()), "{Text}");
     // Grants outside workspace a reach none of it.
-    assert_eq!(listed(&fixture, &guest, |_| true).await["items"], json!([]));
+    assert_eq!(Listed(&Fixture, &Guest, |_| true).await["Items"], json!([]));
 
-    let approval = item["subject"]["approvalId"].as_str().unwrap();
-    let preview = fixture
-        .request(Method::GET, &format!("/api/v2/sessions/{}", session.id))
+    let Approval = Item["Subject"]["ApprovalId"].as_str().unwrap();
+    let Preview = Fixture
+        .Request(Method::GET, &format!("/Api/V3/Sessions/{}", Session.Id))
         .send()
         .await
         .unwrap()
         .json::<Value>()
         .await
-        .unwrap()["approvals"][0]["preview"]["digest"]
+        .unwrap()["Approvals"][0]["Preview"]["Digest"]
         .clone();
-    let mut decision = json!({"decision":"approve"});
-    if let Some(digest) = preview.as_str() {
-        decision["previewDigest"] = json!(digest);
+    let mut Decision = json!({"Decision":"Approve"});
+    if let Some(Digest) = Preview.as_str() {
+        Decision["PreviewDigest"] = json!(Digest);
     }
-    fixture
-        .request(Method::POST, &format!("/api/v2/approvals/{approval}"))
-        .json(&decision)
+    Fixture
+        .Request(Method::POST, &format!("/Api/V3/Approvals/{Approval}"))
+        .json(&Decision)
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let done = listed(&fixture, &owner, |list| kinds(list) == ["completed"]).await;
-    let completed = &done["items"][0];
-    let cursor = completed["sessionSequence"].as_str().unwrap();
-    let mark = |key: &str, cursor: &str| {
-        fixture
-            .with(
-                key,
+    let Done = Listed(&Fixture, &Owner, |List| Kinds(List) == ["Completed"]).await;
+    let Completed = &Done["Items"][0];
+    let Cursor = Completed["SessionSequence"].as_str().unwrap();
+    let Mark = |Key: &str, Cursor: &str| {
+        Fixture
+            .With(
+                Key,
                 Method::POST,
-                &format!("/api/v2/sessions/{}/markSeen", session.id),
+                &format!("/Api/V3/Sessions/{}/MarkSeen", Session.Id),
             )
-            .json(&json!({"cursor":cursor}))
+            .json(&json!({"Cursor":Cursor}))
             .send()
     };
-    let ahead = mark(&owner, "999999").await.unwrap();
-    assert_eq!(refusal(ahead).await.1, "attention.cursorAhead");
-    let seen: Value = mark(&owner, cursor)
+    let Ahead = Mark(&Owner, "999999").await.unwrap();
+    assert_eq!(Refusal(Ahead).await.1, "Attention.CursorAhead");
+    let Seen: Value = Mark(&Owner, Cursor)
         .await
         .unwrap()
         .error_for_status()
@@ -136,22 +136,22 @@ async fn attentionFollowsARunAcrossItsApprovalAndCompletionUntilSeen() {
         .json()
         .await
         .unwrap();
-    ValidateDocument("SessionSeen", &seen).unwrap();
-    assert_eq!(seen["cursor"], cursor);
-    listed(&fixture, &owner, |list| kinds(list).is_empty()).await;
+    ValidateDocument("SessionSeen", &Seen).unwrap();
+    assert_eq!(Seen["Cursor"], Cursor);
+    Listed(&Fixture, &Owner, |List| Kinds(List).is_empty()).await;
     // A reconnect resumes after the event it names.
-    let resumed = streaming
-        .get(format!("{}/api/v2/attention/events", fixture.url))
-        .bearer_auth(&owner)
+    let Resumed = Streaming
+        .get(format!("{}/Api/V3/Attention/Events", Fixture.Url))
+        .bearer_auth(&Owner)
         .header("Armillary-Protocol", "2.0")
         .header(
             "Last-Event-ID",
-            done["items"][0]["sequence"].as_str().unwrap(),
+            Done["Items"][0]["Sequence"].as_str().unwrap(),
         )
         .send()
         .await
         .unwrap();
-    let text = readUntil(resumed, "attention.removed", Duration::from_secs(5)).await;
-    assert!(text.contains(completed["id"].as_str().unwrap()), "{text}");
-    fixture.stop().await;
+    let Text = ReadUntil(Resumed, "Attention.Removed", Duration::from_secs(5)).await;
+    assert!(Text.contains(Completed["Id"].as_str().unwrap()), "{Text}");
+    Fixture.Stop().await;
 }

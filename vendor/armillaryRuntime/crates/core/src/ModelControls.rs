@@ -12,86 +12,86 @@ pub type ControlValues = BTreeMap<String, Value>;
 /// The controls a Recipe declares.
 pub type ControlDeclarations = BTreeMap<String, ModelControl>;
 
-fn declarationFault(name: &str, message: &str) -> Fault {
-    Fault::new("controls.declarationInvalid", message).param("control", name)
+fn DeclarationFault(Name: &str, Message: &str) -> Fault {
+    Fault::New("Controls.DeclarationInvalid", Message).Param("Control", Name)
 }
-fn valueFault(code: &str, name: &str, message: &str) -> Fault {
-    Fault::new(code, message).param("pointer", format!("/controls/{name}"))
+fn ValueFault(Code: &str, Name: &str, Message: &str) -> Fault {
+    Fault::New(Code, Message).Param("Pointer", format!("/Controls/{Name}"))
 }
 
-fn pointer(path: &str) -> Option<Vec<String>> {
-    let rest = path.strip_prefix('/')?;
-    let mut keys = Vec::new();
-    for segment in rest.split('/') {
-        let mut key = String::new();
-        let mut chars = segment.chars();
-        while let Some(character) = chars.next() {
-            match (character, character == '~') {
-                (_, true) => match chars.next() {
-                    Some('0') => key.push('~'),
-                    Some('1') => key.push('/'),
+fn Pointer(Path: &str) -> Option<Vec<String>> {
+    let Rest = Path.strip_prefix('/')?;
+    let mut Keys = Vec::new();
+    for Segment in Rest.split('/') {
+        let mut Key = String::new();
+        let mut Chars = Segment.chars();
+        while let Some(Character) = Chars.next() {
+            match (Character, Character == '~') {
+                (_, true) => match Chars.next() {
+                    Some('0') => Key.push('~'),
+                    Some('1') => Key.push('/'),
                     _ => return None,
                 },
-                (character, false) => key.push(character),
+                (Character, false) => Key.push(Character),
             }
         }
-        keys.push(key);
+        Keys.push(Key);
     }
-    Some(keys)
+    Some(Keys)
 }
 
 /// The leaf paths a fragment writes, as key lists.
-fn leaves(value: &Value, prefix: &mut Vec<String>, found: &mut Vec<Vec<String>>) {
-    match value.as_object().filter(|fields| !fields.is_empty()) {
-        Some(fields) => {
-            for (key, item) in fields {
-                prefix.push(key.clone());
-                leaves(item, prefix, found);
-                prefix.pop();
+fn Leaves(Value: &Value, Prefix: &mut Vec<String>, Found: &mut Vec<Vec<String>>) {
+    match Value.as_object().filter(|Fields| !Fields.is_empty()) {
+        Some(Fields) => {
+            for (Key, Item) in Fields {
+                Prefix.push(Key.clone());
+                Leaves(Item, Prefix, Found);
+                Prefix.pop();
             }
         }
-        None => found.push(prefix.clone()),
+        None => Found.push(Prefix.clone()),
     }
 }
 
 /// Every native fragment a control can contribute.
-fn fragments(control: &ModelControl) -> Vec<Value> {
-    match control {
-        ModelControl::Enum(control) => control.native.values().map(|item| json!(item)).collect(),
-        ModelControl::Boolean(control) => vec![json!(control.whenTrue), json!(control.whenFalse)],
-        ModelControl::Number(control) => vec![at(&control.path, json!(control.default))],
-        ModelControl::Integer(control) => vec![at(&control.path, json!(control.default as i64))],
+fn Fragments(Control: &ModelControl) -> Vec<Value> {
+    match Control {
+        ModelControl::Enum(Control) => Control.Native.values().map(|Item| json!(Item)).collect(),
+        ModelControl::Boolean(Control) => vec![json!(Control.WhenTrue), json!(Control.WhenFalse)],
+        ModelControl::Number(Control) => vec![At(&Control.Path, json!(Control.Default))],
+        ModelControl::Integer(Control) => vec![At(&Control.Path, json!(Control.Default as i64))],
     }
 }
 
 /// A fragment holding `value` at the JSON Pointer `path`.
-fn at(path: &str, value: Value) -> Value {
+fn At(Path: &str, Value: Value) -> Value {
     // Declarations are admitted with valid pointers; an invalid one writes nothing.
-    let Some(keys) = pointer(path) else {
+    let Some(Keys) = Pointer(Path) else {
         return json!({});
     };
-    keys.into_iter()
+    Keys.into_iter()
         .rev()
-        .fold(value, |inner, key| json!({ key: inner }))
+        .fold(Value, |Inner, Key| json!({ Key: Inner }))
 }
 
-fn bounds(name: &str, minimum: f64, maximum: f64, default: f64, integral: bool) -> Result<()> {
-    let finite = [minimum, maximum, default]
+fn Bounds(Name: &str, Minimum: f64, Maximum: f64, Default: f64, Integral: bool) -> Result<()> {
+    let Finite = [Minimum, Maximum, Default]
         .iter()
-        .all(|value| value.is_finite());
-    if !finite || minimum > maximum || default < minimum || default > maximum {
-        return Err(declarationFault(
-            name,
+        .all(|Value| Value.is_finite());
+    if !Finite || Minimum > Maximum || Default < Minimum || Default > Maximum {
+        return Err(DeclarationFault(
+            Name,
             "Control bounds must be finite and contain the default",
         ));
     }
-    if integral
-        && [minimum, maximum, default]
+    if Integral
+        && [Minimum, Maximum, Default]
             .iter()
-            .any(|value| value.fract() != 0.0)
+            .any(|Value| Value.fract() != 0.0)
     {
-        return Err(declarationFault(
-            name,
+        return Err(DeclarationFault(
+            Name,
             "Integer control bounds and default must be integers",
         ));
     }
@@ -101,95 +101,95 @@ fn bounds(name: &str, minimum: f64, maximum: f64, default: f64, integral: bool) 
 /// Admits a Recipe's control declarations: defaults inside their bounds,
 /// one native fragment per enum value, valid pointers, and no two controls
 /// writing the same or an enclosing native path.
-pub fn validateDeclarations(declarations: &ControlDeclarations) -> Result<()> {
-    let mut written: Vec<(String, Vec<String>)> = Vec::new();
-    for (name, control) in declarations {
-        match control {
-            ModelControl::Enum(control) => {
-                let values: BTreeSet<_> = control.values.iter().collect();
-                if !values.contains(&control.default)
-                    || control.native.keys().collect::<BTreeSet<_>>() != values
+pub fn ValidateDeclarations(Declarations: &ControlDeclarations) -> Result<()> {
+    let mut Written: Vec<(String, Vec<String>)> = Vec::new();
+    for (Name, Control) in Declarations {
+        match Control {
+            ModelControl::Enum(Control) => {
+                let Values: BTreeSet<_> = Control.Values.iter().collect();
+                if !Values.contains(&Control.Default)
+                    || Control.Native.keys().collect::<BTreeSet<_>>() != Values
                 {
-                    return Err(declarationFault(
-                        name,
+                    return Err(DeclarationFault(
+                        Name,
                         "Enum control needs its default among its values and one native fragment per value",
                     ));
                 }
             }
             ModelControl::Boolean(_) => {}
-            ModelControl::Number(control) => {
-                bounds(
-                    name,
-                    control.minimum,
-                    control.maximum,
-                    control.default,
+            ModelControl::Number(Control) => {
+                Bounds(
+                    Name,
+                    Control.Minimum,
+                    Control.Maximum,
+                    Control.Default,
                     false,
                 )?;
-                pointer(&control.path)
-                    .ok_or_else(|| declarationFault(name, "Control path must be a JSON Pointer"))?;
+                Pointer(&Control.Path)
+                    .ok_or_else(|| DeclarationFault(Name, "Control path must be a JSON Pointer"))?;
             }
-            ModelControl::Integer(control) => {
-                bounds(
-                    name,
-                    control.minimum,
-                    control.maximum,
-                    control.default,
+            ModelControl::Integer(Control) => {
+                Bounds(
+                    Name,
+                    Control.Minimum,
+                    Control.Maximum,
+                    Control.Default,
                     true,
                 )?;
-                pointer(&control.path)
-                    .ok_or_else(|| declarationFault(name, "Control path must be a JSON Pointer"))?;
+                Pointer(&Control.Path)
+                    .ok_or_else(|| DeclarationFault(Name, "Control path must be a JSON Pointer"))?;
             }
         }
-        let mut paths = Vec::new();
-        for fragment in fragments(control) {
-            leaves(&fragment, &mut Vec::new(), &mut paths);
+        let mut Paths = Vec::new();
+        for Fragment in Fragments(Control) {
+            Leaves(&Fragment, &mut Vec::new(), &mut Paths);
         }
-        for path in paths.iter().filter(|path| !path.is_empty()) {
-            if let Some((other, _)) = written.iter().find(|(other, seen)| {
-                other != name && (seen.starts_with(path) || path.starts_with(seen))
+        for Path in Paths.iter().filter(|Path| !Path.is_empty()) {
+            if let Some((Other, _)) = Written.iter().find(|(Other, Seen)| {
+                Other != Name && (Seen.starts_with(Path) || Path.starts_with(Seen))
             }) {
                 return Err(
-                    declarationFault(name, "Two controls write the same native path")
-                        .param("other", other.clone()),
+                    DeclarationFault(Name, "Two controls write the same native path")
+                        .Param("Other", Other.clone()),
                 );
             }
-            written.push((name.clone(), path.clone()));
+            Written.push((Name.clone(), Path.clone()));
         }
     }
     Ok(())
 }
 
 /// Admits client values: every name declared, every value within its control.
-pub fn validateValues(
-    declarations: Option<&ControlDeclarations>,
-    values: &ControlValues,
+pub fn ValidateValues(
+    Declarations: Option<&ControlDeclarations>,
+    Values: &ControlValues,
 ) -> Result<()> {
-    for (name, value) in values {
-        let control = declarations
-            .and_then(|declared| declared.get(name))
+    for (Name, Value) in Values {
+        let Control = Declarations
+            .and_then(|Declared| Declared.get(Name))
             .ok_or_else(|| {
-                valueFault(
-                    "controls.unknown",
-                    name,
+                ValueFault(
+                    "Controls.Unknown",
+                    Name,
                     "The model declares no such control",
                 )
             })?;
-        let admitted = match control {
-            ModelControl::Enum(control) => value
+        let Admitted = match Control {
+            ModelControl::Enum(Control) => Value
                 .as_str()
-                .is_some_and(|text| control.values.iter().any(|item| item == text)),
-            ModelControl::Boolean(_) => value.is_boolean(),
-            ModelControl::Number(control) => value
+                .is_some_and(|Text| Control.Values.iter().any(|Item| Item == Text)),
+            ModelControl::Boolean(_) => Value.is_boolean(),
+            ModelControl::Number(Control) => Value
                 .as_f64()
-                .is_some_and(|number| number >= control.minimum && number <= control.maximum),
-            ModelControl::Integer(control) => value.as_f64().is_some_and(|number| {
-                number.fract() == 0.0 && number >= control.minimum && number <= control.maximum
+                .is_some_and(|Number| Number >= Control.Minimum && Number <= Control.Maximum),
+            ModelControl::Integer(Control) => Value.as_f64().is_some_and(|Number| {
+                Number.fract() == 0.0 && Number >= Control.Minimum && Number <= Control.Maximum
             }),
         };
-        if !admitted {
-            return Err(valueFault(
-                "controls.invalid",
-                name,
+        if !Admitted {
+            return Err(ValueFault(
+                "Controls.Invalid",
+                Name,
                 "Control value is outside its declared kind or bounds",
             ));
         }
@@ -197,12 +197,12 @@ pub fn validateValues(
     Ok(())
 }
 
-fn merge(target: &mut Map<String, Value>, fragment: &Value) {
-    for (key, value) in fragment.as_object().into_iter().flatten() {
-        match (target.get_mut(key), value) {
-            (Some(Value::Object(existing)), Value::Object(_)) => merge(existing, value),
+fn Merge(Target: &mut Map<String, Value>, Fragment: &Value) {
+    for (Key, Value) in Fragment.as_object().into_iter().flatten() {
+        match (Target.get_mut(Key), Value) {
+            (Some(Value::Object(Existing)), Value::Object(_)) => Merge(Existing, Value),
             _ => {
-                target.insert(key.clone(), value.clone());
+                Target.insert(Key.clone(), Value.clone());
             }
         }
     }
@@ -210,169 +210,169 @@ fn merge(target: &mut Map<String, Value>, fragment: &Value) {
 
 /// The native parameters of the stated values, each undeclared value taking
 /// its control's default. Integer controls write JSON integers.
-pub fn compile(
-    declarations: Option<&ControlDeclarations>,
-    values: Option<&ControlValues>,
+pub fn Compile(
+    Declarations: Option<&ControlDeclarations>,
+    Values: Option<&ControlValues>,
 ) -> Result<Map<String, Value>> {
     // Values for controls the Recipe does not declare belong to other layers.
-    let values = values.map(|values| declaredOnly(declarations, values));
-    let values = values.as_ref();
-    if let Some(values) = values {
-        validateValues(declarations, values)?;
+    let Values = Values.map(|Values| DeclaredOnly(Declarations, Values));
+    let Values = Values.as_ref();
+    if let Some(Values) = Values {
+        ValidateValues(Declarations, Values)?;
     }
-    let mut parameters = Map::new();
-    for (name, control) in declarations.into_iter().flatten() {
+    let mut Parameters = Map::new();
+    for (Name, Control) in Declarations.into_iter().flatten() {
         // An unstated control takes its declared default.
-        let value = match values.and_then(|values| values.get(name)) {
-            Some(value) => value.clone(),
-            None => default(control),
+        let Value = match Values.and_then(|Values| Values.get(Name)) {
+            Some(Value) => Value.clone(),
+            None => Default(Control),
         };
-        let fragment = match control {
-            ModelControl::Enum(control) => match value.as_str() {
-                Some(chosen) => json!(control.native[chosen]),
+        let Fragment = match Control {
+            ModelControl::Enum(Control) => match Value.as_str() {
+                Some(Chosen) => json!(Control.Native[Chosen]),
                 None => json!({}),
             },
-            ModelControl::Boolean(control) if value == json!(true) => json!(control.whenTrue),
-            ModelControl::Boolean(control) => json!(control.whenFalse),
-            ModelControl::Number(control) => at(&control.path, value),
-            ModelControl::Integer(control) => match value.as_f64() {
-                Some(number) => at(&control.path, json!(number as i64)),
+            ModelControl::Boolean(Control) if Value == json!(true) => json!(Control.WhenTrue),
+            ModelControl::Boolean(Control) => json!(Control.WhenFalse),
+            ModelControl::Number(Control) => At(&Control.Path, Value),
+            ModelControl::Integer(Control) => match Value.as_f64() {
+                Some(Number) => At(&Control.Path, json!(Number as i64)),
                 None => json!({}),
             },
         };
-        merge(&mut parameters, &fragment);
+        Merge(&mut Parameters, &Fragment);
     }
-    Ok(parameters)
+    Ok(Parameters)
 }
 
 /// A control's declared default as a value.
-fn default(control: &ModelControl) -> Value {
-    match control {
-        ModelControl::Enum(control) => json!(control.default),
-        ModelControl::Boolean(control) => json!(control.default),
-        ModelControl::Number(control) => json!(control.default),
-        ModelControl::Integer(control) => json!(control.default as i64),
+fn Default(Control: &ModelControl) -> Value {
+    match Control {
+        ModelControl::Enum(Control) => json!(Control.Default),
+        ModelControl::Boolean(Control) => json!(Control.Default),
+        ModelControl::Number(Control) => json!(Control.Default),
+        ModelControl::Integer(Control) => json!(Control.Default as i64),
     }
 }
 
 /// One value set per distinct value each control can take at its edges,
 /// the others at their defaults: the inputs a publication preflight compiles.
-pub fn variants(declarations: &ControlDeclarations) -> Vec<ControlValues> {
-    let mut found = vec![ControlValues::new()];
-    for (name, control) in declarations {
-        let values: Vec<Value> = match control {
-            ModelControl::Enum(control) => {
-                control.values.iter().map(|value| json!(value)).collect()
+pub fn Variants(Declarations: &ControlDeclarations) -> Vec<ControlValues> {
+    let mut Found = vec![ControlValues::new()];
+    for (Name, Control) in Declarations {
+        let Values: Vec<Value> = match Control {
+            ModelControl::Enum(Control) => {
+                Control.Values.iter().map(|Value| json!(Value)).collect()
             }
             ModelControl::Boolean(_) => vec![json!(true), json!(false)],
-            ModelControl::Number(control) => vec![json!(control.minimum), json!(control.maximum)],
-            ModelControl::Integer(control) => {
-                vec![json!(control.minimum as i64), json!(control.maximum as i64)]
+            ModelControl::Number(Control) => vec![json!(Control.Minimum), json!(Control.Maximum)],
+            ModelControl::Integer(Control) => {
+                vec![json!(Control.Minimum as i64), json!(Control.Maximum as i64)]
             }
         };
-        found.extend(
-            values
+        Found.extend(
+            Values
                 .into_iter()
-                .map(|value| ControlValues::from([(name.clone(), value)])),
+                .map(|Value| ControlValues::from([(Name.clone(), Value)])),
         );
     }
-    found
+    Found
 }
 
 /// The controls as clients see them, without native mappings.
-pub fn contract(declarations: &ControlDeclarations) -> BTreeMap<String, ModelControlContract> {
-    declarations
+pub fn Contract(Declarations: &ControlDeclarations) -> BTreeMap<String, ModelControlContract> {
+    Declarations
         .iter()
-        .map(|(name, control)| {
-            let seen = match control {
-                ModelControl::Enum(control) => ModelControlContract {
-                    candidates: None,
-                    maxItems: None,
-                    native: None,
-                    kind: "enum".into(),
-                    values: Some(control.values.clone()),
-                    minimum: None,
-                    maximum: None,
-                    default: json!(control.default),
-                    description: control.description.clone(),
+        .map(|(Name, Control)| {
+            let Seen = match Control {
+                ModelControl::Enum(Control) => ModelControlContract {
+                    Candidates: None,
+                    MaxItems: None,
+                    Native: None,
+                    Kind: "Enum".into(),
+                    Values: Some(Control.Values.clone()),
+                    Minimum: None,
+                    Maximum: None,
+                    Default: json!(Control.Default),
+                    Description: Control.Description.clone(),
                 },
-                ModelControl::Boolean(control) => ModelControlContract {
-                    candidates: None,
-                    maxItems: None,
-                    native: None,
-                    kind: "boolean".into(),
-                    values: None,
-                    minimum: None,
-                    maximum: None,
-                    default: json!(control.default),
-                    description: control.description.clone(),
+                ModelControl::Boolean(Control) => ModelControlContract {
+                    Candidates: None,
+                    MaxItems: None,
+                    Native: None,
+                    Kind: "Boolean".into(),
+                    Values: None,
+                    Minimum: None,
+                    Maximum: None,
+                    Default: json!(Control.Default),
+                    Description: Control.Description.clone(),
                 },
-                ModelControl::Number(control) => ModelControlContract {
-                    candidates: None,
-                    maxItems: None,
-                    native: None,
-                    kind: "number".into(),
-                    values: None,
-                    minimum: Some(control.minimum),
-                    maximum: Some(control.maximum),
-                    default: json!(control.default),
-                    description: control.description.clone(),
+                ModelControl::Number(Control) => ModelControlContract {
+                    Candidates: None,
+                    MaxItems: None,
+                    Native: None,
+                    Kind: "Number".into(),
+                    Values: None,
+                    Minimum: Some(Control.Minimum),
+                    Maximum: Some(Control.Maximum),
+                    Default: json!(Control.Default),
+                    Description: Control.Description.clone(),
                 },
-                ModelControl::Integer(control) => ModelControlContract {
-                    candidates: None,
-                    maxItems: None,
-                    native: None,
-                    kind: "integer".into(),
-                    values: None,
-                    minimum: Some(control.minimum),
-                    maximum: Some(control.maximum),
-                    default: json!(control.default as i64),
-                    description: control.description.clone(),
+                ModelControl::Integer(Control) => ModelControlContract {
+                    Candidates: None,
+                    MaxItems: None,
+                    Native: None,
+                    Kind: "Integer".into(),
+                    Values: None,
+                    Minimum: Some(Control.Minimum),
+                    Maximum: Some(Control.Maximum),
+                    Default: json!(Control.Default as i64),
+                    Description: Control.Description.clone(),
                 },
             };
-            (name.clone(), seen)
+            (Name.clone(), Seen)
         })
         .collect()
 }
 
 /// The digest Route publication records for its candidates' common contract.
-pub fn contractDigest(declarations: &ControlDeclarations) -> String {
-    crate::StableJson::digest(&contract(declarations))
+pub fn ContractDigest(Declarations: &ControlDeclarations) -> String {
+    crate::StableJson::Digest(&Contract(Declarations))
 }
 
 /// The effective values of a main-model turn, by precedence: the Agent
 /// Recipe's pinned controls, then the Run's, then the Session's.
-pub fn effective(
-    pinned: Option<&ControlValues>,
-    run: Option<&ControlValues>,
-    session: Option<&ControlValues>,
+pub fn Effective(
+    Pinned: Option<&ControlValues>,
+    Run: Option<&ControlValues>,
+    Session: Option<&ControlValues>,
 ) -> ControlValues {
-    let mut values = ControlValues::new();
-    for layer in [session, run, pinned].into_iter().flatten() {
-        values.extend(
-            layer
+    let mut Values = ControlValues::new();
+    for Layer in [Session, Run, Pinned].into_iter().flatten() {
+        Values.extend(
+            Layer
                 .iter()
-                .map(|(name, value)| (name.clone(), value.clone())),
+                .map(|(Name, Value)| (Name.clone(), Value.clone())),
         );
     }
-    values
+    Values
 }
 
 /// The values among `values` that `declarations` declare.
-pub fn declaredOnly(
-    declarations: Option<&ControlDeclarations>,
-    values: &ControlValues,
+pub fn DeclaredOnly(
+    Declarations: Option<&ControlDeclarations>,
+    Values: &ControlValues,
 ) -> ControlValues {
-    values
+    Values
         .iter()
-        .filter(|(name, _)| declarations.is_some_and(|declared| declared.contains_key(*name)))
-        .map(|(name, value)| (name.clone(), value.clone()))
+        .filter(|(Name, _)| Declarations.is_some_and(|Declared| Declared.contains_key(*Name)))
+        .map(|(Name, Value)| (Name.clone(), Value.clone()))
         .collect()
 }
 
 /// Standard controls and the native catalog parameters that implement them,
 /// first match wins.
-pub const STANDARD: &[(&str, &[&str])] = &[
+pub const StandardControls: &[(&str, &[&str])] = &[
     ("temperature", &["temperature"]),
     ("topP", &["top_p"]),
     ("topK", &["top_k"]),
@@ -390,205 +390,205 @@ pub const STANDARD: &[(&str, &[&str])] = &[
 ];
 /// The standard control that sets the output limit; the Runtime applies it to
 /// the output budget instead of the request body.
-pub const OUTPUT_LIMIT: &str = "maxOutputTokens";
+pub const OutputLimit: &str = "maxOutputTokens";
 
 /// The standard controls a driver's parameter catalog supports, with the
 /// catalog's ranges; `maxOutputTokens` is bounded by the binding's output
 /// limit. Each has a null default.
-pub fn standard(
-    catalog: Option<&Value>,
-    model: &str,
-    maxOutputTokens: u64,
+pub fn Standard(
+    Catalog: Option<&Value>,
+    Model: &str,
+    MaxOutputTokens: u64,
 ) -> BTreeMap<String, ModelControlContract> {
-    let Some(parameters) = catalog.and_then(|catalog| catalog["parameters"].as_object()) else {
+    let Some(Parameters) = Catalog.and_then(|Catalog| Catalog["Parameters"].as_object()) else {
         return BTreeMap::new();
     };
-    let api = catalog
-        .and_then(|catalog| catalog["id"].as_str())
+    let Api = Catalog
+        .and_then(|Catalog| Catalog["Id"].as_str())
         .unwrap_or("");
-    let mut found = BTreeMap::new();
-    for (name, natives) in STANDARD {
-        if refused(api, model, name) {
+    let mut Found = BTreeMap::new();
+    for (Name, Natives) in StandardControls {
+        if Refused(Api, Model, Name) {
             continue;
         }
-        let Some((native, rule)) = natives
+        let Some((Native, Rule)) = Natives
             .iter()
-            .find_map(|native| Some((*native, parameters.get(*native)?)))
+            .find_map(|Native| Some((*Native, Parameters.get(*Native)?)))
         else {
             continue;
         };
-        let mut seen = ModelControlContract {
-            kind: String::new(),
-            values: None,
-            minimum: rule["min"].as_f64(),
-            maximum: rule["max"].as_f64(),
-            default: Value::Null,
-            description: None,
-            maxItems: None,
-            native: Some(native.into()),
-            candidates: None,
+        let mut Seen = ModelControlContract {
+            Kind: String::new(),
+            Values: None,
+            Minimum: Rule["min"].as_f64(),
+            Maximum: Rule["max"].as_f64(),
+            Default: Value::Null,
+            Description: None,
+            MaxItems: None,
+            Native: Some(Native.into()),
+            Candidates: None,
         };
-        match rule["kind"].as_str() {
-            Some("number") if rule["integer"] == true => seen.kind = "integer".into(),
-            Some("number") => seen.kind = "number".into(),
+        match Rule["kind"].as_str() {
+            Some("number") if Rule["integer"] == true => Seen.Kind = "Integer".into(),
+            Some("number") => Seen.Kind = "Number".into(),
             Some("enum") => {
-                seen.kind = "enum".into();
-                seen.values = rule["values"].as_array().map(|values| {
-                    values
+                Seen.Kind = "Enum".into();
+                Seen.Values = Rule["values"].as_array().map(|Values| {
+                    Values
                         .iter()
                         .filter_map(Value::as_str)
                         .map(str::to_owned)
                         .collect()
                 });
-                seen.minimum = None;
-                seen.maximum = None;
+                Seen.Minimum = None;
+                Seen.Maximum = None;
             }
             Some("list") => {
-                seen.kind = "list".into();
-                seen.maxItems = Some(rule["max"].as_u64().unwrap_or(16).clamp(1, 16));
-                seen.minimum = None;
-                seen.maximum = None;
+                Seen.Kind = "List".into();
+                Seen.MaxItems = Some(Rule["max"].as_u64().unwrap_or(16).clamp(1, 16));
+                Seen.Minimum = None;
+                Seen.Maximum = None;
             }
             _ => continue,
         }
-        if *name == OUTPUT_LIMIT {
-            seen.minimum = Some(1.0);
-            seen.maximum = Some(seen.maximum.unwrap_or(f64::MAX).min(maxOutputTokens as f64));
+        if *Name == OutputLimit {
+            Seen.Minimum = Some(1.0);
+            Seen.Maximum = Some(Seen.Maximum.unwrap_or(f64::MAX).min(MaxOutputTokens as f64));
         }
-        found.insert((*name).to_owned(), seen);
+        Found.insert((*Name).to_owned(), Seen);
     }
-    found
+    Found
 }
 
 /// Models that answer 400 to a standard control their API's catalog lists:
 /// catalog API, model ID prefixes, controls. OpenAI reasoning models take no
 /// sampling parameters; their `-chat` variants do.
-const REFUSED: &[(&str, &[&str], &[&str])] = &[(
+const RefusedControls: &[(&str, &[&str], &[&str])] = &[(
     "OpenAI",
     &["gpt-5", "gpt-6", "o1", "o3", "o4"],
     &["temperature", "topP"],
 )];
 
-fn refused(api: &str, model: &str, control: &str) -> bool {
-    REFUSED.iter().any(|(owner, prefixes, controls)| {
-        *owner == api
-            && controls.contains(&control)
-            && prefixes.iter().any(|prefix| model.starts_with(prefix))
-            && !model.contains("-chat")
+fn Refused(Api: &str, Model: &str, Control: &str) -> bool {
+    RefusedControls.iter().any(|(Owner, Prefixes, Controls)| {
+        *Owner == Api
+            && Controls.contains(&Control)
+            && Prefixes.iter().any(|Prefix| Model.starts_with(Prefix))
+            && !Model.contains("-chat")
     })
 }
 
 /// One candidate's controls: its driver's standard controls, replaced by the
 /// Recipe's own controls of the same name.
-pub fn candidate(
-    standard: BTreeMap<String, ModelControlContract>,
-    declarations: Option<&ControlDeclarations>,
+pub fn Candidate(
+    Standard: BTreeMap<String, ModelControlContract>,
+    Declarations: Option<&ControlDeclarations>,
 ) -> BTreeMap<String, ModelControlContract> {
-    let mut found = standard;
-    if let Some(declarations) = declarations {
-        found.extend(contract(declarations));
+    let mut Found = Standard;
+    if let Some(Declarations) = Declarations {
+        Found.extend(Contract(Declarations));
     }
-    found
+    Found
 }
 
 /// The controls a Session or Route offers: the union of its candidates'
 /// controls less those the Agent Recipe pins. A control some candidates lack
 /// lists the candidates that apply it; ranges and choices widen to cover
 /// every candidate.
-pub fn offered(
-    candidates: Vec<(String, BTreeMap<String, ModelControlContract>)>,
-    pinned: Option<&ControlValues>,
+pub fn Offered(
+    Candidates: Vec<(String, BTreeMap<String, ModelControlContract>)>,
+    Pinned: Option<&ControlValues>,
 ) -> BTreeMap<String, ModelControlContract> {
-    let total = candidates.len();
-    let mut found: BTreeMap<String, (ModelControlContract, Vec<String>)> = BTreeMap::new();
-    for (binding, controls) in candidates {
-        for (name, control) in controls {
-            match found.get_mut(&name) {
+    let Total = Candidates.len();
+    let mut Found: BTreeMap<String, (ModelControlContract, Vec<String>)> = BTreeMap::new();
+    for (Binding, Controls) in Candidates {
+        for (Name, Control) in Controls {
+            match Found.get_mut(&Name) {
                 None => {
-                    found.insert(name, (control, vec![binding.clone()]));
+                    Found.insert(Name, (Control, vec![Binding.clone()]));
                 }
-                Some((seen, holders)) => {
-                    if !holders.contains(&binding) {
-                        holders.push(binding.clone());
+                Some((Seen, Holders)) => {
+                    if !Holders.contains(&Binding) {
+                        Holders.push(Binding.clone());
                     }
-                    if seen.kind != control.kind {
+                    if Seen.Kind != Control.Kind {
                         continue;
                     }
-                    seen.minimum = match (seen.minimum, control.minimum) {
-                        (Some(left), Some(right)) => Some(left.min(right)),
-                        (left, right) => left.or(right),
+                    Seen.Minimum = match (Seen.Minimum, Control.Minimum) {
+                        (Some(Left), Some(Right)) => Some(Left.min(Right)),
+                        (Left, Right) => Left.or(Right),
                     };
-                    seen.maximum = match (seen.maximum, control.maximum) {
-                        (Some(left), Some(right)) => Some(left.max(right)),
-                        (left, right) => left.or(right),
+                    Seen.Maximum = match (Seen.Maximum, Control.Maximum) {
+                        (Some(Left), Some(Right)) => Some(Left.max(Right)),
+                        (Left, Right) => Left.or(Right),
                     };
-                    seen.maxItems = seen.maxItems.max(control.maxItems);
-                    if let (Some(values), Some(more)) = (&mut seen.values, control.values) {
-                        for value in more {
-                            if !values.contains(&value) {
-                                values.push(value);
+                    Seen.MaxItems = Seen.MaxItems.max(Control.MaxItems);
+                    if let (Some(Values), Some(More)) = (&mut Seen.Values, Control.Values) {
+                        for Value in More {
+                            if !Values.contains(&Value) {
+                                Values.push(Value);
                             }
                         }
                     }
-                    if seen.native != control.native {
-                        seen.native = None;
+                    if Seen.Native != Control.Native {
+                        Seen.Native = None;
                     }
                 }
             }
         }
     }
-    for name in pinned.into_iter().flatten().map(|(name, _)| name) {
-        found.remove(name);
+    for Name in Pinned.into_iter().flatten().map(|(Name, _)| Name) {
+        Found.remove(Name);
     }
-    found
+    Found
         .into_iter()
-        .map(|(name, (mut control, holders))| {
-            if total > 1 && holders.len() < total {
-                control.candidates = Some(holders);
+        .map(|(Name, (mut Control, Holders))| {
+            if Total > 1 && Holders.len() < Total {
+                Control.Candidates = Some(Holders);
             }
-            (name, control)
+            (Name, Control)
         })
         .collect()
 }
 
 /// Whether `value` is admitted by `control`.
-pub fn admits(control: &ModelControlContract, value: &Value) -> bool {
-    let within = |number: f64| {
-        control.minimum.is_none_or(|minimum| number >= minimum)
-            && control.maximum.is_none_or(|maximum| number <= maximum)
+pub fn Admits(Control: &ModelControlContract, Value: &Value) -> bool {
+    let Within = |Number: f64| {
+        Control.Minimum.is_none_or(|Minimum| Number >= Minimum)
+            && Control.Maximum.is_none_or(|Maximum| Number <= Maximum)
     };
-    match control.kind.as_str() {
-        "enum" => value
+    match Control.Kind.as_str() {
+        "Enum" => Value
             .as_str()
-            .is_some_and(|text| control.values.iter().flatten().any(|item| item == text)),
-        "boolean" => value.is_boolean(),
-        "number" => value.as_f64().is_some_and(within),
-        "integer" => value
+            .is_some_and(|Text| Control.Values.iter().flatten().any(|Item| Item == Text)),
+        "Boolean" => Value.is_boolean(),
+        "Number" => Value.as_f64().is_some_and(Within),
+        "Integer" => Value
             .as_f64()
-            .is_some_and(|number| number.fract() == 0.0 && within(number)),
-        "list" => value.as_array().is_some_and(|items| {
-            items.len() as u64 <= control.maxItems.unwrap_or(16)
-                && items
+            .is_some_and(|Number| Number.fract() == 0.0 && Within(Number)),
+        "List" => Value.as_array().is_some_and(|Items| {
+            Items.len() as u64 <= Control.MaxItems.unwrap_or(16)
+                && Items
                     .iter()
-                    .all(|item| item.as_str().is_some_and(|text| !text.is_empty()))
+                    .all(|Item| Item.as_str().is_some_and(|Text| !Text.is_empty()))
         }),
         _ => false,
     }
 }
 
 /// Admits client values against the offered controls.
-pub fn validateOffered(
-    offered: &BTreeMap<String, ModelControlContract>,
-    values: &ControlValues,
+pub fn ValidateOffered(
+    Offered: &BTreeMap<String, ModelControlContract>,
+    Values: &ControlValues,
 ) -> Result<()> {
-    for (name, value) in values {
-        let control = offered.get(name).ok_or_else(|| {
-            valueFault("controls.unknown", name, "The model offers no such control")
+    for (Name, Value) in Values {
+        let Control = Offered.get(Name).ok_or_else(|| {
+            ValueFault("Controls.Unknown", Name, "The model offers no such control")
         })?;
-        if !admits(control, value) {
-            return Err(valueFault(
-                "controls.invalid",
-                name,
+        if !Admits(Control, Value) {
+            return Err(ValueFault(
+                "Controls.Invalid",
+                Name,
                 "Control value is outside its kind or bounds",
             ));
         }

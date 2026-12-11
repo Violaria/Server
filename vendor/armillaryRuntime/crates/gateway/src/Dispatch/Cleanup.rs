@@ -4,117 +4,117 @@ use ArmillaryCore::Gateway::Operations::{
     RemoteOperationRequest, RemoteOperationResult, RemoteTermination,
 };
 struct Silent {
-    ledger: Arc<dyn GatewayLedger>,
-    id: String,
+    Ledger: Arc<dyn GatewayLedger>,
+    Id: String,
 }
 #[async_trait]
 impl EventSink for Silent {
-    fn supportsRemoteStream(&self) -> bool {
-        self.ledger.supportsRemoteStream()
+    fn SupportsRemoteStream(&self) -> bool {
+        self.Ledger.SupportsRemoteStream()
     }
-    async fn remoteFrames(
+    async fn RemoteFrames(
         &self,
-        operation: &ModelOperationResult,
+        Operation: &ModelOperationResult,
     ) -> Result<Vec<ArmillaryProtocol::NativeStreamEvent>> {
-        self.ledger
-            .gatewayOperationFrames(&self.id, operation)
+        self.Ledger
+            .GatewayOperationFrames(&self.Id, Operation)
             .await
     }
-    async fn remoteInitialResponse(
+    async fn RemoteInitialResponse(
         &self,
-        operation: &ModelOperationResult,
+        Operation: &ModelOperationResult,
     ) -> Result<Option<String>> {
-        self.ledger
-            .gatewayInitialResponse(&self.id, operation)
+        self.Ledger
+            .GatewayInitialResponse(&self.Id, Operation)
             .await
     }
 
-    async fn emit(&self, _: &str, _: Value) -> Result<()> {
+    async fn Emit(&self, _: &str, _: Value) -> Result<()> {
         Ok(())
     }
 }
 impl PreparedModel {
     /// True means there is no remaining provider cancellation to attempt.
-    pub async fn cleanupOperation(&self, ledger: Arc<dyn GatewayLedger>, id: &str) -> Result<bool> {
-        self.recheck()?;
-        let attempt = ledger.gatewayAttempt(id).await?;
-        if attempt.decision.target != self.target
-            || attempt.effectiveRequestDigest.as_deref() != Some(self.check.digest.as_str())
+    pub async fn CleanupOperation(&self, Ledger: Arc<dyn GatewayLedger>, Id: &str) -> Result<bool> {
+        self.Recheck()?;
+        let Attempt = Ledger.GatewayAttempt(Id).await?;
+        if Attempt.Decision.Target != self.Target
+            || Attempt.EffectiveRequestDigest.as_deref() != Some(self.Check.Digest.as_str())
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Cleanup target differs from its original admission",
             ));
         }
-        if self.originalRequest.as_ref() != Some(&ledger.gatewayOperationRequest(id).await?) {
-            return Err(invalid(
+        if self.OriginalRequest.as_ref() != Some(&Ledger.GatewayOperationRequest(Id).await?) {
+            return Err(Invalid(
                 "Cleanup input differs from the original native request",
             ));
         }
-        if ledger.authorizeGatewayCleanup(id, now()).await?.is_none() {
+        if Ledger.AuthorizeGatewayCleanup(Id, Now()).await?.is_none() {
             return Ok(true);
         }
-        let permit = self
-            .backend
-            .scheduler()
-            .acquireBounded(
-                &self.scope.inference().instance.resourceGroup,
-                self.scope.inference().instance.maxConcurrency,
-                self.policy.maxQueued,
-                self.policy.maxQueueMs,
-                &self.scope.inference().control.cancel,
+        let Permit = self
+            .Backend
+            .Scheduler()
+            .AcquireBounded(
+                &self.Scope.Inference().Instance.ResourceGroup,
+                self.Scope.Inference().Instance.MaxConcurrency,
+                self.Policy.MaxQueued,
+                self.Policy.MaxQueueMs,
+                &self.Scope.Inference().Control.Cancel,
             )
             .await?;
-        let Some(operation) = ledger.authorizeGatewayCleanup(id, now()).await? else {
+        let Some(Operation) = Ledger.AuthorizeGatewayCleanup(Id, Now()).await? else {
             return Ok(true);
         };
-        self.recheck()?;
-        let result = self
-            .backend
-            .cancelOperationGranted(
-                &permit,
+        self.Recheck()?;
+        let Result = self
+            .Backend
+            .CancelOperationGranted(
+                &Permit,
                 RemoteOperationRequest {
-                    context: self.remoteSession()?,
-                    operation: &operation.operation,
-                    tools: &self.tools,
-                    remainingTokens: self.check.outputTokens,
+                    Context: self.RemoteSession()?,
+                    Operation: &Operation.Operation,
+                    Tools: &self.Tools,
+                    RemainingTokens: self.Check.OutputTokens,
                 },
                 &Silent {
-                    ledger: ledger.clone(),
-                    id: id.into(),
+                    Ledger: Ledger.clone(),
+                    Id: Id.into(),
                 },
             )
             .await?;
-        match result {
-            RemoteOperationResult::Pending { operation, .. } => {
-                ledger
-                    .checkpointGatewayOperation(id, &operation, now())
+        match Result {
+            RemoteOperationResult::Pending { Operation, .. } => {
+                Ledger
+                    .CheckpointGatewayOperation(Id, &Operation, Now())
                     .await?;
                 Ok(false)
             }
-            RemoteOperationResult::Completed(completion) => {
-                ledger
-                    .terminateGatewayOperation(id, &completion.receipt, now())
+            RemoteOperationResult::Completed(Completion) => {
+                Ledger
+                    .TerminateGatewayOperation(Id, &Completion.Receipt, Now())
                     .await?;
                 Ok(true)
             }
             RemoteOperationResult::Terminated {
-                origin,
-                remoteId,
-                state,
-                response,
-                usage,
+                Origin,
+                RemoteId,
+                State,
+                Response,
+                Usage,
             } => {
-                ledger
-                    .terminateGatewayOperation(
-                        id,
+                Ledger
+                    .TerminateGatewayOperation(
+                        Id,
                         &RemoteTermination {
-                            origin,
-                            remoteId,
-                            state,
-                            response,
-                            usage,
+                            Origin,
+                            RemoteId,
+                            State,
+                            Response,
+                            Usage,
                         },
-                        now(),
+                        Now(),
                     )
                     .await?;
                 Ok(true)

@@ -1,50 +1,50 @@
-use ArmillaryTools::Pty::{PtyLaunchConfig, runReady, supervise};
+use ArmillaryTools::Pty::{PtyLaunchConfig, RunReady, Supervise};
 use std::{path::PathBuf, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    if let Err(error) = execute().await {
-        eprintln!("{}", error.code);
+    if let Err(Error) = Execute().await {
+        eprintln!("{}", Error.Code);
         std::process::exit(1);
     }
 }
 
-async fn execute() -> ArmillaryCore::Result<()> {
-    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
-    if arguments.len() == 3 && arguments[0] == "supervise" && arguments[1] == "--root" {
-        return supervise(PathBuf::from(&arguments[2])).await;
+async fn Execute() -> ArmillaryCore::Result<()> {
+    let Arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    if Arguments.len() == 3 && Arguments[0] == "supervise" && Arguments[1] == "--root" {
+        return Supervise(PathBuf::from(&Arguments[2])).await;
     }
-    if arguments.len() != 2 || arguments[0] != "--directory" {
-        return Err(ArmillaryCore::Fault::new(
-            "pty.config",
+    if Arguments.len() != 2 || Arguments[0] != "--directory" {
+        return Err(ArmillaryCore::Fault::New(
+            "Pty.Config",
             "Expected --directory and launch JSON on stdin, or supervise --root",
         ));
     }
-    let mut bytes = Vec::new();
+    let mut Bytes = Vec::new();
     tokio::time::timeout(
         Duration::from_millis(ArmillaryProtocol::LimitPtyRequestMilliseconds),
         tokio::io::stdin()
             .take(ArmillaryProtocol::LimitPtyFrameBytes + 1)
-            .read_to_end(&mut bytes),
+            .read_to_end(&mut Bytes),
     )
     .await
-    .map_err(|_| ArmillaryCore::Fault::new("pty.timeout", "Launch input timed out"))?
-    .map_err(|_| ArmillaryCore::Fault::new("pty.config", "Launch input is unreadable"))?;
-    let (ready, received) = tokio::sync::oneshot::channel();
-    let running = runReady(
-        PathBuf::from(&arguments[1]),
-        PtyLaunchConfig::decode(&bytes)?,
-        Some(ready),
+    .map_err(|_| ArmillaryCore::Fault::New("Pty.Timeout", "Launch input timed out"))?
+    .map_err(|_| ArmillaryCore::Fault::New("Pty.Config", "Launch input is unreadable"))?;
+    let (Ready, Received) = tokio::sync::oneshot::channel();
+    let Running = RunReady(
+        PathBuf::from(&Arguments[1]),
+        PtyLaunchConfig::Decode(&Bytes)?,
+        Some(Ready),
     );
-    tokio::pin!(running);
+    tokio::pin!(Running);
     tokio::select! {
-        result = &mut running => return result,
-        ready = received => ready.map_err(|_| ArmillaryCore::Fault::new("pty.spawn", "Holder did not become ready"))?,
+        Result = &mut Running => return Result,
+        Ready = Received => Ready.map_err(|_| ArmillaryCore::Fault::New("Pty.Spawn", "Holder did not become ready"))?,
     }
     // Closing this pipe only detaches its observer; it must not kill a bound execution.
-    if let Err(error) = tokio::io::stdout().write_all(b"ready\n").await {
-        eprintln!("PTY readiness was not delivered: {}", error.kind());
+    if let Err(Error) = tokio::io::stdout().write_all(b"ready\n").await {
+        eprintln!("PTY readiness was not delivered: {}", Error.kind());
     }
-    running.await
+    Running.await
 }

@@ -10,204 +10,204 @@ use ArmillaryProtocol::{
 use std::collections::BTreeSet;
 
 /// The profile under which a binding may declare provider tools.
-pub(super) const PROFILE: &str = "nativeTools";
-const DECLARATIONS: usize = 16;
-const INPUT: usize = 4096;
-const OUTPUT: usize = 8192;
-const SOURCES: usize = 32;
-const TITLE: usize = 512;
-const URL: usize = 2048;
+pub(super) const Profile: &str = "NativeTools";
+const DeclarationCount: usize = 16;
+const InputBytes: usize = 4096;
+const OutputBytes: usize = 8192;
+const SourceCount: usize = 32;
+const TitleBytes: usize = 512;
+const UrlBytes: usize = 2048;
 
 /// Removes the binding's `tools` from the resolved parameters and returns the
 /// declarations this inference sends. `name` gives the stable name a
 /// declaration is granted under, or nothing when the driver has no such tool.
 /// Without a context (binding validation) every declaration is returned.
-pub(super) fn declarations(
-    parameters: &mut Value,
-    binding: &ModelBinding,
-    controls: Option<&ControlValues>,
-    context: Option<&InferenceContext<'_>>,
-    driver: &str,
-    name: fn(&Value) -> Option<String>,
+pub(super) fn Declarations(
+    Parameters: &mut Value,
+    Binding: &ModelBinding,
+    Controls: Option<&ControlValues>,
+    Context: Option<&InferenceContext<'_>>,
+    Driver: &str,
+    Name: fn(&Value) -> Option<String>,
 ) -> Result<Vec<Value>> {
-    let recipe = binding
-        .recipe
+    let Recipe = Binding
+        .Recipe
         .as_ref()
-        .ok_or_else(|| Fault::new("model.recipe", "Native models require a Recipe"))?;
-    let compiled = ArmillaryCore::ModelControls::compile(recipe.controls.as_ref(), controls)?;
-    if compiled.contains_key("tools") {
-        return Err(Fault::new(
-            "model.toolAuthority",
+        .ok_or_else(|| Fault::New("Model.Recipe", "Native models require a Recipe"))?;
+    let Compiled = ArmillaryCore::ModelControls::Compile(Recipe.Controls.as_ref(), Controls)?;
+    if Compiled.contains_key("tools") {
+        return Err(Fault::New(
+            "Model.ToolAuthority",
             "Native tool declarations cannot be changed by a control",
         ));
     }
-    let Some(declared) = parameters
+    let Some(Declared) = Parameters
         .as_object_mut()
-        .ok_or_else(|| Fault::new("model.parameter", "Native parameters must be an object"))?
+        .ok_or_else(|| Fault::New("Model.Parameter", "Native parameters must be an object"))?
         .remove("tools")
     else {
         return Ok(vec![]);
     };
-    if recipe.profile != PROFILE {
-        return Err(Fault::new(
-            "model.parameterOwned",
+    if Recipe.Profile != Profile {
+        return Err(Fault::New(
+            "Model.ParameterOwned",
             "Provider tools require the nativeTools profile",
         ));
     }
-    let declared = declared
+    let Declared = Declared
         .as_array()
-        .filter(|items| items.len() <= DECLARATIONS)
-        .ok_or_else(|| Fault::new("model.parameter", "Native tools must be a bounded array"))?;
-    let mut names = BTreeSet::new();
-    let mut tools = Vec::new();
-    for tool in declared {
-        let granted = name(tool).ok_or_else(|| {
-            Fault::new(
-                "model.profileUnsupported",
+        .filter(|Items| Items.len() <= DeclarationCount)
+        .ok_or_else(|| Fault::New("Model.Parameter", "Native tools must be a bounded array"))?;
+    let mut Names = BTreeSet::new();
+    let mut Tools = Vec::new();
+    for Tool in Declared {
+        let Granted = Name(Tool).ok_or_else(|| {
+            Fault::New(
+                "Model.ProfileUnsupported",
                 "The driver has no such provider tool",
             )
         })?;
-        if !names.insert(granted.clone()) {
-            return Err(Fault::new(
-                "model.parameter",
+        if !Names.insert(Granted.clone()) {
+            return Err(Fault::New(
+                "Model.Parameter",
                 "Duplicate native tool declaration",
             ));
         }
-        tools.push((granted, tool.clone()));
+        Tools.push((Granted, Tool.clone()));
     }
-    let Some(context) = context else {
-        return Ok(tools.into_iter().map(|(_, tool)| tool).collect());
+    let Some(Context) = Context else {
+        return Ok(Tools.into_iter().map(|(_, Tool)| Tool).collect());
     };
     // Summaries and selectors run without provider tools.
-    if context.modelTools == ArmillaryCore::NativeTools::ModelToolMode::Disabled {
+    if Context.ModelTools == ArmillaryCore::NativeTools::ModelToolMode::Disabled {
         return Ok(vec![]);
     }
-    for (granted, _) in &tools {
-        if !context.authorizesNativeTool(driver, &json!(granted)) {
-            return Err(Fault::new(
-                "model.toolAuthority",
+    for (Granted, _) in &Tools {
+        if !Context.AuthorizesNativeTool(Driver, &json!(Granted)) {
+            return Err(Fault::New(
+                "Model.ToolAuthority",
                 "Native tool is not authorized in this inference scope",
             )
-            .param("tool", granted.as_str()));
+            .Param("Tool", Granted.as_str()));
         }
     }
-    Ok(tools.into_iter().map(|(_, tool)| tool).collect())
+    Ok(Tools.into_iter().map(|(_, Tool)| Tool).collect())
 }
 
 /// `text` cut to at most `limit` bytes on a character boundary.
-pub(super) fn bounded(text: &str, limit: usize) -> String {
-    let mut end = text.len().min(limit);
-    while !text.is_char_boundary(end) {
-        end -= 1;
+pub(super) fn Bounded(Text: &str, Limit: usize) -> String {
+    let mut End = Text.len().min(Limit);
+    while !Text.is_char_boundary(End) {
+        End -= 1;
     }
-    text[..end].to_owned()
+    Text[..End].to_owned()
 }
 
 /// One provider tool call and its result, bounded for history.
-pub(super) fn activity(
-    tool: &str,
-    callId: &str,
-    input: &str,
-    failed: bool,
-    sources: impl IntoIterator<Item = (String, String)>,
-    output: &str,
+pub(super) fn Activity(
+    Tool: &str,
+    CallId: &str,
+    Input: &str,
+    Failed: bool,
+    Sources: impl IntoIterator<Item = (String, String)>,
+    Output: &str,
 ) -> ContentBlock {
-    let sources: Vec<_> = sources
+    let Sources: Vec<_> = Sources
         .into_iter()
-        .filter(|(url, _)| !url.is_empty() && url.len() <= URL)
-        .take(SOURCES)
-        .map(|(url, title)| NativeToolSource {
-            url,
-            title: Some(bounded(&title, TITLE)).filter(|title| !title.is_empty()),
+        .filter(|(Url, _)| !Url.is_empty() && Url.len() <= UrlBytes)
+        .take(SourceCount)
+        .map(|(Url, Title)| NativeToolSource {
+            Url,
+            Title: Some(Bounded(&Title, TitleBytes)).filter(|Title| !Title.is_empty()),
         })
         .collect();
     ContentBlock {
-        kind: "nativeTool".into(),
-        text: None,
-        toolCall: None,
-        toolResult: None,
-        artifact: None,
-        nativeTool: Some(NativeToolActivity {
-            tool: bounded(tool, 128),
-            callId: bounded(callId, 256),
-            input: Some(bounded(input, INPUT)).filter(|input| !input.is_empty()),
-            status: if failed { "failed" } else { "completed" }.into(),
-            sources: Some(sources).filter(|sources| !sources.is_empty()),
-            output: Some(bounded(output, OUTPUT)).filter(|output| !output.is_empty()),
-            suggestions: None,
+        Kind: "NativeTool".into(),
+        Text: None,
+        ToolCall: None,
+        ToolResult: None,
+        Artifact: None,
+        NativeTool: Some(NativeToolActivity {
+            Tool: Bounded(Tool, 128),
+            CallId: Bounded(CallId, 256),
+            Input: Some(Bounded(Input, InputBytes)).filter(|Input| !Input.is_empty()),
+            Status: if Failed { "Failed" } else { "Completed" }.into(),
+            Sources: Some(Sources).filter(|Sources| !Sources.is_empty()),
+            Output: Some(Bounded(Output, OutputBytes)).filter(|Output| !Output.is_empty()),
+            Suggestions: None,
         }),
     }
 }
 
 /// Adds a count of provider tool use to `usage`.
-pub(super) fn meter(usage: &mut GatewayUsage, metric: &str, unit: &str, amount: u64) {
-    usage.quantities.push(GatewayUsageQuantity {
-        metric: metric.into(),
-        unit: unit.into(),
-        quantity: Some(amount.to_string()),
-        provenance: GatewayUsageProvenance::Reported,
-        includedIn: None,
+pub(super) fn Meter(Usage: &mut GatewayUsage, Metric: &str, Unit: &str, Amount: u64) {
+    Usage.Quantities.push(GatewayUsageQuantity {
+        Metric: Metric.into(),
+        Unit: Unit.into(),
+        Quantity: Some(Amount.to_string()),
+        Provenance: GatewayUsageProvenance::Reported,
+        IncludedIn: None,
     });
 }
 
 /// The sum of two usages by metric and unit; `raw` is the later one's.
-pub(super) fn sum(earlier: &GatewayUsage, later: &GatewayUsage) -> GatewayUsage {
-    let mut total = later.clone();
-    for quantity in &earlier.quantities {
-        let Some(amount) = quantity
-            .quantity
+pub(super) fn Sum(Earlier: &GatewayUsage, Later: &GatewayUsage) -> GatewayUsage {
+    let mut Total = Later.clone();
+    for Quantity in &Earlier.Quantities {
+        let Some(Amount) = Quantity
+            .Quantity
             .as_ref()
-            .and_then(|value| value.parse::<u64>().ok())
+            .and_then(|Value| Value.parse::<u64>().ok())
         else {
             continue;
         };
-        match total
-            .quantities
+        match Total
+            .Quantities
             .iter_mut()
-            .find(|own| own.metric == quantity.metric && own.unit == quantity.unit)
+            .find(|Own| Own.Metric == Quantity.Metric && Own.Unit == Quantity.Unit)
         {
-            Some(own) => {
-                let current = own
-                    .quantity
+            Some(Own) => {
+                let Current = Own
+                    .Quantity
                     .as_ref()
-                    .and_then(|value| value.parse::<u64>().ok())
+                    .and_then(|Value| Value.parse::<u64>().ok())
                     .unwrap_or(0);
-                own.quantity = Some((current + amount).to_string());
-                own.provenance = GatewayUsageProvenance::Reported;
+                Own.Quantity = Some((Current + Amount).to_string());
+                Own.Provenance = GatewayUsageProvenance::Reported;
             }
-            None => total.quantities.push(quantity.clone()),
+            None => Total.Quantities.push(Quantity.clone()),
         }
     }
-    total
+    Total
 }
 
 /// Reports usage as the sum of earlier responses of one inference and the current one.
 pub(super) struct Continued<'a> {
-    pub inner: &'a dyn EventSink,
-    pub earlier: GatewayUsage,
-    pub latest: std::sync::Mutex<Option<GatewayUsage>>,
+    pub Inner: &'a dyn EventSink,
+    pub Earlier: GatewayUsage,
+    pub Latest: std::sync::Mutex<Option<GatewayUsage>>,
 }
 
 #[async_trait::async_trait]
 impl EventSink for Continued<'_> {
-    async fn emit(&self, kind: &str, payload: Value) -> Result<()> {
-        self.inner.emit(kind, payload).await
+    async fn Emit(&self, Kind: &str, Payload: Value) -> Result<()> {
+        self.Inner.Emit(Kind, Payload).await
     }
-    async fn usage(&self, usage: &GatewayUsage) -> Result<()> {
+    async fn Usage(&self, Usage: &GatewayUsage) -> Result<()> {
         *self
-            .latest
+            .Latest
             .lock()
-            .map_err(|_| Fault::new("model.usage", "Usage state is unavailable"))? =
-            Some(usage.clone());
-        self.inner.usage(&sum(&self.earlier, usage)).await
+            .map_err(|_| Fault::New("Model.Usage", "Usage state is unavailable"))? =
+            Some(Usage.clone());
+        self.Inner.Usage(&Sum(&self.Earlier, Usage)).await
     }
-    async fn remoteOperation(
+    async fn RemoteOperation(
         &self,
-        operation: &ArmillaryProtocol::ModelOperationResult,
+        Operation: &ArmillaryProtocol::ModelOperationResult,
     ) -> Result<()> {
-        self.inner.remoteOperation(operation).await
+        self.Inner.RemoteOperation(Operation).await
     }
-    fn executionAuthority(&self) -> Option<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
-        self.inner.executionAuthority()
+    fn ExecutionAuthority(&self) -> Option<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
+        self.Inner.ExecutionAuthority()
     }
 }

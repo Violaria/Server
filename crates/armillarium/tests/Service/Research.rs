@@ -1,17 +1,17 @@
 use super::*;
 
 #[tokio::test]
-async fn selectedResearchCollectionRequiresAuthProtocolCsrfAndRealEvidence() {
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
-    fixture.service.publishConfig(&ArmillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":"archive","revision":1,"identity":{"authority":fixture.service.host.hostId,"spaceId":"web"},"scope":{"kind":"project","key":"a"},"workspaceIds":["a"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":10})).await.unwrap();
-    let input = json!({"operationId":"collect-once","sessionId":session.id,"evidenceArtifactId":"not-a-page","archive":{"id":"archive","revision":1}});
-    let url = format!("{}/api/v2/research/collect", fixture.url);
+async fn SelectedResearchCollectionRequiresAuthProtocolCsrfAndRealEvidence() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
+    Fixture.Service.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "MemoryArchives",0,json!({"Id":"archive","Revision":1,"Identity":{"Authority":Fixture.Service.Host.HostId,"SpaceId":"web"},"Scope":{"Kind":"Project","Key":"a"},"WorkspaceIds":["a"],"MaxSourceBytes":4096,"MaxTotalBytes":65536,"MaxVersions":10})).await.unwrap();
+    let Input = json!({"OperationId":"collect-once","SessionId":Session.Id,"EvidenceArtifactId":"not-a-page","Archive":{"Id":"archive","Revision":1}});
+    let Url = format!("{}/Api/V3/Research/Collect", Fixture.Url);
     assert_eq!(
-        fixture
-            .client
-            .post(&url)
-            .json(&input)
+        Fixture
+            .Client
+            .post(&Url)
+            .json(&Input)
             .send()
             .await
             .unwrap()
@@ -19,68 +19,68 @@ async fn selectedResearchCollectionRequiresAuthProtocolCsrfAndRealEvidence() {
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        fixture
-            .client
-            .post(&url)
-            .bearer_auth(&fixture.token)
-            .json(&input)
+        Fixture
+            .Client
+            .post(&Url)
+            .bearer_auth(&Fixture.Token)
+            .json(&Input)
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::NOT_IMPLEMENTED
     );
-    let login = fixture
-        .request(reqwest::Method::POST, "/api/v2/auth")
+    let Login = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Auth")
         .send()
         .await
         .unwrap();
-    let cookie = login.headers()[header::SET_COOKIE]
+    let Cookie = Login.headers()[header::SET_COOKIE]
         .to_str()
         .unwrap()
         .split(';')
         .next()
         .unwrap()
         .to_owned();
-    let login: Value = login.json().await.unwrap();
-    let request = || {
-        fixture
-            .client
-            .post(&url)
-            .header(header::COOKIE, &cookie)
+    let Login: Value = Login.json().await.unwrap();
+    let Request = || {
+        Fixture
+            .Client
+            .post(&Url)
+            .header(header::COOKIE, &Cookie)
             .header("Armillary-Protocol", "2.0")
-            .json(&input)
+            .json(&Input)
     };
     assert_eq!(
-        request().send().await.unwrap().status(),
+        Request().send().await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
-    let denied = request()
-        .header("X-CSRF-Token", login["csrfToken"].as_str().unwrap())
+    let Denied = Request()
+        .header("X-CSRF-Token", Login["CsrfToken"].as_str().unwrap())
         .send()
         .await
         .unwrap();
-    assert!(!denied.status().is_success());
+    assert!(!Denied.status().is_success());
     assert_eq!(
-        denied.json::<Value>().await.unwrap()["error"]["code"],
-        "research.evidenceMissing"
+        Denied.json::<Value>().await.unwrap()["Error"]["Code"],
+        "Research.EvidenceMissing"
     );
-    let direct = fixture
-        .service
-        .host
-        .collectResearchPage(
+    let Direct = Fixture
+        .Service
+        .Host
+        .CollectResearchPage(
             &ArmillaryHost::Caller::LocalOwner,
-            serde_json::from_value(input.clone()).unwrap(),
+            serde_json::from_value(Input.clone()).unwrap(),
         )
         .await
         .unwrap_err();
-    assert_eq!(direct.code, "research.evidenceMissing");
-    let mut malformed = input;
-    malformed["rawHtml"] = json!("forged");
+    assert_eq!(Direct.Code, "Research.EvidenceMissing");
+    let mut Malformed = Input;
+    Malformed["rawHtml"] = json!("forged");
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, "/api/v2/research/collect")
-            .json(&malformed)
+        Fixture
+            .Request(reqwest::Method::POST, "/Api/V3/Research/Collect")
+            .json(&Malformed)
             .send()
             .await
             .unwrap()
@@ -88,12 +88,12 @@ async fn selectedResearchCollectionRequiresAuthProtocolCsrfAndRealEvidence() {
         StatusCode::BAD_REQUEST
     );
     assert!(
-        fixture
-            .service
-            .host
-            .meta()
-            .features
+        Fixture
+            .Service
+            .Host
+            .Meta()
+            .Features
             .contains(&"researchCollection".into())
     );
-    fixture.stop().await;
+    Fixture.Stop().await;
 }

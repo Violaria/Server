@@ -3,41 +3,41 @@ use reqwest::Method;
 
 impl Fixture {
     /// Publishes the Route `pool` over the fixture binding.
-    async fn publishPool(&self) {
+    async fn PublishPool(&self) {
         use ArmillaryCore::Gateway::GatewayConfigurationStore;
-        for (kind, value) in [
+        for (Kind, Value) in [
             (
-                "policies",
-                json!({"id":"p","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16}),
+                "Policies",
+                json!({"Id":"p","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":1000,"MaxQueued":16}),
             ),
             // The enrolled fixture model already has its instance policy.
             (
-                "routes",
-                json!({"id":"pool","revision":1,"enabled":true,"aliases":[],"strategy":"priority","policy":{"id":"p","revision":1},"requirements":{"capabilities":["chat"],"profiles":["agent"],"continuationFormats":[]},"candidates":[{"id":"brain","target":{"kind":"model","reference":{"id":"brain","revision":1}},"priority":0,"weight":1}]}),
+                "Routes",
+                json!({"Id":"pool","Revision":1,"Enabled":true,"Aliases":[],"Strategy":"Priority","Policy":{"Id":"p","Revision":1},"Requirements":{"Capabilities":["Chat"],"Profiles":["Agent"],"ContinuationFormats":[]},"Candidates":[{"Id":"brain","Target":{"Kind":"Model","Reference":{"Id":"brain","Revision":1}},"Priority":0,"Weight":1}]}),
             ),
         ] {
-            self.service
-                .store
-                .publishGatewayConfiguration(
-                    &serde_json::from_value(json!({"operationId":ArmillaryCore::id(),"expectedRevision":0,"configuration":{"kind":kind,"value":value}})).unwrap(),
+            self.Service
+                .Store
+                .PublishGatewayConfiguration(
+                    &serde_json::from_value(json!({"OperationId":ArmillaryCore::Id(),"ExpectedRevision":0,"Configuration":{"Kind":Kind,"Value":Value}})).unwrap(),
                 )
                 .await
                 .unwrap();
         }
     }
-    pub(super) fn with(&self, key: &str, method: Method, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .request(method, format!("{}{path}", self.url))
-            .bearer_auth(key)
+    pub(super) fn With(&self, Key: &str, Method: Method, Path: &str) -> reqwest::RequestBuilder {
+        self.Client
+            .request(Method, format!("{}{Path}", self.Url))
+            .bearer_auth(Key)
             .header("Armillary-Protocol", "2.0")
     }
-    pub(super) async fn issue(&self, principal: &str, access: &Value) -> String {
-        let issued: Value = self
-            .request(
+    pub(super) async fn Issue(&self, Principal: &str, Access: &Value) -> String {
+        let Issued: Value = self
+            .Request(
                 Method::POST,
-                &format!("/api/v2/principals/{principal}/keys"),
+                &format!("/Api/V3/Principals/{Principal}/Keys"),
             )
-            .json(&json!({"name":"client","access":access}))
+            .json(&json!({"Name":"Client","Access":Access}))
             .send()
             .await
             .unwrap()
@@ -46,24 +46,24 @@ impl Fixture {
             .json()
             .await
             .unwrap();
-        ValidateDocument("KeyIssued", &issued).unwrap();
-        issued["secret"].as_str().unwrap().to_owned()
+        ValidateDocument("KeyIssued", &Issued).unwrap();
+        Issued["Secret"].as_str().unwrap().to_owned()
     }
 }
-pub(super) async fn refusal(response: reqwest::Response) -> (u16, String) {
-    let status = response.status().as_u16();
-    let body: Value = response.json().await.unwrap();
-    (status, body["error"]["code"].as_str().unwrap().to_owned())
+pub(super) async fn Refusal(Response: reqwest::Response) -> (u16, String) {
+    let Status = Response.status().as_u16();
+    let Body: Value = Response.json().await.unwrap();
+    (Status, Body["Error"]["Code"].as_str().unwrap().to_owned())
 }
 
 #[tokio::test]
-async fn scopedKeysCallGrantedModelsAndLoseAccessWhenRevoked() {
-    let fixture = Fixture::new(false).await;
-    fixture.publishPool().await;
-    let access = json!({"scopes":["models:read","calls:read","calls:write"],"grants":{"models":{"kind":"ids","ids":["pool"]},"recipes":{"kind":"ids","ids":[]},"workspaces":{"kind":"ids","ids":[]}}});
-    let principal: Value = fixture
-        .request(Method::POST, "/api/v2/principals")
-        .json(&json!({"id":"reader","name":"Reader","access":access}))
+async fn ScopedKeysCallGrantedModelsAndLoseAccessWhenRevoked() {
+    let Fixture = Fixture::New(false).await;
+    Fixture.PublishPool().await;
+    let Access = json!({"Scopes":["Models:Read","Calls:Read","Calls:Write"],"Grants":{"Models":{"Kind":"Ids","Ids":["pool"]},"Recipes":{"Kind":"Ids","Ids":[]},"Workspaces":{"Kind":"Ids","Ids":[]}}});
+    let Principal: Value = Fixture
+        .Request(Method::POST, "/Api/V3/Principals")
+        .json(&json!({"Id":"reader","Name":"Reader","Access":Access}))
         .send()
         .await
         .unwrap()
@@ -72,21 +72,21 @@ async fn scopedKeysCallGrantedModelsAndLoseAccessWhenRevoked() {
         .json()
         .await
         .unwrap();
-    ValidateDocument("PrincipalView", &principal).unwrap();
-    let key = fixture.issue("reader", &access).await;
+    ValidateDocument("PrincipalView", &Principal).unwrap();
+    let Key = Fixture.Issue("reader", &Access).await;
 
-    let identity: Value = fixture
-        .with(&key, Method::GET, "/api/v2/auth")
+    let Identity: Value = Fixture
+        .With(&Key, Method::GET, "/Api/V3/Auth")
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    ValidateDocument("AuthIdentity", &identity).unwrap();
-    assert_eq!(identity["principal"]["id"], "reader");
-    let models: Value = fixture
-        .with(&key, Method::GET, "/api/v2/models")
+    ValidateDocument("AuthIdentity", &Identity).unwrap();
+    assert_eq!(Identity["Principal"]["Id"], "reader");
+    let Models: Value = Fixture
+        .With(&Key, Method::GET, "/Api/V3/Models")
         .send()
         .await
         .unwrap()
@@ -95,34 +95,34 @@ async fn scopedKeysCallGrantedModelsAndLoseAccessWhenRevoked() {
         .json()
         .await
         .unwrap();
-    ValidateDocument("ModelList", &models).unwrap();
-    assert_eq!(models["items"][0]["model"], "pool");
+    ValidateDocument("ModelList", &Models).unwrap();
+    assert_eq!(Models["Items"][0]["Model"], "pool");
     // Operations outside the key's scopes are refused before they run.
-    for (method, path) in [
-        (Method::POST, "/api/v2/sessions"),
-        (Method::GET, "/api/v2/principals"),
-        (Method::GET, "/api/v2/recipes"),
+    for (Method, Path) in [
+        (Method::POST, "/Api/V3/Sessions"),
+        (Method::GET, "/Api/V3/Principals"),
+        (Method::GET, "/Api/V3/Recipes"),
     ] {
-        let response = fixture
-            .with(&key, method, path)
-            .json(&json!({"recipe":{"id":"agent","revision":1},"workspaceId":"a"}))
+        let Response = Fixture
+            .With(&Key, Method, Path)
+            .json(&json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a"}))
             .send()
             .await
             .unwrap();
         assert_eq!(
-            refusal(response).await,
-            (403, "auth.scopeMissing".into()),
-            "{path}"
+            Refusal(Response).await,
+            (403, "Auth.ScopeMissing".into()),
+            "{Path}"
         );
     }
 
     // A streamed call replays its status events and ends after the terminal one.
-    let body = json!({"messages":[{"role":"user","blocks":[{"kind":"text","text":"no-tool"}]}],"maxOutputTokens":64});
-    let stream = fixture
-        .with(&key, Method::POST, "/api/v2/models/pool/calls")
-        .header("Idempotency-Key", "first")
+    let Body = json!({"Messages":[{"Role":"User","Blocks":[{"Kind":"Text","Text":"no-tool"}]}],"MaxOutputTokens":64});
+    let Stream = Fixture
+        .With(&Key, Method::POST, "/Api/V3/Models/Pool/Calls")
+        .header("Idempotency-Key", "First")
         .header(header::ACCEPT, "text/event-stream")
-        .json(&body)
+        .json(&Body)
         .send()
         .await
         .unwrap()
@@ -131,24 +131,24 @@ async fn scopedKeysCallGrantedModelsAndLoseAccessWhenRevoked() {
         .text()
         .await
         .unwrap();
-    let events: Vec<Value> = stream
+    let Events: Vec<Value> = Stream
         .lines()
-        .filter_map(|line| line.strip_prefix("data:"))
-        .map(|data| serde_json::from_str(data.trim()).unwrap())
+        .filter_map(|Line| Line.strip_prefix("data:"))
+        .map(|Data| serde_json::from_str(Data.trim()).unwrap())
         .collect();
-    for event in &events {
-        ValidateDocument("ModelCallEvent", event).unwrap();
+    for Event in &Events {
+        ValidateDocument("ModelCallEvent", Event).unwrap();
     }
-    assert_eq!(events.first().unwrap()["kind"], "call.accepted");
-    let last = events.last().unwrap();
-    assert_eq!(last["kind"], "call.completed", "{stream}");
-    let callId = last["call"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(Events.first().unwrap()["Kind"], "Call.Accepted");
+    let Last = Events.last().unwrap();
+    assert_eq!(Last["Kind"], "Call.Completed", "{Stream}");
+    let CallId = Last["Call"]["Id"].as_str().unwrap().to_owned();
     // The same key returns the recorded call without another inference.
-    let requests = fixture.model.requests.lock().await.len();
-    let replay: Value = fixture
-        .with(&key, Method::POST, "/api/v2/models/pool/calls")
-        .header("Idempotency-Key", "first")
-        .json(&body)
+    let Requests = Fixture.Model.Requests.lock().await.len();
+    let Replay: Value = Fixture
+        .With(&Key, Method::POST, "/Api/V3/Models/Pool/Calls")
+        .header("Idempotency-Key", "First")
+        .json(&Body)
         .send()
         .await
         .unwrap()
@@ -157,100 +157,100 @@ async fn scopedKeysCallGrantedModelsAndLoseAccessWhenRevoked() {
         .json()
         .await
         .unwrap();
-    assert_eq!(replay["id"], callId.as_str());
-    assert_eq!(fixture.model.requests.lock().await.len(), requests);
-    let call: Value = fixture
-        .with(&key, Method::GET, &format!("/api/v2/calls/{callId}"))
+    assert_eq!(Replay["Id"], CallId.as_str());
+    assert_eq!(Fixture.Model.Requests.lock().await.len(), Requests);
+    let Call: Value = Fixture
+        .With(&Key, Method::GET, &format!("/Api/V3/Calls/{CallId}"))
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    ValidateDocument("ModelCall", &call).unwrap();
-    assert_eq!(call["status"], "completed");
-    assert_eq!(call["output"]["blocks"][0]["text"], "done");
+    ValidateDocument("ModelCall", &Call).unwrap();
+    assert_eq!(Call["Status"], "Completed");
+    assert_eq!(Call["Output"]["Blocks"][0]["Text"], "Done");
     // The owner's calls are its own; another principal reads none of them.
-    let page: Value = fixture
-        .request(Method::GET, "/api/v2/calls")
+    let Page: Value = Fixture
+        .Request(Method::GET, "/Api/V3/Calls")
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(page["items"], json!([]));
+    assert_eq!(Page["Items"], json!([]));
     assert_eq!(
-        refusal(
-            fixture
-                .request(Method::GET, &format!("/api/v2/calls/{callId}"))
+        Refusal(
+            Fixture
+                .Request(Method::GET, &format!("/Api/V3/Calls/{CallId}"))
                 .send()
                 .await
                 .unwrap()
         )
         .await,
-        (404, "call.notFound".into())
+        (404, "Call.NotFound".into())
     );
 
     // A key cannot carry access its principal lacks.
-    let wider = json!({"scopes":["sessions:read"],"grants":access["grants"]});
-    let response = fixture
-        .request(Method::POST, "/api/v2/principals/reader/keys")
-        .json(&json!({"name":"wider","access":wider}))
+    let Wider = json!({"Scopes":["Sessions:Read"],"Grants":Access["Grants"]});
+    let Response = Fixture
+        .Request(Method::POST, "/Api/V3/Principals/Reader/Keys")
+        .json(&json!({"Name":"wider","Access":Wider}))
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), 403);
+    assert_eq!(Response.status(), 403);
 
     // Revoking the key ends it at once.
-    let keyId = identity["credential"]["keyId"].as_str().unwrap();
-    fixture
-        .request(
+    let KeyId = Identity["Credential"]["KeyId"].as_str().unwrap();
+    Fixture
+        .Request(
             Method::POST,
-            &format!("/api/v2/principals/reader/keys/{keyId}/revoke"),
+            &format!("/Api/V3/Principals/Reader/Keys/{KeyId}/Revoke"),
         )
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let response = fixture
-        .with(&key, Method::GET, "/api/v2/models")
+    let Response = Fixture
+        .With(&Key, Method::GET, "/Api/V3/Models")
         .send()
         .await
         .unwrap();
-    assert_eq!(refusal(response).await, (401, "auth.keyRevoked".into()));
+    assert_eq!(Refusal(Response).await, (401, "Auth.KeyRevoked".into()));
     // Disabling the principal ends its other keys.
-    let other = fixture.issue("reader", &access).await;
-    fixture
-        .request(Method::POST, "/api/v2/principals/reader/disable")
+    let Other = Fixture.Issue("reader", &Access).await;
+    Fixture
+        .Request(Method::POST, "/Api/V3/Principals/Reader/Disable")
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let response = fixture
-        .with(&other, Method::GET, "/api/v2/models")
+    let Response = Fixture
+        .With(&Other, Method::GET, "/Api/V3/Models")
         .send()
         .await
         .unwrap();
-    assert_eq!(refusal(response).await.1, "auth.principalDisabled");
-    fixture.stop().await;
+    assert_eq!(Refusal(Response).await.1, "Auth.PrincipalDisabled");
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn browserSessionsEndWithTheirKeyAndCannotIssueKeys() {
-    let fixture = Fixture::new(false).await;
+async fn BrowserSessionsEndWithTheirKeyAndCannotIssueKeys() {
+    let Fixture = Fixture::New(false).await;
     // The session opens with its own key so the fixture key outlives it.
-    let sessionKey = ownerKey(&fixture.service).await;
-    let login = fixture
-        .with(&sessionKey, Method::POST, "/api/v2/auth")
+    let SessionKey = OwnerKey(&Fixture.Service).await;
+    let Login = Fixture
+        .With(&SessionKey, Method::POST, "/Api/V3/Auth")
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let cookie = login
+    let Cookie = Login
         .headers()
         .get(header::SET_COOKIE)
         .unwrap()
@@ -260,29 +260,29 @@ async fn browserSessionsEndWithTheirKeyAndCannotIssueKeys() {
         .next()
         .unwrap()
         .to_owned();
-    let login: Value = login.json().await.unwrap();
-    ValidateDocument("BrowserLogin", &login).unwrap();
-    assert_eq!(login["identity"]["credential"]["kind"], "browser");
-    let csrf = login["csrfToken"].as_str().unwrap();
-    let browser = |method: Method, path: &str| {
-        fixture
-            .client
-            .request(method, format!("{}{path}", fixture.url))
-            .header("Cookie", &cookie)
+    let Login: Value = Login.json().await.unwrap();
+    ValidateDocument("BrowserLogin", &Login).unwrap();
+    assert_eq!(Login["Identity"]["Credential"]["Kind"], "Browser");
+    let Csrf = Login["CsrfToken"].as_str().unwrap();
+    let Browser = |Method: Method, Path: &str| {
+        Fixture
+            .Client
+            .request(Method, format!("{}{Path}", Fixture.Url))
+            .header("Cookie", &Cookie)
             .header("Armillary-Protocol", "2.0")
-            .header("X-CSRF-Token", csrf)
+            .header("X-CSRF-Token", Csrf)
     };
-    let access = json!({"scopes":["models:read"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"ids","ids":[]},"workspaces":{"kind":"ids","ids":[]}}});
-    let response = browser(Method::POST, "/api/v2/principals/owner/keys")
-        .json(&json!({"name":"fromBrowser","access":access}))
+    let Access = json!({"Scopes":["Models:Read"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"Ids","Ids":[]},"Workspaces":{"Kind":"Ids","Ids":[]}}});
+    let Response = Browser(Method::POST, "/Api/V3/Principals/Owner/Keys")
+        .json(&json!({"Name":"fromBrowser","Access":Access}))
         .send()
         .await
         .unwrap();
-    let issued: Value = response.error_for_status().unwrap().json().await.unwrap();
-    let issued = issued["secret"].as_str().unwrap();
+    let Issued: Value = Response.error_for_status().unwrap().json().await.unwrap();
+    let Issued = Issued["Secret"].as_str().unwrap();
     // The session lists principals with the key's access.
     assert!(
-        browser(Method::GET, "/api/v2/principals")
+        Browser(Method::GET, "/Api/V3/Principals")
             .send()
             .await
             .unwrap()
@@ -290,157 +290,157 @@ async fn browserSessionsEndWithTheirKeyAndCannotIssueKeys() {
             .is_success()
     );
     // Revoking the key behind the session ends the session.
-    let keyId = login["identity"]["credential"]["keyId"].as_str().unwrap();
-    fixture
-        .request(
+    let KeyId = Login["Identity"]["Credential"]["KeyId"].as_str().unwrap();
+    Fixture
+        .Request(
             Method::POST,
-            &format!("/api/v2/principals/owner/keys/{keyId}/revoke"),
+            &format!("/Api/V3/Principals/Owner/Keys/{KeyId}/Revoke"),
         )
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let response = browser(Method::GET, "/api/v2/auth").send().await.unwrap();
-    assert_eq!(refusal(response).await, (401, "auth.keyRevoked".into()));
+    let Response = Browser(Method::GET, "/Api/V3/Auth").send().await.unwrap();
+    assert_eq!(Refusal(Response).await, (401, "Auth.KeyRevoked".into()));
     // A key the session issued outlives it.
-    let response = fixture
-        .client
-        .get(format!("{}/api/v2/auth", fixture.url))
-        .bearer_auth(issued)
+    let Response = Fixture
+        .Client
+        .get(format!("{}/Api/V3/Auth", Fixture.Url))
+        .bearer_auth(Issued)
         .header("Armillary-Protocol", "2.0")
         .send()
         .await
         .unwrap();
-    assert!(response.status().is_success());
-    fixture.stop().await;
+    assert!(Response.status().is_success());
+    Fixture.Stop().await;
 }
 
 /// Reads an event stream until `pattern` appears, or fails after `limit`.
-pub(super) async fn readUntil(
-    response: reqwest::Response,
-    pattern: &str,
-    limit: Duration,
+pub(super) async fn ReadUntil(
+    Response: reqwest::Response,
+    Pattern: &str,
+    Limit: Duration,
 ) -> String {
     use futures_util::StreamExt;
-    let mut stream = response.bytes_stream();
-    let mut text = String::new();
-    tokio::time::timeout(limit, async {
-        while let Some(chunk) = stream.next().await {
-            text.push_str(&String::from_utf8_lossy(&chunk.unwrap()));
-            if text.contains(pattern) {
+    let mut Stream = Response.bytes_stream();
+    let mut Text = String::new();
+    tokio::time::timeout(Limit, async {
+        while let Some(Chunk) = Stream.next().await {
+            Text.push_str(&String::from_utf8_lossy(&Chunk.unwrap()));
+            if Text.contains(Pattern) {
                 return;
             }
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("{pattern} did not arrive: {text}"));
-    text
+    .unwrap_or_else(|_| panic!("{Pattern} did not arrive: {Text}"));
+    Text
 }
 
 #[tokio::test]
-async fn anotherKeyOfThePrincipalReturnsItsCallAndAnotherPrincipalNeverSeesIt() {
-    let fixture = Fixture::new(false).await;
-    fixture.publishPool().await;
-    let access = json!({"scopes":["models:read","calls:read","calls:write"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"ids","ids":[]},"workspaces":{"kind":"ids","ids":[]}}});
-    for id in ["alice", "bob"] {
-        fixture
-            .request(Method::POST, "/api/v2/principals")
-            .json(&json!({"id":id,"name":id,"access":access}))
+async fn AnotherKeyOfThePrincipalReturnsItsCallAndAnotherPrincipalNeverSeesIt() {
+    let Fixture = Fixture::New(false).await;
+    Fixture.PublishPool().await;
+    let Access = json!({"Scopes":["Models:Read","Calls:Read","Calls:Write"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"Ids","Ids":[]},"Workspaces":{"Kind":"Ids","Ids":[]}}});
+    for Id in ["alice", "bob"] {
+        Fixture
+            .Request(Method::POST, "/Api/V3/Principals")
+            .json(&json!({"Id":Id,"Name":Id,"Access":Access}))
             .send()
             .await
             .unwrap()
             .error_for_status()
             .unwrap();
     }
-    let (first, second, bob) = (
-        fixture.issue("alice", &access).await,
-        fixture.issue("alice", &access).await,
-        fixture.issue("bob", &access).await,
+    let (First, Second, Bob) = (
+        Fixture.Issue("alice", &Access).await,
+        Fixture.Issue("alice", &Access).await,
+        Fixture.Issue("bob", &Access).await,
     );
-    let body = json!({"messages":[{"role":"user","blocks":[{"kind":"text","text":"no-tool"}]}]});
-    let call = |key: &str| {
-        fixture
-            .with(key, Method::POST, "/api/v2/models/pool/calls")
+    let Body = json!({"Messages":[{"Role":"User","Blocks":[{"Kind":"Text","Text":"no-tool"}]}]});
+    let Call = |Key: &str| {
+        Fixture
+            .With(Key, Method::POST, "/Api/V3/Models/Pool/Calls")
             .header("Idempotency-Key", "rotation")
-            .json(&body)
+            .json(&Body)
     };
-    let accepted: Value = call(&first).send().await.unwrap().json().await.unwrap();
-    let id = accepted["id"].as_str().unwrap().to_owned();
+    let Accepted: Value = Call(&First).send().await.unwrap().json().await.unwrap();
+    let Id = Accepted["Id"].as_str().unwrap().to_owned();
     // The first key is rotated out; the retry with its successor is the same call.
-    let revoke = format!(
-        "/api/v2/principals/alice/keys/{}/revoke",
-        first.split('_').nth(2).unwrap()
+    let Revoke = format!(
+        "/Api/V3/Principals/Alice/Keys/{}/Revoke",
+        First.split('_').nth(2).unwrap()
     );
-    fixture
-        .request(Method::POST, &revoke)
+    Fixture
+        .Request(Method::POST, &Revoke)
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let retried: Value = call(&second).send().await.unwrap().json().await.unwrap();
-    assert_eq!(retried["id"], id.as_str());
+    let Retried: Value = Call(&Second).send().await.unwrap().json().await.unwrap();
+    assert_eq!(Retried["Id"], Id.as_str());
     // The same idempotency key under another principal is another call.
-    let other: Value = call(&bob).send().await.unwrap().json().await.unwrap();
-    assert_ne!(other["id"], id.as_str());
-    for path in [
-        format!("/api/v2/calls/{id}"),
-        format!("/api/v2/calls/{id}/events"),
+    let Other: Value = Call(&Bob).send().await.unwrap().json().await.unwrap();
+    assert_ne!(Other["Id"], Id.as_str());
+    for Path in [
+        format!("/Api/V3/Calls/{Id}"),
+        format!("/Api/V3/Calls/{Id}/Events"),
     ] {
-        let response = fixture.with(&bob, Method::GET, &path).send().await.unwrap();
+        let Response = Fixture.With(&Bob, Method::GET, &Path).send().await.unwrap();
         assert_eq!(
-            refusal(response).await,
-            (404, "call.notFound".into()),
-            "{path}"
+            Refusal(Response).await,
+            (404, "Call.NotFound".into()),
+            "{Path}"
         );
     }
-    let cancel = fixture
-        .with(&bob, Method::POST, &format!("/api/v2/calls/{id}/cancel"))
+    let Cancel = Fixture
+        .With(&Bob, Method::POST, &format!("/Api/V3/Calls/{Id}/Cancel"))
         .send()
         .await
         .unwrap();
-    assert_eq!(refusal(cancel).await, (404, "call.notFound".into()));
-    fixture.stop().await;
+    assert_eq!(Refusal(Cancel).await, (404, "Call.NotFound".into()));
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn revokingAKeyEndsTheCallAndSessionStreamsItOpened() {
-    let fixture = Fixture::new(false).await;
-    fixture.publishPool().await;
-    let access = json!({"scopes":["models:read","calls:read","calls:write","sessions:read","sessions:write","recipes:read"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"ids","ids":["a"]}}});
-    fixture
-        .request(Method::POST, "/api/v2/principals")
-        .json(&json!({"id":"streamer","name":"Streamer","access":access}))
+async fn RevokingAKeyEndsTheCallAndSessionStreamsItOpened() {
+    let Fixture = Fixture::New(false).await;
+    Fixture.PublishPool().await;
+    let Access = json!({"Scopes":["Models:Read","Calls:Read","Calls:Write","Sessions:Read","Sessions:Write","Recipes:Read"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"Ids","Ids":["a"]}}});
+    Fixture
+        .Request(Method::POST, "/Api/V3/Principals")
+        .json(&json!({"Id":"streamer","Name":"Streamer","Access":Access}))
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let key = fixture.issue("streamer", &access).await;
-    let keyId = key.split('_').nth(2).unwrap().to_owned();
+    let Key = Fixture.Issue("streamer", &Access).await;
+    let KeyId = Key.split('_').nth(2).unwrap().to_owned();
     // The stream client has no overall deadline; each read is bounded below.
-    let streaming = reqwest::Client::builder().no_proxy().build().unwrap();
-    let open = |path: String| {
-        streaming
-            .get(format!("{}{path}", fixture.url))
-            .bearer_auth(&key)
+    let Streaming = reqwest::Client::builder().no_proxy().build().unwrap();
+    let Open = |Path: String| {
+        Streaming
+            .get(format!("{}{Path}", Fixture.Url))
+            .bearer_auth(&Key)
             .header("Armillary-Protocol", "2.0")
             .send()
     };
-    let call: Value = fixture
-        .with(&key, Method::POST, "/api/v2/models/pool/calls")
+    let Call: Value = Fixture
+        .With(&Key, Method::POST, "/Api/V3/Models/Pool/Calls")
         .header("Idempotency-Key", "slow")
-        .json(&json!({"messages":[{"role":"user","blocks":[{"kind":"text","text":"slow"}]}]}))
+        .json(&json!({"Messages":[{"Role":"User","Blocks":[{"Kind":"Text","Text":"slow"}]}]}))
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    let session: SessionView = fixture
-        .with(&key, Method::POST, "/api/v2/sessions")
-        .json(&json!({"recipe":{"id":"agent","revision":1},"workspaceId":"a"}))
+    let Session: SessionView = Fixture
+        .With(&Key, Method::POST, "/Api/V3/Sessions")
+        .json(&json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a"}))
         .send()
         .await
         .unwrap()
@@ -449,128 +449,128 @@ async fn revokingAKeyEndsTheCallAndSessionStreamsItOpened() {
         .json()
         .await
         .unwrap();
-    let callStream = open(format!(
-        "/api/v2/calls/{}/events",
-        call["id"].as_str().unwrap()
+    let CallStream = Open(format!(
+        "/Api/V3/Calls/{}/Events",
+        Call["Id"].as_str().unwrap()
     ))
     .await
     .unwrap();
-    let sessionStream = open(format!("/api/v2/sessions/{}/events", session.id))
+    let SessionStream = Open(format!("/Api/V3/Sessions/{}/Events", Session.Id))
         .await
         .unwrap();
-    assert!(callStream.status().is_success() && sessionStream.status().is_success());
-    fixture
-        .request(
+    assert!(CallStream.status().is_success() && SessionStream.status().is_success());
+    Fixture
+        .Request(
             Method::POST,
-            &format!("/api/v2/principals/streamer/keys/{keyId}/revoke"),
+            &format!("/Api/V3/Principals/Streamer/Keys/{KeyId}/Revoke"),
         )
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    for stream in [callStream, sessionStream] {
-        let text = readUntil(stream, "auth.keyRevoked", Duration::from_secs(5)).await;
-        assert!(text.contains("event: protocol.error"), "{text}");
+    for Stream in [CallStream, SessionStream] {
+        let Text = ReadUntil(Stream, "Auth.KeyRevoked", Duration::from_secs(5)).await;
+        assert!(Text.contains("event: protocol.error"), "{Text}");
     }
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn sessionsAreReachedThroughWorkspaceAndRecipeGrants() {
-    let fixture = Fixture::new(false).await;
+async fn SessionsAreReachedThroughWorkspaceAndRecipeGrants() {
+    let Fixture = Fixture::New(false).await;
     // Sessions are reached through workspace and Recipe grants: the guest
     // shares the owner's Session in workspace a and cannot reach the one in b.
-    let shared = fixture.session("a").await;
-    let theirs = fixture.session("b").await;
-    let run = fixture.send(&theirs, "no-tool", "theirs").await;
-    fixture
-        .service
-        .store
-        .publishConfig(
-            "recipes",
+    let Shared = Fixture.Session("a").await;
+    let Theirs = Fixture.Session("b").await;
+    let Run = Fixture.Send(&Theirs, "no-tool", "theirs").await;
+    Fixture
+        .Service
+        .Store
+        .PublishConfig(
+            "Recipes",
             0,
-            json!({"id":"other","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":2,"maxOutputTokens":1024,"timeoutSeconds":30}}),
+            json!({"Id":"other","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":2,"MaxOutputTokens":1024,"TimeoutSeconds":30}}),
         )
         .await
         .unwrap();
-    let access = json!({"scopes":["sessions:read","sessions:write","recipes:read"],"grants":{"models":{"kind":"ids","ids":[]},"recipes":{"kind":"ids","ids":["agent"]},"workspaces":{"kind":"ids","ids":["a"]}}});
-    fixture
-        .request(Method::POST, "/api/v2/principals")
-        .json(&json!({"id":"guest","name":"Guest","access":access}))
+    let Access = json!({"Scopes":["Sessions:Read","Sessions:Write","Recipes:Read"],"Grants":{"Models":{"Kind":"Ids","Ids":[]},"Recipes":{"Kind":"Ids","Ids":["Agent"]},"Workspaces":{"Kind":"Ids","Ids":["a"]}}});
+    Fixture
+        .Request(Method::POST, "/Api/V3/Principals")
+        .json(&json!({"Id":"guest","Name":"Guest","Access":Access}))
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let guest = fixture.issue("guest", &access).await;
-    let get = |path: String| fixture.with(&guest, Method::GET, &path).send();
-    let sessions: Value = get("/api/v2/sessions".into())
+    let Guest = Fixture.Issue("guest", &Access).await;
+    let Get = |Path: String| Fixture.With(&Guest, Method::GET, &Path).send();
+    let Sessions: Value = Get("/Api/V3/Sessions".into())
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(sessions[0]["id"], shared.id.as_str());
-    assert_eq!(sessions.as_array().unwrap().len(), 1);
+    assert_eq!(Sessions[0]["Id"], Shared.Id.as_str());
+    assert_eq!(Sessions.as_array().unwrap().len(), 1);
     assert!(
-        get(format!("/api/v2/sessions/{}", shared.id))
+        Get(format!("/Api/V3/Sessions/{}", Shared.Id))
             .await
             .unwrap()
             .status()
             .is_success()
     );
-    let recipes: Value = get("/api/v2/recipes".into())
+    let Recipes: Value = Get("/Api/V3/Recipes".into())
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
     assert_eq!(
-        recipes["items"]
+        Recipes["Items"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|recipe| recipe["recipe"]["id"].as_str().unwrap())
+            .map(|Recipe| Recipe["Recipe"]["Id"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["agent"]
+        ["Agent"]
     );
-    let mut refused = Vec::new();
-    for path in [
-        format!("/api/v2/sessions/{}", theirs.id),
-        format!("/api/v2/sessions/{}/events", theirs.id),
-        format!("/api/v2/sessions/{}/jobs", theirs.id),
-        format!("/api/v2/sessions/{}/crons", theirs.id),
-        format!("/api/v2/runs/{}", run.id),
+    let mut Refused = Vec::new();
+    for Path in [
+        format!("/Api/V3/Sessions/{}", Theirs.Id),
+        format!("/Api/V3/Sessions/{}/Events", Theirs.Id),
+        format!("/Api/V3/Sessions/{}/Jobs", Theirs.Id),
+        format!("/Api/V3/Sessions/{}/Crons", Theirs.Id),
+        format!("/Api/V3/Runs/{}", Run.Id),
     ] {
-        refused.push((path.clone(), refusal(get(path).await.unwrap()).await));
+        Refused.push((Path.clone(), Refusal(Get(Path).await.unwrap()).await));
     }
-    let create = |recipe: &str, workspace: &str| {
-        fixture
-            .with(&guest, Method::POST, "/api/v2/sessions")
-            .json(&json!({"recipe":{"id":recipe,"revision":1},"workspaceId":workspace}))
+    let Create = |Recipe: &str, Workspace: &str| {
+        Fixture
+            .With(&Guest, Method::POST, "/Api/V3/Sessions")
+            .json(&json!({"Recipe":{"Id":Recipe,"Revision":1},"WorkspaceId":Workspace}))
             .send()
     };
-    refused.push((
+    Refused.push((
         "workspace b".into(),
-        refusal(create("agent", "b").await.unwrap()).await,
+        Refusal(Create("Agent", "b").await.unwrap()).await,
     ));
-    refused.push((
+    Refused.push((
         "recipe other".into(),
-        refusal(create("other", "a").await.unwrap()).await,
+        Refusal(Create("other", "a").await.unwrap()).await,
     ));
-    for (what, (status, code)) in &refused {
-        assert_eq!(*status, 404, "{what}: {code}");
+    for (What, (Status, Code)) in &Refused {
+        assert_eq!(*Status, 404, "{What}: {Code}");
     }
     // Inside its grants the guest creates Sessions as usual.
-    let mine = create("agent", "a").await.unwrap();
-    assert!(mine.status().is_success());
-    let sessions: Value = get("/api/v2/sessions".into())
+    let Mine = Create("Agent", "a").await.unwrap();
+    assert!(Mine.status().is_success());
+    let Sessions: Value = Get("/Api/V3/Sessions".into())
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(sessions.as_array().unwrap().len(), 2);
-    fixture.stop().await;
+    assert_eq!(Sessions.as_array().unwrap().len(), 2);
+    Fixture.Stop().await;
 }

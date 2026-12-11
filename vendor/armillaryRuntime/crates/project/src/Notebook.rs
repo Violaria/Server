@@ -1,133 +1,133 @@
 //! Edit an identified Jupyter cell while preserving the rest of the notebook.
 use super::*;
 
-pub(super) fn definition() -> ModelCallTool {
+pub(super) fn Definition() -> ModelCallTool {
     ModelCallTool {
-        name: "NotebookEdit".into(),
-        description: "Edit a cell in a previously read Jupyter v4 notebook. Use an existing cell ID or cell-N (zero-based). Insert after a cell, or at the beginning when cell is omitted.".into(),
-        inputSchema: json!({
-            "type":"object","required":["path","mode"],"additionalProperties":false,
+        Name: "NotebookEdit".into(),
+        Description: "Edit a cell in a previously read Jupyter v4 notebook. Use an existing cell ID or cell-N (zero-based). Insert after a cell, or at the beginning when cell is omitted.".into(),
+        InputSchema: json!({
+            "type":"object","required":["Path","Mode"],"additionalProperties":false,
             "properties":{
-                "path":{"type":"string"},"mode":{"enum":["insert","replace","delete"]},
-                "cell":{"type":"string"},"source":{"type":"string"},
-                "cellType":{"enum":["code","markdown"]}
+                "Path":{"type":"string"},"Mode":{"enum":["Insert","Replace","Delete"]},
+                "Cell":{"type":"string"},"Source":{"type":"string"},
+                "CellType":{"enum":["code","markdown"]}
             }
         }),
     }
 }
 
-pub(super) fn edit(path: &Path, original: &str, args: &Value) -> io::Result<String> {
-    if path.extension().and_then(|s| s.to_str()) != Some("ipynb") {
-        return Err(invalid("Expected an .ipynb notebook"));
+pub(super) fn Edit(Path: &Path, Original: &str, Args: &Value) -> io::Result<String> {
+    if Path.extension().and_then(|S| S.to_str()) != Some("ipynb") {
+        return Err(Invalid("Expected an .ipynb notebook"));
     }
-    let mut doc: Value = serde_json::from_str(original)?;
-    if doc["nbformat"] != 4 {
-        return Err(invalid("Expected a version 4 notebook"));
+    let mut Doc: Value = serde_json::from_str(Original)?;
+    if Doc["nbformat"] != 4 {
+        return Err(Invalid("Expected a version 4 notebook"));
     }
-    let usesIds = doc["nbformat_minor"].as_u64().is_some_and(|v| v >= 5);
-    let cells = doc["cells"]
+    let UsesIds = Doc["nbformat_minor"].as_u64().is_some_and(|V| V >= 5);
+    let Cells = Doc["cells"]
         .as_array_mut()
-        .ok_or_else(|| invalid("Missing notebook cells"))?;
-    let mode = arg(args, "mode")?;
-    let index = match args.get("cell") {
-        Some(value) => {
-            let id = value
+        .ok_or_else(|| Invalid("Missing notebook cells"))?;
+    let Mode = Arg(Args, "Mode")?;
+    let Index = match Args.get("Cell") {
+        Some(Value) => {
+            let Id = Value
                 .as_str()
-                .ok_or_else(|| invalid("Expected a cell ID"))?;
-            let mut found = cells
+                .ok_or_else(|| Invalid("Expected a cell ID"))?;
+            let mut Found = Cells
                 .iter()
                 .enumerate()
-                .filter(|(_, c)| c["id"].as_str() == Some(id));
-            let first = found.next().map(|(i, _)| i);
-            if found.next().is_some() {
-                return Err(invalid("Ambiguous notebook cell ID"));
+                .filter(|(_, C)| C["id"].as_str() == Some(Id));
+            let First = Found.next().map(|(I, _)| I);
+            if Found.next().is_some() {
+                return Err(Invalid("Ambiguous notebook cell ID"));
             }
-            let i = first
-                .or_else(|| id.strip_prefix("cell-")?.parse().ok())
-                .filter(|&i| i < cells.len())
-                .ok_or_else(|| invalid("Unknown notebook cell"))?;
-            if mode == "insert" { i + 1 } else { i }
+            let I = First
+                .or_else(|| Id.strip_prefix("cell-")?.parse().ok())
+                .filter(|&I| I < Cells.len())
+                .ok_or_else(|| Invalid("Unknown notebook cell"))?;
+            if Mode == "Insert" { I + 1 } else { I }
         }
-        None if mode == "insert" => 0,
-        None => return Err(invalid("A cell ID is required")),
+        None if Mode == "Insert" => 0,
+        None => return Err(Invalid("A cell ID is required")),
     };
-    match mode {
-        "delete" => {
-            cells.remove(index);
+    match Mode {
+        "Delete" => {
+            Cells.remove(Index);
         }
-        "replace" | "insert" => {
-            let source = arg(args, "source")?;
-            let kind = match args.get("cellType") {
-                Some(value) => value.as_str(),
-                None if mode == "replace" => cells[index]["cell_type"].as_str(),
+        "Replace" | "Insert" => {
+            let Source = Arg(Args, "Source")?;
+            let Kind = match Args.get("CellType") {
+                Some(Value) => Value.as_str(),
+                None if Mode == "Replace" => Cells[Index]["cell_type"].as_str(),
                 None => None,
             }
-            .filter(|kind| matches!(*kind, "code" | "markdown"))
-            .ok_or_else(|| invalid("Expected code or markdown cell type"))?
+            .filter(|Kind| matches!(*Kind, "code" | "markdown"))
+            .ok_or_else(|| Invalid("Expected code or markdown cell type"))?
             .to_owned();
-            if mode == "insert" {
-                let mut cell = json!({"metadata":{}});
-                if usesIds {
-                    cell["id"] = json!(uuid::Uuid::new_v4().simple().to_string());
+            if Mode == "Insert" {
+                let mut Cell = json!({"metadata":{}});
+                if UsesIds {
+                    Cell["id"] = json!(uuid::Uuid::new_v4().simple().to_string());
                 }
-                cells.insert(index, cell);
+                Cells.insert(Index, Cell);
             }
-            let cell = cells[index]
+            let Cell = Cells[Index]
                 .as_object_mut()
-                .ok_or_else(|| invalid("Invalid notebook cell"))?;
-            cell.insert("cell_type".into(), json!(kind));
-            cell.insert("source".into(), json!(source));
-            if kind == "code" {
-                cell.remove("attachments");
-                cell.insert("outputs".into(), json!([]));
-                cell.insert("execution_count".into(), Value::Null);
+                .ok_or_else(|| Invalid("Invalid notebook cell"))?;
+            Cell.insert("cell_type".into(), json!(Kind));
+            Cell.insert("source".into(), json!(Source));
+            if Kind == "code" {
+                Cell.remove("attachments");
+                Cell.insert("outputs".into(), json!([]));
+                Cell.insert("execution_count".into(), Value::Null);
             } else {
-                cell.remove("execution_count");
-                cell.remove("outputs");
+                Cell.remove("execution_count");
+                Cell.remove("outputs");
             }
         }
-        _ => return Err(invalid("Unknown notebook edit mode")),
+        _ => return Err(Invalid("Unknown notebook edit mode")),
     }
-    let mut text = serde_json::to_string_pretty(&doc)?;
-    if original.ends_with('\n') {
-        text.push('\n');
+    let mut Text = serde_json::to_string_pretty(&Doc)?;
+    if Original.ends_with('\n') {
+        Text.push('\n');
     }
-    if original.contains("\r\n") {
-        text = text.replace('\n', "\r\n");
+    if Original.contains("\r\n") {
+        Text = Text.replace('\n', "\r\n");
     }
-    Ok(text)
+    Ok(Text)
 }
 
 #[cfg(test)]
 mod Tests {
     use super::*;
     #[test]
-    fn editCellsPreservesNeighborsAndNotebookMetadata() {
-        let path = Path::new("example.ipynb");
-        let original = json!({"nbformat":4,"nbformat_minor":5,"metadata":{"keep":true},"cells":[
+    fn EditCellsPreservesNeighborsAndNotebookMetadata() {
+        let Path = Path::new("example.ipynb");
+        let Original = json!({"nbformat":4,"nbformat_minor":5,"metadata":{"keep":true},"cells":[
             {"cell_type":"code","id":"alpha","source":["x"],"outputs":[{}],"execution_count":4,"metadata":{"tag":"a"}}
         ]}).to_string();
-        let inserted = edit(
-            path,
-            &original,
-            &json!({"mode":"insert","cell":"alpha","cellType":"markdown","source":"text"}),
+        let Inserted = Edit(
+            Path,
+            &Original,
+            &json!({"Mode":"Insert","Cell":"alpha","CellType":"markdown","Source":"Text"}),
         )
         .unwrap();
-        let replaced = edit(
-            path,
-            &inserted,
-            &json!({"mode":"replace","cell":"cell-0","source":"y"}),
+        let Replaced = Edit(
+            Path,
+            &Inserted,
+            &json!({"Mode":"Replace","Cell":"cell-0","Source":"y"}),
         )
         .unwrap();
-        let doc: Value = serde_json::from_str(&replaced).unwrap();
-        assert_eq!(doc["cells"][0]["outputs"], json!([]));
-        assert_eq!(doc["cells"][0]["metadata"]["tag"], "a");
-        let id = &doc["cells"][1]["id"];
-        assert!(id.is_string());
-        let deleted = edit(path, &replaced, &json!({"mode":"delete","cell":id})).unwrap();
-        let doc: Value = serde_json::from_str(&deleted).unwrap();
-        assert_eq!(doc["cells"].as_array().unwrap().len(), 1);
-        assert_eq!(doc["metadata"]["keep"], true);
-        assert!(edit(path, &deleted, &json!({"mode":"delete","cell":"unknown"})).is_err());
+        let Doc: Value = serde_json::from_str(&Replaced).unwrap();
+        assert_eq!(Doc["cells"][0]["outputs"], json!([]));
+        assert_eq!(Doc["cells"][0]["metadata"]["tag"], "a");
+        let Id = &Doc["cells"][1]["id"];
+        assert!(Id.is_string());
+        let Deleted = Edit(Path, &Replaced, &json!({"Mode":"Delete","Cell":Id})).unwrap();
+        let Doc: Value = serde_json::from_str(&Deleted).unwrap();
+        assert_eq!(Doc["cells"].as_array().unwrap().len(), 1);
+        assert_eq!(Doc["metadata"]["keep"], true);
+        assert!(Edit(Path, &Deleted, &json!({"Mode":"Delete","Cell":"Unknown"})).is_err());
     }
 }

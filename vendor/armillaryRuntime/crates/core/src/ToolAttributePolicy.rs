@@ -8,110 +8,110 @@ use ArmillaryProtocol::{
 /// A tool presented under `displayKey` that is captured, approved as its
 /// Recipe says, grantable everywhere and recorded by its caller only. A call
 /// that names no pinned definition is recorded with these under its own name.
-pub fn plain(displayKey: &str) -> ToolAttributes {
-    declared(displayKey, ToolApprovalKind::Effect, ToolScope::Both)
+pub fn Plain(DisplayKey: &str) -> ToolAttributes {
+    Declared(DisplayKey, ToolApprovalKind::Effect, ToolScope::Both)
 }
 /// `approval` is `never` for a read that no Recipe needs to gate, even when its
 /// outcome is reconciled, and `effect` for a tool gated when the Recipe lists it.
-pub fn declared(displayKey: &str, approval: ToolApprovalKind, scope: ToolScope) -> ToolAttributes {
+pub fn Declared(DisplayKey: &str, Approval: ToolApprovalKind, Scope: ToolScope) -> ToolAttributes {
     ToolAttributes {
-        displayKey: displayKey.into(),
-        approval: ToolApproval {
-            kind: approval,
-            fault: None,
+        DisplayKey: DisplayKey.into(),
+        Approval: ToolApproval {
+            Kind: Approval,
+            Fault: None,
         },
-        scope,
-        capture: true,
-        selfRecorded: false,
-        retrySafety: None,
-        isolation: None,
+        Scope,
+        Capture: true,
+        SelfRecorded: false,
+        RetrySafety: None,
+        Isolation: None,
     }
 }
 /// A tool that a Recipe allowing it must also list for approval. `fault` is
 /// the code a Recipe or call without that approval is refused with.
-pub fn alwaysApproved(displayKey: &str, fault: &str, scope: ToolScope) -> ToolAttributes {
+pub fn AlwaysApproved(DisplayKey: &str, Fault: &str, Scope: ToolScope) -> ToolAttributes {
     ToolAttributes {
-        approval: ToolApproval {
-            kind: ToolApprovalKind::Always,
-            fault: Some(fault.into()),
+        Approval: ToolApproval {
+            Kind: ToolApprovalKind::Always,
+            Fault: Some(Fault.into()),
         },
-        ..declared(displayKey, ToolApprovalKind::Always, scope)
+        ..Declared(DisplayKey, ToolApprovalKind::Always, Scope)
     }
 }
 /// What a tool configured from outside declares: its `sideEffect` alone
 /// decides whether a Recipe may gate it.
-pub fn byEffect(displayKey: &str, effect: &SideEffect) -> ToolAttributes {
-    let approval = if *effect == SideEffect::None {
+pub fn ByEffect(DisplayKey: &str, Effect: &SideEffect) -> ToolAttributes {
+    let Approval = if *Effect == SideEffect::None {
         ToolApprovalKind::Never
     } else {
         ToolApprovalKind::Effect
     };
-    declared(displayKey, approval, ToolScope::Both)
+    Declared(DisplayKey, Approval, ToolScope::Both)
 }
 
 pub trait ToolAttributeRules: Sized {
     /// The same declaration for a tool whose calls and results stay out of
     /// verbatim memory capture.
-    fn uncaptured(self) -> Self;
+    fn Uncaptured(self) -> Self;
     /// The same declaration for a tool that keeps its own durable, idempotent
     /// record of each call under the identity of the execution that made it.
     /// Such a call is recovered from that record: a caller does not scope its
     /// id again, and in a delegated execution its effect waits for no prepared
     /// preview and no approval the Recipe does not list.
-    fn selfRecorded(self) -> Self;
+    fn SelfRecorded(self) -> Self;
     /// The same declaration for a read that a workflow may repeat after a
     /// confirmed failure: calling it again has no effect beyond the read.
-    fn readOnlyRetry(self) -> Self;
+    fn ReadOnlyRetry(self) -> Self;
     /// Whether a delegated execution must hold a prepared preview and a live
     /// approval before it dispatches a call with this `effect`.
-    fn gatesDelegatedEffect(&self, effect: &SideEffect) -> bool;
+    fn GatesDelegatedEffect(&self, Effect: &SideEffect) -> bool;
     /// Whether a workflow node that may cause effects must find the tool
     /// listed for approval before it selects it with this `effect`.
-    fn gatesNodeEffect(&self, effect: &SideEffect) -> bool;
+    fn GatesNodeEffect(&self, Effect: &SideEffect) -> bool;
     /// Refuses a tool that always needs approval when `approved` does not list it.
-    fn requireApproval(&self, name: &str, approved: &[String]) -> Result<()>;
+    fn RequireApproval(&self, Name: &str, Approved: &[String]) -> Result<()>;
     /// Refuses a tool a delegated Agent may not be granted.
-    fn requireDelegable(&self, name: &str) -> Result<()>;
+    fn RequireDelegable(&self, Name: &str) -> Result<()>;
 }
 impl ToolAttributeRules for ToolAttributes {
-    fn uncaptured(mut self) -> Self {
-        self.capture = false;
+    fn Uncaptured(mut self) -> Self {
+        self.Capture = false;
         self
     }
-    fn selfRecorded(mut self) -> Self {
-        self.selfRecorded = true;
+    fn SelfRecorded(mut self) -> Self {
+        self.SelfRecorded = true;
         self
     }
-    fn readOnlyRetry(mut self) -> Self {
-        self.retrySafety = Some(WorkflowRetrySafety::ReadOnly);
+    fn ReadOnlyRetry(mut self) -> Self {
+        self.RetrySafety = Some(WorkflowRetrySafety::ReadOnly);
         self
     }
-    fn gatesDelegatedEffect(&self, effect: &SideEffect) -> bool {
-        *effect != SideEffect::None && !self.selfRecorded
+    fn GatesDelegatedEffect(&self, Effect: &SideEffect) -> bool {
+        *Effect != SideEffect::None && !self.SelfRecorded
     }
-    fn gatesNodeEffect(&self, effect: &SideEffect) -> bool {
-        *effect != SideEffect::None && self.approval.kind != ToolApprovalKind::Never
+    fn GatesNodeEffect(&self, Effect: &SideEffect) -> bool {
+        *Effect != SideEffect::None && self.Approval.Kind != ToolApprovalKind::Never
     }
-    fn requireApproval(&self, name: &str, approved: &[String]) -> Result<()> {
-        if self.approval.kind != ToolApprovalKind::Always
-            || approved.iter().any(|approvedName| approvedName == name)
+    fn RequireApproval(&self, Name: &str, Approved: &[String]) -> Result<()> {
+        if self.Approval.Kind != ToolApprovalKind::Always
+            || Approved.iter().any(|ApprovedName| ApprovedName == Name)
         {
             return Ok(());
         }
-        let fault = self
-            .approval
-            .fault
+        let Fault = self
+            .Approval
+            .Fault
             .as_deref()
             .expect("an always-approved tool names its fault");
-        Err(Fault::new(fault, "This tool requires explicit approval").param("tool", name))
+        Err(Fault::New(Fault, "This tool requires explicit approval").Param("Tool", Name))
     }
-    fn requireDelegable(&self, name: &str) -> Result<()> {
-        if self.scope == ToolScope::Main {
-            return Err(Fault::new(
-                "agent.permission",
+    fn RequireDelegable(&self, Name: &str) -> Result<()> {
+        if self.Scope == ToolScope::Main {
+            return Err(Fault::New(
+                "Agent.Permission",
                 "This tool acts on main-Session state and cannot be granted to an Agent",
             )
-            .param("tool", name));
+            .Param("Tool", Name));
         }
         Ok(())
     }
@@ -122,55 +122,55 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn anAlwaysApprovedToolIsRefusedWithItsOwnFaultUnlessListed() {
-        let tool = alwaysApproved("command", "permission.execApproval", ToolScope::Both);
+    fn AnAlwaysApprovedToolIsRefusedWithItsOwnFaultUnlessListed() {
+        let Tool = AlwaysApproved("Command", "Permission.ExecApproval", ToolScope::Both);
         assert_eq!(
-            tool.requireApproval("Exec", &[]).unwrap_err().code,
-            "permission.execApproval"
+            Tool.RequireApproval("Exec", &[]).unwrap_err().Code,
+            "Permission.ExecApproval"
         );
-        tool.requireApproval("Exec", &["Exec".into()]).unwrap();
-        plain("Read").requireApproval("Read", &[]).unwrap();
+        Tool.RequireApproval("Exec", &["Exec".into()]).unwrap();
+        Plain("Read").RequireApproval("Read", &[]).unwrap();
     }
 
     #[test]
-    fn onlyMainScopedToolsAreWithheldFromAgents() {
-        let main = declared("skill", ToolApprovalKind::Never, ToolScope::Main);
+    fn OnlyMainScopedToolsAreWithheldFromAgents() {
+        let Main = Declared("skill", ToolApprovalKind::Never, ToolScope::Main);
         assert_eq!(
-            main.requireDelegable("Skill").unwrap_err().code,
-            "agent.permission"
+            Main.RequireDelegable("Skill").unwrap_err().Code,
+            "Agent.Permission"
         );
-        plain("Read").requireDelegable("Read").unwrap();
-        assert!(!main.clone().uncaptured().capture);
+        Plain("Read").RequireDelegable("Read").unwrap();
+        assert!(!Main.clone().Uncaptured().Capture);
     }
 
     #[test]
-    fn onlyEffectsWithoutAnOwnRecordAreGatedInDelegatedExecutions() {
-        let write = plain("Write");
-        assert!(write.gatesDelegatedEffect(&SideEffect::Reconcile));
-        assert!(!write.gatesDelegatedEffect(&SideEffect::None));
-        let control =
-            declared("agent.start", ToolApprovalKind::Effect, ToolScope::Both).selfRecorded();
-        assert!(!control.gatesDelegatedEffect(&SideEffect::Idempotent));
+    fn OnlyEffectsWithoutAnOwnRecordAreGatedInDelegatedExecutions() {
+        let Write = Plain("Write");
+        assert!(Write.GatesDelegatedEffect(&SideEffect::Reconcile));
+        assert!(!Write.GatesDelegatedEffect(&SideEffect::None));
+        let Control =
+            Declared("Agent.Start", ToolApprovalKind::Effect, ToolScope::Both).SelfRecorded();
+        assert!(!Control.GatesDelegatedEffect(&SideEffect::Idempotent));
     }
 
     #[test]
-    fn aNodeEffectIsGatedUnlessItsToolNeverNeedsApproval() {
-        let control =
-            declared("agent.start", ToolApprovalKind::Effect, ToolScope::Both).selfRecorded();
-        assert!(control.gatesNodeEffect(&SideEffect::Idempotent));
-        let research = declared("research.search", ToolApprovalKind::Never, ToolScope::Both)
-            .uncaptured()
-            .selfRecorded();
-        assert!(!research.gatesNodeEffect(&SideEffect::Reconcile));
-        assert!(!plain("Read").gatesNodeEffect(&SideEffect::None));
+    fn ANodeEffectIsGatedUnlessItsToolNeverNeedsApproval() {
+        let Control =
+            Declared("Agent.Start", ToolApprovalKind::Effect, ToolScope::Both).SelfRecorded();
+        assert!(Control.GatesNodeEffect(&SideEffect::Idempotent));
+        let Research = Declared("Research.Search", ToolApprovalKind::Never, ToolScope::Both)
+            .Uncaptured()
+            .SelfRecorded();
+        assert!(!Research.GatesNodeEffect(&SideEffect::Reconcile));
+        assert!(!Plain("Read").GatesNodeEffect(&SideEffect::None));
     }
 
     #[test]
-    fn onlyAnExplicitDeclarationAllowsRetry() {
-        assert_eq!(plain("Read").retrySafety, None);
-        assert_eq!(byEffect("mcp.read", &SideEffect::None).retrySafety, None);
+    fn OnlyAnExplicitDeclarationAllowsRetry() {
+        assert_eq!(Plain("Read").RetrySafety, None);
+        assert_eq!(ByEffect("Mcp.Read", &SideEffect::None).RetrySafety, None);
         assert_eq!(
-            plain("Read").readOnlyRetry().retrySafety,
+            Plain("Read").ReadOnlyRetry().RetrySafety,
             Some(WorkflowRetrySafety::ReadOnly)
         );
     }

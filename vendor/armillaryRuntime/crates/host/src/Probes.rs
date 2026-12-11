@@ -1,283 +1,282 @@
 use crate::*;
 use ArmillaryCore::{
-    ResourceScheduler,
     Gateway::{
-        GatewayConfigurationStore,
         Dispatch::{CapabilityDispatch, DriverInfo, ModelDispatch, ProbeDispatch},
-        Kinds,
+        GatewayConfigurationStore, Kinds,
         Ledger::*,
     },
+    ResourceScheduler,
 };
 use ArmillaryGateway::Dispatch::PreparedProbe;
 use async_trait::async_trait;
 
 struct ProbeDrivers {
-    models: Arc<ModelDrivers>,
-    capabilities: Arc<Capabilities>,
+    Models: Arc<ModelDrivers>,
+    Capabilities: Arc<Capabilities>,
 }
 #[async_trait]
 impl ProbeDispatch for ProbeDrivers {
-    fn quotaBounds(&self, instance: &BackendInstance) -> Result<Vec<QuotaBound>> {
-        if self.models.contains(&instance.driver) {
-            self.models.probeQuotaBounds(instance)
+    fn QuotaBounds(&self, Instance: &BackendInstance) -> Result<Vec<QuotaBound>> {
+        if self.Models.Contains(&Instance.Driver) {
+            self.Models.ProbeQuotaBounds(Instance)
         } else {
-            self.capabilities.probeQuotaBounds(instance)
+            self.Capabilities.ProbeQuotaBounds(Instance)
         }
     }
-    fn usage(&self, instance: &BackendInstance) -> Result<GatewayUsage> {
-        if self.models.contains(&instance.driver) {
-            self.models.probeUsage(instance)
+    fn Usage(&self, Instance: &BackendInstance) -> Result<GatewayUsage> {
+        if self.Models.Contains(&Instance.Driver) {
+            self.Models.ProbeUsage(Instance)
         } else {
-            self.capabilities.probeUsage(instance)
+            self.Capabilities.ProbeUsage(Instance)
         }
     }
-    fn scheduler(&self) -> Arc<ResourceScheduler> {
-        self.models.transport.scheduler.clone()
+    fn Scheduler(&self) -> Arc<ResourceScheduler> {
+        self.Models.Transport.Scheduler.clone()
     }
-    fn driverInfo(&self, id: &str) -> Result<DriverInfo> {
-        if self.models.contains(id) {
-            ModelDispatch::driverInfo(&*self.models, id)
+    fn DriverInfo(&self, Id: &str) -> Result<DriverInfo> {
+        if self.Models.Contains(Id) {
+            ModelDispatch::DriverInfo(&*self.Models, Id)
         } else {
-            CapabilityDispatch::driverInfo(&*self.capabilities, id)
+            CapabilityDispatch::DriverInfo(&*self.Capabilities, Id)
         }
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        if self.models.contains(&instance.driver) {
-            self.models.validateInstance(instance)
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        if self.Models.Contains(&Instance.Driver) {
+            self.Models.ValidateInstance(Instance)
         } else {
-            self.capabilities.validateInstance(instance)
+            self.Capabilities.ValidateInstance(Instance)
         }
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        if self.models.contains(&instance.driver) {
-            self.models.probe(instance).await
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        if self.Models.Contains(&Instance.Driver) {
+            self.Models.Probe(Instance).await
         } else {
-            self.capabilities.probe(instance).await
+            self.Capabilities.Probe(Instance).await
         }
     }
 }
 impl Host {
     /// A manual probe is the operator's explicit request: it needs no scheduled-probe
     /// opt-in and waits only for a running probe or a short gap after the last one.
-    pub(crate) async fn probeInstance(
+    pub(crate) async fn ProbeInstance(
         &self,
-        instance: &BackendInstance,
-        manual: bool,
+        Instance: &BackendInstance,
+        Manual: bool,
     ) -> Result<Value> {
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::cancelled());
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        let reference = VersionRef {
-            id: instance.id.clone(),
-            revision: instance.revision,
+        let Reference = VersionRef {
+            Id: Instance.Id.clone(),
+            Revision: Instance.Revision,
         };
-        let mut configured = self
-            .store
-            .gatewayInstancePolicy(&reference)
+        let mut Configured = self
+            .Store
+            .GatewayInstancePolicy(&Reference)
             .await?
             .ok_or_else(|| {
-                Fault::new(
-                    "gateway.probeDisabled",
+                Fault::New(
+                    "Gateway.ProbeDisabled",
                     "Probing requires an explicit instance policy",
                 )
             })?;
-        if manual && !configured.probe.as_ref().is_some_and(|probe| probe.enabled) {
+        if Manual && !Configured.Probe.as_ref().is_some_and(|Probe| Probe.Enabled) {
             // Admission needs an enabled probe; the store applies the manual gap, not this interval.
-            configured.probe = Some(GatewayProbePolicy {
-                enabled: true,
-                intervalSeconds: 60,
+            Configured.Probe = Some(GatewayProbePolicy {
+                Enabled: true,
+                IntervalSeconds: 60,
             });
         }
-        let consumer = if manual {
-            ArmillaryStore::MANUAL_PROBE_CONSUMER
+        let Consumer = if Manual {
+            ArmillaryStore::ManualProbeConsumer
         } else {
-            "host.probe"
+            "Host.Probe"
         };
-        let terms = ArmillaryGateway::RouteAdmission::fixedAdmission(
-            &reference,
-            Some(configured),
+        let Terms = ArmillaryGateway::RouteAdmission::FixedAdmission(
+            &Reference,
+            Some(Configured),
             ArmillaryGateway::RouteAdmission::FixedQueue {
-                maxQueueMs: 10000,
-                maxQueued: 16,
+                MaxQueueMs: 10000,
+                MaxQueued: 16,
             },
         );
-        let (policy, configured) = (terms.policy, terms.instancePolicy);
-        let backend = Arc::new(ProbeDrivers {
-            models: self.driver.clone(),
-            capabilities: self.capabilities.clone(),
+        let (Policy, Configured) = (Terms.Policy, Terms.InstancePolicy);
+        let Backend = Arc::new(ProbeDrivers {
+            Models: self.Driver.clone(),
+            Capabilities: self.Capabilities.clone(),
         });
-        let probe = PreparedProbe::admit(backend, instance, &policy, &configured, &self.shutdown)?;
-        let now = crate::MemoryIndexMaintenance::now();
-        let id = format!("probe:{}", ArmillaryCore::id());
-        let spec = CallSpec {
-            selectionId: None,
-            intent: GatewayCallIntent {
-                callId: id.clone(),
-                owner: GatewayCallOwner::Host(GatewayHostOwner {
-                    kind: "host".into(),
-                    operationId: id.clone(),
+        let Probe = PreparedProbe::Admit(Backend, Instance, &Policy, &Configured, &self.Shutdown)?;
+        let Now = crate::MemoryIndexMaintenance::Now();
+        let Id = format!("probe:{}", ArmillaryCore::Id());
+        let Spec = CallSpec {
+            SelectionId: None,
+            Intent: GatewayCallIntent {
+                CallId: Id.clone(),
+                Owner: GatewayCallOwner::Host(GatewayHostOwner {
+                    Kind: "Host".into(),
+                    OperationId: Id.clone(),
                 }),
-                consumer: consumer.into(),
-                purpose: GatewayPurpose::Probe,
-                requestDigest: probe.requestDigest().into(),
-                createdAtUnixMs: now,
-                executionFence: None,
+                Consumer: Consumer.into(),
+                Purpose: GatewayPurpose::Probe,
+                RequestDigest: Probe.RequestDigest().into(),
+                CreatedAtUnixMs: Now,
+                ExecutionFence: None,
             },
-            route: None,
-            fixedTarget: Some(probe.target().clone()),
+            Route: None,
+            FixedTarget: Some(Probe.Target().clone()),
         };
-        self.store.acceptGatewayCall(&spec).await?;
-        let decision = GatewayRouteDecision {
-            selectionId: None,
-            callId: id.clone(),
-            attemptId: format!("{id}:1"),
-            consumer: consumer.into(),
-            route: None,
-            policy: None,
-            target: probe.target().clone(),
-            instancePolicy: Some(VersionRef {
-                id: configured.id,
-                revision: configured.revision,
+        self.Store.AcceptGatewayCall(&Spec).await?;
+        let Decision = GatewayRouteDecision {
+            SelectionId: None,
+            CallId: Id.clone(),
+            AttemptId: format!("{Id}:1"),
+            Consumer: Consumer.into(),
+            Route: None,
+            Policy: None,
+            Target: Probe.Target().clone(),
+            InstancePolicy: Some(VersionRef {
+                Id: Configured.Id,
+                Revision: Configured.Revision,
             }),
-            selectionOrdinal: 0,
-            candidates: vec![GatewayCandidateDecision {
-                candidateId: "fixed".into(),
-                state: GatewayCandidateState::Selected,
-                reason: None,
+            SelectionOrdinal: 0,
+            Candidates: vec![GatewayCandidateDecision {
+                CandidateId: "fixed".into(),
+                State: GatewayCandidateState::Selected,
+                Reason: None,
             }],
-            decidedAtUnixMs: now,
+            DecidedAtUnixMs: Now,
         };
-        let estimates = quotaEstimates(
-            &self.store.gatewayQuotaRequirements(&decision).await?,
-            &probe.quotaBounds()?,
+        let Estimates = QuotaEstimates(
+            &self.Store.GatewayQuotaRequirements(&Decision).await?,
+            &Probe.QuotaBounds()?,
         )?;
-        let attempt = self
-            .store
-            .prepareGatewayAttempt(&Admission {
-                decision,
-                effectiveRequestDigest: Some(probe.requestDigest().into()),
-                estimates,
-                bound: Some(Default::default()),
-                execution: None,
+        let Attempt = self
+            .Store
+            .PrepareGatewayAttempt(&Admission {
+                Decision,
+                EffectiveRequestDigest: Some(Probe.RequestDigest().into()),
+                Estimates,
+                Bound: Some(Default::default()),
+                Execution: None,
             })
             .await?;
-        let observation = probe
-            .invoke(Arc::new(self.store.clone()), &attempt.attemptId)
+        let Observation = Probe
+            .Invoke(Arc::new(self.Store.clone()), &Attempt.AttemptId)
             .await?;
-        if let Some(listed) = observation["models"].as_array() {
-            let models: Vec<String> = listed
+        if let Some(Listed) = Observation["Models"].as_array() {
+            let Models: Vec<String> = Listed
                 .iter()
-                .filter_map(|model| model.as_str())
-                .filter(|model| !model.is_empty() && model.len() <= 256)
+                .filter_map(|Model| Model.as_str())
+                .filter(|Model| !Model.is_empty() && Model.len() <= 256)
                 .take(256)
                 .map(String::from)
                 .collect();
-            let mut details = observation
-                .get("modelDetails")
-                .map(|value| {
+            let mut Details = Observation
+                .get("ModelDetails")
+                .map(|Value| {
                     serde_json::from_value::<
                         std::collections::BTreeMap<String, GatewayDiscoveredModel>,
-                    >(value.clone())
+                    >(Value.clone())
                     .map_err(|_| {
-                        Fault::new("model.nativeResponse", "Invalid model catalog metadata")
+                        Fault::New("Model.NativeResponse", "Invalid model catalog metadata")
                     })
                 })
                 .transpose()?;
-            if let Some(details) = &mut details {
-                details.retain(|id, _| models.contains(id));
+            if let Some(Details) = &mut Details {
+                Details.retain(|Id, _| Models.contains(Id));
             }
-            self.store
-                .recordProbedModels(
-                    &reference,
-                    models,
-                    details,
-                    observation
-                        .get("modelCapabilities")
-                        .filter(|value| value.is_object())
+            self.Store
+                .RecordProbedModels(
+                    &Reference,
+                    Models,
+                    Details,
+                    Observation
+                        .get("ModelCapabilities")
+                        .filter(|Value| Value.is_object())
                         .cloned(),
-                    crate::MemoryIndexMaintenance::now(),
+                    crate::MemoryIndexMaintenance::Now(),
                 )
                 .await?;
         }
-        Ok(observation)
+        Ok(Observation)
     }
-    pub(crate) fn startProbes(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        let intervals = self.config.intervals;
-        self.tasks.spawn(async move {
-            let mut timer = tokio::time::interval(crate::WakeTimers::period(intervals.probeMs));
-            timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    pub(crate) fn StartProbes(self: &Arc<Self>) {
+        let Weak = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        let Intervals = self.Config.Intervals;
+        self.Tasks.spawn(async move {
+            let mut Timer = tokio::time::interval(crate::WakeTimers::Period(Intervals.ProbeMs));
+            Timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                tokio::select! { biased; _ = shutdown.cancelled() => break, _ = timer.tick() => {} }
-                let Some(host) = weak.upgrade() else { break };
-                if let Err(error) = host.probeDueInstances().await {
-                    eprintln!("Gateway probe scheduler: {}", error.code);
+                tokio::select! { biased; _ = Shutdown.cancelled() => break, _ = Timer.tick() => {} }
+                let Some(Host) = Weak.upgrade() else { break };
+                if let Err(Error) = Host.ProbeDueInstances().await {
+                    eprintln!("Gateway probe scheduler: {}", Error.Code);
                 }
             }
         });
     }
-    async fn probeDueInstances(&self) -> Result<()> {
-        let mut afterId = None;
+    async fn ProbeDueInstances(&self) -> Result<()> {
+        let mut AfterId = None;
         loop {
-            let page = self
-                .store
-                .gatewayConfigurations(&GatewayConfigListRequest {
-                    kind: Kinds::INSTANCE_POLICIES.into(),
-                    afterId,
-                    limit: 200,
+            let Page = self
+                .Store
+                .GatewayConfigurations(&GatewayConfigListRequest {
+                    Kind: Kinds::InstancePolicies.into(),
+                    AfterId,
+                    Limit: 200,
                 })
                 .await?;
-            for entry in page.items {
-                let GatewayConfiguration::InstancePolicies(policy) = entry else {
+            for Entry in Page.Items {
+                let GatewayConfiguration::InstancePolicies(Policy) = Entry else {
                     continue;
                 };
-                let Some(probe) = policy
-                    .value
-                    .probe
+                let Some(Probe) = Policy
+                    .Value
+                    .Probe
                     .as_ref()
-                    .filter(|value| value.enabled && policy.value.enabled)
+                    .filter(|Value| Value.Enabled && Policy.Value.Enabled)
                 else {
                     continue;
                 };
-                if self.shutdown.is_cancelled() {
+                if self.Shutdown.is_cancelled() {
                     return Ok(());
                 }
-                let now = crate::MemoryIndexMaintenance::now();
-                let health = self
-                    .store
-                    .gatewayHealth(&policy.value.instance, now)
+                let Now = crate::MemoryIndexMaintenance::Now();
+                let Health = self
+                    .Store
+                    .GatewayHealth(&Policy.Value.Instance, Now)
                     .await?;
-                if health.state.probe.is_some()
-                    || health.cooldownUntilMs.is_some_and(|until| until > now)
-                    || health
-                        .state
-                        .lastProbeAtMs
-                        .is_some_and(|last| now < last.saturating_add(probe.intervalSeconds * 1000))
+                if Health.State.Probe.is_some()
+                    || Health.CooldownUntilMs.is_some_and(|Until| Until > Now)
+                    || Health
+                        .State
+                        .LastProbeAtMs
+                        .is_some_and(|Last| Now < Last.saturating_add(Probe.IntervalSeconds * 1000))
                 {
                     continue;
                 }
                 // Both manual and scheduled checks enter the same durable interval gate.
-                if let Err(error) = self
-                    .probeVersion(
-                        &policy.value.instance.id,
-                        policy.value.instance.revision,
+                if let Err(Error) = self
+                    .ProbeVersion(
+                        &Policy.Value.Instance.Id,
+                        Policy.Value.Instance.Revision,
                         false,
                     )
                     .await
                     && !matches!(
-                        error.code.as_str(),
-                        "gateway.probeInterval" | "gateway.cooldown" | "run.cancelled"
+                        Error.Code.as_str(),
+                        "Gateway.ProbeInterval" | "Gateway.Cooldown" | "Run.Cancelled"
                     )
                 {
                     eprintln!(
                         "Gateway instance probe {}: {}",
-                        policy.value.instance.id, error.code
+                        Policy.Value.Instance.Id, Error.Code
                     );
                 }
             }
-            afterId = page.nextId;
-            if afterId.is_none() {
+            AfterId = Page.NextId;
+            if AfterId.is_none() {
                 return Ok(());
             }
         }

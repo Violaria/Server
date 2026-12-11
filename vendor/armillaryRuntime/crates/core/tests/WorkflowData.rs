@@ -8,7 +8,7 @@ use tokio::sync::Mutex;
 struct Idle;
 #[async_trait]
 impl ReadinessWatch for Idle {
-    async fn changed(&mut self) {
+    async fn Changed(&mut self) {
         std::future::pending().await
     }
 }
@@ -16,101 +16,101 @@ impl ReadinessWatch for Idle {
 struct MemoryJournal(Mutex<Vec<Value>>);
 #[async_trait]
 impl WorkflowJournal for MemoryJournal {
-    async fn steps(&self) -> Result<Vec<WorkflowStepRun>> {
+    async fn Steps(&self) -> Result<Vec<WorkflowStepRun>> {
         Ok(vec![])
     }
-    async fn ready(&self) -> Result<bool> {
+    async fn Ready(&self) -> Result<bool> {
         Ok(true)
     }
-    async fn watch(&self) -> Result<Box<dyn ReadinessWatch>> {
+    async fn Watch(&self) -> Result<Box<dyn ReadinessWatch>> {
         Ok(Box::new(Idle))
     }
-    async fn begin(
+    async fn Begin(
         &self,
-        path: &str,
-        node: &WorkflowNode,
-        input: &Value,
+        Path: &str,
+        Node: &WorkflowNode,
+        Input: &Value,
         _: bool,
     ) -> Result<WorkflowStepRun> {
-        self.0.lock().await.push(json!({"path":path,"input":input}));
-        Ok(serde_json::from_value(json!({"nodeId":node.id,"stepPath":path,"attempt":1,"state":"running","input":input,"startedAt":"now","updatedAt":"now"})).unwrap())
+        self.0.lock().await.push(json!({"Path":Path,"Input":Input}));
+        Ok(serde_json::from_value(json!({"NodeId":Node.Id,"StepPath":Path,"Attempt":1,"State":"Running","Input":Input,"StartedAt":"now","UpdatedAt":"now"})).unwrap())
     }
-    async fn finish(&self, _: &str, _: u64, _: &Result<Value>) -> Result<()> {
+    async fn Finish(&self, _: &str, _: u64, _: &Result<Value>) -> Result<()> {
         Ok(())
     }
-    async fn interruptRunning(&self) -> Result<()> {
+    async fn InterruptRunning(&self) -> Result<()> {
         Ok(())
     }
 }
-fn context() -> SessionContext {
+fn Context() -> SessionContext {
     SessionContext {
-        worktreeId: None,
-        sessionId: "s".into(),
-        runId: "r".into(),
-        workspaceId: "w".into(),
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        control: Arc::new(Control::default()),
-        snapshot: serde_json::from_str(include_str!("../../../fixtures/agents/session.json"))
+        WorktreeId: None,
+        SessionId: "s".into(),
+        RunId: "r".into(),
+        WorkspaceId: "w".into(),
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        Control: Arc::new(Control::default()),
+        Snapshot: serde_json::from_str(include_str!("../../../fixtures/agents/session.json"))
             .unwrap(),
     }
 }
-fn definition(kind: &str, config: Value, input: Value) -> WorkflowDefinition {
-    serde_json::from_value(json!({"id":"data","revision":1,"inputSchema":{},"outputSchema":{},
-        "nodes":[{"id":"check","kind":kind,"config":config,"input":input,"dependsOn":[],"timeoutSeconds":10,"maxAttempts":1}],
-        "output":{"$step":"check","pointer":""},"maxConcurrent":1,"timeoutSeconds":30})).unwrap()
+fn Definition(Kind: &str, Config: Value, Input: Value) -> WorkflowDefinition {
+    serde_json::from_value(json!({"Id":"data","Revision":1,"InputSchema":{},"OutputSchema":{},
+        "Nodes":[{"Id":"check","Kind":Kind,"Config":Config,"Input":Input,"DependsOn":[],"TimeoutSeconds":10,"MaxAttempts":1}],
+        "Output":{"$Step":"check","Pointer":""},"MaxConcurrent":1,"TimeoutSeconds":30})).unwrap()
 }
-async fn execute(definition: &WorkflowDefinition) -> Result<Value> {
-    Registry::new(vec![])
+async fn Execute(Definition: &WorkflowDefinition) -> Result<Value> {
+    Registry::New(vec![])
         .unwrap()
-        .execute(
-            &context(),
-            "job",
-            definition,
+        .Execute(
+            &Context(),
+            "Job",
+            Definition,
             &json!({}),
             Arc::new(MemoryJournal::default()),
         )
         .await
 }
 #[tokio::test]
-async fn stateMergeUsesTheSameDefinitionFromRustAndJson() {
-    let literal =
-        json!({"base":{"prior":1,"replace":1},"patches":[{"replace":2,"a":3},{"a":3,"b":4}]});
-    let document = definition("mergeState", json!({}), literal);
-    let registry = Registry::new(vec![]).unwrap();
-    let mut builder = WorkflowBuilder::new(
+async fn StateMergeUsesTheSameDefinitionFromRustAndJson() {
+    let Literal =
+        json!({"Base":{"prior":1,"replace":1},"Patches":[{"replace":2,"a":3},{"a":3,"b":4}]});
+    let Document = Definition("MergeState", json!({}), Literal);
+    let Registry = Registry::New(vec![]).unwrap();
+    let mut Builder = WorkflowBuilder::New(
         VersionRef {
-            id: document.id.clone(),
-            revision: document.revision,
+            Id: Document.Id.clone(),
+            Revision: Document.Revision,
         },
-        document.inputSchema.clone(),
-        document.outputSchema.clone(),
+        Document.InputSchema.clone(),
+        Document.OutputSchema.clone(),
         1,
         30,
     );
-    builder.node(document.nodes[0].clone()).unwrap();
-    let built = builder
-        .finish(WorkflowBuilder::step("check", "").unwrap(), &registry)
+    Builder.Node(Document.Nodes[0].clone()).unwrap();
+    let Built = Builder
+        .Finish(WorkflowBuilder::Step("check", "").unwrap(), &Registry)
         .unwrap();
-    assert_eq!(built, document);
+    assert_eq!(Built, Document);
     assert_eq!(
-        execute(&built).await.unwrap(),
+        Execute(&Built).await.unwrap(),
         json!({"prior":1,"replace":2,"a":3,"b":4})
     );
-    assert!(WorkflowBuilder::input("/invalid~x").is_err());
-    let conflict = definition(
-        "mergeState",
+    assert!(WorkflowBuilder::Input("/invalid~x").is_err());
+    let Conflict = Definition(
+        "MergeState",
         json!({}),
-        json!({"patches":[{"value":1},{"value":2}]}),
+        json!({"Patches":[{"Value":1},{"Value":2}]}),
     );
     assert_eq!(
-        execute(&conflict).await.unwrap_err().code,
-        "workflow.stateConflict"
+        Execute(&Conflict).await.unwrap_err().Code,
+        "Workflow.StateConflict"
     );
 }
 
-fn conditionalDelivery() -> WorkflowDefinition {
+fn ConditionalDelivery() -> WorkflowDefinition {
     serde_json::from_str(include_str!(
         "../../../fixtures/workflows/conditionalDelivery.json"
     ))
@@ -118,249 +118,249 @@ fn conditionalDelivery() -> WorkflowDefinition {
 }
 
 #[tokio::test]
-async fn conditionalDeliveryPreservesOrderDataAndConditionEdges() {
-    let document = conditionalDelivery();
-    let registry = Registry::new(vec![]).unwrap();
-    let mut builder = WorkflowBuilder::new(
+async fn ConditionalDeliveryPreservesOrderDataAndConditionEdges() {
+    let Document = ConditionalDelivery();
+    let Registry = Registry::New(vec![]).unwrap();
+    let mut Builder = WorkflowBuilder::New(
         VersionRef {
-            id: document.id.clone(),
-            revision: 1,
+            Id: Document.Id.clone(),
+            Revision: 1,
         },
-        document.inputSchema.clone(),
-        document.outputSchema.clone(),
+        Document.InputSchema.clone(),
+        Document.OutputSchema.clone(),
         2,
         30,
     );
-    for mut node in document.nodes.clone() {
-        if node.id == "deliver" {
-            node.dependsOn = vec!["checkpoint".into()];
-            node.input = WorkflowBuilder::step("content", "/title").unwrap();
-            node.when = Some(WorkflowBuilder::step("approval", "").unwrap());
+    for mut Node in Document.Nodes.clone() {
+        if Node.Id == "deliver" {
+            Node.DependsOn = vec!["checkpoint".into()];
+            Node.Input = WorkflowBuilder::Step("content", "/Title").unwrap();
+            Node.When = Some(WorkflowBuilder::Step("Approval", "").unwrap());
         }
-        builder.node(node).unwrap();
+        Builder.Node(Node).unwrap();
     }
-    let built = builder
-        .finish(WorkflowBuilder::step("deliver", "").unwrap(), &registry)
+    let Built = Builder
+        .Finish(WorkflowBuilder::Step("deliver", "").unwrap(), &Registry)
         .unwrap();
-    assert_eq!(built, document);
-    let graph = registry.validate(&built, None).unwrap();
+    assert_eq!(Built, Document);
+    let Graph = Registry.Validate(&Built, None).unwrap();
     assert_eq!(
-        json!(graph.dependencies),
+        json!(Graph.Dependencies),
         json!({
-            "approval": [], "checkpoint": [], "content": [],
-            "deliver": ["approval", "checkpoint", "content"]
+            "Approval": [], "checkpoint": [], "Content": [],
+            "deliver": ["Approval", "checkpoint", "content"]
         })
     );
-    for (approved, expected) in [(true, json!("Draft")), (false, Value::Null)] {
-        let input = json!({"approved":approved, "title":"Draft"});
-        let result = registry
-            .execute(
-                &context(),
-                "job",
-                &built,
-                &input,
+    for (Approved, Expected) in [(true, json!("Draft")), (false, Value::Null)] {
+        let Input = json!({"Approved":Approved, "Title":"Draft"});
+        let Result = Registry
+            .Execute(
+                &Context(),
+                "Job",
+                &Built,
+                &Input,
                 Arc::new(MemoryJournal::default()),
             )
             .await
             .unwrap();
-        assert_eq!(result, expected);
+        assert_eq!(Result, Expected);
     }
 }
 
 #[test]
-fn invalidMappingLocatesTheNodeAndNestedField() {
-    let mut document = conditionalDelivery();
-    document.nodes[0].input = json!({"a/b~c": [{"$input": "invalid"}]});
-    let error = graph(&document).err().unwrap();
-    assert_eq!(error.code, "workflow.pointer");
-    assert_eq!(error.params["node"], "deliver");
-    assert_eq!(error.params["path"], "/nodes/0/input/a~1b~0c/0");
-    let value = json!(document);
+fn InvalidMappingLocatesTheNodeAndNestedField() {
+    let mut Document = ConditionalDelivery();
+    Document.Nodes[0].Input = json!({"a/b~c": [{"$Input": "Invalid"}]});
+    let Error = Graph(&Document).err().unwrap();
+    assert_eq!(Error.Code, "Workflow.Pointer");
+    assert_eq!(Error.Params["node"], "deliver");
+    assert_eq!(Error.Params["Path"], "/nodes/0/input/a~1b~0c/0");
+    let Value = json!(Document);
     assert_eq!(
-        value.pointer(error.params["path"].as_str().unwrap()),
-        Some(&document.nodes[0].input["a/b~c"][0])
+        Value.pointer(Error.Params["Path"].as_str().unwrap()),
+        Some(&Document.Nodes[0].Input["a/b~c"][0])
     );
 }
 
 #[tokio::test]
-async fn reviewResultIsValidatedBeforeBecomingData() {
-    let config = json!({"schema":{"type":"object","properties":{"approved":{"type":"boolean"}},"required":["approved"],"additionalProperties":false}});
-    let accepted = definition(
-        "validateResult",
-        config.clone(),
-        json!({"kind":"jsonText","text":"{\"approved\":false}"}),
+async fn ReviewResultIsValidatedBeforeBecomingData() {
+    let Config = json!({"Schema":{"type":"object","properties":{"Approved":{"type":"boolean"}},"required":["Approved"],"additionalProperties":false}});
+    let Accepted = Definition(
+        "ValidateResult",
+        Config.clone(),
+        json!({"Kind":"JsonText","Text":"{\"Approved\":false}"}),
     );
-    assert_eq!(execute(&accepted).await.unwrap(), json!({"approved":false}));
-    let invalid = definition(
-        "validateResult",
-        config,
-        json!({"kind":"jsonText","text":"{\"approved\":\"false\"}"}),
+    assert_eq!(Execute(&Accepted).await.unwrap(), json!({"Approved":false}));
+    let Invalid = Definition(
+        "ValidateResult",
+        Config,
+        json!({"Kind":"JsonText","Text":"{\"Approved\":\"false\"}"}),
     );
     assert_eq!(
-        execute(&invalid).await.unwrap_err().code,
-        "workflow.nodeOutput"
+        Execute(&Invalid).await.unwrap_err().Code,
+        "Workflow.NodeOutput"
     );
 }
 #[tokio::test]
-async fn ambiguousJsonIsNeverRepaired() {
-    for text in [
-        "{\"approved\":false,\"approved\":true}",
+async fn AmbiguousJsonIsNeverRepaired() {
+    for Text in [
+        "{\"Approved\":false,\"Approved\":true}",
         "```json\n{}\n```",
         "{} trailing",
         "{} {}",
-        "{\"value\":",
+        "{\"Value\":",
     ] {
-        let flow = definition(
-            "validateResult",
-            json!({"schema":{}}),
-            json!({"kind":"jsonText","text":text}),
+        let Flow = Definition(
+            "ValidateResult",
+            json!({"Schema":{}}),
+            json!({"Kind":"JsonText","Text":Text}),
         );
         assert_eq!(
-            execute(&flow).await.unwrap_err().code,
-            "workflow.resultJson",
-            "{text}"
+            Execute(&Flow).await.unwrap_err().Code,
+            "Workflow.ResultJson",
+            "{Text}"
         );
     }
 }
 #[tokio::test]
-async fn nullIsAValidExplicitResult() {
-    let flow = definition(
-        "validateResult",
-        json!({"schema":{"type":"null"}}),
-        json!({"kind":"value","value":null}),
+async fn NullIsAValidExplicitResult() {
+    let Flow = Definition(
+        "ValidateResult",
+        json!({"Schema":{"type":"null"}}),
+        json!({"Kind":"Value","Value":null}),
     );
-    assert_eq!(execute(&flow).await.unwrap(), Value::Null);
+    assert_eq!(Execute(&Flow).await.unwrap(), Value::Null);
 }
 #[tokio::test]
-async fn templateRequiresExplicitJsonSerialization() {
-    let expression = json!({"kind":"template","arguments":[{"kind":"literal","value":"Review: "},{"kind":"json","arguments":[{"kind":"input","pointer":""}]}]});
-    let flow = definition(
-        "transform",
-        json!({"inputSchema":{},"outputSchema":{"type":"string"},"expression":expression}),
-        json!({"approved":false}),
+async fn TemplateRequiresExplicitJsonSerialization() {
+    let Expression = json!({"Kind":"Template","Arguments":[{"Kind":"Literal","Value":"Review: "},{"Kind":"Json","Arguments":[{"Kind":"Input","Pointer":""}]}]});
+    let Flow = Definition(
+        "Transform",
+        json!({"InputSchema":{},"OutputSchema":{"type":"string"},"Expression":Expression}),
+        json!({"Approved":false}),
     );
     assert_eq!(
-        execute(&flow).await.unwrap(),
-        json!("Review: {\"approved\":false}")
+        Execute(&Flow).await.unwrap(),
+        json!("Review: {\"Approved\":false}")
     );
-    let invalid = definition(
-        "transform",
-        json!({"inputSchema":{},"outputSchema":{},"expression":{"kind":"template","arguments":[{"kind":"literal","value":false}]}}),
+    let Invalid = Definition(
+        "Transform",
+        json!({"InputSchema":{},"OutputSchema":{},"Expression":{"Kind":"Template","Arguments":[{"Kind":"Literal","Value":false}]}}),
         json!({}),
     );
     assert_eq!(
-        execute(&invalid).await.unwrap_err().code,
-        "workflow.expression"
+        Execute(&Invalid).await.unwrap_err().Code,
+        "Workflow.Expression"
     );
 }
 #[tokio::test]
-async fn missingInputAndObjectKeyMismatchFailExplicitly() {
-    let missing = definition(
-        "transform",
-        json!({"inputSchema":{},"outputSchema":{},"expression":{"kind":"input","pointer":"/missing"}}),
+async fn MissingInputAndObjectKeyMismatchFailExplicitly() {
+    let Missing = Definition(
+        "Transform",
+        json!({"InputSchema":{},"OutputSchema":{},"Expression":{"Kind":"Input","Pointer":"/missing"}}),
         json!({}),
     );
     assert_eq!(
-        execute(&missing).await.unwrap_err().code,
-        "workflow.expression"
+        Execute(&Missing).await.unwrap_err().Code,
+        "Workflow.Expression"
     );
-    let invalid = definition(
-        "transform",
-        json!({"inputSchema":{},"outputSchema":{},"expression":{"kind":"object","keys":["approved"],"arguments":[]}}),
+    let Invalid = Definition(
+        "Transform",
+        json!({"InputSchema":{},"OutputSchema":{},"Expression":{"Kind":"object","Keys":["Approved"],"Arguments":[]}}),
         json!({}),
     );
     assert_eq!(
-        execute(&invalid).await.unwrap_err().code,
-        "workflow.expression"
+        Execute(&Invalid).await.unwrap_err().Code,
+        "Workflow.Expression"
     );
 }
 #[test]
-fn expressionDepthAndKnownPortMismatchFailBeforeDispatch() {
-    let mut expression = json!({"kind":"literal","value":true});
+fn ExpressionDepthAndKnownPortMismatchFailBeforeDispatch() {
+    let mut Expression = json!({"Kind":"Literal","Value":true});
     for _ in 0..18 {
-        expression = json!({"kind":"not","arguments":[expression]});
+        Expression = json!({"Kind":"Not","Arguments":[Expression]});
     }
-    let flow = definition(
-        "transform",
-        json!({"expression":expression,"inputSchema":{},"outputSchema":{}}),
+    let Flow = Definition(
+        "Transform",
+        json!({"Expression":Expression,"InputSchema":{},"OutputSchema":{}}),
         json!({}),
     );
     assert_eq!(
-        Registry::new(vec![])
+        Registry::New(vec![])
             .unwrap()
-            .validate(&flow, None)
+            .Validate(&Flow, None)
             .err()
             .unwrap()
-            .code,
-        "workflow.expressionLimit"
+            .Code,
+        "Workflow.ExpressionLimit"
     );
-    let mismatch = definition(
-        "transform",
-        json!({"expression":{"kind":"input","pointer":""},"inputSchema":{"type":"string"},"outputSchema":{}}),
+    let Mismatch = Definition(
+        "Transform",
+        json!({"Expression":{"Kind":"Input","Pointer":""},"InputSchema":{"type":"string"},"OutputSchema":{}}),
         json!(42),
     );
     assert_eq!(
-        Registry::new(vec![])
+        Registry::New(vec![])
             .unwrap()
-            .validate(&mismatch, None)
+            .Validate(&Mismatch, None)
             .err()
             .unwrap()
-            .code,
-        "workflow.portType"
+            .Code,
+        "Workflow.PortType"
     );
 }
 
 #[test]
-fn readOnlyEffectsDoNotImplicitlyGrantRetryAuthority() {
-    let mut flow = definition(
-        "validateResult",
-        json!({"schema":{}}),
-        json!({"kind":"value","value":null}),
+fn ReadOnlyEffectsDoNotImplicitlyGrantRetryAuthority() {
+    let mut Flow = Definition(
+        "ValidateResult",
+        json!({"Schema":{}}),
+        json!({"Kind":"Value","Value":null}),
     );
-    flow.nodes[0].failurePolicy = Some(serde_json::from_value(json!({"mode":"retry","retryOn":["upstream"],"initialDelayMilliseconds":1,"maxDelayMilliseconds":10})).unwrap());
+    Flow.Nodes[0].FailurePolicy = Some(serde_json::from_value(json!({"Mode":"Retry","RetryOn":["Upstream"],"InitialDelayMilliseconds":1,"MaxDelayMilliseconds":10})).unwrap());
     assert_eq!(
-        Registry::new(vec![])
+        Registry::New(vec![])
             .unwrap()
-            .validate(&flow, None)
+            .Validate(&Flow, None)
             .err()
             .unwrap()
-            .code,
-        "workflow.retryPolicy"
+            .Code,
+        "Workflow.RetryPolicy"
     );
 }
 
 #[test]
-fn loopPlanningRejectsProductExpansionAndRecursion() {
-    let registry = Registry::new(vec![]).unwrap();
-    let leaf = definition(
-        "validateResult",
-        json!({"schema":{}}),
-        json!({"kind":"value","value":null}),
+fn LoopPlanningRejectsProductExpansionAndRecursion() {
+    let Registry = Registry::New(vec![]).unwrap();
+    let Leaf = Definition(
+        "ValidateResult",
+        json!({"Schema":{}}),
+        json!({"Kind":"Value","Value":null}),
     );
-    let mut body = leaf.clone();
-    body.id = "body".into();
-    let mut extra = body.nodes[0].clone();
-    extra.id = "extra".into();
-    body.nodes.push(extra);
-    let mut root = definition(
-        "loop",
-        json!({"workflow":"body","maxIterations":16,"stateSchema":{}}),
+    let mut Body = Leaf.clone();
+    Body.Id = "body".into();
+    let mut Extra = Body.Nodes[0].clone();
+    Extra.Id = "extra".into();
+    Body.Nodes.push(Extra);
+    let mut Root = Definition(
+        "Loop",
+        json!({"Workflow":"body","MaxIterations":16,"StateSchema":{}}),
         json!(null),
     );
-    root.id = "root".into();
-    let mut context = context();
-    context.snapshot.workflowDefinitions =
-        Some(std::collections::BTreeMap::from([("body".into(), body)]));
+    Root.Id = "root".into();
+    let mut Context = Context();
+    Context.Snapshot.WorkflowDefinitions =
+        Some(std::collections::BTreeMap::from([("body".into(), Body)]));
     assert_eq!(
-        registry.plan(&root, &context.snapshot).err().unwrap().code,
-        "workflow.expansionLimit"
+        Registry.Plan(&Root, &Context.Snapshot).err().unwrap().Code,
+        "Workflow.ExpansionLimit"
     );
-    context.snapshot.workflowDefinitions = Some(std::collections::BTreeMap::from([(
+    Context.Snapshot.WorkflowDefinitions = Some(std::collections::BTreeMap::from([(
         "body".into(),
-        root.clone(),
+        Root.clone(),
     )]));
     assert_eq!(
-        registry.plan(&root, &context.snapshot).err().unwrap().code,
-        "workflow.recursion"
+        Registry.Plan(&Root, &Context.Snapshot).err().unwrap().Code,
+        "Workflow.Recursion"
     );
 }

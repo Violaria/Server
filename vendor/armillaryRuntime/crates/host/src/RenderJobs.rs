@@ -6,228 +6,228 @@ use ArmillaryCore::{
 use ArmillaryDrivers::ComfyUi::ComfyUi;
 use async_trait::async_trait;
 
-const KIND: &str = "mediaRender";
-const QUERY_INTERVAL: Duration = Duration::from_secs(1);
+const Kind: &str = "MediaRender";
+const QueryInterval: Duration = Duration::from_secs(1);
 
 pub(crate) struct RenderJob {
-    pub capabilities: Arc<CapabilityRouting::Capabilities>,
-    pub driver: Arc<ComfyUi>,
-    pub store: Store,
+    pub Capabilities: Arc<CapabilityRouting::Capabilities>,
+    pub Driver: Arc<ComfyUi>,
+    pub Store: Store,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct Binding {
-    remoteId: String,
-    resolved: ResolvedCapability,
-    body: Value,
+    RemoteId: String,
+    Resolved: ResolvedCapability,
+    Body: Value,
 }
 
-fn invalidBinding() -> Fault {
-    Fault::new(
-        "render.binding",
+fn InvalidBinding() -> Fault {
+    Fault::New(
+        "Render.Binding",
         "The approved rendering binding is unavailable or invalid",
     )
 }
 
-fn binding(context: &JobContext) -> Result<Binding> {
-    let value = &context.binding.as_ref().ok_or_else(invalidBinding)?.value;
-    let parsed: Binding = serde_json::from_value(value.clone()).map_err(|_| invalidBinding())?;
-    let id = uuid::Uuid::parse_str(&parsed.remoteId).map_err(|_| invalidBinding())?;
-    if id.to_string() != parsed.remoteId {
-        return Err(invalidBinding());
+fn Binding(Context: &JobContext) -> Result<Binding> {
+    let Value = &Context.Binding.as_ref().ok_or_else(InvalidBinding)?.Value;
+    let Parsed: Binding = serde_json::from_value(Value.clone()).map_err(|_| InvalidBinding())?;
+    let Id = uuid::Uuid::parse_str(&Parsed.RemoteId).map_err(|_| InvalidBinding())?;
+    if Id.to_string() != Parsed.RemoteId {
+        return Err(InvalidBinding());
     }
-    Ok(parsed)
+    Ok(Parsed)
 }
 
 /// ComfyUI coerces typed graph inputs such as CFG from 1 to 1.0.
-fn sameGraph(approved: &Value, reported: &Value) -> bool {
-    match (approved, reported) {
-        (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .all(|(key, value)| b.get(key).is_some_and(|other| sameGraph(value, other)))
+fn SameGraph(Approved: &Value, Reported: &Value) -> bool {
+    match (Approved, Reported) {
+        (Value::Object(A), Value::Object(B)) => {
+            A.len() == B.len()
+                && A.iter()
+                    .all(|(Key, Value)| B.get(Key).is_some_and(|Other| SameGraph(Value, Other)))
         }
-        (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| sameGraph(a, b))
+        (Value::Array(A), Value::Array(B)) => {
+            A.len() == B.len() && A.iter().zip(B).all(|(A, B)| SameGraph(A, B))
         }
-        (Value::Number(a), Value::Number(b)) if a.is_f64() != b.is_f64() => {
-            let (float, integer) = if a.is_f64() { (a, b) } else { (b, a) };
-            let integer = integer
+        (Value::Number(A), Value::Number(B)) if A.is_f64() != B.is_f64() => {
+            let (Float, Integer) = if A.is_f64() { (A, B) } else { (B, A) };
+            let Integer = Integer
                 .as_i64()
                 .map(i128::from)
-                .or_else(|| integer.as_u64().map(i128::from));
+                .or_else(|| Integer.as_u64().map(i128::from));
             // Keep the original integer exact, including seeds above 2^53. The
             // float-to-i128 cast cannot alias an i64 or u64 when it saturates.
-            float
+            Float
                 .as_f64()
-                .filter(|value| value.fract() == 0.0)
-                .is_some_and(|value| Some(value as i128) == integer)
+                .filter(|Value| Value.fract() == 0.0)
+                .is_some_and(|Value| Some(Value as i128) == Integer)
         }
-        _ => approved == reported,
+        _ => Approved == Reported,
     }
 }
 
-fn now() -> u64 {
+fn Now() -> u64 {
     chrono::Utc::now().timestamp_millis().max(0) as u64
 }
 
-fn failed(code: &str) -> JobOutcome {
+fn Failed(Code: &str) -> JobOutcome {
     JobOutcome {
-        content: json!({"code":code}),
-        isError: true,
-        artifacts: vec![],
-        receipt: None,
+        Content: json!({"Code":Code}),
+        IsError: true,
+        Artifacts: vec![],
+        Receipt: None,
     }
 }
 
 impl RenderJob {
-    fn resolved<'a>(
+    fn Resolved<'a>(
         &self,
-        context: &'a SessionContext,
-        input: &Value,
+        Context: &'a SessionContext,
+        Input: &Value,
     ) -> Result<(&'a ResolvedCapability, CapabilityCall)> {
-        let call = serde_json::from_value(input.clone()).map_err(|_| {
-            Fault::new(
-                "render.input",
+        let Call = serde_json::from_value(Input.clone()).map_err(|_| {
+            Fault::New(
+                "Render.Input",
                 "Expected a pinned rendering alias and prompt",
             )
         })?;
-        let resolved = self.capabilities.resolve(context, &call)?;
-        self.driver.validate(resolved)?;
-        Ok((resolved, call))
+        let Resolved = self.Capabilities.Resolve(Context, &Call)?;
+        self.Driver.Validate(Resolved)?;
+        Ok((Resolved, Call))
     }
 
-    async fn result(
+    async fn Result(
         &self,
-        context: &JobContext,
-        binding: &Binding,
-        status: &Value,
+        Context: &JobContext,
+        Binding: &Binding,
+        Status: &Value,
     ) -> Result<JobOutcome> {
-        let node = binding.resolved.binding.parameters["outputNode"]
+        let Node = Binding.Resolved.Binding.Parameters["OutputNode"]
             .as_str()
-            .ok_or_else(invalidBinding)?;
-        let items = status["outputs"][node]["images"]
+            .ok_or_else(InvalidBinding)?;
+        let Items = Status["outputs"][Node]["images"]
             .as_array()
-            .filter(|items| !items.is_empty() && items.len() <= 4)
+            .filter(|Items| !Items.is_empty() && Items.len() <= 4)
             .ok_or_else(|| {
-                Fault::new("render.output", "ComfyUI rendered no bounded image result")
+                Fault::New("Render.Output", "ComfyUI rendered no bounded image result")
             })?;
-        if !sameGraph(&binding.body["prompt"], &status["workflow"]["prompt"]) {
-            return Err(Fault::new(
-                "render.identity",
+        if !SameGraph(&Binding.Body["prompt"], &Status["workflow"]["prompt"]) {
+            return Err(Fault::New(
+                "Render.Identity",
                 "Stored ComfyUI graph differs from the approved graph",
             ));
         }
-        let mut artifacts = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let bytes = self
-                .driver
-                .image(&binding.resolved, &binding.remoteId, item)
+        let mut Artifacts = Vec::with_capacity(Items.len());
+        for (Index, Item) in Items.iter().enumerate() {
+            let Bytes = self
+                .Driver
+                .Image(&Binding.Resolved, &Binding.RemoteId, Item)
                 .await?;
-            let image = tokio::task::spawn_blocking(move || {
-                let media = ArmillaryDrivers::Media::inspect(&bytes)?;
-                Ok::<_, Fault>((bytes, media))
+            let Image = tokio::task::spawn_blocking(move || {
+                let Media = ArmillaryDrivers::Media::Inspect(&Bytes)?;
+                Ok::<_, Fault>((Bytes, Media))
             })
             .await
             .map_err(|_| {
-                Fault::new("task.renderDecode", "Rendered image could not be decoded")
+                Fault::New("Task.RenderDecode", "Rendered image could not be decoded")
             })??;
-            let (bytes, media) = image;
-            if !matches!(media.contentType, "image/png" | "image/jpeg") {
-                return Err(Fault::new(
-                    "render.output",
+            let (Bytes, Media) = Image;
+            if !matches!(Media.ContentType, "image/png" | "image/jpeg") {
+                return Err(Fault::New(
+                    "Render.Output",
                     "Rendered output is not PNG or JPEG",
                 ));
             }
-            let metadata = json!({"kind":"mediaResult","jobId":context.jobId,"remoteId":binding.remoteId,"outputIndex":index,
-                "binding":binding.resolved.binding.id,"revision":binding.resolved.binding.revision,
-                "graphSha256":ArmillaryCore::StableJson::digest(&binding.body["prompt"]),"format":media.properties});
-            artifacts.push(
-                self.store
-                    .publishMedia(&context.sessionId, &bytes, media.contentType, metadata)
+            let Metadata = json!({"Kind":"MediaResult","JobId":Context.JobId,"RemoteId":Binding.RemoteId,"OutputIndex":Index,
+                "Binding":Binding.Resolved.Binding.Id,"Revision":Binding.Resolved.Binding.Revision,
+                "GraphSha256":ArmillaryCore::StableJson::Digest(&Binding.Body["prompt"]),"Format":Media.Properties});
+            Artifacts.push(
+                self.Store
+                    .PublishMedia(&Context.SessionId, &Bytes, Media.ContentType, Metadata)
                     .await?,
             );
         }
         Ok(JobOutcome {
-            content: json!({"remoteId":binding.remoteId,"images":artifacts.iter().map(|artifact| &artifact.id).collect::<Vec<_>>()}),
-            isError: false,
-            artifacts,
-            receipt: None,
+            Content: json!({"RemoteId":Binding.RemoteId,"Images":Artifacts.iter().map(|Artifact| &Artifact.Id).collect::<Vec<_>>()}),
+            IsError: false,
+            Artifacts,
+            Receipt: None,
         })
     }
 
-    async fn drive(
+    async fn Drive(
         &self,
-        context: &JobContext,
-        binding: &Binding,
-        deadline: u64,
-        reporter: Arc<dyn JobOutput>,
+        Context: &JobContext,
+        Binding: &Binding,
+        Deadline: u64,
+        Reporter: Arc<dyn JobOutput>,
     ) -> Result<JobOutcome> {
-        let mut reported = String::new();
-        let mut cancelled = false;
+        let mut Reported = String::new();
+        let mut Cancelled = false;
         loop {
-            if now() >= deadline {
-                return Err(Fault::new(
-                    "render.timeout",
+            if Now() >= Deadline {
+                return Err(Fault::New(
+                    "Render.Timeout",
                     "Rendering deadline passed with an unresolved provider state",
                 ));
             }
-            if context
-                .control
-                .stopping
+            if Context
+                .Control
+                .Stopping
                 .load(std::sync::atomic::Ordering::SeqCst)
             {
-                return Err(Fault::new(
-                    "render.interrupted",
+                return Err(Fault::New(
+                    "Render.Interrupted",
                     "Host is stopping with a bound rendering Job",
                 ));
             }
-            let status = match self
-                .driver
-                .status(&binding.resolved, &binding.remoteId)
+            let Status = match self
+                .Driver
+                .Status(&Binding.Resolved, &Binding.RemoteId)
                 .await
             {
-                Ok(status) => status,
-                Err(error) if error.code == "render.unknown" && cancelled => {
-                    return Ok(failed("render.cancelled"));
+                Ok(Status) => Status,
+                Err(Error) if Error.Code == "Render.Unknown" && Cancelled => {
+                    return Ok(Failed("Render.Cancelled"));
                 }
-                Err(error)
-                    if matches!(error.code.as_str(), "render.unavailable" | "render.unknown") =>
+                Err(Error)
+                    if matches!(Error.Code.as_str(), "Render.Unavailable" | "Render.Unknown") =>
                 {
-                    tokio::time::sleep(QUERY_INTERVAL).await;
+                    tokio::time::sleep(QueryInterval).await;
                     continue;
                 }
-                Err(error) => return Err(error),
+                Err(Error) => return Err(Error),
             };
-            let state = status["status"]
+            let State = Status["status"]
                 .as_str()
-                .ok_or_else(|| Fault::new("render.protocol", "ComfyUI Job has no status"))?;
-            if state != reported {
-                reporter
-                    .append("stdout", &format!("{} {state}", binding.remoteId), false)
+                .ok_or_else(|| Fault::New("Render.Protocol", "ComfyUI Job has no status"))?;
+            if State != Reported {
+                Reporter
+                    .Append("Stdout", &format!("{} {State}", Binding.RemoteId), false)
                     .await?;
-                reported = state.into();
+                Reported = State.into();
             }
-            match state {
-                "completed" => return self.result(context, binding, &status).await,
-                "failed" => return Ok(failed("render.failed")),
-                "cancelled" => return Ok(failed("render.cancelled")),
+            match State {
+                "completed" => return self.Result(Context, Binding, &Status).await,
+                "failed" => return Ok(Failed("Render.Failed")),
+                "cancelled" => return Ok(Failed("Render.Cancelled")),
                 "pending" | "in_progress" => {}
                 _ => {
-                    return Err(Fault::new(
-                        "render.protocol",
+                    return Err(Fault::New(
+                        "Render.Protocol",
                         "ComfyUI returned an unknown Job status",
                     ));
                 }
             }
-            if context.control.cancel.is_cancelled() && !cancelled {
-                cancelled = self
-                    .driver
-                    .cancel(&binding.resolved, &binding.remoteId)
+            if Context.Control.Cancel.is_cancelled() && !Cancelled {
+                Cancelled = self
+                    .Driver
+                    .Cancel(&Binding.Resolved, &Binding.RemoteId)
                     .await?;
             }
-            tokio::time::sleep(QUERY_INTERVAL).await;
+            tokio::time::sleep(QueryInterval).await;
         }
     }
 }
@@ -237,168 +237,168 @@ impl JobExecutor for RenderJob {
     fn RegisteredClass(&self) -> ArmillaryCore::ExecutionClass {
         ArmillaryCore::ExecutionClass::Capability
     }
-    fn specification(&self) -> JobExecutorSpec {
+    fn Specification(&self) -> JobExecutorSpec {
         JobExecutorSpec {
-            kind: KIND.into(),
-            inputSchema: CapabilityRouting::genericInput(),
-            implementationDigest: ArmillaryCore::digest(b"armillaryMediaRenderJob"),
+            Kind: Kind.into(),
+            InputSchema: CapabilityRouting::GenericInput(),
+            ImplementationDigest: ArmillaryCore::Digest(b"armillaryMediaRenderJob"),
         }
     }
 
-    fn specificationFor(&self, snapshot: &SessionSnapshot) -> Option<JobExecutorSpec> {
-        let entries: BTreeMap<_, _> = snapshot
-            .capabilityBindings
+    fn SpecificationFor(&self, Snapshot: &SessionSnapshot) -> Option<JobExecutorSpec> {
+        let Entries: BTreeMap<_, _> = Snapshot
+            .CapabilityBindings
             .as_ref()?
             .iter()
-            .filter(|(_, resolved)| {
-                resolved.capability.sideEffect == SideEffect::Reconcile
-                    && self.driver.validate(resolved).is_ok()
+            .filter(|(_, Resolved)| {
+                Resolved.Capability.SideEffect == SideEffect::Reconcile
+                    && self.Driver.Validate(Resolved).is_ok()
             })
-            .map(|(alias, resolved)| (alias.clone(), resolved.capability.inputSchema.clone()))
+            .map(|(Alias, Resolved)| (Alias.clone(), Resolved.Capability.InputSchema.clone()))
             .collect();
-        if entries.is_empty() {
+        if Entries.is_empty() {
             return None;
         }
         Some(JobExecutorSpec {
-            inputSchema: ArmillaryCore::taggedInputSchema("binding", "input", &entries),
-            ..self.specification()
+            InputSchema: ArmillaryCore::TaggedInputSchema("Binding", "Input", &Entries),
+            ..self.Specification()
         })
     }
 
-    async fn prepare(&self, context: &SessionContext, input: &Value) -> Result<JobPlan> {
-        let (resolved, call) = self.resolved(context, input)?;
-        self.driver.requestBody(resolved, &call.input, "preview")?;
+    async fn Prepare(&self, Context: &SessionContext, Input: &Value) -> Result<JobPlan> {
+        let (Resolved, Call) = self.Resolved(Context, Input)?;
+        self.Driver.RequestBody(Resolved, &Call.Input, "preview")?;
         Ok(JobPlan {
-            kind: KIND.into(),
-            executorDigest: self.specification().implementationDigest,
-            sideEffect: SideEffect::Reconcile,
-            input: input.clone(),
-            prepared: json!(resolved),
-            timeoutSeconds: resolved.binding.timeoutSeconds,
-            outputLimitBytes: crate::Limits::JOB_OUTPUT_BYTES,
+            Kind: Kind.into(),
+            ExecutorDigest: self.Specification().ImplementationDigest,
+            SideEffect: SideEffect::Reconcile,
+            Input: Input.clone(),
+            Prepared: json!(Resolved),
+            TimeoutSeconds: Resolved.Binding.TimeoutSeconds,
+            OutputLimitBytes: crate::Limits::JobOutputBytes,
         })
     }
 
-    fn resource(&self, plan: &JobPlan) -> Result<Option<ArmillaryCore::JobResource>> {
-        let resolved: ResolvedCapability = serde_json::from_value(plan.prepared.clone())
-            .map_err(|error| Fault::new("job.plan", error.to_string()))?;
+    fn Resource(&self, Plan: &JobPlan) -> Result<Option<ArmillaryCore::JobResource>> {
+        let Resolved: ResolvedCapability = serde_json::from_value(Plan.Prepared.clone())
+            .map_err(|Error| Fault::New("Job.Plan", Error.to_string()))?;
         Ok(Some(ArmillaryCore::JobResource {
-            scheduler: self.capabilities.scheduler.clone(),
-            group: resolved.instance.resourceGroup,
-            capacity: resolved.instance.maxConcurrency,
+            Scheduler: self.Capabilities.Scheduler.clone(),
+            Group: Resolved.Instance.ResourceGroup,
+            Capacity: Resolved.Instance.MaxConcurrency,
         }))
     }
 
-    fn recoverable(&self) -> bool {
+    fn Recoverable(&self) -> bool {
         true
     }
 
-    async fn bind(&self, context: &JobContext, plan: &JobPlan) -> Result<Option<JobBinding>> {
-        let (resolved, call) = self.resolved(context, &plan.input)?;
-        if plan.prepared != json!(resolved) {
-            return Err(invalidBinding());
+    async fn Bind(&self, Context: &JobContext, Plan: &JobPlan) -> Result<Option<JobBinding>> {
+        let (Resolved, Call) = self.Resolved(Context, &Plan.Input)?;
+        if Plan.Prepared != json!(Resolved) {
+            return Err(InvalidBinding());
         }
-        let remoteId = uuid::Uuid::new_v4().to_string();
-        let body = self.driver.requestBody(resolved, &call.input, &remoteId)?;
-        let value = Binding {
-            remoteId,
-            resolved: resolved.clone(),
-            body,
+        let RemoteId = uuid::Uuid::new_v4().to_string();
+        let Body = self.Driver.RequestBody(Resolved, &Call.Input, &RemoteId)?;
+        let Value = Binding {
+            RemoteId,
+            Resolved: Resolved.clone(),
+            Body,
         };
         Ok(Some(JobBinding {
-            executorDigest: plan.executorDigest.clone(),
-            expiresAt: now() + plan.timeoutSeconds * 1000,
-            value: json!(value),
+            ExecutorDigest: Plan.ExecutorDigest.clone(),
+            ExpiresAt: Now() + Plan.TimeoutSeconds * 1000,
+            Value: json!(Value),
         }))
     }
 
-    async fn observe(&self, context: &JobContext, _after: &str) -> Result<JobObservation> {
-        let binding = binding(context)?;
-        let status = self
-            .driver
-            .status(&binding.resolved, &binding.remoteId)
+    async fn Observe(&self, Context: &JobContext, _After: &str) -> Result<JobObservation> {
+        let Binding = Binding(Context)?;
+        let Status = self
+            .Driver
+            .Status(&Binding.Resolved, &Binding.RemoteId)
             .await?;
-        let state = status["status"]
+        let State = Status["status"]
             .as_str()
-            .ok_or_else(|| Fault::new("render.protocol", "Rendering status is missing"))?;
+            .ok_or_else(|| Fault::New("Render.Protocol", "Rendering status is missing"))?;
         Ok(JobObservation {
-            value: json!({"remoteId":binding.remoteId,"status":state}),
-            text: state.into(),
-            truncated: false,
+            Value: json!({"RemoteId":Binding.RemoteId,"Status":State}),
+            Text: State.into(),
+            Truncated: false,
         })
     }
 
-    async fn stop(&self, context: &JobContext) -> Result<()> {
-        let binding = binding(context)?;
-        self.driver
-            .cancel(&binding.resolved, &binding.remoteId)
+    async fn Stop(&self, Context: &JobContext) -> Result<()> {
+        let Binding = Binding(Context)?;
+        self.Driver
+            .Cancel(&Binding.Resolved, &Binding.RemoteId)
             .await?;
         Ok(())
     }
 
-    async fn execute(
+    async fn Execute(
         &self,
-        context: &JobContext,
-        plan: &JobPlan,
-        reporter: Arc<dyn JobOutput>,
+        Context: &JobContext,
+        Plan: &JobPlan,
+        Reporter: Arc<dyn JobOutput>,
     ) -> Result<JobOutcome> {
-        let binding = binding(context)?;
-        if plan.prepared != json!(binding.resolved) {
-            return Err(invalidBinding());
+        let Binding = Binding(Context)?;
+        if Plan.Prepared != json!(Binding.Resolved) {
+            return Err(InvalidBinding());
         }
-        let instance = &binding.resolved.instance;
-        let deadline = context
-            .binding
+        let Instance = &Binding.Resolved.Instance;
+        let Deadline = Context
+            .Binding
             .as_ref()
-            .ok_or_else(invalidBinding)?
-            .expiresAt;
-        let recoveryWindow = if context.recovering {
-            deadline.max(now() + 1500)
+            .ok_or_else(InvalidBinding)?
+            .ExpiresAt;
+        let RecoveryWindow = if Context.Recovering {
+            Deadline.max(Now() + 1500)
         } else {
-            deadline
+            Deadline
         };
-        let newCall = tokio_util::sync::CancellationToken::new();
-        let cancel = if context.recovering {
-            &newCall
+        let NewCall = tokio_util::sync::CancellationToken::new();
+        let Cancel = if Context.Recovering {
+            &NewCall
         } else {
-            &context.control.cancel
+            &Context.Control.Cancel
         };
-        let grant = self
-            .capabilities
-            .scheduler
-            .acquireForJob(
-                Some(&context.jobId),
-                &instance.resourceGroup,
-                instance.maxConcurrency,
+        let Grant = self
+            .Capabilities
+            .Scheduler
+            .AcquireForJob(
+                Some(&Context.JobId),
+                &Instance.ResourceGroup,
+                Instance.MaxConcurrency,
                 16,
                 30000,
-                cancel,
+                Cancel,
             )
             .await;
-        let _permit = match grant {
-            Ok(permit) => permit,
-            Err(error) if !context.recovering => return Ok(failed(&error.code)),
-            Err(error) => return Err(error),
+        let _Permit = match Grant {
+            Ok(Permit) => Permit,
+            Err(Error) if !Context.Recovering => return Ok(Failed(&Error.Code)),
+            Err(Error) => return Err(Error),
         };
-        if !context.recovering {
-            if context.control.cancel.is_cancelled() {
-                return Ok(failed("render.cancelled"));
+        if !Context.Recovering {
+            if Context.Control.Cancel.is_cancelled() {
+                return Ok(Failed("Render.Cancelled"));
             }
-            if now() >= deadline {
-                return Ok(failed("render.queueTimeout"));
+            if Now() >= Deadline {
+                return Ok(Failed("Render.QueueTimeout"));
             }
             match self
-                .driver
-                .submit(&binding.resolved, &binding.remoteId, &binding.body)
+                .Driver
+                .Submit(&Binding.Resolved, &Binding.RemoteId, &Binding.Body)
                 .await
             {
                 Ok(()) => {}
-                Err(error) if error.code == "render.rejected" => return Ok(failed(&error.code)),
-                Err(error) if error.code == "render.unavailable" => {}
-                Err(error) => return Err(error),
+                Err(Error) if Error.Code == "Render.Rejected" => return Ok(Failed(&Error.Code)),
+                Err(Error) if Error.Code == "Render.Unavailable" => {}
+                Err(Error) => return Err(Error),
             }
         }
-        self.drive(context, &binding, recoveryWindow, reporter)
+        self.Drive(Context, &Binding, RecoveryWindow, Reporter)
             .await
     }
 }
@@ -408,29 +408,29 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn graphIdentityAcceptsOnlyExactlyEquivalentNumbers() {
-        let approved = json!({"7": {"class_type": "KSampler", "inputs": {
+    fn GraphIdentityAcceptsOnlyExactlyEquivalentNumbers() {
+        let Approved = json!({"7": {"class_type": "KSampler", "inputs": {
             "cfg": 1, "denoise": 1, "seed": 9_007_199_254_740_993u64,
             "model": ["1", 0]
         }}});
-        let mut reported = approved.clone();
-        reported["7"]["inputs"]["cfg"] = json!(1.0);
-        reported["7"]["inputs"]["denoise"] = json!(1.0);
-        assert!(sameGraph(&approved, &reported));
-        reported["7"]["inputs"]["seed"] = json!(9_007_199_254_740_992.0);
-        assert!(!sameGraph(&approved, &reported));
-        reported["7"]["inputs"]["seed"] = approved["7"]["inputs"]["seed"].clone();
-        reported["7"]["inputs"]["cfg"] = json!(1.5);
-        assert!(!sameGraph(&approved, &reported));
-        reported["7"]["inputs"]["cfg"] = json!("1");
-        assert!(!sameGraph(&approved, &reported));
-        reported["7"]["inputs"]["cfg"] = json!(1.0);
-        reported["7"]["inputs"]["model"] = json!(["1", 1]);
-        assert!(!sameGraph(&approved, &reported));
-        assert!(!sameGraph(
+        let mut Reported = Approved.clone();
+        Reported["7"]["inputs"]["cfg"] = json!(1.0);
+        Reported["7"]["inputs"]["denoise"] = json!(1.0);
+        assert!(SameGraph(&Approved, &Reported));
+        Reported["7"]["inputs"]["seed"] = json!(9_007_199_254_740_992.0);
+        assert!(!SameGraph(&Approved, &Reported));
+        Reported["7"]["inputs"]["seed"] = Approved["7"]["inputs"]["seed"].clone();
+        Reported["7"]["inputs"]["cfg"] = json!(1.5);
+        assert!(!SameGraph(&Approved, &Reported));
+        Reported["7"]["inputs"]["cfg"] = json!("1");
+        assert!(!SameGraph(&Approved, &Reported));
+        Reported["7"]["inputs"]["cfg"] = json!(1.0);
+        Reported["7"]["inputs"]["model"] = json!(["1", 1]);
+        assert!(!SameGraph(&Approved, &Reported));
+        assert!(!SameGraph(
             &json!(u64::MAX),
             &json!(18_446_744_073_709_551_616.0)
         ));
-        assert!(sameGraph(&json!(-3), &json!(-3.0)));
+        assert!(SameGraph(&json!(-3), &json!(-3.0)));
     }
 }

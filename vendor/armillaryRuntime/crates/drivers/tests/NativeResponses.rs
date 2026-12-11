@@ -1,511 +1,524 @@
 mod NativeSupport;
-use ArmillaryCore::textMessage;
+use ArmillaryCore::TextMessage;
 use ArmillaryDrivers::{ModelDriver, Native::ResponsesDriver};
 use ArmillaryProtocol::Message;
 use NativeSupport::*;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-fn response(output: Value) -> Value {
-    json!({"object":"response","id":"resp_fixture","model":"opaque-snapshot","status":"completed","output":output,"usage":{"input_tokens":30,"output_tokens":7,"input_tokens_details":{"cached_tokens":20},"output_tokens_details":{"reasoning_tokens":3}},"future":{"zero":0,"null":null}})
+fn Response(Output: Value) -> Value {
+    json!({"object":"response","id":"resp_fixture","model":"opaque-snapshot","status":"completed","output":Output,"usage":{"input_tokens":30,"output_tokens":7,"input_tokens_details":{"cached_tokens":20},"output_tokens_details":{"reasoning_tokens":3}},"future":{"zero":0,"null":null}})
 }
-fn message() -> Value {
+fn Message() -> Value {
     json!({"type":"message","id":"msg1","status":"completed","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"星月","annotations":[{"type":"url_citation","url":"https://example.org","title":"source"}],"logprobs":[]}],"future":false})
 }
-fn calls() -> Value {
+fn Calls() -> Value {
     json!([
      {"type":"reasoning","id":"reason1","summary":[{"type":"summary_text","text":"checking"}],"encrypted_content":"opaque-signature","future":{"a":null}},
      {"type":"function_call","id":"fc1","status":"completed","call_id":"call1","name":"Read","arguments":"{\"path\":\"evidence.txt\"}"},
      {"type":"function_call","id":"fc2","status":"completed","call_id":"call2","name":"Read","arguments":"{\"path\":\"other.txt\"}"}
     ])
 }
-async fn fixture() -> (Fixture, ResponsesDriver) {
-    let mut fixture = Fixture::new().await;
-    fixture.context.snapshot.instance.driver = "OpenAI".into();
-    fixture.context.snapshot.instance.parameters["contextMeter"] = json!("utf8Estimate");
-    fixture.context.snapshot.binding.contextTokens = 32768;
-    *fixture.backend.chat.lock().await = (200, response(json!([message()])).to_string());
-    let driver = ResponsesDriver {
-        transport: fixture.driver.transport.clone(),
-        responses: fixture.driver.responses.clone(),
+async fn Fixture() -> (Fixture, ResponsesDriver) {
+    let mut Fixture = Fixture::New().await;
+    Fixture.Context.Snapshot.Instance.Driver = "OpenAI".into();
+    Fixture.Context.Snapshot.Instance.Parameters["ContextMeter"] = json!("Utf8Estimate");
+    Fixture.Context.Snapshot.Binding.ContextTokens = 32768;
+    *Fixture.Backend.Chat.lock().await = (200, Response(json!([Message()])).to_string());
+    let Driver = ResponsesDriver {
+        Transport: Fixture.Driver.Transport.clone(),
+        Responses: Fixture.Driver.Responses.clone(),
     };
-    (fixture, driver)
+    (Fixture, Driver)
 }
-fn stream(events: &[Value]) -> String {
-    events
+fn Stream(Events: &[Value]) -> String {
+    Events
         .iter()
-        .map(|event| {
+        .map(|Event| {
             format!(
                 "event: {}\ndata: {}\n\n",
-                event["type"].as_str().unwrap(),
-                event
+                Event["type"].as_str().unwrap(),
+                Event
             )
         })
         .collect()
 }
 
-fn pendingOperation(fixture: &Fixture) -> ArmillaryProtocol::ModelOperationResult {
+fn PendingOperation(Fixture: &Fixture) -> ArmillaryProtocol::ModelOperationResult {
     ArmillaryProtocol::ModelOperationResult {
-        kind: "operation".into(),
-        origin: ArmillaryCore::Native::origin(&fixture.context.inference(), "openai.responses")
+        Kind: "Operation".into(),
+        Origin: ArmillaryCore::Native::Origin(&Fixture.Context.Inference(), "openai.responses")
             .unwrap(),
-        remoteId: "resp_fixture".into(),
-        state: "queued".into(),
-        cursor: None,
+        RemoteId: "resp_fixture".into(),
+        State: "Queued".into(),
+        Cursor: None,
     }
 }
 
 #[tokio::test]
-async fn failedOperationWithoutUsageKeepsCostUnknownAndRejectsRegressedProgress() {
+async fn FailedOperationWithoutUsageKeepsCostUnknownAndRejectsRegressedProgress() {
     use ArmillaryCore::Gateway::Operations::RemoteOperationResult;
-    let (fixture, driver) = fixture().await;
-    let mut operation = pendingOperation(&fixture);
-    operation.state = "running".into();
-    *fixture.backend.chat.lock().await = (
+    let (Fixture, Driver) = Fixture().await;
+    let mut Operation = PendingOperation(&Fixture);
+    Operation.State = "running".into();
+    *Fixture.Backend.Chat.lock().await = (
         200,
         json!({"object":"response","id":"resp_fixture","status":"queued"}).to_string(),
     );
     assert!(
-        driver
-            .retrieveOperation(
-                &fixture.context.inference(),
-                &operation,
-                &[tool()],
+        Driver
+            .RetrieveOperation(
+                &Fixture.Context.Inference(),
+                &Operation,
+                &[Tool()],
                 64,
                 &Sink::default()
             )
             .await
             .is_err()
     );
-    let raw = json!({"object":"response","id":"resp_fixture","status":"failed","error":{"code":"provider_fault","future":null},"usage":null}).to_string();
-    *fixture.backend.chat.lock().await = (200, raw.clone());
-    let sink = Sink::default();
+    let Raw = json!({"object":"response","id":"resp_fixture","status":"failed","error":{"code":"provider_fault","future":null},"usage":null}).to_string();
+    *Fixture.Backend.Chat.lock().await = (200, Raw.clone());
+    let Recorder = Sink::default();
     let RemoteOperationResult::Terminated {
-        state, response, ..
-    } = driver
-        .retrieveOperation(
-            &fixture.context.inference(),
-            &operation,
-            &[tool()],
+        State, Response, ..
+    } = Driver
+        .RetrieveOperation(
+            &Fixture.Context.Inference(),
+            &Operation,
+            &[Tool()],
             64,
-            &sink,
+            &Recorder,
         )
         .await
         .unwrap()
     else {
         panic!("expected terminal error")
     };
-    assert_eq!(state, "failed");
-    assert_eq!(response, raw);
-    let events = sink.0.lock().await;
-    assert_eq!(events.len(), 1);
-    let output = events[0].1["quantities"]
+    assert_eq!(State, "failed");
+    assert_eq!(Response, Raw);
+    let Events = Recorder.0.lock().await;
+    assert_eq!(Events.len(), 1);
+    let Output = Events[0].1["quantities"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|quantity| quantity["metric"] == "output")
+        .find(|Quantity| Quantity["metric"] == "output")
         .unwrap();
-    assert!(output.get("quantity").is_none_or(Value::is_null));
-    assert!(fixture.artifacts.0.lock().await.is_empty());
+    assert!(Output.get("quantity").is_none_or(Value::is_null));
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
 }
 
 #[tokio::test]
-async fn operationLookupKeepsOriginalIdentityNativeOptionsAndExactTerminalResult() {
+async fn OperationLookupKeepsOriginalIdentityNativeOptionsAndExactTerminalResult() {
     use ArmillaryCore::Gateway::Operations::RemoteOperationResult;
-    let (mut fixture, driver) = fixture().await;
-    fixture.context.snapshot.binding.recipe.as_mut().unwrap().requestOptions = Some(
+    let (mut Fixture, Driver) = Fixture().await;
+    Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap().RequestOptions = Some(
         serde_json::from_value(json!({"headers":{"x-fixture":{"value":"lookup-options"}},"query":[{"name":"api-version","value":{"value":"fixture-version"}}]})).unwrap());
-    let operation = pendingOperation(&fixture);
-    let mut progress = response(json!([]));
-    progress["status"] = json!("in_progress");
-    progress["usage"] = Value::Null;
-    let raw = progress.to_string();
-    *fixture.backend.chat.lock().await = (200, raw.clone());
-    let sink = Sink::default();
+    let Operation = PendingOperation(&Fixture);
+    let mut Progress = Response(json!([]));
+    Progress["status"] = json!("in_progress");
+    Progress["usage"] = Value::Null;
+    let Raw = Progress.to_string();
+    *Fixture.Backend.Chat.lock().await = (200, Raw.clone());
+    let Recorder = Sink::default();
     let RemoteOperationResult::Pending {
-        operation: next,
-        response: saved,
-    } = driver
-        .retrieveOperation(
-            &fixture.context.inference(),
-            &operation,
-            &[tool()],
+        Operation: Next,
+        Response: Saved,
+    } = Driver
+        .RetrieveOperation(
+            &Fixture.Context.Inference(),
+            &Operation,
+            &[Tool()],
             64,
-            &sink,
+            &Recorder,
         )
         .await
         .unwrap()
     else {
         panic!("expected pending")
     };
-    assert_eq!(next.remoteId, operation.remoteId);
-    assert_eq!(next.state, "running");
-    assert_eq!(saved, raw);
-    assert!(sink.0.lock().await.is_empty());
-    assert!(fixture.artifacts.0.lock().await.is_empty());
-    *fixture.backend.chat.lock().await = (200, response(calls()).to_string());
-    let RemoteOperationResult::Completed(output) = driver
-        .retrieveOperation(&fixture.context.inference(), &next, &[tool()], 64, &sink)
+    assert_eq!(Next.RemoteId, Operation.RemoteId);
+    assert_eq!(Next.State, "running");
+    assert_eq!(Saved, Raw);
+    assert!(Recorder.0.lock().await.is_empty());
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
+    *Fixture.Backend.Chat.lock().await = (200, Response(Calls()).to_string());
+    let RemoteOperationResult::Completed(Output) = Driver
+        .RetrieveOperation(
+            &Fixture.Context.Inference(),
+            &Next,
+            &[Tool()],
+            64,
+            &Recorder,
+        )
         .await
         .unwrap()
     else {
         panic!("expected completion")
     };
-    assert_eq!(output.output.outputTokens, 7);
-    assert_eq!(output.receipt.remoteId, operation.remoteId);
-    assert_eq!(output.receipt.state, "completed");
+    assert_eq!(Output.Output.OutputTokens, 7);
+    assert_eq!(Output.Receipt.RemoteId, Operation.RemoteId);
+    assert_eq!(Output.Receipt.State, "completed");
     assert_eq!(
-        serde_json::from_str::<Value>(&output.receipt.response).unwrap(),
-        response(calls())
+        serde_json::from_str::<Value>(&Output.Receipt.Response).unwrap(),
+        Response(Calls())
     );
-    let payload = driver
-        .responses
-        .replay(
-            &fixture.context.inference(),
-            &output.output.message,
+    let Payload = Driver
+        .Responses
+        .Replay(
+            &Fixture.Context.Inference(),
+            &Output.Output.Message,
             "openai.responses",
         )
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(payload.continuation["output"], calls());
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 2);
-    for request in requests.iter() {
-        assert_eq!(request["method"], "GET");
-        assert_eq!(request["path"], "/prefix/v1/responses/resp_fixture");
-        assert_eq!(request["query"], "api-version=fixture-version");
-        assert_eq!(request["header"], "lookup-options");
-        assert_eq!(request["body"], Value::Null);
+    assert_eq!(Payload.Continuation["output"], Calls());
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 2);
+    for Request in Requests.iter() {
+        assert_eq!(Request["method"], "GET");
+        assert_eq!(Request["path"], "/prefix/v1/responses/resp_fixture");
+        assert_eq!(Request["query"], "api-version=fixture-version");
+        assert_eq!(Request["header"], "lookup-options");
+        assert_eq!(Request["body"], Value::Null);
     }
 }
 
 #[tokio::test]
-async fn nativeCancelUsesOriginalJobAndKeepsTerminalCostWithoutAssistantArtifacts() {
+async fn NativeCancelUsesOriginalJobAndKeepsTerminalCostWithoutAssistantArtifacts() {
     use ArmillaryCore::Gateway::Operations::RemoteOperationResult;
-    let (fixture, driver) = fixture().await;
-    let operation = pendingOperation(&fixture);
-    let mut cancelled = response(json!([]));
-    cancelled["status"] = json!("cancelled");
-    let raw = cancelled.to_string();
-    *fixture.backend.chat.lock().await = (200, raw.clone());
-    let sink = Sink::default();
+    let (Fixture, Driver) = Fixture().await;
+    let Operation = PendingOperation(&Fixture);
+    let mut Cancelled = Response(json!([]));
+    Cancelled["status"] = json!("cancelled");
+    let Raw = Cancelled.to_string();
+    *Fixture.Backend.Chat.lock().await = (200, Raw.clone());
+    let Recorder = Sink::default();
     for _ in 0..2 {
         let RemoteOperationResult::Terminated {
-            origin,
-            remoteId,
-            state,
-            response,
-            usage,
-        } = driver
-            .cancelOperation(
-                &fixture.context.inference(),
-                &operation,
-                &[tool()],
+            Origin,
+            RemoteId,
+            State,
+            Response,
+            Usage,
+        } = Driver
+            .CancelOperation(
+                &Fixture.Context.Inference(),
+                &Operation,
+                &[Tool()],
                 64,
-                &sink,
+                &Recorder,
             )
             .await
             .unwrap()
         else {
             panic!("expected terminal cancellation")
         };
-        assert_eq!(origin, operation.origin);
-        assert_eq!(remoteId, operation.remoteId);
-        assert_eq!(state, "cancelled");
-        assert_eq!(response, raw);
-        assert!(usage.quantities.iter().any(
-            |quantity| quantity.metric == "output" && quantity.quantity.as_deref() == Some("7")
+        assert_eq!(Origin, Operation.Origin);
+        assert_eq!(RemoteId, Operation.RemoteId);
+        assert_eq!(State, "cancelled");
+        assert_eq!(Response, Raw);
+        assert!(Usage.Quantities.iter().any(
+            |Quantity| Quantity.Metric == "Output" && Quantity.Quantity.as_deref() == Some("7")
         ));
     }
-    assert!(fixture.artifacts.0.lock().await.is_empty());
-    let events = sink.0.lock().await;
-    assert_eq!(events.len(), 2);
-    assert!(events.iter().all(|(kind, _)| kind == "usage"));
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
+    let Events = Recorder.0.lock().await;
+    assert_eq!(Events.len(), 2);
+    assert!(Events.iter().all(|(Kind, _)| Kind == "usage"));
     assert!(
-        events[0].1["quantities"]
+        Events[0].1["quantities"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|quantity| quantity["metric"] == "output" && quantity["quantity"] == "7")
+            .any(|Quantity| Quantity["metric"] == "output" && Quantity["quantity"] == "7")
     );
-    for request in fixture.backend.requests.lock().await.iter() {
-        assert_eq!(request["method"], "POST");
-        assert_eq!(request["path"], "/prefix/v1/responses/resp_fixture/cancel");
-        assert_eq!(request["body"], json!({}));
+    for Request in Fixture.Backend.Requests.lock().await.iter() {
+        assert_eq!(Request["method"], "POST");
+        assert_eq!(Request["path"], "/prefix/v1/responses/resp_fixture/cancel");
+        assert_eq!(Request["body"], json!({}));
     }
 }
 
 #[tokio::test]
-async fn operationPortsRejectForeignOriginChangedResponseAndCancelledLocalTransport() {
-    let (fixture, driver) = fixture().await;
-    let operation = pendingOperation(&fixture);
-    let mut foreign = operation.clone();
-    foreign.origin.instance.id = "foreign".into();
+async fn OperationPortsRejectForeignOriginChangedResponseAndCancelledLocalTransport() {
+    let (Fixture, Driver) = Fixture().await;
+    let Operation = PendingOperation(&Fixture);
+    let mut Foreign = Operation.clone();
+    Foreign.Origin.Instance.Id = "foreign".into();
     assert!(
-        driver
-            .retrieveOperation(
-                &fixture.context.inference(),
-                &foreign,
-                &[tool()],
+        Driver
+            .RetrieveOperation(
+                &Fixture.Context.Inference(),
+                &Foreign,
+                &[Tool()],
                 64,
                 &Sink::default()
             )
             .await
             .is_err()
     );
-    assert!(fixture.backend.requests.lock().await.is_empty());
-    let mut changed = response(json!([]));
-    changed["id"] = json!("another-job");
-    *fixture.backend.chat.lock().await = (200, changed.to_string());
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
+    let mut Changed = Response(json!([]));
+    Changed["id"] = json!("another-job");
+    *Fixture.Backend.Chat.lock().await = (200, Changed.to_string());
     assert!(
-        driver
-            .retrieveOperation(
-                &fixture.context.inference(),
-                &operation,
-                &[tool()],
+        Driver
+            .RetrieveOperation(
+                &Fixture.Context.Inference(),
+                &Operation,
+                &[Tool()],
                 64,
                 &Sink::default()
             )
             .await
             .is_err()
     );
-    assert!(fixture.artifacts.0.lock().await.is_empty());
-    fixture.context.control.cancel.cancel();
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
+    Fixture.Context.Control.Cancel.cancel();
     assert_eq!(
-        driver
-            .cancelOperation(
-                &fixture.context.inference(),
-                &operation,
-                &[tool()],
+        Driver
+            .CancelOperation(
+                &Fixture.Context.Inference(),
+                &Operation,
+                &[Tool()],
                 64,
                 &Sink::default()
             )
             .await
             .unwrap_err()
-            .code,
-        "run.cancelled"
+            .Code,
+        "Run.Cancelled"
     );
-    assert_eq!(fixture.backend.requests.lock().await.len(), 1);
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
 }
 
 #[tokio::test]
-async fn nativeRequestsPreserveFullParametersOptionsAndExternalPrompts() {
-    let (mut fixture, driver) = fixture().await;
-    fixture.context.snapshot.binding.parameters = json!({"stream":false,"max_output_tokens":17,"reasoning":{"effort":"high","future":null},"text":{"format":{"type":"json_object"}},"store":false,"include":["reasoning.encrypted_content"],"future":{"zero":0,"empty":[],"disabled":false}});
-    fixture.context.snapshot.prompts.insert("system".into(),serde_json::from_value(json!({"reference":{"id":"system","revision":1},"variables":{},"sha256":"0".repeat(64),"content":"External system prompt."})).unwrap());
-    fixture.context.snapshot.binding.recipe.as_mut().unwrap().requestOptions=Some(serde_json::from_value(json!({"headers":{"x-fixture":{"value":"native-options"}},"query":[{"name":"tag","value":{"value":"one"}},{"name":"tag","value":{"value":"two"}}]})).unwrap());
-    let input = [textMessage("user", "question")];
-    let check = driver
-        .preflight(&fixture.context.inference(), &input, &[tool()], 64)
+async fn NativeRequestsPreserveFullParametersOptionsAndExternalPrompts() {
+    let (mut Fixture, Driver) = Fixture().await;
+    Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":false,"max_output_tokens":17,"reasoning":{"effort":"high","future":null},"text":{"format":{"type":"json_object"}},"store":false,"include":["reasoning.encrypted_content"],"future":{"zero":0,"empty":[],"disabled":false}});
+    Fixture.Context.Snapshot.Prompts.insert("System".into(),serde_json::from_value(json!({"reference":{"id":"system","revision":1},"variables":{},"sha256":"0".repeat(64),"content":"External system prompt."})).unwrap());
+    Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap().RequestOptions=Some(serde_json::from_value(json!({"headers":{"x-fixture":{"value":"native-options"}},"query":[{"name":"tag","value":{"value":"one"}},{"name":"tag","value":{"value":"two"}}]})).unwrap());
+    let Input = [TextMessage("User", "question")];
+    let Check = Driver
+        .Preflight(&Fixture.Context.Inference(), &Input, &[Tool()], 64)
         .unwrap();
-    assert_eq!(check.outputTokens, 17);
-    let measurement = driver
-        .measure(&fixture.context.inference(), &input, &[tool()], 64)
+    assert_eq!(Check.OutputTokens, 17);
+    let Measurement = Driver
+        .Measure(&Fixture.Context.Inference(), &Input, &[Tool()], 64)
         .await
         .unwrap();
-    assert_eq!(measurement.reservedOutputTokens, 17);
-    assert!(fixture.backend.requests.lock().await.is_empty());
-    let sink = Sink::default();
-    let result = driver
-        .infer(&fixture.context.inference(), &input, &[tool()], 64, &sink)
+    assert_eq!(Measurement.ReservedOutputTokens, 17);
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
+    let Recorder = Sink::default();
+    let Result = Driver
+        .Infer(
+            &Fixture.Context.Inference(),
+            &Input,
+            &[Tool()],
+            64,
+            &Recorder,
+        )
         .await
         .unwrap();
-    assert_eq!(result.outputTokens, 7);
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0]["path"], "/prefix/v1/responses");
-    assert_eq!(requests[0]["query"], "tag=one&tag=two");
-    assert_eq!(requests[0]["header"], "native-options");
-    let body = &requests[0]["body"];
-    assert!(body.get("messages").is_none());
-    assert_eq!(body["input"][0]["content"], "External system prompt.");
-    assert_eq!(body["input"][1]["content"], "question");
-    assert_eq!(body["tools"][0]["name"], "Read");
-    assert_eq!(body["tools"][0]["strict"], false);
-    for (key, value) in fixture
-        .context
-        .snapshot
-        .binding
-        .parameters
+    assert_eq!(Result.OutputTokens, 7);
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 1);
+    assert_eq!(Requests[0]["path"], "/prefix/v1/responses");
+    assert_eq!(Requests[0]["query"], "tag=one&tag=two");
+    assert_eq!(Requests[0]["header"], "native-options");
+    let Body = &Requests[0]["body"];
+    assert!(Body.get("messages").is_none());
+    assert_eq!(Body["input"][0]["content"], "External system prompt.");
+    assert_eq!(Body["input"][1]["content"], "question");
+    assert_eq!(Body["tools"][0]["name"], "Read");
+    assert_eq!(Body["tools"][0]["strict"], false);
+    for (Key, Value) in Fixture
+        .Context
+        .Snapshot
+        .Binding
+        .Parameters
         .as_object()
         .unwrap()
     {
-        assert_eq!(&body[key], value);
+        assert_eq!(&Body[Key], Value);
     }
-    let events = sink.0.lock().await;
-    let usage = events.iter().find(|(key, _)| key == "usage").unwrap();
-    assert_eq!(usage.1["quantities"][2]["includedIn"], "input");
-    assert_eq!(usage.1["quantities"][3]["quantity"], "3");
+    let Events = Recorder.0.lock().await;
+    let Usage = Events.iter().find(|(Key, _)| Key == "usage").unwrap();
+    assert_eq!(Usage.1["quantities"][2]["includedIn"], "input");
+    assert_eq!(Usage.1["quantities"][3]["quantity"], "3");
     assert!(
-        !events
+        !Events
             .iter()
-            .filter(|(key, _)| key == "extension.model.request")
-            .any(|(_, value)| value.to_string().contains("native-options"))
+            .filter(|(Key, _)| Key == "Extension.Model.Request")
+            .any(|(_, Value)| Value.to_string().contains("native-options"))
     );
 }
 #[tokio::test]
-async fn exactOutputItemsAndParallelResultsSurviveANewRun() {
-    let (mut fixture, driver) = fixture().await;
-    let raw = response(calls()).to_string();
-    *fixture.backend.chat.lock().await = (200, raw.clone());
-    let out = driver
-        .inferMeasured(
-            &fixture.context.inference(),
+async fn ExactOutputItemsAndParallelResultsSurviveANewRun() {
+    let (mut Fixture, Driver) = Fixture().await;
+    let Raw = Response(Calls()).to_string();
+    *Fixture.Backend.Chat.lock().await = (200, Raw.clone());
+    let Out = Driver
+        .InferMeasured(
+            &Fixture.Context.Inference(),
             &[],
-            &[tool()],
+            &[Tool()],
             64,
             &Sink::default(),
         )
         .await
         .unwrap();
-    let payload = driver
-        .responses
-        .replay(
-            &fixture.context.inference(),
-            &out.message,
+    let Payload = Driver
+        .Responses
+        .Replay(
+            &Fixture.Context.Inference(),
+            &Out.Message,
             "openai.responses",
         )
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(payload.response.as_deref(), Some(raw.as_str()));
-    assert_eq!(payload.continuation["output"], calls());
-    assert_eq!(fixture.artifacts.0.lock().await.len(), 1);
-    let result:Message=serde_json::from_value(json!({"id":"results","role":"tool","blocks":[
+    assert_eq!(Payload.Response.as_deref(), Some(Raw.as_str()));
+    assert_eq!(Payload.Continuation["output"], Calls());
+    assert_eq!(Fixture.Artifacts.0.lock().await.len(), 1);
+    let Result:Message=serde_json::from_value(json!({"id":"results","role":"tool","blocks":[
  {"kind":"toolResult","toolResult":{"callId":"call1","name":"Read","isError":false,"artifacts":[],"content":{"text":"one"}}},
  {"kind":"toolResult","toolResult":{"callId":"call2","name":"Read","isError":true,"artifacts":[],"content":{"error":"missing"}}}]})).unwrap();
-    fixture.context.runId = "next-run".into();
-    *fixture.backend.chat.lock().await = (200, response(json!([message()])).to_string());
-    driver
-        .inferMeasured(
-            &fixture.context.inference(),
-            &[out.message.clone(), result],
-            &[tool()],
+    Fixture.Context.RunId = "next-run".into();
+    *Fixture.Backend.Chat.lock().await = (200, Response(json!([Message()])).to_string());
+    Driver
+        .InferMeasured(
+            &Fixture.Context.Inference(),
+            &[Out.Message.clone(), Result],
+            &[Tool()],
             64,
             &Sink::default(),
         )
         .await
         .unwrap();
-    let requests = fixture.backend.requests.lock().await;
-    let input = requests[1]["body"]["input"].as_array().unwrap();
-    assert_eq!(&input[..3], calls().as_array().unwrap());
-    assert_eq!(input[3]["type"], "function_call_output");
-    assert_eq!(input[4]["call_id"], "call2");
-    assert_eq!(input[4]["output"], "{\"error\":\"missing\"}");
-    drop(requests);
-    let mut tampered = out.message.clone();
-    tampered.blocks[0].text = Some("changed".into());
+    let Requests = Fixture.Backend.Requests.lock().await;
+    let Input = Requests[1]["body"]["input"].as_array().unwrap();
+    assert_eq!(&Input[..3], Calls().as_array().unwrap());
+    assert_eq!(Input[3]["type"], "function_call_output");
+    assert_eq!(Input[4]["call_id"], "call2");
+    assert_eq!(Input[4]["Output"], "{\"error\":\"missing\"}");
+    drop(Requests);
+    let mut Tampered = Out.Message.clone();
+    Tampered.Blocks[0].Text = Some("changed".into());
     assert!(
-        driver
-            .preflight(&fixture.context.inference(), &[tampered], &[tool()], 64)
+        Driver
+            .Preflight(&Fixture.Context.Inference(), &[Tampered], &[Tool()], 64)
             .is_err()
     );
-    fixture.context.snapshot.binding.providerModel = "different".into();
+    Fixture.Context.Snapshot.Binding.ProviderModel = "different".into();
     assert!(
-        driver
-            .preflight(&fixture.context.inference(), &[out.message], &[tool()], 64)
+        Driver
+            .Preflight(&Fixture.Context.Inference(), &[Out.Message], &[Tool()], 64)
             .is_err()
     );
-    assert_eq!(fixture.backend.requests.lock().await.len(), 2);
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 2);
 }
 #[tokio::test]
-async fn streamingRetainsOrderExtensionsAndCompleteSignedItems() {
-    let (mut fixture, driver) = fixture().await;
-    fixture.context.snapshot.binding.parameters = json!({"stream":true});
-    let output = calls();
-    let terminal = response(output);
-    let events = vec![
+async fn StreamingRetainsOrderExtensionsAndCompleteSignedItems() {
+    let (mut Fixture, Driver) = Fixture().await;
+    Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":true});
+    let Output = Calls();
+    let Terminal = Response(Output);
+    let Events = vec![
         json!({"type":"response.created","sequence_number":0,"response":{"id":"resp_fixture"}}),
         json!({"type":"response.reasoning_summary_text.delta","sequence_number":1,"output_index":0,"summary_index":0,"delta":"checking"}),
         json!({"type":"response.function_call_arguments.delta","sequence_number":2,"output_index":1,"delta":"{\"path\":"}),
         json!({"type":"response.function_call_arguments.delta","sequence_number":3,"output_index":1,"delta":"\"evidence.txt\"}"}),
         json!({"type":"response.future_metadata","sequence_number":4,"unknown":false}),
-        json!({"type":"response.completed","sequence_number":5,"response":terminal}),
+        json!({"type":"response.completed","sequence_number":5,"response":Terminal}),
     ];
-    *fixture.backend.chat.lock().await = (200, stream(&events));
-    let sink = Sink::default();
-    let out = driver
-        .inferMeasured(&fixture.context.inference(), &[], &[tool()], 64, &sink)
+    *Fixture.Backend.Chat.lock().await = (200, Stream(&Events));
+    let Recorder = Sink::default();
+    let Out = Driver
+        .InferMeasured(&Fixture.Context.Inference(), &[], &[Tool()], 64, &Recorder)
         .await
         .unwrap();
     assert_eq!(
-        out.message
-            .blocks
+        Out.Message
+            .Blocks
             .iter()
-            .filter(|block| block.kind == "toolCall")
+            .filter(|Block| Block.Kind == "ToolCall")
             .count(),
         2
     );
-    let payload = driver
-        .responses
-        .replay(
-            &fixture.context.inference(),
-            &out.message,
+    let Payload = Driver
+        .Responses
+        .Replay(
+            &Fixture.Context.Inference(),
+            &Out.Message,
             "openai.responses",
         )
         .await
         .unwrap()
         .unwrap();
     assert_eq!(
-        payload
-            .events
+        Payload
+            .Events
             .iter()
-            .map(|event| serde_json::from_str::<Value>(&event.data).unwrap())
+            .map(|Event| serde_json::from_str::<Value>(&Event.Data).unwrap())
             .collect::<Vec<_>>(),
-        events
+        Events
     );
-    assert_eq!(payload.continuation["output"], calls());
+    assert_eq!(Payload.Continuation["output"], Calls());
     assert!(
-        sink.0
+        Recorder
+            .0
             .lock()
             .await
             .iter()
-            .any(|(key, value)| key == "model.reasoning" && value["text"] == "checking")
+            .any(|(Key, Value)| Key == "Model.Reasoning" && Value["text"] == "checking")
     );
 }
 #[tokio::test]
-async fn interruptedInconsistentAndFailedStreamsCannotProduceExecutableTools() {
-    let (mut fixture, driver) = fixture().await;
-    fixture.context.snapshot.binding.parameters = json!({"stream":true});
-    let done =
-        json!({"type":"response.completed","sequence_number":3,"response":response(calls())});
-    for events in [
+async fn InterruptedInconsistentAndFailedStreamsCannotProduceExecutableTools() {
+    let (mut Fixture, Driver) = Fixture().await;
+    Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":true});
+    let Done =
+        json!({"type":"response.completed","sequence_number":3,"response":Response(Calls())});
+    for Events in [
         vec![json!({"type":"response.function_call_arguments.delta","output_index":1,"delta":"{"})],
         vec![
             json!({"type":"response.function_call_arguments.delta","output_index":1,"delta":"{}"}),
-            done.clone(),
+            Done.clone(),
         ],
         vec![
             json!({"type":"response.created","response":{"id":"other"}}),
-            done.clone(),
+            Done.clone(),
         ],
         vec![
             json!({"type":"response.future","sequence_number":4}),
-            done.clone(),
+            Done.clone(),
         ],
         vec![json!({"type":"error","message":"private provider error"})],
-        vec![done.clone(), done],
+        vec![Done.clone(), Done],
     ] {
-        *fixture.backend.chat.lock().await = (200, stream(&events));
-        let error = driver
-            .inferMeasured(
-                &fixture.context.inference(),
+        *Fixture.Backend.Chat.lock().await = (200, Stream(&Events));
+        let Error = Driver
+            .InferMeasured(
+                &Fixture.Context.Inference(),
                 &[],
-                &[tool()],
+                &[Tool()],
                 64,
                 &Sink::default(),
             )
             .await
             .unwrap_err();
-        assert!(!error.to_string().contains("private provider"));
+        assert!(!Error.to_string().contains("private provider"));
     }
-    assert!(fixture.artifacts.0.lock().await.is_empty());
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
 }
 #[tokio::test]
-async fn unsupportedModesAndAuthorityConflictsFailWithoutNetworkIo() {
-    let (mut fixture, driver) = fixture().await;
-    for parameters in [
+async fn UnsupportedModesAndAuthorityConflictsFailWithoutNetworkIo() {
+    let (mut Fixture, Driver) = Fixture().await;
+    for Parameters in [
         json!({"background":true}),
         json!({"stream":null}),
         json!({"input":[]}),
@@ -516,53 +529,53 @@ async fn unsupportedModesAndAuthorityConflictsFailWithoutNetworkIo() {
         json!({"tool_choice":{"type":"function","name":"Shell"}}),
         json!({"max_output_tokens":65}),
     ] {
-        fixture.context.snapshot.binding.parameters = parameters;
+        Fixture.Context.Snapshot.Binding.Parameters = Parameters;
         assert!(
-            driver
-                .preflight(&fixture.context.inference(), &[], &[tool()], 64)
+            Driver
+                .Preflight(&Fixture.Context.Inference(), &[], &[Tool()], 64)
                 .is_err()
         );
     }
-    fixture.context.snapshot.binding.parameters = json!({});
-    fixture
-        .context
-        .snapshot
-        .binding
-        .recipe
+    Fixture.Context.Snapshot.Binding.Parameters = json!({});
+    Fixture
+        .Context
+        .Snapshot
+        .Binding
+        .Recipe
         .as_mut()
         .unwrap()
-        .candidateSelection = Some(serde_json::from_value(json!({"kind":"manual"})).unwrap());
+        .CandidateSelection = Some(serde_json::from_value(json!({"kind":"manual"})).unwrap());
     assert!(
-        driver
-            .preflight(&fixture.context.inference(), &[], &[], 64)
+        Driver
+            .Preflight(&Fixture.Context.Inference(), &[], &[], 64)
             .is_err()
     );
-    assert!(fixture.backend.requests.lock().await.is_empty());
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
 }
 #[tokio::test]
-async fn malformedPartialAndHostedToolOutputsNeverExecute() {
-    let (fixture, driver) = fixture().await;
-    let mut partial = response(calls());
-    partial["status"] = json!("incomplete");
-    partial["incomplete_details"] = json!({"reason":"max_output_tokens"});
-    let mut badargs = response(calls());
-    badargs["output"][1]["arguments"] = json!("{");
-    let mut duplicate = response(calls());
-    duplicate["output"][2]["call_id"] = json!("call1");
-    for value in [
-        partial,
-        badargs,
-        duplicate,
-        response(json!([{"type":"web_search_call","id":"search1","status":"completed"}])),
+async fn MalformedPartialAndHostedToolOutputsNeverExecute() {
+    let (Fixture, Driver) = Fixture().await;
+    let mut Partial = Response(Calls());
+    Partial["status"] = json!("incomplete");
+    Partial["incomplete_details"] = json!({"reason":"max_output_tokens"});
+    let mut Badargs = Response(Calls());
+    Badargs["output"][1]["arguments"] = json!("{");
+    let mut Duplicate = Response(Calls());
+    Duplicate["output"][2]["call_id"] = json!("call1");
+    for Value in [
+        Partial,
+        Badargs,
+        Duplicate,
+        Response(json!([{"type":"web_search_call","id":"search1","status":"completed"}])),
         json!({"object":"response","id":"resp_fixture","status":"failed","error":{"message":"private"},"output":[]}),
     ] {
-        *fixture.backend.chat.lock().await = (200, value.to_string());
+        *Fixture.Backend.Chat.lock().await = (200, Value.to_string());
         assert!(
-            driver
-                .inferMeasured(
-                    &fixture.context.inference(),
+            Driver
+                .InferMeasured(
+                    &Fixture.Context.Inference(),
                     &[],
-                    &[tool()],
+                    &[Tool()],
                     64,
                     &Sink::default()
                 )
@@ -570,62 +583,62 @@ async fn malformedPartialAndHostedToolOutputsNeverExecute() {
                 .is_err()
         );
     }
-    assert!(fixture.artifacts.0.lock().await.is_empty());
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
 }
 #[tokio::test]
-async fn refusalAndBoundedTextTruncationArePreserved() {
-    let (fixture, driver) = fixture().await;
-    for content in [
+async fn RefusalAndBoundedTextTruncationArePreserved() {
+    let (Fixture, Driver) = Fixture().await;
+    for Content in [
         json!([{"type":"refusal","refusal":"Cannot comply."}]),
         json!([{"type":"output_text","text":"Partial answer"}]),
     ] {
-        let mut message = message();
-        message["content"] = content;
-        let mut value = response(json!([message]));
-        if value["output"][0]["content"][0]["type"] == "output_text" {
-            value["status"] = json!("incomplete");
-            value["incomplete_details"] = json!({"reason":"max_output_tokens"});
+        let mut Message = Message();
+        Message["content"] = Content;
+        let mut Value = Response(json!([Message]));
+        if Value["output"][0]["content"][0]["type"] == "output_text" {
+            Value["status"] = json!("incomplete");
+            Value["incomplete_details"] = json!({"reason":"max_output_tokens"});
         }
-        *fixture.backend.chat.lock().await = (200, value.to_string());
-        let out = driver
-            .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+        *Fixture.Backend.Chat.lock().await = (200, Value.to_string());
+        let Out = Driver
+            .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
             .await
             .unwrap();
-        assert_eq!(out.message.blocks.len(), 1);
-        assert_eq!(out.message.blocks[0].kind, "text");
+        assert_eq!(Out.Message.Blocks.len(), 1);
+        assert_eq!(Out.Message.Blocks[0].Kind, "text");
     }
 }
 #[tokio::test]
-async fn catalogAssembliesKeepExplicitNativeOverrides() {
-    let (mut fixture, driver) = fixture().await;
-    let recipe = fixture.context.snapshot.binding.recipe.as_mut().unwrap();
-    recipe.catalogRevision = Some("tabulariumBf1caa2@1".into());
-    recipe.aliases=Some(serde_json::from_value(json!({"compact_threshold":2000,"include":["message.output_text.logprobs"],"reasoning_effort":"high"})).unwrap());
-    fixture.context.snapshot.binding.parameters =
+async fn CatalogAssembliesKeepExplicitNativeOverrides() {
+    let (mut Fixture, Driver) = Fixture().await;
+    let Recipe = Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap();
+    Recipe.CatalogRevision = Some("tabulariumBf1caa2@1".into());
+    Recipe.Aliases=Some(serde_json::from_value(json!({"compact_threshold":2000,"include":["message.output_text.logprobs"],"reasoning_effort":"high"})).unwrap());
+    Fixture.Context.Snapshot.Binding.Parameters =
         json!({"stream":false,"include":[],"reasoning":{"effort":"low","future":false}});
-    driver
-        .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+    Driver
+        .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
         .await
         .unwrap();
-    let requests = fixture.backend.requests.lock().await;
-    let body = &requests[0]["body"];
+    let Requests = Fixture.Backend.Requests.lock().await;
+    let Body = &Requests[0]["body"];
     assert_eq!(
-        body["context_management"],
+        Body["context_management"],
         json!([{"type":"compaction","compact_threshold":2000}])
     );
-    assert_eq!(body["include"], json!([]));
-    assert_eq!(body["reasoning"]["effort"], "low");
+    assert_eq!(Body["include"], json!([]));
+    assert_eq!(Body["reasoning"]["effort"], "low");
 }
 #[tokio::test]
-async fn cancellationTimeoutsAndHttpErrorsDoNotRetry() {
-    let (mut secondFixture, driver) = fixture().await;
+async fn CancellationTimeoutsAndHttpErrorsDoNotRetry() {
+    let (mut SecondFixture, Driver) = Fixture().await;
     // Only a stream is held to the idle limit while it waits for headers.
-    secondFixture.context.snapshot.binding.parameters = json!({"stream":true});
-    *secondFixture.backend.delay.lock().await = Duration::from_secs(2);
+    SecondFixture.Context.Snapshot.Binding.Parameters = json!({"stream":true});
+    *SecondFixture.Backend.Delay.lock().await = Duration::from_secs(2);
     assert_eq!(
-        driver
-            .inferMeasured(
-                &secondFixture.context.inference(),
+        Driver
+            .InferMeasured(
+                &SecondFixture.Context.Inference(),
                 &[],
                 &[],
                 64,
@@ -633,15 +646,15 @@ async fn cancellationTimeoutsAndHttpErrorsDoNotRetry() {
             )
             .await
             .unwrap_err()
-            .code,
-        "model.idleTimeout"
+            .Code,
+        "Model.IdleTimeout"
     );
-    assert_eq!(secondFixture.backend.requests.lock().await.len(), 1);
-    secondFixture.context.control.cancel.cancel();
+    assert_eq!(SecondFixture.Backend.Requests.lock().await.len(), 1);
+    SecondFixture.Context.Control.Cancel.cancel();
     assert_eq!(
-        driver
-            .inferMeasured(
-                &secondFixture.context.inference(),
+        Driver
+            .InferMeasured(
+                &SecondFixture.Context.Inference(),
                 &[],
                 &[],
                 64,
@@ -649,15 +662,15 @@ async fn cancellationTimeoutsAndHttpErrorsDoNotRetry() {
             )
             .await
             .unwrap_err()
-            .code,
-        "run.cancelled"
+            .Code,
+        "Run.Cancelled"
     );
-    assert_eq!(secondFixture.backend.requests.lock().await.len(), 1);
-    let (secondFixture, driver) = fixture().await;
-    *secondFixture.backend.chat.lock().await = (429, "private diagnostic".into());
-    let error = driver
-        .inferMeasured(
-            &secondFixture.context.inference(),
+    assert_eq!(SecondFixture.Backend.Requests.lock().await.len(), 1);
+    let (SecondFixture, Driver) = Fixture().await;
+    *SecondFixture.Backend.Chat.lock().await = (429, "private diagnostic".into());
+    let Error = Driver
+        .InferMeasured(
+            &SecondFixture.Context.Inference(),
             &[],
             &[],
             64,
@@ -665,288 +678,292 @@ async fn cancellationTimeoutsAndHttpErrorsDoNotRetry() {
         )
         .await
         .unwrap_err();
-    assert_eq!(error.code, "model.http");
-    assert!(!error.to_string().contains("private diagnostic"));
+    assert_eq!(Error.Code, "Model.Http");
+    assert!(!Error.to_string().contains("private diagnostic"));
     assert_eq!(
-        error.inference.unwrap().kind,
+        Error.Inference.unwrap().Kind,
         ArmillaryCore::Gateway::Health::FailureKind::RejectedBeforeExecution
     );
-    assert_eq!(secondFixture.backend.requests.lock().await.len(), 1);
+    assert_eq!(SecondFixture.Backend.Requests.lock().await.len(), 1);
     // A non-streaming response is complete before its headers: it outlasts the
     // one-second idle limit and is accepted once.
-    let (fixture, driver) = fixture().await;
-    *fixture.backend.delay.lock().await = Duration::from_millis(1500);
-    driver
-        .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+    let (Fixture, Driver) = Fixture().await;
+    *Fixture.Backend.Delay.lock().await = Duration::from_millis(1500);
+    Driver
+        .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
         .await
         .unwrap();
-    assert_eq!(fixture.backend.requests.lock().await.len(), 1);
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
 }
 
-fn hosted(fixture: &mut Fixture, profile: &str, tools: Value) {
-    fixture
-        .context
-        .snapshot
-        .binding
-        .recipe
+fn Hosted(Fixture: &mut Fixture, Profile: &str, Tools: Value) {
+    Fixture
+        .Context
+        .Snapshot
+        .Binding
+        .Recipe
         .as_mut()
         .unwrap()
-        .profile = profile.into();
-    fixture.context.snapshot.recipe.permissions.nativeTools = Some(
-        tools
+        .Profile = Profile.into();
+    Fixture.Context.Snapshot.Recipe.Permissions.NativeTools = Some(
+        Tools
             .as_array()
             .unwrap()
             .iter()
-            .map(|tool| {
-                serde_json::from_value(json!({"driver":"OpenAI","tool":tool["type"]})).unwrap()
+            .map(|Tool| {
+                serde_json::from_value(json!({"driver":"OpenAI","tool":Tool["type"]})).unwrap()
             })
             .collect(),
     );
-    fixture.context.snapshot.binding.parameters = json!({"stream":false,"tools":tools});
+    Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":false,"tools":Tools});
 }
 
 #[tokio::test]
-async fn mediaStreamAcceptsBoundedLargeItemsWithoutBroadcastingBytes() {
+async fn MediaStreamAcceptsBoundedLargeItemsWithoutBroadcastingBytes() {
     use base64::Engine;
-    let (mut fixture, driver) = fixture().await;
-    hosted(&mut fixture, "media", json!([{"type":"image_generation"}]));
-    fixture.context.snapshot.binding.parameters["stream"] = json!(true);
-    let mut bytes = vec![0_u8; 900_000];
-    bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    let item =
-        json!({"type":"image_generation_call","id":"img1","status":"completed","result":encoded});
-    *fixture.backend.chat.lock().await = (
+    let (mut Fixture, Driver) = Fixture().await;
+    Hosted(&mut Fixture, "media", json!([{"type":"image_generation"}]));
+    Fixture.Context.Snapshot.Binding.Parameters["Stream"] = json!(true);
+    let mut Bytes = vec![0_u8; 900_000];
+    Bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    let Encoded = base64::engine::general_purpose::STANDARD.encode(&Bytes);
+    let Item =
+        json!({"type":"image_generation_call","id":"img1","status":"completed","result":Encoded});
+    *Fixture.Backend.Chat.lock().await = (
         200,
-        stream(&[
+        Stream(&[
             json!({"type":"response.created","sequence_number":0,"response":{"id":"resp_fixture"}}),
             json!({"type":"response.image_generation_call.in_progress","sequence_number":1,"item_id":"img1","output_index":0}),
-            json!({"type":"response.completed","sequence_number":2,"response":response(json!([item]))}),
+            json!({"type":"response.completed","sequence_number":2,"response":Response(json!([Item]))}),
         ]),
     );
-    let sink = Sink::default();
-    let output = driver
-        .inferMeasured(&fixture.context.inference(), &[], &[], 64, &sink)
+    let Recorder = Sink::default();
+    let Output = Driver
+        .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Recorder)
         .await
         .unwrap();
-    assert_eq!(output.message.blocks.len(), 1);
-    let artifact = output.message.blocks[0].artifact.as_ref().unwrap();
-    assert_eq!(fixture.artifacts.0.lock().await[&artifact.id], bytes);
-    assert!(!json!(*sink.0.lock().await).to_string().contains(&encoded));
+    assert_eq!(Output.Message.Blocks.len(), 1);
+    let Artifact = Output.Message.Blocks[0].Artifact.as_ref().unwrap();
+    assert_eq!(Fixture.Artifacts.0.lock().await[&Artifact.Id], Bytes);
+    assert!(
+        !json!(*Recorder.0.lock().await)
+            .to_string()
+            .contains(&Encoded)
+    );
 }
 
 #[tokio::test]
-async fn undeclaredDuplicateAndCorruptNativeResultsNeverPublishMedia() {
-    let (mut fixture, driver) = fixture().await;
-    hosted(&mut fixture, "media", json!([{"type":"image_generation"}]));
-    for output in [
+async fn UndeclaredDuplicateAndCorruptNativeResultsNeverPublishMedia() {
+    let (mut Fixture, Driver) = Fixture().await;
+    Hosted(&mut Fixture, "media", json!([{"type":"image_generation"}]));
+    for Output in [
         json!([{"type":"web_search_call","id":"ws1","status":"completed"}]),
         json!([{"type":"image_generation_call","id":"img1","status":"completed","result":"https://untrusted.invalid/image"}]),
         json!([{"type":"image_generation_call","id":"img1","status":"completed","result":"bm90IGEgcG5n"}]),
         json!([{"type":"image_generation_call","id":"img1","status":"generating"}]),
         json!([{"type":"image_generation_call","id":"img1","status":"failed"},{"type":"image_generation_call","id":"img1","status":"failed"}]),
     ] {
-        *fixture.backend.chat.lock().await = (200, response(output).to_string());
+        *Fixture.Backend.Chat.lock().await = (200, Response(Output).to_string());
         assert!(
-            driver
-                .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+            Driver
+                .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
                 .await
                 .is_err()
         );
     }
-    assert!(fixture.artifacts.0.lock().await.is_empty());
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
 }
 
 #[tokio::test]
-async fn hostedSearchPreservesParametersEvidenceAndExactContinuation() {
-    let (mut fixture, driver) = fixture().await;
-    let tools = json!([{"type":"web_search","filters":{"allowed_domains":["example.org"]},"future":{"false":false,"zero":0}},
+async fn HostedSearchPreservesParametersEvidenceAndExactContinuation() {
+    let (mut Fixture, Driver) = Fixture().await;
+    let Tools = json!([{"type":"web_search","filters":{"allowed_domains":["example.org"]},"future":{"false":false,"zero":0}},
         {"type":"file_search","vector_store_ids":["vs_private"],"ranking_options":{"score_threshold":0.5}}]);
-    hosted(&mut fixture, "nativeTools", tools.clone());
-    let mut output = calls().as_array().unwrap().clone();
-    output.extend([json!({"type":"web_search_call","id":"ws1","status":"completed","action":{"type":"search","query":"opaque"}}),
-        json!({"type":"file_search_call","id":"fs1","status":"completed","queries":["q"],"results":[{"text":"private document","score":0.9}]}), message()]);
-    let raw = response(json!(output));
-    *fixture.backend.chat.lock().await = (200, raw.to_string());
-    let out = driver
-        .inferMeasured(
-            &fixture.context.inference(),
+    Hosted(&mut Fixture, "nativeTools", Tools.clone());
+    let mut Output = Calls().as_array().unwrap().clone();
+    Output.extend([json!({"type":"web_search_call","id":"ws1","status":"completed","action":{"type":"search","query":"opaque"}}),
+        json!({"type":"file_search_call","id":"fs1","status":"completed","queries":["q"],"results":[{"text":"private document","score":0.9}]}), Message()]);
+    let Raw = Response(json!(Output));
+    *Fixture.Backend.Chat.lock().await = (200, Raw.to_string());
+    let Out = Driver
+        .InferMeasured(
+            &Fixture.Context.Inference(),
             &[],
-            &[tool()],
+            &[Tool()],
             64,
             &Sink::default(),
         )
         .await
         .unwrap();
     assert_eq!(
-        out.message
-            .blocks
+        Out.Message
+            .Blocks
             .iter()
-            .filter(|block| block.kind == "toolCall")
+            .filter(|Block| Block.Kind == "ToolCall")
             .count(),
         2
     );
-    let payload = fixture
-        .driver
-        .responses
-        .replay(
-            &fixture.context.inference(),
-            &out.message,
+    let Payload = Fixture
+        .Driver
+        .Responses
+        .Replay(
+            &Fixture.Context.Inference(),
+            &Out.Message,
             "openai.responses",
         )
         .await
         .unwrap()
         .unwrap();
     assert_eq!(
-        serde_json::from_str::<Value>(payload.response.as_ref().unwrap()).unwrap(),
-        raw
+        serde_json::from_str::<Value>(Payload.Response.as_ref().unwrap()).unwrap(),
+        Raw
     );
-    driver
-        .inferMeasured(
-            &fixture.context.inference(),
-            &[out.message],
-            &[tool()],
+    Driver
+        .InferMeasured(
+            &Fixture.Context.Inference(),
+            &[Out.Message],
+            &[Tool()],
             64,
             &Sink::default(),
         )
         .await
         .unwrap();
-    let requests = fixture.backend.requests.lock().await;
+    let Requests = Fixture.Backend.Requests.lock().await;
     assert_eq!(
-        &requests[0]["body"]["tools"].as_array().unwrap()[1..],
-        tools.as_array().unwrap()
+        &Requests[0]["body"]["tools"].as_array().unwrap()[1..],
+        Tools.as_array().unwrap()
     );
-    assert_eq!(requests[1]["body"]["input"], json!(output));
+    assert_eq!(Requests[1]["body"]["input"], json!(Output));
 }
 
 #[tokio::test]
-async fn nativeToolsFailBeforeDispatchWithoutExactAuthorityOrSupportedProfile() {
-    let (mut fixture, driver) = fixture().await;
-    hosted(&mut fixture, "nativeTools", json!([{"type":"web_search"}]));
-    fixture.context.snapshot.recipe.permissions.nativeTools = None;
+async fn NativeToolsFailBeforeDispatchWithoutExactAuthorityOrSupportedProfile() {
+    let (mut Fixture, Driver) = Fixture().await;
+    Hosted(&mut Fixture, "nativeTools", json!([{"type":"web_search"}]));
+    Fixture.Context.Snapshot.Recipe.Permissions.NativeTools = None;
     assert_eq!(
-        driver
-            .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+        Driver
+            .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
             .await
             .unwrap_err()
-            .code,
-        "model.toolAuthority"
+            .Code,
+        "Model.ToolAuthority"
     );
-    fixture.context.snapshot.recipe.permissions.nativeTools = Some(vec![
+    Fixture.Context.Snapshot.Recipe.Permissions.NativeTools = Some(vec![
         serde_json::from_value(json!({"driver":"other","tool":"web_search"})).unwrap(),
     ]);
     assert!(
-        driver
-            .preflight(&fixture.context.inference(), &[], &[], 64)
+        Driver
+            .Preflight(&Fixture.Context.Inference(), &[], &[], 64)
             .is_err()
     );
-    for (profile, kind) in [
+    for (Profile, Kind) in [
         ("agent", "web_search"),
         ("nativeTools", "image_generation"),
         ("media", "computer_use_preview"),
         ("media", "mcp"),
     ] {
-        hosted(&mut fixture, profile, json!([{"type":kind}]));
+        Hosted(&mut Fixture, Profile, json!([{"type":Kind}]));
         assert!(
-            driver
-                .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+            Driver
+                .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
                 .await
                 .is_err()
         );
     }
-    assert!(fixture.backend.requests.lock().await.is_empty());
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
 }
 
 #[tokio::test]
-async fn auxiliaryCallsDisableHostedToolsAndRunOverridesCannotExpandThem() {
-    let (mut fixture, driver) = fixture().await;
-    hosted(&mut fixture, "nativeTools", json!([{"type":"web_search"}]));
-    fixture.context.snapshot.binding.parameters["tool_choice"] = json!({"type":"web_search"});
-    fixture.context.modelTools = ArmillaryCore::NativeTools::ModelToolMode::Disabled;
-    fixture.context.snapshot.recipe.permissions.nativeTools = None;
-    driver
-        .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+async fn AuxiliaryCallsDisableHostedToolsAndRunOverridesCannotExpandThem() {
+    let (mut Fixture, Driver) = Fixture().await;
+    Hosted(&mut Fixture, "nativeTools", json!([{"type":"web_search"}]));
+    Fixture.Context.Snapshot.Binding.Parameters["tool_choice"] = json!({"type":"web_search"});
+    Fixture.Context.ModelTools = ArmillaryCore::NativeTools::ModelToolMode::Disabled;
+    Fixture.Context.Snapshot.Recipe.Permissions.NativeTools = None;
+    Driver
+        .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
         .await
         .unwrap();
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests[0]["body"]["tools"], json!([]));
-    assert_eq!(requests[0]["body"]["tool_choice"], "none");
-    drop(requests);
-    fixture
-        .context
-        .snapshot
-        .binding
-        .recipe
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests[0]["body"]["tools"], json!([]));
+    assert_eq!(Requests[0]["body"]["tool_choice"], "none");
+    drop(Requests);
+    Fixture
+        .Context
+        .Snapshot
+        .Binding
+        .Recipe
         .as_mut()
         .unwrap()
-        .controls = Some(
+        .Controls = Some(
         serde_json::from_value(json!({"clearTools":{"kind":"boolean","default":false,
             "whenTrue":{"tools":[]},"whenFalse":{}}}))
         .unwrap(),
     );
-    fixture.context.modelControls =
+    Fixture.Context.ModelControls =
         Some(serde_json::from_value(json!({"clearTools":true})).unwrap());
     assert_eq!(
-        driver
-            .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+        Driver
+            .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
             .await
             .unwrap_err()
-            .code,
-        "model.toolAuthority"
+            .Code,
+        "Model.ToolAuthority"
     );
-    assert_eq!(fixture.backend.requests.lock().await.len(), 1);
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
 }
 
 #[tokio::test]
-async fn generatedImagesAreOwnedArtifactsWithVerbatimNativeReplay() {
+async fn GeneratedImagesAreOwnedArtifactsWithVerbatimNativeReplay() {
     use base64::Engine;
-    let (mut fixture, driver) = fixture().await;
-    hosted(
-        &mut fixture,
+    let (mut Fixture, Driver) = Fixture().await;
+    Hosted(
+        &mut Fixture,
         "media",
         json!([{"type":"image_generation","output_format":"png","quality":"high"}]),
     );
     // Valid 1x1 PNG; the adapter checks the bounded media envelope, not image rendering.
-    let data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-    let item = json!({"type":"image_generation_call","id":"img1","status":"completed","result":data,"output_format":"png","revised_prompt":"private"});
-    *fixture.backend.chat.lock().await =
-        (200, response(json!([item.clone(), message()])).to_string());
-    let out = driver
-        .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+    let Data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let Item = json!({"type":"image_generation_call","id":"img1","status":"completed","result":Data,"output_format":"png","revised_prompt":"private"});
+    *Fixture.Backend.Chat.lock().await =
+        (200, Response(json!([Item.clone(), Message()])).to_string());
+    let Out = Driver
+        .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
         .await
         .unwrap();
-    assert_eq!(out.message.blocks[0].kind, "artifact");
-    let artifact = out
-        .message
-        .blocks
+    assert_eq!(Out.Message.Blocks[0].Kind, "artifact");
+    let Artifact = Out
+        .Message
+        .Blocks
         .iter()
-        .find_map(|block| block.artifact.as_ref())
+        .find_map(|Block| Block.Artifact.as_ref())
         .unwrap()
         .clone();
-    assert_eq!(artifact.owner.id, fixture.context.sessionId);
-    assert_eq!(artifact.mediaType, "image/png");
+    assert_eq!(Artifact.Owner.Id, Fixture.Context.SessionId);
+    assert_eq!(Artifact.MediaType, "image/png");
     assert_eq!(
-        fixture.artifacts.0.lock().await[&artifact.id],
+        Fixture.Artifacts.0.lock().await[&Artifact.Id],
         base64::engine::general_purpose::STANDARD
-            .decode(data)
+            .decode(Data)
             .unwrap()
     );
-    let raw = fixture
-        .driver
-        .responses
-        .replay(
-            &fixture.context.inference(),
-            &out.message,
+    let Raw = Fixture
+        .Driver
+        .Responses
+        .Replay(
+            &Fixture.Context.Inference(),
+            &Out.Message,
             "openai.responses",
         )
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(raw.continuation["output"][0], item);
-    driver
-        .inferMeasured(
-            &fixture.context.inference(),
-            std::slice::from_ref(&out.message),
+    assert_eq!(Raw.Continuation["output"][0], Item);
+    Driver
+        .InferMeasured(
+            &Fixture.Context.Inference(),
+            std::slice::from_ref(&Out.Message),
             &[],
             64,
             &Sink::default(),
@@ -954,242 +971,250 @@ async fn generatedImagesAreOwnedArtifactsWithVerbatimNativeReplay() {
         .await
         .unwrap();
     assert_eq!(
-        fixture.backend.requests.lock().await[1]["body"]["input"][0],
-        item
+        Fixture.Backend.Requests.lock().await[1]["body"]["input"][0],
+        Item
     );
-    let projected = ArmillaryCore::Native::project(&[out.message], "summary").unwrap();
-    fixture.context.modelTools = ArmillaryCore::NativeTools::ModelToolMode::Disabled;
-    *fixture.backend.chat.lock().await = (200, response(json!([message()])).to_string());
-    driver
-        .inferMeasured(
-            &fixture.context.inference(),
-            &projected,
+    let Projected = ArmillaryCore::Native::Project(&[Out.Message], "summary").unwrap();
+    Fixture.Context.ModelTools = ArmillaryCore::NativeTools::ModelToolMode::Disabled;
+    *Fixture.Backend.Chat.lock().await = (200, Response(json!([Message()])).to_string());
+    Driver
+        .InferMeasured(
+            &Fixture.Context.Inference(),
+            &Projected,
             &[],
             64,
             &Sink::default(),
         )
         .await
         .unwrap();
-    let requests = fixture.backend.requests.lock().await;
-    assert!(!requests[2]["body"]["input"].to_string().contains(data));
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert!(!Requests[2]["body"]["input"].to_string().contains(Data));
     assert!(
-        requests[2]["body"]["input"]
+        Requests[2]["body"]["input"]
             .to_string()
-            .contains(&artifact.id)
+            .contains(&Artifact.Id)
     );
 }
 
 #[tokio::test]
-async fn cancellationRacingCompletionDoesNotPublishToolsOrMedia() {
+async fn CancellationRacingCompletionDoesNotPublishToolsOrMedia() {
     use ArmillaryCore::Gateway::Operations::RemoteOperationResult;
-    let (fixture, driver) = fixture().await;
-    let operation = pendingOperation(&fixture);
-    let raw = response(json!([
+    let (Fixture, Driver) = Fixture().await;
+    let Operation = PendingOperation(&Fixture);
+    let Raw = Response(json!([
         {"type":"function_call","id":"fc_late","call_id":"call_late","name":"Read","arguments":"{\"path\":\"file\"}"},
         {"type":"image_generation_call","id":"img_late","status":"completed","result":"opaque"}
     ])).to_string();
-    *fixture.backend.chat.lock().await = (200, raw.clone());
-    let sink = Sink::default();
+    *Fixture.Backend.Chat.lock().await = (200, Raw.clone());
+    let Recorder = Sink::default();
     let RemoteOperationResult::Terminated {
-        state,
-        response,
-        usage,
+        State,
+        Response,
+        Usage,
         ..
-    } = driver
-        .cancelOperation(
-            &fixture.context.inference(),
-            &operation,
-            &[tool()],
+    } = Driver
+        .CancelOperation(
+            &Fixture.Context.Inference(),
+            &Operation,
+            &[Tool()],
             64,
-            &sink,
+            &Recorder,
         )
         .await
         .unwrap()
     else {
         panic!("cleanup must remain non-executable")
     };
-    assert_eq!(state, "completed");
-    assert_eq!(response, raw);
+    assert_eq!(State, "completed");
+    assert_eq!(Response, Raw);
     assert!(
-        usage.quantities.iter().any(
-            |quantity| quantity.metric == "output" && quantity.quantity.as_deref() == Some("7")
+        Usage.Quantities.iter().any(
+            |Quantity| Quantity.Metric == "Output" && Quantity.Quantity.as_deref() == Some("7")
         )
     );
-    assert!(fixture.artifacts.0.lock().await.is_empty());
-    assert!(sink.0.lock().await.iter().all(|(kind, _)| kind == "usage"));
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
+    assert!(
+        Recorder
+            .0
+            .lock()
+            .await
+            .iter()
+            .all(|(Kind, _)| Kind == "usage")
+    );
 }
 
 #[path = "NativeSupport/ResponsesResume.rs"]
 mod Resume;
 
 #[tokio::test]
-async fn backgroundProfilePreservesStreamStorageAndExtensionsButOwnsCursor() {
-    let (mut fixture, driver) = fixture().await;
-    fixture
-        .context
-        .snapshot
-        .binding
-        .recipe
+async fn BackgroundProfilePreservesStreamStorageAndExtensionsButOwnsCursor() {
+    let (mut Fixture, Driver) = Fixture().await;
+    Fixture
+        .Context
+        .Snapshot
+        .Binding
+        .Recipe
         .as_mut()
         .unwrap()
-        .profile = "background".into();
-    for stream in [false, true] {
-        fixture.context.snapshot.binding.parameters =
-            json!({"stream":stream,"store":false,"future":{"x":[null,false,0]}});
-        let request = driver
-            .preflight(&fixture.context.inference(), &[], &[tool()], 64)
+        .Profile = "background".into();
+    for Stream in [false, true] {
+        Fixture.Context.Snapshot.Binding.Parameters =
+            json!({"stream":Stream,"store":false,"future":{"x":[null,false,0]}});
+        let Request = Driver
+            .Preflight(&Fixture.Context.Inference(), &[], &[Tool()], 64)
             .unwrap();
-        assert_eq!(request.outputTokens, 64);
+        assert_eq!(Request.OutputTokens, 64);
     }
-    fixture.context.snapshot.binding.parameters = json!({"background":false});
+    Fixture.Context.Snapshot.Binding.Parameters = json!({"background":false});
     assert!(
-        driver
-            .preflight(&fixture.context.inference(), &[], &[tool()], 64)
+        Driver
+            .Preflight(&Fixture.Context.Inference(), &[], &[Tool()], 64)
             .is_err()
     );
-    fixture.context.snapshot.binding.parameters = json!({});
-    fixture
-        .context
-        .snapshot
-        .binding
-        .recipe
+    Fixture.Context.Snapshot.Binding.Parameters = json!({});
+    Fixture
+        .Context
+        .Snapshot
+        .Binding
+        .Recipe
         .as_mut()
         .unwrap()
-        .requestOptions = Some(
+        .RequestOptions = Some(
         serde_json::from_value(
             json!({"query":[{"name":"starting_after","value":{"value":"forged"}}]}),
         )
         .unwrap(),
     );
     assert!(
-        driver
-            .preflight(&fixture.context.inference(), &[], &[tool()], 64)
+        Driver
+            .Preflight(&Fixture.Context.Inference(), &[], &[Tool()], 64)
             .is_err()
     );
-    assert!(fixture.backend.requests.lock().await.is_empty());
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
 }
 
 #[tokio::test]
-async fn seedRegionalKeysDiscoveryAndStatelessToolReplay() {
+async fn SeedRegionalKeysDiscoveryAndStatelessToolReplay() {
     use ArmillaryDrivers::{HttpTransport, Native::SeedDriver};
     use std::{collections::BTreeMap, sync::Arc};
-    let secretDir = tempfile::tempdir().unwrap();
-    let mut secrets = BTreeMap::new();
-    for name in ["first", "second"] {
-        let path = secretDir.path().join(name);
-        std::fs::write(&path, format!("fixture-{name}")).unwrap();
+    let SecretDir = tempfile::tempdir().unwrap();
+    let mut Secrets = BTreeMap::new();
+    for Name in ["first", "second"] {
+        let Path = SecretDir.path().join(Name);
+        std::fs::write(&Path, format!("fixture-{Name}")).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            std::fs::set_permissions(&Path, std::fs::Permissions::from_mode(0o600)).unwrap();
         }
-        secrets.insert(name.to_owned(), path);
+        Secrets.insert(Name.to_owned(), Path);
     }
-    let transport = Arc::new(HttpTransport::new(secrets).unwrap());
-    let mut instances = Vec::new();
-    for name in ["first", "second"] {
-        let (mut f, _) = fixture().await;
-        let instance = &mut f.context.snapshot.instance;
-        instance.id = name.into();
-        instance.driver = "Seed".into();
-        instance.secretRef = Some(name.into());
-        instance.endpoint = instance.endpoint.replace("/prefix/v1", "/prefix/api/v3");
-        f.context.snapshot.binding.instance.id = name.into();
-        f.context.snapshot.binding.providerModel = format!("dola-seed-2-1-turbo-{name}");
-        let driver = SeedDriver {
-            transport: transport.clone(),
-            responses: f.driver.responses.clone(),
+    let Transport = Arc::new(HttpTransport::New(Secrets).unwrap());
+    let mut Instances = Vec::new();
+    for Name in ["first", "second"] {
+        let (mut F, _) = Fixture().await;
+        let Instance = &mut F.Context.Snapshot.Instance;
+        Instance.Id = Name.into();
+        Instance.Driver = "Seed".into();
+        Instance.SecretRef = Some(Name.into());
+        Instance.Endpoint = Instance.Endpoint.replace("/prefix/v1", "/prefix/api/v3");
+        F.Context.Snapshot.Binding.Instance.Id = Name.into();
+        F.Context.Snapshot.Binding.ProviderModel = format!("dola-seed-2-1-turbo-{Name}");
+        let Driver = SeedDriver {
+            Transport: Transport.clone(),
+            Responses: F.Driver.Responses.clone(),
         };
-        *f.backend.chat.lock().await=(200,json!({"object":"list","data":[{"api_supported":{"responses":true},"domain":"LLM","id":f.context.snapshot.binding.providerModel},{"api_supported":{"images/generations":true},"domain":"ImageGeneration","id":"dola-seedream-5-5-261028"},{"api_supported":{"contents/generations":true},"domain":"VideoGeneration","id":"dreamina-seedance-2-5-260628"}]}).to_string());
-        let roster = driver.probe(instance).await.unwrap();
+        *F.Backend.Chat.lock().await=(200,json!({"object":"list","data":[{"api_supported":{"responses":true},"domain":"LLM","id":F.Context.Snapshot.Binding.ProviderModel},{"api_supported":{"images/generations":true},"domain":"ImageGeneration","id":"dola-seedream-5-5-261028"},{"api_supported":{"contents/generations":true},"domain":"VideoGeneration","id":"dreamina-seedance-2-5-260628"}]}).to_string());
+        let Roster = Driver.Probe(Instance).await.unwrap();
         assert_eq!(
-            roster["modelDetails"]["dola-seedream-5-5-261028"]["capabilities"],
-            json!(["image.generate"])
+            Roster["modelDetails"]["dola-seedream-5-5-261028"]["capabilities"],
+            json!(["Image.Generate"])
         );
         assert_eq!(
-            roster["modelDetails"]["dreamina-seedance-2-5-260628"]["capabilities"],
-            json!(["video.generate"])
+            Roster["modelDetails"]["dreamina-seedance-2-5-260628"]["capabilities"],
+            json!(["Video.Generate"])
         );
-        *f.backend.chat.lock().await = (
+        *F.Backend.Chat.lock().await = (
             404,
             json!({"error":{"code":"ModelNotOpen","message":"account-specific details"}})
                 .to_string(),
         );
-        let denied = driver.probe(instance).await.unwrap_err();
-        assert_eq!(denied.params["providerCode"], "ModelNotOpen");
-        assert!(!denied.message.contains("account-specific"));
-        *f.backend.chat.lock().await = (403, "{}".into());
-        assert!(driver.probe(instance).await.is_err());
+        let Denied = Driver.Probe(Instance).await.unwrap_err();
+        assert_eq!(Denied.Params["providerCode"], "ModelNotOpen");
+        assert!(!Denied.Message.contains("account-specific"));
+        *F.Backend.Chat.lock().await = (403, "{}".into());
+        assert!(Driver.Probe(Instance).await.is_err());
         {
-            let reqs = f.backend.requests.lock().await;
-            assert_eq!(reqs.len(), 3);
-            assert!(reqs.iter().all(|req| req["path"] == "/prefix/api/v3/models"
-                && req["authorization"] == format!("Bearer fixture-{name}")));
+            let Reqs = F.Backend.Requests.lock().await;
+            assert_eq!(Reqs.len(), 3);
+            assert!(Reqs.iter().all(|Req| Req["path"] == "/prefix/api/v3/models"
+                && Req["authorization"] == format!("Bearer fixture-{Name}")));
         }
-        instances.push((f, driver));
+        Instances.push((F, Driver));
     }
-    let (mut first, driver) = instances.remove(0);
-    first.context.snapshot.binding.parameters = json!({"stream":true});
-    *first.backend.chat.lock().await = (
+    let (mut First, Driver) = Instances.remove(0);
+    First.Context.Snapshot.Binding.Parameters = json!({"stream":true});
+    *First.Backend.Chat.lock().await = (
         200,
-        stream(&[
-            json!({"type":"response.completed","sequence_number":0,"response":response(calls())}),
+        Stream(&[
+            json!({"type":"response.completed","sequence_number":0,"response":Response(Calls())}),
         ]),
     );
-    let sink = Sink::default();
-    let turn = driver
-        .inferMeasured(&first.context.inference(), &[], &[tool()], 64, &sink)
+    let Recorder = Sink::default();
+    let Turn = Driver
+        .InferMeasured(&First.Context.Inference(), &[], &[Tool()], 64, &Recorder)
         .await
         .unwrap();
-    let (second, other) = instances.remove(0);
+    let (Second, Other) = Instances.remove(0);
     assert!(
-        other
-            .preflight(
-                &second.context.inference(),
-                std::slice::from_ref(&turn.message),
-                &[tool()],
+        Other
+            .Preflight(
+                &Second.Context.Inference(),
+                std::slice::from_ref(&Turn.Message),
+                &[Tool()],
                 64
             )
             .is_err()
     );
-    first.context.snapshot.binding.parameters = json!({"stream":false});
-    let results:Message=serde_json::from_value(json!({"id":"tools","role":"tool","blocks":(["call1","call2"].map(|id|json!({"kind":"toolResult","toolResult":{"callId":id,"name":"Read","artifacts":[],"isError":false,"content":"read"}})))})).unwrap();
-    *first.backend.chat.lock().await = (200, response(json!([message()])).to_string());
-    driver
-        .inferMeasured(
-            &first.context.inference(),
-            &[turn.message, results],
-            &[tool()],
+    First.Context.Snapshot.Binding.Parameters = json!({"stream":false});
+    let Results:Message=serde_json::from_value(json!({"id":"tools","role":"tool","blocks":(["call1","call2"].map(|Id|json!({"kind":"toolResult","toolResult":{"callId":Id,"name":"Read","artifacts":[],"isError":false,"content":"read"}})))})).unwrap();
+    *First.Backend.Chat.lock().await = (200, Response(json!([Message()])).to_string());
+    Driver
+        .InferMeasured(
+            &First.Context.Inference(),
+            &[Turn.Message, Results],
+            &[Tool()],
             64,
-            &sink,
+            &Recorder,
         )
         .await
         .unwrap();
-    let requests = first.backend.requests.lock().await;
-    for request in &requests[3..] {
-        assert_eq!(request["path"], "/prefix/api/v3/responses");
-        assert_eq!(request["body"]["store"], false);
+    let Requests = First.Backend.Requests.lock().await;
+    for Request in &Requests[3..] {
+        assert_eq!(Request["path"], "/prefix/api/v3/responses");
+        assert_eq!(Request["body"]["store"], false);
         assert_eq!(
-            request["body"]["include"],
+            Request["body"]["include"],
             json!(["reasoning.encrypted_content"])
         );
-        assert_eq!(request["authorization"], "Bearer fixture-first");
+        assert_eq!(Request["authorization"], "Bearer fixture-first");
     }
     assert_eq!(
-        requests[4]["body"]["input"][0]["encrypted_content"],
+        Requests[4]["body"]["input"][0]["encrypted_content"],
         "opaque-signature"
     );
-    assert_eq!(requests[4]["body"]["input"][3]["call_id"], "call1");
+    assert_eq!(Requests[4]["body"]["input"][3]["call_id"], "call1");
     assert_eq!(
-        requests[4]["body"]["input"][4]["type"],
+        Requests[4]["body"]["input"][4]["type"],
         "function_call_output"
     );
     assert_eq!(
-        sink.0
+        Recorder
+            .0
             .lock()
             .await
             .iter()
-            .filter(|(kind, _)| kind == "usage")
+            .filter(|(Kind, _)| Kind == "usage")
             .count(),
         2
     );

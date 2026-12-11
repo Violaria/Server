@@ -3,17 +3,17 @@
 //! rule decides; its decision carries the answers.
 
 /// Asks the person questions.
-pub const ASK: &str = "AskUserQuestion";
+pub const Ask: &str = "AskUserQuestion";
 /// Asks to plan before anything is changed.
-pub const ENTER_PLAN: &str = "EnterPlanMode";
+pub const EnterPlan: &str = "EnterPlanMode";
 /// Presents the plan.
-pub const EXIT_PLAN: &str = "ExitPlanMode";
-pub const TOOLS: [&str; 3] = [ASK, ENTER_PLAN, EXIT_PLAN];
+pub const ExitPlan: &str = "ExitPlanMode";
+pub const Tools: [&str; 3] = [Ask, EnterPlan, ExitPlan];
 
 /// Whether only a person decides a call of `tool`.
-pub fn personal(tool: &str) -> bool {
-    TOOLS.contains(&tool)
+pub fn Personal(Tool: &str) -> bool {
+    Tools.contains(&Tool)
 }
 
 /// What the model reads while its Session plans.
-pub const PLANNING: &str = "Plan mode is on: study the work with the reading tools, then present the plan with ExitPlanMode. Changes and commands are refused until the operator approves the plan.";
+pub const Planning: &str = "Plan mode is on: study the work with the reading tools, then present the plan with ExitPlanMode. Changes and commands are refused until the operator approves the plan.";

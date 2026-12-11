@@ -1,47 +1,47 @@
 use super::*;
 #[tokio::test]
-async fn cronRoutesPreserveIdentityReviewAndNotificationSource() {
-    const GET: reqwest::Method = reqwest::Method::GET;
-    const POST: reqwest::Method = reqwest::Method::POST;
-    let fixture = Fixture::withOptions(false, false, false, true).await;
-    let session = fixture.session("a").await;
-    let other = fixture.session("b").await;
-    let root = format!("/api/v2/sessions/{}/crons", session.id);
+async fn CronRoutesPreserveIdentityReviewAndNotificationSource() {
+    const Get: reqwest::Method = reqwest::Method::GET;
+    const Post: reqwest::Method = reqwest::Method::POST;
+    let Fixture = Fixture::WithOptions(false, false, false, true).await;
+    let Session = Fixture.Session("a").await;
+    let Other = Fixture.Session("b").await;
+    let Root = format!("/Api/V3/Sessions/{}/Crons", Session.Id);
     assert_eq!(
-        fixture
-            .client
-            .get(format!("{}{root}", fixture.url))
+        Fixture
+            .Client
+            .get(format!("{}{Root}", Fixture.Url))
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    fixture
-        .request(POST, &format!("/api/v2/sessions/{}/pause", session.id))
+    Fixture
+        .Request(Post, &format!("/Api/V3/Sessions/{}/Pause", Session.Id))
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let body = json!({"cron":"* * * * *","prompt":"literal /notification 中 ē","timezone":"UTC","recurring":false,"durable":true});
+    let Body = json!({"Cron":"* * * * *","Prompt":"literal /notification 中 ē","Timezone":"UTC","Recurring":false,"Durable":true});
     assert_eq!(
-        fixture
-            .request(POST, &root)
-            .json(&body)
+        Fixture
+            .Request(Post, &Root)
+            .json(&Body)
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::BAD_REQUEST
     );
-    let create = || {
-        fixture
-            .request(POST, &root)
+    let Create = || {
+        Fixture
+            .Request(Post, &Root)
             .header("Idempotency-Key", "same")
-            .json(&body)
+            .json(&Body)
     };
-    let first: SessionCronView = create()
+    let First: SessionCronView = Create()
         .send()
         .await
         .unwrap()
@@ -50,28 +50,28 @@ async fn cronRoutesPreserveIdentityReviewAndNotificationSource() {
         .json()
         .await
         .unwrap();
-    let replay: SessionCronView = create().send().await.unwrap().json().await.unwrap();
-    assert_eq!(first, replay);
-    let mut invalid = body.clone();
-    invalid["source"] = json!({"kind":"human"});
+    let Replay: SessionCronView = Create().send().await.unwrap().json().await.unwrap();
+    assert_eq!(First, Replay);
+    let mut Invalid = Body.clone();
+    Invalid["Source"] = json!({"Kind":"human"});
     assert_eq!(
-        fixture
-            .request(POST, &root)
-            .header("Idempotency-Key", "invalid")
-            .json(&invalid)
+        Fixture
+            .Request(Post, &Root)
+            .header("Idempotency-Key", "Invalid")
+            .json(&Invalid)
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::BAD_REQUEST
     );
-    invalid = body.clone();
-    invalid["prompt"] = json!("different");
+    Invalid = Body.clone();
+    Invalid["Prompt"] = json!("different");
     assert_eq!(
-        fixture
-            .request(POST, &root)
+        Fixture
+            .Request(Post, &Root)
             .header("Idempotency-Key", "same")
-            .json(&invalid)
+            .json(&Invalid)
             .send()
             .await
             .unwrap()
@@ -79,10 +79,10 @@ async fn cronRoutesPreserveIdentityReviewAndNotificationSource() {
         StatusCode::CONFLICT
     );
     assert_eq!(
-        fixture
-            .request(
-                GET,
-                &format!("/api/v2/sessions/{}/crons/{}", other.id, first.id)
+        Fixture
+            .Request(
+                Get,
+                &format!("/Api/V3/Sessions/{}/Crons/{}", Other.Id, First.Id)
             )
             .send()
             .await
@@ -90,17 +90,17 @@ async fn cronRoutesPreserveIdentityReviewAndNotificationSource() {
             .status(),
         StatusCode::NOT_FOUND
     );
-    fixture
-        .service
-        .store
-        .recoverCrons(first.nextDueUnixMs.unwrap() + 1)
+    Fixture
+        .Service
+        .Store
+        .RecoverCrons(First.NextDueUnixMs.unwrap() + 1)
         .await
         .unwrap();
-    let decision = format!("{root}/{}/decision", first.id);
+    let Decision = format!("{Root}/{}/decision", First.Id);
     for _ in 0..2 {
-        let reviewed: SessionCronView = fixture
-            .request(POST, &decision)
-            .json(&json!({"action":"run"}))
+        let Reviewed: SessionCronView = Fixture
+            .Request(Post, &Decision)
+            .json(&json!({"Action":"Run"}))
             .send()
             .await
             .unwrap()
@@ -109,53 +109,53 @@ async fn cronRoutesPreserveIdentityReviewAndNotificationSource() {
             .json()
             .await
             .unwrap();
-        assert_eq!(reviewed.state, "completed");
-        assert_eq!(reviewed.decision.as_deref(), Some("run"));
+        assert_eq!(Reviewed.State, "Completed");
+        assert_eq!(Reviewed.Decision.as_deref(), Some("Run"));
     }
     assert_eq!(
-        fixture
-            .request(POST, &decision)
-            .json(&json!({"action":"skip"}))
+        Fixture
+            .Request(Post, &Decision)
+            .json(&json!({"Action":"Skip"}))
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::CONFLICT
     );
-    let fires: SessionCronFirePage = fixture
-        .request(GET, &format!("{root}/{}/fires", first.id))
+    let Fires: SessionCronFirePage = Fixture
+        .Request(Get, &format!("{Root}/{}/fires", First.Id))
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(fires.items.len(), 1);
+    assert_eq!(Fires.Items.len(), 1);
     assert_eq!(
-        fixture
-            .request(GET, &format!("{root}/{}/fires?before=invalid", first.id))
+        Fixture
+            .Request(Get, &format!("{Root}/{}/fires?before=invalid", First.Id))
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::BAD_REQUEST
     );
-    let inputRoot = format!("/api/v2/sessions/{}/inputs", session.id);
-    let inputs: SessionInputList = fixture
-        .request(GET, &inputRoot)
+    let InputRoot = format!("/Api/V3/Sessions/{}/Inputs", Session.Id);
+    let Inputs: SessionInputList = Fixture
+        .Request(Get, &InputRoot)
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(inputs.pending.len(), 1);
-    assert_eq!(inputs.pending[0].source.as_ref().unwrap().taskId, first.id);
+    assert_eq!(Inputs.Pending.len(), 1);
+    assert_eq!(Inputs.Pending[0].Source.as_ref().unwrap().TaskId, First.Id);
     assert_eq!(
-        fixture
-            .request(
-                POST,
-                &format!("{inputRoot}/{}/withdraw", inputs.pending[0].id)
+        Fixture
+            .Request(
+                Post,
+                &format!("{InputRoot}/{}/withdraw", Inputs.Pending[0].Id)
             )
             .send()
             .await
@@ -163,14 +163,14 @@ async fn cronRoutesPreserveIdentityReviewAndNotificationSource() {
             .status(),
         StatusCode::CONFLICT
     );
-    fixture
-        .request(POST, &format!("/api/v2/sessions/{}/close", session.id))
+    Fixture
+        .Request(Post, &format!("/Api/V3/Sessions/{}/Close", Session.Id))
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let replay: SessionCronView = create()
+    let Replay: SessionCronView = Create()
         .send()
         .await
         .unwrap()
@@ -179,31 +179,31 @@ async fn cronRoutesPreserveIdentityReviewAndNotificationSource() {
         .json()
         .await
         .unwrap();
-    assert_eq!(replay.id, first.id);
-    assert!(fixture.model.requests.lock().await.is_empty());
-    fixture.stop().await;
+    assert_eq!(Replay.Id, First.Id);
+    assert!(Fixture.Model.Requests.lock().await.is_empty());
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn cronIsDeletedWithTheMethodItsRouteDeclares() {
-    let fixture = Fixture::withOptions(false, false, false, true).await;
-    let session = fixture.session("a").await;
-    let root = format!("/api/v2/sessions/{}/crons", session.id);
-    fixture
-        .request(
+async fn CronIsDeletedWithTheMethodItsRouteDeclares() {
+    let Fixture = Fixture::WithOptions(false, false, false, true).await;
+    let Session = Fixture.Session("a").await;
+    let Root = format!("/Api/V3/Sessions/{}/Crons", Session.Id);
+    Fixture
+        .Request(
             reqwest::Method::POST,
-            &format!("/api/v2/sessions/{}/pause", session.id),
+            &format!("/Api/V3/Sessions/{}/Pause", Session.Id),
         )
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let body = json!({"cron":"* * * * *","prompt":"fixture","timezone":"UTC","recurring":false,"durable":true});
-    let created: SessionCronView = fixture
-        .request(reqwest::Method::POST, &root)
+    let Body = json!({"Cron":"* * * * *","Prompt":"Fixture","Timezone":"UTC","Recurring":false,"Durable":true});
+    let Created: SessionCronView = Fixture
+        .Request(reqwest::Method::POST, &Root)
         .header("Idempotency-Key", "delete")
-        .json(&body)
+        .json(&Body)
         .send()
         .await
         .unwrap()
@@ -212,19 +212,19 @@ async fn cronIsDeletedWithTheMethodItsRouteDeclares() {
         .json()
         .await
         .unwrap();
-    let unknown = fixture
-        .request(
+    let Unknown = Fixture
+        .Request(
             reqwest::Method::POST,
-            &format!("{root}/{}/delete", created.id),
+            &format!("{Root}/{}/delete", Created.Id),
         )
         .send()
         .await
         .unwrap();
-    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
-    let fault: Value = unknown.json().await.unwrap();
-    assert_eq!(fault["error"]["code"], "request.notFound");
-    let deleted: SessionCronView = fixture
-        .request(reqwest::Method::DELETE, &format!("{root}/{}", created.id))
+    assert_eq!(Unknown.status(), StatusCode::NOT_FOUND);
+    let Fault: Value = Unknown.json().await.unwrap();
+    assert_eq!(Fault["Error"]["Code"], "Request.NotFound");
+    let Deleted: SessionCronView = Fixture
+        .Request(reqwest::Method::DELETE, &format!("{Root}/{}", Created.Id))
         .send()
         .await
         .unwrap()
@@ -233,7 +233,7 @@ async fn cronIsDeletedWithTheMethodItsRouteDeclares() {
         .json()
         .await
         .unwrap();
-    assert_eq!(deleted.id, created.id);
-    assert_eq!(deleted.state, "deleted");
-    fixture.stop().await;
+    assert_eq!(Deleted.Id, Created.Id);
+    assert_eq!(Deleted.State, "Deleted");
+    Fixture.Stop().await;
 }

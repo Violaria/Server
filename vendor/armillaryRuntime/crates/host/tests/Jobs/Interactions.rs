@@ -1,659 +1,660 @@
 use super::*;
 use ArmillaryTools::{
-    Executable, ExecutionConfig, Tools, Workers, Workspace,
+    Executable, ExecutionConfig,
     Pty::{TerminalConfig, TerminalJobExecutor},
+    Tools, Workers, Workspace,
 };
 use std::{os::unix::process::CommandExt, path::Path};
 
-fn executable(path: impl AsRef<Path>) -> Executable {
+fn Executable(Path: impl AsRef<Path>) -> Executable {
     Executable {
-        path: path.as_ref().to_owned(),
-        sha256: ArmillaryCore::digest(&std::fs::read(path).unwrap()),
+        Path: Path.as_ref().to_owned(),
+        Sha256: ArmillaryCore::Digest(&std::fs::read(Path).unwrap()),
     }
 }
 
-fn terminalManager(store: &Store, root: &Path, seconds: u64) -> Arc<JobManager> {
-    terminalManagerWith(store, root, seconds, false)
+fn TerminalManager(Store: &Store, Root: &Path, Seconds: u64) -> Arc<JobManager> {
+    TerminalManagerWith(Store, Root, Seconds, false)
 }
 
-fn terminalManagerWith(
-    store: &Store,
-    root: &Path,
-    seconds: u64,
-    supervised: bool,
+fn TerminalManagerWith(
+    Store: &Store,
+    Root: &Path,
+    Seconds: u64,
+    Supervised: bool,
 ) -> Arc<JobManager> {
-    let workspace = root.join("work");
-    std::fs::create_dir_all(&workspace).unwrap();
-    let execution = ExecutionConfig {
-        driver: "bubblewrap".into(),
-        launcher: executable("/usr/bin/bwrap"),
-        programs: BTreeMap::from([("bash".into(), executable("/usr/bin/bash"))]),
-        description: "Approved terminal fixture".into(),
-        timeoutSeconds: seconds,
-        outputLimitBytes: 4096,
+    let Workspace = Root.join("work");
+    std::fs::create_dir_all(&Workspace).unwrap();
+    let Execution = ExecutionConfig {
+        Driver: "Bubblewrap".into(),
+        Launcher: Executable("/usr/bin/bwrap"),
+        Programs: BTreeMap::from([("bash".into(), Executable("/usr/bin/bash"))]),
+        Description: "Approved terminal fixture".into(),
+        TimeoutSeconds: Seconds,
+        OutputLimitBytes: 4096,
     };
-    let terminal = TerminalConfig {
-        holder: executable(std::env::var_os("ARMILLARY_PTY_TEST_HOLDER").expect("Build armillaryPty and set ARMILLARY_PTY_TEST_HOLDER before terminal integration tests")),
-        interactionDescription: "Send explicitly approved terminal input or resize".into(),
-        supervised,
+    let Terminal = TerminalConfig {
+        Holder: Executable(std::env::var_os("ARMILLARY_PTY_TEST_HOLDER").expect("Build armillaryPty and set ARMILLARY_PTY_TEST_HOLDER before terminal integration tests")),
+        InteractionDescription: "Send explicitly approved terminal input or resize".into(),
+        Supervised,
     };
-    let tools = Arc::new(
-        Tools::new(
-            BTreeMap::from([("work".into(), Workspace::open(&workspace).unwrap())]),
+    let Tools = Arc::new(
+        Tools::New(
+            BTreeMap::from([("work".into(), Workspace::Open(&Workspace).unwrap())]),
             Workers::default(),
             "Read".into(),
         )
         .unwrap()
-        .withExecution(Some(execution.clone()))
+        .WithExecution(Some(Execution.clone()))
         .unwrap(),
     );
-    let executor =
-        TerminalJobExecutor::new(tools, execution, &terminal, root.join("holders")).unwrap();
-    let mut config = config();
-    config.terminal = Some(terminal);
-    JobManager::new(store.clone(), config, vec![Arc::new(executor)]).unwrap()
+    let Executor =
+        TerminalJobExecutor::New(Tools, Execution, &Terminal, Root.join("holders")).unwrap();
+    let mut Config = Config();
+    Config.Terminal = Some(Terminal);
+    JobManager::New(Store.clone(), Config, vec![Arc::new(Executor)]).unwrap()
 }
 
-async fn terminal(
-    store: &Store,
-    manager: &Arc<JobManager>,
-    context: &SessionContext,
-    script: &str,
+async fn Terminal(
+    Store: &Store,
+    Manager: &Arc<JobManager>,
+    Context: &SessionContext,
+    Script: &str,
 ) -> String {
-    let accepted = submit(manager, store, context, "terminal", "terminal", json!({"command":{"program":"bash","arguments":["-c",script]},"size":{"rows":24,"columns":80}})).await;
-    let id = accepted.content["jobId"].as_str().unwrap().to_owned();
+    let Accepted = Submit(Manager, Store, Context, "Terminal", "Terminal", json!({"Command":{"Program":"bash","Arguments":["-c",Script]},"Size":{"Rows":24,"Columns":80}})).await;
+    let Id = Accepted.Content["JobId"].as_str().unwrap().to_owned();
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
-            if manager.observe("session", &id, "0").await.is_ok() {
+            if Manager.Observe("Session", &Id, "0").await.is_ok() {
                 break;
             }
-            let job = store.job("session", &id).await.unwrap();
+            let Job = Store.Job("Session", &Id).await.unwrap();
             assert!(
-                matches!(job.summary.state, JobState::Queued | JobState::Running),
-                "{job:?}"
+                matches!(Job.Summary.State, JobState::Queued | JobState::Running),
+                "{Job:?}"
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .unwrap();
-    id
+    Id
 }
 
-fn input(sequence: &str, data: &str) -> JobInteractionRequest {
+fn Input(Sequence: &str, Data: &str) -> JobInteractionRequest {
     JobInteractionRequest {
-        sequence: sequence.into(),
-        operation: json!({"kind":"input","data":data}),
+        Sequence: Sequence.into(),
+        Operation: json!({"Kind":"Input","Data":Data}),
     }
 }
 
-async fn interact(
-    manager: &JobManager,
-    id: &str,
-    request: &JobInteractionRequest,
+async fn Interact(
+    Manager: &JobManager,
+    Id: &str,
+    Request: &JobInteractionRequest,
 ) -> JobInteractionReceipt {
-    let preview = manager
-        .prepareInteraction("session", id, request)
+    let Preview = Manager
+        .PrepareInteraction("Session", Id, Request)
         .await
         .unwrap();
-    manager
-        .interactPrepared("session", id, "operator", request, &preview)
+    Manager
+        .InteractPrepared("Session", Id, "Operator", Request, &Preview)
         .await
         .unwrap()
 }
 
 #[tokio::test]
-async fn terminalAdoptionKeepsIdentityAndDoesNotRepeatCommandsOrInput() {
-    let root = tempfile::tempdir().unwrap();
-    let store = Store::open(&root.path().join("data")).await.unwrap();
-    let context = context(&store).await;
-    let manager = terminalManager(&store, root.path(), 25);
-    let id = terminal(&store, &manager, &context, "printf 'start\\n' >> started; read -r value; printf '%s\\n' \"$value\" >> inputs; read -r next; stty size; printf '%s\\n' \"$next\"").await;
-    let original = store.jobBinding("session", &id).await.unwrap().unwrap();
-    let first = input("1", "5pif5pyICg==");
-    let receipt = interact(&manager, &id, &first).await;
-    manager.stop().await;
-    waitJob(&store, &id, JobState::ReconcileRequired).await;
-    let manager = terminalManager(&store, root.path(), 25);
-    store.recover().await.unwrap();
-    manager.recoverBindings().await.unwrap();
+async fn TerminalAdoptionKeepsIdentityAndDoesNotRepeatCommandsOrInput() {
+    let Root = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Root.path().join("data")).await.unwrap();
+    let Context = Context(&Store).await;
+    let Manager = TerminalManager(&Store, Root.path(), 25);
+    let Id = Terminal(&Store, &Manager, &Context, "printf 'start\\n' >> started; read -r value; printf '%s\\n' \"$value\" >> inputs; read -r next; stty size; printf '%s\\n' \"$next\"").await;
+    let Original = Store.JobBinding("Session", &Id).await.unwrap().unwrap();
+    let First = Input("1", "5pif5pyICg==");
+    let Receipt = Interact(&Manager, &Id, &First).await;
+    Manager.Stop().await;
+    WaitJob(&Store, &Id, JobState::ReconcileRequired).await;
+    let Manager = TerminalManager(&Store, Root.path(), 25);
+    Store.Recover().await.unwrap();
+    Manager.RecoverBindings().await.unwrap();
     assert_eq!(
-        store.jobBinding("session", &id).await.unwrap().unwrap(),
-        original
+        Store.JobBinding("Session", &Id).await.unwrap().unwrap(),
+        Original
     );
-    assert_eq!(interact(&manager, &id, &first).await, receipt);
-    let resize = JobInteractionRequest {
-        sequence: "2".into(),
-        operation: json!({"kind":"resize","size":{"rows":41,"columns":99}}),
+    assert_eq!(Interact(&Manager, &Id, &First).await, Receipt);
+    let Resize = JobInteractionRequest {
+        Sequence: "2".into(),
+        Operation: json!({"Kind":"Resize","Size":{"Rows":41,"Columns":99}}),
     };
-    interact(&manager, &id, &resize).await;
-    interact(&manager, &id, &input("3", "ZG9uZQo=")).await;
-    let completed = waitJob(&store, &id, JobState::Completed).await;
+    Interact(&Manager, &Id, &Resize).await;
+    Interact(&Manager, &Id, &Input("3", "ZG9uZQo=")).await;
+    let Completed = WaitJob(&Store, &Id, JobState::Completed).await;
     assert!(
-        completed.outcome.unwrap().content["text"]
+        Completed.Outcome.unwrap().Content["Text"]
             .as_str()
             .unwrap()
             .contains("41 99")
     );
     assert_eq!(
-        std::fs::read_to_string(root.path().join("work/started")).unwrap(),
+        std::fs::read_to_string(Root.path().join("work/started")).unwrap(),
         "start\n"
     );
     assert_eq!(
-        std::fs::read_to_string(root.path().join("work/inputs")).unwrap(),
+        std::fs::read_to_string(Root.path().join("work/inputs")).unwrap(),
         "星月\n"
     );
-    manager.stop().await;
+    Manager.Stop().await;
 }
 
 #[tokio::test]
-async fn pendingInputCanRecoverItsReceiptButCannotAdvanceOrChange() {
-    let root = tempfile::tempdir().unwrap();
-    let store = Store::open(&root.path().join("data")).await.unwrap();
-    let context = context(&store).await;
-    let manager = terminalManager(&store, root.path(), 20);
-    let id = terminal(
-        &store,
-        &manager,
-        &context,
+async fn PendingInputCanRecoverItsReceiptButCannotAdvanceOrChange() {
+    let Root = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Root.path().join("data")).await.unwrap();
+    let Context = Context(&Store).await;
+    let Manager = TerminalManager(&Store, Root.path(), 20);
+    let Id = Terminal(
+        &Store,
+        &Manager,
+        &Context,
         "read -r line; printf '%s\\n' \"$line\" >> inputs; read -r next",
     )
     .await;
-    let request = input("1", "b25jZQo=");
-    let preview = manager
-        .prepareInteraction("session", &id, &request)
+    let Request = Input("1", "b25jZQo=");
+    let Preview = Manager
+        .PrepareInteraction("Session", &Id, &Request)
         .await
         .unwrap();
-    let ToolPreview::JobInteraction(ref prepared) = preview else {
+    let ToolPreview::JobInteraction(ref Prepared) = Preview else {
         panic!()
     };
     assert!(
-        store
-            .beginJobInteraction("session", "operator", prepared)
+        Store
+            .BeginJobInteraction("Session", "Operator", Prepared)
             .await
             .unwrap()
             .is_none()
     );
     // Simulate loss after holder acceptance but before committing the Store receipt.
-    let binding = store.jobBinding("session", &id).await.unwrap().unwrap();
-    let identity =
-        serde_json::from_value(binding.value["launch"]["ticket"]["identity"].clone()).unwrap();
-    let client = ArmillaryTools::Pty::PtyClient::new(
-        Path::new(binding.value["directory"].as_str().unwrap()),
-        identity,
+    let Binding = Store.JobBinding("Session", &Id).await.unwrap().unwrap();
+    let Identity =
+        serde_json::from_value(Binding.Value["Launch"]["Ticket"]["Identity"].clone()).unwrap();
+    let Client = ArmillaryTools::Pty::PtyClient::New(
+        Path::new(Binding.Value["Directory"].as_str().unwrap()),
+        Identity,
     );
-    client
-        .request(
-            serde_json::from_value(json!({"kind":"input","sequence":"1","data":"b25jZQo="}))
+    Client
+        .Request(
+            serde_json::from_value(json!({"Kind":"Input","Sequence":"1","Data":"b25jZQo="}))
                 .unwrap(),
         )
         .await
         .unwrap();
-    let next = input("2", "dHdvCg==");
-    let nextPreview = manager
-        .prepareInteraction("session", &id, &next)
+    let Next = Input("2", "dHdvCg==");
+    let NextPreview = Manager
+        .PrepareInteraction("Session", &Id, &Next)
         .await
         .unwrap();
     assert_eq!(
-        manager
-            .interactPrepared("session", &id, "operator", &next, &nextPreview)
+        Manager
+            .InteractPrepared("Session", &Id, "Operator", &Next, &NextPreview)
             .await
             .unwrap_err()
-            .code,
-        "job.interactionPending"
+            .Code,
+        "Job.InteractionPending"
     );
-    let changed = input("1", "Y2hhbmdlZAo=");
+    let Changed = Input("1", "Y2hhbmdlZAo=");
     assert_eq!(
-        manager
-            .interactPrepared("session", &id, "operator", &changed, &preview)
+        Manager
+            .InteractPrepared("Session", &Id, "Operator", &Changed, &Preview)
             .await
             .unwrap_err()
-            .code,
-        "job.previewChanged"
+            .Code,
+        "Job.PreviewChanged"
     );
-    let recovered = manager
-        .interactPrepared("session", &id, "operator", &request, &preview)
+    let Recovered = Manager
+        .InteractPrepared("Session", &Id, "Operator", &Request, &Preview)
         .await
         .unwrap();
-    assert_eq!(interact(&manager, &id, &request).await, recovered);
+    assert_eq!(Interact(&Manager, &Id, &Request).await, Recovered);
     assert!(
-        manager
-            .prepareInteraction("anotherSession", &id, &request)
+        Manager
+            .PrepareInteraction("anotherSession", &Id, &Request)
             .await
             .is_err()
     );
-    manager.cancel("session", &id).await.unwrap();
-    waitJob(&store, &id, JobState::Cancelled).await;
+    Manager.Cancel("Session", &Id).await.unwrap();
+    WaitJob(&Store, &Id, JobState::Cancelled).await;
     assert_eq!(
-        std::fs::read_to_string(root.path().join("work/inputs")).unwrap(),
+        std::fs::read_to_string(Root.path().join("work/inputs")).unwrap(),
         "once\n"
     );
-    manager.stop().await;
+    Manager.Stop().await;
 }
 
 #[tokio::test]
-async fn missingHolderIsReconciledAndDoesNotLaunchAgain() {
-    let root = tempfile::tempdir().unwrap();
-    let store = Store::open(&root.path().join("data")).await.unwrap();
-    let context = context(&store).await;
-    let manager = terminalManager(&store, root.path(), 4);
-    let id = terminal(
-        &store,
-        &manager,
-        &context,
+async fn MissingHolderIsReconciledAndDoesNotLaunchAgain() {
+    let Root = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Root.path().join("data")).await.unwrap();
+    let Context = Context(&Store).await;
+    let Manager = TerminalManager(&Store, Root.path(), 4);
+    let Id = Terminal(
+        &Store,
+        &Manager,
+        &Context,
         "printf 'start\\n' >> started; sleep 20",
     )
     .await;
-    manager.stop().await;
-    std::fs::remove_file(root.path().join("holders").join(&id).join("holder.sock")).unwrap();
-    let manager = terminalManager(&store, root.path(), 4);
-    store.recover().await.unwrap();
-    manager.recoverBindings().await.unwrap();
+    Manager.Stop().await;
+    std::fs::remove_file(Root.path().join("holders").join(&Id).join("holder.sock")).unwrap();
+    let Manager = TerminalManager(&Store, Root.path(), 4);
+    Store.Recover().await.unwrap();
+    Manager.RecoverBindings().await.unwrap();
     assert_eq!(
-        store.job("session", &id).await.unwrap().summary.state,
+        Store.Job("Session", &Id).await.unwrap().Summary.State,
         JobState::ReconcileRequired
     );
     assert_eq!(
-        std::fs::read_to_string(root.path().join("work/started")).unwrap(),
+        std::fs::read_to_string(Root.path().join("work/started")).unwrap(),
         "start\n"
     );
-    manager.stop().await;
+    Manager.Stop().await;
 }
 
 #[tokio::test]
-async fn adoptionDoesNotRenewDeadlineAndClosedOwnerCannotRetryPendingInput() {
-    let root = tempfile::tempdir().unwrap();
-    let store = Store::open(&root.path().join("data")).await.unwrap();
-    let context = context(&store).await;
-    let manager = terminalManager(&store, root.path(), 4);
-    let id = terminal(&store, &manager, &context, "read -r line; sleep 20").await;
-    let request = input("1", "dGVzdAo=");
-    let preview = manager
-        .prepareInteraction("session", &id, &request)
+async fn AdoptionDoesNotRenewDeadlineAndClosedOwnerCannotRetryPendingInput() {
+    let Root = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Root.path().join("data")).await.unwrap();
+    let Context = Context(&Store).await;
+    let Manager = TerminalManager(&Store, Root.path(), 4);
+    let Id = Terminal(&Store, &Manager, &Context, "read -r line; sleep 20").await;
+    let Request = Input("1", "dGVzdAo=");
+    let Preview = Manager
+        .PrepareInteraction("Session", &Id, &Request)
         .await
         .unwrap();
-    let ToolPreview::JobInteraction(ref prepared) = preview else {
+    let ToolPreview::JobInteraction(ref Prepared) = Preview else {
         panic!()
     };
-    store
-        .beginJobInteraction("session", "operator", prepared)
+    Store
+        .BeginJobInteraction("Session", "Operator", Prepared)
         .await
         .unwrap();
-    manager.stop().await;
-    let deadline = store
-        .jobBinding("session", &id)
+    Manager.Stop().await;
+    let Deadline = Store
+        .JobBinding("Session", &Id)
         .await
         .unwrap()
         .unwrap()
-        .expiresAt;
-    let manager = terminalManager(&store, root.path(), 4);
-    store.recover().await.unwrap();
-    manager.recoverBindings().await.unwrap();
+        .ExpiresAt;
+    let Manager = TerminalManager(&Store, Root.path(), 4);
+    Store.Recover().await.unwrap();
+    Manager.RecoverBindings().await.unwrap();
     assert_eq!(
-        store
-            .jobBinding("session", &id)
+        Store
+            .JobBinding("Session", &Id)
             .await
             .unwrap()
             .unwrap()
-            .expiresAt,
-        deadline
+            .ExpiresAt,
+        Deadline
     );
-    store
-        .setSessionState("session", SessionState::Closing)
+    Store
+        .SetSessionState("Session", SessionState::Closing)
         .await
         .unwrap();
     assert_eq!(
-        manager
-            .interactPrepared("session", &id, "operator", &request, &preview)
+        Manager
+            .InteractPrepared("Session", &Id, "Operator", &Request, &Preview)
             .await
             .unwrap_err()
-            .code,
-        "job.interactionPending"
+            .Code,
+        "Job.InteractionPending"
     );
-    manager.cancel("session", &id).await.unwrap();
-    waitJob(&store, &id, JobState::Cancelled).await;
-    manager.stop().await;
+    Manager.Cancel("Session", &Id).await.unwrap();
+    WaitJob(&Store, &Id, JobState::Cancelled).await;
+    Manager.Stop().await;
 }
 
 #[tokio::test]
-async fn detachedTerminalExpiresAtItsOriginalDeadline() {
-    let root = tempfile::tempdir().unwrap();
-    let store = Store::open(&root.path().join("data")).await.unwrap();
-    let context = context(&store).await;
-    let manager = terminalManager(&store, root.path(), 3);
-    let started = tokio::time::Instant::now();
-    let id = terminal(&store, &manager, &context, "sleep 20; touch escaped").await;
-    manager.stop().await;
+async fn DetachedTerminalExpiresAtItsOriginalDeadline() {
+    let Root = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Root.path().join("data")).await.unwrap();
+    let Context = Context(&Store).await;
+    let Manager = TerminalManager(&Store, Root.path(), 3);
+    let Started = tokio::time::Instant::now();
+    let Id = Terminal(&Store, &Manager, &Context, "sleep 20; touch escaped").await;
+    Manager.Stop().await;
     tokio::time::sleep(Duration::from_secs(2)).await;
-    let manager = terminalManager(&store, root.path(), 3);
-    store.recover().await.unwrap();
-    manager.recoverBindings().await.unwrap();
-    let ended = waitJob(&store, &id, JobState::Failed).await;
-    assert_eq!(ended.outcome.unwrap().content["state"], "timedOut");
-    assert!(started.elapsed() < Duration::from_secs(6));
-    assert!(!root.path().join("work/escaped").exists());
-    manager.stop().await;
+    let Manager = TerminalManager(&Store, Root.path(), 3);
+    Store.Recover().await.unwrap();
+    Manager.RecoverBindings().await.unwrap();
+    let Ended = WaitJob(&Store, &Id, JobState::Failed).await;
+    assert_eq!(Ended.Outcome.unwrap().Content["State"], "TimedOut");
+    assert!(Started.elapsed() < Duration::from_secs(6));
+    assert!(!Root.path().join("work/escaped").exists());
+    Manager.Stop().await;
 }
 
 #[tokio::test]
-async fn terminalIsAdoptedAfterTheHostProcessExits() {
-    const ENV: &str = "ARMILLARY_TERMINAL_CRASH_TEST";
-    if let Some(root) = std::env::var_os(ENV) {
-        let root = std::path::PathBuf::from(root);
-        let store = Store::open(&root.join("data")).await.unwrap();
-        let context = context(&store).await;
-        let manager = terminalManager(&store, &root, 20);
-        terminal(
-            &store,
-            &manager,
-            &context,
+async fn TerminalIsAdoptedAfterTheHostProcessExits() {
+    const Env: &str = "ARMILLARY_TERMINAL_CRASH_TEST";
+    if let Some(Root) = std::env::var_os(Env) {
+        let Root = std::path::PathBuf::from(Root);
+        let Store = Store::Open(&Root.join("data")).await.unwrap();
+        let Context = Context(&Store).await;
+        let Manager = TerminalManager(&Store, &Root, 20);
+        Terminal(
+            &Store,
+            &Manager,
+            &Context,
             "printf 'start\\n' >> started; read -r line; printf '%s\\n' \"$line\"",
         )
         .await;
         std::process::exit(0);
     }
-    let root = tempfile::tempdir().unwrap();
-    let status = tokio::process::Command::new(std::env::current_exe().unwrap())
+    let Root = tempfile::tempdir().unwrap();
+    let Status = tokio::process::Command::new(std::env::current_exe().unwrap())
         .arg("--exact")
-        .arg("Interactions::terminalIsAdoptedAfterTheHostProcessExits")
+        .arg("Interactions::TerminalIsAdoptedAfterTheHostProcessExits")
         .arg("--nocapture")
-        .env(ENV, root.path())
+        .env(Env, Root.path())
         .status()
         .await
         .unwrap();
-    assert!(status.success());
-    let store = Store::open(&root.path().join("data")).await.unwrap();
-    store.recover().await.unwrap();
-    let job = store.jobs("session", None).await.unwrap().items.remove(0);
-    assert_eq!(job.state, JobState::ReconcileRequired);
-    let manager = terminalManager(&store, root.path(), 20);
-    manager.recoverBindings().await.unwrap();
-    interact(&manager, &job.id, &input("1", "cmVjb3ZlcmVkCg==")).await;
-    let completed = waitJob(&store, &job.id, JobState::Completed).await;
+    assert!(Status.success());
+    let Store = Store::Open(&Root.path().join("data")).await.unwrap();
+    Store.Recover().await.unwrap();
+    let Job = Store.Jobs("Session", None).await.unwrap().Items.remove(0);
+    assert_eq!(Job.State, JobState::ReconcileRequired);
+    let Manager = TerminalManager(&Store, Root.path(), 20);
+    Manager.RecoverBindings().await.unwrap();
+    Interact(&Manager, &Job.Id, &Input("1", "cmVjb3ZlcmVkCg==")).await;
+    let Completed = WaitJob(&Store, &Job.Id, JobState::Completed).await;
     assert!(
-        completed.outcome.unwrap().content["text"]
+        Completed.Outcome.unwrap().Content["Text"]
             .as_str()
             .unwrap()
             .contains("recovered")
     );
     assert_eq!(
-        std::fs::read_to_string(root.path().join("work/started")).unwrap(),
+        std::fs::read_to_string(Root.path().join("work/started")).unwrap(),
         "start\n"
     );
-    manager.stop().await;
+    Manager.Stop().await;
 }
 
 #[tokio::test]
-async fn inputReceiptAndAgentResultCommitOrRollBackTogether() {
-    let root = tempfile::tempdir().unwrap();
-    let store = Store::open(&root.path().join("data")).await.unwrap();
-    let context = context(&store).await;
-    let manager = terminalManager(&store, root.path(), 20);
-    let id = terminal(&store, &manager, &context, "read -r line; sleep 20").await;
-    let request = input("1", "b25jZQo=");
-    let preview = manager
-        .prepareInteraction("session", &id, &request)
+async fn InputReceiptAndAgentResultCommitOrRollBackTogether() {
+    let Root = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Root.path().join("data")).await.unwrap();
+    let Context = Context(&Store).await;
+    let Manager = TerminalManager(&Store, Root.path(), 20);
+    let Id = Terminal(&Store, &Manager, &Context, "read -r line; sleep 20").await;
+    let Request = Input("1", "b25jZQo=");
+    let Preview = Manager
+        .PrepareInteraction("Session", &Id, &Request)
         .await
         .unwrap();
-    let ToolPreview::JobInteraction(ref prepared) = preview else {
+    let ToolPreview::JobInteraction(ref Prepared) = Preview else {
         panic!()
     };
-    let call = ToolCall {
-        id: "inputCall".into(),
-        name: "InteractJob".into(),
-        arguments: json!({"jobId":id,"request":request}),
+    let Call = ToolCall {
+        Id: "inputCall".into(),
+        Name: "InteractJob".into(),
+        Arguments: json!({"JobId":Id,"Request":Request}),
     };
-    store
-        .beginJobInteraction("session", "agent", prepared)
+    Store
+        .BeginJobInteraction("Session", "Agent", Prepared)
         .await
         .unwrap();
-    let receipt = JobInteractionReceipt {
-        preview: preview.clone(),
-        value: json!({"confirmed":true}),
+    let Receipt = JobInteractionReceipt {
+        Preview: Preview.clone(),
+        Value: json!({"confirmed":true}),
     };
     assert_eq!(
-        store
-            .finishJobInteraction("agent", &receipt, Some((&context, &call)))
+        Store
+            .FinishJobInteraction("Agent", &Receipt, Some((&Context, &Call)))
             .await
             .unwrap_err()
-            .code,
-        "tool.missingIntent"
+            .Code,
+        "Tool.MissingIntent"
     );
-    let next = manager
-        .prepareInteraction("session", &id, &input("2", "YQo="))
+    let Next = Manager
+        .PrepareInteraction("Session", &Id, &Input("2", "YQo="))
         .await
         .unwrap();
-    let ToolPreview::JobInteraction(next) = next else {
+    let ToolPreview::JobInteraction(Next) = Next else {
         panic!()
     };
     assert_eq!(
-        store
-            .beginJobInteraction("session", "agent", &next)
+        Store
+            .BeginJobInteraction("Session", "Agent", &Next)
             .await
             .unwrap_err()
-            .code,
-        "job.interactionPending"
+            .Code,
+        "Job.InteractionPending"
     );
-    let journal = store.journal("session", &context.runId);
-    journal
-        .appendMessage(&Message {
-            id: "inputMessage".into(),
-            role: "assistant".into(),
-            native: None,
-            skill: None,
-            source: None,
-            blocks: vec![ContentBlock {
-                kind: "toolCall".into(),
-                toolCall: Some(call.clone()),
-                text: None,
-                toolResult: None,
-                artifact: None,
-                nativeTool: None,
+    let Journal = Store.Journal("Session", &Context.RunId);
+    Journal
+        .AppendMessage(&Message {
+            Id: "inputMessage".into(),
+            Role: "Assistant".into(),
+            Native: None,
+            Skill: None,
+            Source: None,
+            Blocks: vec![ContentBlock {
+                Kind: "ToolCall".into(),
+                ToolCall: Some(Call.clone()),
+                Text: None,
+                ToolResult: None,
+                Artifact: None,
+                NativeTool: None,
             }],
         })
         .await
         .unwrap();
-    journal
-        .beginPreparedCall(
-            &call,
+    Journal
+        .BeginPreparedCall(
+            &Call,
             &SideEffect::Reconcile,
-            Some(&preview),
-            &ArmillaryCore::ToolAttributePolicy::plain("InteractJob"),
+            Some(&Preview),
+            &ArmillaryCore::ToolAttributePolicy::Plain("InteractJob"),
         )
         .await
         .unwrap();
-    store
-        .finishJobInteraction("agent", &receipt, Some((&context, &call)))
+    Store
+        .FinishJobInteraction("Agent", &Receipt, Some((&Context, &Call)))
         .await
         .unwrap();
     assert_eq!(
-        journal.savedCall(&call).await.unwrap(),
-        Some(ArmillaryCore::jobInteractionResult(&call, receipt.clone()))
+        Journal.SavedCall(&Call).await.unwrap(),
+        Some(ArmillaryCore::JobInteractionResult(&Call, Receipt.clone()))
     );
     assert_eq!(
-        store
-            .beginJobInteraction("session", "agent", prepared)
+        Store
+            .BeginJobInteraction("Session", "Agent", Prepared)
             .await
             .unwrap(),
-        Some(receipt)
+        Some(Receipt)
     );
-    manager.cancel("session", &id).await.unwrap();
-    waitJob(&store, &id, JobState::Cancelled).await;
-    manager.stop().await;
+    Manager.Cancel("Session", &Id).await.unwrap();
+    WaitJob(&Store, &Id, JobState::Cancelled).await;
+    Manager.Stop().await;
 }
 
 #[tokio::test]
-async fn recipesCannotExposeTerminalInputWithoutApproval() {
-    let root = tempfile::tempdir().unwrap();
-    let workspace = root.path().join("work");
-    std::fs::create_dir(&workspace).unwrap();
-    let store = Store::open(&root.path().join("data")).await.unwrap();
-    context(&store).await;
-    for (id, approvals) in [("unguarded", vec![]), ("guarded", vec!["InteractJob"])] {
-        store.publishConfig("recipes", 0, json!({"id":id,"revision":1,"modelRoute":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["InteractJob"],"requireApproval":approvals},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}})).await.unwrap();
+async fn RecipesCannotExposeTerminalInputWithoutApproval() {
+    let Root = tempfile::tempdir().unwrap();
+    let Workspace = Root.path().join("work");
+    std::fs::create_dir(&Workspace).unwrap();
+    let Store = Store::Open(&Root.path().join("data")).await.unwrap();
+    Context(&Store).await;
+    for (Id, Approvals) in [("unguarded", vec![]), ("guarded", vec!["InteractJob"])] {
+        Store.PublishConfig("Recipes", 0, json!({"Id":Id,"Revision":1,"ModelRoute":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["InteractJob"],"RequireApproval":Approvals},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}})).await.unwrap();
     }
-    store.close().await;
-    let holder = executable(std::env::var_os("ARMILLARY_PTY_TEST_HOLDER").unwrap());
-    let config = serde_json::from_value(json!({"dataDir":root.path().join("data"),"workspaces":{"work":workspace},"readDescription":"Read",
-        "execution":{"driver":"bubblewrap","launcher":executable("/usr/bin/bwrap"),"programs":{"bash":executable("/usr/bin/bash")},"description":"Execute","timeoutSeconds":20,"outputLimitBytes":4096},
-        "jobs":{"maxConcurrent":1,"maxActivePerSession":4,"descriptions":{"StartJob":"Start","GetJob":"Get","CancelJob":"Cancel"},"terminal":{"holder":holder,"interactionDescription":"Approved input"}}
+    Store.Close().await;
+    let Holder = Executable(std::env::var_os("ARMILLARY_PTY_TEST_HOLDER").unwrap());
+    let Config = serde_json::from_value(json!({"DataDir":Root.path().join("data"),"Workspaces":{"work":Workspace},"readDescription":"Read",
+        "Execution":{"Driver":"Bubblewrap","Launcher":Executable("/usr/bin/bwrap"),"Programs":{"bash":Executable("/usr/bin/bash")},"Description":"Execute","TimeoutSeconds":20,"OutputLimitBytes":4096},
+        "Jobs":{"MaxConcurrent":1,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Start","GetJob":"Get","CancelJob":"Cancel"},"terminal":{"Holder":Holder,"InteractionDescription":"Approved input"}}
     })).unwrap();
-    let host = ArmillaryHost::Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Host = ArmillaryHost::Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    assert!(host.meta().features.contains(&"terminalJobs".into()));
-    let request = |id: &str| SessionCreate {
-        anonymous: None,
-        approvalMode: None,
-        worktree: None,
-        model: None,
-        controls: None,
-        recipe: VersionRef {
-            id: id.into(),
-            revision: 1,
+    assert!(Host.Meta().Features.contains(&"terminalJobs".into()));
+    let Request = |Id: &str| SessionCreate {
+        Anonymous: None,
+        ApprovalMode: None,
+        Worktree: None,
+        Model: None,
+        Controls: None,
+        Recipe: VersionRef {
+            Id: Id.into(),
+            Revision: 1,
         }
         .into(),
-        workspaceId: "work".into(),
+        WorkspaceId: "work".into(),
     };
     assert_eq!(
-        host.createSession(&ArmillaryHost::Caller::LocalOwner, request("unguarded"))
+        Host.CreateSession(&ArmillaryHost::Caller::LocalOwner, Request("unguarded"))
             .await
             .unwrap_err()
-            .code,
-        "permission.jobApproval"
+            .Code,
+        "Permission.JobApproval"
     );
     assert!(
-        host.createSession(&ArmillaryHost::Caller::LocalOwner, request("guarded"))
+        Host.CreateSession(&ArmillaryHost::Caller::LocalOwner, Request("guarded"))
             .await
             .is_ok()
     );
-    host.stop().await;
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn cancelledRunRejectsInputBeforeItsJobControlReceivesCancellation() {
-    let root = tempfile::tempdir().unwrap();
-    let store = Store::open(&root.path().join("data")).await.unwrap();
-    let context = context(&store).await;
-    let manager = terminalManager(&store, root.path(), 10);
-    let id = terminal(&store, &manager, &context, "read -r line; touch unexpected").await;
-    store
-        .journal("session", &context.runId)
-        .transition(RunState::Cancelled, None)
+async fn CancelledRunRejectsInputBeforeItsJobControlReceivesCancellation() {
+    let Root = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Root.path().join("data")).await.unwrap();
+    let Context = Context(&Store).await;
+    let Manager = TerminalManager(&Store, Root.path(), 10);
+    let Id = Terminal(&Store, &Manager, &Context, "read -r line; touch unexpected").await;
+    Store
+        .Journal("Session", &Context.RunId)
+        .Transition(RunState::Cancelled, None)
         .await
         .unwrap();
-    let request = input("1", "dGVzdAo=");
-    let preview = manager
-        .prepareInteraction("session", &id, &request)
+    let Request = Input("1", "dGVzdAo=");
+    let Preview = Manager
+        .PrepareInteraction("Session", &Id, &Request)
         .await
         .unwrap();
     assert_eq!(
-        manager
-            .interactPrepared("session", &id, "operator", &request, &preview)
+        Manager
+            .InteractPrepared("Session", &Id, "Operator", &Request, &Preview)
             .await
             .unwrap_err()
-            .code,
-        "job.interactionConflict"
+            .Code,
+        "Job.InteractionConflict"
     );
-    manager.cancel("session", &id).await.unwrap();
-    waitJob(&store, &id, JobState::Cancelled).await;
-    assert!(!root.path().join("work/unexpected").exists());
-    manager.stop().await;
+    Manager.Cancel("Session", &Id).await.unwrap();
+    WaitJob(&Store, &Id, JobState::Cancelled).await;
+    assert!(!Root.path().join("work/unexpected").exists());
+    Manager.Stop().await;
 }
 
 /// A systemd `control-group` stop kills every process the Host started. A
 /// supervised holder belongs to the supervisor instead and is adopted afterwards.
 #[tokio::test]
-async fn supervisedTerminalSurvivesKillingTheHostProcessGroup() {
-    const ENV: &str = "ARMILLARY_TERMINAL_GROUP_TEST";
-    if let Some(value) = std::env::var_os(ENV) {
-        let value = value.into_string().unwrap();
-        let (mode, root) = value.split_once(':').unwrap();
-        let root = std::path::PathBuf::from(root);
-        let store = Store::open(&root.join("data")).await.unwrap();
-        let context = context(&store).await;
-        let manager = terminalManagerWith(&store, &root, 20, mode == "supervised");
-        terminal(
-            &store,
-            &manager,
-            &context,
+async fn SupervisedTerminalSurvivesKillingTheHostProcessGroup() {
+    const Env: &str = "ARMILLARY_TERMINAL_GROUP_TEST";
+    if let Some(Value) = std::env::var_os(Env) {
+        let Value = Value.into_string().unwrap();
+        let (Mode, Root) = Value.split_once(':').unwrap();
+        let Root = std::path::PathBuf::from(Root);
+        let Store = Store::Open(&Root.join("data")).await.unwrap();
+        let Context = Context(&Store).await;
+        let Manager = TerminalManagerWith(&Store, &Root, 20, Mode == "supervised");
+        Terminal(
+            &Store,
+            &Manager,
+            &Context,
             "printf 'start\\n' >> started; read -r line; printf '%s\\n' \"$line\"",
         )
         .await;
         std::process::exit(0);
     }
-    for supervised in [true, false] {
-        let base = tempfile::tempdir().unwrap();
+    for Supervised in [true, false] {
+        let Base = tempfile::tempdir().unwrap();
         // Beyond the socket address limit: <root>/holders/<job>/holder.sock.
-        let root = base.path().join("r".repeat(100));
-        std::fs::create_dir(&root).unwrap();
-        let holder = std::env::var_os("ARMILLARY_PTY_TEST_HOLDER").unwrap();
-        let mut supervisor = supervised.then(|| {
-            std::process::Command::new(&holder)
+        let Root = Base.path().join("r".repeat(100));
+        std::fs::create_dir(&Root).unwrap();
+        let Holder = std::env::var_os("ARMILLARY_PTY_TEST_HOLDER").unwrap();
+        let mut Supervisor = Supervised.then(|| {
+            std::process::Command::new(&Holder)
                 .arg("supervise")
                 .arg("--root")
-                .arg(root.join("holders"))
+                .arg(Root.join("holders"))
                 .process_group(0)
                 .spawn()
                 .unwrap()
         });
-        if supervised {
+        if Supervised {
             tokio::time::timeout(Duration::from_secs(5), async {
-                while !root.join("holders/supervisor.sock").exists() {
+                while !Root.join("holders/supervisor.sock").exists() {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
             })
             .await
             .unwrap();
         }
-        let mode = if supervised { "supervised" } else { "direct" };
-        let mut host = tokio::process::Command::new(std::env::current_exe().unwrap())
+        let Mode = if Supervised { "supervised" } else { "direct" };
+        let mut Host = tokio::process::Command::new(std::env::current_exe().unwrap())
             .arg("--exact")
-            .arg("Interactions::supervisedTerminalSurvivesKillingTheHostProcessGroup")
+            .arg("Interactions::SupervisedTerminalSurvivesKillingTheHostProcessGroup")
             .arg("--nocapture")
-            .env(ENV, format!("{mode}:{}", root.display()))
+            .env(Env, format!("{Mode}:{}", Root.display()))
             .process_group(0)
             .spawn()
             .unwrap();
-        let group =
-            rustix::process::Pid::from_raw(i32::try_from(host.id().unwrap()).unwrap()).unwrap();
+        let Group =
+            rustix::process::Pid::from_raw(i32::try_from(Host.id().unwrap()).unwrap()).unwrap();
         // Signal only the Host's own new group: never 1 (every process) or this test's group.
-        assert!(group.as_raw_nonzero().get() > 1);
-        assert_ne!(group, rustix::process::getpgrp());
-        assert!(host.wait().await.unwrap().success());
+        assert!(Group.as_raw_nonzero().get() > 1);
+        assert_ne!(Group, rustix::process::getpgrp());
+        assert!(Host.wait().await.unwrap().success());
         // Whatever the Host left in its process group is stopped with it. An empty
         // group (the supervised case) has nothing to signal.
-        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        let _ = rustix::process::kill_process_group(Group, rustix::process::Signal::KILL);
         tokio::time::sleep(Duration::from_millis(300)).await;
-        let store = Store::open(&root.join("data")).await.unwrap();
-        store.recover().await.unwrap();
-        let job = store.jobs("session", None).await.unwrap().items.remove(0);
-        assert_eq!(job.state, JobState::ReconcileRequired);
-        let manager = terminalManagerWith(&store, &root, 20, supervised);
-        manager.recoverBindings().await.unwrap();
-        if supervised {
-            interact(&manager, &job.id, &input("1", "cmVjb3ZlcmVkCg==")).await;
-            let completed = waitJob(&store, &job.id, JobState::Completed).await;
+        let Store = Store::Open(&Root.join("data")).await.unwrap();
+        Store.Recover().await.unwrap();
+        let Job = Store.Jobs("Session", None).await.unwrap().Items.remove(0);
+        assert_eq!(Job.State, JobState::ReconcileRequired);
+        let Manager = TerminalManagerWith(&Store, &Root, 20, Supervised);
+        Manager.RecoverBindings().await.unwrap();
+        if Supervised {
+            Interact(&Manager, &Job.Id, &Input("1", "cmVjb3ZlcmVkCg==")).await;
+            let Completed = WaitJob(&Store, &Job.Id, JobState::Completed).await;
             assert!(
-                completed.outcome.unwrap().content["text"]
+                Completed.Outcome.unwrap().Content["Text"]
                     .as_str()
                     .unwrap()
                     .contains("recovered")
             );
         } else {
             assert_eq!(
-                store.job("session", &job.id).await.unwrap().summary.state,
+                Store.Job("Session", &Job.Id).await.unwrap().Summary.State,
                 JobState::ReconcileRequired
             );
         }
         assert_eq!(
-            std::fs::read_to_string(root.join("work/started")).unwrap(),
+            std::fs::read_to_string(Root.join("work/started")).unwrap(),
             "start\n"
         );
-        manager.stop().await;
-        if let Some(supervisor) = supervisor.as_mut() {
-            let _ = supervisor.kill();
-            let _ = supervisor.wait();
+        Manager.Stop().await;
+        if let Some(Supervisor) = Supervisor.as_mut() {
+            let _ = Supervisor.kill();
+            let _ = Supervisor.wait();
         }
     }
 }

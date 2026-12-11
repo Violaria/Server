@@ -1,412 +1,411 @@
 use super::*;
 
-fn inputRow(row: &SqliteRow) -> Result<SessionInput> {
+fn InputRow(Row: &SqliteRow) -> Result<SessionInput> {
     Ok(SessionInput {
-        actor: row
+        Actor: Row
             .get::<Option<&str>, _>("Actor")
-            .map(decode)
+            .map(Decode)
             .transpose()?,
-        id: row.get("Id"),
-        sessionId: row.get("SessionId"),
-        request: decode(&row.get::<String, _>("Request"))?,
-        state: decode(&format!("\"{}\"", row.get::<String, _>("State")))?,
-        createdAt: row.get("CreatedAt"),
-        source: row
+        Id: Row.get("Id"),
+        SessionId: Row.get("SessionId"),
+        Request: Decode(&Row.get::<String, _>("Request"))?,
+        State: Decode(&format!("\"{}\"", Row.get::<String, _>("State")))?,
+        CreatedAt: Row.get("CreatedAt"),
+        Source: Row
             .get::<Option<String>, _>("Source")
-            .map(|encoded| decode(&encoded))
+            .map(|Encoded| Decode(&Encoded))
             .transpose()?,
-        runId: row.get("RunId"),
-        messageId: row.get("MessageId"),
+        RunId: Row.get("RunId"),
+        MessageId: Row.get("MessageId"),
     })
 }
 impl Store {
-    pub async fn input(&self, session: &str, id: &str) -> Result<SessionInput> {
-        let row = sqlx::query("SELECT * FROM SessionInputs WHERE SessionId=? AND Id=?")
-            .bind(session)
-            .bind(id)
-            .fetch_optional(&self.pool)
+    pub async fn Input(&self, Session: &str, Id: &str) -> Result<SessionInput> {
+        let Row = sqlx::query("SELECT * FROM SessionInputs WHERE SessionId=? AND Id=?")
+            .bind(Session)
+            .bind(Id)
+            .fetch_optional(&self.Pool)
             .await
-            .map_err(database)?
-            .ok_or_else(|| Fault::new("input.notFound", "Input does not exist in this Session"))?;
-        inputRow(&row)
+            .map_err(Database)?
+            .ok_or_else(|| Fault::New("Input.NotFound", "Input does not exist in this Session"))?;
+        InputRow(&Row)
     }
-    pub async fn inputs(&self, session: &str) -> Result<SessionInputList> {
-        let view = self.session(session).await?;
-        let pending = sqlx::query(
-            "SELECT * FROM SessionInputs WHERE SessionId=? AND State='pending' ORDER BY Ordinal",
+    pub async fn Inputs(&self, Session: &str) -> Result<SessionInputList> {
+        let View = self.Session(Session).await?;
+        let Pending = sqlx::query(
+            "SELECT * FROM SessionInputs WHERE SessionId=? AND State='Pending' ORDER BY Ordinal",
         )
-        .bind(session)
-        .fetch_all(&self.pool)
+        .bind(Session)
+        .fetch_all(&self.Pool)
         .await
-        .map_err(database)?
+        .map_err(Database)?
         .iter()
-        .map(inputRow)
+        .map(InputRow)
         .collect::<Result<Vec<_>>>()?;
-        let recent = sqlx::query("SELECT * FROM SessionInputs WHERE SessionId=? AND State!='pending' ORDER BY Ordinal DESC LIMIT 50")
-            .bind(session).fetch_all(&self.pool).await.map_err(database)?.iter().map(inputRow).collect::<Result<Vec<_>>>()?;
-        let blockedReason = if matches!(view.state, SessionState::Paused | SessionState::Pausing) {
-            Some("session.paused".into())
+        let Recent = sqlx::query("SELECT * FROM SessionInputs WHERE SessionId=? AND State!='Pending' ORDER BY Ordinal DESC LIMIT 50")
+            .bind(Session).fetch_all(&self.Pool).await.map_err(Database)?.iter().map(InputRow).collect::<Result<Vec<_>>>()?;
+        let BlockedReason = if matches!(View.State, SessionState::Paused | SessionState::Pausing) {
+            Some("Session.Paused".into())
         } else {
             sqlx::query_scalar("SELECT Reason FROM InputQueueBlocks WHERE SessionId=?")
-                .bind(session)
-                .fetch_optional(&self.pool)
+                .bind(Session)
+                .fetch_optional(&self.Pool)
                 .await
-                .map_err(database)?
+                .map_err(Database)?
         };
         Ok(SessionInputList {
-            pending,
-            recent,
-            blockedReason,
+            Pending,
+            Recent,
+            BlockedReason,
         })
     }
-    pub async fn lookupInput(
+    pub async fn LookupInput(
         &self,
-        session: &str,
-        key: &str,
-        request: &SessionInputRequest,
+        Session: &str,
+        Key: &str,
+        Request: &SessionInputRequest,
     ) -> Result<Option<SessionInput>> {
-        crate::requireIdempotencyKey(key)?;
-        let row = sqlx::query("SELECT * FROM SessionInputs WHERE SessionId=? AND IdemKey=?")
-            .bind(session)
-            .bind(key)
-            .fetch_optional(&self.pool)
+        crate::RequireIdempotencyKey(Key)?;
+        let Row = sqlx::query("SELECT * FROM SessionInputs WHERE SessionId=? AND IdemKey=?")
+            .bind(Session)
+            .bind(Key)
+            .fetch_optional(&self.Pool)
             .await
-            .map_err(database)?;
-        row.map(|row| {
-            let item = inputRow(&row)?;
-            if &item.request != request {
-                return Err(Fault::new(
-                    "idempotency.conflict",
+            .map_err(Database)?;
+        Row.map(|Row| {
+            let Item = InputRow(&Row)?;
+            if &Item.Request != Request {
+                return Err(Fault::New(
+                    "Idempotency.Conflict",
                     "Input key was used with a different request",
                 ));
             }
-            Ok(item)
+            Ok(Item)
         })
         .transpose()
     }
-    pub async fn enqueueInput(
+    pub async fn EnqueueInput(
         &self,
-        session: &str,
-        key: &str,
-        request: &SessionInputRequest,
+        Session: &str,
+        Key: &str,
+        Request: &SessionInputRequest,
     ) -> Result<SessionInput> {
-        self.enqueueInputWithSnapshot(session, key, request, None, None)
+        self.EnqueueInputWithSnapshot(Session, Key, Request, None, None)
             .await
     }
-    pub async fn enqueueInputWithSnapshot(
+    pub async fn EnqueueInputWithSnapshot(
         &self,
-        session: &str,
-        key: &str,
-        request: &SessionInputRequest,
-        current: Option<&SessionSnapshot>,
-        caller: Option<&ArmillaryCore::Principals::Caller>,
+        Session: &str,
+        Key: &str,
+        Request: &SessionInputRequest,
+        Current: Option<&SessionSnapshot>,
+        Caller: Option<&ArmillaryCore::Principals::Caller>,
     ) -> Result<SessionInput> {
         ValidateDocument(
             "SessionInputRequest",
-            &serde_json::to_value(request).map_err(database)?,
+            &serde_json::to_value(Request).map_err(Database)?,
         )
-        .map_err(|error| Fault::new("request.invalid", error))?;
-        if request.input.trim().is_empty()
-            || request.input.len() > crate::Limits::SESSION_INPUT_BYTES
+        .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        if Request.Input.trim().is_empty() || Request.Input.len() > crate::Limits::SessionInputBytes
         {
-            return Err(Fault::new(
-                "input.invalid",
+            return Err(Fault::New(
+                "Input.Invalid",
                 format!(
                     "Input must be nonblank and at most {} UTF-8 bytes",
-                    crate::Limits::SESSION_INPUT_BYTES
+                    crate::Limits::SessionInputBytes
                 ),
             ));
         }
-        let guard = self.write.lock().await;
-        if let Some(item) = self.lookupInput(session, key, request).await? {
-            return Ok(item);
+        let Guard = self.Write.Lock().await;
+        if let Some(Item) = self.LookupInput(Session, Key, Request).await? {
+            return Ok(Item);
         }
-        let pinned;
-        let snapshot = match current {
-            Some(snapshot) => snapshot,
+        let Pinned;
+        let Snapshot = match Current {
+            Some(Snapshot) => Snapshot,
             None => {
-                pinned = self.sessionSnapshot(session).await?;
-                &pinned
+                Pinned = self.SessionSnapshot(Session).await?;
+                &Pinned
             }
         };
-        ArmillaryCore::Skills::selected(
-            snapshot,
-            &request.input,
-            request.skill.as_ref(),
-            session,
+        ArmillaryCore::Skills::Selected(
+            Snapshot,
+            &Request.Input,
+            Request.Skill.as_ref(),
+            Session,
             false,
         )?;
-        let mut transaction = guard.begin(&self.pool).await.map_err(database)?;
-        let state: Option<String> = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
-            .bind(session)
-            .fetch_optional(&mut **transaction)
+        let mut Transaction = Guard.Begin(&self.Pool).await.map_err(Database)?;
+        let State: Option<String> = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
+            .bind(Session)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-        match state.as_deref() {
-            None => return Err(Fault::new("session.notFound", "Session does not exist")),
-            Some("active" | "paused" | "pausing") => (),
+            .map_err(Database)?;
+        match State.as_deref() {
+            None => return Err(Fault::New("Session.NotFound", "Session does not exist")),
+            Some("Active" | "Paused" | "Pausing") => (),
             _ => {
-                return Err(Fault::new(
-                    "session.notActive",
+                return Err(Fault::New(
+                    "Session.NotActive",
                     "Session is closing or closed",
                 ));
             }
         }
-        let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM SessionInputs WHERE SessionId=? AND State='pending'",
+        let Count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM SessionInputs WHERE SessionId=? AND State='Pending'",
         )
-        .bind(session)
-        .fetch_one(&mut **transaction)
+        .bind(Session)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if count >= crate::Limits::SESSION_PENDING_INPUTS {
-            return Err(capacity());
+        .map_err(Database)?;
+        if Count >= crate::Limits::SessionPendingInputs {
+            return Err(Capacity());
         }
         // Attachments are checked when queued so a foreign or unsupported artifact fails now, not at dispatch.
-        crate::Artifacts::attachmentBlocks(&mut transaction, session, request.attachments.as_ref())
+        crate::Artifacts::AttachmentBlocks(&mut Transaction, Session, Request.Attachments.as_ref())
             .await?;
-        let id = id();
-        sqlx::query("INSERT INTO SessionInputs(Id,SessionId,IdemKey,Request,State,Actor,Authority,AdmittedAccess) VALUES(?,?,?,?,'pending',?5,?5,?6)")
-            .bind(&id).bind(session).bind(key).bind(encode(request)?).bind(caller.map(|c| encode(&c.actor())).transpose()?).bind(caller.and_then(|c| c.access()).map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            session,
+        let Id = Id();
+        sqlx::query("INSERT INTO SessionInputs(Id,SessionId,IdemKey,Request,State,Actor,Authority,AdmittedAccess) VALUES(?,?,?,?,'Pending',?5,?5,?6)")
+            .bind(&Id).bind(Session).bind(Key).bind(Encode(Request)?).bind(Caller.map(|C| Encode(&C.Actor())).transpose()?).bind(Caller.and_then(|C| C.Access()).map(Encode).transpose()?).execute(&mut **Transaction).await.map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            Session,
             None,
             None,
-            "extension.input.accepted",
-            json!({"inputId":id,"priority":request.priority}),
+            "Extension.Input.Accepted",
+            json!({"InputId":Id,"Priority":Request.Priority}),
         )
         .await?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.input(session, &id).await
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Input(Session, &Id).await
     }
-    pub async fn withdrawInput(&self, session: &str, id: &str) -> Result<SessionInput> {
-        let guard = self.write.lock().await;
-        let item = self.input(session, id).await?;
-        if item.source.is_some() {
-            return Err(Fault::new(
-                "input.notEditable",
+    pub async fn WithdrawInput(&self, Session: &str, Id: &str) -> Result<SessionInput> {
+        let Guard = self.Write.Lock().await;
+        let Item = self.Input(Session, Id).await?;
+        if Item.Source.is_some() {
+            return Err(Fault::New(
+                "Input.NotEditable",
                 "Producer notification cannot be restored as a human draft",
             ));
         }
-        if item.state == InputState::Consumed {
+        if Item.State == InputState::Consumed {
             return Err(
-                Fault::new("input.consumedConflict", "Input already belongs to a Run")
-                    .param("input", serde_json::to_value(item).map_err(database)?),
+                Fault::New("Input.ConsumedConflict", "Input already belongs to a Run")
+                    .Param("Input", serde_json::to_value(Item).map_err(Database)?),
             );
         }
-        if item.state == InputState::Withdrawn {
-            return Ok(item);
+        if Item.State == InputState::Withdrawn {
+            return Ok(Item);
         }
-        let mut transaction = guard.begin(&self.pool).await.map_err(database)?;
-        sqlx::query("UPDATE SessionInputs SET State='withdrawn' WHERE Id=?")
-            .bind(id)
-            .execute(&mut **transaction)
+        let mut Transaction = Guard.Begin(&self.Pool).await.map_err(Database)?;
+        sqlx::query("UPDATE SessionInputs SET State='Withdrawn' WHERE Id=?")
+            .bind(Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            session,
+            .map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            Session,
             None,
             None,
-            "extension.input.state",
-            json!({"inputId":id,"state":"withdrawn"}),
+            "Extension.Input.State",
+            json!({"InputId":Id,"State":"Withdrawn"}),
         )
         .await?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.input(session, id).await
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Input(Session, Id).await
     }
-    pub async fn enqueueJobNotice(
+    pub async fn EnqueueJobNotice(
         &self,
-        session: &str,
-        job: &str,
-        now: u64,
-        caller: &ArmillaryCore::Principals::Caller,
+        Session: &str,
+        Job: &str,
+        Now: u64,
+        Caller: &ArmillaryCore::Principals::Caller,
     ) -> Result<SessionInput> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = sqlx::query("SELECT j.State,j.UpdatedAt,s.State AS SessionState FROM Jobs j JOIN Sessions s ON s.Id=j.SessionId WHERE j.SessionId=? AND j.Id=?")
-            .bind(session).bind(job).fetch_optional(&mut **transaction).await.map_err(database)?
-            .ok_or_else(|| Fault::new("job.notFound", "Job does not exist in this Session"))?;
-        let state: String = row.get("State");
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = sqlx::query("SELECT j.State,j.UpdatedAt,s.State AS SessionState FROM Jobs j JOIN Sessions s ON s.Id=j.SessionId WHERE j.SessionId=? AND j.Id=?")
+            .bind(Session).bind(Job).fetch_optional(&mut **Transaction).await.map_err(Database)?
+            .ok_or_else(|| Fault::New("Job.NotFound", "Job does not exist in this Session"))?;
+        let State: String = Row.get("State");
         if !matches!(
-            state.as_str(),
-            "completed" | "failed" | "interrupted" | "cancelled"
+            State.as_str(),
+            "Completed" | "Failed" | "Interrupted" | "Cancelled"
         ) {
-            return Err(Fault::new(
-                "job.state",
+            return Err(Fault::New(
+                "Job.State",
                 "An unsettled Job cannot be added as a notification",
             ));
         }
-        let key = format!(
+        let Key = format!(
             "job-notice:{}",
-            ArmillaryCore::digest(
-                &ArmillaryCore::StableJson::toVec(&json!([
-                    job,
-                    state,
-                    row.get::<String, _>("UpdatedAt")
+            ArmillaryCore::Digest(
+                &ArmillaryCore::StableJson::ToVec(&json!([
+                    Job,
+                    State,
+                    Row.get::<String, _>("UpdatedAt")
                 ]))
                 .expect("JSON"),
             )
         );
-        let existing = sqlx::query("SELECT * FROM SessionInputs WHERE SessionId=? AND IdemKey=?")
-            .bind(session)
-            .bind(&key)
-            .fetch_optional(&mut **transaction)
+        let Existing = sqlx::query("SELECT * FROM SessionInputs WHERE SessionId=? AND IdemKey=?")
+            .bind(Session)
+            .bind(&Key)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if let Some(existing) = existing {
-            return inputRow(&existing);
+            .map_err(Database)?;
+        if let Some(Existing) = Existing {
+            return InputRow(&Existing);
         }
         if !matches!(
-            row.get::<&str, _>("SessionState"),
-            "active" | "paused" | "pausing"
+            Row.get::<&str, _>("SessionState"),
+            "Active" | "Paused" | "Pausing"
         ) {
-            return Err(Fault::new(
-                "session.notActive",
+            return Err(Fault::New(
+                "Session.NotActive",
                 "Session is closing or closed",
             ));
         }
-        let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM SessionInputs WHERE SessionId=? AND State='pending'",
+        let Count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM SessionInputs WHERE SessionId=? AND State='Pending'",
         )
-        .bind(session)
-        .fetch_one(&mut **transaction)
+        .bind(Session)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if count >= crate::Limits::SESSION_PENDING_INPUTS {
-            return Err(capacity());
+        .map_err(Database)?;
+        if Count >= crate::Limits::SessionPendingInputs {
+            return Err(Capacity());
         }
-        let identifier = id();
-        let request = SessionInputRequest {
-            input: format!("Job {job} reached the {state} state."),
-            skill: None,
-            attachments: None,
-            priority: InputPriority::Later,
-            compactionWindow: None,
-            whenOnline: None,
+        let Identifier = Id();
+        let Request = SessionInputRequest {
+            Input: format!("Job {Job} reached the {State} state."),
+            Skill: None,
+            Attachments: None,
+            Priority: InputPriority::Later,
+            CompactionWindow: None,
+            WhenOnline: None,
         };
-        let source = InputSource {
-            kind: "jobNotice".into(),
-            taskId: job.into(),
-            nominalUnixMs: now,
+        let Source = InputSource {
+            Kind: "JobNotice".into(),
+            TaskId: Job.into(),
+            NominalUnixMs: Now,
         };
-        sqlx::query("INSERT INTO SessionInputs(Id,SessionId,IdemKey,Request,State,Source,Actor,Authority,AdmittedAccess) VALUES(?,?,?,?,'pending',?5,?6,?6,?7)")
-            .bind(&identifier).bind(session).bind(&key).bind(encode(&request)?).bind(encode(&source)?).bind(encode(&caller.actor())?).bind(caller.access().map(encode).transpose()?)
-            .execute(&mut **transaction).await.map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            session,
+        sqlx::query("INSERT INTO SessionInputs(Id,SessionId,IdemKey,Request,State,Source,Actor,Authority,AdmittedAccess) VALUES(?,?,?,?,'Pending',?5,?6,?6,?7)")
+            .bind(&Identifier).bind(Session).bind(&Key).bind(Encode(&Request)?).bind(Encode(&Source)?).bind(Encode(&Caller.Actor())?).bind(Caller.Access().map(Encode).transpose()?)
+            .execute(&mut **Transaction).await.map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            Session,
             None,
             None,
-            "extension.input.accepted",
-            json!({"inputId":identifier,"priority":"later","source":source}),
+            "Extension.Input.Accepted",
+            json!({"InputId":Identifier,"Priority":"Later","Source":Source}),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
-        self.input(session, &identifier).await
+        Transaction.Commit().await.map_err(Database)?;
+        self.Input(Session, &Identifier).await
     }
     /// Keep input ordering while batching only submissions with identical credential and grant ceilings.
-    pub async fn nextInputBatch(
+    pub async fn NextInputBatch(
         &self,
-        session: &str,
+        Session: &str,
     ) -> Result<Option<(ArmillaryCore::Principals::Caller, Vec<SessionInput>)>> {
-        let mut tx = self.pool.begin().await.map_err(database)?;
-        let rows = sqlx::query("SELECT i.*,s.PrincipalId AS Owner,s.WorkspaceId,json_extract(s.Snapshot,'$.recipe.id') AS Recipe FROM SessionInputs i JOIN Sessions s ON s.Id=i.SessionId WHERE i.SessionId=? AND i.State='pending' ORDER BY i.Ordinal")
-            .bind(session).fetch_all(&mut *tx).await.map_err(database)?;
-        let Some(first) = rows.first() else {
+        let mut Tx = self.Pool.begin().await.map_err(Database)?;
+        let Rows = sqlx::query("SELECT i.*,s.PrincipalId AS Owner,s.WorkspaceId,json_extract(s.Snapshot,'$.Recipe.Id') AS Recipe FROM SessionInputs i JOIN Sessions s ON s.Id=i.SessionId WHERE i.SessionId=? AND i.State='Pending' ORDER BY i.Ordinal")
+            .bind(Session).fetch_all(&mut *Tx).await.map_err(Database)?;
+        let Some(First) = Rows.first() else {
             return Ok(None);
         };
-        let caller = crate::RunEffects::sessionAuthority(&mut tx, first).await?;
-        let same = |row: &SqliteRow| {
+        let Caller = crate::RunEffects::SessionAuthority(&mut Tx, First).await?;
+        let Same = |Row: &SqliteRow| {
             ["Authority", "AdmittedAccess"]
                 .iter()
-                .all(|col| row.get::<Option<&str>, _>(*col) == first.get::<Option<&str>, _>(*col))
+                .all(|Col| Row.get::<Option<&str>, _>(*Col) == First.get::<Option<&str>, _>(*Col))
         };
-        let items = rows
+        let Items = Rows
             .iter()
-            .take_while(|row| same(row))
-            .map(inputRow)
+            .take_while(|Row| Same(Row))
+            .map(InputRow)
             .collect::<Result<Vec<_>>>()?;
-        Ok(Some((caller, items)))
+        Ok(Some((Caller, Items)))
     }
-    pub async fn inputSessions(&self) -> Result<Vec<String>> {
-        sqlx::query_scalar("SELECT s.Id FROM Sessions s WHERE s.State='active' AND EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='pending') AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id) ORDER BY s.rowid")
-            .fetch_all(&self.pool).await.map_err(database)
+    pub async fn InputSessions(&self) -> Result<Vec<String>> {
+        sqlx::query_scalar("SELECT s.Id FROM Sessions s WHERE s.State='Active' AND EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending') AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id) ORDER BY s.rowid")
+            .fetch_all(&self.Pool).await.map_err(Database)
     }
-    pub async fn blockInputs(&self, session: &str, reason: Option<&str>) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let prior: Option<String> =
+    pub async fn BlockInputs(&self, Session: &str, Reason: Option<&str>) -> Result<()> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Prior: Option<String> =
             sqlx::query_scalar("SELECT Reason FROM InputQueueBlocks WHERE SessionId=?")
-                .bind(session)
-                .fetch_optional(&mut **transaction)
+                .bind(Session)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        if prior.as_deref() == reason {
+                .map_err(Database)?;
+        if Prior.as_deref() == Reason {
             return Ok(());
         }
-        if let Some(reason) = reason {
-            sqlx::query("INSERT INTO InputQueueBlocks(SessionId,Reason) VALUES(?,?) ON CONFLICT(SessionId) DO UPDATE SET Reason=excluded.Reason").bind(session).bind(reason).execute(&mut **transaction).await.map_err(database)?;
+        if let Some(Reason) = Reason {
+            sqlx::query("INSERT INTO InputQueueBlocks(SessionId,Reason) VALUES(?,?) ON CONFLICT(SessionId) DO UPDATE SET Reason=excluded.Reason").bind(Session).bind(Reason).execute(&mut **Transaction).await.map_err(Database)?;
         } else {
             sqlx::query("DELETE FROM InputQueueBlocks WHERE SessionId=?")
-                .bind(session)
-                .execute(&mut **transaction)
+                .bind(Session)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         }
-        eventTransaction(
-            &mut transaction,
-            session,
+        EventTransaction(
+            &mut Transaction,
+            Session,
             None,
             None,
-            "extension.input.blocked",
-            json!({"reason":reason}),
+            "Extension.Input.Blocked",
+            json!({"Reason":Reason}),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    pub(crate) async fn recoverInputs(&self) -> Result<()> {
-        let sessions:Vec<String> = sqlx::query_scalar("SELECT s.Id FROM Sessions s WHERE s.State='active' AND EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='pending' AND json_extract(i.Request,'$.whenOnline') IS NOT 1)")
-            .fetch_all(&self.pool).await.map_err(database)?;
-        for session in sessions {
-            self.setSessionState(&session, SessionState::Paused).await?;
+    pub(crate) async fn RecoverInputs(&self) -> Result<()> {
+        let Sessions:Vec<String> = sqlx::query_scalar("SELECT s.Id FROM Sessions s WHERE s.State='Active' AND EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending' AND json_extract(i.Request,'$.WhenOnline') IS NOT 1)")
+            .fetch_all(&self.Pool).await.map_err(Database)?;
+        for Session in Sessions {
+            self.SetSessionState(&Session, SessionState::Paused).await?;
         }
         Ok(())
     }
     /// Whether the computer of a Session's folder is offline.
-    pub async fn computerAway(&self, session: &str) -> Result<bool> {
-        let computer: Option<String> = sqlx::query_scalar(
+    pub async fn ComputerAway(&self, Session: &str) -> Result<bool> {
+        let Computer: Option<String> = sqlx::query_scalar(
             "SELECT f.ComputerId FROM Folders f JOIN Sessions s ON s.WorkspaceId=f.Id WHERE s.Id=?",
         )
-        .bind(session)
-        .fetch_optional(&self.pool)
+        .bind(Session)
+        .fetch_optional(&self.Pool)
         .await
-        .map_err(database)?;
-        Ok(computer.is_some_and(|computer| !self.online(&computer)))
+        .map_err(Database)?;
+        Ok(Computer.is_some_and(|Computer| !self.Online(&Computer)))
     }
-    pub async fn acceptInputBatch(
+    pub async fn AcceptInputBatch(
         &self,
-        session: &str,
-        items: &[SessionInput],
+        Session: &str,
+        Items: &[SessionInput],
     ) -> Result<(RunView, bool)> {
-        let first = items
+        let First = Items
             .first()
-            .ok_or_else(|| Fault::new("input.empty", "Input batch is empty"))?;
-        self.acceptRunSelected(
-            session,
-            &format!("queue:{}", first.id),
+            .ok_or_else(|| Fault::New("Input.Empty", "Input batch is empty"))?;
+        self.AcceptRunSelected(
+            Session,
+            &format!("queue:{}", First.Id),
             &RunRequest {
-                controls: None,
-                compaction: None,
-                compactionWindow: first.request.compactionWindow.clone(),
-                skill: first.request.skill.clone(),
-                input: first.request.input.clone(),
-                attachments: first.request.attachments.clone(),
-                attemptOf: None,
-                workflow: None,
+                Controls: None,
+                Compaction: None,
+                CompactionWindow: First.Request.CompactionWindow.clone(),
+                Skill: First.Request.Skill.clone(),
+                Input: First.Request.Input.clone(),
+                Attachments: First.Request.Attachments.clone(),
+                AttemptOf: None,
+                Workflow: None,
             },
             RunAdmission {
-                inputs: Some(items),
+                Inputs: Some(Items),
                 ..RunAdmission::default()
             },
         )
@@ -414,81 +413,81 @@ impl Store {
     }
 }
 
-pub(super) async fn consumeInputTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    run: &str,
-    item: &SessionInput,
+pub(super) async fn ConsumeInputTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Run: &str,
+    Item: &SessionInput,
 ) -> Result<()> {
-    let changed=sqlx::query("UPDATE SessionInputs SET State='consumed',RunId=? WHERE Id=? AND SessionId=? AND State='pending'")
-        .bind(run).bind(&item.id).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
-    if changed != 1 {
-        return Err(Fault::new(
-            "input.changedConflict",
+    let Changed=sqlx::query("UPDATE SessionInputs SET State='Consumed',RunId=? WHERE Id=? AND SessionId=? AND State='Pending'")
+        .bind(Run).bind(&Item.Id).bind(Session).execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+    if Changed != 1 {
+        return Err(Fault::New(
+            "Input.ChangedConflict",
             "Input batch changed before admission",
         ));
     }
-    let mut message = textMessage("user", &item.request.input);
-    message.blocks.extend(
-        crate::Artifacts::attachmentBlocks(transaction, session, item.request.attachments.as_ref())
+    let mut Message = TextMessage("User", &Item.Request.Input);
+    Message.Blocks.extend(
+        crate::Artifacts::AttachmentBlocks(Transaction, Session, Item.Request.Attachments.as_ref())
             .await?,
     );
-    let frozen: String = sqlx::query_scalar("SELECT Snapshot FROM Sessions WHERE Id=?")
-        .bind(session)
-        .fetch_one(&mut **transaction)
+    let Frozen: String = sqlx::query_scalar("SELECT Snapshot FROM Sessions WHERE Id=?")
+        .bind(Session)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-    message.skill = ArmillaryCore::Skills::selected(
-        &decode(&frozen)?,
-        &item.request.input,
-        item.request.skill.as_ref(),
-        session,
-        item.source.is_some(),
+        .map_err(Database)?;
+    Message.Skill = ArmillaryCore::Skills::Selected(
+        &Decode(&Frozen)?,
+        &Item.Request.Input,
+        Item.Request.Skill.as_ref(),
+        Session,
+        Item.Source.is_some(),
     )?;
-    message.id = item.id.clone();
-    message.source = item.source.clone();
-    messageTransaction(transaction, session, run, &message).await?;
+    Message.Id = Item.Id.clone();
+    Message.Source = Item.Source.clone();
+    MessageTransaction(Transaction, Session, Run, &Message).await?;
     sqlx::query("UPDATE SessionInputs SET MessageId=? WHERE Id=?")
-        .bind(&message.id)
-        .bind(&item.id)
-        .execute(&mut **transaction)
+        .bind(&Message.Id)
+        .bind(&Item.Id)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    eventTransaction(
-        transaction,
-        session,
-        Some(run),
+        .map_err(Database)?;
+    EventTransaction(
+        Transaction,
+        Session,
+        Some(Run),
         None,
-        "extension.input.state",
-        json!({"inputId":item.id,"state":"consumed","runId":run,"messageId":message.id}),
+        "Extension.Input.State",
+        json!({"InputId":Item.Id,"State":"Consumed","RunId":Run,"MessageId":Message.Id}),
     )
     .await
 }
 
-pub(super) async fn withdrawPendingTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
+pub(super) async fn WithdrawPendingTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
 ) -> Result<()> {
-    let ids: Vec<String> = sqlx::query_scalar(
-        "SELECT Id FROM SessionInputs WHERE SessionId=? AND State='pending' ORDER BY Ordinal",
+    let Ids: Vec<String> = sqlx::query_scalar(
+        "SELECT Id FROM SessionInputs WHERE SessionId=? AND State='Pending' ORDER BY Ordinal",
     )
-    .bind(session)
-    .fetch_all(&mut **transaction)
+    .bind(Session)
+    .fetch_all(&mut **Transaction)
     .await
-    .map_err(database)?;
-    sqlx::query("UPDATE SessionInputs SET State='withdrawn' WHERE SessionId=? AND State='pending'")
-        .bind(session)
-        .execute(&mut **transaction)
+    .map_err(Database)?;
+    sqlx::query("UPDATE SessionInputs SET State='Withdrawn' WHERE SessionId=? AND State='Pending'")
+        .bind(Session)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    for id in ids {
-        eventTransaction(
-            transaction,
-            session,
+        .map_err(Database)?;
+    for Id in Ids {
+        EventTransaction(
+            Transaction,
+            Session,
             None,
             None,
-            "extension.input.state",
-            json!({"inputId":id,"state":"withdrawn"}),
+            "Extension.Input.State",
+            json!({"InputId":Id,"State":"Withdrawn"}),
         )
         .await?;
     }
@@ -496,74 +495,81 @@ pub(super) async fn withdrawPendingTransaction(
 }
 
 impl StoreJournal {
-    pub(super) async fn consumeNextInputs(&self, woke: bool) -> Result<()> {
-        let away = self.store.computerAway(&self.sessionId).await?;
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    pub(super) async fn ConsumeNextInputs(&self, Woke: bool) -> Result<()> {
+        let Away = self.Store.ComputerAway(&self.SessionId).await?;
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        let eligible:i64=sqlx::query_scalar("SELECT COUNT(*) FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.State='running' AND s.State='active' AND json_extract(r.Request,'$.workflow') IS NULL AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id)")
-            .bind(&self.runId).fetch_one(&mut **transaction).await.map_err(database)?;
-        if eligible == 0 {
+            .map_err(Database)?;
+        let Eligible:i64=sqlx::query_scalar("SELECT COUNT(*) FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.State='Running' AND s.State='Active' AND json_extract(r.Request,'$.Workflow') IS NULL AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id)")
+            .bind(&self.RunId).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if Eligible == 0 {
             return Ok(());
         }
-        let rows = sqlx::query(
-            "SELECT i.*, json_extract(i.Request,'$.priority') AS Priority, ((i.Authority IS r.Authority OR
-                (i.Authority IS NULL AND json_extract(r.Authority,'$.kind')='localOwner' AND s.PrincipalId IS NULL))
+        let Rows = sqlx::query(
+            "SELECT i.*, json_extract(i.Request,'$.Priority') AS Priority, ((i.Authority IS r.Authority OR
+                (i.Authority IS NULL AND json_extract(r.Authority,'$.Kind')='LocalOwner' AND s.PrincipalId IS NULL))
                 AND i.AdmittedAccess IS r.AdmittedAccess) AS SameAuthority
              FROM SessionInputs i JOIN Sessions s ON s.Id=i.SessionId
              JOIN Runs r ON r.Id=? AND r.SessionId=i.SessionId
-             WHERE i.SessionId=? AND i.State='pending'
-             AND NOT (? AND json_extract(i.Request,'$.whenOnline') IS 1) ORDER BY i.Ordinal",
+             WHERE i.SessionId=? AND i.State='Pending'
+             AND NOT (? AND json_extract(i.Request,'$.WhenOnline') IS 1) ORDER BY i.Ordinal",
         )
-        .bind(&self.runId)
-        .bind(&self.sessionId)
-        .bind(away)
-        .fetch_all(&mut **transaction)
+        .bind(&self.RunId)
+        .bind(&self.SessionId)
+        .bind(Away)
+        .fetch_all(&mut **Transaction)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
         // Keep an earlier input from another credential ahead of later inputs from this Run.
-        if rows
+        if Rows
             .iter()
-            .any(|row| row.get::<&str, _>("Priority") == "now")
+            .any(|Row| Row.get::<&str, _>("Priority") == "Now")
         {
             return Ok(());
         }
-        let items = rows
+        let Items = Rows
             .iter()
-            .take_while(|row| row.get::<bool, _>("SameAuthority"))
-            .map(inputRow)
+            .take_while(|Row| Row.get::<bool, _>("SameAuthority"))
+            .map(InputRow)
             .collect::<Result<Vec<_>>>()?;
-        for index in ArmillaryCore::Inputs::selectBatch(&items, true, woke) {
-            consumeInputTransaction(
-                &mut transaction,
-                &self.sessionId,
-                &self.runId,
-                &items[index],
+        for Index in ArmillaryCore::Inputs::SelectBatch(&Items, true, Woke) {
+            ConsumeInputTransaction(
+                &mut Transaction,
+                &self.SessionId,
+                &self.RunId,
+                &Items[Index],
             )
             .await?;
         }
-        crate::Agents::Notifications::consume(
-            &mut transaction,
-            &self.sessionId,
-            "run",
-            &self.runId,
+        crate::Agents::Notifications::Consume(
+            &mut Transaction,
+            &self.SessionId,
+            "Run",
+            &self.RunId,
             None,
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
+        crate::JobNotices::Deliver(
+            &mut Transaction,
+            &self.SessionId,
+            crate::JobNotices::Recipient::Run(&self.RunId),
+            0,
+        )
+        .await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }
 /// The fault for an input that arrives while its Session holds a full queue.
-pub(crate) fn capacity() -> Fault {
-    Fault::new(
-        "input.capacity",
+pub(crate) fn Capacity() -> Fault {
+    Fault::New(
+        "Input.Capacity",
         format!(
             "Session already has {} pending inputs",
-            crate::Limits::SESSION_PENDING_INPUTS
+            crate::Limits::SessionPendingInputs
         ),
     )
 }

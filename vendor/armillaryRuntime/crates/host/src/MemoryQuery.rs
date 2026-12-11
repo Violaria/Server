@@ -1,542 +1,542 @@
 use crate::CapabilityRouting::CapabilityInvocation;
-use crate::MemoryIndexMaintenance::now;
+use crate::MemoryIndexMaintenance::Now;
 use crate::*;
 use ArmillaryCore::Gateway::Ledger::DispatchAuthority;
-use ArmillaryCore::{MemoryIndexContracts::*, MemoryQuery::*, MemoryRetrieval::fuse};
+use ArmillaryCore::{MemoryIndexContracts::*, MemoryQuery::*, MemoryRetrieval::Fuse};
 
 /// Queries one Host runs at the same time.
-const CONCURRENT_QUERIES: usize = 4;
+const ConcurrentQueries: usize = 4;
 /// Generations remembered as read in full since this Host started.
-const VERIFIED_GENERATIONS: usize = 64;
+const VerifiedGenerations: usize = 64;
 
 impl Host {
-    pub async fn recallMemory(
+    pub async fn RecallMemory(
         &self,
-        archive: &VersionRef,
-        workspace: &str,
-        request: MemoryRecallRequest,
+        Archive: &VersionRef,
+        Workspace: &str,
+        Request: MemoryRecallRequest,
     ) -> Result<MemoryQueryView> {
-        if request.operationId.starts_with("context:") {
-            return Err(Fault::new(
-                "memory.operationReserved",
+        if Request.OperationId.starts_with("context:") {
+            return Err(Fault::New(
+                "Memory.OperationReserved",
                 "Operation identity belongs to Run context selection",
             ));
         }
-        self.recallMemoryOwned(archive, workspace, request).await
+        self.RecallMemoryOwned(Archive, Workspace, Request).await
     }
-    pub(crate) async fn recallMemoryOwned(
+    pub(crate) async fn RecallMemoryOwned(
         &self,
-        archive: &VersionRef,
-        workspace: &str,
-        request: MemoryRecallRequest,
+        Archive: &VersionRef,
+        Workspace: &str,
+        Request: MemoryRecallRequest,
     ) -> Result<MemoryQueryView> {
-        validateRequest(&request)?;
-        let archive = self.memoryArchiveConfig(archive, workspace).await?;
-        let reranker = match &request.plan.rerank {
-            Some(rerank) => Some(self.memoryCapabilityBinding(rerank).await?),
+        ValidateRequest(&Request)?;
+        let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
+        let Reranker = match &Request.Plan.Rerank {
+            Some(Rerank) => Some(self.MemoryCapabilityBinding(Rerank).await?),
             None => None,
         };
-        self.store
-            .requestMemoryQuery(&archive, workspace, &request, reranker.as_ref())
+        self.Store
+            .RequestMemoryQuery(&Archive, Workspace, &Request, Reranker.as_ref())
             .await
     }
-    pub async fn memoryQuery(
+    pub async fn MemoryQuery(
         &self,
-        archive: &VersionRef,
-        workspace: &str,
-        id: &str,
+        Archive: &VersionRef,
+        Workspace: &str,
+        Id: &str,
     ) -> Result<MemoryQueryView> {
-        let archive = self.memoryArchiveConfig(archive, workspace).await?;
-        self.store.memoryQuery(&archive, workspace, id).await
+        let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
+        self.Store.MemoryQuery(&Archive, Workspace, Id).await
     }
-    pub async fn memoryQueryPage(
+    pub async fn MemoryQueryPage(
         &self,
-        archive: &VersionRef,
-        workspace: &str,
-        page: MemoryQueryPageRequest,
+        Archive: &VersionRef,
+        Workspace: &str,
+        Page: MemoryQueryPageRequest,
     ) -> Result<MemoryQueryPage> {
-        let archive = self.memoryArchiveConfig(archive, workspace).await?;
-        self.store.memoryQueryPage(&archive, workspace, &page).await
+        let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
+        self.Store.MemoryQueryPage(&Archive, Workspace, &Page).await
     }
-    pub async fn readMemoryCitation(
+    pub async fn ReadMemoryCitation(
         &self,
-        archive: &VersionRef,
-        workspace: &str,
-        input: MemoryCitationRead,
+        Archive: &VersionRef,
+        Workspace: &str,
+        Input: MemoryCitationRead,
     ) -> Result<Option<MemoryEvidenceSnippet>> {
-        let archive = self.memoryArchiveConfig(archive, workspace).await?;
-        self.store
-            .readMemoryCitation(&archive, workspace, &input)
+        let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
+        self.Store
+            .ReadMemoryCitation(&Archive, Workspace, &Input)
             .await
     }
-    pub async fn retryMemoryQuery(
+    pub async fn RetryMemoryQuery(
         &self,
-        archive: &VersionRef,
-        workspace: &str,
-        id: &str,
-        epoch: u64,
+        Archive: &VersionRef,
+        Workspace: &str,
+        Id: &str,
+        Epoch: u64,
     ) -> Result<MemoryQueryView> {
-        let archive = self.memoryArchiveConfig(archive, workspace).await?;
-        self.store
-            .mutateMemoryQuery(&archive, workspace, id, epoch, true)
+        let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
+        self.Store
+            .MutateMemoryQuery(&Archive, Workspace, Id, Epoch, true)
             .await
     }
-    pub async fn cancelMemoryQuery(
+    pub async fn CancelMemoryQuery(
         &self,
-        archive: &VersionRef,
-        workspace: &str,
-        id: &str,
-        epoch: u64,
+        Archive: &VersionRef,
+        Workspace: &str,
+        Id: &str,
+        Epoch: u64,
     ) -> Result<MemoryQueryView> {
-        let archive = self.memoryArchiveConfig(archive, workspace).await?;
-        self.store
-            .mutateMemoryQuery(&archive, workspace, id, epoch, false)
+        let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
+        self.Store
+            .MutateMemoryQuery(&Archive, Workspace, Id, Epoch, false)
             .await
     }
-    pub(crate) fn startMemoryQueries(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        let intervals = self.config.intervals;
-        let store = self.store.clone();
-        self.tasks.spawn(async move {
+    pub(crate) fn StartMemoryQueries(self: &Arc<Self>) {
+        let Weak = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        let Intervals = self.Config.Intervals;
+        let Store = self.Store.clone();
+        self.Tasks.spawn(async move {
             // New work arrives as a change; an expired lease or a due retry of
             // other work arrives only with the clock.
-            let mut work = match store.subscribe(Topic::MemoryQueries).await {
-                Ok(work) => work,
-                Err(error) => {
-                    eprintln!("Memory query dispatcher: {}", error.code);
+            let mut Work = match Store.Subscribe(Topic::MemoryQueries).await {
+                Ok(Work) => Work,
+                Err(Error) => {
+                    eprintln!("Memory query dispatcher: {}", Error.Code);
                     return;
                 }
             };
-            let mut timer=tokio::time::interval(crate::WakeTimers::period(intervals.memoryLeaseScanMs));timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut Timer=tokio::time::interval(crate::WakeTimers::Period(Intervals.MemoryLeaseScanMs));Timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             // Queries wait mostly on models, so several run at once; one slow
             // query does not hold up the recall of another Session.
-            let slots = Arc::new(tokio::sync::Semaphore::new(CONCURRENT_QUERIES));
+            let Slots = Arc::new(tokio::sync::Semaphore::new(ConcurrentQueries));
             loop {
-                tokio::select! {biased; _=shutdown.cancelled()=>return, _=timer.tick()=>{}, _=work.changed()=>{}}
+                tokio::select! {biased; _=Shutdown.cancelled()=>return, _=Timer.tick()=>{}, _=Work.Changed()=>{}}
                 loop {
-                    let slot = tokio::select! {
+                    let Slot = tokio::select! {
                         biased;
-                        _=shutdown.cancelled()=>return,
-                        slot=slots.clone().acquire_owned()=>slot.expect("the slots stay open"),
+                        _=Shutdown.cancelled()=>return,
+                        Slot=Slots.clone().acquire_owned()=>Slot.expect("the slots stay open"),
                     };
-                    let Some(host) = weak.upgrade() else { return };
-                    let lease = match host
-                        .store
-                        .claimMemoryQuery(now(), crate::Limits::MEMORY_LEASE_MS)
+                    let Some(Host) = Weak.upgrade() else { return };
+                    let Lease = match Host
+                        .Store
+                        .ClaimMemoryQuery(Now(), crate::Limits::MemoryLeaseMs)
                         .await
                     {
-                        Ok(Some(lease)) => lease,
+                        Ok(Some(Lease)) => Lease,
                         Ok(None) => break,
-                        Err(error) => {
-                            eprintln!("Memory query dispatcher: {}", error.code);
+                        Err(Error) => {
+                            eprintln!("Memory query dispatcher: {}", Error.Code);
                             break;
                         }
                     };
-                    let tasks = host.tasks.clone();
-                    tasks.spawn(async move {
-                        host.serveMemoryQuery(lease).await;
-                        drop(slot);
+                    let Tasks = Host.Tasks.clone();
+                    Tasks.spawn(async move {
+                        Host.ServeMemoryQuery(Lease).await;
+                        drop(Slot);
                     });
                 }
             }
         });
     }
     /// Runs one claimed query to its end while its lease is renewed.
-    async fn serveMemoryQuery(&self, lease: QueryLease) {
-        let renew = async {
-            let mut timer = tokio::time::interval(crate::WakeTimers::period(
-                self.config.intervals.leaseRenewalMs,
+    async fn ServeMemoryQuery(&self, Lease: QueryLease) {
+        let Renew = async {
+            let mut Timer = tokio::time::interval(crate::WakeTimers::Period(
+                self.Config.Intervals.LeaseRenewalMs,
             ));
-            timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            Timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                timer.tick().await;
-                if let Err(error) = self
-                    .store
-                    .renewMemoryQuery(&lease, now(), crate::Limits::MEMORY_LEASE_MS)
+                Timer.tick().await;
+                if let Err(Error) = self
+                    .Store
+                    .RenewMemoryQuery(&Lease, Now(), crate::Limits::MemoryLeaseMs)
                     .await
                 {
-                    break Err(error);
+                    break Err(Error);
                 }
             }
         };
-        let result = tokio::select! {
+        let Result = tokio::select! {
             biased;
             // Leave accepted work durable when the Host exits.
-            _=self.shutdown.cancelled()=>return,
-            result=renew=>result,
-            result=self.runMemoryQuery(&lease)=>result,
+            _=self.Shutdown.cancelled()=>return,
+            Result=Renew=>Result,
+            Result=self.RunMemoryQuery(&Lease)=>Result,
         };
-        if let Err(error) = result {
-            if let Err(mark) = self.store.failMemoryQuery(&lease, &error.code).await {
-                eprintln!("Memory query failure receipt: {}", mark.code);
+        if let Err(Error) = Result {
+            if let Err(Mark) = self.Store.FailMemoryQuery(&Lease, &Error.Code).await {
+                eprintln!("Memory query failure receipt: {}", Mark.Code);
             }
-            eprintln!("Memory query {}: {}", lease.id, error.code);
+            eprintln!("Memory query {}: {}", Lease.Id, Error.Code);
         }
     }
     /// Reads the whole frozen index once for each generation this Host serves.
     /// A damaged one is withdrawn, and the Host builds it again.
-    async fn checkMemoryIndex(&self, snapshot: &IndexSnapshot) -> Result<()> {
-        if let Err(error) = self.memoryIndexEngine().await?.verify(snapshot).await {
-            self.memoryVerified
+    async fn CheckMemoryIndex(&self, Snapshot: &IndexSnapshot) -> Result<()> {
+        if let Err(Error) = self.MemoryIndexEngine().await?.Verify(Snapshot).await {
+            self.MemoryVerified
                 .lock()
                 .await
-                .remove(&snapshot.target.generation);
-            self.store.invalidateMemoryIndex(snapshot).await?;
-            return Err(Fault::new(
-                "memory.indexCorrupt",
+                .remove(&Snapshot.Target.Generation);
+            self.Store.InvalidateMemoryIndex(Snapshot).await?;
+            return Err(Fault::New(
+                "Memory.IndexCorrupt",
                 "Frozen derived index failed verification",
             )
-            .param("cause", error.code));
+            .Param("Cause", Error.Code));
         }
-        let mut verified = self.memoryVerified.lock().await;
-        if verified.len() >= VERIFIED_GENERATIONS {
-            verified.clear();
+        let mut Verified = self.MemoryVerified.lock().await;
+        if Verified.len() >= VerifiedGenerations {
+            Verified.clear();
         }
-        verified.insert(snapshot.target.generation.clone());
+        Verified.insert(Snapshot.Target.Generation.clone());
         Ok(())
     }
-    async fn runMemoryQuery(&self, lease: &QueryLease) -> Result<()> {
-        let work = self
-            .store
-            .renewMemoryQuery(lease, now(), crate::Limits::MEMORY_LEASE_MS)
+    async fn RunMemoryQuery(&self, Lease: &QueryLease) -> Result<()> {
+        let Work = self
+            .Store
+            .RenewMemoryQuery(Lease, Now(), crate::Limits::MemoryLeaseMs)
             .await?;
-        let authority = DispatchAuthority {
-            owner: GatewayCallOwner::SpaceJob(GatewaySpaceJobOwner {
-                kind: "spaceJob".into(),
-                authority: work.view.space.authority.clone(),
-                spaceId: work.view.space.spaceId.clone(),
-                jobId: lease.id.clone(),
+        let Authority = DispatchAuthority {
+            Owner: GatewayCallOwner::SpaceJob(GatewaySpaceJobOwner {
+                Kind: "SpaceJob".into(),
+                Authority: Work.View.Space.Authority.clone(),
+                SpaceId: Work.View.Space.SpaceId.clone(),
+                JobId: Lease.Id.clone(),
             }),
-            fence: Some(GatewayExecutionFence {
-                kind: "memoryQuery".into(),
-                epoch: lease.epoch,
+            Fence: Some(GatewayExecutionFence {
+                Kind: "MemoryQuery".into(),
+                Epoch: Lease.Epoch,
             }),
         };
-        if work.checkpoints.contains_key("ranked") {
-            return self.store.publishMemoryQuery(lease, now()).await;
+        if Work.Checkpoints.contains_key("Ranked") {
+            return self.Store.PublishMemoryQuery(Lease, Now()).await;
         }
-        let snapshot = work
-            .generation
-            .snapshot
+        let Snapshot = Work
+            .Generation
+            .Snapshot
             .as_ref()
-            .ok_or_else(|| invalid("Query has no fixed index snapshot"))?;
-        if !work.checkpoints.contains_key("candidates")
+            .ok_or_else(|| Invalid("Query has no fixed index snapshot"))?;
+        if !Work.Checkpoints.contains_key("Candidates")
             && !self
-                .memoryVerified
+                .MemoryVerified
                 .lock()
                 .await
-                .contains(&snapshot.target.generation)
+                .contains(&Snapshot.Target.Generation)
         {
-            self.checkMemoryIndex(snapshot).await?;
+            self.CheckMemoryIndex(Snapshot).await?;
         }
-        let plan = &work.request.plan;
-        let mut candidates = match work.checkpoint::<QueryCandidates>("candidates")? {
-            Some(saved) => saved,
-            None => match self.collectQueryCandidates(lease, &work, &authority).await {
-                Ok(candidates) => candidates,
+        let Plan = &Work.Request.Plan;
+        let mut Candidates = match Work.Checkpoint::<QueryCandidates>("Candidates")? {
+            Some(Saved) => Saved,
+            None => match self.CollectQueryCandidates(Lease, &Work, &Authority).await {
+                Ok(Candidates) => Candidates,
                 // An index that fails to read may have been damaged since it
                 // was verified.
-                Err(error)
+                Err(Error)
                     if matches!(
-                        error.code.as_str(),
-                        "memory.indexStorage" | "memory.indexInvalid"
+                        Error.Code.as_str(),
+                        "Memory.IndexStorage" | "Memory.IndexInvalid"
                     ) =>
                 {
-                    self.checkMemoryIndex(snapshot).await?;
-                    return Err(error);
+                    self.CheckMemoryIndex(Snapshot).await?;
+                    return Err(Error);
                 }
-                Err(error) => return Err(error),
+                Err(Error) => return Err(Error),
             },
         };
-        if let Some(minimum) = plan.minSimilarity {
-            candidates
-                .dense
-                .retain(|candidate| candidate.score >= minimum);
+        if let Some(Minimum) = Plan.MinSimilarity {
+            Candidates
+                .Dense
+                .retain(|Candidate| Candidate.Score >= Minimum);
         }
-        let fused = fuse(
-            &fusionPlan(plan),
-            candidates.lexical.clone(),
-            candidates.dense.clone(),
+        let Fused = Fuse(
+            &FusionPlan(Plan),
+            Candidates.Lexical.clone(),
+            Candidates.Dense.clone(),
         )?;
-        let fullCount = fused.len();
-        let mut valid = self
-            .store
-            .memoryQueryCandidates(lease, now(), &fused)
+        let FullCount = Fused.len();
+        let mut Valid = self
+            .Store
+            .MemoryQueryCandidates(Lease, Now(), &Fused)
             .await?;
         // What the caller already has, and repetitions of one text, would take
         // the place of other evidence.
-        let excluded = work.request.excludeDigests.as_deref().unwrap_or_default();
-        let mut texts = std::collections::BTreeSet::new();
-        valid.retain(|(candidate, snippet)| {
-            !excluded.contains(&candidate.chunk.source.digest)
-                && texts.insert(ArmillaryCore::digest(snippet.content.as_bytes()))
+        let Excluded = Work.Request.ExcludeDigests.as_deref().unwrap_or_default();
+        let mut Texts = std::collections::BTreeSet::new();
+        Valid.retain(|(Candidate, Snippet)| {
+            !Excluded.contains(&Candidate.Chunk.Source.Digest)
+                && Texts.insert(ArmillaryCore::Digest(Snippet.Content.as_bytes()))
         });
-        let discarded = (fullCount - valid.len()) as u64;
-        let mut ranking = QueryRanking {
-            candidates: valid
+        let Discarded = (FullCount - Valid.len()) as u64;
+        let mut Ranking = QueryRanking {
+            Candidates: Valid
                 .iter()
-                .map(|(candidate, _)| candidate.clone())
+                .map(|(Candidate, _)| Candidate.clone())
                 .collect(),
-            discarded,
-            truncated: false,
-            stages: vec![
-                stage(
-                    "lexical",
-                    candidates.lexical.len(),
-                    (plan.lexicalCandidates == 0).then_some("disabled"),
+            Discarded,
+            Truncated: false,
+            Stages: vec![
+                Stage(
+                    "Lexical",
+                    Candidates.Lexical.len(),
+                    (Plan.LexicalCandidates == 0).then_some("Disabled"),
                 ),
-                stage(
-                    "vector",
-                    candidates.dense.len(),
-                    candidates.vectorReason.as_deref(),
+                Stage(
+                    "Vector",
+                    Candidates.Dense.len(),
+                    Candidates.VectorReason.as_deref(),
                 ),
-                stage("fusion", fullCount, None),
+                Stage("Fusion", FullCount, None),
             ],
         };
-        if let Some(binding) = &work.reranker {
-            self.rerankQueryCandidates(lease, &work, &authority, binding, &valid, &mut ranking)
+        if let Some(Binding) = &Work.Reranker {
+            self.RerankQueryCandidates(Lease, &Work, &Authority, Binding, &Valid, &mut Ranking)
                 .await?;
         } else {
-            ranking.stages.push(stage("rerank", 0, Some("disabled")));
+            Ranking.Stages.push(Stage("Rerank", 0, Some("Disabled")));
         }
-        ranking.stages.push(stage(
-            "expansion",
+        Ranking.Stages.push(Stage(
+            "Expansion",
             0,
-            Some(if plan.expandParent || plan.neighborChunks > 0 {
-                "onAuthorizedPageRead"
+            Some(if Plan.ExpandParent || Plan.NeighborChunks > 0 {
+                "OnAuthorizedPageRead"
             } else {
-                "disabled"
+                "Disabled"
             }),
         ));
-        self.store
-            .checkpointMemoryQuery(lease, now(), "ranked", &ranking)
+        self.Store
+            .CheckpointMemoryQuery(Lease, Now(), "Ranked", &Ranking)
             .await?;
-        self.store.publishMemoryQuery(lease, now()).await
+        self.Store.PublishMemoryQuery(Lease, Now()).await
     }
     /// Embeds the query text, or records why this query has no vector, and checkpoints the outcome.
-    async fn embedQueryVector(
+    async fn EmbedQueryVector(
         &self,
-        lease: &QueryLease,
-        work: &QueryWork,
-        authority: &DispatchAuthority,
+        Lease: &QueryLease,
+        Work: &QueryWork,
+        Authority: &DispatchAuthority,
     ) -> Result<QueryVector> {
-        let plan = &work.request.plan;
-        let saved = if plan.denseCandidates == 0 {
+        let Plan = &Work.Request.Plan;
+        let Saved = if Plan.DenseCandidates == 0 {
             QueryVector {
-                vector: None,
-                reason: Some("disabled".into()),
+                Vector: None,
+                Reason: Some("Disabled".into()),
             }
-        } else if let (Some(binding), Some(spec)) = (
-            &work.generation.embedding,
-            &work.generation.target.spec.embedding,
+        } else if let (Some(Binding), Some(Spec)) = (
+            &Work.Generation.Embedding,
+            &Work.Generation.Target.Spec.Embedding,
         ) {
-            self.store
-                .beginMemoryQueryModel(lease, now(), "vector")
+            self.Store
+                .BeginMemoryQueryModel(Lease, Now(), "Vector")
                 .await?;
-            let result = self
-                .embedMemoryOwned(
-                    binding,
-                    spec,
+            let Result = self
+                .EmbedMemoryOwned(
+                    Binding,
+                    Spec,
                     CapabilityInvocation {
-                        context: None,
-                        authority,
-                        consumer: "memory.query.embedding",
-                        operation: &format!("query:{}:vector", lease.id),
-                        fingerprint: Some(&spec.fingerprint),
+                        Context: None,
+                        Authority,
+                        Consumer: "Memory.Query.Embedding",
+                        Operation: &format!("query:{}:vector", Lease.Id),
+                        Fingerprint: Some(&Spec.Fingerprint),
                     },
-                    std::slice::from_ref(&work.request.query),
-                    &self.shutdown,
+                    std::slice::from_ref(&Work.Request.Query),
+                    &self.Shutdown,
                 )
                 .await;
-            match result {
-                Ok(mut value) => QueryVector {
-                    vector: Some(value.remove(0)),
-                    reason: None,
+            match Result {
+                Ok(mut Value) => QueryVector {
+                    Vector: Some(Value.remove(0)),
+                    Reason: None,
                 },
-                Err(error) if plan.vectorFailure == "lexical" => QueryVector {
-                    vector: None,
-                    reason: Some(error.code),
+                Err(Error) if Plan.VectorFailure == "Lexical" => QueryVector {
+                    Vector: None,
+                    Reason: Some(Error.Code),
                 },
-                Err(error) => return Err(error),
+                Err(Error) => return Err(Error),
             }
-        } else if plan.vectorFailure == "lexical" {
+        } else if Plan.VectorFailure == "Lexical" {
             QueryVector {
-                vector: None,
-                reason: Some("memory.vectorUnavailable".into()),
+                Vector: None,
+                Reason: Some("Memory.VectorUnavailable".into()),
             }
         } else {
-            return Err(Fault::new(
-                "memory.vectorUnavailable",
+            return Err(Fault::New(
+                "Memory.VectorUnavailable",
                 "Published generation has no dense index",
             ));
         };
-        self.store
-            .checkpointMemoryQuery(lease, now(), "vector", &saved)
+        self.Store
+            .CheckpointMemoryQuery(Lease, Now(), "Vector", &Saved)
             .await?;
-        Ok(saved)
+        Ok(Saved)
     }
     /// Reads the lexical and dense candidates from the fixed index snapshot and checkpoints them.
-    async fn collectQueryCandidates(
+    async fn CollectQueryCandidates(
         &self,
-        lease: &QueryLease,
-        work: &QueryWork,
-        authority: &DispatchAuthority,
+        Lease: &QueryLease,
+        Work: &QueryWork,
+        Authority: &DispatchAuthority,
     ) -> Result<QueryCandidates> {
-        let plan = &work.request.plan;
-        let vector = match work.checkpoint::<QueryVector>("vector")? {
-            Some(saved) => saved,
-            None => self.embedQueryVector(lease, work, authority).await?,
+        let Plan = &Work.Request.Plan;
+        let Vector = match Work.Checkpoint::<QueryVector>("Vector")? {
+            Some(Saved) => Saved,
+            None => self.EmbedQueryVector(Lease, Work, Authority).await?,
         };
-        let engine = self.memoryIndexEngine().await?;
-        let snapshot = work
-            .generation
-            .snapshot
+        let Engine = self.MemoryIndexEngine().await?;
+        let Snapshot = Work
+            .Generation
+            .Snapshot
             .as_ref()
-            .ok_or_else(|| invalid("Query has no fixed index snapshot"))?;
-        let filter = candidateFilter(&work.request);
-        let lexical = if plan.lexicalCandidates > 0 {
-            engine
-                .candidates(
-                    snapshot,
-                    &CandidateQuery::Lexical(work.request.query.clone()),
-                    &filter,
-                    plan.lexicalCandidates as usize,
+            .ok_or_else(|| Invalid("Query has no fixed index snapshot"))?;
+        let Filter = CandidateFilter(&Work.Request);
+        let Lexical = if Plan.LexicalCandidates > 0 {
+            Engine
+                .Candidates(
+                    Snapshot,
+                    &CandidateQuery::Lexical(Work.Request.Query.clone()),
+                    &Filter,
+                    Plan.LexicalCandidates as usize,
                 )
                 .await?
         } else {
             vec![]
         };
-        let mut vectorReason = vector.reason;
-        let dense = if let Some(vector) = vector.vector {
-            let fingerprint = work
-                .generation
-                .target
-                .spec
-                .embedding
+        let mut VectorReason = Vector.Reason;
+        let Dense = if let Some(Vector) = Vector.Vector {
+            let Fingerprint = Work
+                .Generation
+                .Target
+                .Spec
+                .Embedding
                 .as_ref()
-                .ok_or_else(|| invalid("Query vector has no pinned model"))?
-                .fingerprint
+                .ok_or_else(|| Invalid("Query vector has no pinned model"))?
+                .Fingerprint
                 .clone();
-            match engine
-                .candidates(
-                    snapshot,
+            match Engine
+                .Candidates(
+                    Snapshot,
                     &CandidateQuery::Dense {
-                        vector,
-                        fingerprint,
+                        Vector,
+                        Fingerprint,
                     },
-                    &filter,
-                    plan.denseCandidates as usize,
+                    &Filter,
+                    Plan.DenseCandidates as usize,
                 )
                 .await
             {
-                Ok(rows) => rows,
-                Err(error) if plan.vectorFailure == "lexical" => {
-                    vectorReason = Some(error.code);
+                Ok(Rows) => Rows,
+                Err(Error) if Plan.VectorFailure == "Lexical" => {
+                    VectorReason = Some(Error.Code);
                     vec![]
                 }
-                Err(error) => return Err(error),
+                Err(Error) => return Err(Error),
             }
         } else {
             vec![]
         };
-        let saved = QueryCandidates {
-            lexical,
-            dense,
-            vectorReason,
+        let Saved = QueryCandidates {
+            Lexical,
+            Dense,
+            VectorReason,
         };
         // Validate bounds and identities before making this checkpoint durable.
-        fuse(
-            &fusionPlan(plan),
-            saved.lexical.clone(),
-            saved.dense.clone(),
+        Fuse(
+            &FusionPlan(Plan),
+            Saved.Lexical.clone(),
+            Saved.Dense.clone(),
         )?;
-        self.store
-            .checkpointMemoryQuery(lease, now(), "candidates", &saved)
+        self.Store
+            .CheckpointMemoryQuery(Lease, Now(), "Candidates", &Saved)
             .await?;
-        Ok(saved)
+        Ok(Saved)
     }
     /// Reorders the leading candidates with the reranker, or records why the fused order stands.
-    async fn rerankQueryCandidates(
+    async fn RerankQueryCandidates(
         &self,
-        lease: &QueryLease,
-        work: &QueryWork,
-        authority: &DispatchAuthority,
-        binding: &ResolvedCapability,
-        valid: &[(
+        Lease: &QueryLease,
+        Work: &QueryWork,
+        Authority: &DispatchAuthority,
+        Binding: &ResolvedCapability,
+        Valid: &[(
             ArmillaryCore::MemoryRetrieval::FusedCandidate,
             MemoryEvidenceSnippet,
         )],
-        ranking: &mut QueryRanking,
+        Ranking: &mut QueryRanking,
     ) -> Result<()> {
-        let plan = &work.request.plan;
-        let count = valid.len().min(plan.rerankCandidates as usize);
-        let prefix: Vec<_> = valid
+        let Plan = &Work.Request.Plan;
+        let Count = Valid.len().min(Plan.RerankCandidates as usize);
+        let Prefix: Vec<_> = Valid
             .iter()
-            .take(count)
-            .map(|(candidate, _)| candidate.clone())
+            .take(Count)
+            .map(|(Candidate, _)| Candidate.clone())
             .collect();
-        let documents: Vec<_> = valid
+        let Documents: Vec<_> = Valid
             .iter()
-            .take(count)
-            .map(|(_, document)| {
-                searchText(
-                    document.headingPath.as_deref().unwrap_or_default(),
-                    &document.kind,
-                    &document.content,
+            .take(Count)
+            .map(|(_, Document)| {
+                SearchText(
+                    Document.HeadingPath.as_deref().unwrap_or_default(),
+                    &Document.Kind,
+                    &Document.Content,
                 )
             })
             .collect();
-        let input = json!({"query":work.request.query,"documents":documents,"topN":count});
-        let result = if count == 0 {
+        let Input = json!({"Query":Work.Request.Query,"Documents":Documents,"TopN":Count});
+        let Result = if Count == 0 {
             Ok(vec![])
-        } else if documents
+        } else if Documents
             .iter()
-            .any(|document| document.chars().count() > 8192)
-            || ArmillaryCore::StableJson::toVec(&input)
-                .map_err(invalid)?
+            .any(|Document| Document.chars().count() > 8192)
+            || ArmillaryCore::StableJson::ToVec(&Input)
+                .map_err(Invalid)?
                 .len()
-                > crate::Limits::RERANK_INPUT_BYTES
+                > crate::Limits::RerankInputBytes
         {
-            Err(Fault::new(
-                "memory.rerankBudget",
+            Err(Fault::New(
+                "Memory.RerankBudget",
                 "Ranking prefix exceeds capability input bounds",
             ))
         } else {
-            self.store
-                .beginMemoryQueryModel(lease, now(), "ranked")
+            self.Store
+                .BeginMemoryQueryModel(Lease, Now(), "Ranked")
                 .await?;
-            self.capabilities
-                .callGoverned(
+            self.Capabilities
+                .CallGoverned(
                     CapabilityInvocation {
-                        context: None,
-                        authority,
-                        consumer: "memory.query.rerank",
-                        operation: &format!("query:{}:ranked", lease.id),
-                        fingerprint: None,
+                        Context: None,
+                        Authority,
+                        Consumer: "Memory.Query.Rerank",
+                        Operation: &format!("query:{}:ranked", Lease.Id),
+                        Fingerprint: None,
                     },
-                    binding,
-                    &input,
-                    &self.shutdown,
+                    Binding,
+                    &Input,
+                    &self.Shutdown,
                 )
                 .await
-                .and_then(|output| rerank(prefix, &output.data))
+                .and_then(|Output| Rerank(Prefix, &Output.Data))
         };
-        match result {
-            Ok(rows) => {
-                ranking.truncated = ranking.candidates.len() > rows.len();
-                ranking.candidates = rows;
-                if let Some(minimum) = plan.minRerankScore {
-                    ranking
-                        .candidates
-                        .retain(|candidate| candidate.score >= minimum);
+        match Result {
+            Ok(Rows) => {
+                Ranking.Truncated = Ranking.Candidates.len() > Rows.len();
+                Ranking.Candidates = Rows;
+                if let Some(Minimum) = Plan.MinRerankScore {
+                    Ranking
+                        .Candidates
+                        .retain(|Candidate| Candidate.Score >= Minimum);
                 }
-                ranking.stages.push(stage("rerank", count, None));
+                Ranking.Stages.push(Stage("Rerank", Count, None));
             }
-            Err(error) if plan.rerankFailure == "fused" => {
-                ranking.stages.push(stage("rerank", 0, Some(&error.code)))
+            Err(Error) if Plan.RerankFailure == "Fused" => {
+                Ranking.Stages.push(Stage("Rerank", 0, Some(&Error.Code)))
             }
-            Err(error) => return Err(error),
+            Err(Error) => return Err(Error),
         }
         Ok(())
     }

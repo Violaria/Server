@@ -4,33 +4,33 @@ use super::*;
 use ArmillaryCore::{ModelOutcome, ModelOutput, ToolSpec};
 use ArmillaryProtocol::{GatewayUsage, Message};
 
-pub(super) fn authority(parameters: &Value, tools: &[ToolSpec]) -> Result<()> {
-    for field in ["model", "messages", "tools"] {
-        if parameters.get(field).is_some() {
-            return Err(Fault::new(
-                "model.parameterOwned",
+pub(super) fn Authority(Parameters: &Value, Tools: &[ToolSpec]) -> Result<()> {
+    for Field in ["model", "messages", "tools"] {
+        if Parameters.get(Field).is_some() {
+            return Err(Fault::New(
+                "Model.ParameterOwned",
                 "Identity, history and tools belong to the Runtime",
             )
-            .param("path", field));
+            .Param("Path", Field));
         }
     }
-    if parameters
+    if Parameters
         .get("stream")
-        .is_some_and(|value| !value.is_boolean())
+        .is_some_and(|Value| !Value.is_boolean())
     {
-        return Err(Fault::new("model.parameter", "stream must be boolean"));
+        return Err(Fault::New("Model.Parameter", "stream must be boolean"));
     }
-    if let Some(choice) = parameters.get("tool_choice") {
-        let valid = match choice {
-            Value::String(value) => ["auto", "none", "required"].contains(&value.as_str()),
-            Value::Object(_) if choice["type"] == "function" => choice["function"]["name"]
+    if let Some(Choice) = Parameters.get("tool_choice") {
+        let Valid = match Choice {
+            Value::String(Value) => ["auto", "none", "required"].contains(&Value.as_str()),
+            Value::Object(_) if Choice["type"] == "function" => Choice["function"]["name"]
                 .as_str()
-                .is_some_and(|name| tools.iter().any(|tool| tool.name == name)),
+                .is_some_and(|Name| Tools.iter().any(|Tool| Tool.Name == Name)),
             _ => false,
         };
-        if !valid {
-            return Err(Fault::new(
-                "model.toolAuthority",
+        if !Valid {
+            return Err(Fault::New(
+                "Model.ToolAuthority",
                 "Named tool choice is outside supplied tools",
             ));
         }
@@ -38,15 +38,15 @@ pub(super) fn authority(parameters: &Value, tools: &[ToolSpec]) -> Result<()> {
     Ok(())
 }
 /// Tool a binding's own `tool_choice` names in the Chat Completions form.
-pub(super) fn namedTools<T: NativeApi>(
-    api: &T,
-    instance: &BackendInstance,
-    binding: &ArmillaryProtocol::ModelBinding,
+pub(super) fn NamedTools<T: NativeApi>(
+    Api: &T,
+    Instance: &BackendInstance,
+    Binding: &ArmillaryProtocol::ModelBinding,
 ) -> Result<Vec<String>> {
-    let resolved = crate::Recipes::resolve(&api.manifest(), instance, binding, None, |plan| {
-        plan.finish(&Default::default(), json!({}), vec![])
+    let Resolved = crate::Recipes::Resolve(&Api.Manifest(), Instance, Binding, None, |Plan| {
+        Plan.Finish(&Default::default(), json!({}), vec![])
     })?;
-    Ok(resolved.parameters["tool_choice"]["function"]["name"]
+    Ok(Resolved.Parameters["tool_choice"]["function"]["name"]
         .as_str()
         .map(str::to_owned)
         .into_iter()
@@ -54,68 +54,68 @@ pub(super) fn namedTools<T: NativeApi>(
 }
 
 /// Resolve a Recipe whose identity, history and tools stay with the Runtime.
-pub(super) fn resolved<T: NativeApi>(
-    api: &T,
-    instance: &BackendInstance,
-    binding: &ArmillaryProtocol::ModelBinding,
-    controls: Option<&ArmillaryCore::ModelControls::ControlValues>,
-    tools: &[ToolSpec],
+pub(super) fn Resolved<T: NativeApi>(
+    Api: &T,
+    Instance: &BackendInstance,
+    Binding: &ArmillaryProtocol::ModelBinding,
+    Controls: Option<&ArmillaryCore::ModelControls::ControlValues>,
+    Tools: &[ToolSpec],
 ) -> Result<crate::Recipes::ResolvedRecipe> {
-    Ok(resolvedHosted(api, instance, binding, controls, tools, None)?.0)
+    Ok(ResolvedHosted(Api, Instance, Binding, Controls, Tools, None)?.0)
 }
 
 /// Resolve a Recipe that may declare provider tools: they are taken out of the
 /// parameters and returned for the request, after their grants are checked.
-pub(super) fn resolvedHosted<T: NativeApi>(
-    api: &T,
-    instance: &BackendInstance,
-    binding: &ArmillaryProtocol::ModelBinding,
-    controls: Option<&ArmillaryCore::ModelControls::ControlValues>,
-    tools: &[ToolSpec],
-    hosted: Option<(Option<&InferenceContext<'_>>, fn(&Value) -> Option<String>)>,
+pub(super) fn ResolvedHosted<T: NativeApi>(
+    Api: &T,
+    Instance: &BackendInstance,
+    Binding: &ArmillaryProtocol::ModelBinding,
+    Controls: Option<&ArmillaryCore::ModelControls::ControlValues>,
+    Tools: &[ToolSpec],
+    Hosted: Option<(Option<&InferenceContext<'_>>, fn(&Value) -> Option<String>)>,
 ) -> Result<(crate::Recipes::ResolvedRecipe, Vec<Value>)> {
-    api.validateInstance(instance)?;
-    let mut resolved =
-        crate::Recipes::resolve(&api.manifest(), instance, binding, controls, |plan| {
-            plan.finish(&Default::default(), json!({}), vec![])
+    Api.ValidateInstance(Instance)?;
+    let mut Resolved =
+        crate::Recipes::Resolve(&Api.Manifest(), Instance, Binding, Controls, |Plan| {
+            Plan.Finish(&Default::default(), json!({}), vec![])
         })?;
-    let declared = match hosted {
-        Some((context, name)) => HostedTools::declarations(
-            &mut resolved.parameters,
-            binding,
-            controls,
-            context,
-            T::ID,
-            name,
+    let Declared = match Hosted {
+        Some((Context, Name)) => HostedTools::Declarations(
+            &mut Resolved.Parameters,
+            Binding,
+            Controls,
+            Context,
+            T::Id,
+            Name,
         )?,
         None => vec![],
     };
-    authority(&resolved.parameters, tools)?;
-    if !resolved.betas.is_empty() {
-        return Err(Fault::new(
-            "model.parameter",
+    Authority(&Resolved.Parameters, Tools)?;
+    if !Resolved.Betas.is_empty() {
+        return Err(Fault::New(
+            "Model.Parameter",
             "Unexpected native beta requirements",
         ));
     }
-    Ok((resolved, declared))
+    Ok((Resolved, Declared))
 }
 
 /// Write history into `messages`.
-pub(super) async fn encode<T: NativeApi>(
-    api: &T,
-    context: &InferenceContext<'_>,
-    messages: &[Message],
-    wire: &History::ChatWire,
-    request: &mut EffectiveRequest,
+pub(super) async fn Encode<T: NativeApi>(
+    Api: &T,
+    Context: &InferenceContext<'_>,
+    Messages: &[Message],
+    Wire: &History::ChatWire,
+    Request: &mut EffectiveRequest,
 ) -> Result<()> {
-    request.body["messages"] = json!(
-        History::encode(
-            context,
-            messages,
-            api.responses(),
-            T::FORMAT,
-            wire,
-            T::MEDIA
+    Request.Body["messages"] = json!(
+        History::Encode(
+            Context,
+            Messages,
+            Api.Responses(),
+            T::Format,
+            Wire,
+            T::Media
         )
         .await?
     );
@@ -123,86 +123,86 @@ pub(super) async fn encode<T: NativeApi>(
 }
 
 /// Read one accepted response, streamed or complete, into `parser`.
-pub(super) async fn read(
-    context: &InferenceContext<'_>,
-    response: reqwest::Response,
-    streaming: bool,
-    parser: &mut Stream::Chat,
-    sink: &dyn EventSink,
+pub(super) async fn Read(
+    Context: &InferenceContext<'_>,
+    Response: reqwest::Response,
+    Streaming: bool,
+    Parser: &mut Stream::Chat,
+    Sink: &dyn EventSink,
 ) -> Result<()> {
-    if !streaming {
-        return parser
-            .response(Wire::new(context, response).text().await?, sink)
+    if !Streaming {
+        return Parser
+            .Response(Wire::New(Context, Response).Text().await?, Sink)
             .await;
     }
-    let mut frames = Frames::new(context, response, MAX_FRAME);
-    while !parser.done {
-        let Some(events) = frames.next().await? else {
+    let mut Frames = Frames::New(Context, Response, MaxFrame);
+    while !Parser.Done {
+        let Some(Events) = Frames.Next().await? else {
             break;
         };
-        for event in events {
-            parser.event(event, sink).await?;
+        for Event in Events {
+            Parser.Event(Event, Sink).await?;
         }
     }
-    if !parser.done {
-        return Err(error("Native stream ended without its completion marker"));
+    if !Parser.Done {
+        return Err(Error("Native stream ended without its completion marker"));
     }
     Ok(())
 }
 
 /// Dispatch a prepared request and return its single assistant message.
-pub(super) async fn send<T: NativeApi>(
-    api: &T,
-    context: &InferenceContext<'_>,
-    url: &str,
-    request: &EffectiveRequest,
-    usage: fn(&Value) -> GatewayUsage,
-    wire: &'static History::ChatWire,
-    sink: &dyn EventSink,
+pub(super) async fn Send<T: NativeApi>(
+    Api: &T,
+    Context: &InferenceContext<'_>,
+    Url: &str,
+    Request: &EffectiveRequest,
+    Usage: fn(&Value) -> GatewayUsage,
+    Wire: &'static History::ChatWire,
+    Sink: &dyn EventSink,
 ) -> Result<ModelOutcome> {
-    let response = dispatch(api, context, url, request, sink).await?;
-    let mut parser =
-        Stream::Chat::new(context.binding, wire).forcing(Stream::namedChoice(&request.body));
-    parser.usageMapper = usage;
-    read(
-        context,
-        response,
-        request.body["stream"] == true,
-        &mut parser,
-        sink,
+    let Response = Dispatch(Api, Context, Url, Request, Sink).await?;
+    let mut Parser =
+        Stream::Chat::New(Context.Binding, Wire).Forcing(Stream::NamedChoice(&Request.Body));
+    Parser.UsageMapper = Usage;
+    Read(
+        Context,
+        Response,
+        Request.Body["stream"] == true,
+        &mut Parser,
+        Sink,
     )
     .await?;
-    let (message, outputTokens, payload) = parser.finish()?;
-    let message = api
-        .responses()
-        .capture(context, message, T::FORMAT, &payload)
+    let (Message, OutputTokens, Payload) = Parser.Finish()?;
+    let Message = Api
+        .Responses()
+        .Capture(Context, Message, T::Format, &Payload)
         .await?;
     Ok(ModelOutput {
-        message,
-        outputTokens,
+        Message,
+        OutputTokens,
     }
     .into())
 }
 
 /// Publish the request evidence, send it and accept only a success status.
-pub(super) async fn dispatch<T: NativeApi>(
-    api: &T,
-    context: &InferenceContext<'_>,
-    url: &str,
-    request: &EffectiveRequest,
-    sink: &dyn EventSink,
+pub(super) async fn Dispatch<T: NativeApi>(
+    Api: &T,
+    Context: &InferenceContext<'_>,
+    Url: &str,
+    Request: &EffectiveRequest,
+    Sink: &dyn EventSink,
 ) -> Result<reqwest::Response> {
-    sink.emit("extension.model.request", request.evidence.clone())
+    Sink.Emit("Extension.Model.Request", Request.Evidence.clone())
         .await?;
-    let wait = inferenceWait(request.body["stream"] == true, request);
-    let response = super::request(api.transport(), context, url, request, wait).await?;
-    if !response.status().is_success() {
-        return Err(crate::Transport::responseFailure(
-            &response,
-            T::REFUSALS,
-            "model.http",
+    let Wait = InferenceWait(Request.Body["stream"] == true, Request);
+    let Response = super::Request(Api.Transport(), Context, Url, Request, Wait).await?;
+    if !Response.status().is_success() {
+        return Err(crate::Transport::ResponseFailure(
+            &Response,
+            T::Refusals,
+            "Model.Http",
             "Native chat endpoint rejected the request",
         ));
     }
-    Ok(response)
+    Ok(Response)
 }

@@ -1,52 +1,52 @@
 use super::*;
 
 impl Store {
-    pub async fn reconcileWorkflowActivity(
+    pub async fn ReconcileWorkflowActivity(
         &self,
-        session: &str,
-        job: &str,
-        sequence: u64,
-        request: &WorkflowReconcileRequest,
+        Session: &str,
+        Job: &str,
+        Sequence: u64,
+        Request: &WorkflowReconcileRequest,
     ) -> Result<WorkflowActivity> {
-        ValidateDocument("WorkflowReconcileRequest", &json!(request))
-            .map_err(|error| Fault::new("request.invalid", error))?;
-        ArmillaryCore::Workflow::bounded(&json!(request.result))?;
-        if request.note.trim().is_empty() {
-            return Err(Fault::new(
-                "workflow.reconcileNote",
+        ValidateDocument("WorkflowReconcileRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        ArmillaryCore::Workflow::Bounded(&json!(Request.Result))?;
+        if Request.Note.trim().is_empty() {
+            return Err(Fault::New(
+                "Workflow.ReconcileNote",
                 "An investigation note is required",
             ));
         }
-        let sequence = i64::try_from(sequence)
-            .map_err(|_| Fault::new("workflow.cursor", "Activity cursor is out of range"))?;
-        for reference in &request.result.artifacts {
-            let owned = self
-                .storedArtifact(&self.pool, session, &reference.id)
+        let Sequence = i64::try_from(Sequence)
+            .map_err(|_| Fault::New("Workflow.Cursor", "Activity cursor is out of range"))?;
+        for Reference in &Request.Result.Artifacts {
+            let Owned = self
+                .StoredArtifact(&self.Pool, Session, &Reference.Id)
                 .await?;
-            if &owned != reference {
-                return Err(Fault::new(
-                    "artifact.mismatch",
+            if &Owned != Reference {
+                return Err(Fault::New(
+                    "Artifact.Mismatch",
                     "Result artifact differs from its stored identity",
                 ));
             }
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row=sqlx::query("SELECT a.* FROM WorkflowActivities a JOIN Jobs j ON j.Id=a.JobId WHERE a.Sequence=? AND j.Id=? AND j.SessionId=? AND j.ExecutionClass='Workflow' AND j.State='reconcileRequired' AND a.Sequence IN (SELECT Sequence FROM UnresolvedToolAttempts WHERE OwnerKind='workflow' AND OwnerId=j.Id)").bind(sequence).bind(job).bind(session).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(||Fault::new("workflow.reconcileState","Owned activity must require reconciliation"))?;
-        let call: ToolCall = decode(row.get("Request"))?;
-        crate::ActivityLog::ActivityScope::validateReceipt(&row, &request.result)?;
-        sqlx::query("UPDATE WorkflowActivities SET Result=?,ReconciliationNote=?,State='completed',UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Sequence=?").bind(encode(&request.result)?).bind(&request.note).bind(sequence).execute(&mut **transaction).await.map_err(database)?;
-        eventTransaction(&mut transaction,session,None,Some(&call.id),"extension.job.workflowActivity",json!({"jobId":job,"stepPath":row.get::<String,_>("StepPath"),"sequence":sequence.to_string(),"reconciliationNote":request.note})).await?;
-        let unresolved:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM UnresolvedToolAttempts WHERE OwnerKind='workflow' AND OwnerId=?)").bind(job).fetch_one(&mut **transaction).await.map_err(database)?;
-        if !unresolved {
-            sqlx::query("UPDATE Jobs SET State=CASE WHEN CancelRequested=1 OR EXISTS(SELECT 1 FROM Sessions WHERE Id=Jobs.SessionId AND State IN ('closing','closed')) THEN 'cancelled' ELSE 'interrupted' END,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=?").bind(job).execute(&mut **transaction).await.map_err(database)?;
-            crate::Jobs::stateEvent(&mut transaction, job).await?;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row=sqlx::query("SELECT a.* FROM WorkflowActivities a JOIN Jobs j ON j.Id=a.JobId WHERE a.Sequence=? AND j.Id=? AND j.SessionId=? AND j.ExecutionClass='Workflow' AND j.State='ReconcileRequired' AND a.Sequence IN (SELECT Sequence FROM UnresolvedToolAttempts WHERE OwnerKind='Workflow' AND OwnerId=j.Id)").bind(Sequence).bind(Job).bind(Session).fetch_optional(&mut **Transaction).await.map_err(Database)?.ok_or_else(||Fault::New("Workflow.ReconcileState","Owned activity must require reconciliation"))?;
+        let Call: ToolCall = Decode(Row.get("Request"))?;
+        crate::ActivityLog::ActivityScope::ValidateReceipt(&Row, &Request.Result)?;
+        sqlx::query("UPDATE WorkflowActivities SET Result=?,ReconciliationNote=?,State='Completed',UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Sequence=?").bind(Encode(&Request.Result)?).bind(&Request.Note).bind(Sequence).execute(&mut **Transaction).await.map_err(Database)?;
+        EventTransaction(&mut Transaction,Session,None,Some(&Call.Id),"Extension.Job.WorkflowActivity",json!({"JobId":Job,"StepPath":Row.get::<String,_>("StepPath"),"Sequence":Sequence.to_string(),"ReconciliationNote":Request.Note})).await?;
+        let Unresolved:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM UnresolvedToolAttempts WHERE OwnerKind='Workflow' AND OwnerId=?)").bind(Job).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if !Unresolved {
+            sqlx::query("UPDATE Jobs SET State=CASE WHEN CancelRequested=1 OR EXISTS(SELECT 1 FROM Sessions WHERE Id=Jobs.SessionId AND State IN ('Closing','Closed')) THEN 'Cancelled' ELSE 'Interrupted' END,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=?").bind(Job).execute(&mut **Transaction).await.map_err(Database)?;
+            crate::Jobs::StateEvent(&mut Transaction, Job).await?;
         }
-        let _guard = transaction.commit().await.map_err(database)?;
-        let row = sqlx::query("SELECT * FROM WorkflowActivities WHERE Sequence=?")
-            .bind(sequence)
-            .fetch_one(&self.pool)
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        let Row = sqlx::query("SELECT * FROM WorkflowActivities WHERE Sequence=?")
+            .bind(Sequence)
+            .fetch_one(&self.Pool)
             .await
-            .map_err(database)?;
-        self.activityView(&row).await
+            .map_err(Database)?;
+        self.ActivityView(&Row).await
     }
 }

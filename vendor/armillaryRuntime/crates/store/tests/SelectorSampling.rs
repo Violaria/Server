@@ -1,443 +1,443 @@
 //! Real SQLite transactions for generation/selector paired reservations.
 use ArmillaryCore::{
-    AgentJournal, Journal, SamplingKind, SamplingReservation, ModelResults::Selectors,
+    AgentJournal, Journal, ModelResults::Selectors, SamplingKind, SamplingReservation,
 };
 use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-fn snapshot(tokens: u64) -> SessionSnapshot {
-    let mut snapshot: SessionSnapshot =
+fn Snapshot(Tokens: u64) -> SessionSnapshot {
+    let mut Snapshot: SessionSnapshot =
         serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
-    snapshot.recipe.budget.maxOutputTokens = tokens;
-    snapshot.recipe.budget.maxTurns = 1;
-    snapshot.binding.maxOutputTokens = 100;
-    let mut selector = snapshot.binding.clone();
-    selector.id = "selector".into();
-    selector.maxOutputTokens = 40;
-    selector.recipe =
-        Some(serde_json::from_value(json!({"version":"1","profile":"agent"})).unwrap());
-    snapshot.binding.recipe = Some(serde_json::from_value(json!({"version":"1","profile":"candidates","candidateSelection":{"kind":"model","binding":{"id":"selector","revision":1},"prompt":{"id":"judge","revision":1}}})).unwrap());
-    snapshot
-        .agentDefinitions
+    Snapshot.Recipe.Budget.MaxOutputTokens = Tokens;
+    Snapshot.Recipe.Budget.MaxTurns = 1;
+    Snapshot.Binding.MaxOutputTokens = 100;
+    let mut Selector = Snapshot.Binding.clone();
+    Selector.Id = "selector".into();
+    Selector.MaxOutputTokens = 40;
+    Selector.Recipe =
+        Some(serde_json::from_value(json!({"Version":"1","Profile":"Agent"})).unwrap());
+    Snapshot.Binding.Recipe = Some(serde_json::from_value(json!({"Version":"1","Profile":"Candidates","CandidateSelection":{"Kind":"Model","Binding":{"Id":"selector","Revision":1},"Prompt":{"Id":"judge","Revision":1}}})).unwrap());
+    Snapshot
+        .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("research")
+        .get_mut("Research")
         .unwrap()
-        .model
-        .binding = snapshot.binding.clone();
-    snapshot
-        .agentDefinitions
+        .Model
+        .Binding = Snapshot.Binding.clone();
+    Snapshot
+        .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("research")
+        .get_mut("Research")
         .unwrap()
-        .definition
-        .budget
-        .maxTokensPerTurn = 100;
-    let content = "Choose one candidate; return its candidateId.";
-    snapshot.modelSelectors = Some(std::collections::BTreeMap::from([("model@1".into(), ModelSelectorSnapshot {
-        sourceBinding: VersionRef { id: "model".into(), revision: 1 },
-        model: ResolvedModel { binding: selector, instance: snapshot.instance.clone() },
-        prompt: serde_json::from_value(json!({"reference":{"id":"judge","revision":1},"content":content,"variables":{},"sha256":ArmillaryCore::digest(content.as_bytes())})).unwrap(),
+        .Definition
+        .Budget
+        .MaxTokensPerTurn = 100;
+    let Content = "Choose one candidate; return its candidateId.";
+    Snapshot.ModelSelectors = Some(std::collections::BTreeMap::from([("model@1".into(), ModelSelectorSnapshot {
+        SourceBinding: VersionRef { Id: "Model".into(), Revision: 1 },
+        Model: ResolvedModel { Binding: Selector, Instance: Snapshot.Instance.clone() },
+        Prompt: serde_json::from_value(json!({"Reference":{"Id":"judge","Revision":1},"Content":Content,"Variables":{},"Sha256":ArmillaryCore::Digest(Content.as_bytes())})).unwrap(),
     })]));
-    Selectors::validate(&snapshot).unwrap();
-    snapshot
+    Selectors::Validate(&Snapshot).unwrap();
+    Snapshot
 }
-async fn seed(snapshot: &SessionSnapshot) -> (tempfile::TempDir, Store, RunView) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    store
-        .createSession(
+async fn Seed(Snapshot: &SessionSnapshot) -> (tempfile::TempDir, Store, RunView) {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store
+        .CreateSession(
             "s",
             "w",
-            snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "s",
             "root",
-            &serde_json::from_value(json!({"input":"root"})).unwrap(),
+            &serde_json::from_value(json!({"Input":"root"})).unwrap(),
         )
         .await
         .unwrap();
-    store
-        .journal("s", &run.id)
-        .transition(RunState::Running, None)
+    Store
+        .Journal("s", &Run.Id)
+        .Transition(RunState::Running, None)
         .await
         .unwrap();
-    (dir, store, run)
+    (Dir, Store, Run)
 }
-async fn database(dir: &std::path::Path) -> sqlx::SqlitePool {
+async fn Database(Dir: &std::path::Path) -> sqlx::SqlitePool {
     sqlx::SqlitePool::connect(&format!(
         "sqlite:{}",
-        dir.join("armillarium.sqlite3").display()
+        Dir.join("armillarium.sqlite3").display()
     ))
     .await
     .unwrap()
 }
 
 #[tokio::test]
-async fn lastTurnKeepsIndependentSelectorIdentityAndAllowanceAcrossReopen() {
-    let snapshot = snapshot(100);
-    let (dir, store, run) = seed(&snapshot).await;
-    let journal = store.journal("s", &run.id);
-    let tokens = Selectors::generationAllowance(&snapshot, 100, 100).unwrap();
-    assert_eq!(tokens, 60);
-    let parent = journal
-        .reserveSampling(SamplingKind::Main, tokens)
+async fn LastTurnKeepsIndependentSelectorIdentityAndAllowanceAcrossReopen() {
+    let Snapshot = Snapshot(100);
+    let (Dir, Store, Run) = Seed(&Snapshot).await;
+    let Journal = Store.Journal("s", &Run.Id);
+    let Tokens = Selectors::GenerationAllowance(&Snapshot, 100, 100).unwrap();
+    assert_eq!(Tokens, 60);
+    let Parent = Journal
+        .ReserveSampling(SamplingKind::Main, Tokens)
         .await
         .unwrap();
-    let saved = journal.selectorSampling(&parent).await.unwrap();
-    assert_ne!(saved.id, parent.id);
-    assert_eq!(saved.tokens, 40);
+    let Saved = Journal.SelectorSampling(&Parent).await.unwrap();
+    assert_ne!(Saved.Id, Parent.Id);
+    assert_eq!(Saved.Tokens, 40);
     assert_eq!(
-        saved.selector,
-        snapshot.modelSelectors.as_ref().unwrap()["model@1"]
+        Saved.Selector,
+        Snapshot.ModelSelectors.as_ref().unwrap()["model@1"]
     );
-    let budget = journal.budgetState().await.unwrap();
+    let Budget = Journal.BudgetState().await.unwrap();
     assert_eq!(
         (
-            budget.turns,
-            budget.reservedTokens,
-            budget.remainingTokens()
+            Budget.Turns,
+            Budget.ReservedTokens,
+            Budget.RemainingTokens()
         ),
         (1, 100, 0)
     );
     assert_eq!(
-        saved.deadlineUnixMs,
-        budget.deadlineAt.timestamp_millis() as u64
+        Saved.DeadlineUnixMs,
+        Budget.DeadlineAt.timestamp_millis() as u64
     );
-    assert!(Selectors::generationAllowance(&snapshot, 40, 100).is_err());
+    assert!(Selectors::GenerationAllowance(&Snapshot, 40, 100).is_err());
     assert_eq!(
-        journal
-            .selectorSampling(&SamplingReservation {
-                id: parent.id.clone(),
-                tokens: 59
+        Journal
+            .SelectorSampling(&SamplingReservation {
+                Id: Parent.Id.clone(),
+                Tokens: 59
             })
             .await
             .unwrap_err()
-            .code,
-        "model.selectorReservation"
+            .Code,
+        "Model.SelectorReservation"
     );
-    drop(journal);
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    let journal = store.journal("s", &run.id);
+    drop(Journal);
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Journal = Store.Journal("s", &Run.Id);
     for _ in 0..3 {
         assert_eq!(
-            journal.selectorSampling(&parent).await.unwrap(),
-            saved.clone()
+            Journal.SelectorSampling(&Parent).await.unwrap(),
+            Saved.clone()
         );
     }
-    assert_eq!(journal.budgetState().await.unwrap().reservedTokens, 100);
+    assert_eq!(Journal.BudgetState().await.unwrap().ReservedTokens, 100);
     assert!(
-        journal
-            .messages()
+        Journal
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .all(|message| message.role != "assistant")
+            .all(|Message| Message.Role != "Assistant")
     );
-    journal.transition(RunState::Cancelled, None).await.unwrap();
-    assert!(journal.selectorSampling(&parent).await.is_err());
-    assert_eq!(journal.budgetState().await.unwrap().chargedTokens(), 100);
+    Journal.Transition(RunState::Cancelled, None).await.unwrap();
+    assert!(Journal.SelectorSampling(&Parent).await.is_err());
+    assert_eq!(Journal.BudgetState().await.unwrap().ChargedTokens(), 100);
 }
 
 #[tokio::test]
-async fn insufficientPairRollsBackMainTurnAndSample() {
-    let (dir, store, run) = seed(&snapshot(100)).await;
-    let journal = store.journal("s", &run.id);
+async fn InsufficientPairRollsBackMainTurnAndSample() {
+    let (Dir, Store, Run) = Seed(&Snapshot(100)).await;
+    let Journal = Store.Journal("s", &Run.Id);
     assert_eq!(
-        journal
-            .reserveSampling(SamplingKind::Main, 61)
+        Journal
+            .ReserveSampling(SamplingKind::Main, 61)
             .await
             .unwrap_err()
-            .code,
-        "budget.output"
+            .Code,
+        "Budget.Output"
     );
-    let budget = journal.budgetState().await.unwrap();
-    assert_eq!((budget.turns, budget.reservedTokens), (0, 0));
-    let pool = database(dir.path()).await;
-    for table in ["budgetSamples", "modelSelectorSamples"] {
+    let Budget = Journal.BudgetState().await.unwrap();
+    assert_eq!((Budget.Turns, Budget.ReservedTokens), (0, 0));
+    let Pool = Database(Dir.path()).await;
+    for Table in ["budgetSamples", "modelSelectorSamples"] {
         assert_eq!(
-            sqlx::query_scalar::<_, i64>(&format!("SELECT COUNT(*) FROM {table}"))
-                .fetch_one(&pool)
+            sqlx::query_scalar::<_, i64>(&format!("SELECT COUNT(*) FROM {Table}"))
+                .fetch_one(&Pool)
                 .await
                 .unwrap(),
             0
         );
     }
-    pool.close().await;
-    journal
-        .reserveSampling(SamplingKind::Main, 60)
+    Pool.close().await;
+    Journal
+        .ReserveSampling(SamplingKind::Main, 60)
         .await
         .unwrap();
 }
 
 #[tokio::test]
-async fn concurrentPairsCannotBorrowTheSameSelectorAllowance() {
-    let mut snapshot = snapshot(100);
-    snapshot.recipe.budget.maxTurns = 4;
-    let (_dir, store, run) = seed(&snapshot).await;
-    let journal = store.journal("s", &run.id);
-    let (first, second) = tokio::join!(
-        journal.reserveSampling(SamplingKind::Main, 30),
-        journal.reserveSampling(SamplingKind::Main, 30)
+async fn ConcurrentPairsCannotBorrowTheSameSelectorAllowance() {
+    let mut Snapshot = Snapshot(100);
+    Snapshot.Recipe.Budget.MaxTurns = 4;
+    let (_Dir, Store, Run) = Seed(&Snapshot).await;
+    let Journal = Store.Journal("s", &Run.Id);
+    let (First, Second) = tokio::join!(
+        Journal.ReserveSampling(SamplingKind::Main, 30),
+        Journal.ReserveSampling(SamplingKind::Main, 30)
     );
-    assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
-    let budget = journal.budgetState().await.unwrap();
-    assert_eq!((budget.turns, budget.reservedTokens), (1, 70));
+    assert_eq!(usize::from(First.is_ok()) + usize::from(Second.is_ok()), 1);
+    let Budget = Journal.BudgetState().await.unwrap();
+    assert_eq!((Budget.Turns, Budget.ReservedTokens), (1, 70));
 }
 
 #[tokio::test]
-async fn persistedSelectorDeadlineCannotBeRefreshedByLookup() {
-    let (dir, store, run) = seed(&snapshot(100)).await;
-    let journal = store.journal("s", &run.id);
-    let parent = journal
-        .reserveSampling(SamplingKind::Main, 60)
+async fn PersistedSelectorDeadlineCannotBeRefreshedByLookup() {
+    let (Dir, Store, Run) = Seed(&Snapshot(100)).await;
+    let Journal = Store.Journal("s", &Run.Id);
+    let Parent = Journal
+        .ReserveSampling(SamplingKind::Main, 60)
         .await
         .unwrap();
-    let pool = database(dir.path()).await;
-    sqlx::query("UPDATE ModelSelectorSamples SET Body=json_set(Body,'$.deadlineUnixMs',1)")
-        .execute(&pool)
+    let Pool = Database(Dir.path()).await;
+    sqlx::query("UPDATE ModelSelectorSamples SET Body=json_set(Body,'$.DeadlineUnixMs',1)")
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
+    Pool.close().await;
     assert_eq!(
-        journal.selectorSampling(&parent).await.unwrap_err().code,
-        "budget.timeout"
+        Journal.SelectorSampling(&Parent).await.unwrap_err().Code,
+        "Budget.Timeout"
     );
-    assert_eq!(journal.budgetState().await.unwrap().reservedTokens, 100);
+    assert_eq!(Journal.BudgetState().await.unwrap().ReservedTokens, 100);
 }
 
 #[tokio::test]
-async fn agentPairSharesParentEnvelopeAndObeysEpochFencing() {
-    let (dir, store, run) = seed(&snapshot(100)).await;
-    let request = serde_json::from_value(json!({"agent":"research","input":"work","origin":{"kind":"run","runId":run.id},"budget":{"maxTurns":1,"maxOutputTokens":100,"maxTokensPerTurn":100,"timeoutSeconds":300},"contextMode":"empty","mode":"background"})).unwrap();
-    let child = store.acceptAgent("s", "child", &request).await.unwrap();
-    store
-        .claimAgentExecution("s", &child.agentId, &child.executionId)
+async fn AgentPairSharesParentEnvelopeAndObeysEpochFencing() {
+    let (Dir, Store, Run) = Seed(&Snapshot(100)).await;
+    let Request = serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":1,"MaxOutputTokens":100,"MaxTokensPerTurn":100,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Child = Store.AcceptAgent("s", "Child", &Request).await.unwrap();
+    Store
+        .ClaimAgentExecution("s", &Child.AgentId, &Child.ExecutionId)
         .await
         .unwrap();
-    let journal = store
-        .agentJournal(
+    let Journal = Store
+        .AgentJournal(
             "s",
-            &child.agentId,
-            &child.executionId,
+            &Child.AgentId,
+            &Child.ExecutionId,
             CancellationToken::new(),
         )
         .await
         .unwrap();
     assert_eq!(
-        journal.reserveModel(61).await.unwrap_err().code,
-        "budget.output"
+        Journal.ReserveModel(61).await.unwrap_err().Code,
+        "Budget.Output"
     );
-    assert_eq!(journal.state().await.unwrap().turns, 0);
-    let parent = SamplingReservation {
-        id: journal.reserveModel(60).await.unwrap(),
-        tokens: 60,
+    assert_eq!(Journal.State().await.unwrap().Turns, 0);
+    let Parent = SamplingReservation {
+        Id: Journal.ReserveModel(60).await.unwrap(),
+        Tokens: 60,
     };
-    let saved = journal.selectorSampling(&parent).await.unwrap();
-    assert_eq!(journal.budgetState().await.unwrap().reservedTokens, 100);
-    assert_eq!(journal.state().await.unwrap().chargedTokens, 100);
+    let Saved = Journal.SelectorSampling(&Parent).await.unwrap();
+    assert_eq!(Journal.BudgetState().await.unwrap().ReservedTokens, 100);
+    assert_eq!(Journal.State().await.unwrap().ChargedTokens, 100);
     assert_eq!(
-        store
-            .journal("s", &run.id)
-            .budgetState()
+        Store
+            .Journal("s", &Run.Id)
+            .BudgetState()
             .await
             .unwrap()
-            .delegatedTokens,
+            .DelegatedTokens,
         100
     );
-    let pool = database(dir.path()).await;
+    let Pool = Database(Dir.path()).await;
     sqlx::query("UPDATE AgentExecutions SET Epoch=Epoch+1 WHERE Id=?")
-        .bind(&child.executionId)
-        .execute(&pool)
+        .bind(&Child.ExecutionId)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
+    Pool.close().await;
     assert_eq!(
-        journal.selectorSampling(&parent).await.unwrap_err().code,
-        "agent.staleExecution"
+        Journal.SelectorSampling(&Parent).await.unwrap_err().Code,
+        "Agent.StaleExecution"
     );
-    let current = store
-        .agentJournal(
+    let Current = Store
+        .AgentJournal(
             "s",
-            &child.agentId,
-            &child.executionId,
+            &Child.AgentId,
+            &Child.ExecutionId,
             CancellationToken::new(),
         )
         .await
         .unwrap();
-    assert_eq!(current.selectorSampling(&parent).await.unwrap(), saved);
-    current
-        .finishExecution(AgentExecutionState::Cancelled, None)
+    assert_eq!(Current.SelectorSampling(&Parent).await.unwrap(), Saved);
+    Current
+        .FinishExecution(AgentExecutionState::Cancelled, None)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .journal("s", &run.id)
-            .budgetState()
+        Store
+            .Journal("s", &Run.Id)
+            .BudgetState()
             .await
             .unwrap()
-            .delegatedTokens,
+            .DelegatedTokens,
         100
     );
-    assert!(current.selectorSampling(&parent).await.is_err());
+    assert!(Current.SelectorSampling(&Parent).await.is_err());
 }
 
 #[tokio::test]
-async fn workflowPairIsAtomicAndChargesRootRunBudget() {
+async fn WorkflowPairIsAtomicAndChargesRootRunBudget() {
     use ArmillaryCore::{Control, SessionContext, Workflow::NodeContext};
-    let (dir, store, run) = seed(&snapshot(100)).await;
-    let pool = database(dir.path()).await;
+    let (Dir, Store, Run) = Seed(&Snapshot(100)).await;
+    let Pool = Database(Dir.path()).await;
     sqlx::query(
-        "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES(?,'workflow-call','{}','none',1)",
+        "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES(?,'workflow-call','{}','None',1)",
     )
-    .bind(&run.id)
-    .execute(&pool)
+    .bind(&Run.Id)
+    .execute(&Pool)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,ExecutionClass,State,Preview) VALUES('job','s',?,'workflow-call','escapement','Workflow','running','{}')").bind(&run.id).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO WorkflowBudgets(JobId,MaxTurns,MaxOutputTokens) VALUES('job',8,100)")
-        .execute(&pool)
+    sqlx::query("INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,ExecutionClass,State,Preview) VALUES('Job','s',?,'workflow-call','Escapement','Workflow','Running','{}')").bind(&Run.Id).execute(&Pool).await.unwrap();
+    sqlx::query("INSERT INTO WorkflowBudgets(JobId,MaxTurns,MaxOutputTokens) VALUES('Job',8,100)")
+        .execute(&Pool)
         .await
         .unwrap();
-    let node = serde_json::from_value(json!({"id":"brain","kind":"agent","config":{},"input":{"kind":"literal","value":null},"dependsOn":[],"timeoutSeconds":30,"maxAttempts":1})).unwrap();
-    let step = store
-        .beginWorkflowStep("s", "job", "nested/brain", &node, &json!(null), false)
+    let Node = serde_json::from_value(json!({"Id":"brain","Kind":"Agent","Config":{},"Input":{"Kind":"Literal","Value":null},"DependsOn":[],"TimeoutSeconds":30,"MaxAttempts":1})).unwrap();
+    let Step = Store
+        .BeginWorkflowStep("s", "Job", "nested/brain", &Node, &json!(null), false)
         .await
         .unwrap();
-    let context = NodeContext {
-        session: SessionContext {
-            worktreeId: None,
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            modelControls: None,
-            sessionId: "s".into(),
-            runId: run.id.clone(),
-            workspaceId: "w".into(),
-            snapshot: snapshot(100),
-            control: std::sync::Arc::new(Control::default()),
+    let Context = NodeContext {
+        Session: SessionContext {
+            WorktreeId: None,
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            ModelControls: None,
+            SessionId: "s".into(),
+            RunId: Run.Id.clone(),
+            WorkspaceId: "w".into(),
+            Snapshot: Snapshot(100),
+            Control: std::sync::Arc::new(Control::default()),
         },
-        workflowId: "job".into(),
-        nodeId: "brain".into(),
-        stepPath: "nested/brain".into(),
-        attempt: step.attempt,
-        deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(30),
+        WorkflowId: "Job".into(),
+        NodeId: "brain".into(),
+        StepPath: "nested/brain".into(),
+        Attempt: Step.Attempt,
+        Deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(30),
     };
-    let journal = store
-        .workflowJournal(context.clone(), None, json!({}))
+    let Journal = Store
+        .WorkflowJournal(Context.clone(), None, json!({}))
         .await
         .unwrap();
     assert_eq!(
-        journal.reserveModel(61).await.unwrap_err().code,
-        "budget.output"
+        Journal.ReserveModel(61).await.unwrap_err().Code,
+        "Budget.Output"
     );
-    assert_eq!(journal.state().await.unwrap().turns, 0);
-    let parent = SamplingReservation {
-        id: journal.reserveModel(60).await.unwrap(),
-        tokens: 60,
+    assert_eq!(Journal.State().await.unwrap().Turns, 0);
+    let Parent = SamplingReservation {
+        Id: Journal.ReserveModel(60).await.unwrap(),
+        Tokens: 60,
     };
-    let saved = journal.selectorSampling(&parent).await.unwrap();
-    let usage = journal.state().await.unwrap();
-    assert_eq!((usage.turns, usage.chargedTokens), (1, 100));
+    let Saved = Journal.SelectorSampling(&Parent).await.unwrap();
+    let Usage = Journal.State().await.unwrap();
+    assert_eq!((Usage.Turns, Usage.ChargedTokens), (1, 100));
     assert_eq!(
-        store
-            .journal("s", &run.id)
-            .budgetState()
+        Store
+            .Journal("s", &Run.Id)
+            .BudgetState()
             .await
             .unwrap()
-            .chargedTokens(),
+            .ChargedTokens(),
         100
     );
     sqlx::query(
-        "UPDATE WorkflowSteps SET Attempt=Attempt+1 WHERE JobId='job' AND StepPath='nested/brain'",
+        "UPDATE WorkflowSteps SET Attempt=Attempt+1 WHERE JobId='Job' AND StepPath='nested/brain'",
     )
-    .execute(&pool)
+    .execute(&Pool)
     .await
     .unwrap();
-    assert!(journal.selectorSampling(&parent).await.is_err());
-    let mut next = context;
-    next.attempt += 1;
-    next.deadline += std::time::Duration::from_secs(60);
-    let current = store.workflowJournal(next, None, json!({})).await.unwrap();
-    assert_eq!(current.selectorSampling(&parent).await.unwrap(), saved);
-    pool.close().await;
+    assert!(Journal.SelectorSampling(&Parent).await.is_err());
+    let mut Next = Context;
+    Next.Attempt += 1;
+    Next.Deadline += std::time::Duration::from_secs(60);
+    let Current = Store.WorkflowJournal(Next, None, json!({})).await.unwrap();
+    assert_eq!(Current.SelectorSampling(&Parent).await.unwrap(), Saved);
+    Pool.close().await;
 }
 
 #[tokio::test]
-async fn concurrentLoopPathsShareGenerationAndSelectorBudget() {
-    parallelWorkflowReservations(false).await;
+async fn ConcurrentLoopPathsShareGenerationAndSelectorBudget() {
+    ParallelWorkflowReservations(false).await;
 }
 
 #[tokio::test]
-async fn siblingWorkflowJobsCompeteForTheSameRunAccount() {
-    parallelWorkflowReservations(true).await;
+async fn SiblingWorkflowJobsCompeteForTheSameRunAccount() {
+    ParallelWorkflowReservations(true).await;
 }
 
-async fn parallelWorkflowReservations(siblings: bool) {
+async fn ParallelWorkflowReservations(Siblings: bool) {
     use ArmillaryCore::{Control, SessionContext, Workflow::NodeContext};
-    let mut config = snapshot(150);
-    config.recipe.budget.maxTurns = 4;
-    let (dir, store, run) = seed(&config).await;
-    let pool = database(dir.path()).await;
-    let jobs = if siblings {
+    let mut Config = Snapshot(150);
+    Config.Recipe.Budget.MaxTurns = 4;
+    let (Dir, Store, Run) = Seed(&Config).await;
+    let Pool = Database(Dir.path()).await;
+    let Jobs = if Siblings {
         vec!["root", "sibling"]
     } else {
         vec!["root"]
     };
-    for job in &jobs {
+    for Job in &Jobs {
         sqlx::query(
-            "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES(?,?,'{}','none',1)",
+            "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES(?,?,'{}','None',1)",
         )
-        .bind(&run.id)
-        .bind(job)
-        .execute(&pool)
+        .bind(&Run.Id)
+        .bind(Job)
+        .execute(&Pool)
         .await
         .unwrap();
-        sqlx::query("INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,ExecutionClass,State,Preview) VALUES(?,'s',?,?,'escapement','Workflow','running','{}')")
-            .bind(job).bind(&run.id).bind(job).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,ExecutionClass,State,Preview) VALUES(?,'s',?,?,'Escapement','Workflow','Running','{}')")
+            .bind(Job).bind(&Run.Id).bind(Job).execute(&Pool).await.unwrap();
         sqlx::query("INSERT INTO WorkflowBudgets(JobId,MaxTurns,MaxOutputTokens) VALUES(?,4,150)")
-            .bind(job)
-            .execute(&pool)
+            .bind(Job)
+            .execute(&Pool)
             .await
             .unwrap();
     }
-    let node = serde_json::from_value(json!({"id":"brain","kind":"agent","config":{},"input":null,"dependsOn":[],"timeoutSeconds":30,"maxAttempts":2})).unwrap();
-    let mut journals = Vec::new();
-    for index in 0..2 {
-        let job = jobs[index % jobs.len()];
-        let path = format!("refine/iterations/{index}/brain");
-        let step = store
-            .beginWorkflowStep("s", job, &path, &node, &json!(null), false)
+    let Node = serde_json::from_value(json!({"Id":"brain","Kind":"Agent","Config":{},"Input":null,"DependsOn":[],"TimeoutSeconds":30,"MaxAttempts":2})).unwrap();
+    let mut Journals = Vec::new();
+    for Index in 0..2 {
+        let Job = Jobs[Index % Jobs.len()];
+        let Path = format!("refine/iterations/{Index}/brain");
+        let Step = Store
+            .BeginWorkflowStep("s", Job, &Path, &Node, &json!(null), false)
             .await
             .unwrap();
-        journals.push(
-            store
-                .workflowJournal(
+        Journals.push(
+            Store
+                .WorkflowJournal(
                     NodeContext {
-                        session: SessionContext {
-                            worktreeId: None,
-                            sessionId: "s".into(),
-                            runId: run.id.clone(),
-                            workspaceId: "w".into(),
-                            snapshot: config.clone(),
-                            control: std::sync::Arc::new(Control::default()),
-                            modelTools: Default::default(),
-                            gatewaySelection: None,
-                            modelControls: None,
+                        Session: SessionContext {
+                            WorktreeId: None,
+                            SessionId: "s".into(),
+                            RunId: Run.Id.clone(),
+                            WorkspaceId: "w".into(),
+                            Snapshot: Config.clone(),
+                            Control: std::sync::Arc::new(Control::default()),
+                            ModelTools: Default::default(),
+                            GatewaySelection: None,
+                            ModelControls: None,
                         },
-                        workflowId: job.into(),
-                        nodeId: "brain".into(),
-                        stepPath: path,
-                        attempt: step.attempt,
-                        deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(30),
+                        WorkflowId: Job.into(),
+                        NodeId: "brain".into(),
+                        StepPath: Path,
+                        Attempt: Step.Attempt,
+                        Deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(30),
                     },
                     None,
                     json!({}),
@@ -446,151 +446,151 @@ async fn parallelWorkflowReservations(siblings: bool) {
                 .unwrap(),
         );
     }
-    let (first, second) = tokio::join!(journals[0].reserveModel(60), journals[1].reserveModel(60));
-    assert_ne!(first.is_ok(), second.is_ok());
-    let (winner, loser, id) = match (first, second) {
-        (Ok(id), Err(error)) => {
-            assert_eq!(error.code, "workflow.budget");
-            (0, 1, id)
+    let (First, Second) = tokio::join!(Journals[0].ReserveModel(60), Journals[1].ReserveModel(60));
+    assert_ne!(First.is_ok(), Second.is_ok());
+    let (Winner, Loser, Id) = match (First, Second) {
+        (Ok(Id), Err(Error)) => {
+            assert_eq!(Error.Code, "Workflow.Budget");
+            (0, 1, Id)
         }
-        (Err(error), Ok(id)) => {
-            assert_eq!(error.code, "workflow.budget");
-            (1, 0, id)
+        (Err(Error), Ok(Id)) => {
+            assert_eq!(Error.Code, "Workflow.Budget");
+            (1, 0, Id)
         }
         _ => unreachable!(),
     };
-    let usage = store
-        .workflowBudget("s", jobs[winner % jobs.len()])
+    let Usage = Store
+        .WorkflowBudget("s", Jobs[Winner % Jobs.len()])
         .await
         .unwrap()
         .unwrap();
-    assert_eq!((usage.turns, usage.chargedTokens), (1, 100));
-    assert_eq!(journals[loser].state().await.unwrap().turns, 0);
+    assert_eq!((Usage.Turns, Usage.ChargedTokens), (1, 100));
+    assert_eq!(Journals[Loser].State().await.unwrap().Turns, 0);
     // Confirming five output tokens releases only the generation excess; the selector remains held.
-    journals[winner]
-        .commitModel(
-            &id,
+    Journals[Winner]
+        .CommitModel(
+            &Id,
             &ArmillaryCore::ModelOutput {
-                message: ArmillaryCore::textMessage("assistant", "confirmed"),
-                outputTokens: 5,
+                Message: ArmillaryCore::TextMessage("Assistant", "Confirmed"),
+                OutputTokens: 5,
             },
         )
         .await
         .unwrap();
     assert_eq!(
-        store
-            .workflowBudget("s", jobs[winner % jobs.len()])
+        Store
+            .WorkflowBudget("s", Jobs[Winner % Jobs.len()])
             .await
             .unwrap()
             .unwrap()
-            .chargedTokens,
+            .ChargedTokens,
         45
     );
-    journals[loser].reserveModel(60).await.unwrap();
-    let reopened = Store::open(dir.path()).await.unwrap();
-    let parent = reopened.journal("s", &run.id).budgetState().await.unwrap();
-    assert_eq!((parent.turns, parent.chargedTokens()), (2, 145));
-    assert!(store.workflowBudget("other", "root").await.is_err());
-    pool.close().await;
+    Journals[Loser].ReserveModel(60).await.unwrap();
+    let Reopened = Store::Open(Dir.path()).await.unwrap();
+    let Parent = Reopened.Journal("s", &Run.Id).BudgetState().await.unwrap();
+    assert_eq!((Parent.Turns, Parent.ChargedTokens()), (2, 145));
+    assert!(Store.WorkflowBudget("other", "root").await.is_err());
+    Pool.close().await;
 }
 
 #[tokio::test]
-async fn runningStepsOfOneJobAreInterruptedTogether() {
-    let (dir, store, run) = seed(&snapshot(100)).await;
-    let pool = database(dir.path()).await;
-    for job in ["job", "other"] {
+async fn RunningStepsOfOneJobAreInterruptedTogether() {
+    let (Dir, Store, Run) = Seed(&Snapshot(100)).await;
+    let Pool = Database(Dir.path()).await;
+    for Job in ["Job", "other"] {
         sqlx::query(
-            "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES(?,?,'{}','none',1)",
+            "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES(?,?,'{}','None',1)",
         )
-        .bind(&run.id)
-        .bind(job)
-        .execute(&pool)
+        .bind(&Run.Id)
+        .bind(Job)
+        .execute(&Pool)
         .await
         .unwrap();
-        sqlx::query("INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,ExecutionClass,State,Preview) VALUES(?,'s',?,?,'escapement','Workflow','running','{}')").bind(job).bind(&run.id).bind(job).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,ExecutionClass,State,Preview) VALUES(?,'s',?,?,'Escapement','Workflow','Running','{}')").bind(Job).bind(&Run.Id).bind(Job).execute(&Pool).await.unwrap();
     }
-    let node = |id: &str| -> WorkflowNode {
-        serde_json::from_value(json!({"id":id,"kind":"agent","config":{},"input":{"kind":"literal","value":null},"dependsOn":[],"timeoutSeconds":30,"maxAttempts":1})).unwrap()
+    let Node = |Id: &str| -> WorkflowNode {
+        serde_json::from_value(json!({"Id":Id,"Kind":"Agent","Config":{},"Input":{"Kind":"Literal","Value":null},"DependsOn":[],"TimeoutSeconds":30,"MaxAttempts":1})).unwrap()
     };
-    let mut steps = store
-        .subscribe(ArmillaryStore::Topic::WorkflowSteps)
+    let mut Steps = Store
+        .Subscribe(ArmillaryStore::Topic::WorkflowSteps)
         .await
         .unwrap();
-    for (job, id) in [("job", "a"), ("job", "b"), ("job", "done"), ("other", "a")] {
-        store
-            .beginWorkflowStep("s", job, id, &node(id), &json!(null), false)
+    for (Job, Id) in [("Job", "a"), ("Job", "b"), ("Job", "Done"), ("other", "a")] {
+        Store
+            .BeginWorkflowStep("s", Job, Id, &Node(Id), &json!(null), false)
             .await
             .unwrap();
     }
-    tokio::time::timeout(std::time::Duration::from_secs(3), steps.changed())
+    tokio::time::timeout(std::time::Duration::from_secs(3), Steps.Changed())
         .await
         .unwrap();
-    store
-        .finishWorkflowStep("s", "job", "done", 1, &Ok(json!("kept")))
+    Store
+        .FinishWorkflowStep("s", "Job", "Done", 1, &Ok(json!("kept")))
         .await
         .unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(3), steps.changed())
+    tokio::time::timeout(std::time::Duration::from_secs(3), Steps.Changed())
         .await
         .unwrap();
     assert_eq!(
-        store
-            .interruptWorkflowSteps("elsewhere", "job", "ended")
+        Store
+            .InterruptWorkflowSteps("elsewhere", "Job", "ended")
             .await
             .unwrap_err()
-            .code,
-        "job.notFound"
+            .Code,
+        "Job.NotFound"
     );
-    let events = store.events("s", 0, 256).await.unwrap().len();
-    let interrupted = store
-        .interruptWorkflowSteps("s", "job", "ended")
+    let Events = Store.Events("s", 0, 256).await.unwrap().len();
+    let Interrupted = Store
+        .InterruptWorkflowSteps("s", "Job", "ended")
         .await
         .unwrap();
     assert_eq!(
-        interrupted
+        Interrupted
             .iter()
-            .map(|step| (step.nodeId.as_str(), step.state.clone()))
+            .map(|Step| (Step.NodeId.as_str(), Step.State.clone()))
             .collect::<Vec<_>>(),
         [
             ("a", WorkflowStepState::Interrupted),
             ("b", WorkflowStepState::Interrupted)
         ]
     );
-    let error = interrupted[0].error.as_ref().unwrap();
+    let Error = Interrupted[0].Error.as_ref().unwrap();
     assert_eq!(
-        (error.code.as_str(), error.message.as_str()),
-        ("workflow.interrupted", "ended")
+        (Error.Code.as_str(), Error.Message.as_str()),
+        ("Workflow.Interrupted", "ended")
     );
-    assert_eq!(store.events("s", 0, 256).await.unwrap().len(), events + 2);
-    let states = |job: &'static str| {
-        let store = store.clone();
+    assert_eq!(Store.Events("s", 0, 256).await.unwrap().len(), Events + 2);
+    let States = |Job: &'static str| {
+        let Store = Store.clone();
         async move {
-            store
-                .workflowSteps("s", job)
+            Store
+                .WorkflowSteps("s", Job)
                 .await
                 .unwrap()
                 .into_iter()
-                .map(|step| (step.nodeId, step.state))
+                .map(|Step| (Step.NodeId, Step.State))
                 .collect::<Vec<_>>()
         }
     };
     assert_eq!(
-        states("job").await,
+        States("Job").await,
         [
             ("a".into(), WorkflowStepState::Interrupted),
             ("b".into(), WorkflowStepState::Interrupted),
-            ("done".into(), WorkflowStepState::Completed)
+            ("Done".into(), WorkflowStepState::Completed)
         ]
     );
     assert_eq!(
-        states("other").await,
+        States("other").await,
         [("a".into(), WorkflowStepState::Running)]
     );
     assert!(
-        store
-            .interruptWorkflowSteps("s", "job", "ended")
+        Store
+            .InterruptWorkflowSteps("s", "Job", "ended")
             .await
             .unwrap()
             .is_empty()
     );
-    pool.close().await;
+    Pool.close().await;
 }

@@ -1,94 +1,91 @@
 use super::*;
-use ArmillaryCore::{ModelOutcome, Gateway::Operations::RemoteInitialResponse};
+use ArmillaryCore::{Gateway::Operations::RemoteInitialResponse, ModelOutcome};
 use ArmillaryProtocol::{ModelInferenceResult, ModelOperationResult};
 impl ResponsesDriver {
-    pub(super) async fn createBackground(
+    pub(super) async fn CreateBackground(
         &self,
-        context: &InferenceContext<'_>,
-        request: EffectiveRequest,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Request: EffectiveRequest,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        if !sink.supportsRemoteStream() {
-            return Err(Fault::new(
-                "model.operationUnsupported",
+        if !Sink.SupportsRemoteStream() {
+            return Err(Fault::New(
+                "Model.OperationUnsupported",
                 "Background creation requires a durable native response journal",
             ));
         }
-        if request.body["background"] != true {
-            return Err(error(
+        if Request.Body["background"] != true {
+            return Err(Error(
                 "Background creation requires an explicit frozen mode",
             ));
         }
-        if request
-            .query
+        if Request
+            .Query
             .iter()
-            .any(|query| matches!(query.name.as_str(), "stream" | "starting_after"))
+            .any(|Query| matches!(Query.Name.as_str(), "stream" | "starting_after"))
         {
-            return Err(Fault::new(
-                "model.parameterOwned",
+            return Err(Fault::New(
+                "Model.ParameterOwned",
                 "Background stream cursor and mode belong to the Runtime",
             ));
         }
-        sink.emit("extension.model.request", request.evidence.clone())
+        Sink.Emit("Extension.Model.Request", Request.Evidence.clone())
             .await?;
-        let endpoint = crate::apiUrl(&context.instance.endpoint, "responses");
+        let Endpoint = crate::ApiUrl(&Context.Instance.Endpoint, "responses");
         // The provider decides when it acknowledges a creation, so the wait for
         // its headers is bounded by the total generation limit in either mode.
-        let wait = inferenceWait(false, &request);
-        let response = super::request(&self.transport, context, &endpoint, &request, wait).await?;
-        if !response.status().is_success() {
-            return Err(crate::Transport::responseFailure(
-                &response,
-                Responses::REFUSALS,
-                "model.http",
+        let Wait = InferenceWait(false, &Request);
+        let Response = super::Request(&self.Transport, Context, &Endpoint, &Request, Wait).await?;
+        if !Response.status().is_success() {
+            return Err(crate::Transport::ResponseFailure(
+                &Response,
+                Responses::Refusals,
+                "Model.Http",
                 "Background creation was rejected",
             ));
         }
-        let origin = ArmillaryCore::Native::origin(context, Responses::FORMAT)?;
-        let operation = if request.body["stream"] == true {
-            self.createdStream(context, response, &request.body["tools"], sink)
+        let Origin = ArmillaryCore::Native::Origin(Context, Responses::ResponseFormat)?;
+        let Operation = if Request.Body["stream"] == true {
+            self.CreatedStream(Context, Response, &Request.Body["tools"], Sink)
                 .await?
         } else {
-            let raw = Wire::new(context, response).text().await?;
-            let value: Value = serde_json::from_str(&raw)
-                .map_err(|_| error("Invalid background response JSON"))?;
-            let status = value["status"]
+            let Raw = Wire::New(Context, Response).Text().await?;
+            let Value: Value = serde_json::from_str(&Raw)
+                .map_err(|_| Error("Invalid background response JSON"))?;
+            let Status = Value["status"]
                 .as_str()
-                .ok_or_else(|| error("Background response has no status"))?;
-            if value["object"] != "response"
+                .ok_or_else(|| Error("Background response has no status"))?;
+            if Value["object"] != "response"
                 || !matches!(
-                    status,
+                    Status,
                     "queued" | "in_progress" | "completed" | "cancelled" | "failed" | "incomplete"
                 )
             {
-                return Err(error("Invalid background create response"));
+                return Err(Error("Invalid background create response"));
             }
-            let operation = ModelOperationResult {
-                kind: "operation".into(),
-                origin,
-                remoteId: value["id"]
+            let Operation = ModelOperationResult {
+                Kind: "Operation".into(),
+                Origin,
+                RemoteId: Value["id"]
                     .as_str()
-                    .ok_or_else(|| error("Background response has no ID"))?
+                    .ok_or_else(|| Error("Background response has no ID"))?
                     .into(),
-                state: if status == "queued" {
-                    "queued"
-                } else {
-                    "running"
+                State: if Status == "queued" { "Queued" } else { "Running"
                 }
                 .into(),
-                cursor: None,
+                Cursor: None,
             };
-            ArmillaryCore::Gateway::Operations::validateProgress(&operation)?;
-            sink.remoteInitial(&RemoteInitialResponse {
-                operation: operation.clone(),
-                response: raw,
+            ArmillaryCore::Gateway::Operations::ValidateProgress(&Operation)?;
+            Sink.RemoteInitial(&RemoteInitialResponse {
+                Operation: Operation.clone(),
+                Response: Raw,
             })
             .await?;
-            operation
+            Operation
         };
         Ok(ModelOutcome {
-            result: ModelInferenceResult::Operation(operation),
-            outputTokens: 0,
+            Result: ModelInferenceResult::Operation(Operation),
+            OutputTokens: 0,
         })
     }
 }

@@ -14,25 +14,25 @@ use tokio_util::sync::CancellationToken;
 /// A permit belongs to one Host scheduler and resource declaration. It cannot be
 /// copied or substituted by another Host with an identically named GPU group.
 pub struct ResourcePermit {
-    group: String,
-    capacity: u64,
-    semaphore: Arc<Semaphore>,
-    _permit: tokio::sync::OwnedSemaphorePermit,
-    _job: Option<Arc<crate::JobResources::JobSlot>>,
+    Group: String,
+    Capacity: u64,
+    Semaphore: Arc<Semaphore>,
+    _Permit: tokio::sync::OwnedSemaphorePermit,
+    _Job: Option<Arc<crate::JobResources::JobSlot>>,
 }
 type Groups = BTreeMap<String, (u64, Arc<Semaphore>)>;
 #[derive(Default)]
 pub struct ResourceScheduler {
-    groups: Mutex<Groups>,
-    pub(crate) jobs:
+    Groups: Mutex<Groups>,
+    pub(crate) Jobs:
         std::sync::Mutex<BTreeMap<String, std::sync::Weak<crate::JobResources::JobSlot>>>,
-    queues: Mutex<BTreeMap<String, Arc<AtomicU64>>>,
+    Queues: Mutex<BTreeMap<String, Arc<AtomicU64>>>,
 }
 pub struct ResourceGroupObservation {
-    pub name: String,
-    pub capacity: u64,
-    pub available: u64,
-    pub queued: u64,
+    pub Name: String,
+    pub Capacity: u64,
+    pub Available: u64,
+    pub Queued: u64,
 }
 struct QueueTicket(Arc<AtomicU64>);
 impl Drop for QueueTicket {
@@ -42,166 +42,166 @@ impl Drop for QueueTicket {
 }
 impl ResourceScheduler {
     /// The current observations of groups registered in this scheduler.
-    pub async fn observe(&self) -> Vec<ResourceGroupObservation> {
-        let groups = self.groups.lock().await;
-        let queues = self.queues.lock().await;
-        groups
+    pub async fn Observe(&self) -> Vec<ResourceGroupObservation> {
+        let Groups = self.Groups.lock().await;
+        let Queues = self.Queues.lock().await;
+        Groups
             .iter()
-            .map(|(name, (capacity, semaphore))| ResourceGroupObservation {
-                name: name.clone(),
-                capacity: *capacity,
-                available: semaphore.available_permits() as u64,
-                queued: queues
-                    .get(name)
-                    .map_or(0, |queue| queue.load(Ordering::Acquire)),
+            .map(|(Name, (Capacity, Semaphore))| ResourceGroupObservation {
+                Name: Name.clone(),
+                Capacity: *Capacity,
+                Available: Semaphore.available_permits() as u64,
+                Queued: Queues
+                    .get(Name)
+                    .map_or(0, |Queue| Queue.load(Ordering::Acquire)),
             })
             .collect()
     }
 
-    pub async fn acquireForJob(
+    pub async fn AcquireForJob(
         &self,
-        job: Option<&str>,
-        name: &str,
-        capacity: u64,
-        maxQueued: u64,
-        maxQueueMs: u64,
-        cancel: &CancellationToken,
+        Job: Option<&str>,
+        Name: &str,
+        Capacity: u64,
+        MaxQueued: u64,
+        MaxQueueMs: u64,
+        Cancel: &CancellationToken,
     ) -> Result<ResourcePermit> {
-        let slot = job.and_then(|id| {
-            self.jobs
+        let Slot = Job.and_then(|Id| {
+            self.Jobs
                 .lock()
                 .expect("Job resource map")
-                .get(id)
+                .get(Id)
                 .and_then(std::sync::Weak::upgrade)
         });
-        if maxQueued > 4096 || !(1..=300_000).contains(&maxQueueMs) {
-            return Err(Fault::new("gateway.queueLimit", "Invalid queue bounds"));
+        if MaxQueued > 4096 || !(1..=300_000).contains(&MaxQueueMs) {
+            return Err(Fault::New("Gateway.QueueLimit", "Invalid queue bounds"));
         }
-        if cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+        if Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        let semaphore = self.group(name, capacity).await?;
-        let lane = match &slot {
-            Some(slot) if slot.group != name || slot.capacity != capacity => {
-                return Err(Fault::new(
-                    "gateway.permit",
+        let Semaphore = self.Group(Name, Capacity).await?;
+        let Lane = match &Slot {
+            Some(Slot) if Slot.Group != Name || Slot.Capacity != Capacity => {
+                return Err(Fault::New(
+                    "Gateway.Permit",
                     "Job resource differs from the frozen binding",
                 ));
             }
-            Some(slot) => slot.lane.clone(),
-            None => semaphore.clone(),
+            Some(Slot) => Slot.Lane.clone(),
+            None => Semaphore.clone(),
         };
-        let permit = match lane.clone().try_acquire_owned() {
-            Ok(permit) => permit,
+        let Permit = match Lane.clone().try_acquire_owned() {
+            Ok(Permit) => Permit,
             Err(_) => {
-                let _ticket = self.queueTicket(name, maxQueued).await?;
+                let _Ticket = self.QueueTicket(Name, MaxQueued).await?;
                 tokio::select! {
                     biased;
-                    _ = cancel.cancelled() => return Err(Fault::cancelled()),
-                    result = tokio::time::timeout(Duration::from_millis(maxQueueMs), lane.acquire_owned()) =>
-                        result.map_err(|_| Fault::new("gateway.queueTimeout", "Resource admission exceeded the queue deadline"))?
-                            .map_err(|_| Fault::new("driver.closed", "Resource scheduler is closed"))?,
+                    _ = Cancel.cancelled() => return Err(Fault::Cancelled()),
+                    Result = tokio::time::timeout(Duration::from_millis(MaxQueueMs), Lane.acquire_owned()) =>
+                        Result.map_err(|_| Fault::New("Gateway.QueueTimeout", "Resource admission exceeded the queue deadline"))?
+                            .map_err(|_| Fault::New("Driver.Closed", "Resource scheduler is closed"))?,
                 }
             }
         };
         Ok(ResourcePermit {
-            group: name.into(),
-            capacity,
-            semaphore,
-            _permit: permit,
-            _job: slot,
+            Group: Name.into(),
+            Capacity,
+            Semaphore,
+            _Permit: Permit,
+            _Job: Slot,
         })
     }
     /// Capacity counts waiting requests, including concurrent dispatches inside a Job.
-    async fn queueTicket(&self, name: &str, maxQueued: u64) -> Result<QueueTicket> {
-        let queued = self
-            .queues
+    async fn QueueTicket(&self, Name: &str, MaxQueued: u64) -> Result<QueueTicket> {
+        let Queued = self
+            .Queues
             .lock()
             .await
-            .entry(name.into())
+            .entry(Name.into())
             .or_default()
             .clone();
-        queued
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-                (current < maxQueued).then_some(current + 1)
+        Queued
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |Current| {
+                (Current < MaxQueued).then_some(Current + 1)
             })
-            .map_err(|_| Fault::new("gateway.queueFull", "Shared resource queue is full"))?;
-        Ok(QueueTicket(queued))
+            .map_err(|_| Fault::New("Gateway.QueueFull", "Shared resource queue is full"))?;
+        Ok(QueueTicket(Queued))
     }
-    pub async fn acquireBounded(
+    pub async fn AcquireBounded(
         &self,
-        name: &str,
-        capacity: u64,
-        maxQueued: u64,
-        maxQueueMs: u64,
-        cancel: &CancellationToken,
+        Name: &str,
+        Capacity: u64,
+        MaxQueued: u64,
+        MaxQueueMs: u64,
+        Cancel: &CancellationToken,
     ) -> Result<ResourcePermit> {
-        self.acquireForJob(None, name, capacity, maxQueued, maxQueueMs, cancel)
+        self.AcquireForJob(None, Name, Capacity, MaxQueued, MaxQueueMs, Cancel)
             .await
     }
-    pub async fn acquire(
+    pub async fn Acquire(
         &self,
-        name: &str,
-        capacity: u64,
-        cancel: &CancellationToken,
+        Name: &str,
+        Capacity: u64,
+        Cancel: &CancellationToken,
     ) -> Result<ResourcePermit> {
-        let semaphore = self.group(name, capacity).await?;
-        let permit = tokio::select! {
+        let Semaphore = self.Group(Name, Capacity).await?;
+        let Permit = tokio::select! {
             biased;
-            _ = cancel.cancelled() => return Err(Fault::cancelled()),
-            permit = semaphore.clone().acquire_owned() => permit.map_err(|_| Fault::new("driver.closed", "Resource scheduler is closed"))?,
+            _ = Cancel.cancelled() => return Err(Fault::Cancelled()),
+            Permit = Semaphore.clone().acquire_owned() => Permit.map_err(|_| Fault::New("Driver.Closed", "Resource scheduler is closed"))?,
         };
         Ok(ResourcePermit {
-            group: name.into(),
-            capacity,
-            semaphore,
-            _permit: permit,
-            _job: None,
+            Group: Name.into(),
+            Capacity,
+            Semaphore,
+            _Permit: Permit,
+            _Job: None,
         })
     }
-    pub async fn validatePermit(
+    pub async fn ValidatePermit(
         &self,
-        permit: &ResourcePermit,
-        name: &str,
-        capacity: u64,
+        Permit: &ResourcePermit,
+        Name: &str,
+        Capacity: u64,
     ) -> Result<()> {
-        let semaphore = self.group(name, capacity).await?;
-        if permit.group != name
-            || permit.capacity != capacity
-            || !Arc::ptr_eq(&permit.semaphore, &semaphore)
+        let Semaphore = self.Group(Name, Capacity).await?;
+        if Permit.Group != Name
+            || Permit.Capacity != Capacity
+            || !Arc::ptr_eq(&Permit.Semaphore, &Semaphore)
         {
-            return Err(Fault::new(
-                "gateway.permit",
+            return Err(Fault::New(
+                "Gateway.Permit",
                 "Resource permit belongs to another scheduler or group",
             ));
         }
         Ok(())
     }
-    pub async fn group(&self, name: &str, capacity: u64) -> Result<Arc<Semaphore>> {
-        if name.is_empty()
-            || name.len() > crate::Limits::ResourceGroupNameBytes
-            || !(1..=crate::Limits::ResourceGroupCapacity).contains(&capacity)
+    pub async fn Group(&self, Name: &str, Capacity: u64) -> Result<Arc<Semaphore>> {
+        if Name.is_empty()
+            || Name.len() > crate::Limits::ResourceGroupNameBytes
+            || !(1..=crate::Limits::ResourceGroupCapacity).contains(&Capacity)
         {
-            return Err(Fault::new(
-                "instance.capacity",
+            return Err(Fault::New(
+                "Instance.Capacity",
                 format!(
                     "Resource group requires an identity and capacity 1..{}",
                     crate::Limits::ResourceGroupCapacity
                 ),
             ));
         }
-        let mut groups = self.groups.lock().await;
-        if let Some((original, semaphore)) = groups.get(name) {
-            if *original != capacity {
-                return Err(Fault::new(
-                    "instance.capacityConflict",
+        let mut Groups = self.Groups.lock().await;
+        if let Some((Original, Semaphore)) = Groups.get(Name) {
+            if *Original != Capacity {
+                return Err(Fault::New(
+                    "Instance.CapacityConflict",
                     "Instances sharing a resource group must declare the same capacity",
                 ));
             }
-            return Ok(semaphore.clone());
+            return Ok(Semaphore.clone());
         }
-        let semaphore = Arc::new(Semaphore::new(capacity as usize));
-        groups.insert(name.into(), (capacity, semaphore.clone()));
-        Ok(semaphore)
+        let Semaphore = Arc::new(Semaphore::new(Capacity as usize));
+        Groups.insert(Name.into(), (Capacity, Semaphore.clone()));
+        Ok(Semaphore)
     }
 }

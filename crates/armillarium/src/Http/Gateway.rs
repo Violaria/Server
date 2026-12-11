@@ -1,15 +1,15 @@
 use super::*;
 
-pub(crate) async fn gatewayOperation(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    Extension(FamilyOperation(operation)): Extension<FamilyOperation>,
-    body: Body,
+pub(crate) async fn GatewayOperation(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    Extension(FamilyOperation(Operation)): Extension<FamilyOperation>,
+    Body: Body,
 ) -> Api<Value> {
     Ok(Json(
-        service
-            .host
-            .gatewayOperation(&caller, operation, document(body)?)
+        Service
+            .Host
+            .GatewayOperation(&Caller, Operation, Document(Body)?)
             .await?,
     ))
 }

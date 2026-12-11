@@ -2,9 +2,9 @@
 //! send marker. Grants are consumed once; recovery reads the saved response.
 use crate::{RouteAdmission::*, *};
 use ArmillaryCore::{
-    CapabilityOutput, EventSink, InferenceOwner, ModelOutcome, ModelOutput, ResourcePermit,
-    ResourceScheduler,
-    Gateway::Ledger::{AcceptedResponse, DispatchAuthority, responseDigest},
+    CapabilityOutput, EventSink,
+    Gateway::Ledger::{AcceptedResponse, DispatchAuthority, ResponseDigest},
+    InferenceOwner, ModelOutcome, ModelOutput, ResourcePermit, ResourceScheduler,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -24,15 +24,15 @@ pub enum ModelPhase {
     Generate,
 }
 pub struct DispatchGrant {
-    ledger: Arc<dyn GatewayLedger>,
-    attempt: GatewayAttempt,
-    permit: ResourcePermit,
-    digest: String,
-    inputDigest: String,
-    scope: String,
-    purpose: GatewayPurpose,
+    Ledger: Arc<dyn GatewayLedger>,
+    Attempt: GatewayAttempt,
+    Permit: ResourcePermit,
+    Digest: String,
+    InputDigest: String,
+    Scope: String,
+    Purpose: GatewayPurpose,
 }
-fn now() -> u64 {
+fn Now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         // A clock before the epoch reads as zero; ledger timestamps only order events.
@@ -41,323 +41,323 @@ fn now() -> u64 {
 }
 /// The identity of whom a dispatch serves: a Session's execution, a client's
 /// call, or nobody for Host and memory work.
-fn scope(owner: Option<InferenceOwner<'_>>) -> String {
-    match owner {
-        None => ArmillaryCore::StableJson::digest(&None::<()>),
-        Some(InferenceOwner::Session(context)) => ArmillaryCore::StableJson::digest(&Some((
-            &context.sessionId,
-            &context.runId,
-            &context.workspaceId,
+fn Scope(Owner: Option<InferenceOwner<'_>>) -> String {
+    match Owner {
+        None => ArmillaryCore::StableJson::Digest(&None::<()>),
+        Some(InferenceOwner::Session(Context)) => ArmillaryCore::StableJson::Digest(&Some((
+            &Context.SessionId,
+            &Context.RunId,
+            &Context.WorkspaceId,
         ))),
-        Some(InferenceOwner::Call(call)) => ArmillaryCore::StableJson::digest(
-            &json!({"call": call.callId, "principal": call.principalId}),
+        Some(InferenceOwner::Call(Call)) => ArmillaryCore::StableJson::Digest(
+            &json!({"Call": Call.CallId, "Principal": Call.PrincipalId}),
         ),
     }
 }
 struct Request<'a> {
-    target: &'a GatewayTargetIdentity,
-    digest: &'a str,
-    inputDigest: &'a str,
-    owner: Option<InferenceOwner<'a>>,
-    instance: &'a BackendInstance,
-    policy: &'a GatewayPolicy,
-    frozen: Option<&'a GatewayFrozenTarget>,
-    requirements: &'a GatewayNativeRequirements,
-    cancel: &'a CancellationToken,
-    scheduler: Arc<ResourceScheduler>,
-    purposes: &'a [GatewayPurpose],
-    outputTokens: Option<u64>,
-    authority: Option<&'a DispatchAuthority>,
+    Target: &'a GatewayTargetIdentity,
+    Digest: &'a str,
+    InputDigest: &'a str,
+    Owner: Option<InferenceOwner<'a>>,
+    Instance: &'a BackendInstance,
+    Policy: &'a GatewayPolicy,
+    Frozen: Option<&'a GatewayFrozenTarget>,
+    Requirements: &'a GatewayNativeRequirements,
+    Cancel: &'a CancellationToken,
+    Scheduler: Arc<ResourceScheduler>,
+    Purposes: &'a [GatewayPurpose],
+    OutputTokens: Option<u64>,
+    Authority: Option<&'a DispatchAuthority>,
 }
-async fn grant(
-    ledger: Arc<dyn GatewayLedger>,
-    id: &str,
-    request: Request<'_>,
+async fn Grant(
+    Ledger: Arc<dyn GatewayLedger>,
+    Id: &str,
+    Request: Request<'_>,
 ) -> Result<DispatchGrant> {
-    let attempt = ledger.gatewayAttempt(id).await?;
-    let call = ledger.gatewayCall(&attempt.callId).await?;
-    let retrieving = call.spec.intent.purpose == GatewayPurpose::Capability
-        && attempt.remoteCapabilityId.is_some()
+    let Attempt = Ledger.GatewayAttempt(Id).await?;
+    let Call = Ledger.GatewayCall(&Attempt.CallId).await?;
+    let Retrieving = Call.Spec.Intent.Purpose == GatewayPurpose::Capability
+        && Attempt.RemoteCapabilityId.is_some()
         && matches!(
-            attempt.state,
+            Attempt.State,
             GatewayAttemptState::Dispatched | GatewayAttemptState::Uncertain
         );
-    if !retrieving && attempt.state != GatewayAttemptState::Prepared {
-        return Err(Fault::new(
-            "gateway.replayRequired",
+    if !Retrieving && Attempt.State != GatewayAttemptState::Prepared {
+        return Err(Fault::New(
+            "Gateway.ReplayRequired",
             "Use the saved response or reconcile the dispatched attempt; do not send again",
         ));
     }
-    if &attempt.decision.target != request.target
-        || call.spec.intent.requestDigest != request.inputDigest
-        || attempt.effectiveRequestDigest.as_deref() != Some(request.digest)
-        || !request.purposes.contains(&call.spec.intent.purpose)
+    if &Attempt.Decision.Target != Request.Target
+        || Call.Spec.Intent.RequestDigest != Request.InputDigest
+        || Attempt.EffectiveRequestDigest.as_deref() != Some(Request.Digest)
+        || !Request.Purposes.contains(&Call.Spec.Intent.Purpose)
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Prepared native request disagrees with its durable attempt",
         ));
     }
-    if let Some(snapshot) = &call.spec.route
-        && (request.policy != &snapshot.policy
-            || request.requirements != &snapshot.route.requirements
-            || request
-                .frozen
-                .is_none_or(|frozen| !snapshot.targets.contains(frozen)))
+    if let Some(Snapshot) = &Call.Spec.Route
+        && (Request.Policy != &Snapshot.Policy
+            || Request.Requirements != &Snapshot.Route.Requirements
+            || Request
+                .Frozen
+                .is_none_or(|Frozen| !Snapshot.Targets.contains(Frozen)))
     {
-        return Err(invalid("Prepared admission differs from the frozen route"));
+        return Err(Invalid("Prepared admission differs from the frozen route"));
     }
-    if let Some(authority) = request.authority {
-        if authority.owner != call.spec.intent.owner
-            || authority.fence != call.spec.intent.executionFence
+    if let Some(Authority) = Request.Authority {
+        if Authority.Owner != Call.Spec.Intent.Owner
+            || Authority.Fence != Call.Spec.Intent.ExecutionFence
         {
-            return Err(Fault::new(
-                "gateway.executionFence",
+            return Err(Fault::New(
+                "Gateway.ExecutionFence",
                 "Worker authority differs from the accepted call",
             ));
         }
-    } else if call.spec.intent.executionFence.is_some()
+    } else if Call.Spec.Intent.ExecutionFence.is_some()
         || !matches!(
-            call.spec.intent.owner,
+            Call.Spec.Intent.Owner,
             GatewayCallOwner::Run(_) | GatewayCallOwner::Host(_)
         )
     {
-        return Err(Fault::new(
-            "gateway.executionFence",
+        return Err(Fault::New(
+            "Gateway.ExecutionFence",
             "Dispatch requires the actual worker authority",
         ));
     }
-    if let Some(InferenceOwner::Session(context)) = request.owner
-        && call.workspaceId.as_deref() != Some(context.workspaceId.as_str())
+    if let Some(InferenceOwner::Session(Context)) = Request.Owner
+        && Call.WorkspaceId.as_deref() != Some(Context.WorkspaceId.as_str())
     {
-        return Err(Fault::new(
-            "gateway.owner",
+        return Err(Fault::New(
+            "Gateway.Owner",
             "Prepared request belongs to another workspace",
         ));
     }
-    let owned = match (&call.spec.intent.owner, request.owner) {
-        (GatewayCallOwner::Run(owner), Some(InferenceOwner::Session(context))) => {
-            owner.sessionId == context.sessionId && owner.runId == context.runId
+    let Owned = match (&Call.Spec.Intent.Owner, Request.Owner) {
+        (GatewayCallOwner::Run(Owner), Some(InferenceOwner::Session(Context))) => {
+            Owner.SessionId == Context.SessionId && Owner.RunId == Context.RunId
         }
-        (GatewayCallOwner::Agent(owner), Some(InferenceOwner::Session(context))) => {
-            owner.sessionId == context.sessionId
+        (GatewayCallOwner::Agent(Owner), Some(InferenceOwner::Session(Context))) => {
+            Owner.SessionId == Context.SessionId
         }
-        (GatewayCallOwner::Workflow(owner), Some(InferenceOwner::Session(context))) => {
-            owner.sessionId == context.sessionId
+        (GatewayCallOwner::Workflow(Owner), Some(InferenceOwner::Session(Context))) => {
+            Owner.SessionId == Context.SessionId
         }
-        (GatewayCallOwner::Job(owner), Some(InferenceOwner::Session(context))) => {
-            owner.sessionId == context.sessionId
+        (GatewayCallOwner::Job(Owner), Some(InferenceOwner::Session(Context))) => {
+            Owner.SessionId == Context.SessionId
         }
-        (GatewayCallOwner::Client(owner), Some(InferenceOwner::Call(call))) => {
-            owner.callId == call.callId && owner.principalId == call.principalId
+        (GatewayCallOwner::Client(Owner), Some(InferenceOwner::Call(Call))) => {
+            Owner.CallId == Call.CallId && Owner.PrincipalId == Call.PrincipalId
         }
         (GatewayCallOwner::Host(_) | GatewayCallOwner::SpaceJob(_), None) => true,
         _ => false,
     };
-    if !owned {
-        return Err(Fault::new(
-            "gateway.owner",
+    if !Owned {
+        return Err(Fault::New(
+            "Gateway.Owner",
             "Prepared request has a different execution scope",
         ));
     }
-    if let Some(required) = request.outputTokens {
-        let requiredAmount: ArmillaryCore::Gateway::Amount::Amount =
-            required.to_string().parse()?;
-        for reservation in &attempt.reservations {
-            if reservation.metric == "output"
-                && reservation.unit == "token"
-                && reservation.currency.is_none()
-                && reservation
-                    .quantity
+    if let Some(Required) = Request.OutputTokens {
+        let RequiredAmount: ArmillaryCore::Gateway::Amount::Amount =
+            Required.to_string().parse()?;
+        for Reservation in &Attempt.Reservations {
+            if Reservation.Metric == "Output"
+                && Reservation.Unit == "Token"
+                && Reservation.Currency.is_none()
+                && Reservation
+                    .Quantity
                     .parse::<ArmillaryCore::Gateway::Amount::Amount>()?
-                    < requiredAmount
+                    < RequiredAmount
             {
-                return Err(Fault::new(
-                    "gateway.quotaEstimate",
+                return Err(Fault::New(
+                    "Gateway.QuotaEstimate",
                     "Compiled output allowance exceeds its quota reservation",
                 ));
             }
         }
-        let reserved = attempt
-            .executionBudget
+        let Reserved = Attempt
+            .ExecutionBudget
             .as_ref()
-            .map(|budget| budget.reservedOutputTokens)
+            .map(|Budget| Budget.ReservedOutputTokens)
             .or_else(|| {
-                attempt
-                    .workflowBudget
+                Attempt
+                    .WorkflowBudget
                     .as_ref()
-                    .map(|budget| budget.reservedOutputTokens)
+                    .map(|Budget| Budget.ReservedOutputTokens)
             })
             .or_else(|| {
-                attempt
-                    .selectorBudget
+                Attempt
+                    .SelectorBudget
                     .as_ref()
-                    .map(|budget| budget.reservedOutputTokens)
+                    .map(|Budget| Budget.ReservedOutputTokens)
             });
-        if reserved.is_some_and(|available| required > available) {
-            return Err(Fault::new(
-                "gateway.budget",
+        if Reserved.is_some_and(|Available| Required > Available) {
+            return Err(Fault::New(
+                "Gateway.Budget",
                 "Compiled output allowance exceeds the journal reservation",
             ));
         }
     }
-    let mut pending = PendingAttempt {
-        ledger: ledger.clone(),
-        id: id.into(),
-        armed: !retrieving,
+    let mut Pending = PendingAttempt {
+        Ledger: Ledger.clone(),
+        Id: Id.into(),
+        Armed: !Retrieving,
     };
-    let permit = match request
-        .scheduler
-        .acquireForJob(
-            match &call.spec.intent.owner {
-                GatewayCallOwner::Job(owner) => Some(owner.jobId.as_str()),
+    let Permit = match Request
+        .Scheduler
+        .AcquireForJob(
+            match &Call.Spec.Intent.Owner {
+                GatewayCallOwner::Job(Owner) => Some(Owner.JobId.as_str()),
                 _ => None,
             },
-            &request.instance.resourceGroup,
-            request.instance.maxConcurrency,
-            request.policy.maxQueued,
-            request.policy.maxQueueMs,
-            request.cancel,
+            &Request.Instance.ResourceGroup,
+            Request.Instance.MaxConcurrency,
+            Request.Policy.MaxQueued,
+            Request.Policy.MaxQueueMs,
+            Request.Cancel,
         )
         .await
     {
-        Ok(permit) => permit,
-        Err(error) => {
-            pending.cancel(&error.code).await?;
-            return Err(error);
+        Ok(Permit) => Permit,
+        Err(Error) => {
+            Pending.Cancel(&Error.Code).await?;
+            return Err(Error);
         }
     };
-    if request.cancel.is_cancelled() {
-        pending.cancel("run.cancelled").await?;
-        return Err(Fault::cancelled());
+    if Request.Cancel.is_cancelled() {
+        Pending.Cancel("Run.Cancelled").await?;
+        return Err(Fault::Cancelled());
     }
     // Store rechecks the current worker fence, budget and all quota scopes in
     // the same transaction as the send marker, after waiting for the GPU.
-    if retrieving {
-        ledger.checkCapabilityRetrieval(id).await?;
+    if Retrieving {
+        Ledger.CheckCapabilityRetrieval(Id).await?;
     } else {
-        match ledger.dispatchGatewayAttempt(id, now()).await {
-            Ok(true) => pending.armed = false,
+        match Ledger.DispatchGatewayAttempt(Id, Now()).await {
+            Ok(true) => Pending.Armed = false,
             Ok(false) => {
-                return Err(Fault::new(
-                    "gateway.replayRequired",
+                return Err(Fault::New(
+                    "Gateway.ReplayRequired",
                     "Another caller already owns this dispatch attempt",
                 ));
             }
-            Err(error) => {
-                pending.cancel(&error.code).await?;
-                return Err(error);
+            Err(Error) => {
+                Pending.Cancel(&Error.Code).await?;
+                return Err(Error);
             }
         }
     }
     Ok(DispatchGrant {
-        ledger,
-        attempt,
-        permit,
-        digest: request.digest.into(),
-        inputDigest: request.inputDigest.into(),
-        scope: scope(request.owner),
-        purpose: call.spec.intent.purpose,
+        Ledger,
+        Attempt,
+        Permit,
+        Digest: Request.Digest.into(),
+        InputDigest: Request.InputDigest.into(),
+        Scope: Scope(Request.Owner),
+        Purpose: Call.Spec.Intent.Purpose,
     })
 }
 struct PendingAttempt {
-    ledger: Arc<dyn GatewayLedger>,
-    id: String,
-    armed: bool,
+    Ledger: Arc<dyn GatewayLedger>,
+    Id: String,
+    Armed: bool,
 }
 impl PendingAttempt {
-    async fn cancel(&mut self, code: &str) -> Result<()> {
-        if !self.armed {
+    async fn Cancel(&mut self, Code: &str) -> Result<()> {
+        if !self.Armed {
             return Ok(());
         }
-        self.ledger
-            .cancelPreparedGatewayAttempt(&self.id, code, now())
+        self.Ledger
+            .CancelPreparedGatewayAttempt(&self.Id, Code, Now())
             .await?;
-        self.armed = false;
+        self.Armed = false;
         Ok(())
     }
 }
 impl Drop for PendingAttempt {
     fn drop(&mut self) {
-        if self.armed
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        if self.Armed
+            && let Ok(Runtime) = tokio::runtime::Handle::try_current()
         {
-            let ledger = self.ledger.clone();
-            let id = self.id.clone();
-            runtime.spawn(async move {
+            let Ledger = self.Ledger.clone();
+            let Id = self.Id.clone();
+            Runtime.spawn(async move {
                 // Exclusive Host recovery performs the same refund if shutdown
                 // stops this cleanup or durable storage is temporarily unavailable.
-                let _ = ledger
-                    .cancelPreparedGatewayAttempt(&id, "gateway.waitDropped", now())
+                let _ = Ledger
+                    .CancelPreparedGatewayAttempt(&Id, "Gateway.WaitDropped", Now())
                     .await;
             });
         }
     }
 }
 impl DispatchGrant {
-    fn check(
+    fn Check(
         &self,
-        target: &GatewayTargetIdentity,
-        digest: &str,
-        inputDigest: &str,
-        owner: Option<InferenceOwner<'_>>,
+        Target: &GatewayTargetIdentity,
+        Digest: &str,
+        InputDigest: &str,
+        Owner: Option<InferenceOwner<'_>>,
     ) -> Result<()> {
-        if &self.attempt.decision.target != target
-            || self.digest != digest
-            || self.inputDigest != inputDigest
-            || self.scope != scope(owner)
+        if &self.Attempt.Decision.Target != Target
+            || self.Digest != Digest
+            || self.InputDigest != InputDigest
+            || self.Scope != Scope(Owner)
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Dispatch grant does not belong to this prepared request",
             ));
         }
         Ok(())
     }
-    fn response(&self, payload: Value, usage: GatewayUsage) -> Result<AcceptedResponse> {
-        let settlement = GatewaySettlement {
-            operationId: format!(
+    fn Response(&self, Payload: Value, Usage: GatewayUsage) -> Result<AcceptedResponse> {
+        let Settlement = GatewaySettlement {
+            OperationId: format!(
                 "dispatch:{}",
-                ArmillaryCore::digest(self.attempt.attemptId.as_bytes())
+                ArmillaryCore::Digest(self.Attempt.AttemptId.as_bytes())
             ),
-            attemptId: self.attempt.attemptId.clone(),
-            state: "settled".into(),
-            dispatchEvidence: GatewayDispatchEvidence::ResponseAccepted,
-            costs: ArmillaryCore::Gateway::Accounting::attemptEstimate(&self.attempt, &usage)?,
-            usage,
-            resultDigest: Some(responseDigest(&payload)?),
-            errorCode: None,
-            settledAtUnixMs: now(),
+            AttemptId: self.Attempt.AttemptId.clone(),
+            State: "Settled".into(),
+            DispatchEvidence: GatewayDispatchEvidence::ResponseAccepted,
+            Costs: ArmillaryCore::Gateway::Accounting::AttemptEstimate(&self.Attempt, &Usage)?,
+            Usage,
+            ResultDigest: Some(ResponseDigest(&Payload)?),
+            ErrorCode: None,
+            SettledAtUnixMs: Now(),
         };
         Ok(AcceptedResponse {
-            settlement,
-            payload,
+            Settlement,
+            Payload,
         })
     }
-    async fn accept(&self, payload: Value, usage: GatewayUsage) -> Result<()> {
-        let response = self.response(payload, usage)?;
-        let settlement = &response.settlement;
-        self.ledger.acceptGatewayResponse(&response).await?;
-        if self.attempt.executionBudget.is_none()
-            && self.attempt.workflowBudget.is_none()
-            && self.attempt.selectorBudget.is_none()
+    async fn Accept(&self, Payload: Value, Usage: GatewayUsage) -> Result<()> {
+        let Response = self.Response(Payload, Usage)?;
+        let Settlement = &Response.Settlement;
+        self.Ledger.AcceptGatewayResponse(&Response).await?;
+        if self.Attempt.ExecutionBudget.is_none()
+            && self.Attempt.WorkflowBudget.is_none()
+            && self.Attempt.SelectorBudget.is_none()
         {
-            self.ledger.settleGatewayAttempt(settlement).await?;
+            self.Ledger.SettleGatewayAttempt(Settlement).await?;
         }
         Ok(())
     }
-    async fn failed(&self, error: &Fault) -> Result<()> {
-        self.ledger
-            .failGatewayAttempt(
-                &self.attempt.attemptId,
+    async fn Failed(&self, Error: &Fault) -> Result<()> {
+        self.Ledger
+            .FailGatewayAttempt(
+                &self.Attempt.AttemptId,
                 &ArmillaryCore::Gateway::Health::FailureRecord {
                     // A fault without driver evidence is an unknown failure, the kind that is never retried.
-                    evidence: error.inference.as_deref().cloned().unwrap_or(
+                    Evidence: Error.Inference.as_deref().cloned().unwrap_or(
                         ArmillaryCore::Gateway::Health::DriverFailure {
-                            kind: ArmillaryCore::Gateway::Health::FailureKind::Unknown,
-                            retryAfterMs: None,
+                            Kind: ArmillaryCore::Gateway::Health::FailureKind::Unknown,
+                            RetryAfterMs: None,
                         },
                     ),
-                    errorCode: error.code.clone(),
-                    atUnixMs: now(),
+                    ErrorCode: Error.Code.clone(),
+                    AtUnixMs: Now(),
                 },
             )
             .await?;
@@ -365,456 +365,456 @@ impl DispatchGrant {
     }
 }
 struct StreamEvents<'a> {
-    grant: &'a DispatchGrant,
-    downstream: &'a dyn EventSink,
-    started: tokio::sync::OnceCell<()>,
-    usage: std::sync::Mutex<Option<GatewayUsage>>,
+    Grant: &'a DispatchGrant,
+    Downstream: &'a dyn EventSink,
+    Started: tokio::sync::OnceCell<()>,
+    Usage: std::sync::Mutex<Option<GatewayUsage>>,
 }
 #[async_trait]
 impl EventSink for StreamEvents<'_> {
-    async fn remoteInitial(
+    async fn RemoteInitial(
         &self,
-        initial: &ArmillaryCore::Gateway::Operations::RemoteInitialResponse,
+        Initial: &ArmillaryCore::Gateway::Operations::RemoteInitialResponse,
     ) -> Result<()> {
-        self.grant
-            .ledger
-            .checkpointGatewayInitial(&self.grant.attempt.attemptId, initial, now())
+        self.Grant
+            .Ledger
+            .CheckpointGatewayInitial(&self.Grant.Attempt.AttemptId, Initial, Now())
             .await
     }
-    async fn remoteInitialResponse(
+    async fn RemoteInitialResponse(
         &self,
-        operation: &ModelOperationResult,
+        Operation: &ModelOperationResult,
     ) -> Result<Option<String>> {
-        self.grant
-            .ledger
-            .gatewayInitialResponse(&self.grant.attempt.attemptId, operation)
+        self.Grant
+            .Ledger
+            .GatewayInitialResponse(&self.Grant.Attempt.AttemptId, Operation)
             .await
     }
 
-    fn supportsRemoteStream(&self) -> bool {
-        self.grant.ledger.supportsRemoteStream()
+    fn SupportsRemoteStream(&self) -> bool {
+        self.Grant.Ledger.SupportsRemoteStream()
     }
-    async fn remoteFrame(
+    async fn RemoteFrame(
         &self,
-        frame: &ArmillaryCore::Gateway::Operations::RemoteStreamFrame,
+        Frame: &ArmillaryCore::Gateway::Operations::RemoteStreamFrame,
     ) -> Result<()> {
-        self.grant
-            .ledger
-            .checkpointGatewayFrame(&self.grant.attempt.attemptId, frame, now())
+        self.Grant
+            .Ledger
+            .CheckpointGatewayFrame(&self.Grant.Attempt.AttemptId, Frame, Now())
             .await
     }
-    async fn remoteFrames(
+    async fn RemoteFrames(
         &self,
-        operation: &ModelOperationResult,
+        Operation: &ModelOperationResult,
     ) -> Result<Vec<ArmillaryProtocol::NativeStreamEvent>> {
-        self.grant
-            .ledger
-            .gatewayOperationFrames(&self.grant.attempt.attemptId, operation)
+        self.Grant
+            .Ledger
+            .GatewayOperationFrames(&self.Grant.Attempt.AttemptId, Operation)
             .await
     }
 
-    async fn remoteOperation(&self, operation: &ModelOperationResult) -> Result<()> {
-        self.grant
-            .ledger
-            .checkpointGatewayOperation(&self.grant.attempt.attemptId, operation, now())
+    async fn RemoteOperation(&self, Operation: &ModelOperationResult) -> Result<()> {
+        self.Grant
+            .Ledger
+            .CheckpointGatewayOperation(&self.Grant.Attempt.AttemptId, Operation, Now())
             .await
     }
-    async fn usage(&self, usage: &GatewayUsage) -> Result<()> {
-        ArmillaryCore::Gateway::validateUsage(usage)?;
-        self.grant
-            .ledger
-            .observeGatewayUsage(&self.grant.attempt.attemptId, usage)
+    async fn Usage(&self, Usage: &GatewayUsage) -> Result<()> {
+        ArmillaryCore::Gateway::ValidateUsage(Usage)?;
+        self.Grant
+            .Ledger
+            .ObserveGatewayUsage(&self.Grant.Attempt.AttemptId, Usage)
             .await?;
         *self
-            .usage
+            .Usage
             .lock()
-            .map_err(|_| invalid("Usage state is unavailable"))? = Some(usage.clone());
-        self.downstream.usage(usage).await
+            .map_err(|_| Invalid("Usage state is unavailable"))? = Some(Usage.clone());
+        self.Downstream.Usage(Usage).await
     }
-    async fn emit(&self, kind: &str, value: Value) -> Result<()> {
-        if kind.starts_with("model.") && self.grant.attempt.state != GatewayAttemptState::Uncertain
+    async fn Emit(&self, Kind: &str, Value: Value) -> Result<()> {
+        if Kind.starts_with("Model.") && self.Grant.Attempt.State != GatewayAttemptState::Uncertain
         {
-            self.started
+            self.Started
                 .get_or_try_init(|| async {
-                    self.grant
-                        .ledger
-                        .streamGatewayAttempt(&self.grant.attempt.attemptId, now())
+                    self.Grant
+                        .Ledger
+                        .StreamGatewayAttempt(&self.Grant.Attempt.AttemptId, Now())
                         .await
                 })
                 .await?;
         }
-        self.downstream.emit(kind, value).await
+        self.Downstream.Emit(Kind, Value).await
     }
 }
 impl PreparedModel {
-    pub async fn grant(
+    pub async fn Grant(
         &self,
-        ledger: Arc<dyn GatewayLedger>,
-        attemptId: &str,
-        phase: ModelPhase,
+        Ledger: Arc<dyn GatewayLedger>,
+        AttemptId: &str,
+        Phase: ModelPhase,
     ) -> Result<DispatchGrant> {
-        self.grantChecked(ledger, attemptId, phase, None).await
+        self.GrantChecked(Ledger, AttemptId, Phase, None).await
     }
-    pub async fn grantFor(
+    pub async fn GrantFor(
         &self,
-        ledger: Arc<dyn GatewayLedger>,
-        attemptId: &str,
-        phase: ModelPhase,
-        authority: &DispatchAuthority,
+        Ledger: Arc<dyn GatewayLedger>,
+        AttemptId: &str,
+        Phase: ModelPhase,
+        Authority: &DispatchAuthority,
     ) -> Result<DispatchGrant> {
-        self.grantChecked(ledger, attemptId, phase, Some(authority))
+        self.GrantChecked(Ledger, AttemptId, Phase, Some(Authority))
             .await
     }
-    async fn grantChecked(
+    async fn GrantChecked(
         &self,
-        ledger: Arc<dyn GatewayLedger>,
-        attemptId: &str,
-        phase: ModelPhase,
-        authority: Option<&DispatchAuthority>,
+        Ledger: Arc<dyn GatewayLedger>,
+        AttemptId: &str,
+        Phase: ModelPhase,
+        Authority: Option<&DispatchAuthority>,
     ) -> Result<DispatchGrant> {
-        self.recheck()?;
-        if matches!(phase, ModelPhase::Generate) {
-            let measurement = self
-                .measurement
+        self.Recheck()?;
+        if matches!(Phase, ModelPhase::Generate) {
+            let Measurement = self
+                .Measurement
                 .lock()
-                .map_err(|_| invalid("Measurement state is unavailable"))?;
-            let value = measurement.as_ref().ok_or_else(|| {
-                Fault::new(
-                    "gateway.measurementRequired",
+                .map_err(|_| Invalid("Measurement state is unavailable"))?;
+            let Value = Measurement.as_ref().ok_or_else(|| {
+                Fault::New(
+                    "Gateway.MeasurementRequired",
                     "Measure the prepared request before generation",
                 )
             })?;
-            ArmillaryCore::Context::requireFit(value)?;
+            ArmillaryCore::Context::RequireFit(Value)?;
         }
-        if matches!(phase, ModelPhase::Generate)
-            && self.target.profile.as_deref() == Some("background")
+        if matches!(Phase, ModelPhase::Generate)
+            && self.Target.Profile.as_deref() == Some("Background")
         {
-            ledger
-                .bindGatewayOperationRequest(
-                    attemptId,
-                    self.originalRequest
+            Ledger
+                .BindGatewayOperationRequest(
+                    AttemptId,
+                    self.OriginalRequest
                         .as_ref()
-                        .ok_or_else(|| invalid("Original background request is absent"))?,
+                        .ok_or_else(|| Invalid("Original background request is absent"))?,
                 )
                 .await?;
         }
-        let purposes = match phase {
+        let Purposes = match Phase {
             ModelPhase::Measure => vec![GatewayPurpose::Measure],
             ModelPhase::Generate => vec![GatewayPurpose::Generate, GatewayPurpose::Summarize],
         };
-        grant(
-            ledger,
-            attemptId,
+        Grant(
+            Ledger,
+            AttemptId,
             Request {
-                authority,
-                target: &self.target,
-                digest: &self.check.digest,
-                inputDigest: &self.inputDigest,
-                owner: Some(self.scope.owner()),
-                instance: self.scope.inference().instance,
-                policy: &self.policy,
-                frozen: Some(&self.frozen),
-                requirements: &self.requirements,
-                cancel: &self.scope.inference().control.cancel,
-                scheduler: self.backend.scheduler(),
-                purposes: &purposes,
-                outputTokens: matches!(phase, ModelPhase::Generate)
-                    .then_some(self.check.outputTokens),
+                Authority,
+                Target: &self.Target,
+                Digest: &self.Check.Digest,
+                InputDigest: &self.InputDigest,
+                Owner: Some(self.Scope.Owner()),
+                Instance: self.Scope.Inference().Instance,
+                Policy: &self.Policy,
+                Frozen: Some(&self.Frozen),
+                Requirements: &self.Requirements,
+                Cancel: &self.Scope.Inference().Control.Cancel,
+                Scheduler: self.Backend.Scheduler(),
+                Purposes: &Purposes,
+                OutputTokens: matches!(Phase, ModelPhase::Generate)
+                    .then_some(self.Check.OutputTokens),
             },
         )
         .await
     }
-    pub async fn measure(&self, grant: DispatchGrant) -> Result<ContextMeasurement> {
-        grant.check(
-            &self.target,
-            &self.check.digest,
-            &self.inputDigest,
-            Some(self.scope.owner()),
+    pub async fn Measure(&self, Grant: DispatchGrant) -> Result<ContextMeasurement> {
+        Grant.Check(
+            &self.Target,
+            &self.Check.Digest,
+            &self.InputDigest,
+            Some(self.Scope.Owner()),
         )?;
-        if grant.purpose != GatewayPurpose::Measure {
-            return Err(invalid(
+        if Grant.Purpose != GatewayPurpose::Measure {
+            return Err(Invalid(
                 "Measurement requires its own attributed dispatch grant",
             ));
         }
-        let result = async {
-            grant
-                .ledger
-                .checkGatewayDispatch(&grant.attempt.attemptId)
+        let Result = async {
+            Grant
+                .Ledger
+                .CheckGatewayDispatch(&Grant.Attempt.AttemptId)
                 .await?;
-            self.recheck()?;
-            let value = self
-                .backend
-                .measureGranted(
-                    &grant.permit,
-                    &self.scope.inference(),
-                    &self.messages,
-                    &self.tools,
-                    self.check.outputTokens,
+            self.Recheck()?;
+            let Value = self
+                .Backend
+                .MeasureGranted(
+                    &Grant.Permit,
+                    &self.Scope.Inference(),
+                    &self.Messages,
+                    &self.Tools,
+                    self.Check.OutputTokens,
                 )
                 .await?;
-            ValidateDocument("ContextMeasurement", &json!(value)).map_err(invalid)?;
-            let binding = self.scope.inference().binding;
-            let contextOutput = ArmillaryCore::Context::contextOutputTokens(&value);
-            let fit = value
-                .inputTokens
-                .checked_add(contextOutput)
-                .is_some_and(|total| total <= value.effectiveContextTokens);
-            if value.binding != version(&binding.id, binding.revision)
-                || value.configuredContextTokens != binding.contextTokens
-                || value.effectiveContextTokens > binding.contextTokens
+            ValidateDocument("ContextMeasurement", &json!(Value)).map_err(Invalid)?;
+            let Binding = self.Scope.Inference().Binding;
+            let ContextOutput = ArmillaryCore::Context::ContextOutputTokens(&Value);
+            let Fit = Value
+                .InputTokens
+                .checked_add(ContextOutput)
+                .is_some_and(|Total| Total <= Value.EffectiveContextTokens);
+            if Value.Binding != Version(&Binding.Id, Binding.Revision)
+                || Value.ConfiguredContextTokens != Binding.ContextTokens
+                || Value.EffectiveContextTokens > Binding.ContextTokens
                 || self
-                    .requirements
-                    .minimumContextTokens
-                    .is_some_and(|minimum| value.effectiveContextTokens < minimum)
-                || value.sequenceOutputTokens != self.check.sequenceOutputTokens
-                || value.reservedOutputTokens != self.check.outputTokens
-                || value.fits != fit
-                || value.remainingInputTokens
-                    != value
-                        .effectiveContextTokens
-                        .saturating_sub(value.inputTokens)
-                        .saturating_sub(contextOutput)
+                    .Requirements
+                    .MinimumContextTokens
+                    .is_some_and(|Minimum| Value.EffectiveContextTokens < Minimum)
+                || Value.SequenceOutputTokens != self.Check.SequenceOutputTokens
+                || Value.ReservedOutputTokens != self.Check.OutputTokens
+                || Value.Fits != Fit
+                || Value.RemainingInputTokens
+                    != Value
+                        .EffectiveContextTokens
+                        .saturating_sub(Value.InputTokens)
+                        .saturating_sub(ContextOutput)
             {
-                return Err(Fault::new(
-                    "gateway.measurementMismatch",
+                return Err(Fault::New(
+                    "Gateway.MeasurementMismatch",
                     "Context measurement differs from the selected request or target",
                 ));
             }
             Ok((
-                value,
-                self.backend.measurementUsage(&self.scope.inference())?,
+                Value,
+                self.Backend.MeasurementUsage(&self.Scope.Inference())?,
             ))
         }
         .await;
-        match result {
-            Ok((value, usage)) => {
-                grant.accept(json!(value), usage).await?;
+        match Result {
+            Ok((Value, Usage)) => {
+                Grant.Accept(json!(Value), Usage).await?;
                 *self
-                    .measurement
+                    .Measurement
                     .lock()
-                    .map_err(|_| invalid("Measurement state is unavailable"))? =
-                    Some(value.clone());
-                Ok(value)
+                    .map_err(|_| Invalid("Measurement state is unavailable"))? =
+                    Some(Value.clone());
+                Ok(Value)
             }
-            Err(error) => {
-                grant.failed(&error).await?;
-                Err(error)
+            Err(Error) => {
+                Grant.Failed(&Error).await?;
+                Err(Error)
             }
         }
     }
-    pub async fn generate(
+    pub async fn Generate(
         &self,
-        grant: DispatchGrant,
-        events: &dyn EventSink,
+        Grant: DispatchGrant,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        self.generateResult(grant, events).await?.intoMessage()
+        self.GenerateResult(Grant, Events).await?.IntoMessage()
     }
-    pub async fn generateResult(
+    pub async fn GenerateResult(
         &self,
-        grant: DispatchGrant,
-        events: &dyn EventSink,
+        Grant: DispatchGrant,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        grant.check(
-            &self.target,
-            &self.check.digest,
-            &self.inputDigest,
-            Some(self.scope.owner()),
+        Grant.Check(
+            &self.Target,
+            &self.Check.Digest,
+            &self.InputDigest,
+            Some(self.Scope.Owner()),
         )?;
         if !matches!(
-            grant.purpose,
+            Grant.Purpose,
             GatewayPurpose::Generate | GatewayPurpose::Summarize
         ) {
-            return Err(invalid("Generation requires a generation dispatch grant"));
+            return Err(Invalid("Generation requires a generation dispatch grant"));
         }
-        let sink = StreamEvents {
-            grant: &grant,
-            downstream: events,
-            started: tokio::sync::OnceCell::new(),
-            usage: std::sync::Mutex::new(None),
+        let Sink = StreamEvents {
+            Grant: &Grant,
+            Downstream: Events,
+            Started: tokio::sync::OnceCell::new(),
+            Usage: std::sync::Mutex::new(None),
         };
-        let result = async {
-            grant
-                .ledger
-                .checkGatewayDispatch(&grant.attempt.attemptId)
+        let Result = async {
+            Grant
+                .Ledger
+                .CheckGatewayDispatch(&Grant.Attempt.AttemptId)
                 .await?;
-            self.recheck()?;
-            let output = self
-                .backend
-                .generateResultMeasuredGranted(
-                    &grant.permit,
-                    &self.scope.inference(),
-                    &self.messages,
-                    &self.tools,
-                    self.check.outputTokens,
-                    &sink,
+            self.Recheck()?;
+            let Output = self
+                .Backend
+                .GenerateResultMeasuredGranted(
+                    &Grant.Permit,
+                    &self.Scope.Inference(),
+                    &self.Messages,
+                    &self.Tools,
+                    self.Check.OutputTokens,
+                    &Sink,
                 )
                 .await?;
-            output.validate(&self.scope.inference(), self.check.outputTokens)?;
-            if let ModelInferenceResult::Operation(operation) = &output.result {
-                let saved = grant
-                    .ledger
-                    .gatewayOperation(&grant.attempt.attemptId)
+            Output.Validate(&self.Scope.Inference(), self.Check.OutputTokens)?;
+            if let ModelInferenceResult::Operation(Operation) = &Output.Result {
+                let Saved = Grant
+                    .Ledger
+                    .GatewayOperation(&Grant.Attempt.AttemptId)
                     .await?;
-                if saved
+                if Saved
                     .as_ref()
-                    .is_none_or(|saved| &saved.operation != operation)
+                    .is_none_or(|Saved| &Saved.Operation != Operation)
                 {
-                    return Err(Fault::new(
-                        "model.operationContext",
+                    return Err(Fault::New(
+                        "Model.OperationContext",
                         "Driver did not persist its remote operation before returning",
                     ));
                 }
             }
-            Ok(output)
+            Ok(Output)
         }
         .await;
-        match result {
-            Ok(output) => {
-                if matches!(output.result, ModelInferenceResult::Operation(_)) {
+        match Result {
+            Ok(Output) => {
+                if matches!(Output.Result, ModelInferenceResult::Operation(_)) {
                     // Pending creation is evidence only. The original reservation
                     // remains held while the Host retrieves this exact remote ID.
-                    return Ok(output);
+                    return Ok(Output);
                 }
-                let mut usage = sink
-                    .usage
+                let mut Usage = Sink
+                    .Usage
                     .lock()
-                    .map_err(|_| invalid("Usage state is unavailable"))?
+                    .map_err(|_| Invalid("Usage state is unavailable"))?
                     .clone()
                     // A driver that reports no usage is charged the estimate of its output.
                     .unwrap_or_else(|| {
-                        ArmillaryCore::Gateway::Accounting::estimatedOutput(output.outputTokens)
+                        ArmillaryCore::Gateway::Accounting::EstimatedOutput(Output.OutputTokens)
                     });
                 // The output counter of the result remains an estimate if the adapter
                 // does not provide that metric through the typed usage channel.
-                if let Some(quantity) = usage
-                    .quantities
+                if let Some(Quantity) = Usage
+                    .Quantities
                     .iter_mut()
-                    .find(|quantity| quantity.metric == "output" && quantity.quantity.is_none())
+                    .find(|Quantity| Quantity.Metric == "Output" && Quantity.Quantity.is_none())
                 {
-                    quantity.quantity = Some(output.outputTokens.to_string());
-                    quantity.provenance = GatewayUsageProvenance::Estimated;
+                    Quantity.Quantity = Some(Output.OutputTokens.to_string());
+                    Quantity.Provenance = GatewayUsageProvenance::Estimated;
                 }
-                grant.accept(output.receipt(), usage).await?;
-                Ok(output)
+                Grant.Accept(Output.Receipt(), Usage).await?;
+                Ok(Output)
             }
-            Err(error) => {
-                grant.failed(&error).await?;
-                Err(error)
+            Err(Error) => {
+                Grant.Failed(&Error).await?;
+                Err(Error)
             }
         }
     }
 }
 impl PreparedCapability {
-    pub async fn grant(
+    pub async fn Grant(
         &self,
-        ledger: Arc<dyn GatewayLedger>,
-        attemptId: &str,
+        Ledger: Arc<dyn GatewayLedger>,
+        AttemptId: &str,
     ) -> Result<DispatchGrant> {
-        self.grantChecked(ledger, attemptId, None).await
+        self.GrantChecked(Ledger, AttemptId, None).await
     }
-    pub async fn grantFor(
+    pub async fn GrantFor(
         &self,
-        ledger: Arc<dyn GatewayLedger>,
-        attemptId: &str,
-        authority: &DispatchAuthority,
+        Ledger: Arc<dyn GatewayLedger>,
+        AttemptId: &str,
+        Authority: &DispatchAuthority,
     ) -> Result<DispatchGrant> {
-        self.grantChecked(ledger, attemptId, Some(authority)).await
+        self.GrantChecked(Ledger, AttemptId, Some(Authority)).await
     }
-    async fn grantChecked(
+    async fn GrantChecked(
         &self,
-        ledger: Arc<dyn GatewayLedger>,
-        attemptId: &str,
-        authority: Option<&DispatchAuthority>,
+        Ledger: Arc<dyn GatewayLedger>,
+        AttemptId: &str,
+        Authority: Option<&DispatchAuthority>,
     ) -> Result<DispatchGrant> {
-        self.recheck()?;
-        let purpose = match self.resolved.capability.id.as_str() {
-            "text.embedding" => GatewayPurpose::Embed,
-            "text.rerank" => GatewayPurpose::Rerank,
+        self.Recheck()?;
+        let Purpose = match self.Resolved.Capability.Id.as_str() {
+            "Text.Embedding" => GatewayPurpose::Embed,
+            "Text.Rerank" => GatewayPurpose::Rerank,
             _ => GatewayPurpose::Capability,
         };
-        grant(
-            ledger,
-            attemptId,
+        Grant(
+            Ledger,
+            AttemptId,
             Request {
-                authority,
-                target: &self.target,
-                digest: &self.digest,
-                inputDigest: &self.inputDigest,
-                owner: self.context.as_ref().map(InferenceOwner::Session),
-                instance: &self.resolved.instance,
-                policy: &self.policy,
-                frozen: Some(&self.frozen),
-                requirements: &self.requirements,
-                cancel: &self.cancel,
-                scheduler: self.backend.scheduler(),
-                purposes: &[purpose],
-                outputTokens: None,
+                Authority,
+                Target: &self.Target,
+                Digest: &self.Digest,
+                InputDigest: &self.InputDigest,
+                Owner: self.Context.as_ref().map(InferenceOwner::Session),
+                Instance: &self.Resolved.Instance,
+                Policy: &self.Policy,
+                Frozen: Some(&self.Frozen),
+                Requirements: &self.Requirements,
+                Cancel: &self.Cancel,
+                Scheduler: self.Backend.Scheduler(),
+                Purposes: &[Purpose],
+                OutputTokens: None,
             },
         )
         .await
     }
-    pub async fn invoke(&self, grant: DispatchGrant) -> Result<CapabilityOutput> {
-        grant.check(
-            &self.target,
-            &self.digest,
-            &self.inputDigest,
-            self.context.as_ref().map(InferenceOwner::Session),
+    pub async fn Invoke(&self, Grant: DispatchGrant) -> Result<CapabilityOutput> {
+        Grant.Check(
+            &self.Target,
+            &self.Digest,
+            &self.InputDigest,
+            self.Context.as_ref().map(InferenceOwner::Session),
         )?;
-        let result = async {
-            if grant.attempt.remoteCapabilityId.is_some() {
-                grant
-                    .ledger
-                    .checkCapabilityRetrieval(&grant.attempt.attemptId)
+        let Result = async {
+            if Grant.Attempt.RemoteCapabilityId.is_some() {
+                Grant
+                    .Ledger
+                    .CheckCapabilityRetrieval(&Grant.Attempt.AttemptId)
                     .await?;
             } else {
-                grant
-                    .ledger
-                    .checkGatewayDispatch(&grant.attempt.attemptId)
+                Grant
+                    .Ledger
+                    .CheckGatewayDispatch(&Grant.Attempt.AttemptId)
                     .await?;
             }
-            self.recheck()?;
-            self.backend
-                .invokeGranted(
-                    &grant.permit,
-                    self.context.as_ref(),
-                    &self.cancel,
-                    &self.resolved,
-                    &grant.attempt.attemptId,
-                    &self.input,
+            self.Recheck()?;
+            self.Backend
+                .InvokeGranted(
+                    &Grant.Permit,
+                    self.Context.as_ref(),
+                    &self.Cancel,
+                    &self.Resolved,
+                    &Grant.Attempt.AttemptId,
+                    &self.Input,
                 )
                 .await
         }
         .await;
-        match result {
-            Ok(output) => {
-                grant
-                    .accept(
-                        json!({"data":output.data,"summary":output.summary,"usage":output.usage,"artifacts":output.artifacts}),
-                        self.backend.nativeUsage(&self.resolved, &output.usage)?,
+        match Result {
+            Ok(Output) => {
+                Grant
+                    .Accept(
+                        json!({"Data":Output.Data,"Summary":Output.Summary,"Usage":Output.Usage,"Artifacts":Output.Artifacts}),
+                        self.Backend.NativeUsage(&self.Resolved, &Output.Usage)?,
                     )
                     .await?;
-                Ok(output)
+                Ok(Output)
             }
-            Err(error) => {
+            Err(Error) => {
                 // A failed poll or download says nothing about whether submission was billed.
-                let current = grant
-                    .ledger
-                    .gatewayAttempt(&grant.attempt.attemptId)
+                let Current = Grant
+                    .Ledger
+                    .GatewayAttempt(&Grant.Attempt.AttemptId)
                     .await?;
-                if current.state == GatewayAttemptState::Dispatched {
-                    if current.remoteCapabilityId.is_some() {
-                        grant
-                            .failed(&Fault::new(
-                                &error.code,
+                if Current.State == GatewayAttemptState::Dispatched {
+                    if Current.RemoteCapabilityId.is_some() {
+                        Grant
+                            .Failed(&Fault::New(
+                                &Error.Code,
                                 "Remote capability outcome needs reconciliation",
                             ))
                             .await?;
                     } else {
-                        grant.failed(&error).await?;
+                        Grant.Failed(&Error).await?;
                     }
                 }
 
-                Err(error)
+                Err(Error)
             }
         }
     }

@@ -10,475 +10,541 @@ use std::path::PathBuf;
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    Command: Command,
 }
 /// The commands of root help, by what they act on.
-const GROUPS: [(&str, &[&str]); 3] = [
-    ("Service", &["init", "serve"]),
-    ("Data", &["backup", "restore"]),
-    ("Access", &["principal", "key", "login"]),
+const CommandGroups: [(&str, &[&str]); 3] = [
+    ("Service", &["Init", "Serve"]),
+    ("Data", &["Backup", "Restore"]),
+    ("Access", &["Principal", "Key", "Login"]),
 ];
-const CONFIG_HELP: &str = "Server configuration file; server.json in the armillarium configuration directory when omitted";
+const ConfigHelp: &str = "Server configuration file; server.json in the armillarium configuration directory when omitted";
 #[derive(Subcommand)]
+#[command(rename_all = "PascalCase")]
 enum Command {
     /// Create an empty server configuration and its private browser session key.
     Init {
-        #[arg(long, value_name = "FILE", help = CONFIG_HELP)]
-        config: Option<PathBuf>,
+        #[arg(long, value_name = "FILE", help = ConfigHelp)]
+        Config: Option<PathBuf>,
     },
     /// Serve authenticated local HTTP and durable Session events.
     Serve {
-        #[arg(long, value_name = "FILE", help = CONFIG_HELP)]
-        config: Option<PathBuf>,
+        #[arg(long, value_name = "FILE", help = ConfigHelp)]
+        Config: Option<PathBuf>,
     },
     /// Create a consistent database and artifact backup in a new directory.
     Backup {
-        #[arg(long, value_name = "FILE", help = CONFIG_HELP)]
-        config: Option<PathBuf>,
+        #[arg(long, value_name = "FILE", help = ConfigHelp)]
+        Config: Option<PathBuf>,
         /// New directory that receives the backup.
         #[arg(long, value_name = "DIRECTORY")]
-        destination: PathBuf,
+        Destination: PathBuf,
     },
     /// Verify a backup and restore it into a new isolated data directory.
     Restore {
         /// Backup directory to verify and restore.
         #[arg(long, value_name = "DIRECTORY")]
-        backup: PathBuf,
+        Backup: PathBuf,
         /// New data directory that receives the restored data.
         #[arg(long, value_name = "DIRECTORY")]
-        destination: PathBuf,
+        Destination: PathBuf,
     },
     /// Manage principals on the host while the service is stopped.
     Principal {
         #[command(subcommand)]
-        action: PrincipalAction,
+        Action: PrincipalAction,
     },
     /// Manage keys on the host while the service is stopped.
     Key {
         #[command(subcommand)]
-        action: KeyAction,
+        Action: KeyAction,
     },
     /// Manage the accounts that sign in to the web console with a password.
     Login {
         #[command(subcommand)]
-        action: LoginAction,
+        Action: LoginAction,
     },
 }
 #[derive(Subcommand)]
+#[command(rename_all = "PascalCase")]
 enum LoginAction {
     /// Create an account, or replace its key and password; the password is read from the terminal.
     Set {
-        #[arg(long, value_name = "FILE", help = CONFIG_HELP)]
-        config: Option<PathBuf>,
+        #[arg(long, value_name = "FILE", help = ConfigHelp)]
+        Config: Option<PathBuf>,
         /// Name entered on the login page.
         #[arg(long, value_name = "NAME")]
-        account: String,
-        /// ID of the key whose access a login opens, as `armillarium key create` printed it.
+        Account: String,
+        /// ID of the key whose access a login opens, as `armillarium Key Create` printed it.
         #[arg(long, value_name = "ID")]
-        key: String,
+        Key: String,
     },
     /// Remove an account; browser sessions it opened stay until they expire or log out.
     Remove {
-        #[arg(long, value_name = "FILE", help = CONFIG_HELP)]
-        config: Option<PathBuf>,
+        #[arg(long, value_name = "FILE", help = ConfigHelp)]
+        Config: Option<PathBuf>,
         /// Name of the account to remove.
         #[arg(long, value_name = "NAME")]
-        account: String,
+        Account: String,
     },
     /// List the accounts and the keys they open.
     List {
-        #[arg(long, value_name = "FILE", help = CONFIG_HELP)]
-        config: Option<PathBuf>,
+        #[arg(long, value_name = "FILE", help = ConfigHelp)]
+        Config: Option<PathBuf>,
     },
 }
 #[derive(Subcommand)]
+#[command(rename_all = "PascalCase")]
 enum PrincipalAction {
     /// Create an owner principal holding every scope and every grant.
     Create {
-        #[arg(long, value_name = "FILE", help = CONFIG_HELP)]
-        config: Option<PathBuf>,
+        #[arg(long, value_name = "FILE", help = ConfigHelp)]
+        Config: Option<PathBuf>,
         /// ID of the new principal.
         #[arg(long, value_name = "ID")]
-        id: String,
+        Id: String,
         /// Name shown for the principal.
         #[arg(long, value_name = "NAME")]
-        name: String,
+        Name: String,
     },
 }
 #[derive(Subcommand)]
+#[command(rename_all = "PascalCase")]
 enum KeyAction {
     /// Issue a key with its principal's access and print it once.
     Create {
-        #[arg(long, value_name = "FILE", help = CONFIG_HELP)]
-        config: Option<PathBuf>,
+        #[arg(long, value_name = "FILE", help = ConfigHelp)]
+        Config: Option<PathBuf>,
         /// ID of the principal that holds the key.
         #[arg(long, value_name = "ID")]
-        principal: String,
+        Principal: String,
         /// Name shown for the key.
         #[arg(long, value_name = "NAME")]
-        name: String,
+        Name: String,
         /// RFC 3339 time at which the key expires; a key without one is valid until revoked.
         #[arg(long, value_name = "TIME")]
-        expiresAt: Option<String>,
+        ExpiresAt: Option<String>,
     },
 }
 /// Label and value rows, the labels padded to the widest one and to `least`.
-fn block(rows: &[(&str, String)], least: usize) -> String {
-    let width = rows.iter().fold(least, |width, row| width.max(row.0.len()));
-    rows.iter()
-        .map(|(label, value)| format!("  {label:width$}  {value}"))
+fn Block(Rows: &[(&str, String)], Least: usize) -> String {
+    let Width = Rows.iter().fold(Least, |Width, Row| Width.max(Row.0.len()));
+    Rows.iter()
+        .map(|(Label, Value)| format!("  {Label:Width$}  {Value}"))
         .collect::<Vec<_>>()
         .join("\n")
 }
+/// The commands and options of the program.
+fn Root() -> clap::Command {
+    use clap::{Arg, ArgAction};
+    let Command = Cli::command()
+        .disable_help_flag(true)
+        .disable_help_subcommand(true)
+        .disable_version_flag(true)
+        .arg(
+            Arg::new("Help")
+                .short('h')
+                .long("Help")
+                .action(ArgAction::Help)
+                .global(true)
+                .help("Print help"),
+        )
+        .arg(
+            Arg::new("Version")
+                .short('V')
+                .long("Version")
+                .action(ArgAction::Version)
+                .help("Print version"),
+        );
+    Command.clone().override_help(RootHelp(&Command))
+}
+/// The arguments, with the commands and options among them in the spelling this program gives them.
+fn Spelled(
+    Root: &clap::Command,
+    Arguments: impl Iterator<Item = std::ffi::OsString>,
+) -> Vec<std::ffi::OsString> {
+    let Same = |Own: &str, Given: &str| Own.eq_ignore_ascii_case(&Given.replace('-', ""));
+    let mut Current = Root;
+    let mut Spelled = Vec::new();
+    for (Index, Argument) in Arguments.enumerate() {
+        let Word = Argument.to_str().unwrap_or_default();
+        let Known = if Index == 0 {
+            None
+        } else if let Some(Given) = Word.strip_prefix("--") {
+            let (Name, Value) = match Given.split_once('=') {
+                Some((Name, Value)) => (Name, Some(Value)),
+                None => (Given, None),
+            };
+            Root.get_arguments()
+                .chain(Current.get_arguments())
+                .filter_map(clap::Arg::get_long)
+                .find(|Own| Same(Own, Name))
+                .map(|Own| match Value {
+                    Some(Value) => format!("--{Own}={Value}"),
+                    None => format!("--{Own}"),
+                })
+        } else if let Some(Next) = Current
+            .get_subcommands()
+            .find(|Next| Same(Next.get_name(), Word))
+        {
+            Current = Next;
+            Some(Next.get_name().to_owned())
+        } else {
+            None
+        };
+        Spelled.push(Known.map_or(Argument, std::ffi::OsString::from));
+    }
+    Spelled
+}
 /// Root help: the commands under their groups, then the options.
-fn rootHelp(command: &clap::Command) -> String {
-    let described = |command: Option<&clap::Command>| match command.and_then(|c| c.get_about()) {
-        Some(about) => about.to_string(),
+fn RootHelp(Command: &clap::Command) -> String {
+    let Described = |Command: Option<&clap::Command>| match Command.and_then(|C| C.get_about()) {
+        Some(About) => About.to_string(),
         None => String::new(),
     };
-    let about = |name: &str| described(command.find_subcommand(name));
-    let mut text = format!(
+    let About = |Name: &str| Described(Command.find_subcommand(Name));
+    let mut Text = format!(
         "armillarium {} — {}\n\nUsage: armillarium <command> [options]\n",
         env!("CARGO_PKG_VERSION"),
-        described(Some(command))
+        Described(Some(Command))
     );
-    let options = [
-        ("-h, --help", "Print help".to_owned()),
-        ("-V, --version", "Print version".to_owned()),
+    let Options = [
+        ("-h, --Help", "Print help".to_owned()),
+        ("-V, --Version", "Print version".to_owned()),
     ];
     // One column of descriptions under every heading.
-    let width = GROUPS
+    let Width = CommandGroups
         .iter()
-        .flat_map(|group| group.1.iter())
-        .chain(options.iter().map(|option| &option.0))
-        .fold(0, |width, label| width.max(label.len()));
-    for (group, names) in GROUPS {
-        let rows: Vec<_> = names.iter().map(|name| (*name, about(name))).collect();
-        text.push_str(&format!("\n{group}\n{}\n", block(&rows, width)));
+        .flat_map(|Group| Group.1.iter())
+        .chain(Options.iter().map(|Option| &Option.0))
+        .fold(0, |Width, Label| Width.max(Label.len()));
+    for (Group, Names) in CommandGroups {
+        let Rows: Vec<_> = Names.iter().map(|Name| (*Name, About(Name))).collect();
+        Text.push_str(&format!("\n{Group}\n{}\n", Block(&Rows, Width)));
     }
-    text.push_str(&format!(
-        "\nOptions\n{}\n\nOptions of a command: armillarium <command> --help\n",
-        block(&options, width)
+    Text.push_str(&format!(
+        "\nOptions\n{}\n\nOptions of a command: armillarium <command> --Help\n",
+        Block(&Options, Width)
     ));
-    text
+    Text
 }
 /// One line read from standard input, without echo on a terminal.
-fn readSecret(prompt: &str) -> ArmillaryCore::Result<String> {
+fn ReadSecret(Prompt: &str) -> ArmillaryCore::Result<String> {
     use std::io::{BufRead, IsTerminal, Write};
-    let failed = || ArmillaryCore::Fault::new("login.input", "Could not read the password");
-    let terminal = std::io::stdin().is_terminal();
-    let echo = |on: bool| {
+    let Failed = || ArmillaryCore::Fault::New("Login.Input", "Could not read the password");
+    let Terminal = std::io::stdin().is_terminal();
+    let Echo = |On: bool| {
         std::process::Command::new("stty")
-            .arg(if on { "echo" } else { "-echo" })
+            .arg(if On { "echo" } else { "-echo" })
             .stdin(std::process::Stdio::inherit())
             .status()
-            .map_err(|_| failed())
+            .map_err(|_| Failed())
     };
-    if terminal {
-        eprint!("{prompt}");
-        std::io::stderr().flush().map_err(|_| failed())?;
-        echo(false)?;
+    if Terminal {
+        eprint!("{Prompt}");
+        std::io::stderr().flush().map_err(|_| Failed())?;
+        Echo(false)?;
     }
-    let mut line = String::new();
-    let read = std::io::stdin().lock().read_line(&mut line);
-    if terminal {
-        echo(true)?;
+    let mut Line = String::new();
+    let Read = std::io::stdin().lock().read_line(&mut Line);
+    if Terminal {
+        Echo(true)?;
         eprintln!();
     }
-    read.map_err(|_| failed())?;
-    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+    Read.map_err(|_| Failed())?;
+    Ok(Line.trim_end_matches(['\r', '\n']).to_owned())
 }
 /// The new password of an account: asked twice on a terminal, once from a pipe.
-fn newPassword() -> ArmillaryCore::Result<String> {
+fn NewPassword() -> ArmillaryCore::Result<String> {
     use std::io::IsTerminal;
-    let password = readSecret("Password: ")?;
-    if password.chars().count() < 8 || password.len() > 1024 {
-        return Err(ArmillaryCore::Fault::new(
-            "login.password",
+    let Password = ReadSecret("Password: ")?;
+    if Password.chars().count() < 8 || Password.len() > 1024 {
+        return Err(ArmillaryCore::Fault::New(
+            "Login.Password",
             "A password has 8 to 1024 characters",
         ));
     }
-    if std::io::stdin().is_terminal() && readSecret("Repeat the password: ")? != password {
-        return Err(ArmillaryCore::Fault::new(
-            "login.password",
+    if std::io::stdin().is_terminal() && ReadSecret("Repeat the password: ")? != Password {
+        return Err(ArmillaryCore::Fault::New(
+            "Login.Password",
             "The passwords differ",
         ));
     }
-    Ok(password)
+    Ok(Password)
 }
 /// The Host of a configuration, opened as its local owner for one command.
-async fn ownerHost(
-    config: Option<PathBuf>,
+async fn OwnerHost(
+    Config: Option<PathBuf>,
 ) -> ArmillaryCore::Result<std::sync::Arc<ArmillaryHost::Host>> {
-    let config = Config::read(&Config::path(config)?).await?;
-    ArmillaryHost::Host::open(config.host, ArmillaryHost::HostExtensions::default()).await
+    let Config = Config::Read(&Config::Path(Config)?).await?;
+    ArmillaryHost::Host::Open(Config.Host, ArmillaryHost::HostExtensions::default()).await
 }
 #[tokio::main]
 async fn main() {
-    if let Err(error) = execute().await {
-        eprintln!("{}", failure(&error));
+    if let Err(Error) = Execute().await {
+        eprintln!("{}", Failure(&Error));
         std::process::exit(1);
     }
 }
 /// A fault for the operator: its code, its message, then each parameter on
 /// its own row. Parameters carry the reason when there is one (a refused
 /// sandbox's output, a field).
-fn failure(error: &ArmillaryCore::Fault) -> String {
-    let mut text = format!("error: {}\n  {}", error.code, error.message);
-    let rows: Vec<_> = error
-        .params
+fn Failure(Error: &ArmillaryCore::Fault) -> String {
+    let mut Text = format!("error: {}\n  {}", Error.Code, Error.Message);
+    let Rows: Vec<_> = Error
+        .Params
         .as_object()
         .into_iter()
         .flatten()
-        .map(|(name, value)| {
-            let value = match value {
-                serde_json::Value::String(text) => text.replace('\n', "\n    "),
-                other => other.to_string(),
+        .map(|(Name, Value)| {
+            let Value = match Value {
+                serde_json::Value::String(Text) => Text.replace('\n', "\n    "),
+                Other => Other.to_string(),
             };
-            (name.as_str(), value)
+            (Name.as_str(), Value)
         })
         .collect();
-    if !rows.is_empty() {
-        text.push('\n');
-        text.push_str(&block(&rows, 0));
+    if !Rows.is_empty() {
+        Text.push('\n');
+        Text.push_str(&Block(&Rows, 0));
     }
-    text
+    Text
 }
 /// Completes when the process is interrupted. A listener that cannot be
 /// installed completes it too: serving then drains and stops, and the cause is
 /// written to the error stream.
-async fn interrupted() {
-    if let Err(error) = tokio::signal::ctrl_c().await {
-        eprintln!("server.signal: {error}");
+async fn Interrupted() {
+    if let Err(Error) = tokio::signal::ctrl_c().await {
+        eprintln!("server.signal: {Error}");
     }
 }
 /// The `login` commands: the accounts that sign in to the web console with a password.
-async fn login(action: LoginAction) -> ArmillaryCore::Result<()> {
-    match action {
+async fn Login(Action: LoginAction) -> ArmillaryCore::Result<()> {
+    match Action {
         LoginAction::Set {
-            config,
-            account,
-            key,
+            Config,
+            Account,
+            Key,
         } => {
-            if !Armillarium::validAccount(&account) {
-                return Err(ArmillaryCore::Fault::new(
-                    "login.account",
+            if !Armillarium::ValidAccount(&Account) {
+                return Err(ArmillaryCore::Fault::New(
+                    "Login.Account",
                     "An account name has 1 to 64 characters without control characters or leading space",
                 ));
             }
-            let config = Config::read(&Config::path(config)?).await?;
-            let file = Armillarium::loginFile(&config);
-            let mut logins = Armillarium::readLogins(&file).await?;
-            let password = newPassword()?;
-            let hash = tokio::task::spawn_blocking(move || Armillarium::hashPassword(&password))
+            let Config = Config::Read(&Config::Path(Config)?).await?;
+            let File = Armillarium::LoginFile(&Config);
+            let mut Logins = Armillarium::ReadLogins(&File).await?;
+            let Password = NewPassword()?;
+            let Hash = tokio::task::spawn_blocking(move || Armillarium::HashPassword(&Password))
                 .await
                 .map_err(|_| {
-                    ArmillaryCore::Fault::new("login.password", "Could not hash the password")
+                    ArmillaryCore::Fault::New("Login.Password", "Could not hash the password")
                 })?;
-            logins.accounts.insert(
-                account.clone(),
+            Logins.Accounts.insert(
+                Account.clone(),
                 Armillarium::Login {
-                    keyId: key.clone(),
-                    hash,
+                    KeyId: Key.clone(),
+                    Hash,
                 },
             );
-            Armillarium::writeLogins(&file, &logins)?;
+            Armillarium::WriteLogins(&File, &Logins)?;
             println!(
                 "{}\nThe key is checked at each login; a revoked or expired key refuses it.",
-                block(
+                Block(
                     &[
-                        ("Account", account),
-                        ("Key", key),
-                        ("File", file.display().to_string()),
+                        ("Account", Account),
+                        ("Key", Key),
+                        ("File", File.display().to_string()),
                     ],
                     0
                 )
             );
         }
-        LoginAction::Remove { config, account } => {
-            let config = Config::read(&Config::path(config)?).await?;
-            let file = Armillarium::loginFile(&config);
-            let mut logins = Armillarium::readLogins(&file).await?;
-            if logins.accounts.remove(&account).is_none() {
-                return Err(ArmillaryCore::Fault::new(
-                    "login.notFound",
+        LoginAction::Remove { Config, Account } => {
+            let Config = Config::Read(&Config::Path(Config)?).await?;
+            let File = Armillarium::LoginFile(&Config);
+            let mut Logins = Armillarium::ReadLogins(&File).await?;
+            if Logins.Accounts.remove(&Account).is_none() {
+                return Err(ArmillaryCore::Fault::New(
+                    "Login.NotFound",
                     "No such account",
                 ));
             }
-            Armillarium::writeLogins(&file, &logins)?;
-            println!("Removed account {account}");
+            Armillarium::WriteLogins(&File, &Logins)?;
+            println!("Removed account {Account}");
         }
-        LoginAction::List { config } => {
-            let config = Config::read(&Config::path(config)?).await?;
-            let logins = Armillarium::readLogins(&Armillarium::loginFile(&config)).await?;
-            if logins.accounts.is_empty() {
+        LoginAction::List { Config } => {
+            let Config = Config::Read(&Config::Path(Config)?).await?;
+            let Logins = Armillarium::ReadLogins(&Armillarium::LoginFile(&Config)).await?;
+            if Logins.Accounts.is_empty() {
                 println!("No accounts");
             }
-            let rows: Vec<_> = logins
-                .accounts
+            let Rows: Vec<_> = Logins
+                .Accounts
                 .iter()
-                .map(|(account, login)| (account.as_str(), login.keyId.clone()))
+                .map(|(Account, Login)| (Account.as_str(), Login.KeyId.clone()))
                 .collect();
-            if !rows.is_empty() {
-                println!("{}", block(&rows, 0));
+            if !Rows.is_empty() {
+                println!("{}", Block(&Rows, 0));
             }
         }
     }
     Ok(())
 }
 
-async fn execute() -> ArmillaryCore::Result<()> {
-    let command = Cli::command();
-    let command = command.clone().override_help(rootHelp(&command));
-    let cli = match Cli::from_arg_matches(&command.get_matches()) {
-        Ok(cli) => cli,
-        Err(error) => error.exit(),
+async fn Execute() -> ArmillaryCore::Result<()> {
+    let Command = Root();
+    let Arguments = Spelled(&Command, std::env::args_os());
+    let Cli = match Cli::from_arg_matches(&Command.get_matches_from(Arguments)) {
+        Ok(Cli) => Cli,
+        Err(Error) => Error.exit(),
     };
-    match cli.command {
+    match Cli.Command {
         Command::Restore {
-            backup,
-            destination,
+            Backup,
+            Destination,
         } => {
-            ArmillaryStore::Store::restore(&backup, &destination).await?;
-            println!("Backup restored into {}", destination.display());
+            ArmillaryStore::Store::Restore(&Backup, &Destination).await?;
+            println!("Backup restored into {}", Destination.display());
         }
-        Command::Login { action } => login(action).await?,
-        Command::Init { config } => {
-            let path = Config::path(config)?;
-            Armillarium::initialize(&path).await?;
-            println!("Created {}", path.display());
+        Command::Login { Action } => Login(Action).await?,
+        Command::Init { Config } => {
+            let Path = Config::Path(Config)?;
+            Armillarium::Initialize(&Path).await?;
+            println!("Created {}", Path.display());
         }
-        Command::Serve { config } => {
-            let path = Config::path(config)?;
-            let config = Config::read(&path).await?;
-            let service = Service::new(config).await?;
-            let listener = tokio::net::TcpListener::bind(service.config.bind)
+        Command::Serve { Config } => {
+            let Path = Config::Path(Config)?;
+            let Config = Config::Read(&Path).await?;
+            let Service = Service::New(Config).await?;
+            let Listener = tokio::net::TcpListener::bind(Service.Config.Bind)
                 .await
-                .map_err(|error| ArmillaryCore::Fault::new("server.listen", error.to_string()))?;
-            let address = listener
+                .map_err(|Error| ArmillaryCore::Fault::New("Server.Listen", Error.to_string()))?;
+            let Address = Listener
                 .local_addr()
-                .map_err(|error| ArmillaryCore::Fault::new("server.listen", error.to_string()))?;
+                .map_err(|Error| ArmillaryCore::Fault::New("Server.Listen", Error.to_string()))?;
             println!(
                 "Armillarium {}\n{}",
                 env!("CARGO_PKG_VERSION"),
-                block(
+                Block(
                     &[
-                        ("Listening", format!("http://{address}")),
+                        ("Listening", format!("http://{Address}")),
                         ("Protocol", ArmillaryProtocol::CurrentProtocolVersion.into()),
-                        ("Schema", ArmillaryStore::SCHEMA_VERSION.to_string()),
-                        ("Data", service.config.host.dataDir.display().to_string()),
+                        ("Schema", ArmillaryStore::SchemaVersion.to_string()),
+                        ("Data", Service.Config.Host.DataDir.display().to_string()),
                         (
                             "Web client",
-                            match &service.config.webDirectory {
-                                Some(directory) => directory.display().to_string(),
+                            match &Service.Config.WebDirectory {
+                                Some(Directory) => Directory.display().to_string(),
                                 None => "not served".into(),
                             },
                         ),
-                        ("Configuration", path.display().to_string()),
+                        ("Configuration", Path.display().to_string()),
                     ],
                     0
                 )
             );
-            Armillarium::serve(service, listener, async {
+            Armillarium::Serve(Service, Listener, async {
                 #[cfg(unix)]
                 {
-                    if let Ok(mut term) =
+                    if let Ok(mut Term) =
                         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
                     {
                         tokio::select! {
                             _ = tokio::signal::ctrl_c() => {}
-                            _ = term.recv() => {}
+                            _ = Term.recv() => {}
                         }
                     } else {
-                        interrupted().await;
+                        Interrupted().await;
                     }
                 }
                 #[cfg(not(unix))]
                 {
-                    interrupted().await;
+                    Interrupted().await;
                 }
             })
             .await?;
         }
         Command::Principal {
-            action: PrincipalAction::Create { config, id, name },
+            Action: PrincipalAction::Create { Config, Id, Name },
         } => {
-            let host = ownerHost(config).await?;
-            let access = serde_json::json!({
-                "scopes": ArmillaryProtocol::Scopes,
-                "grants": {"models": {"kind": "all"}, "recipes": {"kind": "all"}, "workspaces": {"kind": "all"}}
+            let Host = OwnerHost(Config).await?;
+            let Access = serde_json::json!({
+                "Scopes": ArmillaryProtocol::Scopes,
+                "Grants": {"Models": {"Kind": "All"}, "Recipes": {"Kind": "All"}, "Workspaces": {"Kind": "All"}}
             });
-            let created = host
-                .createPrincipal(
+            let Created = Host
+                .CreatePrincipal(
                     &ArmillaryHost::Caller::LocalOwner,
                     serde_json::from_value(
-                        serde_json::json!({"id": id, "name": name, "access": access}),
+                        serde_json::json!({"Id": Id, "Name": Name, "Access": Access}),
                     )
-                    .map_err(|error| {
-                        ArmillaryCore::Fault::new("request.invalid", error.to_string())
+                    .map_err(|Error| {
+                        ArmillaryCore::Fault::New("Request.Invalid", Error.to_string())
                     })?,
                 )
                 .await;
-            host.stop().await;
-            println!("Created principal {}", created?.id);
+            Host.Stop().await;
+            println!("Created principal {}", Created?.Id);
         }
         Command::Key {
-            action:
+            Action:
                 KeyAction::Create {
-                    config,
-                    principal,
-                    name,
-                    expiresAt,
+                    Config,
+                    Principal,
+                    Name,
+                    ExpiresAt,
                 },
         } => {
-            let host = ownerHost(config).await?;
-            let issued = async {
-                let owner = host.principal(&principal).await?;
-                let mut create = serde_json::json!({"name": name, "access": owner.access});
-                if let Some(expiresAt) = expiresAt {
-                    create["expiresAt"] = serde_json::json!(expiresAt);
+            let Host = OwnerHost(Config).await?;
+            let Issued = async {
+                let Owner = Host.Principal(&Principal).await?;
+                let mut Create = serde_json::json!({"Name": Name, "Access": Owner.Access});
+                if let Some(ExpiresAt) = ExpiresAt {
+                    Create["ExpiresAt"] = serde_json::json!(ExpiresAt);
                 }
-                host.createKey(
+                Host.CreateKey(
                     &ArmillaryHost::Caller::LocalOwner,
-                    &principal,
-                    serde_json::from_value(create).map_err(|error| {
-                        ArmillaryCore::Fault::new("request.invalid", error.to_string())
+                    &Principal,
+                    serde_json::from_value(Create).map_err(|Error| {
+                        ArmillaryCore::Fault::New("Request.Invalid", Error.to_string())
                     })?,
                 )
                 .await
             }
             .await;
-            host.stop().await;
-            let issued = issued?;
+            Host.Stop().await;
+            let Issued = Issued?;
             println!(
                 "{}\nThe key is shown only this once:\n{}",
-                block(
+                Block(
                     &[
-                        ("Key", issued.key.keyId.clone()),
-                        ("Principal", principal),
-                        ("Name", issued.key.name.clone()),
+                        ("Key", Issued.Key.KeyId.clone()),
+                        ("Principal", Principal),
+                        ("Name", Issued.Key.Name.clone()),
                         (
                             "Expires",
-                            match &issued.key.expiresAt {
-                                Some(time) => time.clone(),
-                                None => "never".into(),
+                            match &Issued.Key.ExpiresAt {
+                                Some(Time) => Time.clone(),
+                                None => "Never".into(),
                             },
                         ),
                     ],
                     0
                 ),
-                issued.secret
+                Issued.Secret
             );
         }
         Command::Backup {
-            config,
-            destination,
+            Config,
+            Destination,
         } => {
-            let config = Config::read(&Config::path(config)?).await?;
-            let store = ArmillaryStore::Store::open(&config.host.dataDir).await?;
-            store.backup(&destination).await?;
-            store.close().await;
-            println!("Backup created at {}", destination.display());
+            let Config = Config::Read(&Config::Path(Config)?).await?;
+            let Store = ArmillaryStore::Store::Open(&Config.Host.DataDir).await?;
+            Store.Backup(&Destination).await?;
+            Store.Close().await;
+            println!("Backup created at {}", Destination.display());
         }
     }
     Ok(())
@@ -486,44 +552,44 @@ async fn execute() -> ArmillaryCore::Result<()> {
 
 #[cfg(test)]
 mod Tests {
-    use super::{Cli, GROUPS, failure, rootHelp};
+    use super::{Cli, CommandGroups, Failure, RootHelp};
     use ArmillaryCore::Fault;
     use clap::CommandFactory;
 
     #[test]
-    fn aStartFailureShowsItsCodeMessageAndEachParameter() {
+    fn AStartFailureShowsItsCodeMessageAndEachParameter() {
         assert_eq!(
-            failure(&Fault::new("store.locked", "Locked")),
+            Failure(&Fault::New("store.locked", "Locked")),
             "error: store.locked\n  Locked"
         );
-        let refused = Fault::new("platform.sandbox", "No sandbox")
-            .param("detail", "bwrap: no\nsecond line")
-            .param("uid", 1000);
+        let Refused = Fault::New("Platform.Sandbox", "No sandbox")
+            .Param("Detail", "bwrap: no\nsecond line")
+            .Param("Uid", 1000);
         assert_eq!(
-            failure(&refused),
+            Failure(&Refused),
             "error: platform.sandbox\n  No sandbox\n  detail  bwrap: no\n    second line\n  uid     1000"
         );
     }
     #[test]
-    fn rootHelpGroupsEveryCommandAndEveryOptionIsDescribed() {
-        let command = Cli::command();
-        let help = rootHelp(&command);
-        for sub in command.get_subcommands() {
-            let name = sub.get_name();
-            let groups = GROUPS
+    fn RootHelpGroupsEveryCommandAndEveryOptionIsDescribed() {
+        let Command = Cli::command();
+        let Help = RootHelp(&Command);
+        for Sub in Command.get_subcommands() {
+            let Name = Sub.get_name();
+            let Groups = CommandGroups
                 .iter()
-                .filter(|group| group.1.contains(&name))
+                .filter(|Group| Group.1.contains(&Name))
                 .count();
-            assert_eq!(groups, 1, "{name}");
-            let about = sub.get_about().unwrap().to_string();
-            assert!(help.contains(&format!("{name}  ")) && help.contains(&about));
-            let leaves: Vec<_> = sub.get_subcommands().collect();
-            for leaf in if leaves.is_empty() { vec![sub] } else { leaves } {
-                for argument in leaf.get_arguments() {
+            assert_eq!(Groups, 1, "{Name}");
+            let About = Sub.get_about().unwrap().to_string();
+            assert!(Help.contains(&format!("{Name}  ")) && Help.contains(&About));
+            let Leaves: Vec<_> = Sub.get_subcommands().collect();
+            for Leaf in if Leaves.is_empty() { vec![Sub] } else { Leaves } {
+                for Argument in Leaf.get_arguments() {
                     assert!(
-                        argument.get_help().is_some(),
-                        "{name} {}",
-                        argument.get_id()
+                        Argument.get_help().is_some(),
+                        "{Name} {}",
+                        Argument.get_id()
                     );
                 }
             }

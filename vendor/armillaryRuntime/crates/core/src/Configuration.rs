@@ -4,143 +4,240 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// The wire type a configuration of `kind` is validated against.
-pub fn wireType(kind: &str) -> Result<&'static str> {
+pub fn WireType(Kind: &str) -> Result<&'static str> {
     ArmillaryProtocol::ConfigurationKinds
         .iter()
-        .find(|(registered, _)| *registered == kind)
-        .map(|(_, wire)| *wire)
-        .ok_or_else(|| Fault::new("config.kind", "Unknown configuration kind"))
+        .find(|(Registered, _)| *Registered == Kind)
+        .map(|(_, Wire)| *Wire)
+        .ok_or_else(|| Fault::New("Config.Kind", "Unknown configuration kind"))
 }
 
 /// The instance as a binding that names `driver` sees it: a driver other than the
 /// instance driver serves the binding with the instance's endpoint, credential and
 /// capacity, without the instance parameters, which belong to the instance driver.
-pub fn bindingInstance(
-    mut instance: ArmillaryProtocol::BackendInstance,
-    driver: Option<&String>,
+pub fn BindingInstance(
+    mut Instance: ArmillaryProtocol::BackendInstance,
+    Driver: Option<&String>,
 ) -> ArmillaryProtocol::BackendInstance {
-    if let Some(driver) = driver.filter(|driver| **driver != instance.driver) {
-        instance.driver = driver.clone();
-        instance.parameters = serde_json::json!({});
+    if let Some(Driver) = Driver.filter(|Driver| **Driver != Instance.Driver) {
+        Instance.Driver = Driver.clone();
+        Instance.Parameters = serde_json::json!({});
     }
-    instance
+    Instance
 }
 
 /// Where a configuration of one kind names another: the referring kind, the
 /// field path with `*` for every entry of a map or list, and the kind named. A
 /// path ends at a version reference, whose ID is the name.
-const REFERENCES: &[(&str, &str, &str)] = &[
-    ("recipes", "/modelBinding", "bindings"),
-    ("recipes", "/modelRoute", "routes"),
-    ("recipes", "/modelBindings/*", "bindings"),
-    ("recipes", "/modelRoutes/*/modelBinding", "bindings"),
-    ("recipes", "/modelRoutes/*/route", "routes"),
-    ("recipes", "/capabilityBindings/*", "capabilityBindings"),
-    ("recipes", "/workflowBindings/*", "workflows"),
-    ("recipes", "/skillBindings/*", "skills"),
-    ("recipes", "/prompts/*/reference", "prompts"),
-    ("recipes", "/agents/bindings/*", "agents"),
-    ("recipes", "/memory/bindings/*/space", "memorySpaces"),
+const References: &[(&str, &str, &str)] = &[
+    ("Recipes", "/ModelBinding", "Bindings"),
+    ("Recipes", "/ModelRoute", "Routes"),
+    ("Recipes", "/ModelBindings/*", "Bindings"),
+    ("Recipes", "/ModelRoutes/*/ModelBinding", "Bindings"),
+    ("Recipes", "/ModelRoutes/*/Route", "Routes"),
+    ("Recipes", "/CapabilityBindings/*", "CapabilityBindings"),
+    ("Recipes", "/WorkflowBindings/*", "Workflows"),
+    ("Recipes", "/SkillBindings/*", "Skills"),
+    ("Recipes", "/Prompts/*/Reference", "Prompts"),
+    ("Recipes", "/Agents/Bindings/*", "Agents"),
+    ("Recipes", "/Memory/Bindings/*/Space", "MemorySpaces"),
     (
-        "recipes",
-        "/sourceMemory/bindings/*/archive",
-        "memoryArchives",
+        "Recipes",
+        "/SourceMemory/Bindings/*/Archive",
+        "MemoryArchives",
     ),
     (
-        "recipes",
-        "/sourceMemory/bindings/*/recall/plan/rerank",
-        "capabilityBindings",
+        "Recipes",
+        "/SourceMemory/Bindings/*/Recall/Plan/Rerank",
+        "CapabilityBindings",
     ),
-    ("recipes", "/research/search/*", "searchRecipes"),
-    ("recipes", "/research/fetchScope", "researchScopes"),
-    ("agents", "/modelBinding", "bindings"),
-    ("agents", "/modelRoute", "routes"),
-    ("agents", "/prompt/reference", "prompts"),
-    ("agents", "/sourceMemoryPrompt/reference", "prompts"),
+    ("Recipes", "/Research/Search/*", "SearchRecipes"),
+    ("Recipes", "/Research/FetchScope", "ResearchScopes"),
+    ("Agents", "/ModelBinding", "Bindings"),
+    ("Agents", "/ModelRoute", "Routes"),
+    ("Agents", "/Prompt/Reference", "Prompts"),
+    ("Agents", "/SourceMemoryPrompt/Reference", "Prompts"),
     (
-        "agents",
-        "/sourceMemory/bindings/*/archive",
-        "memoryArchives",
+        "Agents",
+        "/SourceMemory/Bindings/*/Archive",
+        "MemoryArchives",
     ),
     (
-        "agents",
-        "/sourceMemory/bindings/*/recall/plan/rerank",
-        "capabilityBindings",
+        "Agents",
+        "/SourceMemory/Bindings/*/Recall/Plan/Rerank",
+        "CapabilityBindings",
     ),
-    ("bindings", "/instance", "instances"),
-    ("bindings", "/recipe/candidateSelection/binding", "bindings"),
-    ("bindings", "/recipe/candidateSelection/prompt", "prompts"),
-    ("capabilityBindings", "/capability", "capabilities"),
-    ("capabilityBindings", "/instance", "instances"),
+    ("Bindings", "/Instance", "Instances"),
+    ("Bindings", "/Recipe/CandidateSelection/Binding", "Bindings"),
+    ("Bindings", "/Recipe/CandidateSelection/Prompt", "Prompts"),
+    ("CapabilityBindings", "/Capability", "Capabilities"),
+    ("CapabilityBindings", "/Instance", "Instances"),
     (
-        "memoryArchives",
-        "/index/embedding/binding",
-        "capabilityBindings",
+        "MemoryArchives",
+        "/Index/Embedding/Binding",
+        "CapabilityBindings",
     ),
-    ("searchRecipes", "/instance", "searchInstances"),
-    ("searchInstances", "/scope", "researchScopes"),
+    ("SearchRecipes", "/Instance", "SearchInstances"),
+    ("SearchInstances", "/Scope", "ResearchScopes"),
+    ("Recipes", "/Compaction/SummaryRoute", "Routes"),
+    (
+        "CapabilityBindings",
+        "/Parameters/Embedding",
+        "CapabilityBindings",
+    ),
+    (
+        "CapabilityBindings",
+        "/Parameters/Rerank",
+        "CapabilityBindings",
+    ),
 ];
 
+/// Where a gateway configuration names another configuration, under the
+/// `value` of its stored document. A route candidate's target names the kind
+/// of its target.
+const GatewayReferences: &[(&str, &str, &str)] = &[
+    ("Routes", "/Value/Policy", "Policies"),
+    (
+        "Routes",
+        "/Value/Candidates/*/Target/Capability",
+        "Capabilities",
+    ),
+    ("Consumers", "/Value/Route", "Routes"),
+    ("InstancePolicies", "/Value/Instance", "Instances"),
+    ("InstancePolicies", "/Value/QuotaGroup", "Quotas"),
+    ("Prices", "/Value/Instance", "Instances"),
+];
+
+/// Every reference in `Body`, a configuration of `Kind`: its JSON pointer and
+/// the kind it names. A recipe family's root and branches hold recipe fields;
+/// a gateway configuration is its stored document with `kind` and `value`.
+pub fn ReferenceSites(Kind: &str, Body: &Value) -> Vec<(String, &'static str)> {
+    let mut Sites = Vec::new();
+    let mut Add =
+        |Table: &[(&str, &str, &'static str)], Referring: &str, Prefix: &str, Value: &Value| {
+            for (_, Path, Named) in Table.iter().filter(|(From, _, _)| *From == Referring) {
+                let mut Found = Vec::new();
+                Follow(
+                    Value,
+                    Path.trim_start_matches('/').split('/'),
+                    String::new(),
+                    &mut Found,
+                );
+                Sites.extend(
+                    Found
+                        .into_iter()
+                        .map(|Pointer| (format!("{Prefix}{Pointer}"), *Named)),
+                );
+            }
+        };
+    match Kind {
+        "RecipeFamilies" => {
+            Add(References, "Recipes", "/Root", &Body["Root"]);
+            for (Name, Branch) in Body["Branches"].as_object().into_iter().flatten() {
+                let Name = Name.replace('~', "~0").replace('/', "~1");
+                Add(References, "Recipes", &format!("/Branches/{Name}"), Branch);
+            }
+        }
+        _ => {
+            Add(References, Kind, "", Body);
+            Add(GatewayReferences, Kind, "", Body);
+        }
+    }
+    if Kind == "Routes" {
+        for (Index, Candidate) in Body["Value"]["Candidates"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let Named = match Candidate["Target"]["Kind"].as_str() {
+                Some("Model") => "Bindings",
+                Some("Capability") => "CapabilityBindings",
+                Some("Instance") => "Instances",
+                _ => continue,
+            };
+            Sites.push((format!("/Value/Candidates/{Index}/Target/Reference"), Named));
+        }
+    }
+    Sites.retain(|(Pointer, _)| {
+        Body.pointer(Pointer)
+            .is_some_and(|Reference| Reference["Id"].is_string())
+    });
+    Sites
+}
+
+/// Removes the revision of every reference in `Body`: a configuration names
+/// another by ID. Returns whether anything changed.
+pub fn StripRevisions(Kind: &str, Body: &mut Value) -> bool {
+    let mut Changed = false;
+    for (Pointer, _) in ReferenceSites(Kind, Body) {
+        if let Some(Reference) = Body.pointer_mut(&Pointer).and_then(Value::as_object_mut) {
+            Changed |= Reference.remove("Revision").is_some();
+        }
+    }
+    Changed
+}
+
 /// The kinds whose configurations can name a configuration of `kind`.
-pub fn referringKinds(kind: &str) -> BTreeSet<&'static str> {
-    REFERENCES
+pub fn ReferringKinds(Kind: &str) -> BTreeSet<&'static str> {
+    References
         .iter()
-        .filter(|(_, _, named)| *named == kind)
-        .map(|(referring, _, _)| *referring)
+        .filter(|(_, _, Named)| *Named == Kind)
+        .map(|(Referring, _, _)| *Referring)
         .collect()
 }
 
 /// Whether `body`, a configuration of `referring`, names the configuration
 /// `id` of `kind`.
-pub fn names(referring: &str, body: &Value, kind: &str, id: &str) -> bool {
-    referencePaths(referring, body, kind).iter().any(|path| {
-        body.pointer(path)
-            .is_some_and(|reference| reference["id"].as_str() == Some(id))
+pub fn Names(Referring: &str, Body: &Value, Kind: &str, Id: &str) -> bool {
+    ReferencePaths(Referring, Body, Kind).iter().any(|Path| {
+        Body.pointer(Path)
+            .is_some_and(|Reference| Reference["Id"].as_str() == Some(Id))
     })
 }
 
 /// JSON pointers to the references declared by this configuration kind.
-pub fn referencePaths(referring: &str, body: &Value, kind: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for (_, path, _) in REFERENCES
+pub fn ReferencePaths(Referring: &str, Body: &Value, Kind: &str) -> Vec<String> {
+    let mut Found = Vec::new();
+    for (_, Path, _) in References
         .iter()
-        .filter(|(from, _, named)| *from == referring && *named == kind)
+        .filter(|(From, _, Named)| *From == Referring && *Named == Kind)
     {
-        follow(
-            body,
-            path.trim_start_matches('/').split('/'),
+        Follow(
+            Body,
+            Path.trim_start_matches('/').split('/'),
             String::new(),
-            &mut found,
+            &mut Found,
         );
     }
-    found
+    Found
 }
 
-fn follow<'p>(
-    value: &Value,
-    mut path: impl Iterator<Item = &'p str> + Clone,
-    pointer: String,
-    found: &mut Vec<String>,
+fn Follow<'p>(
+    Value: &Value,
+    mut Path: impl Iterator<Item = &'p str> + Clone,
+    Pointer: String,
+    Found: &mut Vec<String>,
 ) {
-    let Some(step) = path.next() else {
-        found.push(pointer);
+    let Some(Step) = Path.next() else {
+        Found.push(Pointer);
         return;
     };
-    match (step, value) {
-        ("*", Value::Object(entries)) => {
-            for (key, entry) in entries {
-                let key = key.replace('~', "~0").replace('/', "~1");
-                follow(entry, path.clone(), format!("{pointer}/{key}"), found);
+    match (Step, Value) {
+        ("*", Value::Object(Entries)) => {
+            for (Key, Entry) in Entries {
+                let Key = Key.replace('~', "~0").replace('/', "~1");
+                Follow(Entry, Path.clone(), format!("{Pointer}/{Key}"), Found);
             }
         }
-        ("*", Value::Array(entries)) => {
-            for (index, entry) in entries.iter().enumerate() {
-                follow(entry, path.clone(), format!("{pointer}/{index}"), found);
+        ("*", Value::Array(Entries)) => {
+            for (Index, Entry) in Entries.iter().enumerate() {
+                Follow(Entry, Path.clone(), format!("{Pointer}/{Index}"), Found);
             }
         }
-        (field, Value::Object(entries)) => {
-            if let Some(entry) = entries.get(field) {
-                follow(entry, path, format!("{pointer}/{field}"), found);
+        (Field, Value::Object(Entries)) => {
+            if let Some(Entry) = Entries.get(Field) {
+                Follow(Entry, Path, format!("{Pointer}/{Field}"), Found);
             }
         }
         _ => {}
@@ -152,47 +249,91 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn aKindResolvesToItsRegisteredWireType() {
-        assert_eq!(wireType("instances").unwrap(), "BackendInstance");
-        assert_eq!(wireType("searchRecipes").unwrap(), "WebSearchRecipe");
-        assert_eq!(wireType("sessions").unwrap_err().code, "config.kind");
+    fn AKindResolvesToItsRegisteredWireType() {
+        assert_eq!(WireType("Instances").unwrap(), "BackendInstance");
+        assert_eq!(WireType("SearchRecipes").unwrap(), "WebSearchRecipe");
+        assert_eq!(WireType("sessions").unwrap_err().Code, "Config.Kind");
     }
 
     #[test]
-    fn aRecipeNamesItsBindingsByKind() {
-        let recipe = serde_json::json!({
-            "id": "Esmeralda",
-            "modelBinding": {"id": "Esmeralda", "revision": 2},
-            "modelRoutes": [{"modelBinding": {"id": "Flash", "revision": 1}}],
-            "capabilityBindings": {"ocr": {"id": "OCR", "revision": 1}},
-            "sourceMemory": {"bindings": {"notes": {
-                "archive": {"id": "Notes", "revision": 1},
-                "recall": {"plan": {"rerank": {"id": "Rerank", "revision": 1}}}
+    fn ARecipeNamesItsBindingsByKind() {
+        let Recipe = serde_json::json!({
+            "Id": "Esmeralda",
+            "ModelBinding": {"Id": "Esmeralda", "Revision": 2},
+            "ModelRoutes": [{"ModelBinding": {"Id": "Flash", "Revision": 1}}],
+            "CapabilityBindings": {"ocr": {"Id": "OCR", "Revision": 1}},
+            "SourceMemory": {"Bindings": {"Notes": {
+                "Archive": {"Id": "Notes", "Revision": 1},
+                "Recall": {"Plan": {"Rerank": {"Id": "Rerank", "Revision": 1}}}
             }}}
         });
-        assert!(names("recipes", &recipe, "bindings", "Esmeralda"));
-        assert!(names("recipes", &recipe, "bindings", "Flash"));
-        assert!(names("recipes", &recipe, "capabilityBindings", "OCR"));
-        assert!(names("recipes", &recipe, "capabilityBindings", "Rerank"));
-        assert!(!names(
-            "recipes",
-            &recipe,
-            "capabilityBindings",
+        assert!(Names("Recipes", &Recipe, "Bindings", "Esmeralda"));
+        assert!(Names("Recipes", &Recipe, "Bindings", "Flash"));
+        assert!(Names("Recipes", &Recipe, "CapabilityBindings", "OCR"));
+        assert!(Names("Recipes", &Recipe, "CapabilityBindings", "Rerank"));
+        assert!(!Names(
+            "Recipes",
+            &Recipe,
+            "CapabilityBindings",
             "Esmeralda"
         ));
-        assert!(!names("recipes", &recipe, "prompts", "Esmeralda"));
-        assert!(!names("recipes", &recipe, "bindings", "OCR"));
+        assert!(!Names("Recipes", &Recipe, "Prompts", "Esmeralda"));
+        assert!(!Names("Recipes", &Recipe, "Bindings", "OCR"));
     }
 
     #[test]
-    fn bindingsAndInstancesHaveTheirReferringKinds() {
+    fn PublicationKeepsReferencesByIdOnly() {
+        let mut Family = serde_json::json!({
+            "Id": "Model", "Revision": 3,
+            "Root": {"ModelRoute": {"Id": "Model-Haiku", "Revision": 10},
+                     "Prompts": {"System": {"Mode": "Reference", "Reference": {"Id": "System", "Revision": 2, "Language": "en"}}}},
+            "Branches": {"Opus": {"ModelRoute": {"Id": "Model-Opus", "Revision": 9}}}
+        });
+        assert!(StripRevisions("RecipeFamilies", &mut Family));
+        assert_eq!(Family["Revision"], 3);
         assert_eq!(
-            referringKinds("instances"),
-            BTreeSet::from(["bindings", "capabilityBindings"])
+            Family["Root"]["ModelRoute"],
+            serde_json::json!({"Id": "Model-Haiku"})
         );
         assert_eq!(
-            referringKinds("bindings"),
-            BTreeSet::from(["recipes", "agents", "bindings"])
+            Family["Root"]["Prompts"]["System"]["Reference"],
+            serde_json::json!({"Id": "System", "Language": "en"})
+        );
+        assert_eq!(
+            Family["Branches"]["Opus"]["ModelRoute"],
+            serde_json::json!({"Id": "Model-Opus"})
+        );
+        let mut Route = serde_json::json!({"Kind": "Routes", "Value": {"Id": "R", "Revision": 2,
+            "Policy": {"Id": "P", "Revision": 1},
+            "Candidates": [{"Id": "a", "Target": {"Kind": "Model", "Reference": {"Id": "B", "Revision": 4}}}]}});
+        assert!(StripRevisions("Routes", &mut Route));
+        assert_eq!(Route["Value"]["Policy"], serde_json::json!({"Id": "P"}));
+        assert_eq!(
+            Route["Value"]["Candidates"][0]["Target"]["Reference"],
+            serde_json::json!({"Id": "B"})
+        );
+        assert_eq!(
+            ReferenceSites("Routes", &Route),
+            vec![
+                ("/Value/Policy".to_owned(), "Policies"),
+                (
+                    "/Value/Candidates/0/Target/Reference".to_owned(),
+                    "Bindings"
+                )
+            ]
+        );
+        assert!(!StripRevisions("Routes", &mut Route));
+    }
+
+    #[test]
+    fn BindingsAndInstancesHaveTheirReferringKinds() {
+        assert_eq!(
+            ReferringKinds("Instances"),
+            BTreeSet::from(["Bindings", "CapabilityBindings"])
+        );
+        assert_eq!(
+            ReferringKinds("Bindings"),
+            BTreeSet::from(["Recipes", "Agents", "Bindings"])
         );
     }
 }

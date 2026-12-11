@@ -1,7 +1,8 @@
 use ArmillaryCore::Research::{WebDocumentReader, WebSearchProvider};
 use ArmillaryDrivers::Research::{
-    BraveSearch, PageReader, SearxngSearch,
+    BraveSearch,
     Network::{Egress, EgressMode},
+    PageReader, SearxngSearch,
 };
 use ArmillaryProtocol::{ResearchScope, ResearchSearchRequest, ResolvedWebSearch};
 use serde_json::{Value, json};
@@ -15,9 +16,9 @@ use tokio_util::sync::CancellationToken;
 struct RejectDispatch(std::sync::atomic::AtomicUsize);
 #[async_trait::async_trait]
 impl ArmillaryCore::Research::DispatchGuard for RejectDispatch {
-    async fn beforeSend(&self) -> ArmillaryCore::Result<()> {
+    async fn BeforeSend(&self) -> ArmillaryCore::Result<()> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Err(ArmillaryCore::Fault::new(
+        Err(ArmillaryCore::Fault::New(
             "test.authority",
             "Execution was revoked",
         ))
@@ -25,255 +26,255 @@ impl ArmillaryCore::Research::DispatchGuard for RejectDispatch {
 }
 
 #[tokio::test]
-async fn researchChecksAuthorityAfterDestinationPreflightButBeforeOriginHttpBytes() {
+async fn ResearchChecksAuthorityAfterDestinationPreflightButBeforeOriginHttpBytes() {
     use std::{sync::atomic::Ordering, time::Duration};
-    let (listener, url) = endpoint().await;
-    let provider = SearxngSearch::new(&egress(), Default::default()).unwrap();
-    let mut selected = binding(&url);
-    let guard = RejectDispatch(Default::default());
-    selected.scope.allowedOrigins.clear();
+    let (Listener, Url) = Endpoint().await;
+    let Provider = SearxngSearch::New(&Egress(), Default::default()).unwrap();
+    let mut Selected = Binding(&Url);
+    let Guard = RejectDispatch(Default::default());
+    Selected.Scope.AllowedOrigins.clear();
     assert!(
-        provider
-            .searchWithDispatch(
-                &selected,
-                &input(json!({})),
+        Provider
+            .SearchWithDispatch(
+                &Selected,
+                &Input(json!({})),
                 &CancellationToken::new(),
-                &guard
+                &Guard
             )
             .await
             .is_err()
     );
-    assert_eq!(guard.0.load(Ordering::SeqCst), 0);
-    let peer = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let mut bytes = Vec::new();
-        tokio::time::timeout(Duration::from_secs(2), socket.read_to_end(&mut bytes))
+    assert_eq!(Guard.0.load(Ordering::SeqCst), 0);
+    let Peer = tokio::spawn(async move {
+        let (mut Socket, _) = Listener.accept().await.unwrap();
+        let mut Bytes = Vec::new();
+        tokio::time::timeout(Duration::from_secs(2), Socket.read_to_end(&mut Bytes))
             .await
             .unwrap()
             .unwrap();
-        assert!(bytes.is_empty(), "Revoked execution sent an origin request");
+        assert!(Bytes.is_empty(), "Revoked execution sent an origin request");
     });
-    let error = provider
-        .searchWithDispatch(
-            &binding(&url),
-            &input(json!({})),
+    let Error = Provider
+        .SearchWithDispatch(
+            &Binding(&Url),
+            &Input(json!({})),
             &CancellationToken::new(),
-            &guard,
+            &Guard,
         )
         .await
         .err()
         .unwrap();
-    assert_eq!(error.code, "test.authority");
-    assert_eq!(guard.0.load(Ordering::SeqCst), 1);
-    peer.await.unwrap();
+    assert_eq!(Error.Code, "test.authority");
+    assert_eq!(Guard.0.load(Ordering::SeqCst), 1);
+    Peer.await.unwrap();
 }
 
-fn egress() -> BTreeMap<String, Egress> {
+fn Egress() -> BTreeMap<String, Egress> {
     BTreeMap::from([(
         "internal".into(),
         Egress {
-            mode: EgressMode::Direct,
-            proxyEndpoint: None,
-            proxySecretRef: None,
-            resolver: None,
+            Mode: EgressMode::Direct,
+            ProxyEndpoint: None,
+            ProxySecretRef: None,
+            Resolver: None,
         },
     )])
 }
-fn scope(endpoint: &str) -> ResearchScope {
-    let url = reqwest::Url::parse(endpoint).unwrap();
-    serde_json::from_value(json!({"id":"scope","revision":1,"publicWeb":false,"allowedOrigins":[url.origin().ascii_serialization()],"allowedPorts":[url.port_or_known_default().unwrap()],"egressRef":"internal","maxRedirects":3,"timeoutMs":2000,"maxWireBytes":1048576,"maxDecodedBytes":1048576,"maxTextBytes":1024})).unwrap()
+fn Scope(Endpoint: &str) -> ResearchScope {
+    let Url = reqwest::Url::parse(Endpoint).unwrap();
+    serde_json::from_value(json!({"id":"scope","revision":1,"publicWeb":false,"allowedOrigins":[Url.origin().ascii_serialization()],"allowedPorts":[Url.port_or_known_default().unwrap()],"egressRef":"internal","maxRedirects":3,"timeoutMs":2000,"maxWireBytes":1048576,"maxDecodedBytes":1048576,"maxTextBytes":1024})).unwrap()
 }
-fn binding(endpoint: &str) -> ResolvedWebSearch {
-    serde_json::from_value(json!({"recipe":{"id":"web","revision":1,"instance":{"id":"local","revision":1},"nativeParameters":{"query":{"engines":"google,bing","language":"zh-CN","safesearch":1}},"allowedOverrides":["/query/pageno","/query/time_range"],"allowedDomains":[],"blockedDomains":[],"maxResults":20},"instance":{"id":"local","revision":1,"provider":"searxng","endpoint":endpoint,"scope":{"id":"scope","revision":1},"maxConcurrency":2},"scope":scope(endpoint)})).unwrap()
+fn Binding(Endpoint: &str) -> ResolvedWebSearch {
+    serde_json::from_value(json!({"recipe":{"id":"web","revision":1,"instance":{"id":"local","revision":1},"nativeParameters":{"query":{"engines":"google,bing","language":"zh-CN","safesearch":1}},"allowedOverrides":["/query/pageno","/query/time_range"],"allowedDomains":[],"blockedDomains":[],"maxResults":20},"instance":{"id":"local","revision":1,"provider":"searxng","endpoint":Endpoint,"scope":{"id":"scope","revision":1},"maxConcurrency":2},"scope":Scope(Endpoint)})).unwrap()
 }
-async fn readHead(socket: &mut tokio::net::TcpStream) -> String {
-    let mut bytes = Vec::new();
-    while !bytes.ends_with(b"\r\n\r\n") {
-        bytes.push(socket.read_u8().await.unwrap());
+async fn ReadHead(Socket: &mut tokio::net::TcpStream) -> String {
+    let mut Bytes = Vec::new();
+    while !Bytes.ends_with(b"\r\n\r\n") {
+        Bytes.push(Socket.read_u8().await.unwrap());
     }
-    String::from_utf8(bytes).unwrap()
+    String::from_utf8(Bytes).unwrap()
 }
-async fn endpoint() -> (TcpListener, String) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/search", listener.local_addr().unwrap());
-    (listener, url)
+async fn Endpoint() -> (TcpListener, String) {
+    let Listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Url = format!("http://{}/search", Listener.local_addr().unwrap());
+    (Listener, Url)
 }
-fn input(overrides: Value) -> ResearchSearchRequest {
+fn Input(Overrides: Value) -> ResearchSearchRequest {
     serde_json::from_value(
-        json!({"binding":"web","query":"Rust async","nativeOverrides":overrides}),
+        json!({"binding":"web","query":"Rust async","nativeOverrides":Overrides}),
     )
     .unwrap()
 }
 
 #[tokio::test]
-async fn researchDeadlineIncludesConcurrencyWaitWithoutDispatchingAnotherRequest() {
+async fn ResearchDeadlineIncludesConcurrencyWaitWithoutDispatchingAnotherRequest() {
     use std::{sync::Arc, time::Duration};
-    let (listener, url) = endpoint().await;
-    let provider = Arc::new(SearxngSearch::new(&egress(), Default::default()).unwrap());
-    let mut first = binding(&url);
-    first.instance.maxConcurrency = 1;
-    first.scope.timeoutMs = 5000;
-    let cancel = CancellationToken::new();
-    let task = tokio::spawn({
-        let provider = provider.clone();
-        let cancel = cancel.clone();
-        let first = first.clone();
-        async move { provider.search(&first, &input(json!({})), &cancel).await }
+    let (Listener, Url) = Endpoint().await;
+    let Provider = Arc::new(SearxngSearch::New(&Egress(), Default::default()).unwrap());
+    let mut First = Binding(&Url);
+    First.Instance.MaxConcurrency = 1;
+    First.Scope.TimeoutMs = 5000;
+    let Cancel = CancellationToken::new();
+    let Task = tokio::spawn({
+        let Provider = Provider.clone();
+        let Cancel = Cancel.clone();
+        let First = First.clone();
+        async move { Provider.Search(&First, &Input(json!({})), &Cancel).await }
     });
-    let (mut socket, _) = tokio::time::timeout(Duration::from_secs(2), listener.accept())
+    let (mut Socket, _) = tokio::time::timeout(Duration::from_secs(2), Listener.accept())
         .await
         .unwrap()
         .unwrap();
-    readHead(&mut socket).await;
-    let mut queued = first;
-    queued.scope.timeoutMs = 100;
-    let result = provider
-        .search(&queued, &input(json!({})), &CancellationToken::new())
+    ReadHead(&mut Socket).await;
+    let mut Queued = First;
+    Queued.Scope.TimeoutMs = 100;
+    let Result = Provider
+        .Search(&Queued, &Input(json!({})), &CancellationToken::new())
         .await;
-    assert_eq!(result.err().unwrap().code, "research.timeout");
+    assert_eq!(Result.err().unwrap().Code, "Research.Timeout");
     assert!(
-        tokio::time::timeout(Duration::from_millis(30), listener.accept())
+        tokio::time::timeout(Duration::from_millis(30), Listener.accept())
             .await
             .is_err()
     );
-    cancel.cancel();
+    Cancel.cancel();
     assert_eq!(
-        task.await.unwrap().err().unwrap().code,
-        "research.cancelled"
+        Task.await.unwrap().err().unwrap().Code,
+        "Research.Cancelled"
     );
     // Dropping the timed out waiter and cancelled active call releases capacity.
-    let finalCall = tokio::spawn({
-        let provider = provider.clone();
+    let FinalCall = tokio::spawn({
+        let Provider = Provider.clone();
         async move {
-            provider
-                .search(&queued, &input(json!({})), &CancellationToken::new())
+            Provider
+                .Search(&Queued, &Input(json!({})), &CancellationToken::new())
                 .await
         }
     });
-    let (mut socket, _) = tokio::time::timeout(Duration::from_secs(1), listener.accept())
+    let (mut Socket, _) = tokio::time::timeout(Duration::from_secs(1), Listener.accept())
         .await
         .unwrap()
         .unwrap();
-    readHead(&mut socket).await;
-    socket
+    ReadHead(&mut Socket).await;
+    Socket
         .write_all(
             b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\n{\"results\":[]}",
         )
         .await
         .unwrap();
-    assert!(finalCall.await.unwrap().is_ok());
+    assert!(FinalCall.await.unwrap().is_ok());
 }
 
 #[tokio::test]
-async fn researchSearxngPreservesNativeParametersPartialErrorsAndOriginalResponse() {
-    let (listener, url) = endpoint().await;
-    let data = json!({"results":[{"title":"Rust","url":"https://www.rust-lang.org/learn#async","content":"Learn Rust","score":1.2,"engines":["bing"]},{"title":"Other","url":"https://rust-lang.org.evil.test/","content":"excluded"}],"unresponsive_engines":[["google","timeout"]],"future_field":{"retained":true}});
-    let body = serde_json::to_vec(&data).unwrap();
-    let expected = body.clone();
-    let server = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let head = readHead(&mut socket).await;
-        let path = head.split_whitespace().nth(1).unwrap();
-        let url = reqwest::Url::parse(&format!("http://localhost{path}")).unwrap();
-        let query = url.query_pairs().into_owned().collect::<BTreeMap<_, _>>();
-        assert_eq!(query["q"], "Rust async");
-        assert_eq!(query["engines"], "google,bing");
-        assert_eq!(query["pageno"], "2");
-        assert_eq!(query["time_range"], "month");
-        assert_eq!(query["format"], "json");
-        assert_eq!(query["future_native"], "kept");
-        socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",body.len()).as_bytes()).await.unwrap();
-        socket.write_all(&body).await.unwrap();
+async fn ResearchSearxngPreservesNativeParametersPartialErrorsAndOriginalResponse() {
+    let (Listener, Url) = Endpoint().await;
+    let Data = json!({"results":[{"title":"Rust","url":"https://www.rust-lang.org/learn#async","content":"Learn Rust","score":1.2,"engines":["bing"]},{"title":"Other","url":"https://rust-lang.org.evil.test/","content":"excluded"}],"unresponsive_engines":[["google","timeout"]],"future_field":{"retained":true}});
+    let Body = serde_json::to_vec(&Data).unwrap();
+    let Expected = Body.clone();
+    let Server = tokio::spawn(async move {
+        let (mut Socket, _) = Listener.accept().await.unwrap();
+        let Head = ReadHead(&mut Socket).await;
+        let Path = Head.split_whitespace().nth(1).unwrap();
+        let Url = reqwest::Url::parse(&format!("http://localhost{Path}")).unwrap();
+        let Query = Url.query_pairs().into_owned().collect::<BTreeMap<_, _>>();
+        assert_eq!(Query["q"], "Rust async");
+        assert_eq!(Query["engines"], "google,bing");
+        assert_eq!(Query["pageno"], "2");
+        assert_eq!(Query["time_range"], "month");
+        assert_eq!(Query["format"], "json");
+        assert_eq!(Query["future_native"], "kept");
+        Socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",Body.len()).as_bytes()).await.unwrap();
+        Socket.write_all(&Body).await.unwrap();
     });
-    let provider = SearxngSearch::new(&egress(), BTreeMap::new()).unwrap();
-    let mut binding = binding(&url);
-    binding.recipe.allowedDomains = vec!["rust-lang.org".into()];
-    binding.recipe.nativeParameters.get_mut("query").unwrap()["future_native"] = json!("kept");
-    let result = provider
-        .search(
-            &binding,
-            &input(json!({"query":{"pageno":2,"time_range":"month"}})),
+    let Provider = SearxngSearch::New(&Egress(), BTreeMap::new()).unwrap();
+    let mut Binding = Binding(&Url);
+    Binding.Recipe.AllowedDomains = vec!["rust-lang.org".into()];
+    Binding.Recipe.NativeParameters.get_mut("query").unwrap()["future_native"] = json!("kept");
+    let Result = Provider
+        .Search(
+            &Binding,
+            &Input(json!({"query":{"pageno":2,"time_range":"month"}})),
             &CancellationToken::new(),
         )
         .await
         .unwrap();
-    assert_eq!(result.results.len(), 1);
-    assert_eq!(result.results[0].nativeIndex, 0);
-    assert!(result.results[0].url.ends_with("#async"));
+    assert_eq!(Result.Results.len(), 1);
+    assert_eq!(Result.Results[0].NativeIndex, 0);
+    assert!(Result.Results[0].Url.ends_with("#async"));
     assert_eq!(
-        result.partialErrors,
-        data["unresponsive_engines"].as_array().unwrap().clone()
+        Result.PartialErrors,
+        Data["unresponsive_engines"].as_array().unwrap().clone()
     );
-    assert_eq!(result.native, expected);
-    assert!(!result.truncated);
-    server.await.unwrap();
+    assert_eq!(Result.Native, Expected);
+    assert!(!Result.Truncated);
+    Server.await.unwrap();
 }
 #[tokio::test]
-async fn researchPreflightDeniesUnboundOverridesAndCredentialsBeforeNetwork() {
-    let (listener, url) = endpoint().await;
-    let provider = SearxngSearch::new(&egress(), BTreeMap::new()).unwrap();
-    let config = binding(&url);
-    for overrides in [
+async fn ResearchPreflightDeniesUnboundOverridesAndCredentialsBeforeNetwork() {
+    let (Listener, Url) = Endpoint().await;
+    let Provider = SearxngSearch::New(&Egress(), BTreeMap::new()).unwrap();
+    let Config = Binding(&Url);
+    for Overrides in [
         json!({"query":{"engines":"unauthorized"}}),
         json!({"headers":{"authorization":"secret"}}),
         json!({"endpoint":"http://127.0.0.1/"}),
     ] {
         assert!(
-            provider
-                .search(&config, &input(overrides), &CancellationToken::new())
+            Provider
+                .Search(&Config, &Input(Overrides), &CancellationToken::new())
                 .await
                 .is_err()
         );
     }
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(50), listener.accept())
+        tokio::time::timeout(std::time::Duration::from_millis(50), Listener.accept())
             .await
             .is_err()
     );
-    let mut changed = config;
-    changed.instance.revision = 2;
-    assert!(provider.validate(&changed).is_err());
+    let mut Changed = Config;
+    Changed.Instance.Revision = 2;
+    assert!(Provider.Validate(&Changed).is_err());
 }
 #[tokio::test]
-async fn researchProviderRedirectNeverForwardsCredentials() {
-    let (listener, url) = endpoint().await;
-    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let destination = target.local_addr().unwrap();
-    let file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(file.path(), "private-search-token").unwrap();
-    let server = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let head = readHead(&mut socket).await;
-        assert!(head.contains("Bearer private-search-token"));
-        socket.write_all(format!("HTTP/1.1 302 Found\r\nLocation: http://{destination}/capture\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.unwrap();
+async fn ResearchProviderRedirectNeverForwardsCredentials() {
+    let (Listener, Url) = Endpoint().await;
+    let Target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Destination = Target.local_addr().unwrap();
+    let File = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(File.path(), "private-search-token").unwrap();
+    let Server = tokio::spawn(async move {
+        let (mut Socket, _) = Listener.accept().await.unwrap();
+        let Head = ReadHead(&mut Socket).await;
+        assert!(Head.contains("Bearer private-search-token"));
+        Socket.write_all(format!("HTTP/1.1 302 Found\r\nLocation: http://{Destination}/capture\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.unwrap();
     });
-    let provider = SearxngSearch::new(
-        &egress(),
-        BTreeMap::from([("search-key".into(), file.path().into())]),
+    let Provider = SearxngSearch::New(
+        &Egress(),
+        BTreeMap::from([("search-key".into(), File.path().into())]),
     )
     .unwrap();
-    let mut config = binding(&url);
-    config.instance.secretRef = Some("search-key".into());
-    let error = provider
-        .search(&config, &input(json!({})), &CancellationToken::new())
+    let mut Config = Binding(&Url);
+    Config.Instance.SecretRef = Some("search-key".into());
+    let Error = Provider
+        .Search(&Config, &Input(json!({})), &CancellationToken::new())
         .await
         .err()
         .unwrap();
-    assert_eq!(error.code, "research.providerStatus");
-    assert!(!format!("{error:?}").contains("private-search-token"));
-    server.await.unwrap();
+    assert_eq!(Error.Code, "Research.ProviderStatus");
+    assert!(!format!("{Error:?}").contains("private-search-token"));
+    Server.await.unwrap();
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(50), target.accept())
+        tokio::time::timeout(std::time::Duration::from_millis(50), Target.accept())
             .await
             .is_err()
     );
 }
 #[test]
-fn researchBraveNativeFieldsBoundsAndExtensionPreservation() {
-    let provider = BraveSearch::new(&egress(), BTreeMap::new()).unwrap();
-    let params = json!({"query":{"q":"Rust","country":"US","search_lang":"en","ui_lang":"en-US","count":20,"offset":9,"safesearch":"strict","spellcheck":false,"freshness":"2026-01-01to2026-11-10","text_decorations":false,"result_filter":["web","news"],"units":"metric","goggles":["https://example.com/ranking"],"extra_snippets":true,"summary":true,"enable_rich_callback":true,"include_fetch_metadata":true,"operators":true,"operators_fallback":false,"future_native":"kept"},"headers":{"api-version":"2026-11-10","x-loc-lat":35.5,"x-loc-long":-120.5,"x-loc-timezone":"Asia/Shanghai","cache-control":"no-cache"}});
-    provider.validateParameters(&params).unwrap();
-    for (key, value) in [
+fn ResearchBraveNativeFieldsBoundsAndExtensionPreservation() {
+    let Provider = BraveSearch::New(&Egress(), BTreeMap::new()).unwrap();
+    let Params = json!({"query":{"q":"Rust","country":"US","search_lang":"en","ui_lang":"en-US","count":20,"offset":9,"safesearch":"strict","spellcheck":false,"freshness":"2026-01-01to2026-11-10","text_decorations":false,"result_filter":["web","news"],"units":"metric","goggles":["https://example.com/ranking"],"extra_snippets":true,"summary":true,"enable_rich_callback":true,"include_fetch_metadata":true,"operators":true,"operators_fallback":false,"future_native":"kept"},"headers":{"api-version":"2026-11-10","x-loc-lat":35.5,"x-loc-long":-120.5,"x-loc-timezone":"Asia/Shanghai","cache-control":"no-cache"}});
+    Provider.ValidateParameters(&Params).unwrap();
+    for (Key, Value) in [
         ("count", json!(21)),
         ("offset", json!(10)),
         ("spellcheck", json!("true")),
@@ -281,162 +282,162 @@ fn researchBraveNativeFieldsBoundsAndExtensionPreservation() {
         ("goggles", json!(["a", "b", "c", "d"])),
         ("q", json!("x".repeat(601))),
     ] {
-        let mut bad = params.clone();
-        bad["query"][key] = value;
-        assert!(provider.validateParameters(&bad).is_err(), "{key}");
+        let mut Bad = Params.clone();
+        Bad["query"][Key] = Value;
+        assert!(Provider.ValidateParameters(&Bad).is_err(), "{Key}");
     }
-    for (key, value) in [
+    for (Key, Value) in [
         ("authorization", json!("secret")),
         ("x-subscription-token", json!("secret")),
         ("host", json!("evil")),
         ("x-loc-lat", json!(91)),
         ("x-loc-city", json!("bad\r\nHeader: value")),
     ] {
-        let mut bad = params.clone();
-        bad["headers"][key] = value;
-        assert!(provider.validateParameters(&bad).is_err(), "{key}");
+        let mut Bad = Params.clone();
+        Bad["headers"][Key] = Value;
+        assert!(Provider.ValidateParameters(&Bad).is_err(), "{Key}");
     }
 }
 #[tokio::test]
-async fn researchPageRelativeRedirectAndEvidence() {
-    let (listener, url) = endpoint().await;
-    let server = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        readHead(&mut socket).await;
-        socket
+async fn ResearchPageRelativeRedirectAndEvidence() {
+    let (Listener, Url) = Endpoint().await;
+    let Server = tokio::spawn(async move {
+        let (mut Socket, _) = Listener.accept().await.unwrap();
+        ReadHead(&mut Socket).await;
+        Socket
             .write_all(
                 b"HTTP/1.1 302 Found\r\nLocation: /final#section\r\nContent-Length: 0\r\n\r\n",
             )
             .await
             .unwrap();
-        drop(socket);
-        let (mut socket, _) = listener.accept().await.unwrap();
+        drop(Socket);
+        let (mut Socket, _) = Listener.accept().await.unwrap();
         assert!(
-            readHead(&mut socket)
+            ReadHead(&mut Socket)
                 .await
                 .starts_with("GET /final HTTP/1.1")
         );
-        let body = b"<p>Original &amp; precise<script>ignored()</script>";
-        socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nETag: revision-one\r\nContent-Length: {}\r\n\r\n",body.len()).as_bytes()).await.unwrap();
-        socket.write_all(body).await.unwrap();
+        let Body = b"<p>Original &amp; precise<script>ignored()</script>";
+        Socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nETag: revision-one\r\nContent-Length: {}\r\n\r\n",Body.len()).as_bytes()).await.unwrap();
+        Socket.write_all(Body).await.unwrap();
     });
-    let result = PageReader::new(&egress(), BTreeMap::new())
+    let Result = PageReader::New(&Egress(), BTreeMap::new())
         .unwrap()
-        .read(&scope(&url), &url, &CancellationToken::new())
+        .Read(&Scope(&Url), &Url, &CancellationToken::new())
         .await
         .unwrap();
-    assert_eq!(result.hops.len(), 2);
-    assert_eq!(result.text, "Original & precise");
-    assert_eq!(result.etag, Some("revision-one".into()));
-    assert!(result.finalUrl.ends_with("/final"));
-    assert!(String::from_utf8(result.raw).unwrap().contains("ignored()"));
-    server.await.unwrap();
+    assert_eq!(Result.Hops.len(), 2);
+    assert_eq!(Result.Text, "Original & precise");
+    assert_eq!(Result.Etag, Some("revision-one".into()));
+    assert!(Result.FinalUrl.ends_with("/final"));
+    assert!(String::from_utf8(Result.Raw).unwrap().contains("ignored()"));
+    Server.await.unwrap();
 }
 #[tokio::test]
-async fn researchPagePrivateRedirectIsRejectedBeforeConnection() {
-    let (listener, url) = endpoint().await;
-    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let destination = target.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        readHead(&mut socket).await;
-        socket.write_all(format!("HTTP/1.1 302 Found\r\nLocation: http://{destination}/private\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.unwrap();
+async fn ResearchPagePrivateRedirectIsRejectedBeforeConnection() {
+    let (Listener, Url) = Endpoint().await;
+    let Target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Destination = Target.local_addr().unwrap();
+    let Server = tokio::spawn(async move {
+        let (mut Socket, _) = Listener.accept().await.unwrap();
+        ReadHead(&mut Socket).await;
+        Socket.write_all(format!("HTTP/1.1 302 Found\r\nLocation: http://{Destination}/private\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.unwrap();
     });
-    let mut scope = scope(&url);
-    scope.publicWeb = true;
-    scope.allowedPorts.push(destination.port() as u64);
-    let error = PageReader::new(&egress(), BTreeMap::new())
+    let mut Scope = Scope(&Url);
+    Scope.PublicWeb = true;
+    Scope.AllowedPorts.push(Destination.port() as u64);
+    let Error = PageReader::New(&Egress(), BTreeMap::new())
         .unwrap()
-        .read(&scope, &url, &CancellationToken::new())
+        .Read(&Scope, &Url, &CancellationToken::new())
         .await
         .err()
         .unwrap();
-    assert_eq!(error.code, "research.destination");
-    server.await.unwrap();
+    assert_eq!(Error.Code, "Research.Destination");
+    Server.await.unwrap();
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(50), target.accept())
+        tokio::time::timeout(std::time::Duration::from_millis(50), Target.accept())
             .await
             .is_err()
     );
 }
 
 #[tokio::test]
-async fn researchPageRedirectThatExhaustsTheByteAllowanceIsARedirectLimit() {
-    let (listener, url) = endpoint().await;
-    let server = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        readHead(&mut socket).await;
-        let body = vec![b'a'; 1500];
-        socket
+async fn ResearchPageRedirectThatExhaustsTheByteAllowanceIsARedirectLimit() {
+    let (Listener, Url) = Endpoint().await;
+    let Server = tokio::spawn(async move {
+        let (mut Socket, _) = Listener.accept().await.unwrap();
+        ReadHead(&mut Socket).await;
+        let Body = vec![b'a'; 1500];
+        Socket
             .write_all(
                 format!(
                     "HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: {}\r\n\r\n",
-                    body.len()
+                    Body.len()
                 )
                 .as_bytes(),
             )
             .await
             .unwrap();
-        socket.write_all(&body).await.unwrap();
+        Socket.write_all(&Body).await.unwrap();
     });
     // 548 bytes remain after the first hop: fewer than a request may carry.
-    let mut scope = scope(&url);
-    scope.maxWireBytes = 2048;
-    let error = PageReader::new(&egress(), BTreeMap::new())
+    let mut Scope = Scope(&Url);
+    Scope.MaxWireBytes = 2048;
+    let Error = PageReader::New(&Egress(), BTreeMap::new())
         .unwrap()
-        .read(&scope, &url, &CancellationToken::new())
+        .Read(&Scope, &Url, &CancellationToken::new())
         .await
         .err()
         .unwrap();
-    assert_eq!(error.code, "research.redirectLimit");
-    server.await.unwrap();
+    assert_eq!(Error.Code, "Research.RedirectLimit");
+    Server.await.unwrap();
 }
 
 #[test]
-fn builtInSearchProvidersAreOnePerServiceWithTheirOwnRulesAndCredentials() {
-    use ArmillaryDrivers::Research::builtIn;
-    let providers = builtIn(&egress(), &BTreeMap::new()).unwrap();
-    let ids: Vec<_> = providers
+fn BuiltInSearchProvidersAreOnePerServiceWithTheirOwnRulesAndCredentials() {
+    use ArmillaryDrivers::Research::BuiltIn;
+    let Providers = BuiltIn(&Egress(), &BTreeMap::new()).unwrap();
+    let Ids: Vec<_> = Providers
         .iter()
-        .map(|provider| provider.id().to_owned())
+        .map(|Provider| Provider.Id().to_owned())
         .collect();
-    assert_eq!(ids, ["searxng", "braveWeb"]);
-    let schema = |id: &str| {
-        providers
+    assert_eq!(Ids, ["searxng", "braveWeb"]);
+    let Schema = |Id: &str| {
+        Providers
             .iter()
-            .find(|provider| provider.id() == id)
+            .find(|Provider| Provider.Id() == Id)
             .unwrap()
-            .parametersSchema()
+            .ParametersSchema()
     };
     // Each service catalogues only its own parameters and headers.
-    assert!(schema("searxng")["properties"]["query"]["properties"]["engines"].is_object());
-    assert!(schema("searxng")["properties"]["query"]["properties"]["goggles"].is_null());
-    assert!(schema("braveWeb")["properties"]["query"]["properties"]["engines"].is_null());
-    assert!(schema("braveWeb")["properties"]["headers"]["properties"]["x-loc-lat"].is_object());
-    let searxng = SearxngSearch::new(&egress(), BTreeMap::new()).unwrap();
-    let brave = BraveSearch::new(&egress(), BTreeMap::new()).unwrap();
+    assert!(Schema("searxng")["properties"]["query"]["properties"]["engines"].is_object());
+    assert!(Schema("searxng")["properties"]["query"]["properties"]["goggles"].is_null());
+    assert!(Schema("braveWeb")["properties"]["query"]["properties"]["engines"].is_null());
+    assert!(Schema("braveWeb")["properties"]["headers"]["properties"]["x-loc-lat"].is_object());
+    let Searxng = SearxngSearch::New(&Egress(), BTreeMap::new()).unwrap();
+    let Brave = BraveSearch::New(&Egress(), BTreeMap::new()).unwrap();
     // Brave bounds the query by words; SearXNG requires JSON output.
-    let long = json!({"query":{"q":"word ".repeat(76)}});
-    assert!(brave.validateParameters(&long).is_err());
-    searxng.validateParameters(&long).unwrap();
+    let Long = json!({"query":{"q":"word ".repeat(76)}});
+    assert!(Brave.ValidateParameters(&Long).is_err());
+    Searxng.ValidateParameters(&Long).unwrap();
     assert!(
-        searxng
-            .validateParameters(&json!({"query":{"format":"html"}}))
+        Searxng
+            .ValidateParameters(&json!({"query":{"format":"html"}}))
             .is_err()
     );
     // Brave requires HTTPS and a credential for its own endpoint.
-    let mut config = binding("http://127.0.0.1:9/search");
+    let mut Config = Binding("http://127.0.0.1:9/search");
     assert!(
-        searxng
-            .validateInstance(&config.instance, &config.scope)
+        Searxng
+            .ValidateInstance(&Config.Instance, &Config.Scope)
             .is_ok()
     );
-    config.instance.provider = "braveWeb".into();
+    Config.Instance.Provider = "braveWeb".into();
     assert_eq!(
-        brave
-            .validateInstance(&config.instance, &config.scope)
+        Brave
+            .ValidateInstance(&Config.Instance, &Config.Scope)
             .unwrap_err()
-            .code,
-        "research.credential"
+            .Code,
+        "Research.Credential"
     );
 }

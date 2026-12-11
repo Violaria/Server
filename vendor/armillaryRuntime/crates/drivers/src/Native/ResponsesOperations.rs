@@ -1,192 +1,189 @@
 //! Lookup/cancellation stay on the frozen Responses instance and remote identity.
 use super::*;
-use ArmillaryCore::{ModelOutput, ToolSpec, Gateway::Operations::RemoteOperationResult};
+use ArmillaryCore::{Gateway::Operations::RemoteOperationResult, ModelOutput, ToolSpec};
 use ArmillaryProtocol::ModelOperationResult;
 
 impl ResponsesDriver {
-    pub(super) async fn operationRequest(
+    pub(super) async fn OperationRequest(
         &self,
-        context: &InferenceContext<'_>,
-        operation: &ModelOperationResult,
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
-        cancel: bool,
+        Context: &InferenceContext<'_>,
+        Operation: &ModelOperationResult,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
+        Cancel: bool,
     ) -> Result<RemoteOperationResult> {
-        ArmillaryCore::Gateway::Operations::validateProgress(operation)?;
-        if ArmillaryCore::Native::origin(context, Responses::FORMAT)? != operation.origin
-            || matches!(operation.remoteId.as_str(), "." | "..")
+        ArmillaryCore::Gateway::Operations::ValidateProgress(Operation)?;
+        if ArmillaryCore::Native::Origin(Context, Responses::ResponseFormat)? != Operation.Origin
+            || matches!(Operation.RemoteId.as_str(), "." | "..")
         {
-            return Err(error(
+            return Err(Error(
                 "Remote operation belongs to a different inference origin",
             ));
         }
-        if context.control.cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+        if Context.Control.Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        let effective = self.prepare(
-            context.instance,
-            context.binding,
-            context.controls,
-            tools,
-            remaining,
-            Some(context),
+        let Effective = self.Prepare(
+            Context.Instance,
+            Context.Binding,
+            Context.Controls,
+            Tools,
+            Remaining,
+            Some(Context),
         )?;
-        if cancel
-            && operation.cursor.is_some()
-            && let Some(receipt) = self
-                .cachedStreamTerminal(operation, &effective.body["tools"], events)
+        if Cancel
+            && Operation.Cursor.is_some()
+            && let Some(Receipt) = self
+                .CachedStreamTerminal(Operation, &Effective.Body["tools"], Events)
                 .await?
         {
-            events.usage(&receipt.usage).await?;
+            Events.Usage(&Receipt.Usage).await?;
             return Ok(RemoteOperationResult::Terminated {
-                origin: receipt.origin,
-                remoteId: receipt.remoteId,
-                state: receipt.state,
-                response: receipt.response,
-                usage: receipt.usage,
+                Origin: Receipt.Origin,
+                RemoteId: Receipt.RemoteId,
+                State: Receipt.State,
+                Response: Receipt.Response,
+                Usage: Receipt.Usage,
             });
         }
-        if !cancel && operation.cursor.is_some() {
+        if !Cancel && Operation.Cursor.is_some() {
             return self
-                .resumeStream(context, operation, &effective, events)
+                .ResumeStream(Context, Operation, &Effective, Events)
                 .await;
         }
-        let initial = events.remoteInitialResponse(operation).await?;
-        let cachedTerminal = match initial {
-            Some(raw) => {
-                let value: Value = serde_json::from_str(&raw)
-                    .map_err(|_| error("Invalid saved initial response"))?;
+        let Initial = Events.RemoteInitialResponse(Operation).await?;
+        let CachedTerminal = match Initial {
+            Some(Raw) => {
+                let Value: Value = serde_json::from_str(&Raw)
+                    .map_err(|_| Error("Invalid saved initial response"))?;
                 if matches!(
-                    value["status"].as_str(),
+                    Value["status"].as_str(),
                     Some("completed" | "failed" | "cancelled" | "incomplete")
                 ) {
-                    Some(raw)
+                    Some(Raw)
                 } else {
                     None
                 }
             }
             None => None,
         };
-        let raw = if let Some(raw) = cachedTerminal {
-            raw
+        let Raw = if let Some(Raw) = CachedTerminal {
+            Raw
         } else {
-            let mut endpoint =
-                reqwest::Url::parse(&crate::apiUrl(&context.instance.endpoint, "responses"))
-                    .map_err(|_| error("Invalid native operation endpoint"))?;
+            let mut Endpoint =
+                reqwest::Url::parse(&crate::ApiUrl(&Context.Instance.Endpoint, "responses"))
+                    .map_err(|_| Error("Invalid native operation endpoint"))?;
             {
-                let mut path = endpoint
+                let mut Path = Endpoint
                     .path_segments_mut()
-                    .map_err(|_| error("Invalid native operation path"))?;
-                path.pop_if_empty().push(&operation.remoteId);
-                if cancel {
-                    path.push("cancel");
+                    .map_err(|_| Error("Invalid native operation path"))?;
+                Path.pop_if_empty().push(&Operation.RemoteId);
+                if Cancel {
+                    Path.push("cancel");
                 }
             }
-            let client = self.transport.clientFor(endpoint.as_str());
-            let mut builder = if cancel {
-                client.post(endpoint.clone()).json(&json!({}))
+            let Client = self.Transport.ClientFor(Endpoint.as_str());
+            let mut Builder = if Cancel {
+                Client.post(Endpoint.clone()).json(&json!({}))
             } else {
-                client.get(endpoint.clone())
+                Client.get(Endpoint.clone())
             };
-            if let Some(secret) = self.transport.secret(context.instance).await? {
-                builder = builder.bearer_auth(secret);
+            if let Some(Secret) = self.Transport.Secret(Context.Instance).await? {
+                Builder = Builder.bearer_auth(Secret);
             }
-            let request = builder
+            let Request = Builder
                 .build()
-                .map_err(|_| error("Cannot encode native operation request"))?;
-            let request = self
-                .transport
-                .applyModelOptions(request, &effective)
+                .map_err(|_| Error("Cannot encode native operation request"))?;
+            let Request = self
+                .Transport
+                .ApplyModelOptions(Request, &Effective)
                 .await?;
-            let idle = idle(context)?;
-            let response = tokio::select! {
+            let Idle = Idle(Context)?;
+            let Response = tokio::select! {
                 biased;
-                _ = context.control.cancel.cancelled() => return Err(Fault::cancelled()),
-                result = tokio::time::timeout(idle, client.execute(request)) =>
-                    result.map_err(|_| Fault::new("model.idleTimeout", "Native operation did not return headers"))?
-                        .map_err(|error| crate::Transport::requestFailure(error, "model.unavailable", "Native operation endpoint could not be reached"))?,
+                _ = Context.Control.Cancel.cancelled() => return Err(Fault::Cancelled()),
+                Result = tokio::time::timeout(Idle, Client.execute(Request)) =>
+                    Result.map_err(|_| Fault::New("Model.IdleTimeout", "Native operation did not return headers"))?
+                        .map_err(|Error| crate::Transport::RequestFailure(Error, "Model.Unavailable", "Native operation endpoint could not be reached"))?,
             };
-            if !response.status().is_success() {
-                return Err(crate::Transport::responseFailure(
-                    &response,
-                    Responses::REFUSALS,
-                    "model.http",
+            if !Response.status().is_success() {
+                return Err(crate::Transport::ResponseFailure(
+                    &Response,
+                    Responses::Refusals,
+                    "Model.Http",
                     "Native operation request was rejected",
                 ));
             }
-            Wire::new(context, response).text().await?
+            Wire::New(Context, Response).Text().await?
         };
-        let value: Value =
-            serde_json::from_str(&raw).map_err(|_| error("Invalid native operation JSON"))?;
-        if value["object"] != "response"
-            || value["id"].as_str() != Some(operation.remoteId.as_str())
+        let Value: Value =
+            serde_json::from_str(&Raw).map_err(|_| Error("Invalid native operation JSON"))?;
+        if Value["object"] != "response"
+            || Value["id"].as_str() != Some(Operation.RemoteId.as_str())
         {
-            return Err(error("Native operation response changed identity"));
+            return Err(Error("Native operation response changed identity"));
         }
-        let status = value["status"]
+        let Status = Value["status"]
             .as_str()
-            .ok_or_else(|| error("Native operation status is absent"))?;
-        if matches!(status, "queued" | "in_progress") {
-            if (operation.state == "running" && status == "queued")
-                || value.get("error").is_some_and(|value| !value.is_null())
+            .ok_or_else(|| Error("Native operation status is absent"))?;
+        if matches!(Status, "queued" | "in_progress") {
+            if (Operation.State == "Running" && Status == "queued")
+                || Value.get("error").is_some_and(|Value| !Value.is_null())
             {
-                return Err(error(
+                return Err(Error(
                     "Native operation returned inconsistent pending progress",
                 ));
             }
-            let mut next = operation.clone();
-            next.state = if status == "queued" {
-                "queued"
-            } else {
-                "running"
+            let mut Next = Operation.clone();
+            Next.State = if Status == "queued" { "Queued" } else { "Running"
             }
             .into();
             return Ok(RemoteOperationResult::Pending {
-                operation: next,
-                response: raw,
+                Operation: Next,
+                Response: Raw,
             });
         }
         // A cancellation may race successful completion. Preserve its cost/raw
         // response but never turn this cleanup call into executable output.
-        if (cancel && status == "completed")
-            || matches!(status, "cancelled" | "failed")
-            || (status == "incomplete"
-                && value["incomplete_details"]["reason"] != "max_output_tokens")
+        if (Cancel && Status == "completed")
+            || matches!(Status, "cancelled" | "failed")
+            || (Status == "incomplete"
+                && Value["incomplete_details"]["reason"] != "max_output_tokens")
         {
-            let usage = crate::Usage::responsesWithTools(&value);
-            events.usage(&usage).await?;
+            let Usage = crate::Usage::ResponsesWithTools(&Value);
+            Events.Usage(&Usage).await?;
             return Ok(RemoteOperationResult::Terminated {
-                origin: operation.origin.clone(),
-                remoteId: operation.remoteId.clone(),
-                state: status.into(),
-                response: raw,
-                usage,
+                Origin: Operation.Origin.clone(),
+                RemoteId: Operation.RemoteId.clone(),
+                State: super::Responses::RemoteState(Status).into(),
+                Response: Raw,
+                Usage,
             });
         }
-        let receipt = ArmillaryCore::Gateway::Operations::RemoteTermination {
-            origin: operation.origin.clone(),
-            remoteId: operation.remoteId.clone(),
-            state: status.into(),
-            response: raw.clone(),
-            usage: crate::Usage::responsesWithTools(&value),
+        let Receipt = ArmillaryCore::Gateway::Operations::RemoteTermination {
+            Origin: Operation.Origin.clone(),
+            RemoteId: Operation.RemoteId.clone(),
+            State: super::Responses::RemoteState(Status).into(),
+            Response: Raw.clone(),
+            Usage: crate::Usage::ResponsesWithTools(&Value),
         };
-        let mut parser = super::ResponsesStream::Responses::new(&effective.body["tools"]);
-        parser.response(raw, events).await?;
-        let (mut message, outputTokens, payload) = parser.finish()?;
-        super::ResponsesTools::publishMedia(&self.responses, context, &mut message, &payload)
+        let mut Parser = super::ResponsesStream::Responses::New(&Effective.Body["tools"]);
+        Parser.Response(Raw, Events).await?;
+        let (mut Message, OutputTokens, Payload) = Parser.Finish()?;
+        super::ResponsesTools::PublishMedia(&self.Responses, Context, &mut Message, &Payload)
             .await?;
-        let message = self
-            .responses
-            .capture(context, message, Responses::FORMAT, &payload)
+        let Message = self
+            .Responses
+            .Capture(Context, Message, Responses::ResponseFormat, &Payload)
             .await?;
         Ok(RemoteOperationResult::Completed(Box::new(
             ArmillaryCore::Gateway::Operations::RemoteCompletion {
-                output: ModelOutput {
-                    message,
-                    outputTokens,
+                Output: ModelOutput {
+                    Message,
+                    OutputTokens,
                 },
-                receipt,
+                Receipt,
             },
         )))
     }

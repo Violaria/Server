@@ -1,18 +1,18 @@
 {
   "repository": "Armillary Protocol",
-  "revision": "5d06ec5dfd38d169b55fdb2c14fe18a1f3bd93fe",
-  "protocolVersion": "2.0",
-  "schemaSha256": "357819587877e694ccaef30391ef574851150e58aea45042d8738781a047459f",
+  "revision": "6cfb6322824d0d5c9bb5ccf1c99671aa813de48d",
+  "protocolVersion": "3.0",
+  "schemaSha256": "858bbab752e267d121656a4db22ebb597f9434c6eac6402102b4f6b407612ba5",
   "files": {
     "Cargo.toml": "ccfe72a9f1bcff885db286cfb0557ac58bf87a6b8ffdeeaccebcb6ab10b38a47",
     "LICENSE.md": "be6c10c37ad96cb6dd15bfdc6cb9023ddfbbbf789d2d66f70bdb2e91883a2405",
-    "attentionNotifications.json": "406a9835a07cee48090c05712da99af41c0c09aebd3f7da9669edb1cf77a0366",
-    "commands.json": "8af85b9fb24c0fc145b888f5e24bb3811ceef38b9ac157a7d106b214e61f0da1",
-    "fixtures.json": "4758aeab231116f033db058715498d5ed2a8787a86af86739e41b294bb841780",
-    "protocol.json": "357819587877e694ccaef30391ef574851150e58aea45042d8738781a047459f",
-    "src/Commands.rs": "32b1e1a15ef67bae2a1ae348b6acff1a2e2c276b8bd1aa18ca04b45c21b5175a",
-    "src/Generated.rs": "ac2f57ab21f6bcb972908ded6aa1ae720c5b061bd7d7adc7d5206cb1ef786830",
-    "src/lib.rs": "8452d2f54336450daced3732c975bd5fb30b77425d1faac61715d70c6296bdb0",
-    "tests/Gateway.rs": "a939668407f2995b0d8ca02764c39c52e381803090b0576f02cc193bfa4cb6b7"
+    "attentionNotifications.json": "45869231ec7c87cc8572ec9aaaec91e2cccb93def0949cbd466bb2ca0c02c52a",
+    "commands.json": "ae85ce3b3559b34e9f34079bd8ba393535478b0a706b8c37a1b37c4ca811e6e7",
+    "fixtures.json": "981ae86f841ff6b437980c6fc115b30e46517e93a6524502f46f532ff4c1fd8b",
+    "protocol.json": "858bbab752e267d121656a4db22ebb597f9434c6eac6402102b4f6b407612ba5",
+    "src/Commands.rs": "77f1b5500629c8a2ae161171f03e999265ae3ac36549629c3678bf608a6c8006",
+    "src/Generated.rs": "955d96f60027c4695fceebed71f6448df33c2dcf5722a1d739ce79c61c206651",
+    "src/lib.rs": "11807d1d20d09275be9f8904963bfb432f9c04ea0aefae592838dae544e42e61",
+    "tests/Gateway.rs": "bbf739c22c5f40dde16eca73bc7982aa11eeacb6051eacb33d7cdb9f8fbc5e63"
   }
 }

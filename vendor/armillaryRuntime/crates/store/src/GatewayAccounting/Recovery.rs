@@ -1,171 +1,171 @@
 use super::*;
 
-pub(super) async fn usage(store: &Store, query: &GatewayUsageQuery) -> Result<GatewayUsagePage> {
-    ValidateDocument("GatewayUsageQuery", &json!(query)).map_err(invalid)?;
-    if query.fromUnixMs >= query.untilUnixMs {
-        return Err(invalid("Usage query requires increasing time bounds"));
+pub(super) async fn Usage(Store: &Store, Query: &GatewayUsageQuery) -> Result<GatewayUsagePage> {
+    ValidateDocument("GatewayUsageQuery", &json!(Query)).map_err(Invalid)?;
+    if Query.FromUnixMs >= Query.UntilUnixMs {
+        return Err(Invalid("Usage query requires increasing time bounds"));
     }
-    let state = query.state.as_ref().map(wire).transpose()?;
-    let mut transaction = store.pool.begin().await.map_err(database)?;
-    let rows = sqlx::query("SELECT a.Sequence,a.Body,json_extract(c.Body,'$.spec.intent') AS CallBody FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE a.Sequence>? AND a.CreatedMs>=? AND a.CreatedMs<? AND (? IS NULL OR a.InstanceId=?) AND (? IS NULL OR a.Consumer=?) AND (? IS NULL OR a.CallId=?) AND (? IS NULL OR a.State=?) ORDER BY a.Sequence LIMIT ?")
+    let State = Query.State.as_ref().map(Wire).transpose()?;
+    let mut Transaction = Store.Pool.begin().await.map_err(Database)?;
+    let Rows = sqlx::query("SELECT a.Sequence,a.Body,json_extract(c.Body,'$.Spec.Intent') AS CallBody FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE a.Sequence>? AND a.CreatedMs>=? AND a.CreatedMs<? AND (? IS NULL OR a.InstanceId=?) AND (? IS NULL OR a.Consumer=?) AND (? IS NULL OR a.CallId=?) AND (? IS NULL OR a.State=?) ORDER BY a.Sequence LIMIT ?")
         // A usage read without a cursor starts before the first sequence.
-        .bind(query.afterSequence.unwrap_or(0) as i64)
-        .bind(query.fromUnixMs as i64).bind(query.untilUnixMs as i64)
-        .bind(&query.instanceId).bind(&query.instanceId)
-        .bind(&query.consumer).bind(&query.consumer).bind(&query.callId).bind(&query.callId)
-        .bind(&state).bind(&state).bind(query.limit as i64 + 1)
-        .fetch_all(&mut *transaction).await.map_err(database)?;
-    let more = rows.len() > query.limit as usize;
-    let mut items = Vec::new();
-    for row in rows.into_iter().take(query.limit as usize) {
-        let attempt: GatewayAttempt = decode(row.get("Body"))?;
-        let accounting = Some(Accounting::status(&mut transaction, &attempt).await?);
-        items.push(GatewayAttemptView {
-            accounting,
-            sequence: row.get::<i64, _>("Sequence") as u64,
-            call: decode(row.get("CallBody"))?,
-            attempt,
+        .bind(Query.AfterSequence.unwrap_or(0) as i64)
+        .bind(Query.FromUnixMs as i64).bind(Query.UntilUnixMs as i64)
+        .bind(&Query.InstanceId).bind(&Query.InstanceId)
+        .bind(&Query.Consumer).bind(&Query.Consumer).bind(&Query.CallId).bind(&Query.CallId)
+        .bind(&State).bind(&State).bind(Query.Limit as i64 + 1)
+        .fetch_all(&mut *Transaction).await.map_err(Database)?;
+    let More = Rows.len() > Query.Limit as usize;
+    let mut Items = Vec::new();
+    for Row in Rows.into_iter().take(Query.Limit as usize) {
+        let Attempt: GatewayAttempt = Decode(Row.get("Body"))?;
+        let Accounting = Some(Accounting::Status(&mut Transaction, &Attempt).await?);
+        Items.push(GatewayAttemptView {
+            Accounting,
+            Sequence: Row.get::<i64, _>("Sequence") as u64,
+            Call: Decode(Row.get("CallBody"))?,
+            Attempt,
         });
     }
-    let nextSequence = more.then(|| items.last().expect("nonempty bounded page").sequence);
+    let NextSequence = More.then(|| Items.last().expect("nonempty bounded page").Sequence);
     Ok(GatewayUsagePage {
-        items,
-        nextSequence,
+        Items,
+        NextSequence,
     })
 }
 
-pub(crate) async fn recover(store: &Store, timestamp: u64) -> Result<u64> {
-    if timestamp > ArmillaryCore::Limits::EXACT_INTEGER {
-        return Err(invalid("Invalid recovery timestamp"));
+pub(crate) async fn Recover(Store: &Store, Timestamp: u64) -> Result<u64> {
+    if Timestamp > ArmillaryCore::Limits::ExactInteger {
+        return Err(Invalid("Invalid recovery timestamp"));
     }
-    let mut cursor = 0_i64;
-    let mut changed = 0;
+    let mut Cursor = 0_i64;
+    let mut Changed = 0;
     loop {
-        let mut transaction = store
-            .write
-            .beginImmediate(&store.pool)
+        let mut Transaction = Store
+            .Write
+            .BeginImmediate(&Store.Pool)
             .await
-            .map_err(database)?;
-        let rows = sqlx::query("SELECT Sequence,Id,ModelConfirmed FROM GatewayAttempts WHERE Sequence>? AND (State IN ('prepared','dispatched','streaming') OR AccountingError IS NOT NULL) ORDER BY Sequence LIMIT 200")
-            .bind(cursor).fetch_all(&mut **transaction).await.map_err(database)?;
-        if rows.is_empty() {
-            transaction.rollback().await.map_err(database)?;
+            .map_err(Database)?;
+        let Rows = sqlx::query("SELECT Sequence,Id,ModelConfirmed FROM GatewayAttempts WHERE Sequence>? AND (State IN ('Prepared','Dispatched','Streaming') OR AccountingError IS NOT NULL) ORDER BY Sequence LIMIT 200")
+            .bind(Cursor).fetch_all(&mut **Transaction).await.map_err(Database)?;
+        if Rows.is_empty() {
+            Transaction.Rollback().await.map_err(Database)?;
             break;
         }
-        for row in rows {
-            cursor = row.get("Sequence");
-            let mut attempt = attemptTransaction(&mut transaction, row.get("Id")).await?;
-            let response: Option<String> =
+        for Row in Rows {
+            Cursor = Row.get("Sequence");
+            let mut Attempt = AttemptTransaction(&mut Transaction, Row.get("Id")).await?;
+            let Response: Option<String> =
                 sqlx::query_scalar("SELECT Body FROM GatewayResponses WHERE AttemptId=?")
-                    .bind(&attempt.attemptId)
-                    .fetch_optional(&mut **transaction)
+                    .bind(&Attempt.AttemptId)
+                    .fetch_optional(&mut **Transaction)
                     .await
-                    .map_err(database)?;
-            if let Some(body) = response {
-                let response: AcceptedResponse = decode(&body)?;
-                if response.payload.get("remoteTermination").is_some() {
-                    OperationTerminal::reconcile(&mut transaction, &attempt, &response).await?;
-                    changed += 1;
-                } else if row.get::<bool, _>("ModelConfirmed")
-                    || (attempt.executionBudget.is_none()
-                        && attempt.workflowBudget.is_none()
-                        && attempt.selectorBudget.is_none())
+                    .map_err(Database)?;
+            if let Some(Body) = Response {
+                let Response: AcceptedResponse = Decode(&Body)?;
+                if Response.Payload.get("RemoteTermination").is_some() {
+                    OperationTerminal::Reconcile(&mut Transaction, &Attempt, &Response).await?;
+                    Changed += 1;
+                } else if Row.get::<bool, _>("ModelConfirmed")
+                    || (Attempt.ExecutionBudget.is_none()
+                        && Attempt.WorkflowBudget.is_none()
+                        && Attempt.SelectorBudget.is_none())
                 {
-                    Settlement::settleTransaction(&mut transaction, &response.settlement).await?;
-                    changed += 1;
-                } else if attempt.errorCode.as_deref() != Some("gateway.resultUnpublished") {
+                    Settlement::SettleTransaction(&mut Transaction, &Response.Settlement).await?;
+                    Changed += 1;
+                } else if Attempt.ErrorCode.as_deref() != Some("Gateway.ResultUnpublished") {
                     // The result survives, but recovery cannot invent its journal message.
-                    attempt.errorCode = Some("gateway.resultUnpublished".into());
-                    attempt.resultDigest = response.settlement.resultDigest.clone();
-                    attempt.dispatchEvidence = GatewayDispatchEvidence::ResponseAccepted;
-                    saveAttempt(&mut transaction, &attempt).await?;
-                    sqlx::query("UPDATE GatewayReservations SET Status='unknown' WHERE AttemptId=? AND Status='held'")
-                        .bind(&attempt.attemptId).execute(&mut **transaction).await.map_err(database)?;
-                    changed += 1;
+                    Attempt.ErrorCode = Some("Gateway.ResultUnpublished".into());
+                    Attempt.ResultDigest = Response.Settlement.ResultDigest.clone();
+                    Attempt.DispatchEvidence = GatewayDispatchEvidence::ResponseAccepted;
+                    SaveAttempt(&mut Transaction, &Attempt).await?;
+                    sqlx::query("UPDATE GatewayReservations SET Status='Unknown' WHERE AttemptId=? AND Status='Held'")
+                        .bind(&Attempt.AttemptId).execute(&mut **Transaction).await.map_err(Database)?;
+                    Changed += 1;
                 }
                 continue;
             }
-            let failure: Option<String> =
+            let Failure: Option<String> =
                 sqlx::query_scalar("SELECT Body FROM GatewayFailures WHERE AttemptId=?")
-                    .bind(&attempt.attemptId)
-                    .fetch_optional(&mut **transaction)
+                    .bind(&Attempt.AttemptId)
+                    .fetch_optional(&mut **Transaction)
                     .await
-                    .map_err(database)?;
-            let observed = Accounting::observed(&mut transaction, &attempt.attemptId).await?;
-            if let Some(failure) = failure {
-                let value = Health::failureSettlement(&attempt, &decode(&failure)?, observed)?;
-                Settlement::settleTransaction(&mut transaction, &value).await?;
-                changed += 1;
+                    .map_err(Database)?;
+            let Observed = Accounting::Observed(&mut Transaction, &Attempt.AttemptId).await?;
+            if let Some(Failure) = Failure {
+                let Value = Health::FailureSettlement(&Attempt, &Decode(&Failure)?, Observed)?;
+                Settlement::SettleTransaction(&mut Transaction, &Value).await?;
+                Changed += 1;
                 continue;
             }
-            let unsent = attempt.state == GatewayAttemptState::Prepared;
-            let usage = ArmillaryCore::Gateway::Accounting::observedUsage(observed);
-            let value = GatewaySettlement {
-                operationId: format!("recovery:{}", digest(attempt.attemptId.as_bytes())),
-                attemptId: attempt.attemptId.clone(),
-                state: if unsent { "cancelled" } else { "uncertain" }.into(),
-                dispatchEvidence: if unsent {
+            let Unsent = Attempt.State == GatewayAttemptState::Prepared;
+            let Usage = ArmillaryCore::Gateway::Accounting::ObservedUsage(Observed);
+            let Value = GatewaySettlement {
+                OperationId: format!("recovery:{}", Digest(Attempt.AttemptId.as_bytes())),
+                AttemptId: Attempt.AttemptId.clone(),
+                State: if Unsent { "Cancelled" } else { "Uncertain" }.into(),
+                DispatchEvidence: if Unsent {
                     GatewayDispatchEvidence::NotSent
                 } else {
                     GatewayDispatchEvidence::MayHaveExecuted
                 },
-                costs: if unsent {
+                Costs: if Unsent {
                     vec![]
                 } else {
-                    ArmillaryCore::Gateway::Accounting::attemptEstimate(&attempt, &usage)?
+                    ArmillaryCore::Gateway::Accounting::AttemptEstimate(&Attempt, &Usage)?
                 },
-                usage,
-                resultDigest: None,
-                errorCode: Some(
-                    if unsent {
-                        "gateway.recoveredUnsent"
+                Usage,
+                ResultDigest: None,
+                ErrorCode: Some(
+                    if Unsent {
+                        "Gateway.RecoveredUnsent"
                     } else {
-                        "gateway.dispatchUncertain"
+                        "Gateway.DispatchUncertain"
                     }
                     .into(),
                 ),
-                settledAtUnixMs: timestamp
-                    .max(ArmillaryCore::Gateway::earliestSettlement(&attempt)),
+                SettledAtUnixMs: Timestamp
+                    .max(ArmillaryCore::Gateway::EarliestSettlement(&Attempt)),
             };
-            Settlement::settleTransaction(&mut transaction, &value).await?;
-            changed += 1;
+            Settlement::SettleTransaction(&mut Transaction, &Value).await?;
+            Changed += 1;
         }
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
     }
-    Ok(changed)
+    Ok(Changed)
 }
 
 impl Store {
     /// Rebuild disposable facts in bounded transactions. Return a continuation cursor.
     /// The immutable attempt receipts remain the accounting authority throughout.
-    pub async fn rebuildGatewayUsage(&self, after: u64, limit: u64) -> Result<Option<u64>> {
-        if after > ArmillaryCore::Limits::EXACT_INTEGER || !(1..=200).contains(&limit) {
-            return Err(invalid("Invalid projection rebuild bounds"));
+    pub async fn RebuildGatewayUsage(&self, After: u64, Limit: u64) -> Result<Option<u64>> {
+        if After > ArmillaryCore::Limits::ExactInteger || !(1..=200).contains(&Limit) {
+            return Err(Invalid("Invalid projection rebuild bounds"));
         }
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let rows = sqlx::query(
+            .map_err(Database)?;
+        let Rows = sqlx::query(
             "SELECT Sequence,Body FROM GatewayAttempts WHERE Sequence>? ORDER BY Sequence LIMIT ?",
         )
-        .bind(after as i64)
-        .bind(limit as i64 + 1)
-        .fetch_all(&mut **transaction)
+        .bind(After as i64)
+        .bind(Limit as i64 + 1)
+        .fetch_all(&mut **Transaction)
         .await
-        .map_err(database)?;
-        let more = rows.len() > limit as usize;
-        let mut last = None;
-        for row in rows.into_iter().take(limit as usize) {
-            Settlement::project(
-                &mut transaction,
-                &decode::<GatewayAttempt>(row.get("Body"))?,
+        .map_err(Database)?;
+        let More = Rows.len() > Limit as usize;
+        let mut Last = None;
+        for Row in Rows.into_iter().take(Limit as usize) {
+            Settlement::Project(
+                &mut Transaction,
+                &Decode::<GatewayAttempt>(Row.get("Body"))?,
             )
             .await?;
-            last = Some(row.get::<i64, _>("Sequence") as u64);
+            Last = Some(Row.get::<i64, _>("Sequence") as u64);
         }
-        transaction.commit().await.map_err(database)?;
-        Ok(if more { last } else { None })
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(if More { Last } else { None })
     }
 }

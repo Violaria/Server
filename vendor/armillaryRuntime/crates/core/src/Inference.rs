@@ -4,17 +4,17 @@ use crate::{Message, SessionContext, ToolSpec};
 
 #[derive(Clone, Copy)]
 pub struct ModelRequest<'a> {
-    pub context: &'a SessionContext,
-    pub messages: &'a [Message],
-    pub tools: &'a [ToolSpec],
-    pub remainingTokens: u64,
+    pub Context: &'a SessionContext,
+    pub Messages: &'a [Message],
+    pub Tools: &'a [ToolSpec],
+    pub RemainingTokens: u64,
 }
 
 impl ModelRequest<'_> {
     /// Keep the existing gateway input identity stable across storage and recovery.
-    pub fn digest(&self) -> String {
-        crate::StableJson::digest(
-            &serde_json::json!({"snapshot":self.context.snapshot,"sessionId":self.context.sessionId,"runId":self.context.runId,"workspaceId":self.context.workspaceId,"overrides":self.context.modelControls,"messages":self.messages,"tools":self.tools,"remaining":self.remainingTokens}),
+    pub fn Digest(&self) -> String {
+        crate::StableJson::Digest(
+            &serde_json::json!({"Snapshot":self.Context.Snapshot,"SessionId":self.Context.SessionId,"RunId":self.Context.RunId,"WorkspaceId":self.Context.WorkspaceId,"Overrides":self.Context.ModelControls,"Messages":self.Messages,"Tools":self.Tools,"Remaining":self.RemainingTokens}),
         )
     }
 }

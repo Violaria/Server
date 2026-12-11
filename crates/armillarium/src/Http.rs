@@ -39,7 +39,7 @@ pub(crate) use Attention::*;
 pub(crate) use Auth::*;
 pub(crate) use Candidates::*;
 pub(crate) use Compaction::*;
-pub(crate) use Compat::compatRouter;
+pub(crate) use Compat::CompatRouter;
 pub(crate) use Computers::*;
 pub(crate) use Configuration::*;
 pub(crate) use Crons::*;
@@ -71,57 +71,57 @@ type Body = std::result::Result<Json<Value>, JsonRejection>;
 
 /// The JSON document of a request body. A body the framework refused with the
 /// status of the limit class exceeded the route's size limit.
-fn document(body: Body) -> Result<Value> {
-    let Json(value) = body.map_err(|rejection| {
-        if rejection.status().as_u16() == FaultHttpStatus(&FaultClass::Limit) {
-            Fault::new("request.tooLarge", "Request body exceeds the size limit")
+fn Document(Body: Body) -> Result<Value> {
+    let Json(Value) = Body.map_err(|Rejection| {
+        if Rejection.status().as_u16() == FaultHttpStatus(&FaultClass::Limit) {
+            Fault::New("Request.TooLarge", "Request body exceeds the size limit")
         } else {
-            Fault::new("request.invalidJson", "Request body must be valid JSON")
+            Fault::New("Request.InvalidJson", "Request body must be valid JSON")
         }
     })?;
-    Ok(value)
+    Ok(Value)
 }
 /// The request body as the wire type `schema` names.
-fn parse<T: DeserializeOwned>(body: Body, schema: &str) -> Result<T> {
-    let value = document(body)?;
-    ValidateDocument(schema, &value).map_err(|error| Fault::new("request.invalid", error))?;
-    serde_json::from_value(value).map_err(|error| Fault::new("request.invalid", error.to_string()))
+fn Parse<T: DeserializeOwned>(Body: Body, Schema: &str) -> Result<T> {
+    let Value = Document(Body)?;
+    ValidateDocument(Schema, &Value).map_err(|Error| Fault::New("Request.Invalid", Error))?;
+    serde_json::from_value(Value).map_err(|Error| Fault::New("Request.Invalid", Error.to_string()))
 }
-fn idempotencyKey(headers: &HeaderMap) -> Result<&str> {
-    headers
+fn IdempotencyKey(Headers: &HeaderMap) -> Result<&str> {
+    Headers
         .get(HeaderIdempotencyKey)
-        .and_then(|value| value.to_str().ok())
+        .and_then(|Value| Value.to_str().ok())
         .ok_or_else(|| {
-            Fault::new(
-                "idempotency.required",
+            Fault::New(
+                "Idempotency.Required",
                 format!("{HeaderIdempotencyKey} is required"),
             )
         })
 }
 /// The position before the first item of a paged collection.
-const START_CURSOR: u64 = 0;
+const StartCursor: u64 = 0;
 /// A decimal cursor in canonical form.
-fn decimalCursor(text: &str) -> Result<u64> {
-    if text.is_empty()
-        || (text.len() > 1 && text.starts_with('0'))
-        || !text.bytes().all(|byte| byte.is_ascii_digit())
+fn DecimalCursor(Text: &str) -> Result<u64> {
+    if Text.is_empty()
+        || (Text.len() > 1 && Text.starts_with('0'))
+        || !Text.bytes().all(|Byte| Byte.is_ascii_digit())
     {
-        return Err(Fault::new(
-            "request.cursor",
+        return Err(Fault::New(
+            "Request.Cursor",
             "Cursor must be a decimal string",
         ));
     }
-    text.parse()
-        .map_err(|_| Fault::new("request.cursor", "Cursor is outside the supported range"))
+    Text.parse()
+        .map_err(|_| Fault::New("Request.Cursor", "Cursor is outside the supported range"))
 }
 /// The position a page request resumes after: the `after` parameter is
 /// optional in the Protocol and a request without it reads from the start.
-fn pageCursor(after: Option<&str>) -> Result<u64> {
-    after.map_or(Ok(START_CURSOR), decimalCursor)
+fn PageCursor(After: Option<&str>) -> Result<u64> {
+    After.map_or(Ok(StartCursor), DecimalCursor)
 }
 /// Query of a list read newest first (`before`) or oldest first (`after`).
 #[derive(Deserialize)]
 pub(crate) struct PageCursor {
-    before: Option<String>,
-    after: Option<String>,
+    Before: Option<String>,
+    After: Option<String>,
 }

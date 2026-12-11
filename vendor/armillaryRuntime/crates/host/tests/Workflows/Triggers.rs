@@ -4,88 +4,88 @@ use ArmillaryStore::TriggerAdmission;
 #[path = "TriggerBoundaries.rs"]
 mod Boundaries;
 
-fn now() -> u64 {
+fn Now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64
 }
-fn flow() -> Value {
-    definition(
-        vec![node("result", json!({"$input":""}), json!({}))],
-        json!({"$step":"result","pointer":""}),
+fn Flow() -> Value {
+    Definition(
+        vec![Node("result", json!({"$Input":""}), json!({}))],
+        json!({"$Step":"result","Pointer":""}),
     )
 }
-fn eventDefinition(id: &str) -> TriggerDefinition {
-    serde_json::from_value(json!({"id":id,"revision":1,"recipe":{"id":"r","revision":1},"workspaceId":"work",
-        "schedule":{"kind":"event","name":"ready","payloadSchema":{"type":"object","required":["value"]}},
-        "action":{"kind":"workflow","workflow":"flow","input":{},"eventPayload":true},"overlap":"defer","expiresAtUnixMs":0})).unwrap()
+fn EventDefinition(Id: &str) -> TriggerDefinition {
+    serde_json::from_value(json!({"Id":Id,"Revision":1,"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"work",
+        "Schedule":{"Kind":"Event","Name":"Ready","PayloadSchema":{"type":"object","required":["Value"]}},
+        "Action":{"Kind":"Workflow","Workflow":"flow","Input":{},"EventPayload":true},"Overlap":"Defer","ExpiresAtUnixMs":0})).unwrap()
 }
-fn delivery(key: &str) -> TriggerEventRequest {
+fn Delivery(Key: &str) -> TriggerEventRequest {
     TriggerEventRequest {
-        revision: 1,
-        name: "ready".into(),
-        idempotencyKey: key.into(),
-        payload: json!({"value":"星"}),
+        Revision: 1,
+        Name: "Ready".into(),
+        IdempotencyKey: Key.into(),
+        Payload: json!({"Value":"星"}),
     }
 }
-async fn publish(host: &Arc<Host>, definition: TriggerDefinition) -> TriggerView {
-    host.publishTrigger(
+async fn Publish(Host: &Arc<Host>, Definition: TriggerDefinition) -> TriggerView {
+    Host.PublishTrigger(
         &ArmillaryHost::Caller::LocalOwner,
         &TriggerPublishRequest {
-            expectedVersion: 0,
-            definition,
+            ExpectedVersion: 0,
+            Definition,
         },
     )
     .await
     .unwrap()
 }
-async fn enable(host: &Arc<Host>, view: &TriggerView) -> TriggerView {
-    host.setTriggerState(
+async fn Enable(Host: &Arc<Host>, View: &TriggerView) -> TriggerView {
+    Host.SetTriggerState(
         &ArmillaryHost::Caller::LocalOwner,
-        &view.definition.id,
+        &View.Definition.Id,
         &TriggerStateRequest {
-            expectedVersion: view.version,
-            state: "enabled".into(),
+            ExpectedVersion: View.Version,
+            State: "Enabled".into(),
         },
     )
     .await
     .unwrap()
 }
-async fn fireState(host: &Host, id: &str, fire: &str, state: &str) -> TriggerFireView {
+async fn FireState(Host: &Host, Id: &str, Fire: &str, State: &str) -> TriggerFireView {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let view = host.triggerFire(id, fire).await.unwrap();
-            if view.state == state {
-                break view;
+            let View = Host.TriggerFire(Id, Fire).await.unwrap();
+            if View.State == State {
+                break View;
             }
-            assert_ne!(view.state, "failed", "{view:?}");
+            assert_ne!(View.State, "Failed", "{View:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap()
 }
-async fn approve(host: &Host, session: &str, decision: &str) {
+async fn Approve(Host: &Host, Session: &str, Decision: &str) {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let snapshot = host
-                .snapshot(&ArmillaryHost::Caller::LocalOwner, session)
+            let Snapshot = Host
+                .Snapshot(&ArmillaryHost::Caller::LocalOwner, Session)
                 .await
                 .unwrap();
-            if let Some(approval) = snapshot["approvals"]
+            if let Some(Approval) = Snapshot["Approvals"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|approval| approval["status"] == "pending")
+                .find(|Approval| Approval["Status"] == "Pending")
             {
-                assert_eq!(approval["call"]["name"], "StartJob");
-                assert_eq!(approval["preview"]["job"]["kind"], "escapement");
-                host.decidePreparedApproval(
+                assert_eq!(Approval["Call"]["Name"], "StartJob");
+                assert_eq!(Approval["Preview"]["Job"]["Kind"], "Escapement");
+                Host.DecidePreparedApproval(
                     &ArmillaryHost::Caller::LocalOwner,
-                    approval["id"].as_str().unwrap(),
-                    decision,
-                    approval["preview"]["digest"].as_str(),
+                    Approval["Id"].as_str().unwrap(),
+                    Decision,
+                    Approval["Preview"]["Digest"].as_str(),
                 )
                 .await
                 .unwrap();
@@ -97,14 +97,14 @@ async fn approve(host: &Host, session: &str, decision: &str) {
     .await
     .unwrap()
 }
-async fn runState(host: &Host, run: &str, state: RunState) {
+async fn RunState(Host: &Host, Run: &str, State: RunState) {
     tokio::time::timeout(Duration::from_secs(10), async {
-        while host
-            .run(&ArmillaryHost::Caller::LocalOwner, run)
+        while Host
+            .Run(&ArmillaryHost::Caller::LocalOwner, Run)
             .await
             .unwrap()
-            .state
-            != state
+            .State
+            != State
         {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -113,369 +113,369 @@ async fn runState(host: &Host, run: &str, state: RunState) {
     .unwrap()
 }
 
-async fn assertTriggersAreUnavailableUntilTheServiceStarts(fixture: &Fixture) {
+async fn AssertTriggersAreUnavailableUntilTheServiceStarts(Fixture: &Fixture) {
     assert_eq!(
-        fixture.host.triggers().await.unwrap_err().code,
-        "trigger.unavailable"
+        Fixture.Host.Triggers().await.unwrap_err().Code,
+        "Trigger.Unavailable"
     );
     assert!(
-        !fixture
-            .host
-            .meta()
-            .features
+        !Fixture
+            .Host
+            .Meta()
+            .Features
             .contains(&"serviceTriggers".into())
     );
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 2 })
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
 }
 
-async fn assertInterruptedRunRetriesOnlyWithItsWorkflowSelector(
-    fixture: &Fixture,
-    session: &str,
-    run: &str,
+async fn AssertInterruptedRunRetriesOnlyWithItsWorkflowSelector(
+    Fixture: &Fixture,
+    Session: &str,
+    Run: &str,
 ) {
     assert_eq!(
-        fixture
-            .host
-            .run(&ArmillaryHost::Caller::LocalOwner, run)
+        Fixture
+            .Host
+            .Run(&ArmillaryHost::Caller::LocalOwner, Run)
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::Interrupted
     );
-    let selector = fixture
-        .host
-        .run(&ArmillaryHost::Caller::LocalOwner, run)
+    let Selector = Fixture
+        .Host
+        .Run(&ArmillaryHost::Caller::LocalOwner, Run)
         .await
         .unwrap()
-        .workflow;
-    assert!(selector.is_some());
+        .Workflow;
+    assert!(Selector.is_some());
     assert_eq!(
-        fixture
-            .host
-            .startRun(
+        Fixture
+            .Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                session,
-                &id(),
+                Session,
+                &Id(),
                 RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    input: "retry".into(),
-                    attemptOf: Some(run.into()),
-                    workflow: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Input: "Retry".into(),
+                    AttemptOf: Some(Run.into()),
+                    Workflow: None,
+                    Attachments: None,
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "workflow.attemptSelector"
+            .Code,
+        "Workflow.AttemptSelector"
     );
-    let retry = fixture
-        .host
-        .startRun(
+    let Retry = Fixture
+        .Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            session,
-            &id(),
+            Session,
+            &Id(),
             RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                input: "retry".into(),
-                attemptOf: Some(run.into()),
-                workflow: selector,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Input: "Retry".into(),
+                AttemptOf: Some(Run.into()),
+                Workflow: Selector,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    runState(&fixture.host, &retry.id, RunState::Completed).await;
+    RunState(&Fixture.Host, &Retry.Id, RunState::Completed).await;
     assert_eq!(
-        fixture
-            .host
-            .jobs(&ArmillaryHost::Caller::LocalOwner, session, None)
+        Fixture
+            .Host
+            .Jobs(&ArmillaryHost::Caller::LocalOwner, Session, None)
             .await
             .unwrap()
-            .items
+            .Items
             .len(),
         1
     );
-    assert_eq!(fixture.probe.calls.lock().await["result"], 1);
+    assert_eq!(Fixture.Probe.Calls.lock().await["Result"], 1);
 }
 
-async fn assertDeniedApprovalSubmitsNoJob(fixture: &Fixture) {
-    let denied = fixture
-        .host
-        .deliverTriggerEvent(
+async fn AssertDeniedApprovalSubmitsNoJob(Fixture: &Fixture) {
+    let Denied = Fixture
+        .Host
+        .DeliverTriggerEvent(
             &ArmillaryHost::Caller::LocalOwner,
-            "event",
-            &delivery("denied"),
+            "Event",
+            &Delivery("Denied"),
         )
         .await
         .unwrap();
-    let denied = fireState(&fixture.host, "event", &denied.id, "submitted").await;
-    approve(&fixture.host, denied.sessionId.as_deref().unwrap(), "deny").await;
-    runState(
-        &fixture.host,
-        denied.runId.as_deref().unwrap(),
+    let Denied = FireState(&Fixture.Host, "Event", &Denied.Id, "Submitted").await;
+    Approve(&Fixture.Host, Denied.SessionId.as_deref().unwrap(), "Deny").await;
+    RunState(
+        &Fixture.Host,
+        Denied.RunId.as_deref().unwrap(),
         RunState::Failed,
     )
     .await;
     assert!(
-        fixture
-            .host
-            .jobs(
+        Fixture
+            .Host
+            .Jobs(
                 &ArmillaryHost::Caller::LocalOwner,
-                denied.sessionId.as_deref().unwrap(),
+                Denied.SessionId.as_deref().unwrap(),
                 None
             )
             .await
             .unwrap()
-            .items
+            .Items
             .is_empty()
     );
 }
 
-async fn assertDeletedTriggerReplaysOnlyKnownDeliveries(
-    fixture: &Fixture,
-    activeVersion: u64,
-    receiptId: &str,
+async fn AssertDeletedTriggerReplaysOnlyKnownDeliveries(
+    Fixture: &Fixture,
+    ActiveVersion: u64,
+    ReceiptId: &str,
 ) {
-    fixture
-        .host
-        .setTriggerState(
+    Fixture
+        .Host
+        .SetTriggerState(
             &ArmillaryHost::Caller::LocalOwner,
-            "event",
+            "Event",
             &TriggerStateRequest {
-                expectedVersion: activeVersion,
-                state: "deleted".into(),
+                ExpectedVersion: ActiveVersion,
+                State: "Deleted".into(),
             },
         )
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .host
-            .deliverTriggerEvent(
+        Fixture
+            .Host
+            .DeliverTriggerEvent(
                 &ArmillaryHost::Caller::LocalOwner,
-                "event",
-                &delivery("one")
+                "Event",
+                &Delivery("one")
             )
             .await
             .unwrap()
-            .id,
-        receiptId
+            .Id,
+        ReceiptId
     );
     assert!(
-        fixture
-            .host
-            .deliverTriggerEvent(
+        Fixture
+            .Host
+            .DeliverTriggerEvent(
                 &ArmillaryHost::Caller::LocalOwner,
-                "event",
-                &delivery("new")
+                "Event",
+                &Delivery("new")
             )
             .await
             .is_err()
     );
     assert_eq!(
-        fixture
-            .host
-            .triggerHistory("event", None)
+        Fixture
+            .Host
+            .TriggerHistory("Event", None)
             .await
             .unwrap()
-            .items
+            .Items
             .len(),
         2
     );
 }
 
 #[tokio::test]
-async fn eventDeliveryIsOwnedIdempotentAndUsesRealWorkflowApprovalPath() {
-    let mut fixture = Fixture::new(flow()).await;
-    fixture.model.abort(); // A selected workflow must not ask a model to reinterpret its action.
-    assertTriggersAreUnavailableUntilTheServiceStarts(&fixture).await;
-    let paused = publish(&fixture.host, eventDefinition("event")).await;
-    assert_eq!(paused.state, "paused");
+async fn EventDeliveryIsOwnedIdempotentAndUsesRealWorkflowApprovalPath() {
+    let mut Fixture = Fixture::New(Flow()).await;
+    Fixture.Model.abort(); // A selected workflow must not ask a model to reinterpret its action.
+    AssertTriggersAreUnavailableUntilTheServiceStarts(&Fixture).await;
+    let Paused = Publish(&Fixture.Host, EventDefinition("Event")).await;
+    assert_eq!(Paused.State, "Paused");
     assert!(
-        fixture
-            .host
-            .deliverTriggerEvent(
+        Fixture
+            .Host
+            .DeliverTriggerEvent(
                 &ArmillaryHost::Caller::LocalOwner,
-                "event",
-                &delivery("one")
+                "Event",
+                &Delivery("one")
             )
             .await
             .is_err()
     );
-    let active = enable(&fixture.host, &paused).await;
+    let Active = Enable(&Fixture.Host, &Paused).await;
     assert!(
-        fixture
-            .host
-            .setTriggerState(
+        Fixture
+            .Host
+            .SetTriggerState(
                 &ArmillaryHost::Caller::LocalOwner,
-                "event",
+                "Event",
                 &TriggerStateRequest {
-                    expectedVersion: 1,
-                    state: "paused".into()
+                    ExpectedVersion: 1,
+                    State: "Paused".into()
                 }
             )
             .await
             .is_err()
     );
-    let receipt = fixture
-        .host
-        .deliverTriggerEvent(
+    let Receipt = Fixture
+        .Host
+        .DeliverTriggerEvent(
             &ArmillaryHost::Caller::LocalOwner,
-            "event",
-            &delivery("one"),
+            "Event",
+            &Delivery("one"),
         )
         .await
         .unwrap();
-    let other = publish(&fixture.host, eventDefinition("other")).await;
+    let Other = Publish(&Fixture.Host, EventDefinition("other")).await;
     assert_eq!(
-        fixture
-            .host
-            .triggerFire(&other.definition.id, &receipt.id)
+        Fixture
+            .Host
+            .TriggerFire(&Other.Definition.Id, &Receipt.Id)
             .await
             .unwrap_err()
-            .code,
-        "trigger.notFound"
+            .Code,
+        "Trigger.NotFound"
     );
     assert_eq!(
-        fixture
-            .host
-            .deliverTriggerEvent(
+        Fixture
+            .Host
+            .DeliverTriggerEvent(
                 &ArmillaryHost::Caller::LocalOwner,
-                "event",
-                &delivery("one")
+                "Event",
+                &Delivery("one")
             )
             .await
             .unwrap()
-            .id,
-        receipt.id
+            .Id,
+        Receipt.Id
     );
-    let mut conflicting = delivery("one");
-    conflicting.payload = json!({"value":2});
+    let mut Conflicting = Delivery("one");
+    Conflicting.Payload = json!({"Value":2});
     assert_eq!(
-        fixture
-            .host
-            .deliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "event", &conflicting)
+        Fixture
+            .Host
+            .DeliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "Event", &Conflicting)
             .await
             .unwrap_err()
-            .code,
-        "trigger.idempotencyConflict"
+            .Code,
+        "Trigger.IdempotencyConflict"
     );
-    let submitted = fireState(&fixture.host, "event", &receipt.id, "submitted").await;
-    let session = submitted.sessionId.as_deref().unwrap();
-    let run = submitted.runId.as_deref().unwrap();
-    let accepted = fixture
-        .host
-        .run(&ArmillaryHost::Caller::LocalOwner, run)
+    let Submitted = FireState(&Fixture.Host, "Event", &Receipt.Id, "Submitted").await;
+    let Session = Submitted.SessionId.as_deref().unwrap();
+    let Run = Submitted.RunId.as_deref().unwrap();
+    let Accepted = Fixture
+        .Host
+        .Run(&ArmillaryHost::Caller::LocalOwner, Run)
         .await
         .unwrap();
     assert_eq!(
-        json!(accepted.actor),
-        json!({"kind":"trigger","triggerId":submitted.triggerId, "revision":submitted.revision,"fireId":submitted.id})
+        json!(Accepted.Actor),
+        json!({"Kind":"Trigger","TriggerId":Submitted.TriggerId, "Revision":Submitted.Revision,"FireId":Submitted.Id})
     );
     assert_eq!(
-        fixture
-            .host
-            .deliverTriggerEvent(
+        Fixture
+            .Host
+            .DeliverTriggerEvent(
                 &ArmillaryHost::Caller::LocalOwner,
-                "event",
-                &delivery("busy")
+                "Event",
+                &Delivery("busy")
             )
             .await
             .unwrap_err()
-            .code,
-        "trigger.busy"
+            .Code,
+        "Trigger.Busy"
     );
     assert!(
-        fixture
-            .host
-            .jobs(&ArmillaryHost::Caller::LocalOwner, session, None)
+        Fixture
+            .Host
+            .Jobs(&ArmillaryHost::Caller::LocalOwner, Session, None)
             .await
             .unwrap()
-            .items
+            .Items
             .is_empty()
     );
-    approve(&fixture.host, session, "approve").await;
-    runState(&fixture.host, run, RunState::Completed).await;
-    let job = fixture
-        .host
-        .jobs(&ArmillaryHost::Caller::LocalOwner, session, None)
+    Approve(&Fixture.Host, Session, "Approve").await;
+    RunState(&Fixture.Host, Run, RunState::Completed).await;
+    let Job = Fixture
+        .Host
+        .Jobs(&ArmillaryHost::Caller::LocalOwner, Session, None)
         .await
         .unwrap()
-        .items[0]
-        .id
+        .Items[0]
+        .Id
         .clone();
-    let done = fixture.wait(session, &job, JobState::Completed).await;
+    let Done = Fixture.Wait(Session, &Job, JobState::Completed).await;
     assert_eq!(
-        flowOutput(&fixture, session, &done).await,
-        json!({"value":"星"})
+        FlowOutput(&Fixture, Session, &Done).await,
+        json!({"Value":"星"})
     );
     // An exit after Job acceptance but before the direct Run's final transition
     // leaves the Run recorded as running. Startup recovery interrupts it.
-    let config = fixture.host.config.clone();
-    fixture.host.stop().await;
-    drop(fixture.host);
-    let database = sqlx::SqlitePool::connect_with(
+    let Config = Fixture.Host.Config.clone();
+    Fixture.Host.Stop().await;
+    drop(Fixture.Host);
+    let Database = sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(config.dataDir.join("armillarium.sqlite3")),
+            .filename(Config.DataDir.join("armillarium.sqlite3")),
     )
     .await
     .unwrap();
-    sqlx::query("UPDATE Runs SET State='running' WHERE Id=?")
-        .bind(run)
-        .execute(&database)
+    sqlx::query("UPDATE Runs SET State='Running' WHERE Id=?")
+        .bind(Run)
+        .execute(&Database)
         .await
         .unwrap();
-    database.close().await;
-    fixture.host = Host::open(
-        config,
+    Database.close().await;
+    Fixture.Host = Host::Open(
+        Config,
         ArmillaryHost::HostExtensions {
-            workflowNodes: vec![fixture.probe.clone()],
+            WorkflowNodes: vec![Fixture.Probe.clone()],
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 2 })
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
-    assertInterruptedRunRetriesOnlyWithItsWorkflowSelector(&fixture, session, run).await;
-    assertDeniedApprovalSubmitsNoJob(&fixture).await;
-    assertDeletedTriggerReplaysOnlyKnownDeliveries(&fixture, active.version, &receipt.id).await;
-    fixture.finish().await;
+    AssertInterruptedRunRetriesOnlyWithItsWorkflowSelector(&Fixture, Session, Run).await;
+    AssertDeniedApprovalSubmitsNoJob(&Fixture).await;
+    AssertDeletedTriggerReplaysOnlyKnownDeliveries(&Fixture, Active.Version, &Receipt.Id).await;
+    Fixture.Finish().await;
 }
 
-async fn forceDue(host: &Host, id: &str, nominal: u64) {
-    let database = sqlx::SqlitePool::connect_with(
+async fn ForceDue(Host: &Host, Id: &str, Nominal: u64) {
+    let Database = sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(host.config.dataDir.join("armillarium.sqlite3")),
+            .filename(Host.Config.DataDir.join("armillarium.sqlite3")),
     )
     .await
     .unwrap();
     sqlx::query("UPDATE Triggers SET NextNominalMs=?,NextDueMs=? WHERE Id=?")
-        .bind(nominal as i64)
-        .bind(nominal as i64)
-        .bind(id)
-        .execute(&database)
+        .bind(Nominal as i64)
+        .bind(Nominal as i64)
+        .bind(Id)
+        .execute(&Database)
         .await
         .unwrap();
-    database.close().await;
+    Database.close().await;
 }
-async fn firstFire(host: &Host, id: &str) -> TriggerFireView {
+async fn FirstFire(Host: &Host, Id: &str) -> TriggerFireView {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            if let Some(fire) = host.triggerHistory(id, None).await.unwrap().items.first() {
-                break fire.clone();
+            if let Some(Fire) = Host.TriggerHistory(Id, None).await.unwrap().Items.first() {
+                break Fire.clone();
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -485,480 +485,480 @@ async fn firstFire(host: &Host, id: &str) -> TriggerFireView {
 }
 
 #[tokio::test]
-async fn missedOneShotRequiresReviewAndRecurringCatchupIsCoalesced() {
-    let fixture = Fixture::new(flow()).await;
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 2 })
+async fn MissedOneShotRequiresReviewAndRecurringCatchupIsCoalesced() {
+    let Fixture = Fixture::New(Flow()).await;
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
-    let mut definition = eventDefinition("review");
-    definition.schedule=serde_json::from_value(json!({"kind":"cron","expression":"* * * * *","timezone":"UTC","fold":"first","gap":"skip","recurring":false,"missedPolicy":"review","graceSeconds":1,"jitterSeconds":0})).unwrap();
-    let active = enable(
-        &fixture.host,
-        &publish(&fixture.host, definition.clone()).await,
+    let mut Definition = EventDefinition("Review");
+    Definition.Schedule=serde_json::from_value(json!({"Kind":"Cron","Expression":"* * * * *","Timezone":"UTC","Fold":"First","Gap":"Skip","Recurring":false,"MissedPolicy":"Review","GraceSeconds":1,"JitterSeconds":0})).unwrap();
+    let Active = Enable(
+        &Fixture.Host,
+        &Publish(&Fixture.Host, Definition.clone()).await,
     )
     .await;
-    forceDue(&fixture.host, "review", now() - 600000).await;
-    let fire = firstFire(&fixture.host, "review").await;
-    assert_eq!(fire.state, "missed");
-    assert!(fire.sessionId.is_none());
-    fixture
-        .host
-        .setTriggerState(
+    ForceDue(&Fixture.Host, "Review", Now() - 600000).await;
+    let Fire = FirstFire(&Fixture.Host, "Review").await;
+    assert_eq!(Fire.State, "Missed");
+    assert!(Fire.SessionId.is_none());
+    Fixture
+        .Host
+        .SetTriggerState(
             &ArmillaryHost::Caller::LocalOwner,
-            "review",
+            "Review",
             &TriggerStateRequest {
-                expectedVersion: active.version,
-                state: "paused".into(),
+                ExpectedVersion: Active.Version,
+                State: "Paused".into(),
             },
         )
         .await
         .unwrap();
-    fixture
-        .host
-        .decideTriggerFire(
+    Fixture
+        .Host
+        .DecideTriggerFire(
             &ArmillaryHost::Caller::LocalOwner,
-            "review",
-            &fire.id,
+            "Review",
+            &Fire.Id,
             &TriggerFireDecision {
-                decision: "run".into(),
+                Decision: "Run".into(),
             },
         )
         .await
         .unwrap();
     assert!(
-        fixture
-            .host
-            .decideTriggerFire(
+        Fixture
+            .Host
+            .DecideTriggerFire(
                 &ArmillaryHost::Caller::LocalOwner,
-                "review",
-                &fire.id,
+                "Review",
+                &Fire.Id,
                 &TriggerFireDecision {
-                    decision: "skip".into()
+                    Decision: "Skip".into()
                 }
             )
             .await
             .is_err()
     );
-    let submitted = fireState(&fixture.host, "review", &fire.id, "submitted").await;
+    let Submitted = FireState(&Fixture.Host, "Review", &Fire.Id, "Submitted").await;
     assert_eq!(
-        fixture
-            .host
-            .decideTriggerFire(
+        Fixture
+            .Host
+            .DecideTriggerFire(
                 &ArmillaryHost::Caller::LocalOwner,
-                "review",
-                &fire.id,
+                "Review",
+                &Fire.Id,
                 &TriggerFireDecision {
-                    decision: "run".into()
+                    Decision: "Run".into()
                 }
             )
             .await
             .unwrap()
-            .id,
-        fire.id
+            .Id,
+        Fire.Id
     );
-    fixture
-        .host
-        .lifecycle(
+    Fixture
+        .Host
+        .Lifecycle(
             &ArmillaryHost::Caller::LocalOwner,
-            submitted.sessionId.as_deref().unwrap(),
+            Submitted.SessionId.as_deref().unwrap(),
             "close",
         )
         .await
         .unwrap();
-    definition.id = "catchup".into();
-    if let TriggerSchedule::Cron(schedule) = &mut definition.schedule {
-        schedule.recurring = true;
-        schedule.missedPolicy = "once".into();
+    Definition.Id = "catchup".into();
+    if let TriggerSchedule::Cron(Schedule) = &mut Definition.Schedule {
+        Schedule.Recurring = true;
+        Schedule.MissedPolicy = "Once".into();
     }
-    enable(&fixture.host, &publish(&fixture.host, definition).await).await;
-    forceDue(&fixture.host, "catchup", now() - 86400000).await;
-    let caught = firstFire(&fixture.host, "catchup").await;
-    fireState(&fixture.host, "catchup", &caught.id, "submitted").await;
+    Enable(&Fixture.Host, &Publish(&Fixture.Host, Definition).await).await;
+    ForceDue(&Fixture.Host, "catchup", Now() - 86400000).await;
+    let Caught = FirstFire(&Fixture.Host, "catchup").await;
+    FireState(&Fixture.Host, "catchup", &Caught.Id, "Submitted").await;
     assert_eq!(
-        fixture
-            .host
-            .triggerHistory("catchup", None)
+        Fixture
+            .Host
+            .TriggerHistory("catchup", None)
             .await
             .unwrap()
-            .items
+            .Items
             .len(),
         1
     );
     assert!(
-        fixture
-            .host
-            .trigger("catchup")
+        Fixture
+            .Host
+            .Trigger("catchup")
             .await
             .unwrap()
-            .nextDueUnixMs
+            .NextDueUnixMs
             .unwrap()
-            > now()
+            > Now()
     );
-    fixture.finish().await;
+    Fixture.Finish().await;
 }
 
 #[tokio::test]
-async fn publicationPreviewExpirationSchemaAndCapacityAreExplicit() {
-    let fixture = Fixture::new(flow()).await;
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 1 })
+async fn PublicationPreviewExpirationSchemaAndCapacityAreExplicit() {
+    let Fixture = Fixture::New(Flow()).await;
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 1 })
         .unwrap();
-    let mut definition = eventDefinition("one");
-    if let TriggerSchedule::Event(schedule) = &mut definition.schedule {
-        schedule.payloadSchema =
+    let mut Definition = EventDefinition("one");
+    if let TriggerSchedule::Event(Schedule) = &mut Definition.Schedule {
+        Schedule.PayloadSchema =
             serde_json::from_value(json!({"$ref":"https://example.invalid/schema"})).unwrap();
     }
     assert_eq!(
-        fixture
-            .host
-            .publishTrigger(
+        Fixture
+            .Host
+            .PublishTrigger(
                 &ArmillaryHost::Caller::LocalOwner,
                 &TriggerPublishRequest {
-                    expectedVersion: 0,
-                    definition: definition.clone()
+                    ExpectedVersion: 0,
+                    Definition: Definition.clone()
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "trigger.schema"
+            .Code,
+        "Trigger.Schema"
     );
-    definition = eventDefinition("one");
-    definition.expiresAtUnixMs = now() - 1;
+    Definition = EventDefinition("one");
+    Definition.ExpiresAtUnixMs = Now() - 1;
     assert_eq!(
-        fixture
-            .host
-            .publishTrigger(
+        Fixture
+            .Host
+            .PublishTrigger(
                 &ArmillaryHost::Caller::LocalOwner,
                 &TriggerPublishRequest {
-                    expectedVersion: 0,
-                    definition
+                    ExpectedVersion: 0,
+                    Definition
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "trigger.expired"
+            .Code,
+        "Trigger.Expired"
     );
-    let one = enable(
-        &fixture.host,
-        &publish(&fixture.host, eventDefinition("one")).await,
+    let One = Enable(
+        &Fixture.Host,
+        &Publish(&Fixture.Host, EventDefinition("one")).await,
     )
     .await;
-    let two = enable(
-        &fixture.host,
-        &publish(&fixture.host, eventDefinition("two")).await,
+    let Two = Enable(
+        &Fixture.Host,
+        &Publish(&Fixture.Host, EventDefinition("two")).await,
     )
     .await;
-    let mut invalid = delivery("invalid");
-    invalid.payload = json!({"missing":true});
+    let mut Invalid = Delivery("Invalid");
+    Invalid.Payload = json!({"missing":true});
     assert_eq!(
-        fixture
-            .host
-            .deliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "one", &invalid)
+        Fixture
+            .Host
+            .DeliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "one", &Invalid)
             .await
             .unwrap_err()
-            .code,
-        "trigger.payload"
+            .Code,
+        "Trigger.Payload"
     );
-    let first = fixture
-        .host
-        .deliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "one", &delivery("one"))
+    let First = Fixture
+        .Host
+        .DeliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "one", &Delivery("one"))
         .await
         .unwrap();
-    fireState(&fixture.host, "one", &first.id, "submitted").await;
+    FireState(&Fixture.Host, "one", &First.Id, "Submitted").await;
     assert_eq!(
-        fixture
-            .host
-            .deliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "two", &delivery("two"))
+        Fixture
+            .Host
+            .DeliverTriggerEvent(&ArmillaryHost::Caller::LocalOwner, "two", &Delivery("two"))
             .await
             .unwrap_err()
-            .code,
-        "trigger.busy"
+            .Code,
+        "Trigger.Busy"
     );
     // A model prompt template changing only through an explicit revision cannot alter this trigger.
-    let mut changed = one.definition.clone();
-    changed.revision = 2;
+    let mut Changed = One.Definition.clone();
+    Changed.Revision = 2;
     assert!(
-        fixture
-            .host
-            .publishTrigger(
+        Fixture
+            .Host
+            .PublishTrigger(
                 &ArmillaryHost::Caller::LocalOwner,
                 &TriggerPublishRequest {
-                    expectedVersion: one.version,
-                    definition: changed
+                    ExpectedVersion: One.Version,
+                    Definition: Changed
                 }
             )
             .await
             .is_err()
     );
-    assert_eq!(two.definition.revision, 1);
-    fixture.finish().await;
+    assert_eq!(Two.Definition.Revision, 1);
+    Fixture.Finish().await;
 }
 
 #[tokio::test]
-async fn triggerRecoveryChild() {
-    let Ok(stage) = std::env::var("ARMILLARY_TEST_TRIGGER_STAGE") else {
+async fn TriggerRecoveryChild() {
+    let Ok(Stage) = std::env::var("ARMILLARY_TEST_TRIGGER_STAGE") else {
         return;
     };
-    let fixture = Fixture::new(flow()).await;
-    let seed = fixture
-        .host
-        .createSession(
+    let Fixture = Fixture::New(Flow()).await;
+    let Seed = Fixture
+        .Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "r".into(),
-                    revision: 1,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "r".into(),
+                    Revision: 1,
                 }
                 .into(),
-                workspaceId: "work".into(),
+                WorkspaceId: "work".into(),
             },
         )
         .await
         .unwrap();
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 2 })
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
-    let trigger = enable(
-        &fixture.host,
-        &publish(&fixture.host, eventDefinition("crash")).await,
+    let Trigger = Enable(
+        &Fixture.Host,
+        &Publish(&Fixture.Host, EventDefinition("crash")).await,
     )
     .await;
     // Stop supervision before constructing each durable crash boundary directly.
-    fixture.host.stop().await;
-    let request = delivery("crash-event");
-    let hash = digest(&ArmillaryCore::StableJson::toVec(&request).unwrap());
-    let time = now();
-    let fire = fixture
-        .host
-        .store
-        .admitTrigger(TriggerAdmission {
-            trigger: &trigger,
-            occurrenceKey: "event:crash-event",
-            requestHash: &hash,
-            payload: &request.payload,
-            nominalMs: time,
-            nowMs: time,
-            state: "pending",
-            next: None,
-            maxActive: 2,
+    Fixture.Host.Stop().await;
+    let Request = Delivery("crash-event");
+    let Hash = Digest(&ArmillaryCore::StableJson::ToVec(&Request).unwrap());
+    let Time = Now();
+    let Fire = Fixture
+        .Host
+        .Store
+        .AdmitTrigger(TriggerAdmission {
+            Trigger: &Trigger,
+            OccurrenceKey: "event:crash-event",
+            RequestHash: &Hash,
+            Payload: &Request.Payload,
+            NominalMs: Time,
+            NowMs: Time,
+            State: "Pending",
+            Next: None,
+            MaxActive: 2,
         })
         .await
         .unwrap()
         .unwrap();
-    if stage != "admitted" {
-        let pending = fixture
-            .host
-            .store
-            .pendingTriggerFires()
+    if Stage != "admitted" {
+        let Pending = Fixture
+            .Host
+            .Store
+            .PendingTriggerFires()
             .await
             .unwrap()
             .pop()
             .unwrap()
-            .record
+            .Record
             .unwrap();
-        let snapshot = fixture.host.store.sessionSnapshot(&seed.id).await.unwrap();
-        let session = fixture
-            .host
-            .store
-            .createTriggerSession(&pending, &snapshot)
+        let Snapshot = Fixture.Host.Store.SessionSnapshot(&Seed.Id).await.unwrap();
+        let Session = Fixture
+            .Host
+            .Store
+            .CreateTriggerSession(&Pending, &Snapshot)
             .await
             .unwrap();
         assert_eq!(
-            fixture
-                .host
-                .store
-                .createTriggerSession(&pending, &snapshot)
+            Fixture
+                .Host
+                .Store
+                .CreateTriggerSession(&Pending, &Snapshot)
                 .await
                 .unwrap(),
-            session
+            Session
         );
-        if stage == "run" {
-            fixture
-                .host
-                .store
-                .acceptRun(
-                    &session,
-                    &fire.id,
+        if Stage == "Run" {
+            Fixture
+                .Host
+                .Store
+                .AcceptRun(
+                    &Session,
+                    &Fire.Id,
                     &RunRequest {
-                        compactionWindow: None,
-                        controls: None,
-                        compaction: None,
-                        skill: None,
-                        input: ArmillaryCore::StableJson::toString(&WorkflowRunInput {
-                            confirmationDigest: None,
-                            candidate: None,
-                            workflow: "flow".into(),
-                            input: request.payload.clone(),
+                        CompactionWindow: None,
+                        Controls: None,
+                        Compaction: None,
+                        Skill: None,
+                        Input: ArmillaryCore::StableJson::ToString(&WorkflowRunInput {
+                            ConfirmationDigest: None,
+                            Candidate: None,
+                            Workflow: "flow".into(),
+                            Input: Request.Payload.clone(),
                         })
                         .unwrap(),
-                        attemptOf: None,
-                        workflow: Some(WorkflowRunInput {
-                            confirmationDigest: None,
-                            candidate: None,
-                            workflow: "flow".into(),
-                            input: request.payload,
+                        AttemptOf: None,
+                        Workflow: Some(WorkflowRunInput {
+                            ConfirmationDigest: None,
+                            Candidate: None,
+                            Workflow: "flow".into(),
+                            Input: Request.Payload,
                         }),
-                        attachments: None,
+                        Attachments: None,
                     },
                 )
                 .await
                 .unwrap();
-        } else if stage == "closed" {
-            fixture
-                .host
-                .store
-                .setSessionState(&session, SessionState::Closing)
+        } else if Stage == "Closed" {
+            Fixture
+                .Host
+                .Store
+                .SetSessionState(&Session, SessionState::Closing)
                 .await
                 .unwrap();
         }
     }
     std::fs::write(
         std::env::var("ARMILLARY_TEST_TRIGGER_REPORT").unwrap(),
-        json!({"config":fixture.host.config,"fire":fire.id,"stage":stage}).to_string(),
+        json!({"Config":Fixture.Host.Config,"fire":Fire.Id,"Stage":Stage}).to_string(),
     )
     .unwrap();
     std::process::exit(73);
 }
 
 #[tokio::test]
-async fn actualProcessExitPreservesOccurrenceSessionAndAcceptedRunIdentity() {
-    for stage in ["admitted", "session", "run", "closed"] {
-        let report = tempfile::NamedTempFile::new().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
+async fn ActualProcessExitPreservesOccurrenceSessionAndAcceptedRunIdentity() {
+    for Stage in ["admitted", "Session", "Run", "Closed"] {
+        let Report = tempfile::NamedTempFile::new().unwrap();
+        let Status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "ServiceTriggerTests::triggerRecoveryChild",
+                "ServiceTriggerTests::TriggerRecoveryChild",
                 "--nocapture",
             ])
-            .env("ARMILLARY_TEST_TRIGGER_STAGE", stage)
-            .env("ARMILLARY_TEST_TRIGGER_REPORT", report.path())
+            .env("ARMILLARY_TEST_TRIGGER_STAGE", Stage)
+            .env("ARMILLARY_TEST_TRIGGER_REPORT", Report.path())
             .status()
             .unwrap();
-        assert_eq!(status.code(), Some(73));
-        let report: Value = serde_json::from_slice(&std::fs::read(report.path()).unwrap()).unwrap();
-        let config: HostConfig = serde_json::from_value(report["config"].clone()).unwrap();
-        let path = config.dataDir.parent().unwrap().to_path_buf();
-        let host = Host::open(
-            config,
+        assert_eq!(Status.code(), Some(73));
+        let Report: Value = serde_json::from_slice(&std::fs::read(Report.path()).unwrap()).unwrap();
+        let Config: HostConfig = serde_json::from_value(Report["Config"].clone()).unwrap();
+        let Path = Config.DataDir.parent().unwrap().to_path_buf();
+        let Host = Host::Open(
+            Config,
             ArmillaryHost::HostExtensions {
-                workflowNodes: vec![Probe::new("v1")],
+                WorkflowNodes: vec![Probe::New("v1")],
                 ..Default::default()
             },
         )
         .await
         .unwrap();
-        host.startServiceTriggers(TriggerConfig { maxActive: 2 })
+        Host.StartServiceTriggers(TriggerConfig { MaxActive: 2 })
             .unwrap();
-        let fire = report["fire"].as_str().unwrap();
-        let record = fireState(
-            &host,
+        let Fire = Report["fire"].as_str().unwrap();
+        let Record = FireState(
+            &Host,
             "crash",
-            fire,
-            if stage == "closed" {
-                "failed"
+            Fire,
+            if Stage == "Closed" {
+                "Failed"
             } else {
-                "submitted"
+                "Submitted"
             },
         )
         .await;
         assert_eq!(
-            host.sessions(&ArmillaryHost::Caller::LocalOwner)
+            Host.Sessions(&ArmillaryHost::Caller::LocalOwner)
                 .await
                 .unwrap()
                 .len(),
             2
         );
         assert_eq!(
-            host.deliverTriggerEvent(
+            Host.DeliverTriggerEvent(
                 &ArmillaryHost::Caller::LocalOwner,
                 "crash",
-                &delivery("crash-event")
+                &Delivery("crash-event")
             )
             .await
             .unwrap()
-            .id,
-            fire
+            .Id,
+            Fire
         );
-        if stage == "run" {
-            assert_eq!(record.run.unwrap().state, RunState::Interrupted);
+        if Stage == "Run" {
+            assert_eq!(Record.Run.unwrap().State, RunState::Interrupted);
             assert!(
-                host.jobs(
+                Host.Jobs(
                     &ArmillaryHost::Caller::LocalOwner,
-                    record.sessionId.as_deref().unwrap(),
+                    Record.SessionId.as_deref().unwrap(),
                     None
                 )
                 .await
                 .unwrap()
-                .items
+                .Items
                 .is_empty()
             );
-        } else if stage == "closed" {
+        } else if Stage == "Closed" {
             assert_eq!(
-                host.store
-                    .session(record.sessionId.as_deref().unwrap())
+                Host.Store
+                    .Session(Record.SessionId.as_deref().unwrap())
                     .await
                     .unwrap()
-                    .state,
+                    .State,
                 SessionState::Closed
             );
-            assert!(record.runId.is_none());
+            assert!(Record.RunId.is_none());
         } else {
-            approve(&host, record.sessionId.as_deref().unwrap(), "approve").await;
-            runState(&host, record.runId.as_deref().unwrap(), RunState::Completed).await;
+            Approve(&Host, Record.SessionId.as_deref().unwrap(), "Approve").await;
+            RunState(&Host, Record.RunId.as_deref().unwrap(), RunState::Completed).await;
             assert_eq!(
-                host.jobs(
+                Host.Jobs(
                     &ArmillaryHost::Caller::LocalOwner,
-                    record.sessionId.as_deref().unwrap(),
+                    Record.SessionId.as_deref().unwrap(),
                     None
                 )
                 .await
                 .unwrap()
-                .items
+                .Items
                 .len(),
                 1
             );
         }
-        host.stop().await;
-        drop(host);
-        std::fs::remove_dir_all(path).unwrap();
+        Host.Stop().await;
+        drop(Host);
+        std::fs::remove_dir_all(Path).unwrap();
     }
 }
 
 #[tokio::test]
-async fn aTriggerKeepsItsRecipeFromDeletion() {
-    let fixture = Fixture::new(flow()).await;
-    fixture
-        .host
-        .startServiceTriggers(TriggerConfig { maxActive: 2 })
+async fn ATriggerKeepsItsRecipeFromDeletion() {
+    let Fixture = Fixture::New(Flow()).await;
+    Fixture
+        .Host
+        .StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
-    publish(&fixture.host, eventDefinition("event")).await;
-    let refused = fixture
-        .host
-        .deleteConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", "r", 1)
+    Publish(&Fixture.Host, EventDefinition("Event")).await;
+    let Refused = Fixture
+        .Host
+        .DeleteConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", "r", 1)
         .await
         .unwrap_err();
-    assert_eq!(refused.code, "config.inUse");
+    assert_eq!(Refused.Code, "Config.InUse");
     assert_eq!(
-        refused.params["references"],
-        json!([{"kind":"triggers","id":"event"}])
+        Refused.Params["references"],
+        json!([{"Kind":"Triggers","Id":"Event"}])
     );
     assert!(
-        fixture
-            .host
-            .configs("recipes")
+        Fixture
+            .Host
+            .Configs("Recipes")
             .await
             .unwrap()
             .iter()
-            .any(|recipe| recipe["id"] == "r")
+            .any(|Recipe| Recipe["Id"] == "r")
     );
 }

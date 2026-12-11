@@ -9,49 +9,49 @@ use tokio::sync::OwnedMutexGuard;
 /// Sessions never wait for each other.
 #[derive(Default)]
 pub(crate) struct SessionLocks {
-    held: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    Held: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 impl SessionLocks {
-    pub(crate) async fn lock(&self, session: &str) -> SessionGuard<'_> {
-        let interest = Interest {
-            locks: self,
-            session: session.to_owned(),
-            mutex: self.table().entry(session.to_owned()).or_default().clone(),
+    pub(crate) async fn Lock(&self, Session: &str) -> SessionGuard<'_> {
+        let Interest = Interest {
+            Locks: self,
+            Session: Session.to_owned(),
+            Mutex: self.Table().entry(Session.to_owned()).or_default().clone(),
         };
         SessionGuard {
-            _command: interest.mutex.clone().lock_owned().await,
-            _interest: interest,
+            _Command: Interest.Mutex.clone().lock_owned().await,
+            _Interest: Interest,
         }
     }
-    fn table(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<tokio::sync::Mutex<()>>>> {
+    fn Table(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<tokio::sync::Mutex<()>>>> {
         // The table is consistent between statements; a panicking holder leaves it usable.
-        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+        self.Held.lock().unwrap_or_else(PoisonError::into_inner)
     }
     #[cfg(test)]
-    fn len(&self) -> usize {
-        self.table().len()
+    fn Len(&self) -> usize {
+        self.Table().len()
     }
 }
 /// A holder or waiter of one Session's lock. The entry leaves the table with
 /// its last interest, also when a wait is abandoned.
 struct Interest<'a> {
-    locks: &'a SessionLocks,
-    session: String,
-    mutex: Arc<tokio::sync::Mutex<()>>,
+    Locks: &'a SessionLocks,
+    Session: String,
+    Mutex: Arc<tokio::sync::Mutex<()>>,
 }
 impl Drop for Interest<'_> {
     fn drop(&mut self) {
-        let mut table = self.locks.table();
+        let mut Table = self.Locks.Table();
         // The table and this interest hold the only two references.
-        if Arc::strong_count(&self.mutex) == 2 {
-            table.remove(&self.session);
+        if Arc::strong_count(&self.Mutex) == 2 {
+            Table.remove(&self.Session);
         }
     }
 }
 /// Fields drop in order: the command is released before its interest is counted.
 pub(crate) struct SessionGuard<'a> {
-    _command: OwnedMutexGuard<()>,
-    _interest: Interest<'a>,
+    _Command: OwnedMutexGuard<()>,
+    _Interest: Interest<'a>,
 }
 
 #[cfg(test)]
@@ -60,40 +60,40 @@ mod Tests {
     use std::time::Duration;
 
     #[tokio::test]
-    async fn oneSessionIsSerializedAndOthersProceed() {
-        let locks = Arc::new(SessionLocks::default());
-        let held = locks.lock("a").await;
+    async fn OneSessionIsSerializedAndOthersProceed() {
+        let Locks = Arc::new(SessionLocks::default());
+        let Held = Locks.Lock("a").await;
         // Another Session is not delayed.
-        tokio::time::timeout(Duration::from_millis(200), locks.lock("b"))
+        tokio::time::timeout(Duration::from_millis(200), Locks.Lock("b"))
             .await
             .expect("another Session must not wait");
-        let waiter = tokio::spawn({
-            let locks = locks.clone();
+        let Waiter = tokio::spawn({
+            let Locks = Locks.clone();
             async move {
-                let _guard = locks.lock("a").await;
+                let _Guard = Locks.Lock("a").await;
             }
         });
         tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(!waiter.is_finished());
-        drop(held);
-        tokio::time::timeout(Duration::from_secs(1), waiter)
+        assert!(!Waiter.is_finished());
+        drop(Held);
+        tokio::time::timeout(Duration::from_secs(1), Waiter)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(locks.len(), 0);
+        assert_eq!(Locks.Len(), 0);
     }
 
     #[tokio::test]
-    async fn anAbandonedWaitLeavesNoEntry() {
-        let locks = SessionLocks::default();
-        let held = locks.lock("a").await;
+    async fn AnAbandonedWaitLeavesNoEntry() {
+        let Locks = SessionLocks::default();
+        let Held = Locks.Lock("a").await;
         assert!(
-            tokio::time::timeout(Duration::from_millis(50), locks.lock("a"))
+            tokio::time::timeout(Duration::from_millis(50), Locks.Lock("a"))
                 .await
                 .is_err()
         );
-        assert_eq!(locks.len(), 1);
-        drop(held);
-        assert_eq!(locks.len(), 0);
+        assert_eq!(Locks.Len(), 1);
+        drop(Held);
+        assert_eq!(Locks.Len(), 0);
     }
 }

@@ -3,68 +3,68 @@ use super::*;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SelectionCursor {
-    after: Option<String>,
+    After: Option<String>,
 }
-pub(crate) async fn modelSelections(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    Query(cursor): Query<SelectionCursor>,
+pub(crate) async fn ModelSelections(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Query(Cursor): Query<SelectionCursor>,
 ) -> Api<ModelSelectionPage> {
     Ok(Json(
-        service
-            .host
-            .modelCandidateSelections(&caller, &session, pageCursor(cursor.after.as_deref())?)
+        Service
+            .Host
+            .ModelCandidateSelections(&Caller, &Session, PageCursor(Cursor.After.as_deref())?)
             .await?,
     ))
 }
-pub(crate) async fn modelSelection(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, attempt)): RoutePath<(String, String)>,
+pub(crate) async fn ModelSelection(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Attempt)): RoutePath<(String, String)>,
 ) -> Api<ModelSelectionDetail> {
     Ok(Json(
-        service
-            .host
-            .modelCandidateDetail(&caller, &session, &attempt)
+        Service
+            .Host
+            .ModelCandidateDetail(&Caller, &Session, &Attempt)
             .await?,
     ))
 }
-pub(crate) async fn chooseModelCandidate(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, attempt)): RoutePath<(String, String)>,
-    body: Body,
+pub(crate) async fn ChooseModelCandidate(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Attempt)): RoutePath<(String, String)>,
+    Body: Body,
 ) -> Api<ModelSelectionSummary> {
     Ok(Json(
-        service
-            .host
-            .decideModelCandidate(
-                &caller,
-                &session,
-                &attempt,
-                &parse(body, "ModelCandidateDecision")?,
+        Service
+            .Host
+            .DecideModelCandidate(
+                &Caller,
+                &Session,
+                &Attempt,
+                &Parse(Body, "ModelCandidateDecision")?,
             )
             .await?,
     ))
 }
-pub(crate) async fn recoverRunCandidates(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((session, run)): RoutePath<(String, String)>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn RecoverRunCandidates(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Session, Run)): RoutePath<(String, String)>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<RunView> {
-    let key = idempotencyKey(&headers)?;
+    let Key = IdempotencyKey(&Headers)?;
     Ok(Json(
-        service
-            .host
-            .recoverRunCandidates(
-                &caller,
-                &session,
-                &run,
-                key,
-                &parse(body, "RunCandidateRecoveryRequest")?,
+        Service
+            .Host
+            .RecoverRunCandidates(
+                &Caller,
+                &Session,
+                &Run,
+                Key,
+                &Parse(Body, "RunCandidateRecoveryRequest")?,
             )
             .await?,
     ))

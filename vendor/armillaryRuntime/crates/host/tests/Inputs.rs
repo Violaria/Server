@@ -1,7 +1,7 @@
 #[path = "Support/ModelRoutes.rs"]
 mod ModelRoutes;
-use ArmillaryCore::Journal;
 use ArmillaryCore::Gateway::GatewayConfigurationStore;
+use ArmillaryCore::Journal;
 use ArmillaryHost::{Host, HostConfig};
 use ArmillaryProtocol::*;
 use axum::{Json, Router, extract::State, http::header, response::IntoResponse, routing::post};
@@ -10,184 +10,184 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Semaphore};
 
 struct Backend {
-    requests: Mutex<Vec<Value>>,
-    gate: Semaphore,
+    Requests: Mutex<Vec<Value>>,
+    Gate: Semaphore,
 }
-async fn chat(State(backend): State<Arc<Backend>>, Json(body): Json<Value>) -> impl IntoResponse {
-    backend.requests.lock().await.push(body.clone());
-    let messages = body["messages"].as_array().unwrap();
-    let last = messages.last().unwrap();
-    if last["content"] == "hold" {
-        backend.gate.acquire().await.unwrap().forget();
+async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> impl IntoResponse {
+    Backend.Requests.lock().await.push(Body.clone());
+    let Messages = Body["Messages"].as_array().unwrap();
+    let Last = Messages.last().unwrap();
+    if Last["Content"] == "hold" {
+        Backend.Gate.acquire().await.unwrap().forget();
     }
-    let tools = last["content"] == "tools";
-    let delta = if tools {
+    let Tools = Last["Content"] == "Tools";
+    let Delta = if Tools {
         json!({"tool_calls":[
-            {"index":0,"id":"read-a","type":"function","function":{"name":"Read","arguments":"{\"path\":\"input.txt\"}"}},
-            {"index":1,"id":"read-b","type":"function","function":{"name":"Read","arguments":"{\"path\":\"input.txt\"}"}}
+            {"index":0,"id":"read-a","type":"function","function":{"name":"Read","arguments":"{\"Path\":\"input.txt\"}"}},
+            {"index":1,"id":"read-b","type":"function","function":{"name":"Read","arguments":"{\"Path\":\"input.txt\"}"}}
         ]})
     } else {
-        json!({"content":"done"})
+        json!({"Content":"Done"})
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":delta,"finish_reason":if tools{"tool_calls"}else{"stop"}}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Tools{"tool_calls"}else{"Stop"}}]}),
             json!({"choices":[],"usage":{"completion_tokens":4}})
         ),
     )
 }
 struct Fixture {
-    _dir: tempfile::TempDir,
-    host: Arc<Host>,
-    backend: Arc<Backend>,
-    task: tokio::task::JoinHandle<()>,
+    _Dir: tempfile::TempDir,
+    Host: Arc<Host>,
+    Backend: Arc<Backend>,
+    Task: tokio::task::JoinHandle<()>,
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
-        self.task.abort();
+        self.Task.abort();
     }
 }
 impl Fixture {
-    async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("input.txt"), "source").unwrap();
-        let backend = Arc::new(Backend {
-            requests: Mutex::new(vec![]),
-            gate: Semaphore::new(0),
+    async fn New() -> Self {
+        let Dir = tempfile::tempdir().unwrap();
+        std::fs::write(Dir.path().join("input.txt"), "source").unwrap();
+        let Backend = Arc::new(Backend {
+            Requests: Mutex::new(vec![]),
+            Gate: Semaphore::new(0),
         });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let serverState = backend.clone();
-        let task = tokio::spawn(async move {
+        let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+        let ServerState = Backend.clone();
+        let Task = tokio::spawn(async move {
             axum::serve(
-                listener,
+                Listener,
                 Router::new()
-                    .route("/v1/chat/completions", post(chat))
-                    .with_state(serverState),
+                    .route("/v1/chat/completions", post(Chat))
+                    .with_state(ServerState),
             )
             .await
             .unwrap();
         });
-        let config:HostConfig=serde_json::from_value(json!({"dataDir":dir.path().join("data"),"workspaces":{"work":dir.path()},"readDescription":"Read text"})).unwrap();
-        let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"readDescription":"Read text"})).unwrap();
+        let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        for (kind, body) in [
+        for (Kind, Body) in [
             (
-                "instances",
-                json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"g","maxConcurrency":4,"parameters":{"contextMeter":"utf8Estimate"}}),
+                "Instances",
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
             ),
             (
-                "bindings",
-                json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+                "Bindings",
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
-                "recipes",
-                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":["Read"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+                "Recipes",
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":["Read"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
             ),
         ] {
-            if kind == "recipes" {
-                crate::ModelRoutes::single(&host.store, "brain", 1).await;
+            if Kind == "Recipes" {
+                crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
             }
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, kind, 0, body)
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, Kind, 0, Body)
                 .await
                 .unwrap();
         }
         Self {
-            _dir: dir,
-            host,
-            backend,
-            task,
+            _Dir: Dir,
+            Host,
+            Backend,
+            Task,
         }
     }
-    async fn reopen(&mut self) {
-        let config = self.host.config.clone();
-        self.host.stop().await;
-        self.host.store.close().await;
+    async fn Reopen(&mut self) {
+        let Config = self.Host.Config.clone();
+        self.Host.Stop().await;
+        self.Host.Store.Close().await;
         // Release the old Host's data-directory lock before opening its successor.
-        let replacement = Fixture::new().await;
-        drop(std::mem::replace(&mut self.host, replacement.host.clone()));
-        self.host = Host::open(config, Default::default()).await.unwrap();
+        let Replacement = Fixture::New().await;
+        drop(std::mem::replace(&mut self.Host, Replacement.Host.clone()));
+        self.Host = Host::Open(Config, Default::default()).await.unwrap();
     }
-    async fn session(&self) -> String {
-        self.host
-            .createSession(
+    async fn Session(&self) -> String {
+        self.Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
                 SessionCreate {
-                    anonymous: None,
-                    approvalMode: None,
-                    worktree: None,
-                    model: None,
-                    controls: None,
-                    recipe: VersionRef {
-                        id: "agent".into(),
-                        revision: 1,
+                    Anonymous: None,
+                    ApprovalMode: None,
+                    Worktree: None,
+                    Model: None,
+                    Controls: None,
+                    Recipe: VersionRef {
+                        Id: "Agent".into(),
+                        Revision: 1,
                     }
                     .into(),
-                    workspaceId: "work".into(),
+                    WorkspaceId: "work".into(),
                 },
             )
             .await
             .unwrap()
-            .id
+            .Id
     }
-    async fn enqueue(&self, session: &str, key: &str, priority: InputPriority) -> SessionInput {
-        self.host
-            .enqueueInput(
+    async fn Enqueue(&self, Session: &str, Key: &str, Priority: InputPriority) -> SessionInput {
+        self.Host
+            .EnqueueInput(
                 &ArmillaryHost::Caller::LocalOwner,
-                session,
-                key,
+                Session,
+                Key,
                 SessionInputRequest {
-                    compactionWindow: None,
-                    whenOnline: None,
-                    skill: None,
-                    input: key.into(),
-                    priority,
-                    attachments: None,
+                    CompactionWindow: None,
+                    WhenOnline: None,
+                    Skill: None,
+                    Input: Key.into(),
+                    Priority,
+                    Attachments: None,
                 },
             )
             .await
             .unwrap()
     }
-    async fn run(&self, session: &str, input: &str) -> RunView {
-        self.host
-            .startRun(
+    async fn Run(&self, Session: &str, Input: &str) -> RunView {
+        self.Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                session,
-                input,
+                Session,
+                Input,
                 RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    input: input.into(),
-                    attemptOf: None,
-                    workflow: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Input: Input.into(),
+                    AttemptOf: None,
+                    Workflow: None,
+                    Attachments: None,
                 },
             )
             .await
             .unwrap()
     }
-    async fn completed(&self, session: &str, count: usize) -> Value {
+    async fn Completed(&self, Session: &str, Count: usize) -> Value {
         tokio::time::timeout(Duration::from_secs(8), async {
             loop {
-                let value = self
-                    .host
-                    .snapshot(&ArmillaryHost::Caller::LocalOwner, session)
+                let Value = self
+                    .Host
+                    .Snapshot(&ArmillaryHost::Caller::LocalOwner, Session)
                     .await
                     .unwrap();
-                if value["runs"]
+                if Value["Runs"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .filter(|run| run["state"] == "completed")
+                    .filter(|Run| Run["State"] == "Completed")
                     .count()
-                    >= count
+                    >= Count
                 {
-                    return value;
+                    return Value;
                 }
                 tokio::time::sleep(Duration::from_millis(15)).await;
             }
@@ -195,23 +195,23 @@ impl Fixture {
         .await
         .unwrap()
     }
-    async fn approvalIds(&self, session: &str) -> Vec<String> {
+    async fn ApprovalIds(&self, Session: &str) -> Vec<String> {
         tokio::time::timeout(Duration::from_secs(8), async {
             loop {
-                let value = self
-                    .host
-                    .snapshot(&ArmillaryHost::Caller::LocalOwner, session)
+                let Value = self
+                    .Host
+                    .Snapshot(&ArmillaryHost::Caller::LocalOwner, Session)
                     .await
                     .unwrap();
-                let ids: Vec<_> = value["approvals"]
+                let Ids: Vec<_> = Value["Approvals"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .filter(|approval| approval["status"] == "pending")
-                    .map(|item| item["id"].as_str().unwrap().to_owned())
+                    .filter(|Approval| Approval["Status"] == "Pending")
+                    .map(|Item| Item["Id"].as_str().unwrap().to_owned())
                     .collect();
-                if !ids.is_empty() {
-                    return ids;
+                if !Ids.is_empty() {
+                    return Ids;
                 }
                 tokio::time::sleep(Duration::from_millis(15)).await;
             }
@@ -222,434 +222,434 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn pausedBatchIsFifoDistinctAtomicReplayableAndWithdrawable() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "pause")
+async fn PausedBatchIsFifoDistinctAtomicReplayableAndWithdrawable() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "pause")
         .await
         .unwrap();
-    let first = fixture
-        .enqueue(&session, "first", InputPriority::Later)
+    let First = Fixture
+        .Enqueue(&Session, "First", InputPriority::Later)
         .await;
-    let second = fixture
-        .enqueue(&session, "second", InputPriority::Now)
+    let Second = Fixture
+        .Enqueue(&Session, "Second", InputPriority::Now)
         .await;
-    let gone = fixture
-        .enqueue(&session, "withdraw", InputPriority::Next)
+    let Gone = Fixture
+        .Enqueue(&Session, "withdraw", InputPriority::Next)
         .await;
     assert_eq!(
-        fixture
-            .host
-            .withdrawInput(&ArmillaryHost::Caller::LocalOwner, &session, &gone.id)
+        Fixture
+            .Host
+            .WithdrawInput(&ArmillaryHost::Caller::LocalOwner, &Session, &Gone.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         InputState::Withdrawn
     );
     assert_eq!(
-        fixture
-            .host
-            .withdrawInput(&ArmillaryHost::Caller::LocalOwner, &session, &gone.id)
+        Fixture
+            .Host
+            .WithdrawInput(&ArmillaryHost::Caller::LocalOwner, &Session, &Gone.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         InputState::Withdrawn
     );
     assert_eq!(
-        fixture
-            .host
-            .inputs(&ArmillaryHost::Caller::LocalOwner, &session)
+        Fixture
+            .Host
+            .Inputs(&ArmillaryHost::Caller::LocalOwner, &Session)
             .await
             .unwrap()
-            .blockedReason
+            .BlockedReason
             .as_deref(),
-        Some("session.paused")
+        Some("Session.Paused")
     );
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "resume")
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "resume")
         .await
         .unwrap();
-    fixture.completed(&session, 1).await;
-    let laterInput = fixture
-        .enqueue(&session, "first", InputPriority::Later)
+    Fixture.Completed(&Session, 1).await;
+    let LaterInput = Fixture
+        .Enqueue(&Session, "First", InputPriority::Later)
         .await;
-    let nowInput = fixture
-        .enqueue(&session, "second", InputPriority::Now)
+    let NowInput = Fixture
+        .Enqueue(&Session, "Second", InputPriority::Now)
         .await;
-    assert_eq!(first.actor, Some(ArmillaryHost::Caller::LocalOwner.actor()));
-    assert_eq!(laterInput.actor, first.actor);
-    let run = fixture
-        .host
-        .run(
+    assert_eq!(First.Actor, Some(ArmillaryHost::Caller::LocalOwner.Actor()));
+    assert_eq!(LaterInput.Actor, First.Actor);
+    let Run = Fixture
+        .Host
+        .Run(
             &ArmillaryHost::Caller::LocalOwner,
-            laterInput.runId.as_ref().unwrap(),
+            LaterInput.RunId.as_ref().unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(
-        json!(run.actor),
-        json!({"kind":"host","task":"sessionInputs"})
+        json!(Run.Actor),
+        json!({"Kind":"Host","Task":"sessionInputs"})
     );
-    assert_eq!(laterInput.id, first.id);
-    assert_eq!(nowInput.id, second.id);
-    assert_eq!(laterInput.runId, nowInput.runId);
-    assert_ne!(laterInput.messageId, nowInput.messageId);
-    let request = &fixture.backend.requests.lock().await[0];
-    assert_eq!(request["messages"][0]["content"], "first");
-    assert_eq!(request["messages"][1]["content"], "second");
+    assert_eq!(LaterInput.Id, First.Id);
+    assert_eq!(NowInput.Id, Second.Id);
+    assert_eq!(LaterInput.RunId, NowInput.RunId);
+    assert_ne!(LaterInput.MessageId, NowInput.MessageId);
+    let Request = &Fixture.Backend.Requests.lock().await[0];
+    assert_eq!(Request["Messages"][0]["Content"], "First");
+    assert_eq!(Request["Messages"][1]["Content"], "Second");
     assert_eq!(
-        fixture
-            .host
-            .withdrawInput(&ArmillaryHost::Caller::LocalOwner, &session, &first.id)
+        Fixture
+            .Host
+            .WithdrawInput(&ArmillaryHost::Caller::LocalOwner, &Session, &First.Id)
             .await
             .unwrap_err()
-            .code,
-        "input.consumedConflict"
+            .Code,
+        "Input.ConsumedConflict"
     );
     assert_eq!(
-        fixture
-            .host
-            .enqueueInput(
+        Fixture
+            .Host
+            .EnqueueInput(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
-                "first",
+                &Session,
+                "First",
                 SessionInputRequest {
-                    compactionWindow: None,
-                    whenOnline: None,
-                    skill: None,
-                    input: "changed".into(),
-                    priority: InputPriority::Later,
-                    attachments: None,
+                    CompactionWindow: None,
+                    WhenOnline: None,
+                    Skill: None,
+                    Input: "changed".into(),
+                    Priority: InputPriority::Later,
+                    Attachments: None,
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "idempotency.conflict"
+            .Code,
+        "Idempotency.Conflict"
     );
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "close")
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "close")
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .enqueue(&session, "first", InputPriority::Later)
+        Fixture
+            .Enqueue(&Session, "First", InputPriority::Later)
             .await
-            .id,
-        first.id
+            .Id,
+        First.Id
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn nextFollowsEntireToolBatchWhileLaterGetsNewRun() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    let run = fixture.run(&session, "tools").await;
-    let approvals = fixture.approvalIds(&session).await;
-    let next = fixture
-        .enqueue(&session, "steering", InputPriority::Next)
+async fn NextFollowsEntireToolBatchWhileLaterGetsNewRun() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    let Run = Fixture.Run(&Session, "Tools").await;
+    let Approvals = Fixture.ApprovalIds(&Session).await;
+    let Next = Fixture
+        .Enqueue(&Session, "steering", InputPriority::Next)
         .await;
-    let later = fixture
-        .enqueue(&session, "follow-up", InputPriority::Later)
+    let Later = Fixture
+        .Enqueue(&Session, "follow-up", InputPriority::Later)
         .await;
     assert_eq!(
-        fixture
-            .host
-            .input(&ArmillaryHost::Caller::LocalOwner, &session, &next.id)
+        Fixture
+            .Host
+            .Input(&ArmillaryHost::Caller::LocalOwner, &Session, &Next.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         InputState::Pending
     );
-    for approval in approvals {
-        fixture
-            .host
-            .decideApproval(&ArmillaryHost::Caller::LocalOwner, &approval, "approve")
+    for Approval in Approvals {
+        Fixture
+            .Host
+            .DecideApproval(&ArmillaryHost::Caller::LocalOwner, &Approval, "Approve")
             .await
             .unwrap();
     }
-    let second = fixture.approvalIds(&session).await;
+    let Second = Fixture.ApprovalIds(&Session).await;
     assert_eq!(
-        fixture
-            .host
-            .input(&ArmillaryHost::Caller::LocalOwner, &session, &next.id)
+        Fixture
+            .Host
+            .Input(&ArmillaryHost::Caller::LocalOwner, &Session, &Next.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         InputState::Pending
     );
-    for approvalId in second {
-        fixture
-            .host
-            .decideApproval(&ArmillaryHost::Caller::LocalOwner, &approvalId, "approve")
+    for ApprovalId in Second {
+        Fixture
+            .Host
+            .DecideApproval(&ArmillaryHost::Caller::LocalOwner, &ApprovalId, "Approve")
             .await
             .unwrap();
     }
-    fixture.completed(&session, 2).await;
+    Fixture.Completed(&Session, 2).await;
     assert_eq!(
-        fixture
-            .host
-            .input(&ArmillaryHost::Caller::LocalOwner, &session, &next.id)
+        Fixture
+            .Host
+            .Input(&ArmillaryHost::Caller::LocalOwner, &Session, &Next.Id)
             .await
             .unwrap()
-            .runId
+            .RunId
             .as_deref(),
-        Some(run.id.as_str())
+        Some(Run.Id.as_str())
     );
     assert_ne!(
-        fixture
-            .host
-            .input(&ArmillaryHost::Caller::LocalOwner, &session, &later.id)
+        Fixture
+            .Host
+            .Input(&ArmillaryHost::Caller::LocalOwner, &Session, &Later.Id)
             .await
             .unwrap()
-            .runId
+            .RunId
             .as_deref(),
-        Some(run.id.as_str())
+        Some(Run.Id.as_str())
     );
-    let requests = fixture.backend.requests.lock().await;
-    let messages = requests[1]["messages"].as_array().unwrap();
-    let pos = messages
+    let Requests = Fixture.Backend.Requests.lock().await;
+    let Messages = Requests[1]["Messages"].as_array().unwrap();
+    let Pos = Messages
         .iter()
-        .position(|message| message["content"] == "steering")
+        .position(|Message| Message["Content"] == "steering")
         .unwrap();
-    assert_eq!(messages[pos - 1]["role"], "tool");
-    assert_eq!(messages[pos - 2]["role"], "tool");
+    assert_eq!(Messages[Pos - 1]["Role"], "Tool");
+    assert_eq!(Messages[Pos - 2]["Role"], "Tool");
     assert!(
-        !messages
+        !Messages
             .iter()
-            .any(|message| message["content"] == "follow-up")
+            .any(|Message| Message["Content"] == "follow-up")
     );
-    assert_eq!(requests.len(), 3);
-    drop(requests);
-    fixture.host.stop().await;
+    assert_eq!(Requests.len(), 3);
+    drop(Requests);
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn nowCancelsActiveGenerationBeforeStartingReplacement() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    let run = fixture.run(&session, "hold").await;
+async fn NowCancelsActiveGenerationBeforeStartingReplacement() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    let Run = Fixture.Run(&Session, "hold").await;
     tokio::time::timeout(Duration::from_secs(4), async {
-        while fixture.backend.requests.lock().await.is_empty() {
+        while Fixture.Backend.Requests.lock().await.is_empty() {
             tokio::task::yield_now().await;
         }
     })
     .await
     .unwrap();
-    let now = fixture
-        .enqueue(&session, "replacement", InputPriority::Now)
+    let Now = Fixture
+        .Enqueue(&Session, "replacement", InputPriority::Now)
         .await;
-    fixture.completed(&session, 1).await;
+    Fixture.Completed(&Session, 1).await;
     assert_eq!(
-        fixture
-            .host
-            .run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+        Fixture
+            .Host
+            .Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::Cancelled
     );
     assert_eq!(
-        fixture
-            .host
-            .input(&ArmillaryHost::Caller::LocalOwner, &session, &now.id)
+        Fixture
+            .Host
+            .Input(&ArmillaryHost::Caller::LocalOwner, &Session, &Now.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         InputState::Consumed
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn queuedNowWhilePausedCancelsBeforeResumingOriginalToolChain() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    let run = fixture.run(&session, "tools").await;
-    fixture.approvalIds(&session).await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "pause")
+async fn QueuedNowWhilePausedCancelsBeforeResumingOriginalToolChain() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    let Run = Fixture.Run(&Session, "Tools").await;
+    Fixture.ApprovalIds(&Session).await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "pause")
         .await
         .unwrap();
-    let item = fixture
-        .enqueue(&session, "replacement", InputPriority::Now)
+    let Item = Fixture
+        .Enqueue(&Session, "replacement", InputPriority::Now)
         .await;
     assert_eq!(
-        fixture
-            .host
-            .input(&ArmillaryHost::Caller::LocalOwner, &session, &item.id)
+        Fixture
+            .Host
+            .Input(&ArmillaryHost::Caller::LocalOwner, &Session, &Item.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         InputState::Pending
     );
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "resume")
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "resume")
         .await
         .unwrap();
-    fixture.completed(&session, 1).await;
+    Fixture.Completed(&Session, 1).await;
     assert_eq!(
-        fixture
-            .host
-            .run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+        Fixture
+            .Host
+            .Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::Cancelled
     );
-    assert_eq!(fixture.backend.requests.lock().await.len(), 2);
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 2);
     assert!(
-        fixture
-            .host
-            .snapshot(&ArmillaryHost::Caller::LocalOwner, &session)
+        Fixture
+            .Host
+            .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session)
             .await
-            .unwrap()["approvals"]
+            .unwrap()["Approvals"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|approval| approval["status"] != "pending")
+            .all(|Approval| Approval["Status"] != "Pending")
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn restartHoldsPendingInputsAndCloseWithdraws() {
-    let mut fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "pause")
+async fn RestartHoldsPendingInputsAndCloseWithdraws() {
+    let mut Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "pause")
         .await
         .unwrap();
-    let input = fixture
-        .enqueue(&session, "restart", InputPriority::Later)
+    let Input = Fixture
+        .Enqueue(&Session, "restart", InputPriority::Later)
         .await;
     // Model a crash after active-state commit but before the dispatch tick.
-    fixture.host.stop().await;
-    fixture
-        .host
-        .store
-        .setSessionState(&session, SessionState::Active)
+    Fixture.Host.Stop().await;
+    Fixture
+        .Host
+        .Store
+        .SetSessionState(&Session, SessionState::Active)
         .await
         .unwrap();
-    let config = fixture.host.config.clone();
-    fixture.host.store.close().await;
-    let replacement = Fixture::new().await;
-    let old = std::mem::replace(&mut fixture.host, replacement.host.clone());
-    drop(old);
-    fixture.host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Config = Fixture.Host.Config.clone();
+    Fixture.Host.Store.Close().await;
+    let Replacement = Fixture::New().await;
+    let Old = std::mem::replace(&mut Fixture.Host, Replacement.Host.clone());
+    drop(Old);
+    Fixture.Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
     assert_eq!(
-        fixture.host.store.session(&session).await.unwrap().state,
+        Fixture.Host.Store.Session(&Session).await.unwrap().State,
         SessionState::Paused
     );
     assert_eq!(
-        fixture
-            .host
-            .input(&ArmillaryHost::Caller::LocalOwner, &session, &input.id)
+        Fixture
+            .Host
+            .Input(&ArmillaryHost::Caller::LocalOwner, &Session, &Input.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         InputState::Pending
     );
     tokio::time::sleep(Duration::from_millis(250)).await;
-    assert!(fixture.backend.requests.lock().await.is_empty());
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "resume")
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "resume")
         .await
         .unwrap();
-    fixture.completed(&session, 1).await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "pause")
+    Fixture.Completed(&Session, 1).await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "pause")
         .await
         .unwrap();
-    let closed = fixture
-        .enqueue(&session, "closed", InputPriority::Later)
+    let Closed = Fixture
+        .Enqueue(&Session, "Closed", InputPriority::Later)
         .await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "close")
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "close")
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .host
-            .input(&ArmillaryHost::Caller::LocalOwner, &session, &closed.id)
+        Fixture
+            .Host
+            .Input(&ArmillaryHost::Caller::LocalOwner, &Session, &Closed.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         InputState::Withdrawn
     );
-    fixture.host.stop().await;
-    replacement.host.stop().await;
+    Fixture.Host.Stop().await;
+    Replacement.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn unknownEffectBlocksQueueAndWithdrawRaceCannotCreatePartialBatch() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    let (run, _) = fixture
-        .host
-        .store
-        .acceptRun(
-            &session,
-            "unknown",
+async fn UnknownEffectBlocksQueueAndWithdrawRaceCannotCreatePartialBatch() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    let (Run, _) = Fixture
+        .Host
+        .Store
+        .AcceptRun(
+            &Session,
+            "Unknown",
             &RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                input: "unknown".into(),
-                attemptOf: None,
-                workflow: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Input: "Unknown".into(),
+                AttemptOf: None,
+                Workflow: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    let journal = fixture.host.store.journal(&session, &run.id);
-    journal
-        .beginCall(
+    let Journal = Fixture.Host.Store.Journal(&Session, &Run.Id);
+    Journal
+        .BeginCall(
             &ToolCall {
-                id: "effect".into(),
-                name: "Write".into(),
-                arguments: json!({}),
+                Id: "Effect".into(),
+                Name: "Write".into(),
+                Arguments: json!({}),
             },
             &SideEffect::Reconcile,
-            &ArmillaryCore::ToolAttributePolicy::plain("tool"),
+            &ArmillaryCore::ToolAttributePolicy::Plain("Tool"),
         )
         .await
         .unwrap();
-    journal.transition(RunState::Cancelled, None).await.unwrap();
+    Journal.Transition(RunState::Cancelled, None).await.unwrap();
     assert_eq!(
-        fixture
-            .host
-            .run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+        Fixture
+            .Host
+            .Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::ReconcileRequired
     );
-    let item = fixture
-        .enqueue(&session, "do not bypass", InputPriority::Now)
+    let Item = Fixture
+        .Enqueue(&Session, "do not bypass", InputPriority::Now)
         .await;
     tokio::time::timeout(Duration::from_secs(5), async {
-        while fixture
-            .host
-            .inputs(&ArmillaryHost::Caller::LocalOwner, &session)
+        while Fixture
+            .Host
+            .Inputs(&ArmillaryHost::Caller::LocalOwner, &Session)
             .await
             .unwrap()
-            .blockedReason
+            .BlockedReason
             .is_none()
         {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -659,1105 +659,1109 @@ async fn unknownEffectBlocksQueueAndWithdrawRaceCannotCreatePartialBatch() {
     .expect("input worker records the unresolved effect");
 
     assert_eq!(
-        fixture
-            .host
-            .input(&ArmillaryHost::Caller::LocalOwner, &session, &item.id)
+        Fixture
+            .Host
+            .Input(&ArmillaryHost::Caller::LocalOwner, &Session, &Item.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         InputState::Pending
     );
-    assert!(fixture.backend.requests.lock().await.is_empty());
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
     assert_eq!(
-        fixture
-            .host
-            .inputs(&ArmillaryHost::Caller::LocalOwner, &session)
+        Fixture
+            .Host
+            .Inputs(&ArmillaryHost::Caller::LocalOwner, &Session)
             .await
             .unwrap()
-            .blockedReason
+            .BlockedReason
             .as_deref(),
-        Some("run.active")
+        Some("Run.Active")
     );
-    let secondSession = fixture.session().await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &secondSession, "pause")
+    let SecondSession = Fixture.Session().await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &SecondSession, "pause")
         .await
         .unwrap();
-    let first = fixture
-        .enqueue(&secondSession, "a", InputPriority::Later)
+    let First = Fixture
+        .Enqueue(&SecondSession, "a", InputPriority::Later)
         .await;
-    let second = fixture
-        .enqueue(&secondSession, "b", InputPriority::Later)
+    let Second = Fixture
+        .Enqueue(&SecondSession, "b", InputPriority::Later)
         .await;
-    fixture
-        .host
-        .withdrawInput(
+    Fixture
+        .Host
+        .WithdrawInput(
             &ArmillaryHost::Caller::LocalOwner,
-            &secondSession,
-            &second.id,
+            &SecondSession,
+            &Second.Id,
         )
         .await
         .unwrap();
-    fixture.host.stop().await;
-    fixture
-        .host
-        .store
-        .setSessionState(&secondSession, SessionState::Active)
+    Fixture.Host.Stop().await;
+    Fixture
+        .Host
+        .Store
+        .SetSessionState(&SecondSession, SessionState::Active)
         .await
         .unwrap();
-    let error = fixture
-        .host
-        .store
-        .acceptInputBatch(&secondSession, &[first.clone(), second])
+    let Error = Fixture
+        .Host
+        .Store
+        .AcceptInputBatch(&SecondSession, &[First.clone(), Second])
         .await
         .unwrap_err();
-    assert_eq!(error.code, "input.changedConflict");
+    assert_eq!(Error.Code, "Input.ChangedConflict");
     // Check atomically before the autonomous dispatcher can accept the remaining input.
-    let events = fixture
-        .host
-        .events(&ArmillaryHost::Caller::LocalOwner, &secondSession, 0, 256)
+    let Events = Fixture
+        .Host
+        .Events(&ArmillaryHost::Caller::LocalOwner, &SecondSession, 0, 256)
         .await
         .unwrap();
     assert!(
-        !events
+        !Events
             .iter()
-            .any(|event| event.r#type == "extension.input.state"
-                && event.payload["inputId"] == first.id
-                && event.payload["state"] == "consumed")
+            .any(|Event| Event.Type == "Extension.Input.State"
+                && Event.Payload["InputId"] == First.Id
+                && Event.Payload["State"] == "Consumed")
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn capacityValidationAndSessionIdentityDoNotBypassReplay() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    let other = fixture.session().await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "pause")
+async fn CapacityValidationAndSessionIdentityDoNotBypassReplay() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    let Other = Fixture.Session().await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "pause")
         .await
         .unwrap();
-    let first = fixture
-        .enqueue(&session, "first", InputPriority::Next)
+    let First = Fixture
+        .Enqueue(&Session, "First", InputPriority::Next)
         .await;
-    for index in 1..100 {
-        fixture
-            .enqueue(&session, &format!("item-{index}"), InputPriority::Later)
+    for Index in 1..100 {
+        Fixture
+            .Enqueue(&Session, &format!("item-{Index}"), InputPriority::Later)
             .await;
     }
     assert_eq!(
-        fixture
-            .enqueue(&session, "first", InputPriority::Next)
+        Fixture
+            .Enqueue(&Session, "First", InputPriority::Next)
             .await
-            .id,
-        first.id
+            .Id,
+        First.Id
     );
     assert_eq!(
-        fixture
-            .host
-            .enqueueInput(
+        Fixture
+            .Host
+            .EnqueueInput(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
+                &Session,
                 "overflow",
                 SessionInputRequest {
-                    compactionWindow: None,
-                    whenOnline: None,
-                    skill: None,
-                    input: "overflow".into(),
-                    priority: InputPriority::Next,
-                    attachments: None,
+                    CompactionWindow: None,
+                    WhenOnline: None,
+                    Skill: None,
+                    Input: "overflow".into(),
+                    Priority: InputPriority::Next,
+                    Attachments: None,
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "input.capacity"
+            .Code,
+        "Input.Capacity"
     );
     assert_eq!(
-        fixture
-            .host
-            .withdrawInput(&ArmillaryHost::Caller::LocalOwner, &other, &first.id)
+        Fixture
+            .Host
+            .WithdrawInput(&ArmillaryHost::Caller::LocalOwner, &Other, &First.Id)
             .await
             .unwrap_err()
-            .code,
-        "input.notFound"
+            .Code,
+        "Input.NotFound"
     );
-    for input in ["   ".to_string(), "中".repeat(30000)] {
+    for Input in ["   ".to_string(), "中".repeat(30000)] {
         assert_eq!(
-            fixture
-                .host
-                .enqueueInput(
+            Fixture
+                .Host
+                .EnqueueInput(
                     &ArmillaryHost::Caller::LocalOwner,
-                    &other,
-                    "invalid",
+                    &Other,
+                    "Invalid",
                     SessionInputRequest {
-                        compactionWindow: None,
-                        whenOnline: None,
-                        skill: None,
-                        input,
-                        priority: InputPriority::Next,
-                        attachments: None,
+                        CompactionWindow: None,
+                        WhenOnline: None,
+                        Skill: None,
+                        Input,
+                        Priority: InputPriority::Next,
+                        Attachments: None,
                     }
                 )
                 .await
                 .unwrap_err()
-                .code,
-            "input.invalid"
+                .Code,
+            "Input.Invalid"
         );
     }
     assert!(
-        fixture
-            .host
-            .inputs(&ArmillaryHost::Caller::LocalOwner, &other)
+        Fixture
+            .Host
+            .Inputs(&ArmillaryHost::Caller::LocalOwner, &Other)
             .await
             .unwrap()
-            .pending
+            .Pending
             .is_empty()
     );
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "close")
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "close")
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .enqueue(&session, "first", InputPriority::Next)
+        Fixture
+            .Enqueue(&Session, "First", InputPriority::Next)
             .await
-            .state,
+            .State,
         InputState::Withdrawn
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn interruptedRunRequiresExplicitAttemptBeforeQueueContinues() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    let request = RunRequest {
-        compactionWindow: None,
-        controls: None,
-        compaction: None,
-        skill: None,
-        input: "original".into(),
-        attemptOf: None,
-        workflow: None,
-        attachments: None,
+async fn InterruptedRunRequiresExplicitAttemptBeforeQueueContinues() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    let Request = RunRequest {
+        CompactionWindow: None,
+        Controls: None,
+        Compaction: None,
+        Skill: None,
+        Input: "original".into(),
+        AttemptOf: None,
+        Workflow: None,
+        Attachments: None,
     };
-    let (run, _) = fixture
-        .host
-        .store
-        .acceptRun(&session, "crashed", &request)
+    let (Run, _) = Fixture
+        .Host
+        .Store
+        .AcceptRun(&Session, "crashed", &Request)
         .await
         .unwrap();
-    fixture
-        .host
-        .store
-        .journal(&session, &run.id)
-        .transition(RunState::Interrupted, None)
+    Fixture
+        .Host
+        .Store
+        .Journal(&Session, &Run.Id)
+        .Transition(RunState::Interrupted, None)
         .await
         .unwrap();
-    let input = fixture
-        .enqueue(&session, "held", InputPriority::Later)
+    let Input = Fixture
+        .Enqueue(&Session, "Held", InputPriority::Later)
         .await;
-    tokio::time::sleep(Duration::from_millis(250)).await;
-    assert_eq!(
-        fixture
-            .host
-            .inputs(&ArmillaryHost::Caller::LocalOwner, &session)
+    // The dispatcher refuses the queue once it has checked the Session.
+    let mut Blocked = None;
+    for _ in 0..100 {
+        Blocked = Fixture
+            .Host
+            .Inputs(&ArmillaryHost::Caller::LocalOwner, &Session)
             .await
             .unwrap()
-            .blockedReason
-            .as_deref(),
-        Some("run.attemptRequired")
-    );
+            .BlockedReason;
+        if Blocked.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(Blocked.as_deref(), Some("Run.AttemptRequired"));
     assert_eq!(
-        fixture
-            .host
-            .input(&ArmillaryHost::Caller::LocalOwner, &session, &input.id)
+        Fixture
+            .Host
+            .Input(&ArmillaryHost::Caller::LocalOwner, &Session, &Input.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         InputState::Pending
     );
-    assert!(fixture.backend.requests.lock().await.is_empty());
-    fixture
-        .host
-        .startRun(
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
+    Fixture
+        .Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
+            &Session,
             "explicit",
             RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                input: "continue".into(),
-                attemptOf: Some(run.id),
-                workflow: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Input: "Continue".into(),
+                AttemptOf: Some(Run.Id),
+                Workflow: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    fixture.completed(&session, 1).await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "resume")
+    Fixture.Completed(&Session, 1).await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "resume")
         .await
         .unwrap();
-    fixture.completed(&session, 2).await;
-    fixture.host.stop().await;
+    Fixture.Completed(&Session, 2).await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn anUnreadableQueueDoesNotKeepOtherSessionsWaiting() {
-    let fixture = Fixture::new().await;
-    let broken = fixture.session().await;
-    let healthy = fixture.session().await;
-    fixture
-        .host
-        .lifecycle(&ArmillaryHost::Caller::LocalOwner, &broken, "pause")
+async fn AnUnreadableQueueDoesNotKeepOtherSessionsWaiting() {
+    let Fixture = Fixture::New().await;
+    let Broken = Fixture.Session().await;
+    let Healthy = Fixture.Session().await;
+    Fixture
+        .Host
+        .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Broken, "pause")
         .await
         .unwrap();
-    fixture
-        .enqueue(&broken, "first", InputPriority::Later)
+    Fixture
+        .Enqueue(&Broken, "First", InputPriority::Later)
         .await;
     // The earlier Session is scanned first and its queue cannot be read.
-    let database = sqlx::SqlitePool::connect_with(
+    let Database = sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(fixture.host.config.dataDir.join("armillarium.sqlite3")),
+            .filename(Fixture.Host.Config.DataDir.join("armillarium.sqlite3")),
     )
     .await
     .unwrap();
     sqlx::query("UPDATE SessionInputs SET Request='{' WHERE SessionId=?")
-        .bind(&broken)
-        .execute(&database)
+        .bind(&Broken)
+        .execute(&Database)
         .await
         .unwrap();
-    sqlx::query("UPDATE Sessions SET State='active' WHERE Id=?")
-        .bind(&broken)
-        .execute(&database)
+    sqlx::query("UPDATE Sessions SET State='Active' WHERE Id=?")
+        .bind(&Broken)
+        .execute(&Database)
         .await
         .unwrap();
-    database.close().await;
-    fixture
-        .enqueue(&healthy, "second", InputPriority::Later)
+    Database.close().await;
+    Fixture
+        .Enqueue(&Healthy, "Second", InputPriority::Later)
         .await;
-    fixture.completed(&healthy, 1).await;
-    fixture.host.stop().await;
+    Fixture.Completed(&Healthy, 1).await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn sessionEventsCompleteASubscriptionAndAnIdleSessionDoesNot() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    let mut events = fixture
-        .host
-        .eventsChanged(&ArmillaryHost::Caller::LocalOwner, &session)
+async fn SessionEventsCompleteASubscriptionAndAnIdleSessionDoesNot() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    let mut Events = Fixture
+        .Host
+        .EventsChanged(&ArmillaryHost::Caller::LocalOwner, &Session)
         .await
         .unwrap();
     // Nothing is appended: the subscription stays pending.
     assert!(
-        tokio::time::timeout(Duration::from_millis(300), events.changed())
+        tokio::time::timeout(Duration::from_millis(300), Events.Changed())
             .await
             .is_err()
     );
-    fixture
-        .enqueue(&session, "first", InputPriority::Later)
+    Fixture
+        .Enqueue(&Session, "First", InputPriority::Later)
         .await;
-    tokio::time::timeout(Duration::from_secs(2), events.changed())
+    tokio::time::timeout(Duration::from_secs(2), Events.Changed())
         .await
         .expect("an appended event must complete the subscription");
-    fixture.completed(&session, 1).await;
+    Fixture.Completed(&Session, 1).await;
     assert_eq!(
-        fixture
-            .host
-            .eventsChanged(&ArmillaryHost::Caller::LocalOwner, "missing")
+        Fixture
+            .Host
+            .EventsChanged(&ArmillaryHost::Caller::LocalOwner, "missing")
             .await
             .err()
             .unwrap()
-            .code,
-        "session.notFound"
+            .Code,
+        "Session.NotFound"
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 #[tokio::test]
-async fn dispatchersWaitOnSubscriptionsAndWaitersReleaseTheirs() {
-    let fixture = Fixture::new().await;
+async fn DispatchersWaitOnSubscriptionsAndWaitersReleaseTheirs() {
+    let Fixture = Fixture::New().await;
     // Idle dispatchers hold one subscription per global topic they read: inputs,
     // Jobs, Agent executions, Runs, gateway configuration, memory queries and
     // memory work. No per-Session topic is held while idle.
     tokio::time::timeout(Duration::from_secs(2), async {
-        while fixture.host.store.subscribedTopics() != 7 {
+        while Fixture.Host.Store.SubscribedTopics() != 7 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .expect("the dispatchers must be subscribed");
-    let session = fixture.session().await;
-    let queued = std::time::Instant::now();
-    fixture
-        .enqueue(&session, "first", InputPriority::Later)
+    let Session = Fixture.Session().await;
+    let Queued = std::time::Instant::now();
+    Fixture
+        .Enqueue(&Session, "First", InputPriority::Later)
         .await;
-    fixture.completed(&session, 1).await;
-    assert!(queued.elapsed() < Duration::from_secs(2));
-    assert_eq!(fixture.host.store.subscribedTopics(), 7);
-    fixture.host.stop().await;
+    Fixture.Completed(&Session, 1).await;
+    assert!(Queued.elapsed() < Duration::from_secs(2));
+    assert_eq!(Fixture.Host.Store.SubscribedTopics(), 7);
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn namedRecipeBranchesFollowAtAdmissionAndKeepAcceptedSnapshots() {
-    let f = Fixture::new().await;
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    let session = f.session().await;
-    let oldRun = f.run(&session, "hold").await;
-    let oldSnapshot = f.host.runSnapshot(&owner, &oldRun.id).await.unwrap();
-    let mut root = f.host.config("recipes", "agent", 1).await.unwrap();
-    let fields = root.as_object_mut().unwrap();
-    fields.remove("id");
-    fields.remove("revision");
-    let permissions = fields
+async fn NamedRecipeBranchesFollowAtAdmissionAndKeepAcceptedSnapshots() {
+    let F = Fixture::New().await;
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    let Session = F.Session().await;
+    let OldRun = F.Run(&Session, "hold").await;
+    let OldSnapshot = F.Host.RunSnapshot(&Owner, &OldRun.Id).await.unwrap();
+    let mut Root = F.Host.Config("Recipes", "Agent", 1).await.unwrap();
+    let Fields = Root.as_object_mut().unwrap();
+    Fields.remove("Id");
+    Fields.remove("Revision");
+    let Permissions = Fields
         .insert(
-            "permissions".into(),
-            json!({"allowedTools":[],"requireApproval":[]}),
+            "Permissions".into(),
+            json!({"AllowedTools":[],"RequireApproval":[]}),
         )
         .unwrap();
-    let mut family = json!({"id":"agent","revision":1,"root":root,"branches":{"Coding":{"permissions":permissions}},"legacyBranches":{"1":"Coding"}});
-    f.host
-        .publishConfig(
+    let mut Family = json!({"Id":"Agent","Revision":1,"Root":Root,"Branches":{"Coding":{"Permissions":Permissions}},"LegacyBranches":{"1":"Coding"}});
+    F.Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "recipeFamilies",
+            "RecipeFamilies",
             0,
-            family.clone(),
+            Family.clone(),
         )
         .await
         .unwrap();
     assert!(
-        f.host
-            .recipe(&owner, "agent")
+        F.Host
+            .Recipe(&Owner, "Agent")
             .await
             .unwrap()
-            .tools
+            .Tools
             .is_empty()
     );
     assert_eq!(
-        f.host.recipe(&owner, "agent@Coding").await.unwrap().tools,
+        F.Host.Recipe(&Owner, "agent@Coding").await.unwrap().Tools,
         ["Read"]
     );
-    let root = f.host.recipe(&owner, "agent@root").await.unwrap();
-    assert_eq!(root, f.host.recipe(&owner, "agent").await.unwrap());
-    assert_eq!(root.recipe.id, "agent@root");
-    let firstPage = f.host.recipes(&owner, None).await.unwrap();
-    assert_eq!(firstPage.items[0], root);
-    let page = f.host.recipes(&owner, Some("agent@root")).await.unwrap();
+    let Root = F.Host.Recipe(&Owner, "agent@root").await.unwrap();
+    assert_eq!(Root, F.Host.Recipe(&Owner, "Agent").await.unwrap());
+    assert_eq!(Root.Recipe.Id, "agent@root");
+    let FirstPage = F.Host.Recipes(&Owner, None).await.unwrap();
+    assert_eq!(FirstPage.Items[0], Root);
+    let Page = F.Host.Recipes(&Owner, Some("agent@root")).await.unwrap();
     assert_eq!(
-        page.items,
-        [f.host.recipe(&owner, "agent@Coding").await.unwrap()]
+        Page.Items,
+        [F.Host.Recipe(&Owner, "agent@Coding").await.unwrap()]
     );
-    assert_eq!(page, f.host.recipes(&owner, Some("agent")).await.unwrap());
-    let mut reserved = family.clone();
-    reserved["revision"] = json!(2);
-    reserved["branches"]["root"] = json!({});
+    assert_eq!(Page, F.Host.Recipes(&Owner, Some("Agent")).await.unwrap());
+    let mut Reserved = Family.clone();
+    Reserved["Revision"] = json!(2);
+    Reserved["Branches"]["Root"] = json!({});
     assert_eq!(
-        f.host
-            .publishConfig(
+        F.Host
+            .PublishConfig(
                 &ArmillaryHost::Caller::LocalOwner,
-                "recipeFamilies",
+                "RecipeFamilies",
                 1,
-                reserved
+                Reserved
             )
             .await
             .unwrap_err()
-            .code,
-        "config.invalid"
+            .Code,
+        "Config.Invalid"
     );
-    assert_eq!(f.host.recipes(&owner, None).await.unwrap().items.len(), 2);
+    assert_eq!(F.Host.Recipes(&Owner, None).await.unwrap().Items.len(), 2);
     assert_eq!(
-        f.host.runSnapshot(&owner, &oldRun.id).await.unwrap(),
-        oldSnapshot
+        F.Host.RunSnapshot(&Owner, &OldRun.Id).await.unwrap(),
+        OldSnapshot
     );
-    assert_eq!(f.run(&session, "hold").await.id, oldRun.id);
-    f.backend.gate.add_permits(1);
-    f.completed(&session, 1).await;
-    f.enqueue(&session, "next", InputPriority::Next).await;
-    let resumed = f.completed(&session, 2).await;
-    assert_eq!(resumed["session"]["recipe"]["id"], "agent@Coding");
-    family["revision"] = json!(2);
-    family["root"]["budget"]["maxTurns"] = json!(6);
-    f.host
-        .publishConfig(
+    assert_eq!(F.Run(&Session, "hold").await.Id, OldRun.Id);
+    F.Backend.Gate.add_permits(1);
+    F.Completed(&Session, 1).await;
+    F.Enqueue(&Session, "Next", InputPriority::Next).await;
+    let Resumed = F.Completed(&Session, 2).await;
+    assert_eq!(Resumed["Session"]["Recipe"]["Id"], "agent@Coding");
+    Family["Revision"] = json!(2);
+    Family["Root"]["Budget"]["MaxTurns"] = json!(6);
+    F.Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "recipeFamilies",
+            "RecipeFamilies",
             1,
-            family.clone(),
+            Family.clone(),
         )
         .await
         .unwrap();
-    let next = f.run(&session, "after edit").await;
-    let snapshot = f.host.runSnapshot(&owner, &next.id).await.unwrap();
-    assert_eq!(snapshot.recipe.budget.maxTurns, 6);
-    assert_eq!(snapshot.recipe.permissions.allowedTools, ["Read"]);
+    let Next = F.Run(&Session, "after edit").await;
+    let Snapshot = F.Host.RunSnapshot(&Owner, &Next.Id).await.unwrap();
+    assert_eq!(Snapshot.Recipe.Budget.MaxTurns, 6);
+    assert_eq!(Snapshot.Recipe.Permissions.AllowedTools, ["Read"]);
     assert_eq!(
-        f.host.runSnapshot(&owner, &oldRun.id).await.unwrap(),
-        oldSnapshot
+        F.Host.RunSnapshot(&Owner, &OldRun.Id).await.unwrap(),
+        OldSnapshot
     );
     assert!(
-        f.host
-            .publishConfig(
+        F.Host
+            .PublishConfig(
                 &ArmillaryHost::Caller::LocalOwner,
-                "recipeFamilies",
+                "RecipeFamilies",
                 1,
-                family.clone()
+                Family.clone()
             )
             .await
             .is_err()
     );
-    family["revision"] = json!(3);
-    family["branches"]["Broken"] = json!({"budget":null});
+    Family["Revision"] = json!(3);
+    Family["Branches"]["Broken"] = json!({"Budget":null});
     assert!(
-        f.host
-            .publishConfig(
+        F.Host
+            .PublishConfig(
                 &ArmillaryHost::Caller::LocalOwner,
-                "recipeFamilies",
+                "RecipeFamilies",
                 2,
-                family
+                Family
             )
             .await
             .is_err()
     );
-    assert_eq!(f.host.recipes(&owner, None).await.unwrap().items.len(), 2);
-    f.completed(&session, 3).await;
-    f.host.stop().await;
+    assert_eq!(F.Host.Recipes(&Owner, None).await.unwrap().Items.len(), 2);
+    F.Completed(&Session, 3).await;
+    F.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn explicitRootUsesTheFamilyGrantAndPreservesLegacyLiteralNames() {
-    let f = Fixture::new().await;
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    let mut root = f.host.config("recipes", "agent", 1).await.unwrap();
-    root.as_object_mut().unwrap().remove("id");
-    root.as_object_mut().unwrap().remove("revision");
-    let family = json!({"id":"agent","revision":1,"root":root,"branches":{"Coding":{}},"legacyBranches":{"1":""}});
-    f.host
-        .publishConfig(
+async fn ExplicitRootUsesTheFamilyGrantAndPreservesLegacyLiteralNames() {
+    let F = Fixture::New().await;
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    let mut Root = F.Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Root.as_object_mut().unwrap().remove("Id");
+    Root.as_object_mut().unwrap().remove("Revision");
+    let Family = json!({"Id":"Agent","Revision":1,"Root":Root,"Branches":{"Coding":{}},"LegacyBranches":{"1":""}});
+    F.Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "recipeFamilies",
+            "RecipeFamilies",
             0,
-            family,
+            Family,
         )
         .await
         .unwrap();
-    let reader = ArmillaryHost::Caller::Principal {
-        keyId: None, id: "reader".into(),
-        access: serde_json::from_value(json!({"scopes":[],"grants":{"models":{"kind":"all"},"recipes":{"kind":"ids","ids":["agent"]},"workspaces":{"kind":"all"}}})).unwrap()
+    let Reader = ArmillaryHost::Caller::Principal {
+        KeyId: None, Id: "reader".into(),
+        Access: serde_json::from_value(json!({"Scopes":[],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"Ids","Ids":["Agent"]},"Workspaces":{"Kind":"All"}}})).unwrap()
     };
-    let catalog = f.host.recipes(&reader, None).await.unwrap();
+    let Catalog = F.Host.Recipes(&Reader, None).await.unwrap();
     assert_eq!(
-        catalog.items,
-        [f.host.recipe(&reader, "agent@root").await.unwrap()]
+        Catalog.Items,
+        [F.Host.Recipe(&Reader, "agent@root").await.unwrap()]
     );
     assert_eq!(
-        f.host
-            .recipe(&reader, "agent@Coding")
+        F.Host
+            .Recipe(&Reader, "agent@Coding")
             .await
             .unwrap_err()
-            .code,
-        "recipe.notFound"
+            .Code,
+        "Recipe.NotFound"
     );
-    let mut literal = root;
-    literal["id"] = json!("agent@root");
-    literal["revision"] = json!(1);
+    let mut Literal = Root;
+    Literal["Id"] = json!("agent@root");
+    Literal["Revision"] = json!(1);
     assert_eq!(
-        f.host
-            .publishConfig(
+        F.Host
+            .PublishConfig(
                 &ArmillaryHost::Caller::LocalOwner,
-                "recipes",
+                "Recipes",
                 0,
-                literal.clone()
+                Literal.clone()
             )
             .await
             .unwrap_err()
-            .code,
-        "config.invalid"
+            .Code,
+        "Config.Invalid"
     );
 
     // Schema 11 originally permitted a literal recipe with this name.
-    let database = sqlx::SqlitePool::connect_with(
+    let Database = sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(f.host.config.dataDir.join("armillarium.sqlite3")),
+            .filename(F.Host.Config.DataDir.join("armillarium.sqlite3")),
     )
     .await
     .unwrap();
-    sqlx::query("INSERT INTO Configs(Kind,Id,Revision,Body) VALUES('recipes','agent@root',1,?)")
-        .bind(literal.to_string())
-        .execute(&database)
+    sqlx::query("INSERT INTO Configs(Kind,Id,Revision,Body) VALUES('Recipes','agent@root',1,?)")
+        .bind(Literal.to_string())
+        .execute(&Database)
         .await
         .unwrap();
     assert_eq!(
-        f.host.recipe(&owner, "agent@root").await.unwrap().recipe.id,
+        F.Host.Recipe(&Owner, "agent@root").await.unwrap().Recipe.Id,
         "agent@root"
     );
     assert_eq!(
-        f.host.recipe(&reader, "agent@root").await.unwrap_err().code,
-        "recipe.notFound"
+        F.Host.Recipe(&Reader, "agent@root").await.unwrap_err().Code,
+        "Recipe.NotFound"
     );
     assert_eq!(
-        f.host.recipes(&reader, None).await.unwrap().items[0]
-            .recipe
-            .id,
-        "agent"
+        F.Host.Recipes(&Reader, None).await.unwrap().Items[0]
+            .Recipe
+            .Id,
+        "Agent"
     );
-    database.close().await;
-    f.host.stop().await;
+    Database.close().await;
+    F.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn renamingKeepsHistoryAndMovesGrants() {
-    let f = Fixture::new().await;
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    let mut root = f.host.config("recipes", "agent", 1).await.unwrap();
-    root.as_object_mut().unwrap().remove("id");
-    root.as_object_mut().unwrap().remove("revision");
-    let family = json!({"id":"agent","revision":1,"root":root,"branches":{"Coding":{"budget":{"maxTurns":3}},"Other":{}},"legacyBranches":{"1":"Coding"}});
-    f.host
-        .publishConfig(
+async fn RenamingKeepsHistoryAndMovesGrants() {
+    let F = Fixture::New().await;
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    let mut Root = F.Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Root.as_object_mut().unwrap().remove("Id");
+    Root.as_object_mut().unwrap().remove("Revision");
+    let Family = json!({"Id":"Agent","Revision":1,"Root":Root,"Branches":{"Coding":{"Budget":{"MaxTurns":3}},"Other":{}},"LegacyBranches":{"1":"Coding"}});
+    F.Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "recipeFamilies",
+            "RecipeFamilies",
             0,
-            family,
+            Family,
         )
         .await
         .unwrap();
-    let access = json!({"scopes":["sessions:read"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"ids","ids":["agent@Coding","agent@Other"]},"workspaces":{"kind":"all"}}});
-    f.host
-        .createPrincipal(
-            &owner,
-            serde_json::from_value(json!({"id":"reader","name":"reader","access":access})).unwrap(),
+    let Access = json!({"Scopes":["Sessions:Read"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"Ids","Ids":["agent@Coding","agent@Other"]},"Workspaces":{"Kind":"All"}}});
+    F.Host
+        .CreatePrincipal(
+            &Owner,
+            serde_json::from_value(json!({"Id":"reader","Name":"reader","Access":Access})).unwrap(),
         )
         .await
         .unwrap();
-    let rename = |family: &str, branch: Option<&str>, name: &str, expected: u64| {
+    let Rename = |Family: &str, Branch: Option<&str>, Name: &str, Expected: u64| {
         serde_json::from_value::<ArmillaryProtocol::RecipeRename>(json!({
-            "family": family, "branch": branch, "name": name, "expectedRevision": expected
+            "Family": Family, "Branch": Branch, "Name": Name, "ExpectedRevision": Expected
         }))
         .unwrap()
     };
     assert_eq!(
-        f.host
-            .renameRecipe(rename("agent", Some("Coding"), "Other", 1))
+        F.Host
+            .RenameRecipe(Rename("Agent", Some("Coding"), "Other", 1))
             .await
             .unwrap_err()
-            .code,
-        "config.nameConflict"
+            .Code,
+        "Config.NameConflict"
     );
     assert_eq!(
-        f.host
-            .renameRecipe(rename("agent", Some("Coding"), "Code", 2))
+        F.Host
+            .RenameRecipe(Rename("Agent", Some("Coding"), "Code", 2))
             .await
             .unwrap_err()
-            .code,
-        "config.revisionConflict"
+            .Code,
+        "Config.RevisionConflict"
     );
-    let renamed = f
-        .host
-        .renameRecipe(rename("agent", Some("Coding"), "Code", 1))
+    let Renamed = F
+        .Host
+        .RenameRecipe(Rename("Agent", Some("Coding"), "Code", 1))
         .await
         .unwrap();
-    assert_eq!(renamed["revision"], 2);
-    assert_eq!(renamed["branches"]["Code"]["budget"]["maxTurns"], 3);
-    assert!(renamed["branches"].get("Coding").is_none());
-    assert_eq!(renamed["legacyBranches"]["1"], "Code");
-    let code = f.host.recipe(&owner, "agent@Code").await.unwrap();
-    assert_eq!(code.recipe.revision, 1);
+    assert_eq!(Renamed["Revision"], 2);
+    assert_eq!(Renamed["Branches"]["Code"]["Budget"]["MaxTurns"], 3);
+    assert!(Renamed["Branches"].get("Coding").is_none());
+    assert_eq!(Renamed["LegacyBranches"]["1"], "Code");
+    let Code = F.Host.Recipe(&Owner, "agent@Code").await.unwrap();
+    assert_eq!(Code.Recipe.Revision, 1);
     assert_eq!(
-        f.host.config("recipes", "agent@Code", 1).await.unwrap()["budget"]["maxTurns"],
+        F.Host.Config("Recipes", "agent@Code", 1).await.unwrap()["Budget"]["MaxTurns"],
         3
     );
-    assert!(f.host.recipe(&owner, "agent@Coding").await.is_err());
+    assert!(F.Host.Recipe(&Owner, "agent@Coding").await.is_err());
     assert_eq!(
-        f.host
-            .principal("reader")
+        F.Host
+            .Principal("reader")
             .await
             .unwrap()
-            .access
-            .grants
-            .recipes,
-        serde_json::from_value(json!({"kind":"ids","ids":["agent@Code","agent@Other"]})).unwrap()
+            .Access
+            .Grants
+            .Recipes,
+        serde_json::from_value(json!({"Kind":"Ids","Ids":["agent@Code","agent@Other"]})).unwrap()
     );
 
-    let renamed = f
-        .host
-        .renameRecipe(rename("agent", None, "bot", 2))
+    let Renamed = F
+        .Host
+        .RenameRecipe(Rename("Agent", None, "bot", 2))
         .await
         .unwrap();
-    assert_eq!(renamed["id"], "bot");
+    assert_eq!(Renamed["Id"], "bot");
     assert_eq!(
-        f.host.config("recipeFamilies", "bot", 1).await.unwrap()["id"],
+        F.Host.Config("RecipeFamilies", "bot", 1).await.unwrap()["Id"],
         "bot"
     );
-    assert!(f.host.config("recipeFamilies", "agent", 1).await.is_err());
+    assert!(F.Host.Config("RecipeFamilies", "Agent", 1).await.is_err());
     assert_eq!(
-        f.host.config("recipes", "bot", 1).await.unwrap()["id"],
+        F.Host.Config("Recipes", "bot", 1).await.unwrap()["Id"],
         "bot"
     );
     assert_eq!(
-        f.host.recipe(&owner, "bot@Code").await.unwrap().recipe.id,
+        F.Host.Recipe(&Owner, "bot@Code").await.unwrap().Recipe.Id,
         "bot@Code"
     );
-    assert!(f.host.recipe(&owner, "agent@Other").await.is_err());
+    assert!(F.Host.Recipe(&Owner, "agent@Other").await.is_err());
     assert_eq!(
-        f.host
-            .principal("reader")
+        F.Host
+            .Principal("reader")
             .await
             .unwrap()
-            .access
-            .grants
-            .recipes,
-        serde_json::from_value(json!({"kind":"ids","ids":["bot@Code","bot@Other"]})).unwrap()
+            .Access
+            .Grants
+            .Recipes,
+        serde_json::from_value(json!({"Kind":"Ids","Ids":["bot@Code","bot@Other"]})).unwrap()
     );
-    let mut next = renamed.clone();
-    next["revision"] = json!(3);
-    next["branches"]["Code"]["budget"]["maxTurns"] = json!(4);
-    f.host
-        .publishConfig(
+    let mut Next = Renamed.clone();
+    Next["Revision"] = json!(3);
+    Next["Branches"]["Code"]["Budget"]["MaxTurns"] = json!(4);
+    F.Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "recipeFamilies",
+            "RecipeFamilies",
             2,
-            next,
+            Next,
         )
         .await
         .unwrap();
     assert_eq!(
-        f.host
-            .recipe(&owner, "bot@Code")
+        F.Host
+            .Recipe(&Owner, "bot@Code")
             .await
             .unwrap()
-            .recipe
-            .revision,
+            .Recipe
+            .Revision,
         2
     );
-    f.host.stop().await;
+    F.Host.Stop().await;
 }
 
-async fn familyOf(f: &Fixture, id: &str, branches: Value, expected: u64) -> Value {
-    let mut root = f.host.config("recipes", "agent", 1).await.unwrap();
-    root.as_object_mut().unwrap().remove("id");
-    root.as_object_mut().unwrap().remove("revision");
-    f.host
-        .publishConfig(
+async fn FamilyOf(F: &Fixture, Id: &str, Branches: Value, Expected: u64) -> Value {
+    let mut Root = F.Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Root.as_object_mut().unwrap().remove("Id");
+    Root.as_object_mut().unwrap().remove("Revision");
+    F.Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "recipeFamilies",
-            expected,
-            json!({"id":id,"revision":expected + 1,"root":root,"branches":branches}),
+            "RecipeFamilies",
+            Expected,
+            json!({"Id":Id,"Revision":Expected + 1,"Root":Root,"Branches":Branches}),
         )
         .await
         .unwrap()
 }
 
-async fn sessionOn(f: &Fixture, recipe: &str) -> Result<SessionView, ArmillaryCore::Fault> {
-    f.host
-        .createSession(
+async fn SessionOn(F: &Fixture, Recipe: &str) -> Result<SessionView, ArmillaryCore::Fault> {
+    F.Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
-            serde_json::from_value(json!({"recipe":{"id":recipe},"workspaceId":"work"})).unwrap(),
+            serde_json::from_value(json!({"Recipe":{"Id":Recipe},"WorkspaceId":"work"})).unwrap(),
         )
         .await
 }
 
-fn listed(configs: &[Value], id: &str) -> bool {
-    configs.iter().any(|config| config["id"] == id)
+fn Listed(Configs: &[Value], Id: &str) -> bool {
+    Configs.iter().any(|Config| Config["Id"] == Id)
 }
 
 #[tokio::test]
-async fn deletingAFamilyRemovesItsMembersAndKeepsPinnedSessions() {
-    let f = Fixture::new().await;
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    familyOf(&f, "team", json!({"Coding":{"budget":{"maxTurns":3}}}), 0).await;
-    let access = json!({"scopes":["sessions:read"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"ids","ids":["team@Coding","agent"]},"workspaces":{"kind":"all"}}});
-    f.host
-        .createPrincipal(
-            &owner,
-            serde_json::from_value(json!({"id":"reader","name":"reader","access":access})).unwrap(),
+async fn DeletingAFamilyRemovesItsMembersAndKeepsPinnedSessions() {
+    let F = Fixture::New().await;
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    FamilyOf(&F, "team", json!({"Coding":{"Budget":{"MaxTurns":3}}}), 0).await;
+    let Access = json!({"Scopes":["Sessions:Read"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"Ids","Ids":["team@Coding","Agent"]},"Workspaces":{"Kind":"All"}}});
+    F.Host
+        .CreatePrincipal(
+            &Owner,
+            serde_json::from_value(json!({"Id":"reader","Name":"reader","Access":Access})).unwrap(),
         )
         .await
         .unwrap();
-    let session = sessionOn(&f, "team@Coding").await.unwrap().id;
+    let Session = SessionOn(&F, "team@Coding").await.unwrap().Id;
     assert_eq!(
-        f.host
-            .deleteConfig(&owner, "recipeFamilies", "team", 2)
+        F.Host
+            .DeleteConfig(&Owner, "RecipeFamilies", "team", 2)
             .await
             .unwrap_err()
-            .code,
-        "config.revisionConflict"
+            .Code,
+        "Config.RevisionConflict"
     );
     assert_eq!(
-        f.host
-            .deleteConfig(&owner, "recipes", "team@Coding", 1)
+        F.Host
+            .DeleteConfig(&Owner, "Recipes", "team@Coding", 1)
             .await
             .unwrap_err()
-            .code,
-        "config.invalid"
+            .Code,
+        "Config.Invalid"
     );
-    let deletion = f
-        .host
-        .deleteConfig(&owner, "recipeFamilies", "team", 1)
+    let Deletion = F
+        .Host
+        .DeleteConfig(&Owner, "RecipeFamilies", "team", 1)
         .await
         .unwrap();
-    let removed: Vec<_> = deletion
-        .deleted
+    let Removed: Vec<_> = Deletion
+        .Deleted
         .iter()
-        .map(|item| (item.kind.as_str(), item.id.as_str(), item.revision))
+        .map(|Item| (Item.Kind.as_str(), Item.Id.as_str(), Item.Revision))
         .collect();
     assert_eq!(
-        removed,
+        Removed,
         [
-            ("recipeFamilies", "team", 1),
-            ("recipes", "team", 1),
-            ("recipes", "team@Coding", 1)
+            ("RecipeFamilies", "team", 1),
+            ("Recipes", "team", 1),
+            ("Recipes", "team@Coding", 1)
         ]
     );
-    let recipes = f.host.configs("recipes").await.unwrap();
-    assert!(!listed(&recipes, "team") && !listed(&recipes, "team@Coding"));
-    assert!(listed(&recipes, "agent"));
-    assert!(!listed(
-        &f.host.configs("recipeFamilies").await.unwrap(),
+    let Recipes = F.Host.Configs("Recipes").await.unwrap();
+    assert!(!Listed(&Recipes, "team") && !Listed(&Recipes, "team@Coding"));
+    assert!(Listed(&Recipes, "Agent"));
+    assert!(!Listed(
+        &F.Host.Configs("RecipeFamilies").await.unwrap(),
         "team"
     ));
-    assert!(f.host.recipe(&owner, "team@Coding").await.is_err());
+    assert!(F.Host.Recipe(&Owner, "team@Coding").await.is_err());
     assert_eq!(
-        sessionOn(&f, "team@Coding").await.unwrap_err().code,
-        "recipe.notFound"
+        SessionOn(&F, "team@Coding").await.unwrap_err().Code,
+        "Recipe.NotFound"
     );
     assert_eq!(
-        f.host
-            .principal("reader")
+        F.Host
+            .Principal("reader")
             .await
             .unwrap()
-            .access
-            .grants
-            .recipes,
-        serde_json::from_value(json!({"kind":"ids","ids":["agent"]})).unwrap()
+            .Access
+            .Grants
+            .Recipes,
+        serde_json::from_value(json!({"Kind":"Ids","Ids":["Agent"]})).unwrap()
     );
     // The exact revision stays readable, and the Session keeps running on it.
     assert_eq!(
-        f.host.config("recipes", "team@Coding", 1).await.unwrap()["budget"]["maxTurns"],
+        F.Host.Config("Recipes", "team@Coding", 1).await.unwrap()["Budget"]["MaxTurns"],
         3
     );
-    f.enqueue(&session, "after", InputPriority::Later).await;
+    F.Enqueue(&Session, "after", InputPriority::Later).await;
     assert_eq!(
-        f.host
-            .deleteConfig(&owner, "recipeFamilies", "team", 1)
+        F.Host
+            .DeleteConfig(&Owner, "RecipeFamilies", "team", 1)
             .await
             .unwrap_err()
-            .code,
-        "config.missing"
+            .Code,
+        "Config.Missing"
     );
     // Publishing the name again continues its revisions.
-    familyOf(&f, "team", json!({"Coding":{"budget":{"maxTurns":3}}}), 1).await;
-    let recipes = f.host.configs("recipes").await.unwrap();
-    assert!(listed(&recipes, "team@Coding"));
+    FamilyOf(&F, "team", json!({"Coding":{"Budget":{"MaxTurns":3}}}), 1).await;
+    let Recipes = F.Host.Configs("Recipes").await.unwrap();
+    assert!(Listed(&Recipes, "team@Coding"));
     assert_eq!(
-        f.host
-            .recipe(&owner, "team@Coding")
+        F.Host
+            .Recipe(&Owner, "team@Coding")
             .await
             .unwrap()
-            .recipe
-            .revision,
+            .Recipe
+            .Revision,
         2
     );
-    f.host.stop().await;
+    F.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn aBranchDroppedFromItsFamilyIsDeleted() {
-    let f = Fixture::new().await;
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    familyOf(&f, "crew", json!({"A":{},"B":{"budget":{"maxTurns":2}}}), 0).await;
-    let session = sessionOn(&f, "crew@B").await.unwrap().id;
-    familyOf(&f, "crew", json!({"A":{}}), 1).await;
-    assert!(!listed(&f.host.configs("recipes").await.unwrap(), "crew@B"));
-    assert!(f.host.recipe(&owner, "crew@B").await.is_err());
-    f.enqueue(&session, "after", InputPriority::Later).await;
-    familyOf(&f, "crew", json!({"A":{},"B":{"budget":{"maxTurns":2}}}), 2).await;
+async fn ABranchDroppedFromItsFamilyIsDeleted() {
+    let F = Fixture::New().await;
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    FamilyOf(&F, "crew", json!({"A":{},"B":{"Budget":{"MaxTurns":2}}}), 0).await;
+    let Session = SessionOn(&F, "crew@B").await.unwrap().Id;
+    FamilyOf(&F, "crew", json!({"A":{}}), 1).await;
+    assert!(!Listed(&F.Host.Configs("Recipes").await.unwrap(), "crew@B"));
+    assert!(F.Host.Recipe(&Owner, "crew@B").await.is_err());
+    F.Enqueue(&Session, "after", InputPriority::Later).await;
+    FamilyOf(&F, "crew", json!({"A":{},"B":{"Budget":{"MaxTurns":2}}}), 2).await;
     assert_eq!(
-        f.host
-            .recipe(&owner, "crew@B")
+        F.Host
+            .Recipe(&Owner, "crew@B")
             .await
             .unwrap()
-            .recipe
-            .revision,
+            .Recipe
+            .Revision,
         2
     );
-    f.host.stop().await;
+    F.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn bindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
-    let f = Fixture::new().await;
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    let refused = f
-        .host
-        .deleteConfig(&owner, "bindings", "brain", 1)
+async fn BindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
+    let F = Fixture::New().await;
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    let Refused = F
+        .Host
+        .DeleteConfig(&Owner, "Bindings", "brain", 1)
         .await
         .unwrap_err();
-    assert_eq!(refused.code, "config.inUse");
+    assert_eq!(Refused.Code, "Config.InUse");
     assert_eq!(
-        refused.params["references"],
-        json!([{"kind":"routes","id":"brain"}])
+        Refused.Params["references"],
+        json!([{"Kind":"Routes","Id":"brain"}])
     );
-    let mut spare = f.host.config("bindings", "brain", 1).await.unwrap();
-    spare["id"] = json!("spare");
-    f.host
-        .publishConfig(
+    let mut Spare = F.Host.Config("Bindings", "brain", 1).await.unwrap();
+    Spare["Id"] = json!("spare");
+    F.Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "bindings",
+            "Bindings",
             0,
-            spare.clone(),
+            Spare.clone(),
         )
         .await
         .unwrap();
-    f.host
-        .deleteConfig(&owner, "bindings", "spare", 1)
+    F.Host
+        .DeleteConfig(&Owner, "Bindings", "spare", 1)
         .await
         .unwrap();
-    assert!(!listed(&f.host.configs("bindings").await.unwrap(), "spare"));
-    assert!(f.host.config("bindings", "spare", 1).await.is_ok());
-    let refused = f
-        .host
-        .deleteConfig(&owner, "instances", "local", 1)
+    assert!(!Listed(&F.Host.Configs("Bindings").await.unwrap(), "spare"));
+    assert!(F.Host.Config("Bindings", "spare", 1).await.is_ok());
+    let Refused = F
+        .Host
+        .DeleteConfig(&Owner, "Instances", "local", 1)
         .await
         .unwrap_err();
     assert_eq!(
-        refused.params["references"],
-        json!([{"kind":"bindings","id":"brain"}])
+        Refused.Params["references"],
+        json!([{"Kind":"Bindings","Id":"brain"}])
     );
     // An instance takes its gateway policy with it; the name can be published again.
-    let mut idle = f.host.config("instances", "local", 1).await.unwrap();
-    idle["id"] = json!("idle");
-    f.host
-        .publishConfig(
+    let mut Idle = F.Host.Config("Instances", "local", 1).await.unwrap();
+    Idle["Id"] = json!("Idle");
+    F.Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "instances",
+            "Instances",
             0,
-            idle.clone(),
+            Idle.clone(),
         )
         .await
         .unwrap();
-    f.host
-        .gatewayOperation(&ArmillaryHost::Caller::LocalOwner,
+    F.Host
+        .GatewayOperation(&ArmillaryHost::Caller::LocalOwner,
             "configurations/publish",
-            json!({"operationId":"idle-policy","expectedRevision":0,"configuration":{"kind":"instancePolicies","value":{
-                "id":"idle","revision":1,"instance":{"id":"idle","revision":1},"enabled":true}}}),
+            json!({"OperationId":"idle-policy","ExpectedRevision":0,"Configuration":{"Kind":"InstancePolicies","Value":{
+                "Id":"Idle","Revision":1,"Instance":{"Id":"Idle","Revision":1},"Enabled":true}}}),
         )
         .await
         .unwrap();
-    let deletion = f
-        .host
-        .deleteConfig(&owner, "instances", "idle", 1)
+    let Deletion = F
+        .Host
+        .DeleteConfig(&Owner, "Instances", "Idle", 1)
         .await
         .unwrap();
-    let removed: Vec<_> = deletion
-        .deleted
+    let Removed: Vec<_> = Deletion
+        .Deleted
         .iter()
-        .map(|item| (item.kind.as_str(), item.id.as_str()))
+        .map(|Item| (Item.Kind.as_str(), Item.Id.as_str()))
         .collect();
     assert_eq!(
-        removed,
-        [("instances", "idle"), ("instancePolicies", "idle")]
+        Removed,
+        [("Instances", "Idle"), ("InstancePolicies", "Idle")]
     );
-    assert!(!listed(&f.host.configs("instances").await.unwrap(), "idle"));
+    assert!(!Listed(&F.Host.Configs("Instances").await.unwrap(), "Idle"));
     assert!(
-        f.host
-            .store
-            .gatewayInstancePolicy(&VersionRef {
-                id: "idle".into(),
-                revision: 1
+        F.Host
+            .Store
+            .GatewayInstancePolicy(&VersionRef {
+                Id: "Idle".into(),
+                Revision: 1
             })
             .await
             .unwrap()
             .is_none()
     );
-    idle["revision"] = json!(2);
-    f.host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances", 1, idle)
+    Idle["Revision"] = json!(2);
+    F.Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances", 1, Idle)
         .await
         .unwrap();
-    f.host
-        .gatewayOperation(&ArmillaryHost::Caller::LocalOwner,
+    F.Host
+        .GatewayOperation(&ArmillaryHost::Caller::LocalOwner,
             "configurations/publish",
-            json!({"operationId":"idle-policy-again","expectedRevision":1,"configuration":{"kind":"instancePolicies","value":{
-                "id":"idle","revision":2,"instance":{"id":"idle","revision":2},"enabled":true}}}),
+            json!({"OperationId":"idle-policy-again","ExpectedRevision":1,"Configuration":{"Kind":"InstancePolicies","Value":{
+                "Id":"Idle","Revision":2,"Instance":{"Id":"Idle","Revision":2},"Enabled":true}}}),
         )
         .await
         .unwrap();
-    spare["revision"] = json!(2);
-    f.host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings", 1, spare)
+    Spare["Revision"] = json!(2);
+    F.Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings", 1, Spare)
         .await
         .unwrap();
-    assert!(listed(&f.host.configs("bindings").await.unwrap(), "spare"));
+    assert!(Listed(&F.Host.Configs("Bindings").await.unwrap(), "spare"));
     assert_eq!(
-        f.host
-            .deleteConfig(&owner, "prompts", "spare", 1)
+        F.Host
+            .DeleteConfig(&Owner, "Prompts", "spare", 1)
             .await
             .unwrap_err()
-            .code,
-        "config.kind"
+            .Code,
+        "Config.Kind"
     );
-    f.host.stop().await;
+    F.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn aRouteIsDeletedAndPublishedAgain() {
-    let f = Fixture::new().await;
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    let publish = |operation: &str, expected: u64, kind: &str, value: Value| json!({"operationId":operation,"expectedRevision":expected,"configuration":{"kind":kind,"value":value}});
-    f.host
-        .gatewayOperation(
+async fn ARouteIsDeletedAndPublishedAgain() {
+    let F = Fixture::New().await;
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    let Publish = |Operation: &str, Expected: u64, Kind: &str, Value: Value| json!({"OperationId":Operation,"ExpectedRevision":Expected,"Configuration":{"Kind":Kind,"Value":Value}});
+    F.Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "configurations/publish",
-            publish(
+            Publish(
                 "policy",
                 0,
-                "policies",
-                json!({"id":"local","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":30000,"maxQueued":32}),
+                "Policies",
+                json!({"Id":"local","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":30000,"MaxQueued":32}),
             ),
         )
         .await
         .unwrap();
-    let route = |revision: u64| {
-        json!({"id":"Brain","revision":revision,"enabled":true,"aliases":[],"strategy":"priority",
-            "policy":{"id":"local","revision":1},
-            "requirements":{"capabilities":["chat"],"profiles":["agent"],"continuationFormats":[]},
-            "candidates":[{"id":"brain","target":{"kind":"model","reference":{"id":"brain","revision":1}},"priority":0,"weight":1}]})
+    let Route = |Revision: u64| {
+        json!({"Id":"Brain","Revision":Revision,"Enabled":true,"Aliases":[],"Strategy":"Priority",
+            "Policy":{"Id":"local","Revision":1},
+            "Requirements":{"Capabilities":["Chat"],"Profiles":["Agent"],"ContinuationFormats":[]},
+            "Candidates":[{"Id":"brain","Target":{"Kind":"Model","Reference":{"Id":"brain","Revision":1}},"Priority":0,"Weight":1}]})
     };
-    f.host
-        .gatewayOperation(
+    F.Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "configurations/publish",
-            publish("route", 0, "routes", route(1)),
+            Publish("route", 0, "Routes", Route(1)),
         )
         .await
         .unwrap();
-    let refused = f
-        .host
-        .deleteConfig(&owner, "bindings", "brain", 1)
+    let Refused = F
+        .Host
+        .DeleteConfig(&Owner, "Bindings", "brain", 1)
         .await
         .unwrap_err();
     assert_eq!(
-        refused.params["references"],
-        json!([{"kind":"routes","id":"Brain"},{"kind":"routes","id":"brain"}])
+        Refused.Params["references"],
+        json!([{"Kind":"Routes","Id":"Brain"},{"Kind":"Routes","Id":"brain"}])
     );
-    let deletion = f
-        .host
-        .deleteConfig(&owner, "routes", "Brain", 1)
+    let Deletion = F
+        .Host
+        .DeleteConfig(&Owner, "Routes", "Brain", 1)
         .await
         .unwrap();
-    assert_eq!(deletion.deleted.len(), 1);
-    let listed = f
-        .host
-        .gatewayOperation(
+    assert_eq!(Deletion.Deleted.len(), 1);
+    let Listed = F
+        .Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "configurations/list",
-            json!({"kind":"routes","limit":10}),
+            json!({"Kind":"Routes","Limit":10}),
         )
         .await
         .unwrap();
-    assert_eq!(listed["items"].as_array().unwrap().len(), 1);
-    assert_eq!(listed["items"][0]["value"]["id"], "brain");
+    assert_eq!(Listed["Items"].as_array().unwrap().len(), 1);
+    assert_eq!(Listed["Items"][0]["Value"]["Id"], "brain");
     assert_eq!(
-        f.host
-            .deleteConfig(&owner, "routes", "Brain", 1)
+        F.Host
+            .DeleteConfig(&Owner, "Routes", "Brain", 1)
             .await
             .unwrap_err()
-            .code,
-        "config.missing"
+            .Code,
+        "Config.Missing"
     );
-    f.host
-        .gatewayOperation(
+    F.Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "configurations/publish",
-            publish("route-again", 1, "routes", route(2)),
+            Publish("route-again", 1, "Routes", Route(2)),
         )
         .await
         .unwrap();
-    f.host.stop().await;
+    F.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn restartingDuringSecondApprovalKeepsOriginalRunAndBothDecisions() {
-    let mut fixture = Fixture::new().await;
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    let session = fixture.session().await;
-    let run = fixture.run(&session, "tools").await;
-    let first = fixture.approvalIds(&session).await.remove(0);
-    fixture
-        .host
-        .decideApproval(&owner, &first, "approve")
+async fn RestartingDuringSecondApprovalKeepsOriginalRunAndBothDecisions() {
+    let mut Fixture = Fixture::New().await;
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    let Session = Fixture.Session().await;
+    let Run = Fixture.Run(&Session, "Tools").await;
+    let First = Fixture.ApprovalIds(&Session).await.remove(0);
+    Fixture
+        .Host
+        .DecideApproval(&Owner, &First, "Approve")
         .await
         .unwrap();
-    let second = fixture.approvalIds(&session).await.remove(0);
-    fixture.reopen().await;
-    assert_eq!(fixture.approvalIds(&session).await, vec![second.clone()]);
-    fixture
-        .host
-        .decideApproval(&owner, &second, "approve")
+    let Second = Fixture.ApprovalIds(&Session).await.remove(0);
+    Fixture.Reopen().await;
+    assert_eq!(Fixture.ApprovalIds(&Session).await, vec![Second.clone()]);
+    Fixture
+        .Host
+        .DecideApproval(&Owner, &Second, "Approve")
         .await
         .unwrap();
-    let result = fixture.completed(&session, 1).await;
-    assert_eq!(result["runs"].as_array().unwrap().len(), 1);
-    assert_eq!(result["runs"][0]["id"], run.id);
-    assert_eq!(result["approvals"].as_array().unwrap().len(), 2);
-    for id in ["read-a", "read-b"] {
-        let receipt = fixture.host.runEffect(&owner, &run.id, id).await.unwrap();
-        assert_eq!(receipt.attempts.len(), 1);
-        assert_eq!(receipt.attempts[0].state, EffectAttemptState::Settled);
+    let Result = Fixture.Completed(&Session, 1).await;
+    assert_eq!(Result["Runs"].as_array().unwrap().len(), 1);
+    assert_eq!(Result["Runs"][0]["Id"], Run.Id);
+    assert_eq!(Result["Approvals"].as_array().unwrap().len(), 2);
+    for Id in ["read-a", "read-b"] {
+        let Receipt = Fixture.Host.RunEffect(&Owner, &Run.Id, Id).await.unwrap();
+        assert_eq!(Receipt.Attempts.len(), 1);
+        assert_eq!(Receipt.Attempts[0].State, EffectAttemptState::Settled);
     }
-    assert_eq!(fixture.backend.requests.lock().await.len(), 2);
-    fixture.host.stop().await;
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 2);
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn parkedApprovalExpiresAcrossRestartEvenWhenSessionIsPaused() {
-    let mut fixture = Fixture::new().await;
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    let session = fixture.session().await;
-    let run = fixture.run(&session, "tools").await;
-    let approval = fixture.approvalIds(&session).await.remove(0);
-    fixture.host.stop().await;
-    fixture
-        .host
-        .store
-        .setSessionState(&session, SessionState::Paused)
+async fn ParkedApprovalExpiresAcrossRestartEvenWhenSessionIsPaused() {
+    let mut Fixture = Fixture::New().await;
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    let Session = Fixture.Session().await;
+    let Run = Fixture.Run(&Session, "Tools").await;
+    let Approval = Fixture.ApprovalIds(&Session).await.remove(0);
+    Fixture.Host.Stop().await;
+    Fixture
+        .Host
+        .Store
+        .SetSessionState(&Session, SessionState::Paused)
         .await
         .unwrap();
-    let db = sqlx::SqlitePool::connect_with(
+    let Db = sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(fixture.host.config.dataDir.join("armillarium.sqlite3")),
+            .filename(Fixture.Host.Config.DataDir.join("armillarium.sqlite3")),
     )
     .await
     .unwrap();
     sqlx::query("UPDATE AgentBudgetAccounts SET DeadlineAt='2000-01-01T00:00:00Z' WHERE Id=(SELECT AccountId FROM RunBudgetLinks WHERE RunId=?)")
-        .bind(&run.id).execute(&db).await.unwrap();
-    db.close().await;
-    fixture.reopen().await;
+        .bind(&Run.Id).execute(&Db).await.unwrap();
+    Db.close().await;
+    Fixture.Reopen().await;
     tokio::time::timeout(Duration::from_secs(6), async {
-        while fixture.host.store.run(&run.id).await.unwrap().state != RunState::Failed {
+        while Fixture.Host.Store.Run(&Run.Id).await.unwrap().State != RunState::Failed {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .unwrap();
     assert_eq!(
-        fixture
-            .host
-            .decideApproval(&owner, &approval, "approve")
+        Fixture
+            .Host
+            .DecideApproval(&Owner, &Approval, "Approve")
             .await
             .unwrap_err()
-            .code,
-        "approval.expired"
+            .Code,
+        "Approval.Expired"
     );
-    assert_eq!(fixture.backend.requests.lock().await.len(), 1);
-    fixture.host.stop().await;
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
+    Fixture.Host.Stop().await;
 }

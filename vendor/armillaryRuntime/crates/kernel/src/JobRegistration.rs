@@ -19,8 +19,8 @@ impl ExecutionClass {
             "Task" => Ok(Self::Task),
             "Capability" => Ok(Self::Capability),
             "Workflow" => Ok(Self::Workflow),
-            _ => Err(Fault::new(
-                "job.config",
+            _ => Err(Fault::New(
+                "Job.Config",
                 "Unknown stored Job execution class",
             )),
         }
@@ -28,8 +28,8 @@ impl ExecutionClass {
     /// Used only by the pre-registration Store API. New submissions pass their executor's declared class.
     pub fn ForLegacyKind(Kind: &str) -> Self {
         match Kind {
-            "escapement" => Self::Workflow,
-            "capability" | "mediaRender" => Self::Capability,
+            "Escapement" => Self::Workflow,
+            "Capability" | "MediaRender" => Self::Capability,
             _ => Self::Task,
         }
     }

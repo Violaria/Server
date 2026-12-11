@@ -12,102 +12,102 @@ use std::{sync::Arc, time::Duration};
 
 /// Input `read` asks for Read, input `write` for Write (outside the Recipe);
 /// after a tool result the model answers.
-async fn chat(Json(body): Json<Value>) -> impl IntoResponse {
-    let last = body["messages"].as_array().unwrap().last().unwrap().clone();
-    let call = |name: &str, arguments: Value| json!({"tool_calls":[{"index":0,"id":format!("{name}-a"),"type":"function","function":{"name":name,"arguments":arguments.to_string()}}]});
-    let (delta, finish) = match last["content"].as_str() {
-        Some("read") => (call("Read", json!({"path":"input.txt"})), "tool_calls"),
+async fn Chat(Json(Body): Json<Value>) -> impl IntoResponse {
+    let Last = Body["Messages"].as_array().unwrap().last().unwrap().clone();
+    let Call = |Name: &str, Arguments: Value| json!({"tool_calls":[{"index":0,"id":format!("{Name}-a"),"type":"function","function":{"name":Name,"arguments":Arguments.to_string()}}]});
+    let (Delta, Finish) = match Last["Content"].as_str() {
+        Some("Read") => (Call("Read", json!({"Path":"input.txt"})), "tool_calls"),
         Some("write") => (
-            call("Write", json!({"path":"out.txt","content":"x"})),
+            Call("Write", json!({"Path":"out.txt","Content":"x"})),
             "tool_calls",
         ),
-        _ => (json!({"content":"done"}), "stop"),
+        _ => (json!({"Content":"Done"}), "Stop"),
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":delta,"finish_reason":finish}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":Finish}]}),
             json!({"choices":[],"usage":{"completion_tokens":4}})
         ),
     )
 }
 
-async fn open(dir: &std::path::Path, endpoint: &str) -> Arc<Host> {
-    let config: HostConfig = serde_json::from_value(
-        json!({"dataDir":dir.join("data"),"workspaces":{"work":dir},"readDescription":"Read text"}),
+async fn Open(Dir: &std::path::Path, Endpoint: &str) -> Arc<Host> {
+    let Config: HostConfig = serde_json::from_value(
+        json!({"DataDir":Dir.join("data"),"Workspaces":{"work":Dir},"readDescription":"Read text"}),
     )
     .unwrap();
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    for (kind, body) in [
+    for (Kind, Body) in [
         (
-            "instances",
-            json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"g","maxConcurrency":4,"parameters":{"contextMeter":"utf8Estimate"}}),
+            "Instances",
+            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
         ),
         (
-            "bindings",
-            json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+            "Bindings",
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
-            "recipes",
-            json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":["Read"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            "Recipes",
+            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":["Read"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
-        if kind == "recipes" {
-            crate::ModelRoutes::single(&host.store, "brain", 1).await;
+        if Kind == "Recipes" {
+            crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
         }
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, kind, 0, body)
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, Kind, 0, Body)
             .await
             .unwrap();
     }
-    host
+    Host
 }
 
-async fn member(host: &Host) -> Caller {
-    let access: PrincipalAccess = serde_json::from_value(
-        json!({"scopes":["sessions:read","sessions:write","approvals:write"],
-        "grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}}),
+async fn Member(Host: &Host) -> Caller {
+    let Access: PrincipalAccess = serde_json::from_value(
+        json!({"Scopes":["Sessions:Read","Sessions:Write","Approvals:Write"],
+        "Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}}),
     )
     .unwrap();
-    host.createPrincipal(
+    Host.CreatePrincipal(
         &Caller::LocalOwner,
-        serde_json::from_value(json!({"id":"member","name":"member","access":access})).unwrap(),
+        serde_json::from_value(json!({"Id":"member","Name":"member","Access":Access})).unwrap(),
     )
     .await
     .unwrap();
-    let issued = host
-        .createKey(
+    let Issued = Host
+        .CreateKey(
             &Caller::LocalOwner,
             "member",
-            serde_json::from_value(json!({"name":"device","access":access})).unwrap(),
+            serde_json::from_value(json!({"Name":"Device","Access":Access})).unwrap(),
         )
         .await
         .unwrap();
-    host.authenticate(&issued.secret).await.unwrap().0
+    Host.Authenticate(&Issued.Secret).await.unwrap().0
 }
 
-async fn session(
-    host: &Host,
-    caller: &Caller,
-    mode: Option<&str>,
+async fn Session(
+    Host: &Host,
+    Caller: &Caller,
+    Mode: Option<&str>,
 ) -> Result<SessionView, ArmillaryHost::Fault> {
-    let mut request = json!({"recipe":{"id":"agent","revision":1},"workspaceId":"work"});
-    if let Some(mode) = mode {
-        request["approvalMode"] = json!(mode);
+    let mut Request = json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"work"});
+    if let Some(Mode) = Mode {
+        Request["ApprovalMode"] = json!(Mode);
     }
-    host.createSession(caller, serde_json::from_value(request).unwrap())
+    Host.CreateSession(Caller, serde_json::from_value(Request).unwrap())
         .await
 }
 
 /// Waits for the Run to reach `state`.
-async fn until(host: &Host, run: &str, state: RunState) -> RunView {
+async fn Until(Host: &Host, Run: &str, State: RunState) -> RunView {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let view = host.run(&Caller::LocalOwner, run).await.unwrap();
-            if view.state == state {
-                return view;
+            let View = Host.Run(&Caller::LocalOwner, Run).await.unwrap();
+            if View.State == State {
+                return View;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -116,268 +116,268 @@ async fn until(host: &Host, run: &str, state: RunState) -> RunView {
     .unwrap()
 }
 
-async fn events(host: &Host, session: &str, kind: &str) -> Vec<Value> {
-    host.events(&Caller::LocalOwner, session, 0, 1000)
+async fn Events(Host: &Host, Session: &str, Kind: &str) -> Vec<Value> {
+    Host.Events(&Caller::LocalOwner, Session, 0, 1000)
         .await
         .unwrap()
         .into_iter()
-        .filter(|event| event.r#type == kind)
-        .map(|event| event.payload)
+        .filter(|Event| Event.Type == Kind)
+        .map(|Event| Event.Payload)
         .collect()
 }
 
 #[tokio::test]
-async fn approveAllDecidesRequestsWithinTheSessionsPermissions() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("input.txt"), "source").unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move {
+async fn ApproveAllDecidesRequestsWithinTheSessionsPermissions() {
+    let Dir = tempfile::tempdir().unwrap();
+    std::fs::write(Dir.path().join("input.txt"), "source").unwrap();
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+    let Server = tokio::spawn(async move {
         axum::serve(
-            listener,
-            Router::new().route("/v1/chat/completions", post(chat)),
+            Listener,
+            Router::new().route("/v1/chat/completions", post(Chat)),
         )
         .await
         .unwrap();
     });
-    let host = open(dir.path(), &endpoint).await;
-    let owner = Caller::LocalOwner;
+    let Host = Open(Dir.path(), &Endpoint).await;
+    let Owner = Caller::LocalOwner;
 
     // A key with approvals:write but not approvals:auto cannot set the mode.
-    let member = member(&host).await;
+    let Member = Member(&Host).await;
     assert_eq!(
-        session(&host, &member, Some("approveAll"))
+        Session(&Host, &Member, Some("ApproveAll"))
             .await
             .unwrap_err()
-            .code,
-        "auth.scopeMissing"
+            .Code,
+        "Auth.ScopeMissing"
     );
-    let theirs = session(&host, &member, None).await.unwrap();
+    let Theirs = Session(&Host, &Member, None).await.unwrap();
     assert_eq!(
-        theirs.approvalMode.as_ref().unwrap().mode,
+        Theirs.ApprovalMode.as_ref().unwrap().Mode,
         ApprovalMode::Ask
     );
-    let refused = host
-        .setApprovalMode(
-            &member,
-            &theirs.id,
-            serde_json::from_value(json!({"mode":"approveAll"})).unwrap(),
+    let Refused = Host
+        .SetApprovalMode(
+            &Member,
+            &Theirs.Id,
+            serde_json::from_value(json!({"Mode":"ApproveAll"})).unwrap(),
         )
         .await
         .unwrap_err();
-    assert_eq!(refused.code, "auth.scopeMissing");
+    assert_eq!(Refused.Code, "Auth.ScopeMissing");
     assert_eq!(
-        host.approvalMode(&member, &theirs.id).await.unwrap().mode,
+        Host.ApprovalMode(&Member, &Theirs.Id).await.unwrap().Mode,
         ApprovalMode::Ask
     );
 
     // A Session created in approveAll runs Read without waiting.
-    let unattended = session(&host, &owner, Some("approveAll")).await.unwrap();
-    let mode = unattended.approvalMode.clone().unwrap();
-    assert_eq!(mode.mode, ApprovalMode::ApproveAll);
-    assert_eq!(mode.setBy.as_deref(), Some("localOwner"));
-    let run = host
-        .startRun(
-            &owner,
-            &unattended.id,
-            "read",
-            serde_json::from_value(json!({"input":"read"})).unwrap(),
+    let Unattended = Session(&Host, &Owner, Some("ApproveAll")).await.unwrap();
+    let Mode = Unattended.ApprovalMode.clone().unwrap();
+    assert_eq!(Mode.Mode, ApprovalMode::ApproveAll);
+    assert_eq!(Mode.SetBy.as_deref(), Some("LocalOwner"));
+    let Run = Host
+        .StartRun(
+            &Owner,
+            &Unattended.Id,
+            "Read",
+            serde_json::from_value(json!({"Input":"Read"})).unwrap(),
         )
         .await
         .unwrap();
-    until(&host, &run.id, RunState::Completed).await;
-    let requested = events(&host, &unattended.id, "approval.requested").await;
-    assert_eq!(requested.len(), 1);
-    assert_eq!(requested[0]["status"], "approved");
-    assert_eq!(requested[0]["decider"]["kind"], "approvalMode");
-    assert_eq!(requested[0]["decider"]["setBy"], "localOwner");
-    let snapshot = host
-        .snapshot(&ArmillaryHost::Caller::LocalOwner, &unattended.id)
+    Until(&Host, &Run.Id, RunState::Completed).await;
+    let Requested = Events(&Host, &Unattended.Id, "Approval.Requested").await;
+    assert_eq!(Requested.len(), 1);
+    assert_eq!(Requested[0]["Status"], "Approved");
+    assert_eq!(Requested[0]["Decider"]["Kind"], "ApprovalMode");
+    assert_eq!(Requested[0]["Decider"]["SetBy"], "LocalOwner");
+    let Snapshot = Host
+        .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Unattended.Id)
         .await
         .unwrap();
-    assert_eq!(snapshot["approvals"][0]["decider"]["kind"], "approvalMode");
+    assert_eq!(Snapshot["Approvals"][0]["Decider"]["Kind"], "ApprovalMode");
     assert!(
-        events(&host, &unattended.id, "run.state")
+        Events(&Host, &Unattended.Id, "Run.State")
             .await
             .iter()
-            .all(|state| state["state"] != "awaitingPermission")
+            .all(|State| State["State"] != "AwaitingPermission")
     );
 
     // Write is outside the Recipe and stays refused.
-    let run = host
-        .startRun(
-            &owner,
-            &unattended.id,
+    let Run = Host
+        .StartRun(
+            &Owner,
+            &Unattended.Id,
             "write",
-            serde_json::from_value(json!({"input":"write"})).unwrap(),
+            serde_json::from_value(json!({"Input":"write"})).unwrap(),
         )
         .await
         .unwrap();
-    until(&host, &run.id, RunState::Completed).await;
-    let results = events(&host, &unattended.id, "tool.result").await;
-    let write = results
+    Until(&Host, &Run.Id, RunState::Completed).await;
+    let Results = Events(&Host, &Unattended.Id, "Tool.Result").await;
+    let Write = Results
         .iter()
-        .find(|result| result["name"] == "Write")
+        .find(|Result| Result["Name"] == "Write")
         .unwrap();
-    assert_eq!(write["isError"], true);
-    assert!(!dir.path().join("out.txt").exists());
+    assert_eq!(Write["IsError"], true);
+    assert!(!Dir.path().join("out.txt").exists());
 
     // Another Session keeps asking; switching it approves the waiting request.
-    let asking = session(&host, &owner, None).await.unwrap();
-    let run = host
-        .startRun(
-            &owner,
-            &asking.id,
-            "read",
-            serde_json::from_value(json!({"input":"read"})).unwrap(),
+    let Asking = Session(&Host, &Owner, None).await.unwrap();
+    let Run = Host
+        .StartRun(
+            &Owner,
+            &Asking.Id,
+            "Read",
+            serde_json::from_value(json!({"Input":"Read"})).unwrap(),
         )
         .await
         .unwrap();
-    until(&host, &run.id, RunState::AwaitingPermission).await;
-    let switched = host
-        .setApprovalMode(
-            &owner,
-            &asking.id,
-            serde_json::from_value(json!({"mode":"approveAll"})).unwrap(),
+    Until(&Host, &Run.Id, RunState::AwaitingPermission).await;
+    let Switched = Host
+        .SetApprovalMode(
+            &Owner,
+            &Asking.Id,
+            serde_json::from_value(json!({"Mode":"ApproveAll"})).unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(switched.mode, ApprovalMode::ApproveAll);
-    until(&host, &run.id, RunState::Completed).await;
-    let decided = events(&host, &asking.id, "approval.decided").await;
-    assert_eq!(decided.len(), 1);
-    assert_eq!(decided[0]["decider"]["setBy"], "localOwner");
+    assert_eq!(Switched.Mode, ApprovalMode::ApproveAll);
+    Until(&Host, &Run.Id, RunState::Completed).await;
+    let Decided = Events(&Host, &Asking.Id, "Approval.Decided").await;
+    assert_eq!(Decided.len(), 1);
+    assert_eq!(Decided[0]["Decider"]["SetBy"], "LocalOwner");
     assert_eq!(
-        events(&host, &asking.id, "session.approvalMode")
+        Events(&Host, &Asking.Id, "Session.ApprovalMode")
             .await
             .len(),
         1
     );
 
     // Back to ask: the next request waits again.
-    host.setApprovalMode(
-        &owner,
-        &asking.id,
-        serde_json::from_value(json!({"mode":"ask"})).unwrap(),
+    Host.SetApprovalMode(
+        &Owner,
+        &Asking.Id,
+        serde_json::from_value(json!({"Mode":"Ask"})).unwrap(),
     )
     .await
     .unwrap();
-    let run = host
-        .startRun(
-            &owner,
-            &asking.id,
+    let Run = Host
+        .StartRun(
+            &Owner,
+            &Asking.Id,
             "again",
-            serde_json::from_value(json!({"input":"read"})).unwrap(),
+            serde_json::from_value(json!({"Input":"Read"})).unwrap(),
         )
         .await
         .unwrap();
-    until(&host, &run.id, RunState::AwaitingPermission).await;
-    host.stop().await;
-    server.abort();
+    Until(&Host, &Run.Id, RunState::AwaitingPermission).await;
+    Host.Stop().await;
+    Server.abort();
 }
 
-async fn read(host: &Arc<Host>, session: &str, key: &str) -> RunView {
-    host.startRun(
+async fn Read(Host: &Arc<Host>, Session: &str, Key: &str) -> RunView {
+    Host.StartRun(
         &Caller::LocalOwner,
-        session,
-        key,
-        serde_json::from_value(json!({"input":"read"})).unwrap(),
+        Session,
+        Key,
+        serde_json::from_value(json!({"Input":"Read"})).unwrap(),
     )
     .await
     .unwrap()
 }
-async fn decide(
-    host: &Host,
-    caller: &Caller,
-    session: &str,
-    remember: &str,
+async fn Decide(
+    Host: &Host,
+    Caller: &Caller,
+    Session: &str,
+    Remember: &str,
 ) -> Result<ApprovalView, ArmillaryHost::Fault> {
-    let requests = events(host, session, "approval.requested").await;
-    let id = requests.last().unwrap()["id"].as_str().unwrap().to_owned();
-    let request = ApprovalDecision {
-        decision: "approve".into(),
-        previewDigest: None,
-        remember: Some(remember.into()),
-        answers: None,
+    let Requests = Events(Host, Session, "Approval.Requested").await;
+    let Id = Requests.last().unwrap()["Id"].as_str().unwrap().to_owned();
+    let Request = ApprovalDecision {
+        Decision: "Approve".into(),
+        PreviewDigest: None,
+        Remember: Some(Remember.into()),
+        Answers: None,
     };
-    host.decide(caller, &id, &request).await
+    Host.Decide(Caller, &Id, &Request).await
 }
 
 #[tokio::test]
-async fn rulesDecideTheRequestsTheyCover() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("input.txt"), "source").unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move {
+async fn RulesDecideTheRequestsTheyCover() {
+    let Dir = tempfile::tempdir().unwrap();
+    std::fs::write(Dir.path().join("input.txt"), "source").unwrap();
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+    let Server = tokio::spawn(async move {
         axum::serve(
-            listener,
-            Router::new().route("/v1/chat/completions", post(chat)),
+            Listener,
+            Router::new().route("/v1/chat/completions", post(Chat)),
         )
         .await
         .unwrap();
     });
-    let host = open(dir.path(), &endpoint).await;
-    let owner = Caller::LocalOwner;
-    let member = member(&host).await;
+    let Host = Open(Dir.path(), &Endpoint).await;
+    let Owner = Caller::LocalOwner;
+    let Member = Member(&Host).await;
 
     // A request carries the rule that would cover it; keeping it needs approvals:auto.
-    let first = session(&host, &member, None).await.unwrap();
-    let run = read(&host, &first.id, "a").await;
-    until(&host, &run.id, RunState::AwaitingPermission).await;
-    let requested = events(&host, &first.id, "approval.requested").await;
-    assert_eq!(requested[0]["suggestedRules"], json!([{"tool":"Read"}]));
-    let refused = decide(&host, &member, &first.id, "session").await;
-    assert_eq!(refused.unwrap_err().code, "auth.scopeMissing");
-    assert!(host.permissionRules(&owner).await.unwrap().items.is_empty());
-    let decided = decide(&host, &owner, &first.id, "session").await.unwrap();
-    assert!(decided.suggestedRules.is_none());
-    until(&host, &run.id, RunState::Completed).await;
+    let First = Session(&Host, &Member, None).await.unwrap();
+    let Run = Read(&Host, &First.Id, "a").await;
+    Until(&Host, &Run.Id, RunState::AwaitingPermission).await;
+    let Requested = Events(&Host, &First.Id, "Approval.Requested").await;
+    assert_eq!(Requested[0]["SuggestedRules"], json!([{"Tool":"Read"}]));
+    let Refused = Decide(&Host, &Member, &First.Id, "Session").await;
+    assert_eq!(Refused.unwrap_err().Code, "Auth.ScopeMissing");
+    assert!(Host.PermissionRules(&Owner).await.unwrap().Items.is_empty());
+    let Decided = Decide(&Host, &Owner, &First.Id, "Session").await.unwrap();
+    assert!(Decided.SuggestedRules.is_none());
+    Until(&Host, &Run.Id, RunState::Completed).await;
 
     // The Session's later requests are approved by the rule; another Session asks.
-    let run = read(&host, &first.id, "b").await;
-    until(&host, &run.id, RunState::Completed).await;
-    let requested = events(&host, &first.id, "approval.requested").await;
-    assert_eq!(requested[1]["status"], "approved");
-    assert_eq!(requested[1]["decider"]["kind"], "permissionRule");
-    assert_eq!(requested[1]["decider"]["rule"], json!({"tool":"Read"}));
-    let second = session(&host, &owner, None).await.unwrap();
-    let run = read(&host, &second.id, "a").await;
-    until(&host, &run.id, RunState::AwaitingPermission).await;
+    let Run = Read(&Host, &First.Id, "b").await;
+    Until(&Host, &Run.Id, RunState::Completed).await;
+    let Requested = Events(&Host, &First.Id, "Approval.Requested").await;
+    assert_eq!(Requested[1]["Status"], "Approved");
+    assert_eq!(Requested[1]["Decider"]["Kind"], "PermissionRule");
+    assert_eq!(Requested[1]["Decider"]["Rule"], json!({"Tool":"Read"}));
+    let Second = Session(&Host, &Owner, None).await.unwrap();
+    let Run = Read(&Host, &Second.Id, "a").await;
+    Until(&Host, &Run.Id, RunState::AwaitingPermission).await;
 
     // A rule for the Workspace approves its Sessions, until it is removed.
-    decide(&host, &owner, &second.id, "workspace")
+    Decide(&Host, &Owner, &Second.Id, "Workspace")
         .await
         .unwrap();
-    until(&host, &run.id, RunState::Completed).await;
-    let third = session(&host, &owner, None).await.unwrap();
-    let run = read(&host, &third.id, "a").await;
-    until(&host, &run.id, RunState::Completed).await;
-    let rules = host.permissionRules(&owner).await.unwrap().items;
-    assert_eq!(rules.len(), 2);
-    assert_eq!(rules[0].sessionId.as_deref(), Some(first.id.as_str()));
-    assert!(rules[1].sessionId.is_none());
-    for rule in rules {
-        host.removePermissionRule(&owner, &rule.id).await.unwrap();
+    Until(&Host, &Run.Id, RunState::Completed).await;
+    let Third = Session(&Host, &Owner, None).await.unwrap();
+    let Run = Read(&Host, &Third.Id, "a").await;
+    Until(&Host, &Run.Id, RunState::Completed).await;
+    let Rules = Host.PermissionRules(&Owner).await.unwrap().Items;
+    assert_eq!(Rules.len(), 2);
+    assert_eq!(Rules[0].SessionId.as_deref(), Some(First.Id.as_str()));
+    assert!(Rules[1].SessionId.is_none());
+    for Rule in Rules {
+        Host.RemovePermissionRule(&Owner, &Rule.Id).await.unwrap();
     }
-    let run = read(&host, &third.id, "b").await;
-    until(&host, &run.id, RunState::AwaitingPermission).await;
+    let Run = Read(&Host, &Third.Id, "b").await;
+    Until(&Host, &Run.Id, RunState::AwaitingPermission).await;
 
     // A rule names a Workspace of the Host and at most one limit.
-    let add = |rule: Value, workspace: &str| {
-        serde_json::from_value::<PermissionRuleCreate>(json!({"rule":rule,"workspaceId":workspace}))
+    let Add = |Rule: Value, Workspace: &str| {
+        serde_json::from_value::<PermissionRuleCreate>(json!({"Rule":Rule,"WorkspaceId":Workspace}))
             .unwrap()
     };
-    for (request, code) in [
-        (add(json!({"tool":"Read"}), "other"), "workspace.notFound"),
+    for (Request, Code) in [
+        (Add(json!({"Tool":"Read"}), "other"), "Workspace.NotFound"),
         (
-            add(json!({"tool":"Read","readOnly":true}), "work"),
-            "permissionRule.invalid",
+            Add(json!({"Tool":"Read","ReadOnly":true}), "work"),
+            "PermissionRule.Invalid",
         ),
     ] {
-        let refused = host.addPermissionRule(&owner, &request).await;
-        assert_eq!(refused.unwrap_err().code, code);
+        let Refused = Host.AddPermissionRule(&Owner, &Request).await;
+        assert_eq!(Refused.unwrap_err().Code, Code);
     }
-    host.stop().await;
-    server.abort();
+    Host.Stop().await;
+    Server.abort();
 }

@@ -11,13 +11,13 @@ use std::sync::{
 struct NoTools;
 #[async_trait]
 impl ToolHost for NoTools {
-    fn describe(&self) -> Vec<ToolSpec> {
+    fn Describe(&self) -> Vec<ToolSpec> {
         vec![]
     }
-    fn validate(&self, _: &ToolCall) -> Result<ToolSpec> {
+    fn Validate(&self, _: &ToolCall) -> Result<ToolSpec> {
         panic!("summary tool")
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
         _: &SessionContext,
         _: &ToolCall,
@@ -26,533 +26,533 @@ impl ToolHost for NoTools {
         panic!("summary tool")
     }
 }
-async fn seed(store: &Store, automatic: bool, mode: &str) -> SessionSnapshot {
-    let mut value = json!({
-     "recipe":{"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"},"compact":{"mode":"reference","reference":{"id":"summary","revision":1}},"compactChunk":{"mode":"reference","reference":{"id":"rolling","revision":1}}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":10},"compaction":{"keepRecentRounds":1,"maxSummaryTokens":256,"chunked":{"maxCalls":32,"maxTotalOutputTokens":2048,"maxSourceBytes":32768}}},
-     "binding":{"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"m","contextTokens":2200,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}},
-     "instance":{"id":"i","revision":1,"driver":"vLLM","endpoint":"http://localhost:1","resourceGroup":"g","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}},
-     "prompts":{"compact":{"reference":{"id":"summary","revision":1},"sha256":digest(b"External summary"),"content":"External summary","variables":{}},"compactChunk":{"reference":{"id":"rolling","revision":1},"sha256":digest(b"External rolling summary"),"content":"External rolling summary","variables":{}}},"toolDefinitions":[],"configurationDigest":"fixture"
+async fn Seed(Store: &Store, Automatic: bool, Mode: &str) -> SessionSnapshot {
+    let mut Value = json!({
+     "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}},"CompactChunk":{"Mode":"Reference","Reference":{"Id":"rolling","Revision":1}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":10},"Compaction":{"KeepRecentRounds":1,"MaxSummaryTokens":256,"Chunked":{"MaxCalls":32,"MaxTotalOutputTokens":2048,"MaxSourceBytes":32768}}},
+     "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":2200,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+     "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},
+     "Prompts":{"Compact":{"Reference":{"Id":"Summary","Revision":1},"Sha256":Digest(b"External summary"),"Content":"External summary","Variables":{}},"CompactChunk":{"Reference":{"Id":"rolling","Revision":1},"Sha256":Digest(b"External rolling summary"),"Content":"External rolling summary","Variables":{}}},"ToolDefinitions":[],"ConfigurationDigest":"Fixture"
     });
-    if automatic {
-        value["recipe"]["compaction"]["automatic"] =
-            json!({"headroomTokens":1000,"maxAttemptsPerRun":2,"maxConsecutiveFailures":3});
+    if Automatic {
+        Value["Recipe"]["Compaction"]["Automatic"] =
+            json!({"HeadroomTokens":1000,"MaxAttemptsPerRun":2,"MaxConsecutiveFailures":3});
     }
-    match mode {
-        "calls" => value["recipe"]["compaction"]["chunked"]["maxCalls"] = json!(1),
-        "budget" => value["recipe"]["compaction"]["chunked"]["maxTotalOutputTokens"] = json!(32),
-        "source" => value["recipe"]["compaction"]["chunked"]["maxSourceBytes"] = json!(100),
-        "timeout" => value["recipe"]["budget"]["timeoutSeconds"] = json!(1),
+    match Mode {
+        "calls" => Value["Recipe"]["Compaction"]["Chunked"]["MaxCalls"] = json!(1),
+        "budget" => Value["Recipe"]["Compaction"]["Chunked"]["MaxTotalOutputTokens"] = json!(32),
+        "source" => Value["Recipe"]["Compaction"]["Chunked"]["MaxSourceBytes"] = json!(100),
+        "Timeout" => Value["Recipe"]["Budget"]["TimeoutSeconds"] = json!(1),
         "missing-prompt" => {
-            value["prompts"]
+            Value["Prompts"]
                 .as_object_mut()
                 .unwrap()
-                .remove("compactChunk");
+                .remove("CompactChunk");
         }
         _ => (),
     }
-    let snapshot: SessionSnapshot = serde_json::from_value(value).unwrap();
-    store
-        .createSession(
+    let Snapshot: SessionSnapshot = serde_json::from_value(Value).unwrap();
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let request = serde_json::from_value(json!({"input":"original task ALPHA"})).unwrap();
-    let (run, _) = store.acceptRun("s", "seed", &request).await.unwrap();
-    let journal = store.journal("s", &run.id);
-    let large = if mode == "fast" {
+    let Request = serde_json::from_value(json!({"Input":"original task ALPHA"})).unwrap();
+    let (Run, _) = Store.AcceptRun("s", "seed", &Request).await.unwrap();
+    let Journal = Store.Journal("s", &Run.Id);
+    let Large = if Mode == "fast" {
         "small".into()
     } else {
         "中文 🌙 λ ALPHA OMEGA ".repeat(420)
     };
-    let call:Message=serde_json::from_value(json!({"id":"a","role":"assistant","blocks":[{"kind":"toolCall","toolCall":{"id":"read","name":"Read","arguments":{"path":"file"}}}]})).unwrap();
-    let result:Message=serde_json::from_value(json!({"id":"t","role":"tool","blocks":[{"kind":"toolResult","toolResult":{"callId":"read","name":"Read","isError":false,"artifacts":[],"content":{"text":large}}}]})).unwrap();
-    for message in [
-        call,
-        result,
-        textMessage(
-            "assistant",
-            if mode == "tail" {
+    let Call:Message=serde_json::from_value(json!({"Id":"a","Role":"Assistant","Blocks":[{"Kind":"ToolCall","ToolCall":{"Id":"Read","Name":"Read","Arguments":{"Path":"file"}}}]})).unwrap();
+    let Result:Message=serde_json::from_value(json!({"Id":"t","Role":"Tool","Blocks":[{"Kind":"ToolResult","ToolResult":{"CallId":"Read","Name":"Read","IsError":false,"Artifacts":[],"Content":{"Text":Large}}}]})).unwrap();
+    for Message in [
+        Call,
+        Result,
+        TextMessage(
+            "Assistant",
+            if Mode == "tail" {
                 "tail ".repeat(600)
             } else {
                 "recent answer".into()
             },
         ),
     ] {
-        journal.appendMessage(&message).await.unwrap();
+        Journal.AppendMessage(&Message).await.unwrap();
     }
-    journal.transition(RunState::Completed, None).await.unwrap();
-    snapshot
+    Journal.Transition(RunState::Completed, None).await.unwrap();
+    Snapshot
 }
 struct Model {
-    store: Store,
-    mode: &'static str,
-    calls: AtomicUsize,
-    fragments: Mutex<Vec<Value>>,
-    budgets: Mutex<Vec<u64>>,
+    Store: Store,
+    Mode: &'static str,
+    Calls: AtomicUsize,
+    Fragments: Mutex<Vec<Value>>,
+    Budgets: Mutex<Vec<u64>>,
 }
 impl Model {
-    fn new(store: &Store, mode: &'static str) -> Arc<Self> {
+    fn New(Store: &Store, Mode: &'static str) -> Arc<Self> {
         Arc::new(Self {
-            store: store.clone(),
-            mode,
-            calls: AtomicUsize::new(0),
-            fragments: Mutex::new(vec![]),
-            budgets: Mutex::new(vec![]),
+            Store: Store.clone(),
+            Mode,
+            Calls: AtomicUsize::new(0),
+            Fragments: Mutex::new(vec![]),
+            Budgets: Mutex::new(vec![]),
         })
     }
 }
 #[async_trait]
 impl LanguageModel for Model {
-    async fn measureContext(
+    async fn MeasureContext(
         &self,
-        context: &SessionContext,
-        messages: &[Message],
+        Context: &SessionContext,
+        Messages: &[Message],
         _: &[ToolSpec],
-        budget: u64,
+        Budget: u64,
     ) -> Result<ContextMeasurement> {
-        let mut bytes = context
-            .snapshot
-            .prompts
-            .get("system")
-            .map_or(0, |prompts| prompts.content.len());
-        for message in messages {
-            for block in &message.blocks {
-                bytes += block.text.as_ref().map_or(0, |text| text.len());
-                bytes += block
-                    .toolResult
+        let mut Bytes = Context
+            .Snapshot
+            .Prompts
+            .get("System")
+            .map_or(0, |Prompts| Prompts.Content.len());
+        for Message in Messages {
+            for Block in &Message.Blocks {
+                Bytes += Block.Text.as_ref().map_or(0, |Text| Text.len());
+                Bytes += Block
+                    .ToolResult
                     .as_ref()
-                    .map_or(0, |result| result.content.to_string().len());
+                    .map_or(0, |Result| Result.Content.to_string().len());
             }
         }
-        Context::measurement(
-            &context.snapshot.binding,
-            "utf8Estimate",
-            bytes as u64,
+        Context::Measurement(
+            &Context.Snapshot.Binding,
+            "Utf8Estimate",
+            Bytes as u64,
             None,
-            budget,
+            Budget,
         )
     }
-    async fn generate(
+    async fn Generate(
         &self,
-        context: &SessionContext,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        budget: u64,
+        Context: &SessionContext,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Budget: u64,
         _: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        let measured = self
-            .measureContext(context, messages, tools, budget)
+        let Measured = self
+            .MeasureContext(Context, Messages, Tools, Budget)
             .await?;
-        Context::requireFit(&measured)?;
-        if context.snapshot.prompts.contains_key("system") {
-            assert!(tools.is_empty());
-            assert!(budget <= 256);
-            let callIndex = self.calls.fetch_add(1, Ordering::SeqCst);
-            assert!(self.store.snapshot("s").await?.get("compaction").is_none());
-            let chunk = context.snapshot.prompts["system"].content == "External rolling summary";
-            if chunk {
-                assert_eq!(messages.len(), 2);
-                assert!(messages.iter().all(|message| message.role == "user"));
+        Context::RequireFit(&Measured)?;
+        if Context.Snapshot.Prompts.contains_key("System") {
+            assert!(Tools.is_empty());
+            assert!(Budget <= 256);
+            let CallIndex = self.Calls.fetch_add(1, Ordering::SeqCst);
+            assert!(self.Store.Snapshot("s").await?.get("Compaction").is_none());
+            let Chunk = Context.Snapshot.Prompts["System"].Content == "External rolling summary";
+            if Chunk {
+                assert_eq!(Messages.len(), 2);
+                assert!(Messages.iter().all(|Message| Message.Role == "User"));
                 assert_eq!(
-                    messages.last().unwrap().blocks[0].text.as_deref(),
+                    Messages.last().unwrap().Blocks[0].Text.as_deref(),
                     Some("External rolling summary")
                 );
-                let envelope: Value =
-                    serde_json::from_str(messages[0].blocks[0].text.as_deref().unwrap()).unwrap();
+                let Envelope: Value =
+                    serde_json::from_str(Messages[0].Blocks[0].Text.as_deref().unwrap()).unwrap();
                 assert_eq!(
-                    envelope["previousSummary"],
-                    if callIndex == 0 {
+                    Envelope["PreviousSummary"],
+                    if CallIndex == 0 {
                         ""
                     } else {
                         "ALPHA OMEGA summary"
                     }
                 );
-                self.fragments.lock().unwrap().push(envelope);
+                self.Fragments.lock().unwrap().push(Envelope);
             }
-            if callIndex == 1 {
-                match self.mode {
+            if CallIndex == 1 {
+                match self.Mode {
                     "crash-before" => std::process::exit(83),
-                    "fail" => return Err(Fault::new("fixture.summary", "second fragment failed")),
-                    "cancel" => {
-                        self.store.requestRunCancel(&context.runId).await?;
-                        context.control.cancel.cancel();
+                    "fail" => return Err(Fault::New("Fixture.Summary", "second fragment failed")),
+                    "Cancel" => {
+                        self.Store.RequestRunCancel(&Context.RunId).await?;
+                        Context.Control.Cancel.cancel();
                     }
-                    "timeout" => std::future::pending::<()>().await,
+                    "Timeout" => std::future::pending::<()>().await,
                     _ => (),
                 }
             }
             return Ok(ModelOutput {
-                message: textMessage(
-                    "assistant",
-                    if self.mode == "capacity" {
+                Message: TextMessage(
+                    "Assistant",
+                    if self.Mode == "capacity" {
                         "x".repeat(2100)
                     } else {
                         "ALPHA OMEGA summary".into()
                     },
                 ),
-                outputTokens: 32,
+                OutputTokens: 32,
             });
         }
-        if self.mode == "crash-after" {
+        if self.Mode == "crash-after" {
             std::process::exit(84);
         }
-        self.budgets.lock().unwrap().push(budget);
+        self.Budgets.lock().unwrap().push(Budget);
         assert_eq!(
-            self.store.run(&context.runId).await?.state,
+            self.Store.Run(&Context.RunId).await?.State,
             RunState::Running
         );
         Ok(ModelOutput {
-            message: textMessage("assistant", "done"),
-            outputTokens: 1,
+            Message: TextMessage("Assistant", "Done"),
+            OutputTokens: 1,
         })
     }
 }
-async fn execute(
-    store: &Store,
-    snapshot: SessionSnapshot,
-    model: Arc<Model>,
-    automatic: bool,
+async fn Execute(
+    Store: &Store,
+    Snapshot: SessionSnapshot,
+    Model: Arc<Model>,
+    Automatic: bool,
 ) -> (RunView, Result<()>) {
-    let request: RunRequest = serde_json::from_value(if automatic {
-        json!({"input":"continue current task"})
+    let Request: RunRequest = serde_json::from_value(if Automatic {
+        json!({"Input":"continue current task"})
     } else {
-        json!({"input":"/compact","compaction":{}})
+        json!({"Input":"/compact","Compaction":{}})
     })
     .unwrap();
-    let (run, _) = store.acceptRun("s", "work", &request).await.unwrap();
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: "s".into(),
-        runId: run.id.clone(),
-        workspaceId: "w".into(),
-        snapshot,
-        control: Arc::new(Control::default()),
+    let (Run, _) = Store.AcceptRun("s", "work", &Request).await.unwrap();
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: "s".into(),
+        RunId: Run.Id.clone(),
+        WorkspaceId: "w".into(),
+        Snapshot,
+        Control: Arc::new(Control::default()),
     };
-    let runtime = Runtime {
-        model,
-        tools: Arc::new(NoTools),
-        hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+    let Runtime = Runtime {
+        Model,
+        Tools: Arc::new(NoTools),
+        Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
     };
-    let journal = store.journal("s", &run.id);
-    let result = if automatic {
-        runtime.run(context, journal).await
+    let Journal = Store.Journal("s", &Run.Id);
+    let Result = if Automatic {
+        Runtime.Run(Context, Journal).await
     } else {
-        runtime
-            .runCompaction(context, journal, request.compaction.as_ref().unwrap())
+        Runtime
+            .RunCompaction(Context, Journal, Request.Compaction.as_ref().unwrap())
             .await
     };
-    (store.run(&run.id).await.unwrap(), result)
+    (Store.Run(&Run.Id).await.unwrap(), Result)
 }
 #[tokio::test]
-async fn oversizedUnicodeToolResultIsFullyCoveredAndAtomicallyRestored() {
-    for automatic in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("data")).await.unwrap();
-        let snapshot = seed(&store, automatic, "ok").await;
-        let original = store.snapshot("s").await.unwrap()["messages"].clone();
-        let source: Vec<Message> = serde_json::from_value(original.clone()).unwrap();
-        let expected = ChunkedCompaction::serializedPrefix(&source[..3], 32768).unwrap();
-        if !automatic {
-            store.backup(&dir.path().join("before")).await.unwrap();
+async fn OversizedUnicodeToolResultIsFullyCoveredAndAtomicallyRestored() {
+    for Automatic in [false, true] {
+        let Dir = tempfile::tempdir().unwrap();
+        let Store = Store::Open(&Dir.path().join("data")).await.unwrap();
+        let Snapshot = Seed(&Store, Automatic, "Ok").await;
+        let Original = Store.Snapshot("s").await.unwrap()["Messages"].clone();
+        let Source: Vec<Message> = serde_json::from_value(Original.clone()).unwrap();
+        let Expected = ChunkedCompaction::SerializedPrefix(&Source[..3], 32768).unwrap();
+        if !Automatic {
+            Store.Backup(&Dir.path().join("before")).await.unwrap();
         }
-        let model = Model::new(&store, "ok");
-        let (run, result) = execute(&store, snapshot.clone(), model.clone(), automatic).await;
-        result.unwrap();
-        assert_eq!(run.state, RunState::Completed);
-        let full = store.snapshot("s").await.unwrap();
-        let compaction: ContextCompaction =
-            serde_json::from_value(full["compaction"].clone()).unwrap();
-        let report = compaction.chunking.as_ref().unwrap();
-        assert!(report.steps.len() > 1);
+        let Model = Model::New(&Store, "Ok");
+        let (Run, Result) = Execute(&Store, Snapshot.clone(), Model.clone(), Automatic).await;
+        Result.unwrap();
+        assert_eq!(Run.State, RunState::Completed);
+        let Full = Store.Snapshot("s").await.unwrap();
+        let Compaction: ContextCompaction =
+            serde_json::from_value(Full["Compaction"].clone()).unwrap();
+        let Report = Compaction.Chunking.as_ref().unwrap();
+        assert!(Report.Steps.len() > 1);
         assert_eq!(
-            compaction.summaryOutputTokens,
-            32 * report.steps.len() as u64
+            Compaction.SummaryOutputTokens,
+            32 * Report.Steps.len() as u64
         );
-        assert_eq!(compaction.prompt.id, "rolling");
+        assert_eq!(Compaction.Prompt.Id, "rolling");
         assert_eq!(
-            model
-                .fragments
+            Model
+                .Fragments
                 .lock()
                 .unwrap()
                 .iter()
-                .map(|fragment| fragment["fragment"].as_str().unwrap())
+                .map(|Fragment| Fragment["Fragment"].as_str().unwrap())
                 .collect::<String>(),
-            expected
+            Expected
         );
-        ChunkedCompaction::validateEvidence(&snapshot, &compaction, &source[..3]).unwrap();
+        ChunkedCompaction::ValidateEvidence(&Snapshot, &Compaction, &Source[..3]).unwrap();
         assert_eq!(
-            &full["messages"].as_array().unwrap()[..4],
-            original.as_array().unwrap()
+            &Full["Messages"].as_array().unwrap()[..4],
+            Original.as_array().unwrap()
         );
-        if automatic {
+        if Automatic {
             assert_eq!(
-                *model.budgets.lock().unwrap(),
-                [snapshot.binding.maxOutputTokens]
+                *Model.Budgets.lock().unwrap(),
+                [Snapshot.Binding.MaxOutputTokens]
             );
             assert_eq!(
-                full["automaticCompaction"]["lastAttempt"]["chargedOutputTokens"],
-                compaction.summaryOutputTokens
+                Full["AutomaticCompaction"]["LastAttempt"]["ChargedOutputTokens"],
+                Compaction.SummaryOutputTokens
             );
         }
-        for mutation in ["gap", "digest", "budget", "measurement"] {
-            let mut bad = compaction.clone();
-            let evidence = bad.chunking.as_mut().unwrap();
-            match mutation {
-                "gap" => evidence.steps[1].startByte += 1,
-                "digest" => evidence.sourceDigest = "0".repeat(64),
-                "budget" => bad.summaryOutputTokens += 1,
-                _ => evidence.steps[0].measurement.fits = false,
+        for Mutation in ["gap", "digest", "budget", "measurement"] {
+            let mut Bad = Compaction.clone();
+            let Evidence = Bad.Chunking.as_mut().unwrap();
+            match Mutation {
+                "gap" => Evidence.Steps[1].StartByte += 1,
+                "digest" => Evidence.SourceDigest = "0".repeat(64),
+                "budget" => Bad.SummaryOutputTokens += 1,
+                _ => Evidence.Steps[0].Measurement.Fits = false,
             };
-            assert!(ChunkedCompaction::validateEvidence(&snapshot, &bad, &source[..3]).is_err());
+            assert!(ChunkedCompaction::ValidateEvidence(&Snapshot, &Bad, &Source[..3]).is_err());
         }
-        if !automatic {
-            Store::restore(&dir.path().join("before"), &dir.path().join("validation"))
+        if !Automatic {
+            Store::Restore(&Dir.path().join("before"), &Dir.path().join("validation"))
                 .await
                 .unwrap();
-            let target = Store::open(&dir.path().join("validation")).await.unwrap();
-            let request: RunRequest =
-                serde_json::from_value(json!({"input":"/compact","compaction":{}})).unwrap();
-            let (run, _) = target.acceptRun("s", "tamper", &request).await.unwrap();
-            let journal = target.journal("s", &run.id);
-            journal.transition(RunState::Running, None).await.unwrap();
-            let mut checkpoint = compaction.clone();
-            checkpoint.runId = run.id;
-            let mut bad = checkpoint.clone();
-            bad.chunking.as_mut().unwrap().steps[1].startByte += 1;
+            let Target = Store::Open(&Dir.path().join("validation")).await.unwrap();
+            let Request: RunRequest =
+                serde_json::from_value(json!({"Input":"/compact","Compaction":{}})).unwrap();
+            let (Run, _) = Target.AcceptRun("s", "tamper", &Request).await.unwrap();
+            let Journal = Target.Journal("s", &Run.Id);
+            Journal.Transition(RunState::Running, None).await.unwrap();
+            let mut Checkpoint = Compaction.clone();
+            Checkpoint.RunId = Run.Id;
+            let mut Bad = Checkpoint.clone();
+            Bad.Chunking.as_mut().unwrap().Steps[1].StartByte += 1;
             assert_eq!(
-                journal.commitCompaction(&bad).await.unwrap_err().code,
-                "compaction.chunkEvidence"
+                Journal.CommitCompaction(&Bad).await.unwrap_err().Code,
+                "Compaction.ChunkEvidence"
             );
             assert!(
-                target
-                    .snapshot("s")
+                Target
+                    .Snapshot("s")
                     .await
                     .unwrap()
-                    .get("compaction")
+                    .get("Compaction")
                     .is_none()
             );
             assert_eq!(
-                journal
-                    .commitCompaction(&checkpoint)
+                Journal
+                    .CommitCompaction(&Checkpoint)
                     .await
                     .unwrap_err()
-                    .code,
-                "compaction.usage"
+                    .Code,
+                "Compaction.Usage"
             );
-            for step in &checkpoint.chunking.as_ref().unwrap().steps {
-                let reservation = journal
-                    .reserveSampling(SamplingKind::Summary, step.outputTokens)
+            for Step in &Checkpoint.Chunking.as_ref().unwrap().Steps {
+                let Reservation = Journal
+                    .ReserveSampling(SamplingKind::Summary, Step.OutputTokens)
                     .await
                     .unwrap();
-                journal
-                    .commitSampling(
-                        &reservation,
+                Journal
+                    .CommitSampling(
+                        &Reservation,
                         &ModelOutput {
-                            message: textMessage("assistant", "fixture summary"),
-                            outputTokens: step.outputTokens,
+                            Message: TextMessage("Assistant", "fixture summary"),
+                            OutputTokens: Step.OutputTokens,
                         },
                     )
                     .await
                     .unwrap();
             }
-            journal.commitCompaction(&checkpoint).await.unwrap();
+            Journal.CommitCompaction(&Checkpoint).await.unwrap();
             assert_eq!(
-                target.snapshot("s").await.unwrap()["compaction"]["id"],
-                checkpoint.id
+                Target.Snapshot("s").await.unwrap()["Compaction"]["Id"],
+                Checkpoint.Id
             );
         }
-        store.backup(&dir.path().join("backup")).await.unwrap();
-        Store::restore(&dir.path().join("backup"), &dir.path().join("restored"))
+        Store.Backup(&Dir.path().join("backup")).await.unwrap();
+        Store::Restore(&Dir.path().join("backup"), &Dir.path().join("restored"))
             .await
             .unwrap();
-        let restored = Store::open(&dir.path().join("restored")).await.unwrap();
-        assert_eq!(restored.snapshot("s").await.unwrap(), full);
+        let Restored = Store::Open(&Dir.path().join("restored")).await.unwrap();
+        assert_eq!(Restored.Snapshot("s").await.unwrap(), Full);
     }
 }
 #[tokio::test]
-async fn exactSessionCheckpointReusesWithoutAnotherModelCall() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store, false, "fast").await;
-    let model = Model::new(&store, "fast");
-    execute(&store, snapshot.clone(), model.clone(), false)
+async fn ExactSessionCheckpointReusesWithoutAnotherModelCall() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store, false, "fast").await;
+    let Model = Model::New(&Store, "fast");
+    Execute(&Store, Snapshot.clone(), Model.clone(), false)
         .await
         .1
         .unwrap();
-    let before = store.snapshot("s").await.unwrap();
-    let calls = model.calls.load(Ordering::SeqCst);
-    let checkpoint: ContextCompaction =
-        serde_json::from_value(before["compaction"].clone()).unwrap();
-    for (key, digest, expected) in [
+    let Before = Store.Snapshot("s").await.unwrap();
+    let Calls = Model.Calls.load(Ordering::SeqCst);
+    let Checkpoint: ContextCompaction =
+        serde_json::from_value(Before["Compaction"].clone()).unwrap();
+    for (Key, Digest, Expected) in [
         (
             "reuse",
-            checkpoint.sourceDigest.clone(),
+            Checkpoint.SourceDigest.clone(),
             RunState::Completed,
         ),
         ("different", "0".repeat(64), RunState::Failed),
     ] {
-        let request: RunRequest = serde_json::from_value(json!({
-            "input":"/compact","compaction":{"reuse":{"checkpointId":checkpoint.id,"sourceDigest":digest}}
+        let Request: RunRequest = serde_json::from_value(json!({
+            "Input":"/compact","Compaction":{"Reuse":{"CheckpointId":Checkpoint.Id,"SourceDigest":Digest}}
         })).unwrap();
-        let (run, _) = store.acceptRun("s", key, &request).await.unwrap();
-        let journal = store.journal("s", &run.id);
-        let runtime = Runtime {
-            model: model.clone(),
-            tools: Arc::new(NoTools),
-            hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+        let (Run, _) = Store.AcceptRun("s", Key, &Request).await.unwrap();
+        let Journal = Store.Journal("s", &Run.Id);
+        let Runtime = Runtime {
+            Model: Model.clone(),
+            Tools: Arc::new(NoTools),
+            Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
         };
-        let context = SessionContext {
-            worktreeId: None,
-            sessionId: "s".into(),
-            runId: run.id.clone(),
-            workspaceId: "w".into(),
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            modelControls: None,
-            control: Arc::new(Control::default()),
-            snapshot: snapshot.clone(),
+        let Context = SessionContext {
+            WorktreeId: None,
+            SessionId: "s".into(),
+            RunId: Run.Id.clone(),
+            WorkspaceId: "w".into(),
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            ModelControls: None,
+            Control: Arc::new(Control::default()),
+            Snapshot: Snapshot.clone(),
         };
-        let result = runtime
-            .runCompaction(context, journal, request.compaction.as_ref().unwrap())
+        let Result = Runtime
+            .RunCompaction(Context, Journal, Request.Compaction.as_ref().unwrap())
             .await;
-        assert_eq!(store.run(&run.id).await.unwrap().state, expected);
-        if expected == RunState::Failed {
-            assert_eq!(result.unwrap_err().code, "compaction.stale");
+        assert_eq!(Store.Run(&Run.Id).await.unwrap().State, Expected);
+        if Expected == RunState::Failed {
+            assert_eq!(Result.unwrap_err().Code, "Compaction.Stale");
         } else {
-            assert!(result.is_ok());
+            assert!(Result.is_ok());
         }
         assert_eq!(
-            store.snapshot("s").await.unwrap()["compaction"],
-            before["compaction"]
+            Store.Snapshot("s").await.unwrap()["Compaction"],
+            Before["Compaction"]
         );
-        assert_eq!(model.calls.load(Ordering::SeqCst), calls);
+        assert_eq!(Model.Calls.load(Ordering::SeqCst), Calls);
     }
 }
 
 #[tokio::test]
-async fn smallSourceKeepsSingleRequestAndExternalPrompt() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store, false, "fast").await;
-    let model = Model::new(&store, "fast");
-    execute(&store, snapshot, model.clone(), false)
+async fn SmallSourceKeepsSingleRequestAndExternalPrompt() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store, false, "fast").await;
+    let Model = Model::New(&Store, "fast");
+    Execute(&Store, Snapshot, Model.clone(), false)
         .await
         .1
         .unwrap();
-    let full = store.snapshot("s").await.unwrap();
-    assert!(full["compaction"].get("chunking").is_none());
-    assert_eq!(model.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(full["compaction"]["prompt"]["id"], "summary");
+    let Full = Store.Snapshot("s").await.unwrap();
+    assert!(Full["Compaction"].get("Chunking").is_none());
+    assert_eq!(Model.Calls.load(Ordering::SeqCst), 1);
+    assert_eq!(Full["Compaction"]["Prompt"]["Id"], "Summary");
 }
 #[tokio::test]
-async fn limitsLaterFailureCancelTimeoutAndOversizedTailPublishNothing() {
-    for (mode, code) in [
-        ("source", "compaction.sourceLimit"),
-        ("calls", "compaction.chunkCalls"),
-        ("budget", "budget.output"),
-        ("capacity", "compaction.chunkCapacity"),
-        ("fail", "fixture.summary"),
-        ("cancel", "run.cancelled"),
-        ("timeout", "budget.timeout"),
-        ("tail", "model.contextLimit"),
-        ("missing-prompt", "compaction.prompt"),
+async fn LimitsLaterFailureCancelTimeoutAndOversizedTailPublishNothing() {
+    for (Mode, Code) in [
+        ("source", "Compaction.SourceLimit"),
+        ("calls", "Compaction.ChunkCalls"),
+        ("budget", "Budget.Output"),
+        ("capacity", "Compaction.ChunkCapacity"),
+        ("fail", "Fixture.Summary"),
+        ("Cancel", "Run.Cancelled"),
+        ("Timeout", "Budget.Timeout"),
+        ("tail", "Model.ContextLimit"),
+        ("missing-prompt", "Compaction.Prompt"),
     ] {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).await.unwrap();
-        let snapshot = seed(&store, false, mode).await;
-        let original = store.snapshot("s").await.unwrap()["messages"].clone();
-        let model = Model::new(&store, mode);
-        let (_, result) = execute(&store, snapshot, model.clone(), false).await;
-        assert_eq!(result.unwrap_err().code, code, "{mode}");
-        let full = store.snapshot("s").await.unwrap();
-        assert!(full.get("compaction").is_none(), "{mode}");
-        assert_eq!(full["messages"], original);
-        if mode == "source" {
-            assert_eq!(model.calls.load(Ordering::SeqCst), 0);
+        let Dir = tempfile::tempdir().unwrap();
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        let Snapshot = Seed(&Store, false, Mode).await;
+        let Original = Store.Snapshot("s").await.unwrap()["Messages"].clone();
+        let Model = Model::New(&Store, Mode);
+        let (_, Result) = Execute(&Store, Snapshot, Model.clone(), false).await;
+        assert_eq!(Result.unwrap_err().Code, Code, "{Mode}");
+        let Full = Store.Snapshot("s").await.unwrap();
+        assert!(Full.get("Compaction").is_none(), "{Mode}");
+        assert_eq!(Full["Messages"], Original);
+        if Mode == "source" {
+            assert_eq!(Model.Calls.load(Ordering::SeqCst), 0);
         }
     }
 }
 #[tokio::test]
-async fn automaticLaterFailureChargesConfirmedAndUnknownChunksOnly() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store, true, "ok").await;
-    let model = Model::new(&store, "fail");
-    let (_, result) = execute(&store, snapshot, model, true).await;
-    assert_eq!(result.unwrap_err().code, "model.contextLimit");
-    let full = store.snapshot("s").await.unwrap();
-    assert!(full.get("compaction").is_none());
+async fn AutomaticLaterFailureChargesConfirmedAndUnknownChunksOnly() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store, true, "Ok").await;
+    let Model = Model::New(&Store, "fail");
+    let (_, Result) = Execute(&Store, Snapshot, Model, true).await;
+    assert_eq!(Result.unwrap_err().Code, "Model.ContextLimit");
+    let Full = Store.Snapshot("s").await.unwrap();
+    assert!(Full.get("Compaction").is_none());
     assert_eq!(
-        full["automaticCompaction"]["lastAttempt"]["chargedOutputTokens"],
+        Full["AutomaticCompaction"]["LastAttempt"]["ChargedOutputTokens"],
         32 + 256 // One confirmed chunk, one unconfirmed dispatched chunk.
     );
     assert_eq!(
-        full["automaticCompaction"]["lastAttempt"]["errorCode"],
-        "fixture.summary"
+        Full["AutomaticCompaction"]["LastAttempt"]["ErrorCode"],
+        "Fixture.Summary"
     );
 }
 #[tokio::test]
-async fn chunkCrashChild() {
-    let Ok(path) = std::env::var("ARMILLARY_CHUNK_CRASH_PATH") else {
+async fn ChunkCrashChild() {
+    let Ok(Path) = std::env::var("ARMILLARY_CHUNK_CRASH_PATH") else {
         return;
     };
-    let store = Store::open(std::path::Path::new(&path)).await.unwrap();
-    let snapshot = seed(&store, true, "ok").await;
-    let mode = if std::env::var("ARMILLARY_CHUNK_CRASH_MODE").unwrap() == "before" {
+    let Store = Store::Open(std::path::Path::new(&Path)).await.unwrap();
+    let Snapshot = Seed(&Store, true, "Ok").await;
+    let Mode = if std::env::var("ARMILLARY_CHUNK_CRASH_MODE").unwrap() == "before" {
         "crash-before"
     } else {
         "crash-after"
     };
-    execute(&store, snapshot, Model::new(&store, mode), true)
+    Execute(&Store, Snapshot, Model::New(&Store, Mode), true)
         .await
         .1
         .unwrap();
     panic!("must exit");
 }
 #[tokio::test]
-async fn actualExitBetweenChunksOrAfterCommitPreservesTheCorrectProjection() {
-    for (mode, code) in [("before", 83), ("after", 84)] {
-        let dir = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "chunkCrashChild"])
-            .env("ARMILLARY_CHUNK_CRASH_PATH", dir.path())
-            .env("ARMILLARY_CHUNK_CRASH_MODE", mode)
+async fn ActualExitBetweenChunksOrAfterCommitPreservesTheCorrectProjection() {
+    for (Mode, Code) in [("before", 83), ("after", 84)] {
+        let Dir = tempfile::tempdir().unwrap();
+        let Status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "ChunkCrashChild"])
+            .env("ARMILLARY_CHUNK_CRASH_PATH", Dir.path())
+            .env("ARMILLARY_CHUNK_CRASH_MODE", Mode)
             .status()
             .unwrap();
-        assert_eq!(status.code(), Some(code));
-        let store = Store::open(dir.path()).await.unwrap();
-        store.recover().await.unwrap();
-        let full = store.snapshot("s").await.unwrap();
-        let attempt = &full["automaticCompaction"]["lastAttempt"];
+        assert_eq!(Status.code(), Some(Code));
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        Store.Recover().await.unwrap();
+        let Full = Store.Snapshot("s").await.unwrap();
+        let Attempt = &Full["AutomaticCompaction"]["LastAttempt"];
         assert_eq!(
-            store
-                .run(attempt["runId"].as_str().unwrap())
+            Store
+                .Run(Attempt["RunId"].as_str().unwrap())
                 .await
                 .unwrap()
-                .state,
+                .State,
             RunState::Interrupted
         );
         assert_eq!(
-            attempt["state"],
-            if mode == "before" {
-                "interrupted"
+            Attempt["State"],
+            if Mode == "before" {
+                "Interrupted"
             } else {
-                "committed"
+                "Committed"
             }
         );
-        assert_eq!(full.get("compaction").is_some(), mode == "after");
-        if mode == "before" {
-            assert_eq!(attempt["chargedOutputTokens"], 32 + 256);
+        assert_eq!(Full.get("Compaction").is_some(), Mode == "after");
+        if Mode == "before" {
+            assert_eq!(Attempt["ChargedOutputTokens"], 32 + 256);
         } else {
             assert!(
-                full["compaction"]["chunking"]["steps"]
+                Full["Compaction"]["Chunking"]["Steps"]
                     .as_array()
                     .unwrap()
                     .len()

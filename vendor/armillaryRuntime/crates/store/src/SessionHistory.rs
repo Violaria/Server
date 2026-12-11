@@ -1,32 +1,32 @@
 use super::*;
 
-const PAGE_SIZE: usize = 40;
-const SCAN_SIZE: usize = 128;
-const PREVIEW: i64 = 320;
-const MATCH_CONTEXT: i64 = 72;
+const PageSize: usize = 40;
+const ScanSize: usize = 128;
+const Preview: i64 = 320;
+const MatchContext: i64 = 72;
 
 impl Store {
     /// Scan one fixed window of stored messages. The cursor progresses even
     /// when the window has few or no matching text blocks.
-    pub async fn sessionHistory(
+    pub async fn SessionHistory(
         &self,
-        session: &str,
-        before: Option<i64>,
-        text: &str,
+        Session: &str,
+        Before: Option<i64>,
+        Text: &str,
     ) -> Result<SessionHistoryPage> {
-        let rows = sqlx::query(
+        let Rows = sqlx::query(
             "WITH window AS MATERIALIZED (
                 SELECT Ordinal, Id, RunId, Body FROM Messages
                 WHERE SessionId=?1 AND Ordinal < coalesce(?2, 9223372036854775807)
                 ORDER BY Ordinal DESC LIMIT ?3
             ), excerpts AS MATERIALIZED (
-                SELECT Ordinal, Id, RunId, json_extract(Body,'$.role') AS Role,
-                    (SELECT json_extract(value,'$.text') FROM json_each(Body,'$.blocks')
-                     WHERE json_type(value,'$.text')='text'
-                       AND (?4='' OR instr(json_extract(value,'$.text'),?4)>0)
+                SELECT Ordinal, Id, RunId, json_extract(Body,'$.Role') AS Role,
+                    (SELECT json_extract(value,'$.Text') FROM json_each(Body,'$.Blocks')
+                     WHERE json_type(value,'$.Text')='Text'
+                       AND (?4='' OR instr(json_extract(value,'$.Text'),?4)>0)
                      ORDER BY Key LIMIT 1) AS Excerpt,
-                    coalesce(json_extract(Body,'$.blocks[0].toolCall.name'),
-                             json_extract(Body,'$.blocks[0].toolResult.name'),'') AS Tool
+                    coalesce(json_extract(Body,'$.Blocks[0].ToolCall.Name'),
+                             json_extract(Body,'$.Blocks[0].ToolResult.Name'),'') AS Tool
                 FROM window
             ), positions AS (
                 SELECT Ordinal, Id, RunId, Role, excerpt, tool,
@@ -38,39 +38,39 @@ impl Store {
                    coalesce(start>1 OR length(excerpt)>start+?5-1,0) AS Clipped
             FROM positions ORDER BY Ordinal DESC",
         )
-        .bind(session)
-        .bind(before)
-        .bind((SCAN_SIZE + 1) as i64)
-        .bind(text)
-        .bind(PREVIEW)
-        .bind(MATCH_CONTEXT)
-        .fetch_all(&self.pool)
+        .bind(Session)
+        .bind(Before)
+        .bind((ScanSize + 1) as i64)
+        .bind(Text)
+        .bind(Preview)
+        .bind(MatchContext)
+        .fetch_all(&self.Pool)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
 
-        let mut items = Vec::new();
-        let mut before = None;
-        for (index, row) in rows.iter().take(SCAN_SIZE).enumerate() {
-            let ordinal = row.get::<i64, _>("Ordinal").to_string();
-            if text.is_empty() || row.get::<bool, _>("Matched") {
-                items.push(SessionHistoryItem {
-                    ordinal: ordinal.clone(),
-                    messageId: row.try_get("Id").map_err(database)?,
-                    runId: row.try_get("RunId").map_err(database)?,
-                    role: row.try_get("Role").map_err(database)?,
-                    preview: row.try_get("Preview").map_err(database)?,
-                    truncated: row.get("Clipped"),
+        let mut Items = Vec::new();
+        let mut Before = None;
+        for (Index, Row) in Rows.iter().take(ScanSize).enumerate() {
+            let Ordinal = Row.get::<i64, _>("Ordinal").to_string();
+            if Text.is_empty() || Row.get::<bool, _>("Matched") {
+                Items.push(SessionHistoryItem {
+                    Ordinal: Ordinal.clone(),
+                    MessageId: Row.try_get("Id").map_err(Database)?,
+                    RunId: Row.try_get("RunId").map_err(Database)?,
+                    Role: Row.try_get("Role").map_err(Database)?,
+                    Preview: Row.try_get("Preview").map_err(Database)?,
+                    Truncated: Row.get("Clipped"),
                 });
             }
-            before = (index + 1 < rows.len()).then_some(ordinal);
-            if items.len() == PAGE_SIZE {
+            Before = (Index + 1 < Rows.len()).then_some(Ordinal);
+            if Items.len() == PageSize {
                 break;
             }
         }
         Ok(SessionHistoryPage {
-            sessionId: session.into(),
-            items,
-            before,
+            SessionId: Session.into(),
+            Items,
+            Before,
         })
     }
 }

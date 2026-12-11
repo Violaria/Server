@@ -1,619 +1,617 @@
 //! Gemini speech and video generation. The audio or video becomes a Session artifact.
-use super::Images::{geminiBase, geminiModel};
+use super::Images::{GeminiBase, GeminiModel};
 use super::*;
 use ArmillaryCore::Gateway::Ledger::{CostBound, QuotaBound};
 use ArmillaryCore::{SessionContext, SessionMediaPort};
-use ArmillaryProtocol::{
-    ArtifactRef, GatewayUsage, LimitArtifactBytes, LimitMediaAttachmentBytes,
-};
+use ArmillaryProtocol::{ArtifactRef, GatewayUsage, LimitArtifactBytes, LimitMediaAttachmentBytes};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::RequestBuilder;
 use std::time::Duration;
 
-pub(super) const IMAGES: &[&str] = &["image/png", "image/jpeg"];
+pub(super) const ImageTypes: &[&str] = &["image/png", "image/jpeg"];
 /// The error body read to explain a rejected request.
-const ERROR_BYTES: usize = 64 * 1024;
-const REFUSALS: &[u16] = &[403, 404, 429, 503];
+const ErrorBytes: usize = 64 * 1024;
+const Refusals: &[u16] = &[403, 404, 429, 503];
 /// Audio tokens Gemini counts for one second of speech.
-const AUDIO_TOKENS_PER_SECOND: u64 = 25;
+const AudioTokensPerSecond: u64 = 25;
 /// Input tokens reserved for one image sent to a video model.
-const IMAGE_TOKENS: u64 = 2_000;
+const ImageTokens: u64 = 2_000;
 /// How long a video interaction waits between polls.
-const POLL: Duration = Duration::from_secs(5);
+const Poll: Duration = Duration::from_secs(5);
 /// A base64 video at the artifact limit, with room for the interaction around it.
-const VIDEO_RESPONSE_BYTES: usize = (LimitArtifactBytes as usize) / 3 * 4 + 1024 * 1024;
+const VideoResponseBytes: usize = (LimitArtifactBytes as usize) / 3 * 4 + 1024 * 1024;
 
 pub struct GeminiSpeech {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
 pub struct GeminiVideo {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
-fn refused(kind: &str, reason: &str) -> Fault {
-    Fault::new(
-        &format!("{kind}.refused"),
+fn Refused(Kind: &str, Reason: &str) -> Fault {
+    Fault::New(
+        &format!("{Kind}.refused"),
         "The provider refused to generate the media",
     )
-    .param("reason", reason.to_owned())
+    .Param("Reason", Reason.to_owned())
 }
 
-pub(super) fn bounds(input: u64, output: u64) -> Vec<QuotaBound> {
-    [("input", input), ("output", output)]
+pub(super) fn Bounds(Input: u64, Output: u64) -> Vec<QuotaBound> {
+    [("Input", Input), ("Output", Output)]
         .into_iter()
-        .map(|(metric, quantity)| QuotaBound {
-            metric: metric.into(),
-            unit: "token".into(),
-            currency: None,
-            quantity: quantity.to_string(),
+        .map(|(Metric, Quantity)| QuotaBound {
+            Metric: Metric.into(),
+            Unit: "Token".into(),
+            Currency: None,
+            Quantity: Quantity.to_string(),
         })
         .collect()
 }
 
-pub(super) fn checkVersion(resolved: &ResolvedCapability, id: &str, version: &str) -> Result<()> {
-    let capability = &resolved.capability;
-    if capability.id != id
-        || capability.version != version
-        || capability.streaming
-        || capability.sideEffect != SideEffect::None
+pub(super) fn CheckVersion(Resolved: &ResolvedCapability, Id: &str, Version: &str) -> Result<()> {
+    let Capability = &Resolved.Capability;
+    if Capability.Id != Id
+        || Capability.Version != Version
+        || Capability.Streaming
+        || Capability.SideEffect != SideEffect::None
     {
-        return Err(Fault::new(
-            "capability.unsupported",
+        return Err(Fault::New(
+            "Capability.Unsupported",
             "Driver does not implement this capability version or effect",
         ));
     }
-    if resolved.binding.model.as_deref().is_none_or(str::is_empty) {
-        return Err(Fault::new("binding.model", "This driver requires a model"));
+    if Resolved.Binding.Model.as_deref().is_none_or(str::is_empty) {
+        return Err(Fault::New("Binding.Model", "This driver requires a model"));
     }
     Ok(())
 }
 
 /// The call input's value of `key`, or the binding's default.
-fn field<'a>(parameters: &'a Value, input: &'a Value, key: &str) -> Option<&'a Value> {
-    Some(&input[key])
-        .filter(|value| !value.is_null())
-        .or_else(|| Some(&parameters[key]).filter(|value| !value.is_null()))
+fn Field<'a>(Parameters: &'a Value, Input: &'a Value, Key: &str) -> Option<&'a Value> {
+    Some(&Input[Key])
+        .filter(|Value| !Value.is_null())
+        .or_else(|| Some(&Parameters[Key]).filter(|Value| !Value.is_null()))
 }
 
 /// A rejected response: the documented refusal, or the provider's error message as a parameter.
-async fn rejection(kind: &str, response: reqwest::Response) -> Fault {
-    let fault = crate::Transport::responseFailure(
-        &response,
-        REFUSALS,
-        "capability.http",
+async fn Rejection(Kind: &str, Response: reqwest::Response) -> Fault {
+    let Fault = crate::Transport::ResponseFailure(
+        &Response,
+        Refusals,
+        "Capability.Http",
         "Media provider rejected the request",
     );
-    let body = boundedBody(response, ERROR_BYTES)
+    let Body = BoundedBody(Response, ErrorBytes)
         .await
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|Bytes| serde_json::from_slice::<Value>(&Bytes).ok())
         .unwrap_or(Value::Null);
-    let error = &body["error"];
-    if error["status"] == "INVALID_ARGUMENT"
-        && error["message"]
+    let Error = &Body["error"];
+    if Error["status"] == "INVALID_ARGUMENT"
+        && Error["message"]
             .as_str()
-            .is_some_and(|message| message.to_ascii_lowercase().contains("safety"))
+            .is_some_and(|Message| Message.to_ascii_lowercase().contains("safety"))
     {
-        return refused(kind, "SAFETY");
+        return Refused(Kind, "SAFETY");
     }
-    match error["message"].as_str() {
-        Some(message) => fault.param("detail", message.chars().take(300).collect::<String>()),
-        None => fault,
+    match Error["message"].as_str() {
+        Some(Message) => Fault.Param("Detail", Message.chars().take(300).collect::<String>()),
+        None => Fault,
     }
 }
 
-pub(super) async fn send(
-    kind: &str,
-    request: RequestBuilder,
-    context: Option<&SessionContext>,
-    limit: usize,
+pub(super) async fn Send(
+    Kind: &str,
+    Request: RequestBuilder,
+    Context: Option<&SessionContext>,
+    Limit: usize,
 ) -> Result<Value> {
-    if context.is_some_and(|context| context.control.cancel.is_cancelled()) {
-        return Err(Fault::cancelled());
+    if Context.is_some_and(|Context| Context.Control.Cancel.is_cancelled()) {
+        return Err(Fault::Cancelled());
     }
-    let response = request.send().await.map_err(|error| {
-        crate::Transport::requestFailure(
-            error,
-            "capability.unavailable",
+    let Response = Request.send().await.map_err(|Error| {
+        crate::Transport::RequestFailure(
+            Error,
+            "Capability.Unavailable",
             "Media provider is unavailable",
         )
     })?;
-    if !response.status().is_success() {
-        return Err(rejection(kind, response).await);
+    if !Response.status().is_success() {
+        return Err(Rejection(Kind, Response).await);
     }
-    let bytes = boundedBody(response, limit).await?;
-    serde_json::from_slice(&bytes)
-        .map_err(|_| invalidOutput("Media provider returned invalid JSON"))
+    let Bytes = BoundedBody(Response, Limit).await?;
+    serde_json::from_slice(&Bytes)
+        .map_err(|_| InvalidOutput("Media provider returned invalid JSON"))
 }
 
-pub(super) fn keyed(request: RequestBuilder, secret: &Option<String>) -> Result<RequestBuilder> {
-    Ok(match secret {
-        Some(secret) => request.header("x-goog-api-key", crate::Native::secretHeader(secret)?),
-        None => request,
+pub(super) fn Keyed(Request: RequestBuilder, Secret: &Option<String>) -> Result<RequestBuilder> {
+    Ok(match Secret {
+        Some(Secret) => Request.header("x-goog-api-key", crate::Native::SecretHeader(Secret)?),
+        None => Request,
     })
 }
 
-fn decode(data: &Value) -> Result<Vec<u8>> {
-    data.as_str()
-        .and_then(|data| STANDARD.decode(data).ok())
-        .ok_or_else(|| invalidOutput("Provider returned undecodable media"))
+fn Decode(Data: &Value) -> Result<Vec<u8>> {
+    Data.as_str()
+        .and_then(|Data| STANDARD.decode(Data).ok())
+        .ok_or_else(|| InvalidOutput("Provider returned undecodable media"))
 }
 
-pub(super) fn usageBytes(usage: &Value) -> Result<()> {
-    if ArmillaryCore::StableJson::toVec(usage)
-        .map_err(|_| invalidOutput("Invalid usage"))?
+pub(super) fn UsageBytes(Usage: &Value) -> Result<()> {
+    if ArmillaryCore::StableJson::ToVec(Usage)
+        .map_err(|_| InvalidOutput("Invalid usage"))?
         .len()
         > 4096
     {
-        return Err(invalidOutput("Usage exceeds its byte limit"));
+        return Err(InvalidOutput("Usage exceeds its byte limit"));
     }
     Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn publish(
-    artifacts: &dyn SessionMediaPort,
-    provider: &str,
-    context: &SessionContext,
-    binding: &ResolvedCapability,
-    callId: &str,
-    bytes: &[u8],
-    contentType: &str,
-    properties: Value,
+pub(super) async fn Publish(
+    Artifacts: &dyn SessionMediaPort,
+    Provider: &str,
+    Context: &SessionContext,
+    Binding: &ResolvedCapability,
+    CallId: &str,
+    Bytes: &[u8],
+    ContentType: &str,
+    Properties: Value,
 ) -> Result<ArtifactRef> {
-    artifacts
-        .publishMedia(
-            &context.sessionId,
-            bytes,
-            contentType,
-            json!({"kind":"mediaResult","provider":provider,"runId":context.runId,"callId":callId,
-               "binding":binding.binding.id,"revision":binding.binding.revision,
-               "outputIndex":0,"format":properties}),
+    Artifacts
+        .PublishMedia(
+            &Context.SessionId,
+            Bytes,
+            ContentType,
+            json!({"Kind":"MediaResult","Provider":Provider,"RunId":Context.RunId,"CallId":CallId,
+               "Binding":Binding.Binding.Id,"Revision":Binding.Binding.Revision,
+               "OutputIndex":0,"Format":Properties}),
         )
         .await
 }
 
 // ---------------------------------------------------------------- speech
 
-const SPEECH: &str = "audio.synthesize";
-const SPEECH_INPUT: &[&str] = &["text", "language", "voice", "style"];
+const SpeechCapability: &str = "Audio.Synthesize";
+const SpeechInput: &[&str] = &["Text", "Language", "Voice", "Style"];
 
 /// One synthesis request: the call input over the binding's defaults.
 #[derive(Debug, PartialEq)]
 pub struct Speech<'a> {
-    pub text: &'a str,
-    pub voice: Option<&'a str>,
-    pub style: Option<&'a str>,
+    pub Text: &'a str,
+    pub Voice: Option<&'a str>,
+    pub Style: Option<&'a str>,
 }
 
-fn invalidSpeechParameters() -> Fault {
-    Fault::new("binding.parameters", "Invalid speech parameters")
+fn InvalidSpeechParameters() -> Fault {
+    Fault::New("Binding.Parameters", "Invalid speech parameters")
 }
 
-fn voiceName(value: &Value) -> Option<&str> {
-    value.as_str().filter(|voice| {
-        !voice.is_empty()
-            && voice.len() <= 64
-            && voice.starts_with(|c: char| c.is_ascii_alphabetic())
-            && voice
+fn VoiceName(Value: &Value) -> Option<&str> {
+    Value.as_str().filter(|Voice| {
+        !Voice.is_empty()
+            && Voice.len() <= 64
+            && Voice.starts_with(|C: char| C.is_ascii_alphabetic())
+            && Voice
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                .all(|C| C.is_ascii_alphanumeric() || C == '_' || C == '-')
     })
 }
 
-fn styleText(value: &Value) -> Option<&str> {
-    value
+fn StyleText(Value: &Value) -> Option<&str> {
+    Value
         .as_str()
-        .filter(|style| !style.trim().is_empty() && style.chars().count() <= 1000)
+        .filter(|Style| !Style.trim().is_empty() && Style.chars().count() <= 1000)
 }
 
-fn checkSpeechParameters(parameters: &Value) -> Result<()> {
-    let parameters = parameters.as_object().ok_or_else(invalidSpeechParameters)?;
-    for (key, value) in parameters {
-        let valid = match key.as_str() {
-            "voice" => voiceName(value).is_some(),
-            "style" => styleText(value).is_some(),
+fn CheckSpeechParameters(Parameters: &Value) -> Result<()> {
+    let Parameters = Parameters.as_object().ok_or_else(InvalidSpeechParameters)?;
+    for (Key, Value) in Parameters {
+        let Valid = match Key.as_str() {
+            "Voice" => VoiceName(Value).is_some(),
+            "Style" => StyleText(Value).is_some(),
             _ => false,
         };
-        if !valid {
-            return Err(invalidSpeechParameters().param("parameter", key.clone()));
+        if !Valid {
+            return Err(InvalidSpeechParameters().Param("Parameter", Key.clone()));
         }
     }
     Ok(())
 }
 
 /// The request a synthesis input makes with the binding's defaults.
-pub fn speech<'a>(parameters: &'a Value, input: &'a Value) -> Result<Speech<'a>> {
-    let object = input
+pub fn ParseSpeech<'a>(Parameters: &'a Value, Input: &'a Value) -> Result<Speech<'a>> {
+    let Object = Input
         .as_object()
-        .ok_or_else(|| invalidInput("Synthesis input is an object"))?;
-    if let Some(key) = object
+        .ok_or_else(|| InvalidInput("Synthesis input is an object"))?;
+    if let Some(Key) = Object
         .keys()
-        .find(|key| !SPEECH_INPUT.contains(&key.as_str()))
+        .find(|Key| !SpeechInput.contains(&Key.as_str()))
     {
-        return Err(invalidInput("Unsupported synthesis field").param("field", key.clone()));
+        return Err(InvalidInput("Unsupported synthesis field").Param("Field", Key.clone()));
     }
-    let text = input["text"]
+    let Text = Input["Text"]
         .as_str()
-        .filter(|text| !text.trim().is_empty() && text.chars().count() <= 4096)
+        .filter(|Text| !Text.trim().is_empty() && Text.chars().count() <= 4096)
         .ok_or_else(|| {
-            invalidInput("Synthesis requires nonempty text of at most 4096 characters")
+            InvalidInput("Synthesis requires nonempty text of at most 4096 characters")
         })?;
-    if !input["language"].is_null()
+    if !Input["Language"].is_null()
         && !matches!(
-            input["language"].as_str(),
+            Input["Language"].as_str(),
             Some("zh" | "en" | "ja" | "ko" | "auto")
         )
     {
-        return Err(invalidInput("Choose a supported speech language"));
+        return Err(InvalidInput("Choose a supported speech language"));
     }
-    let voice = match field(parameters, input, "voice") {
+    let Voice = match Field(Parameters, Input, "Voice") {
         None => None,
-        Some(value) => {
-            Some(voiceName(value).ok_or_else(|| invalidInput("Voice names a prebuilt voice"))?)
+        Some(Value) => {
+            Some(VoiceName(Value).ok_or_else(|| InvalidInput("Voice names a prebuilt voice"))?)
         }
     };
-    let style = match field(parameters, input, "style") {
+    let Style = match Field(Parameters, Input, "Style") {
         None => None,
-        Some(value) => {
-            Some(styleText(value).ok_or_else(|| invalidInput("Style is at most 1000 characters"))?)
+        Some(Value) => {
+            Some(StyleText(Value).ok_or_else(|| InvalidInput("Style is at most 1000 characters"))?)
         }
     };
-    Ok(Speech { text, voice, style })
+    Ok(Speech { Text, Voice, Style })
 }
 
 impl GeminiSpeech {
-    pub const ID: &'static str = "Gemini-Speech";
+    pub const Id: &'static str = "Gemini-Speech";
     /// The native request: the text as the transcript, the style beside it, the voice in the speech config.
-    pub fn body(speech: &Speech) -> Value {
-        let mut part = json!({"text":speech.text});
-        if let Some(style) = speech.style {
-            part["speechMetadata"] = json!({"style":style});
+    pub fn Body(Speech: &Speech) -> Value {
+        let mut Part = json!({"text":Speech.Text});
+        if let Some(Style) = Speech.Style {
+            Part["speechMetadata"] = json!({"style":Style});
         }
-        let mut config = json!({"responseModalities":["AUDIO"]});
-        if let Some(voice) = speech.voice {
-            config["speechConfig"] = json!({"voiceConfig":{"voice":voice}});
+        let mut Config = json!({"responseModalities":["AUDIO"]});
+        if let Some(Voice) = Speech.Voice {
+            Config["speechConfig"] = json!({"voiceConfig":{"voice":Voice}});
         }
-        json!({"contents":[{"role":"user","parts":[part]}],"generationConfig":config})
+        json!({"contents":[{"role":"user","parts":[Part]}],"generationConfig":Config})
     }
 
     /// The request every Gemini TTS model takes: the style as an instruction before the text, the voice prebuilt.
-    pub fn instructedBody(speech: &Speech) -> Value {
-        let text = match speech.style {
-            Some(style) => format!(
-                "Read the following aloud in this style: {style}\n\n{}",
-                speech.text
+    pub fn InstructedBody(Speech: &Speech) -> Value {
+        let Text = match Speech.Style {
+            Some(Style) => format!(
+                "Read the following aloud in this style: {Style}\n\n{}",
+                Speech.Text
             ),
-            None => speech.text.to_owned(),
+            None => Speech.Text.to_owned(),
         };
-        let mut config = json!({"responseModalities":["AUDIO"]});
-        if let Some(voice) = speech.voice {
-            config["speechConfig"] =
-                json!({"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":voice}}});
+        let mut Config = json!({"responseModalities":["AUDIO"]});
+        if let Some(Voice) = Speech.Voice {
+            Config["speechConfig"] =
+                json!({"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":Voice}}});
         }
-        json!({"contents":[{"role":"user","parts":[{"text":text}]}],"generationConfig":config})
+        json!({"contents":[{"role":"user","parts":[{"text":Text}]}],"generationConfig":Config})
     }
 
-    async fn synthesize(
+    async fn Synthesize(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        let speech = speech(&binding.binding.parameters, input)?;
-        let model = geminiModel(binding.binding.model.as_deref().expect("validated model"))?;
-        let url = format!(
-            "{}/models/{model}:generateContent",
-            geminiBase(&binding.instance.endpoint)
+        let Speech = ParseSpeech(&Binding.Binding.Parameters, Input)?;
+        let Model = GeminiModel(Binding.Binding.Model.as_deref().expect("validated model"))?;
+        let Url = format!(
+            "{}/models/{Model}:generateContent",
+            GeminiBase(&Binding.Instance.Endpoint)
         );
-        let secret = self.transport.secret(&binding.instance).await?;
-        let client = self.transport.clientFor(&url);
-        let limit = binding.binding.maxOutputBytes as usize;
-        let structured = keyed(client.post(&url).json(&Self::body(&speech)), &secret)?;
-        let response = match send("speech", structured, Some(context), limit).await {
+        let Secret = self.Transport.Secret(&Binding.Instance).await?;
+        let Client = self.Transport.ClientFor(&Url);
+        let Limit = Binding.Binding.MaxOutputBytes as usize;
+        let Structured = Keyed(Client.post(&Url).json(&Self::Body(&Speech)), &Secret)?;
+        let Response = match Send("speech", Structured, Some(Context), Limit).await {
             // A model without the structured style or voice fields rejects the request unrun; the
             // instruction form carries both.
-            Err(fault)
-                if (speech.style.is_some() || speech.voice.is_some())
-                    && fault.code == "capability.http"
-                    && fault.params["status"] == 400 =>
+            Err(Fault)
+                if (Speech.Style.is_some() || Speech.Voice.is_some())
+                    && Fault.Code == "Capability.Http"
+                    && Fault.Params["Status"] == 400 =>
             {
-                let instructed = keyed(
-                    client.post(&url).json(&Self::instructedBody(&speech)),
-                    &secret,
+                let Instructed = Keyed(
+                    Client.post(&Url).json(&Self::InstructedBody(&Speech)),
+                    &Secret,
                 )?;
-                send("speech", instructed, Some(context), limit).await?
+                Send("speech", Instructed, Some(Context), Limit).await?
             }
-            result => result?,
+            Result => Result?,
         };
-        let usage = response["usageMetadata"].clone();
-        usageBytes(&usage)?;
-        let wave = geminiAudio(&response)?;
-        let media = crate::Media::inspect(&wave)?;
-        if media.contentType != "audio/wav" {
-            return Err(invalidOutput("Provider did not return PCM audio"));
+        let Usage = Response["usageMetadata"].clone();
+        UsageBytes(&Usage)?;
+        let Wave = GeminiAudio(&Response)?;
+        let Media = crate::Media::Inspect(&Wave)?;
+        if Media.ContentType != "audio/wav" {
+            return Err(InvalidOutput("Provider did not return PCM audio"));
         }
-        let duration = media.properties["durationMs"].as_u64().unwrap_or(0) as f64 / 1000.0;
-        let artifact = publish(
-            self.artifacts.as_ref(),
-            Self::ID,
-            context,
-            binding,
-            callId,
-            &wave,
+        let Duration = Media.Properties["DurationMs"].as_u64().unwrap_or(0) as f64 / 1000.0;
+        let Artifact = Publish(
+            self.Artifacts.as_ref(),
+            Self::Id,
+            Context,
+            Binding,
+            CallId,
+            &Wave,
             "audio/wav",
-            media.properties,
+            Media.Properties,
         )
         .await?;
         Ok(CapabilityOutput {
-            summary: json!({"durationSeconds":duration}),
-            data: json!({"audioArtifactId":artifact.id,"durationSeconds":duration}),
-            usage,
-            artifacts: vec![artifact],
+            Summary: json!({"DurationSeconds":Duration}),
+            Data: json!({"AudioArtifactId":Artifact.Id,"DurationSeconds":Duration}),
+            Usage,
+            Artifacts: vec![Artifact],
         })
     }
 }
 
 /// The audio of a Gemini speech response as a WAV, or the refusal it states.
 /// WAV is repacked so its header sizes match; raw 16-bit PCM is wrapped.
-pub fn geminiAudio(response: &Value) -> Result<Vec<u8>> {
-    if let Some(reason) = response["promptFeedback"]["blockReason"].as_str() {
-        return Err(refused("speech", reason));
+pub fn GeminiAudio(Response: &Value) -> Result<Vec<u8>> {
+    if let Some(Reason) = Response["promptFeedback"]["blockReason"].as_str() {
+        return Err(Refused("speech", Reason));
     }
-    let candidate = &response["candidates"][0];
-    let part = candidate["content"]["parts"].as_array().and_then(|parts| {
-        parts
+    let Candidate = &Response["candidates"][0];
+    let Part = Candidate["content"]["parts"].as_array().and_then(|Parts| {
+        Parts
             .iter()
-            .find(|part| part["thought"] != true && part["inlineData"]["data"].is_string())
+            .find(|Part| Part["thought"] != true && Part["inlineData"]["data"].is_string())
     });
-    let Some(part) = part else {
-        return Err(refused(
+    let Some(Part) = Part else {
+        return Err(Refused(
             "speech",
-            candidate["finishReason"].as_str().unwrap_or("NO_AUDIO"),
+            Candidate["finishReason"].as_str().unwrap_or("NO_AUDIO"),
         ));
     };
-    let bytes = decode(&part["inlineData"]["data"])?;
-    if bytes.len() > LimitMediaAttachmentBytes as usize {
-        return Err(invalidOutput(
+    let Bytes = Decode(&Part["inlineData"]["data"])?;
+    if Bytes.len() > LimitMediaAttachmentBytes as usize {
+        return Err(InvalidOutput(
             "Generated audio exceeds the media size limit",
         ));
     }
-    let mime = part["inlineData"]["mimeType"]
+    let Mime = Part["inlineData"]["mimeType"]
         .as_str()
         .unwrap_or("")
         .to_ascii_lowercase();
-    if let Some((pcm, rate, channels, bits)) = crate::Media::wavePcm(&bytes) {
-        return Ok(crate::Media::wave(pcm, rate, channels, bits));
+    if let Some((Pcm, Rate, Channels, Bits)) = crate::Media::WavePcm(&Bytes) {
+        return Ok(crate::Media::Wave(Pcm, Rate, Channels, Bits));
     }
-    if mime.starts_with("audio/l16") || mime.starts_with("audio/pcm") || mime.is_empty() {
-        let rate = mime
+    if Mime.starts_with("audio/l16") || Mime.starts_with("audio/pcm") || Mime.is_empty() {
+        let Rate = Mime
             .split(';')
-            .filter_map(|item| item.trim().strip_prefix("rate="))
-            .find_map(|rate| rate.parse::<u32>().ok())
+            .filter_map(|Item| Item.trim().strip_prefix("rate="))
+            .find_map(|Rate| Rate.parse::<u32>().ok())
             .unwrap_or(24_000);
-        let pcm = &bytes[..bytes.len() / 2 * 2];
-        return Ok(crate::Media::wave(pcm, rate, 1, 16));
+        let Pcm = &Bytes[..Bytes.len() / 2 * 2];
+        return Ok(crate::Media::Wave(Pcm, Rate, 1, 16));
     }
-    Err(invalidOutput("Provider returned audio that is not PCM"))
+    Err(InvalidOutput("Provider returned audio that is not PCM"))
 }
 
 #[async_trait::async_trait]
 impl CapabilityDriver for GeminiSpeech {
-    fn manifest(&self) -> DriverManifest {
+    fn Manifest(&self) -> DriverManifest {
         DriverManifest {
-            promptCacheSeconds: None,
-            nativeTools: None,
-            id: Self::ID.into(),
-            version: "1.0.0".into(),
-            protocol: Self::ID.into(),
-            family: Some("gemini".into()),
-            capabilities: vec![SPEECH.into()],
-            modelRecipes: None,
-            instanceParametersSchema: Some(crate::Configuration::instanceParameters(&[])),
-            modelParametersSchema: None,
-            remoteCancellation: false,
+            PromptCacheSeconds: None,
+            NativeTools: None,
+            Id: Self::Id.into(),
+            Version: "1.0.0".into(),
+            Protocol: Self::Id.into(),
+            Family: Some("Gemini".into()),
+            Capabilities: vec![SpeechCapability.into()],
+            ModelRecipes: None,
+            InstanceParametersSchema: Some(crate::Configuration::InstanceParameters(&[])),
+            ModelParametersSchema: None,
+            RemoteCancellation: false,
         }
     }
-    fn implementationDigest(&self) -> String {
-        digest(format!("{}:speech", Self::ID).as_bytes())
+    fn ImplementationDigest(&self) -> String {
+        Digest(format!("{}:speech", Self::Id).as_bytes())
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        if instance.driver != Self::ID {
-            return Err(Fault::new(
-                "driver.missing",
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        if Instance.Driver != Self::Id {
+            return Err(Fault::New(
+                "Driver.Missing",
                 "Instance selects a different driver",
             ));
         }
-        self.transport.validateInstance(instance, &[])
+        self.Transport.ValidateInstance(Instance, &[])
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.validateInstance(instance)?;
-        Ok(json!({"ready":true}))
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.ValidateInstance(Instance)?;
+        Ok(json!({"Ready":true}))
     }
-    fn validate(&self, resolved: &ResolvedCapability) -> Result<()> {
-        self.validateInstance(&resolved.instance)?;
-        checkVersion(resolved, SPEECH, "2.0.0")?;
-        checkSpeechParameters(&resolved.binding.parameters)
+    fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
+        self.ValidateInstance(&Resolved.Instance)?;
+        CheckVersion(Resolved, SpeechCapability, "2.0.0")?;
+        CheckSpeechParameters(&Resolved.Binding.Parameters)
     }
-    fn preflight(&self, resolved: &ResolvedCapability, input: &Value) -> Result<String> {
-        self.validate(resolved)?;
-        speech(&resolved.binding.parameters, input)?;
-        Ok(ArmillaryCore::StableJson::digest(&json!({
-            "driver":Self::ID,"endpoint":resolved.instance.endpoint,"model":resolved.binding.model,
-            "input":input,"parameters":resolved.binding.parameters
+    fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
+        self.Validate(Resolved)?;
+        ParseSpeech(&Resolved.Binding.Parameters, Input)?;
+        Ok(ArmillaryCore::StableJson::Digest(&json!({
+            "Driver":Self::Id,"Endpoint":Resolved.Instance.Endpoint,"Model":Resolved.Binding.Model,
+            "Input":Input,"Parameters":Resolved.Binding.Parameters
         })))
     }
-    fn nativeUsage(&self, usage: &Value) -> GatewayUsage {
-        crate::Usage::geminiSpeech(usage)
+    fn NativeUsage(&self, Usage: &Value) -> GatewayUsage {
+        crate::Usage::GeminiSpeech(Usage)
     }
-    fn quotaBounds(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Vec<QuotaBound>> {
-        let bound = self.costBound(resolved, input)?.expect("speech bound");
-        Ok(bounds(bound.inputTokens, bound.outputTokens))
+    fn QuotaBounds(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Vec<QuotaBound>> {
+        let Bound = self.CostBound(Resolved, Input)?.expect("speech bound");
+        Ok(Bounds(Bound.InputTokens, Bound.OutputTokens))
     }
-    fn costBound(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Option<CostBound>> {
-        let speech = speech(&resolved.binding.parameters, input)?;
-        let characters = speech.text.chars().count() as u64;
+    fn CostBound(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Option<CostBound>> {
+        let Speech = ParseSpeech(&Resolved.Binding.Parameters, Input)?;
+        let Characters = Speech.Text.chars().count() as u64;
         // Three characters a second is slower than any voice reads.
-        let seconds = characters.div_ceil(3).max(1);
+        let Seconds = Characters.div_ceil(3).max(1);
         Ok(Some(CostBound {
-            inputTokens: (speech.text.len() + speech.style.map_or(0, str::len)) as u64 + 64,
-            outputTokens: seconds * AUDIO_TOKENS_PER_SECOND,
-            requests: Default::default(),
+            InputTokens: (Speech.Text.len() + Speech.Style.map_or(0, str::len)) as u64 + 64,
+            OutputTokens: Seconds * AudioTokensPerSecond,
+            Requests: Default::default(),
             ..Default::default()
         }))
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        resolved: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Resolved: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        self.validate(resolved)?;
-        self.synthesize(context, resolved, callId, input).await
+        self.Validate(Resolved)?;
+        self.Synthesize(Context, Resolved, CallId, Input).await
     }
 }
 
 // ---------------------------------------------------------------- video
 
-const VIDEO: &str = "video.generate";
-const VIDEO_INPUT: &[&str] = &[
-    "prompt",
-    "durationSeconds",
-    "resolution",
-    "aspectRatio",
-    "references",
-    "firstFrame",
-    "lastFrame",
+const VideoCapability: &str = "Video.Generate";
+const VideoInput: &[&str] = &[
+    "Prompt",
+    "DurationSeconds",
+    "Resolution",
+    "AspectRatio",
+    "References",
+    "FirstFrame",
+    "LastFrame",
 ];
-const RESOLUTIONS: &[&str] = &["360p", "720p", "1080p", "4k"];
-const RATIOS: &[&str] = &["16:9", "9:16"];
+const Resolutions: &[&str] = &["360p", "720p", "1080p", "4k"];
+const Ratios: &[&str] = &["16:9", "9:16"];
 
 /// One video request: the call input over the binding's defaults.
 #[derive(Debug, PartialEq)]
 pub struct Video<'a> {
-    pub prompt: &'a str,
-    pub seconds: u64,
-    pub resolution: &'a str,
-    pub ratio: &'a str,
+    pub Prompt: &'a str,
+    pub Seconds: u64,
+    pub Resolution: &'a str,
+    pub Ratio: &'a str,
     /// Images in the order they are sent: the first and last frame, or the references.
-    pub images: Vec<&'a str>,
+    pub Images: Vec<&'a str>,
 }
 
-fn invalidVideoParameters() -> Fault {
-    Fault::new("binding.parameters", "Invalid video generation parameters")
+fn InvalidVideoParameters() -> Fault {
+    Fault::New("Binding.Parameters", "Invalid video generation parameters")
 }
 
-fn seconds(value: &Value) -> Option<u64> {
-    value.as_u64().filter(|seconds| (3..=15).contains(seconds))
+fn Seconds(Value: &Value) -> Option<u64> {
+    Value.as_u64().filter(|Seconds| (3..=15).contains(Seconds))
 }
 
-pub(super) fn checkVideoParameters(parameters: &Value) -> Result<()> {
-    let parameters = parameters.as_object().ok_or_else(invalidVideoParameters)?;
-    for (key, value) in parameters {
-        let valid = match key.as_str() {
-            "durationSeconds" => seconds(value).is_some(),
-            "resolution" => value.as_str().is_some_and(|v| RESOLUTIONS.contains(&v)),
-            "aspectRatio" => value.as_str().is_some_and(|v| RATIOS.contains(&v)),
+pub(super) fn CheckVideoParameters(Parameters: &Value) -> Result<()> {
+    let Parameters = Parameters.as_object().ok_or_else(InvalidVideoParameters)?;
+    for (Key, Value) in Parameters {
+        let Valid = match Key.as_str() {
+            "DurationSeconds" => Seconds(Value).is_some(),
+            "Resolution" => Value.as_str().is_some_and(|V| Resolutions.contains(&V)),
+            "AspectRatio" => Value.as_str().is_some_and(|V| Ratios.contains(&V)),
             _ => false,
         };
-        if !valid {
-            return Err(invalidVideoParameters().param("parameter", key.clone()));
+        if !Valid {
+            return Err(InvalidVideoParameters().Param("Parameter", Key.clone()));
         }
     }
     Ok(())
 }
 
-fn artifactId(value: &Value) -> Result<&str> {
-    value
+fn ArtifactId(Value: &Value) -> Result<&str> {
+    Value
         .as_str()
-        .filter(|id| !id.is_empty() && id.len() <= 128)
-        .ok_or_else(|| invalidInput("An image is a Session artifact ID"))
+        .filter(|Id| !Id.is_empty() && Id.len() <= 128)
+        .ok_or_else(|| InvalidInput("An image is a Session artifact ID"))
 }
 
 /// The request a video input makes with the binding's defaults.
-pub fn video<'a>(parameters: &'a Value, input: &'a Value) -> Result<Video<'a>> {
-    let object = input
+pub fn ParseVideo<'a>(Parameters: &'a Value, Input: &'a Value) -> Result<Video<'a>> {
+    let Object = Input
         .as_object()
-        .ok_or_else(|| invalidInput("Video generation input is an object"))?;
-    if let Some(key) = object
+        .ok_or_else(|| InvalidInput("Video generation input is an object"))?;
+    if let Some(Key) = Object
         .keys()
-        .find(|key| !VIDEO_INPUT.contains(&key.as_str()))
+        .find(|Key| !VideoInput.contains(&Key.as_str()))
     {
-        return Err(invalidInput("Unsupported video generation field").param("field", key.clone()));
+        return Err(InvalidInput("Unsupported video generation field").Param("Field", Key.clone()));
     }
-    let prompt = input["prompt"]
+    let Prompt = Input["Prompt"]
         .as_str()
-        .filter(|prompt| !prompt.trim().is_empty() && prompt.chars().count() <= 32_000)
+        .filter(|Prompt| !Prompt.trim().is_empty() && Prompt.chars().count() <= 32_000)
         .ok_or_else(|| {
-            invalidInput("Video generation requires a prompt of at most 32000 characters")
+            InvalidInput("Video generation requires a prompt of at most 32000 characters")
         })?;
-    let seconds = match field(parameters, input, "durationSeconds") {
+    let Seconds = match Field(Parameters, Input, "DurationSeconds") {
         None => 10,
-        Some(value) => seconds(value).ok_or_else(|| invalidInput("Duration is 3 to 15 seconds"))?,
+        Some(Value) => Seconds(Value).ok_or_else(|| InvalidInput("Duration is 3 to 15 seconds"))?,
     };
-    let choose = |key: &str, allowed: &[&str], default: &'a str| -> Result<&'a str> {
-        match field(parameters, input, key) {
-            None => Ok(default),
-            Some(value) => value
+    let Choose = |Key: &str, Allowed: &[&str], Default: &'a str| -> Result<&'a str> {
+        match Field(Parameters, Input, Key) {
+            None => Ok(Default),
+            Some(Value) => Value
                 .as_str()
-                .filter(|value| allowed.contains(value))
+                .filter(|Value| Allowed.contains(Value))
                 .ok_or_else(|| {
-                    invalidInput("Unsupported video option").param("field", key.to_owned())
+                    InvalidInput("Unsupported video option").Param("Field", Key.to_owned())
                 }),
         }
     };
-    let resolution = choose("resolution", RESOLUTIONS, "720p")?;
-    let ratio = choose("aspectRatio", RATIOS, "16:9")?;
-    let frames: Vec<&str> = ["firstFrame", "lastFrame"]
+    let Resolution = Choose("Resolution", Resolutions, "720p")?;
+    let Ratio = Choose("AspectRatio", Ratios, "16:9")?;
+    let Frames: Vec<&str> = ["FirstFrame", "LastFrame"]
         .iter()
-        .filter(|key| !input[**key].is_null())
-        .map(|key| artifactId(&input[*key]))
+        .filter(|Key| !Input[**Key].is_null())
+        .map(|Key| ArtifactId(&Input[*Key]))
         .collect::<Result<_>>()?;
-    let references: Vec<&str> = match &input["references"] {
+    let References: Vec<&str> = match &Input["References"] {
         Value::Null => vec![],
-        value => value
+        Value => Value
             .as_array()
-            .filter(|items| !items.is_empty() && items.len() <= 6)
-            .ok_or_else(|| invalidInput("References are 1 to 6 Session image artifacts"))?
+            .filter(|Items| !Items.is_empty() && Items.len() <= 6)
+            .ok_or_else(|| InvalidInput("References are 1 to 6 Session image artifacts"))?
             .iter()
-            .map(artifactId)
+            .map(ArtifactId)
             .collect::<Result<_>>()?,
     };
-    if !frames.is_empty() && !references.is_empty() {
-        return Err(invalidInput(
+    if !Frames.is_empty() && !References.is_empty() {
+        return Err(InvalidInput(
             "Give either frames or references to one video",
         ));
     }
-    if !input["lastFrame"].is_null() && input["firstFrame"].is_null() {
-        return Err(invalidInput("A last frame needs a first frame"));
+    if !Input["LastFrame"].is_null() && Input["FirstFrame"].is_null() {
+        return Err(InvalidInput("A last frame needs a first frame"));
     }
-    if frames.len() == 2 && seconds > 10 {
-        return Err(invalidInput(
+    if Frames.len() == 2 && Seconds > 10 {
+        return Err(InvalidInput(
             "A video between two frames is 3 to 10 seconds",
         ));
     }
-    let images = if frames.is_empty() {
-        references
+    let Images = if Frames.is_empty() {
+        References
     } else {
-        frames
+        Frames
     };
     Ok(Video {
-        prompt,
-        seconds,
-        resolution,
-        ratio,
-        images,
+        Prompt,
+        Seconds,
+        Resolution,
+        Ratio,
+        Images,
     })
 }
 
 /// Video output tokens one second takes at a resolution, with a margin over the provider's rate.
-pub fn videoTokensPerSecond(resolution: &str) -> u64 {
-    match resolution {
+pub fn VideoTokensPerSecond(Resolution: &str) -> u64 {
+    match Resolution {
         "360p" => 2_400,
         "1080p" => 10_900,
         "4k" => 21_800,
@@ -621,269 +619,265 @@ pub fn videoTokensPerSecond(resolution: &str) -> u64 {
     }
 }
 
-pub(super) async fn checkImages(
-    artifacts: &dyn SessionMediaPort,
-    context: Option<&SessionContext>,
-    images: &[&str],
+pub(super) async fn CheckImages(
+    Artifacts: &dyn SessionMediaPort,
+    Context: Option<&SessionContext>,
+    Images: &[&str],
 ) -> Result<()> {
-    if images.is_empty() {
+    if Images.is_empty() {
         return Ok(());
     }
-    let context =
-        context.ok_or_else(|| invalidInput("Video generation needs an owning Session"))?;
-    for id in images {
-        let reference = artifacts.describe(&context.sessionId, id).await?;
-        crate::Media::require(&reference, IMAGES)?;
+    let Context =
+        Context.ok_or_else(|| InvalidInput("Video generation needs an owning Session"))?;
+    for Id in Images {
+        let Reference = Artifacts.Describe(&Context.SessionId, Id).await?;
+        crate::Media::Require(&Reference, ImageTypes)?;
     }
     Ok(())
 }
 
 /// The video of a finished interaction: the MP4 bytes of its model output.
-pub fn interactionVideo(interaction: &Value) -> Result<Vec<u8>> {
-    let video = interaction["steps"].as_array().and_then(|steps| {
-        steps
+pub fn InteractionVideo(Interaction: &Value) -> Result<Vec<u8>> {
+    let Video = Interaction["steps"].as_array().and_then(|Steps| {
+        Steps
             .iter()
-            .filter(|step| step["type"] == "model_output")
-            .flat_map(|step| step["content"].as_array().into_iter().flatten())
-            .find(|content| content["type"] == "video" && content["data"].is_string())
+            .filter(|Step| Step["type"] == "model_output")
+            .flat_map(|Step| Step["content"].as_array().into_iter().flatten())
+            .find(|Content| Content["type"] == "video" && Content["data"].is_string())
     });
-    match video {
-        Some(content) => decode(&content["data"]),
-        None => Err(refused("video", "NO_VIDEO")),
+    match Video {
+        Some(Content) => Decode(&Content["data"]),
+        None => Err(Refused("video", "NO_VIDEO")),
     }
 }
 
 /// The fault of an interaction that ended without a video.
-fn interactionFailure(interaction: &Value) -> Fault {
-    let errors = interaction["errors"]
+fn InteractionFailure(Interaction: &Value) -> Fault {
+    let Errors = Interaction["errors"]
         .as_array()
         .cloned()
         .unwrap_or_default();
-    let text = serde_json::to_string(&errors).unwrap_or_default();
-    if text.contains("RESOURCE_EXHAUSTED") {
-        return Fault::new(
-            "capability.unavailable",
+    let Text = serde_json::to_string(&Errors).unwrap_or_default();
+    if Text.contains("RESOURCE_EXHAUSTED") {
+        return Fault::New(
+            "Capability.Unavailable",
             "Video provider quota is exhausted",
         );
     }
-    if text.to_ascii_lowercase().contains("safety") || text.contains("PROHIBITED") {
-        return refused("video", "SAFETY");
+    if Text.to_ascii_lowercase().contains("safety") || Text.contains("PROHIBITED") {
+        return Refused("video", "SAFETY");
     }
-    let detail = errors
+    let Detail = Errors
         .first()
-        .and_then(|error| error["message"].as_str())
+        .and_then(|Error| Error["message"].as_str())
         .unwrap_or("");
-    Fault::new("capability.output", "The video interaction failed")
-        .param(
-            "status",
-            interaction["status"].as_str().unwrap_or("").to_owned(),
+    Fault::New("Capability.Output", "The video interaction failed")
+        .Param(
+            "Status",
+            Interaction["status"].as_str().unwrap_or("").to_owned(),
         )
-        .param("detail", detail.chars().take(300).collect::<String>())
+        .Param("Detail", Detail.chars().take(300).collect::<String>())
 }
 
 impl GeminiVideo {
-    pub const ID: &'static str = "Gemini-Video";
+    pub const Id: &'static str = "Gemini-Video";
     /// The native request: the prompt, then the frames or references, in the background.
-    pub fn body(model: &str, video: &Video, images: &[(ArtifactRef, Vec<u8>)]) -> Value {
-        let mut input = vec![json!({"type":"text","text":video.prompt})];
-        input.extend(images.iter().map(|(reference, bytes)| {
-            json!({"type":"image","mime_type":reference.mediaType,"data":STANDARD.encode(bytes)})
+    pub fn Body(Model: &str, Video: &Video, Images: &[(ArtifactRef, Vec<u8>)]) -> Value {
+        let mut Input = vec![json!({"type":"text","text":Video.Prompt})];
+        Input.extend(Images.iter().map(|(Reference, Bytes)| {
+            json!({"type":"image","mime_type":Reference.MediaType,"data":STANDARD.encode(Bytes)})
         }));
         json!({
-            "model":model,"input":input,
-            "response_format":{"type":"video","aspect_ratio":video.ratio,"resolution":video.resolution,
-                "duration":format!("{}s",video.seconds)},
+            "Model":Model,"Input":Input,
+            "response_format":{"type":"video","aspect_ratio":Video.Ratio,"resolution":Video.Resolution,
+                "duration":format!("{}s",Video.Seconds)},
             "background":true,"store":true
         })
     }
 
-    async fn generate(
+    async fn Generate(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        let video = video(&binding.binding.parameters, input)?;
-        let model = geminiModel(binding.binding.model.as_deref().expect("validated model"))?;
-        let mut images = Vec::with_capacity(video.images.len());
-        for id in &video.images {
-            let (reference, bytes) = self
-                .artifacts
-                .read(
-                    &context.sessionId,
-                    id,
-                    LimitMediaAttachmentBytes as usize,
-                )
+        let Video = ParseVideo(&Binding.Binding.Parameters, Input)?;
+        let Model = GeminiModel(Binding.Binding.Model.as_deref().expect("validated model"))?;
+        let mut Images = Vec::with_capacity(Video.Images.len());
+        for Id in &Video.Images {
+            let (Reference, Bytes) = self
+                .Artifacts
+                .Read(&Context.SessionId, Id, LimitMediaAttachmentBytes as usize)
                 .await?;
-            crate::Media::require(&reference, IMAGES)?;
-            images.push((reference, bytes));
+            crate::Media::Require(&Reference, ImageTypes)?;
+            Images.push((Reference, Bytes));
         }
-        let base = geminiBase(&binding.instance.endpoint);
-        let url = format!("{base}/interactions");
-        let secret = self.transport.secret(&binding.instance).await?;
-        let client = self.transport.clientFor(&url);
-        let created = send(
+        let Base = GeminiBase(&Binding.Instance.Endpoint);
+        let Url = format!("{Base}/interactions");
+        let Secret = self.Transport.Secret(&Binding.Instance).await?;
+        let Client = self.Transport.ClientFor(&Url);
+        let Created = Send(
             "video",
-            keyed(
-                client.post(&url).json(&Self::body(model, &video, &images)),
-                &secret,
+            Keyed(
+                Client.post(&Url).json(&Self::Body(Model, &Video, &Images)),
+                &Secret,
             )?,
-            Some(context),
-            binding.binding.maxOutputBytes as usize,
+            Some(Context),
+            Binding.Binding.MaxOutputBytes as usize,
         )
         .await?;
-        let id = created["id"]
+        let Id = Created["id"]
             .as_str()
-            .filter(|id| {
-                !id.is_empty()
-                    && id.len() <= 256
-                    && id
+            .filter(|Id| {
+                !Id.is_empty()
+                    && Id.len() <= 256
+                    && Id
                         .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+                        .all(|Byte| Byte.is_ascii_alphanumeric() || b"-_.".contains(&Byte))
             })
-            .ok_or_else(|| invalidOutput("Video provider returned no interaction ID"))?
+            .ok_or_else(|| InvalidOutput("Video provider returned no interaction ID"))?
             .to_owned();
-        let at = format!("{url}/{id}");
-        let mut interaction = created;
+        let At = format!("{Url}/{Id}");
+        let mut Interaction = Created;
         loop {
-            match interaction["status"].as_str() {
+            match Interaction["status"].as_str() {
                 Some("completed") => break,
                 Some("in_progress") | None => {}
-                Some(_) => return Err(interactionFailure(&interaction)),
+                Some(_) => return Err(InteractionFailure(&Interaction)),
             }
             tokio::select! {
-                () = context.control.cancel.cancelled() => {
-                    let cancel = format!("{at}/cancel");
-                    if let Ok(request) = keyed(client.post(&cancel).json(&json!({})), &secret) {
-                        let _ = request.send().await;
+                () = Context.Control.Cancel.cancelled() => {
+                    let Cancel = format!("{At}/cancel");
+                    if let Ok(Request) = Keyed(Client.post(&Cancel).json(&json!({})), &Secret) {
+                        let _ = Request.send().await;
                     }
-                    return Err(Fault::cancelled());
+                    return Err(Fault::Cancelled());
                 }
-                () = tokio::time::sleep(POLL) => {}
+                () = tokio::time::sleep(Poll) => {}
             }
-            interaction = send(
+            Interaction = Send(
                 "video",
-                keyed(client.get(&at), &secret)?,
-                Some(context),
-                VIDEO_RESPONSE_BYTES,
+                Keyed(Client.get(&At), &Secret)?,
+                Some(Context),
+                VideoResponseBytes,
             )
             .await?;
         }
-        let usage = interaction["usage"].clone();
-        usageBytes(&usage)?;
-        let bytes = interactionVideo(&interaction)?;
+        let Usage = Interaction["usage"].clone();
+        UsageBytes(&Usage)?;
+        let Bytes = InteractionVideo(&Interaction)?;
         // The provider keeps a stored interaction until it is deleted.
-        if let Ok(request) = keyed(client.delete(&at), &secret) {
-            let _ = request.send().await;
+        if let Ok(Request) = Keyed(Client.delete(&At), &Secret) {
+            let _ = Request.send().await;
         }
-        if bytes.len() > LimitArtifactBytes as usize {
-            return Err(invalidOutput(
+        if Bytes.len() > LimitArtifactBytes as usize {
+            return Err(InvalidOutput(
                 "Generated video exceeds the artifact size limit",
             ));
         }
-        let media = crate::Media::inspectVideo(&bytes)?;
-        let duration = media.properties["durationMs"]
+        let Media = crate::Media::InspectVideo(&Bytes)?;
+        let Duration = Media.Properties["DurationMs"]
             .as_u64()
-            .map_or(video.seconds as f64, |ms| ms as f64 / 1000.0);
-        let artifact = publish(
-            self.artifacts.as_ref(),
-            Self::ID,
-            context,
-            binding,
-            callId,
-            &bytes,
-            media.contentType,
-            media.properties,
+            .map_or(Video.Seconds as f64, |Ms| Ms as f64 / 1000.0);
+        let Artifact = Publish(
+            self.Artifacts.as_ref(),
+            Self::Id,
+            Context,
+            Binding,
+            CallId,
+            &Bytes,
+            Media.ContentType,
+            Media.Properties,
         )
         .await?;
         Ok(CapabilityOutput {
-            summary: json!({"durationSeconds":duration}),
-            data: json!({"videoArtifactId":artifact.id,"durationSeconds":duration}),
-            usage,
-            artifacts: vec![artifact],
+            Summary: json!({"DurationSeconds":Duration}),
+            Data: json!({"VideoArtifactId":Artifact.Id,"DurationSeconds":Duration}),
+            Usage,
+            Artifacts: vec![Artifact],
         })
     }
 }
 
 #[async_trait::async_trait]
 impl CapabilityDriver for GeminiVideo {
-    fn manifest(&self) -> DriverManifest {
+    fn Manifest(&self) -> DriverManifest {
         DriverManifest {
-            promptCacheSeconds: None,
-            nativeTools: None,
-            id: Self::ID.into(),
-            version: "1.0.0".into(),
-            protocol: Self::ID.into(),
-            family: Some("gemini".into()),
-            capabilities: vec![VIDEO.into()],
-            modelRecipes: None,
-            instanceParametersSchema: Some(crate::Configuration::instanceParameters(&[])),
-            modelParametersSchema: None,
-            remoteCancellation: false,
+            PromptCacheSeconds: None,
+            NativeTools: None,
+            Id: Self::Id.into(),
+            Version: "1.0.0".into(),
+            Protocol: Self::Id.into(),
+            Family: Some("Gemini".into()),
+            Capabilities: vec![VideoCapability.into()],
+            ModelRecipes: None,
+            InstanceParametersSchema: Some(crate::Configuration::InstanceParameters(&[])),
+            ModelParametersSchema: None,
+            RemoteCancellation: false,
         }
     }
-    fn implementationDigest(&self) -> String {
-        digest(format!("{}:video", Self::ID).as_bytes())
+    fn ImplementationDigest(&self) -> String {
+        Digest(format!("{}:video", Self::Id).as_bytes())
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        if instance.driver != Self::ID {
-            return Err(Fault::new(
-                "driver.missing",
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        if Instance.Driver != Self::Id {
+            return Err(Fault::New(
+                "Driver.Missing",
                 "Instance selects a different driver",
             ));
         }
-        self.transport.validateInstance(instance, &[])
+        self.Transport.ValidateInstance(Instance, &[])
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.validateInstance(instance)?;
-        Ok(json!({"ready":true}))
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.ValidateInstance(Instance)?;
+        Ok(json!({"Ready":true}))
     }
-    fn validate(&self, resolved: &ResolvedCapability) -> Result<()> {
-        self.validateInstance(&resolved.instance)?;
-        checkVersion(resolved, VIDEO, "1.0.0")?;
-        checkVideoParameters(&resolved.binding.parameters)
+    fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
+        self.ValidateInstance(&Resolved.Instance)?;
+        CheckVersion(Resolved, VideoCapability, "1.0.0")?;
+        CheckVideoParameters(&Resolved.Binding.Parameters)
     }
-    fn preflight(&self, resolved: &ResolvedCapability, input: &Value) -> Result<String> {
-        self.validate(resolved)?;
-        video(&resolved.binding.parameters, input)?;
-        Ok(ArmillaryCore::StableJson::digest(&json!({
-            "driver":Self::ID,"endpoint":resolved.instance.endpoint,"model":resolved.binding.model,
-            "input":input,"parameters":resolved.binding.parameters
+    fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
+        self.Validate(Resolved)?;
+        ParseVideo(&Resolved.Binding.Parameters, Input)?;
+        Ok(ArmillaryCore::StableJson::Digest(&json!({
+            "Driver":Self::Id,"Endpoint":Resolved.Instance.Endpoint,"Model":Resolved.Binding.Model,
+            "Input":Input,"Parameters":Resolved.Binding.Parameters
         })))
     }
-    async fn validateSessionInput(
+    async fn ValidateSessionInput(
         &self,
-        context: Option<&SessionContext>,
-        input: &Value,
+        Context: Option<&SessionContext>,
+        Input: &Value,
     ) -> Result<()> {
-        let video = video(&Value::Null, input)?;
-        checkImages(self.artifacts.as_ref(), context, &video.images).await
+        let Video = ParseVideo(&Value::Null, Input)?;
+        CheckImages(self.Artifacts.as_ref(), Context, &Video.Images).await
     }
-    fn nativeUsage(&self, usage: &Value) -> GatewayUsage {
-        crate::Usage::geminiVideo(usage)
+    fn NativeUsage(&self, Usage: &Value) -> GatewayUsage {
+        crate::Usage::GeminiVideo(Usage)
     }
-    fn quotaBounds(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Vec<QuotaBound>> {
-        let bound = self.costBound(resolved, input)?.expect("video bound");
-        Ok(bounds(bound.inputTokens, bound.outputTokens))
+    fn QuotaBounds(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Vec<QuotaBound>> {
+        let Bound = self.CostBound(Resolved, Input)?.expect("video bound");
+        Ok(Bounds(Bound.InputTokens, Bound.OutputTokens))
     }
-    fn costBound(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Option<CostBound>> {
-        let video = video(&resolved.binding.parameters, input)?;
+    fn CostBound(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Option<CostBound>> {
+        let Video = ParseVideo(&Resolved.Binding.Parameters, Input)?;
         Ok(Some(CostBound {
-            inputTokens: video.prompt.len() as u64 + video.images.len() as u64 * IMAGE_TOKENS,
-            outputTokens: video.seconds * videoTokensPerSecond(video.resolution),
-            requests: Default::default(),
+            InputTokens: Video.Prompt.len() as u64 + Video.Images.len() as u64 * ImageTokens,
+            OutputTokens: Video.Seconds * VideoTokensPerSecond(Video.Resolution),
+            Requests: Default::default(),
             ..Default::default()
         }))
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        resolved: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Resolved: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        self.validate(resolved)?;
-        self.generate(context, resolved, callId, input).await
+        self.Validate(Resolved)?;
+        self.Generate(Context, Resolved, CallId, Input).await
     }
 }

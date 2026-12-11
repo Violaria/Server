@@ -5,58 +5,58 @@ use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub struct JobResource {
-    pub scheduler: Arc<ResourceScheduler>,
-    pub group: String,
-    pub capacity: u64,
+    pub Scheduler: Arc<ResourceScheduler>,
+    pub Group: String,
+    pub Capacity: u64,
 }
 
 pub(crate) struct JobSlot {
-    pub group: String,
-    pub capacity: u64,
-    pub lane: Arc<Semaphore>,
-    _permit: OwnedSemaphorePermit,
+    pub Group: String,
+    pub Capacity: u64,
+    pub Lane: Arc<Semaphore>,
+    _Permit: OwnedSemaphorePermit,
 }
 
 pub struct JobResourceHold {
-    scheduler: Arc<ResourceScheduler>,
-    job: String,
-    _slot: Arc<JobSlot>,
+    Scheduler: Arc<ResourceScheduler>,
+    Job: String,
+    _Slot: Arc<JobSlot>,
 }
 
 impl Drop for JobResourceHold {
     fn drop(&mut self) {
-        self.scheduler
-            .jobs
+        self.Scheduler
+            .Jobs
             .lock()
             .expect("Job resource map")
-            .remove(&self.job);
+            .remove(&self.Job);
     }
 }
 
 impl JobResource {
-    pub async fn tryHold(&self, job: &str) -> Result<Option<JobResourceHold>> {
-        let group = self.scheduler.group(&self.group, self.capacity).await?;
-        let mut jobs = self.scheduler.jobs.lock().expect("Job resource map");
-        if jobs.contains_key(job) {
-            return Err(Fault::new(
-                "job.admission",
+    pub async fn TryHold(&self, Job: &str) -> Result<Option<JobResourceHold>> {
+        let Group = self.Scheduler.Group(&self.Group, self.Capacity).await?;
+        let mut Jobs = self.Scheduler.Jobs.lock().expect("Job resource map");
+        if Jobs.contains_key(Job) {
+            return Err(Fault::New(
+                "Job.Admission",
                 "Job already owns its resource permit",
             ));
         }
-        let Ok(permit) = group.try_acquire_owned() else {
+        let Ok(Permit) = Group.try_acquire_owned() else {
             return Ok(None);
         };
-        let slot = Arc::new(JobSlot {
-            group: self.group.clone(),
-            capacity: self.capacity,
-            lane: Arc::new(Semaphore::new(1)),
-            _permit: permit,
+        let Slot = Arc::new(JobSlot {
+            Group: self.Group.clone(),
+            Capacity: self.Capacity,
+            Lane: Arc::new(Semaphore::new(1)),
+            _Permit: Permit,
         });
-        jobs.insert(job.into(), Arc::downgrade(&slot));
+        Jobs.insert(Job.into(), Arc::downgrade(&Slot));
         Ok(Some(JobResourceHold {
-            scheduler: self.scheduler.clone(),
-            job: job.into(),
-            _slot: slot,
+            Scheduler: self.Scheduler.clone(),
+            Job: Job.into(),
+            _Slot: Slot,
         }))
     }
 }

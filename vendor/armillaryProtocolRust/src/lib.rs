@@ -7,36 +7,55 @@ pub use Generated::*;
 pub const ProtocolSchema: &str = include_str!("../protocol.json");
 
 /// Validate wire data before decoding. No network references are resolved.
-pub fn ValidateDocument(name: &str, value: &serde_json::Value) -> Result<(), String> {
+pub fn ValidateDocument(Name: &str, Value: &serde_json::Value) -> Result<(), String> {
     use std::sync::{Arc, LazyLock, RwLock};
-    static CACHE: LazyLock<RwLock<std::collections::HashMap<String, Arc<jsonschema::Validator>>>> =
+    static Cache: LazyLock<RwLock<std::collections::HashMap<String, Arc<jsonschema::Validator>>>> =
         LazyLock::new(|| RwLock::new(std::collections::HashMap::new()));
-    if let Some(validator) = CACHE
+    if let Some(Validator) = Cache
         .read()
         .map_err(|_| "Validator cache is unavailable")?
-        .get(name)
+        .get(Name)
         .cloned()
     {
-        return validator.validate(value).map_err(|e| e.to_string());
+        return Validator.validate(Value).map_err(|E| E.to_string());
     }
-    let mut schema: serde_json::Value = serde_json::from_str(ProtocolSchema).map_err(|e| e.to_string())?;
-    if schema["$defs"].get(name).is_none() {
-        return Err(format!("Unknown wire type: {name}"));
+    let mut Schema: serde_json::Value =
+        serde_json::from_str(ProtocolSchema).map_err(|E| E.to_string())?;
+    if Schema["$defs"].get(Name).is_none() {
+        return Err(format!("Unknown wire type: {Name}"));
     }
-    schema["$ref"] = serde_json::Value::String(format!("#/$defs/{name}"));
-    let validator = Arc::new(jsonschema::validator_for(&schema).map_err(|e| e.to_string())?);
-    CACHE
+    Schema["$ref"] = serde_json::Value::String(format!("#/$defs/{Name}"));
+    let Validator = Arc::new(jsonschema::validator_for(&Schema).map_err(|E| E.to_string())?);
+    Cache
         .write()
         .map_err(|_| "Validator cache is unavailable")?
-        .insert(name.to_string(), validator.clone());
-    validator.validate(value).map_err(|e| e.to_string())
+        .insert(Name.to_string(), Validator.clone());
+    Validator.validate(Value).map_err(|E| E.to_string())
 }
 
-impl From<VersionRef> for RecipeSelection {
-    fn from(reference: VersionRef) -> Self {
+/// Whether a configuration reference still names its configuration by ID only:
+/// a Session snapshot resolves it to a revision.
+pub fn Unresolved<T: Default + PartialEq>(Revision: &T) -> bool {
+    *Revision == T::default()
+}
+impl VersionRef {
+    /// A reference by ID only, resolved to the newest revision when a Session is created.
+    pub fn Named(Id: impl Into<String>) -> Self {
         Self {
-            id: reference.id,
-            revision: Some(reference.revision),
+            Id: Id.into(),
+            Revision: 0,
+        }
+    }
+    /// Whether the reference names an exact revision.
+    pub fn Resolved(&self) -> bool {
+        self.Revision != 0
+    }
+}
+impl From<VersionRef> for RecipeSelection {
+    fn from(Reference: VersionRef) -> Self {
+        Self {
+            Id: Reference.Id,
+            Revision: Some(Reference.Revision),
         }
     }
 }
@@ -44,23 +63,23 @@ impl From<VersionRef> for RecipeSelection {
 impl ToolPreview {
     pub fn Digest(&self) -> &str {
         match self {
-            Self::FileChange(v) => &v.digest,
-            Self::Command(v) => &v.digest,
-            Self::Job(v) => &v.digest,
-            Self::Mcp(v) => &v.digest,
-            Self::Research(v) => &v.digest,
-            Self::JobInteraction(v) => &v.digest,
+            Self::FileChange(V) => &V.Digest,
+            Self::Command(V) => &V.Digest,
+            Self::Job(V) => &V.Digest,
+            Self::Mcp(V) => &V.Digest,
+            Self::Research(V) => &V.Digest,
+            Self::JobInteraction(V) => &V.Digest,
         }
     }
     pub fn FileChangeDetails(&self) -> Option<&FileChangePreview> {
         match self {
-            Self::FileChange(v) => Some(&v.fileChange),
+            Self::FileChange(V) => Some(&V.FileChange),
             _ => None,
         }
     }
     pub fn FileChangeDetailsMut(&mut self) -> Option<&mut FileChangePreview> {
         match self {
-            Self::FileChange(v) => Some(&mut v.fileChange),
+            Self::FileChange(V) => Some(&mut V.FileChange),
             _ => None,
         }
     }
@@ -68,37 +87,37 @@ impl ToolPreview {
 impl EffectReceipt {
     pub fn Preview(&self) -> &ToolPreview {
         match self {
-            Self::FileChange(v) => &v.fileChange.preview,
-            Self::Command(v) => &v.command.preview,
-            Self::JobSubmission(v) => &v.jobSubmission.preview,
-            Self::Mcp(v) => &v.mcp.preview,
-            Self::Research(v) => &v.research.preview,
-            Self::JobInteraction(v) => &v.jobInteraction.preview,
+            Self::FileChange(V) => &V.FileChange.Preview,
+            Self::Command(V) => &V.Command.Preview,
+            Self::JobSubmission(V) => &V.JobSubmission.Preview,
+            Self::Mcp(V) => &V.Mcp.Preview,
+            Self::Research(V) => &V.Research.Preview,
+            Self::JobInteraction(V) => &V.JobInteraction.Preview,
         }
     }
 }
 impl From<FileChangeReceipt> for EffectReceipt {
-    fn from(fileChange: FileChangeReceipt) -> Self {
+    fn from(FileChange: FileChangeReceipt) -> Self {
         Self::FileChange(FileEffectReceipt {
-            kind: "fileChange".into(),
-            fileChange,
+            Kind: "FileChange".into(),
+            FileChange,
         })
     }
 }
 impl From<CommandReceipt> for EffectReceipt {
-    fn from(command: CommandReceipt) -> Self {
+    fn from(Command: CommandReceipt) -> Self {
         Self::Command(CommandEffectReceipt {
-            kind: "command".into(),
-            command,
+            Kind: "Command".into(),
+            Command,
         })
     }
 }
 
 impl From<JobSubmissionReceipt> for EffectReceipt {
-    fn from(jobSubmission: JobSubmissionReceipt) -> Self {
+    fn from(JobSubmission: JobSubmissionReceipt) -> Self {
         Self::JobSubmission(JobEffectReceipt {
-            kind: "jobSubmission".into(),
-            jobSubmission,
+            Kind: "JobSubmission".into(),
+            JobSubmission,
         })
     }
 }
@@ -107,61 +126,63 @@ impl From<JobSubmissionReceipt> for EffectReceipt {
 mod Tests {
     use super::*;
     #[test]
-    fn sharedWireFixtures() {
-        let fixtures: serde_json::Value =
+    fn SharedWireFixtures() {
+        let Fixtures: serde_json::Value =
             serde_json::from_str(include_str!("../fixtures.json")).unwrap();
-        for fixture in fixtures.as_array().unwrap() {
+        for Fixture in Fixtures.as_array().unwrap() {
             assert_eq!(
-                ValidateDocument(fixture["type"].as_str().unwrap(), &fixture["value"]).is_ok(),
-                fixture["valid"].as_bool().unwrap(),
+                ValidateDocument(Fixture["type"].as_str().unwrap(), &Fixture["Value"]).is_ok(),
+                Fixture["Valid"].as_bool().unwrap(),
                 "{}",
-                fixture["name"]
+                Fixture["Name"]
             );
         }
     }
     #[test]
-    fn promptAbsenceIsExplicit() {
-        assert!(ValidateDocument("PromptBinding", &serde_json::json!({"mode":"reference"})).is_err());
-        assert!(ValidateDocument("PromptBinding", &serde_json::json!({"mode":"none"})).is_ok());
+    fn PromptAbsenceIsExplicit() {
+        assert!(
+            ValidateDocument("PromptBinding", &serde_json::json!({"Mode":"Reference"})).is_err()
+        );
+        assert!(ValidateDocument("PromptBinding", &serde_json::json!({"Mode":"None"})).is_ok());
         assert!(
             ValidateDocument(
                 "PromptBinding",
-                &serde_json::json!({"mode":"none","reference":{"id":"p","revision":1}})
+                &serde_json::json!({"Mode":"None","Reference":{"Id":"p","Revision":1}})
             )
             .is_err()
         );
     }
     #[test]
-    fn sequenceDoesNotLoseJsPrecision() {
-        let event = serde_json::json!({"protocolVersion":"2.0","sessionId":"s","sequence":"9007199254740993","eventId":"s:9007199254740993","type":"run.stateChanged","payload":{}});
-        assert!(ValidateDocument("Event", &event).is_ok());
-        let parsed: Event = serde_json::from_value(event.clone()).unwrap();
-        assert_eq!(serde_json::to_value(parsed).unwrap(), event);
+    fn SequenceDoesNotLoseJsPrecision() {
+        let Event = serde_json::json!({"ProtocolVersion":"2.0","SessionId":"s","Sequence":"9007199254740993","EventId":"s:9007199254740993","Type":"Run.StateChanged","Payload":{}});
+        assert!(ValidateDocument("Event", &Event).is_ok());
+        let Parsed: Event = serde_json::from_value(Event.clone()).unwrap();
+        assert_eq!(serde_json::to_value(Parsed).unwrap(), Event);
     }
 
     #[test]
-    fn nativeRecipeAndOldBindingRoundTrip() {
-        let fixtures: serde_json::Value =
+    fn NativeRecipeAndOldBindingRoundTrip() {
+        let Fixtures: serde_json::Value =
             serde_json::from_str(include_str!("../fixtures.json")).unwrap();
-        for fixture in fixtures.as_array().unwrap().iter().filter(|f| {
-            f["valid"] == true
+        for Fixture in Fixtures.as_array().unwrap().iter().filter(|F| {
+            F["Valid"] == true
                 && ["ModelBinding", "DriverManifest", "RunRequest"]
-                    .contains(&f["type"].as_str().unwrap())
+                    .contains(&F["type"].as_str().unwrap())
         }) {
-            let value = fixture["value"].clone();
-            let encoded = match fixture["type"].as_str().unwrap() {
+            let Value = Fixture["Value"].clone();
+            let Encoded = match Fixture["type"].as_str().unwrap() {
                 "ModelBinding" => serde_json::to_value(
-                    serde_json::from_value::<ModelBinding>(value.clone()).unwrap(),
+                    serde_json::from_value::<ModelBinding>(Value.clone()).unwrap(),
                 ),
                 "DriverManifest" => serde_json::to_value(
-                    serde_json::from_value::<DriverManifest>(value.clone()).unwrap(),
+                    serde_json::from_value::<DriverManifest>(Value.clone()).unwrap(),
                 ),
                 _ => serde_json::to_value(
-                    serde_json::from_value::<RunRequest>(value.clone()).unwrap(),
+                    serde_json::from_value::<RunRequest>(Value.clone()).unwrap(),
                 ),
             }
             .unwrap();
-            assert_eq!(encoded, value, "{}", fixture["name"]);
+            assert_eq!(Encoded, Value, "{}", Fixture["Name"]);
         }
     }
 }

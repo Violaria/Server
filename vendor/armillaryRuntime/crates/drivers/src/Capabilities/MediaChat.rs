@@ -5,219 +5,219 @@ use ArmillaryProtocol::{GatewayUsage, LimitMediaAttachmentBytes};
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 pub struct VllmVision {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
 pub struct QwenAsr {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
 trait AttachmentProvider: Provider {
-    const MEDIA: &'static [&'static str];
-    fn reader(&self) -> &dyn SessionMediaPort;
+    const Media: &'static [&'static str];
+    fn Reader(&self) -> &dyn SessionMediaPort;
 }
 
-pub(super) fn artifactId(input: &Value) -> Result<&str> {
-    input["artifactId"]
+pub(super) fn ArtifactId(Input: &Value) -> Result<&str> {
+    Input["ArtifactId"]
         .as_str()
-        .filter(|id| !id.is_empty() && id.len() <= 128)
-        .ok_or_else(|| invalidInput("A Session media artifact ID is required"))
+        .filter(|Id| !Id.is_empty() && Id.len() <= 128)
+        .ok_or_else(|| InvalidInput("A Session media artifact ID is required"))
 }
 
-fn completeText(body: &Value) -> Result<&str> {
-    body["choices"]
+fn CompleteText(Body: &Value) -> Result<&str> {
+    Body["choices"]
         .as_array()
-        .filter(|choices| choices.len() == 1)
-        .and_then(|choices| choices.first())
-        .filter(|choice| {
-            choice["finish_reason"] == "stop" && choice["message"]["role"] == "assistant"
+        .filter(|Choices| Choices.len() == 1)
+        .and_then(|Choices| Choices.first())
+        .filter(|Choice| {
+            Choice["finish_reason"] == "stop" && Choice["message"]["role"] == "assistant"
         })
-        .and_then(|choice| choice["message"]["content"].as_str())
-        .ok_or_else(|| invalidOutput("Provider did not return a complete media analysis"))
+        .and_then(|Choice| Choice["message"]["content"].as_str())
+        .ok_or_else(|| InvalidOutput("Provider did not return a complete media analysis"))
 }
 
-fn usage(body: &Value) -> Value {
-    match body.get("usage") {
-        Some(value) => value.clone(),
+fn Usage(Body: &Value) -> Value {
+    match Body.get("usage") {
+        Some(Value) => Value.clone(),
         None => json!({}),
     }
 }
 
-fn question(input: &Value) -> Result<&str> {
-    input["question"]
+fn Question(Input: &Value) -> Result<&str> {
+    Input["Question"]
         .as_str()
-        .filter(|question| !question.trim().is_empty() && question.chars().count() <= 2048)
-        .ok_or_else(|| invalidInput("Visual analysis needs a question of at most 2048 characters"))
+        .filter(|Question| !Question.trim().is_empty() && Question.chars().count() <= 2048)
+        .ok_or_else(|| InvalidInput("Visual analysis needs a question of at most 2048 characters"))
 }
 
 impl Provider for VllmVision {
-    const ID: &'static str = "vLLM-Vision";
-    const CAPABILITY: &'static str = "vision.describe";
-    const REFUSALS: &'static [u16] = crate::Transport::OPENAI_REFUSALS;
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Id: &'static str = "vLLM-Vision";
+    const Capability: &'static str = "Vision.Describe";
+    const Refusals: &'static [u16] = crate::Transport::OpenaiRefusals;
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn request(
+    fn Request(
         &self,
-        binding: &ResolvedCapability,
-        model: &str,
-        input: &Value,
+        Binding: &ResolvedCapability,
+        Model: &str,
+        Input: &Value,
     ) -> Result<(String, Value)> {
         Ok((
-            crate::apiUrl(&binding.instance.endpoint, "chat/completions"),
-            json!({"model":model,"temperature":0,"max_tokens":2048,
+            crate::ApiUrl(&Binding.Instance.Endpoint, "chat/completions"),
+            json!({"model":Model,"temperature":0,"max_tokens":2048,
                 "chat_template_kwargs":{"enable_thinking":false},
                 "messages":[
                     {"role":"system","content":"Answer from the visible image. State when evidence is insufficient."},
                     {"role":"user","content":[
-                        {"type":"image_url","image_url":{"url":input["uri"]}},
-                        {"type":"text","text":question(&input["parameters"])?}
+                        {"type":"image_url","image_url":{"url":Input["Uri"]}},
+                        {"type":"text","text":Question(&Input["Parameters"])?}
                     ]}
                 ]
             }),
         ))
     }
-    fn usage(&self, body: &Value) -> Value {
-        usage(body)
+    fn Usage(&self, Body: &Value) -> Value {
+        Usage(Body)
     }
-    fn output(
+    fn Output(
         &self,
-        _binding: &ResolvedCapability,
-        input: &Value,
-        body: &Value,
+        _Binding: &ResolvedCapability,
+        Input: &Value,
+        Body: &Value,
     ) -> Result<(Value, Value)> {
-        let text = completeText(body)?;
+        let Text = CompleteText(Body)?;
         Ok((
-            json!({"text":text,"source":input["source"]}),
-            json!({"preview":text.chars().take(512).collect::<String>(),"source":input["source"]}),
+            json!({"Text":Text,"Source":Input["Source"]}),
+            json!({"Preview":Text.chars().take(512).collect::<String>(),"Source":Input["Source"]}),
         ))
     }
 }
 
 impl AttachmentProvider for VllmVision {
-    const MEDIA: &'static [&'static str] = &["image/jpeg", "image/png"];
-    fn reader(&self) -> &dyn SessionMediaPort {
-        self.artifacts.as_ref()
+    const Media: &'static [&'static str] = &["image/jpeg", "image/png"];
+    fn Reader(&self) -> &dyn SessionMediaPort {
+        self.Artifacts.as_ref()
     }
 }
 
 impl Provider for QwenAsr {
-    const ID: &'static str = "Qwen3-ASR";
-    const CAPABILITY: &'static str = "audio.transcribe";
-    const REFUSALS: &'static [u16] = crate::Transport::OPENAI_REFUSALS;
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Id: &'static str = "Qwen3-ASR";
+    const Capability: &'static str = "Audio.Transcribe";
+    const Refusals: &'static [u16] = crate::Transport::OpenaiRefusals;
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn request(
+    fn Request(
         &self,
-        binding: &ResolvedCapability,
-        model: &str,
-        input: &Value,
+        Binding: &ResolvedCapability,
+        Model: &str,
+        Input: &Value,
     ) -> Result<(String, Value)> {
         Ok((
-            crate::apiUrl(&binding.instance.endpoint, "chat/completions"),
-            json!({"model":model,"temperature":0,"max_tokens":8192,
-                "messages":[{"role":"user","content":[{"type":"audio_url","audio_url":{"url":input["uri"]}}]}]}),
+            crate::ApiUrl(&Binding.Instance.Endpoint, "chat/completions"),
+            json!({"model":Model,"temperature":0,"max_tokens":8192,
+                "messages":[{"role":"user","content":[{"type":"audio_url","audio_url":{"url":Input["Uri"]}}]}]}),
         ))
     }
-    fn usage(&self, body: &Value) -> Value {
-        usage(body)
+    fn Usage(&self, Body: &Value) -> Value {
+        Usage(Body)
     }
-    fn output(
+    fn Output(
         &self,
-        _binding: &ResolvedCapability,
-        input: &Value,
-        body: &Value,
+        _Binding: &ResolvedCapability,
+        Input: &Value,
+        Body: &Value,
     ) -> Result<(Value, Value)> {
-        let (language, text) = completeText(body)?
+        let (Language, Text) = CompleteText(Body)?
             .split_once("<asr_text>")
-            .ok_or_else(|| invalidOutput("Qwen ASR response has no transcript marker"))?;
-        let language = language
+            .ok_or_else(|| InvalidOutput("Qwen ASR response has no transcript marker"))?;
+        let Language = Language
             .strip_prefix("language ")
             .map(str::trim)
-            .filter(|name| !name.is_empty() && name.chars().count() <= 48)
-            .ok_or_else(|| invalidOutput("Qwen ASR response has no supported language marker"))?;
+            .filter(|Name| !Name.is_empty() && Name.chars().count() <= 48)
+            .ok_or_else(|| InvalidOutput("Qwen ASR response has no supported language marker"))?;
         Ok((
-            json!({"text":text,"language":language,"source":input["source"]}),
-            json!({"language":language,"preview":text.chars().take(512).collect::<String>(),"source":input["source"]}),
+            json!({"Text":Text,"Language":Language,"Source":Input["Source"]}),
+            json!({"Language":Language,"Preview":Text.chars().take(512).collect::<String>(),"Source":Input["Source"]}),
         ))
     }
 }
 
 impl AttachmentProvider for QwenAsr {
-    const MEDIA: &'static [&'static str] = &["audio/wav"];
-    fn reader(&self) -> &dyn SessionMediaPort {
-        self.artifacts.as_ref()
+    const Media: &'static [&'static str] = &["audio/wav"];
+    fn Reader(&self) -> &dyn SessionMediaPort {
+        self.Artifacts.as_ref()
     }
 }
 
-async fn attach<P: AttachmentProvider>(
-    driver: &P,
-    context: &SessionContext,
-    binding: &ResolvedCapability,
-    input: &Value,
+async fn Attach<P: AttachmentProvider>(
+    Driver: &P,
+    Context: &SessionContext,
+    Binding: &ResolvedCapability,
+    Input: &Value,
 ) -> Result<CapabilityOutput> {
-    let (source, bytes) = driver
-        .reader()
-        .read(
-            &context.sessionId,
-            artifactId(input)?,
+    let (Source, Bytes) = Driver
+        .Reader()
+        .Read(
+            &Context.SessionId,
+            ArtifactId(Input)?,
             LimitMediaAttachmentBytes as usize,
         )
         .await?;
-    crate::Media::require(&source, P::MEDIA)?;
-    if context.control.cancel.is_cancelled() {
-        return Err(Fault::cancelled());
+    crate::Media::Require(&Source, P::Media)?;
+    if Context.Control.Cancel.is_cancelled() {
+        return Err(Fault::Cancelled());
     }
-    let uri = format!(
+    let Uri = format!(
         "data:{};base64,{}",
-        source.mediaType,
-        STANDARD.encode(bytes)
+        Source.MediaType,
+        STANDARD.encode(Bytes)
     );
-    let native = json!({"uri":uri,"parameters":input,"source":{"artifactId":source.id,"sha256":source.sha256}});
-    let (endpoint, body) = super::request(driver, binding, &native)?;
-    super::exchange(driver, binding, endpoint, body, &native).await
+    let Native = json!({"Uri":Uri,"Parameters":Input,"Source":{"ArtifactId":Source.Id,"Sha256":Source.Sha256}});
+    let (Endpoint, Body) = super::Request(Driver, Binding, &Native)?;
+    super::Exchange(Driver, Binding, Endpoint, Body, &Native).await
 }
 
-macro_rules! attachmentChatDriver {
-    ($name:ty) => {
+macro_rules! AttachmentChatDriver {
+    ($Name:ty) => {
         #[async_trait::async_trait]
-        impl CapabilityDriver for $name {
-            fn manifest(&self) -> DriverManifest { super::manifest::<Self>() }
-            fn implementationDigest(&self) -> String { super::implementationDigest::<Self>() }
-            fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-                super::validateInstance(self, instance)
+        impl CapabilityDriver for $Name {
+            fn Manifest(&self) -> DriverManifest { super::Manifest::<Self>() }
+            fn ImplementationDigest(&self) -> String { super::ImplementationDigest::<Self>() }
+            fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+                super::ValidateInstance(self, Instance)
             }
-            async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-                self.validateInstance(instance)?;
-                self.transport.probe(instance).await
+            async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+                self.ValidateInstance(Instance)?;
+                self.Transport.Probe(Instance).await
             }
-            fn validate(&self, binding: &ResolvedCapability) -> Result<()> {
-                super::validate(self, binding)
+            fn Validate(&self, Binding: &ResolvedCapability) -> Result<()> {
+                super::Validate(self, Binding)
             }
-            fn preflight(&self, binding: &ResolvedCapability, input: &Value) -> Result<String> {
-                self.validate(binding)?;
-                artifactId(input)?;
-                Ok(ArmillaryCore::StableJson::digest(&json!({
-                    "endpoint":binding.instance.endpoint,"model":binding.binding.model,
-                    "profile":Self::ID,"input":input
+            fn Preflight(&self, Binding: &ResolvedCapability, Input: &Value) -> Result<String> {
+                self.Validate(Binding)?;
+                ArtifactId(Input)?;
+                Ok(ArmillaryCore::StableJson::Digest(&json!({
+                    "Endpoint":Binding.Instance.Endpoint,"Model":Binding.Binding.Model,
+                    "Profile":Self::Id,"Input":Input
                 })))
             }
-            fn nativeUsage(&self, usage: &Value) -> GatewayUsage { crate::Usage::chat(usage) }
-            async fn validateSessionInput(&self, context: Option<&SessionContext>, input: &Value) -> Result<()> {
-                let context = context.ok_or_else(|| invalidInput("Media analysis requires a Session"))?;
-                let source = self.reader().describe(&context.sessionId, artifactId(input)?).await?;
-                crate::Media::require(&source, Self::MEDIA)
+            fn NativeUsage(&self, Usage: &Value) -> GatewayUsage { crate::Usage::Chat(Usage) }
+            async fn ValidateSessionInput(&self, Context: Option<&SessionContext>, Input: &Value) -> Result<()> {
+                let Context = Context.ok_or_else(|| InvalidInput("Media analysis requires a Session"))?;
+                let Source = self.Reader().Describe(&Context.SessionId, ArtifactId(Input)?).await?;
+                crate::Media::Require(&Source, Self::Media)
             }
-            async fn invoke(&self, context: &SessionContext, binding: &ResolvedCapability, _callId: &str, input: &Value)
+            async fn Invoke(&self, Context: &SessionContext, Binding: &ResolvedCapability, _CallId: &str, Input: &Value)
                 -> Result<CapabilityOutput> {
-                attach(self, context, binding, input).await
+                Attach(self, Context, Binding, Input).await
             }
         }
     };
 }
 
-attachmentChatDriver!(VllmVision);
-attachmentChatDriver!(QwenAsr);
+AttachmentChatDriver!(VllmVision);
+AttachmentChatDriver!(QwenAsr);

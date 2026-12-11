@@ -1,373 +1,385 @@
 use super::*;
-use ArmillaryCore::Gateway::{GatewayConfigurationStore, Kinds, Selection::modelKey, Snapshot::*};
-use ArmillaryGateway::{RouteSelector, resolveRoute};
+use ArmillaryCore::Gateway::{GatewayConfigurationStore, Kinds, Selection::ModelKey, Snapshot::*};
+use ArmillaryGateway::{ResolveRoute, RouteSelector};
 
 /// Makes `route` the primary model of a Session: the Recipe's mapping for its
 /// primary binding is replaced by the chosen Route.
-pub(crate) fn choosePrimaryRoute(snapshot: &mut SessionSnapshot, route: &VersionRef) {
-    let Some(primary) = snapshot.recipe.modelBinding.clone() else {
+pub(crate) fn ChoosePrimaryRoute(Snapshot: &mut SessionSnapshot, Route: &VersionRef) {
+    let Some(Primary) = Snapshot.Recipe.ModelBinding.clone() else {
         return;
     };
-    let mut routes: Vec<_> = snapshot
-        .recipe
-        .modelRoutes
+    let mut Routes: Vec<_> = Snapshot
+        .Recipe
+        .ModelRoutes
         .take()
         .into_iter()
         .flatten()
         .collect();
-    routes.retain(|mapping| mapping.modelBinding != primary);
-    routes.push(GatewayModelRouteBinding {
-        modelBinding: primary,
-        route: route.clone(),
+    Routes.retain(|Mapping| Mapping.ModelBinding != Primary);
+    Routes.push(GatewayModelRouteBinding {
+        ModelBinding: Primary,
+        Route: Route.clone(),
     });
-    snapshot.recipe.modelRoutes = Some(routes);
+    Snapshot.Recipe.ModelRoutes = Some(Routes);
 }
 
 /// Model routes a Recipe maps; a Recipe that maps none pins none.
-fn recipeRoutes(recipe: &AgentRecipe) -> &[GatewayModelRouteBinding] {
-    recipe.modelRoutes.as_deref().unwrap_or(&[])
+fn RecipeRoutes(Recipe: &AgentRecipe) -> &[GatewayModelRouteBinding] {
+    Recipe.ModelRoutes.as_deref().unwrap_or(&[])
 }
 
 impl Host {
     /// Resolves a client's model choice, `name` or `name@revision`, against
     /// the Routes the Agent Recipe offers.
-    pub(crate) async fn selectableRoute(
+    pub(crate) async fn SelectableRoute(
         &self,
-        recipe: &AgentRecipe,
-        model: &str,
+        Recipe: &AgentRecipe,
+        Model: &str,
     ) -> Result<VersionRef> {
-        let refused = || {
-            Fault::new(
-                "session.modelNotSelectable",
+        let Refused = || {
+            Fault::New(
+                "Session.ModelNotSelectable",
                 "The Agent Recipe does not offer this model",
             )
-            .param("model", model)
+            .Param("Model", Model)
         };
-        let offered = crate::RecipeCatalog::offeredRoutes(recipe);
-        let (name, revision) = match model.split_once('@') {
-            Some((name, revision)) => (name, Some(revision.parse::<u64>().map_err(|_| refused())?)),
-            None => (model, None),
+        let Offered = crate::RecipeCatalog::OfferedRoutes(Recipe);
+        let (Name, Revision) = match Model.split_once('@') {
+            Some((Name, Revision)) => (Name, Some(Revision.parse::<u64>().map_err(|_| Refused())?)),
+            None => (Model, None),
         };
-        let named = resolveRoute(
-            &self.store,
-            Some(RouteSelector::Name(name)),
-            "session",
+        let Named = ResolveRoute(
+            &self.Store,
+            Some(RouteSelector::Name(Name)),
+            "Session",
             None,
         )
         .await
-        .map_err(|_| refused())?
-        .route;
-        if !offered.contains(&named.id) {
-            return Err(refused());
+        .map_err(|_| Refused())?
+        .Route;
+        if !Offered.contains(&Named.Id) {
+            return Err(Refused());
         }
-        let route = match revision {
-            Some(revision) => {
-                let pinned = version(&named.id, revision);
-                resolveRoute(
-                    &self.store,
-                    Some(RouteSelector::Revision(&pinned)),
-                    "session",
+        let Route = match Revision {
+            Some(Revision) => {
+                let Pinned = Version(&Named.Id, Revision);
+                ResolveRoute(
+                    &self.Store,
+                    Some(RouteSelector::Revision(&Pinned)),
+                    "Session",
                     None,
                 )
                 .await
-                .map_err(|_| refused())?
-                .route
+                .map_err(|_| Refused())?
+                .Route
             }
-            None => named,
+            None => Named,
         };
-        Ok(version(&route.id, route.revision))
+        Ok(Version(&Route.Id, Route.Revision))
     }
 
-    pub(crate) async fn restoreModelRoutes(
+    pub(crate) async fn RestoreModelRoutes(
         &self,
-        original: &SessionSnapshot,
-        resolved: &mut SessionSnapshot,
+        Original: &SessionSnapshot,
+        Resolved: &mut SessionSnapshot,
     ) -> Result<()> {
-        for route in original
-            .gatewayRoutes
+        for Route in Original
+            .GatewayRoutes
             .iter()
-            .flat_map(|routes| routes.values())
+            .flat_map(|Routes| Routes.values())
         {
-            self.store.validateGatewayRouteSnapshot(route).await?;
+            self.Store.ValidateGatewayRouteSnapshot(Route).await?;
         }
-        if let Some(route) = &original.summaryRoute {
-            self.store.validateGatewayRouteSnapshot(route).await?;
+        if let Some(Route) = &Original.SummaryRoute {
+            self.Store.ValidateGatewayRouteSnapshot(Route).await?;
         }
-        resolved.gatewayRoutes = original.gatewayRoutes.clone();
-        resolved.summaryRoute = original.summaryRoute.clone();
-        resolved.modelSelectors = original.modelSelectors.clone();
+        Resolved.GatewayRoutes = Original.GatewayRoutes.clone();
+        Resolved.SummaryRoute = Original.SummaryRoute.clone();
+        Resolved.ModelSelectors = Original.ModelSelectors.clone();
         Ok(())
     }
 
-    pub(crate) async fn pinModelRoutes(&self, snapshot: &mut SessionSnapshot) -> Result<()> {
-        let mut routes = BTreeMap::new();
-        for mapping in recipeRoutes(&snapshot.recipe) {
-            let route = resolveRoute(
-                &self.store,
-                Some(RouteSelector::Revision(&mapping.route)),
-                "session",
+    pub(crate) async fn PinModelRoutes(&self, Snapshot: &mut SessionSnapshot) -> Result<()> {
+        let mut Routes = BTreeMap::new();
+        for Mapping in RecipeRoutes(&Snapshot.Recipe) {
+            let Route = ResolveRoute(
+                &self.Store,
+                Some(RouteSelector::Revision(&Mapping.Route)),
+                "Session",
                 None,
             )
             .await?
-            .route;
-            if routes
+            .Route;
+            if Routes
                 .insert(
-                    modelKey(&mapping.modelBinding),
-                    self.freezeRoute(route).await?,
+                    ModelKey(&Mapping.ModelBinding),
+                    self.FreezeRoute(Route).await?,
                 )
                 .is_some()
             {
-                return Err(Fault::new(
-                    "gateway.modelRoute",
+                return Err(Fault::New(
+                    "Gateway.ModelRoute",
                     "A model binding can have only one route",
                 ));
             }
         }
-        snapshot.gatewayRoutes = (!routes.is_empty()).then_some(routes);
-        snapshot.summaryRoute = match snapshot
-            .recipe
-            .compaction
+        Snapshot.GatewayRoutes = (!Routes.is_empty()).then_some(Routes);
+        Snapshot.SummaryRoute = match Snapshot
+            .Recipe
+            .Compaction
             .as_ref()
-            .and_then(|policy| policy.summaryRoute.clone())
+            .and_then(|Policy| Policy.SummaryRoute.clone())
         {
-            Some(reference) => Some(self.freezeSummaryRoute(&reference).await?),
+            Some(Reference) => Some(self.FreezeSummaryRoute(&Reference).await?),
             None => None,
         };
-        self.validateModelRoutes(snapshot)
+        self.ValidateModelRoutes(Snapshot)
     }
 
     /// The compaction policy's summary Route, frozen and checked: every candidate writes text.
-    pub(crate) async fn freezeSummaryRoute(
+    pub(crate) async fn FreezeSummaryRoute(
         &self,
-        reference: &VersionRef,
+        Reference: &VersionRef,
     ) -> Result<GatewayRouteSnapshot> {
-        let route = resolveRoute(
-            &self.store,
-            Some(RouteSelector::Revision(reference)),
-            "session",
+        let Route = ResolveRoute(
+            &self.Store,
+            Some(RouteSelector::Revision(Reference)),
+            "Session",
             None,
         )
         .await?
-        .route;
-        let frozen = self.freezeRoute(route).await?;
-        self.checkSummaryRoute(&frozen)?;
-        Ok(frozen)
+        .Route;
+        let Frozen = self.FreezeRoute(Route).await?;
+        self.CheckSummaryRoute(&Frozen)?;
+        Ok(Frozen)
     }
-    fn checkSummaryRoute(&self, frozen: &GatewayRouteSnapshot) -> Result<()> {
-        for target in &frozen.targets {
-            let GatewayFrozenTarget::Model(target) = target else {
-                return Err(Fault::new(
-                    "compaction.summaryRoute",
+    fn CheckSummaryRoute(&self, Frozen: &GatewayRouteSnapshot) -> Result<()> {
+        for Target in &Frozen.Targets {
+            let GatewayFrozenTarget::Model(Target) = Target else {
+                return Err(Fault::New(
+                    "Compaction.SummaryRoute",
                     "A summary Route selects only models",
                 ));
             };
-            self.driver
-                .validateBinding(&target.model.instance, &target.model.binding)?;
-            if !target
-                .model
-                .binding
-                .capabilities
+            self.Driver
+                .ValidateBinding(&Target.Model.Instance, &Target.Model.Binding)?;
+            if !Target
+                .Model
+                .Binding
+                .Capabilities
                 .iter()
-                .any(|capability| capability == "chat")
+                .any(|Capability| Capability == "Chat")
             {
-                return Err(Fault::new(
-                    "compaction.summaryRoute",
+                return Err(Fault::New(
+                    "Compaction.SummaryRoute",
                     "Every candidate of a summary Route writes text",
                 )
-                .param("binding", target.model.binding.id.as_str()));
+                .Param("Binding", Target.Model.Binding.Id.as_str()));
             }
         }
         Ok(())
     }
     /// A Route with its policy and every model candidate resolved to the
     /// published revisions they name.
-    pub(crate) async fn freezeRoute(&self, route: GatewayRoute) -> Result<GatewayRouteSnapshot> {
-        let GatewayConfiguration::Policies(policy) = self
-            .store
-            .gatewayConfiguration(Kinds::POLICIES, &route.policy)
+    pub(crate) async fn FreezeRoute(&self, Route: GatewayRoute) -> Result<GatewayRouteSnapshot> {
+        // A listed route names its policy and candidates by ID; the snapshot
+        // holds the revisions they resolve to.
+        let GatewayConfiguration::Routes(GatewayRouteConfig { Value: Route, .. }) = self
+            .Store
+            .PinnedGateway(GatewayConfiguration::Routes(GatewayRouteConfig {
+                Kind: Kinds::Routes.into(),
+                Value: Route,
+            }))
             .await?
         else {
-            return Err(Fault::new("gateway.invalid", "Expected route policy"));
+            return Err(Fault::New(
+                "Gateway.Invalid",
+                "Expected route configuration",
+            ));
         };
-        let mut targets = Vec::new();
-        for candidate in &route.candidates {
-            let GatewayTargetRef::Model(reference) = &candidate.target else {
-                return Err(Fault::new(
-                    "gateway.modelRoute",
+        let GatewayConfiguration::Policies(Policy) = self
+            .Store
+            .GatewayConfiguration(Kinds::Policies, &Route.Policy)
+            .await?
+        else {
+            return Err(Fault::New("Gateway.Invalid", "Expected route policy"));
+        };
+        let mut Targets = Vec::new();
+        for Candidate in &Route.Candidates {
+            let GatewayTargetRef::Model(Reference) = &Candidate.Target else {
+                return Err(Fault::New(
+                    "Gateway.ModelRoute",
                     "Model routes must contain only models",
                 ));
             };
-            let binding: ModelBinding = serde_json::from_value(
-                self.store
-                    .config(
-                        "bindings",
-                        &reference.reference.id,
-                        reference.reference.revision,
-                    )
+            let Binding: ModelBinding = serde_json::from_value(
+                // The frozen binding names the instance revision it resolved to.
+                self.Store
+                    .ResolvedConfig("Bindings", &Reference.Reference)
                     .await?,
             )
-            .map_err(|error| Fault::new("gateway.invalid", error.to_string()))?;
-            let instance: BackendInstance = ArmillaryCore::Configuration::bindingInstance(
+            .map_err(|Error| Fault::New("Gateway.Invalid", Error.to_string()))?;
+            let Instance: BackendInstance = ArmillaryCore::Configuration::BindingInstance(
                 serde_json::from_value(
-                    self.store
-                        .storedConfig("instances", &binding.instance.id, binding.instance.revision)
+                    self.Store
+                        .StoredConfig("Instances", &Binding.Instance.Id, Binding.Instance.Revision)
                         .await?,
                 )
-                .map_err(|error| Fault::new("gateway.invalid", error.to_string()))?,
-                binding.driver.as_ref(),
+                .map_err(|Error| Fault::New("Gateway.Invalid", Error.to_string()))?,
+                Binding.Driver.as_ref(),
             );
-            let instancePolicy = self
-                .store
-                .gatewayInstancePolicy(&binding.instance)
+            let InstancePolicy = self
+                .Store
+                .GatewayInstancePolicy(&Binding.Instance)
                 .await?
                 .ok_or_else(|| {
-                    Fault::new(
-                        "gateway.instanceUnclassified",
+                    Fault::New(
+                        "Gateway.InstanceUnclassified",
                         "Routed instances require an explicit instance policy",
                     )
                 })?;
-            targets.push(GatewayFrozenTarget::Model(GatewayFrozenModelTarget {
-                kind: "model".into(),
-                id: candidate.id.clone(),
-                driverDigest: self.driver.implementationDigest(&instance.driver)?.into(),
-                model: ResolvedModel { binding, instance },
-                instancePolicy,
+            Targets.push(GatewayFrozenTarget::Model(GatewayFrozenModelTarget {
+                Kind: "Model".into(),
+                Id: Candidate.Id.clone(),
+                DriverDigest: self.Driver.ImplementationDigest(&Instance.Driver)?.into(),
+                Model: ResolvedModel { Binding, Instance },
+                InstancePolicy,
             }));
         }
-        let snapshot = GatewayRouteSnapshot {
-            route,
-            policy: policy.value,
-            targets,
+        let Snapshot = GatewayRouteSnapshot {
+            Route,
+            Policy: Policy.Value,
+            Targets,
         };
-        validateSnapshot(&snapshot)?;
-        Ok(snapshot)
+        ValidateSnapshot(&Snapshot)?;
+        Ok(Snapshot)
     }
 
-    pub(super) fn validateModelRoutes(&self, snapshot: &SessionSnapshot) -> Result<()> {
-        let summary = snapshot
-            .recipe
-            .compaction
+    pub(super) fn ValidateModelRoutes(&self, Snapshot: &SessionSnapshot) -> Result<()> {
+        let Summary = Snapshot
+            .Recipe
+            .Compaction
             .as_ref()
-            .and_then(|policy| policy.summaryRoute.as_ref());
-        match (summary, &snapshot.summaryRoute) {
+            .and_then(|Policy| Policy.SummaryRoute.as_ref());
+        match (Summary, &Snapshot.SummaryRoute) {
             (None, None) => {}
-            (Some(reference), Some(frozen))
-                if version(&frozen.route.id, frozen.route.revision) == *reference =>
+            (Some(Reference), Some(Frozen))
+                if Version(&Frozen.Route.Id, Frozen.Route.Revision) == *Reference =>
             {
-                validateSnapshot(frozen)?;
-                self.checkSummaryRoute(frozen)?;
+                ValidateSnapshot(Frozen)?;
+                self.CheckSummaryRoute(Frozen)?;
             }
             _ => {
-                return Err(Fault::new(
-                    "compaction.summaryRoute",
+                return Err(Fault::New(
+                    "Compaction.SummaryRoute",
                     "Frozen summary Route differs from the recipe revision",
                 ));
             }
         }
-        let mut anchors = vec![version(&snapshot.binding.id, snapshot.binding.revision)];
-        for model in snapshot
-            .modelBindings
+        let mut Anchors = vec![Version(&Snapshot.Binding.Id, Snapshot.Binding.Revision)];
+        for Model in Snapshot
+            .ModelBindings
             .iter()
-            .flat_map(|modelBinding| modelBinding.values())
+            .flat_map(|ModelBinding| ModelBinding.values())
         {
-            anchors.push(version(&model.binding.id, model.binding.revision));
+            Anchors.push(Version(&Model.Binding.Id, Model.Binding.Revision));
         }
-        for definition in snapshot
-            .agentDefinitions
+        for Definition in Snapshot
+            .AgentDefinitions
             .iter()
-            .flat_map(|definitions| definitions.values())
+            .flat_map(|Definitions| Definitions.values())
         {
-            anchors.push(version(
-                &definition.model.binding.id,
-                definition.model.binding.revision,
+            Anchors.push(Version(
+                &Definition.Model.Binding.Id,
+                Definition.Model.Binding.Revision,
             ));
         }
-        let mappings = recipeRoutes(&snapshot.recipe);
-        for anchor in &anchors {
-            if !mappings
+        let Mappings = RecipeRoutes(&Snapshot.Recipe);
+        for Anchor in &Anchors {
+            if !Mappings
                 .iter()
-                .any(|mapping| mapping.modelBinding == *anchor)
+                .any(|Mapping| Mapping.ModelBinding == *Anchor)
             {
-                return Err(Fault::new(
-                    "gateway.modelRoute",
+                return Err(Fault::New(
+                    "Gateway.ModelRoute",
                     "Select a configured route for every recipe, agent and workflow model",
                 )
-                .param("binding", anchor.id.as_str()));
+                .Param("Binding", Anchor.Id.as_str()));
             }
         }
-        for source in ArmillaryCore::ModelResults::Selectors::sources(snapshot)?.values() {
-            if let Some(ModelCandidateSelection::Model(selector)) = source
-                .recipe
+        for Source in ArmillaryCore::ModelResults::Selectors::Sources(Snapshot)?.values() {
+            if let Some(ModelCandidateSelection::Model(Selector)) = Source
+                .Recipe
                 .as_ref()
-                .and_then(|r| r.candidateSelection.as_ref())
+                .and_then(|R| R.CandidateSelection.as_ref())
             {
-                anchors.push(selector.binding.clone());
+                Anchors.push(Selector.Binding.clone());
             }
         }
-        if snapshot
-            .gatewayRoutes
+        if Snapshot
+            .GatewayRoutes
             .as_ref()
-            .map_or(0, |routes| routes.len())
-            != mappings.len()
+            .map_or(0, |Routes| Routes.len())
+            != Mappings.len()
         {
-            return Err(Fault::new(
-                "gateway.modelRoute",
+            return Err(Fault::New(
+                "Gateway.ModelRoute",
                 "Frozen routes do not match the recipe",
             ));
         }
-        let mut seen = std::collections::BTreeSet::new();
-        for mapping in mappings {
-            let key = modelKey(&mapping.modelBinding);
-            if !anchors.contains(&mapping.modelBinding) || !seen.insert(key.clone()) {
-                return Err(Fault::new(
-                    "gateway.modelRoute",
+        let mut Seen = std::collections::BTreeSet::new();
+        for Mapping in Mappings {
+            let Key = ModelKey(&Mapping.ModelBinding);
+            if !Anchors.contains(&Mapping.ModelBinding) || !Seen.insert(Key.clone()) {
+                return Err(Fault::New(
+                    "Gateway.ModelRoute",
                     "Route anchor must uniquely name a model in this Session",
                 ));
             }
-            let frozen = snapshot
-                .gatewayRoutes
+            let Frozen = Snapshot
+                .GatewayRoutes
                 .as_ref()
-                .and_then(|routes| routes.get(&key))
-                .ok_or_else(|| Fault::new("gateway.modelRoute", "Frozen model route is missing"))?;
-            validateSnapshot(frozen)?;
-            if version(&frozen.route.id, frozen.route.revision) != mapping.route {
-                return Err(Fault::new(
-                    "gateway.modelRoute",
+                .and_then(|Routes| Routes.get(&Key))
+                .ok_or_else(|| Fault::New("Gateway.ModelRoute", "Frozen model route is missing"))?;
+            ValidateSnapshot(Frozen)?;
+            if Version(&Frozen.Route.Id, Frozen.Route.Revision) != Mapping.Route {
+                return Err(Fault::New(
+                    "Gateway.ModelRoute",
                     "Frozen route differs from the recipe revision",
                 ));
             }
-            for target in &frozen.targets {
-                let GatewayFrozenTarget::Model(target) = target else {
-                    return Err(Fault::new(
-                        "gateway.modelRoute",
+            for Target in &Frozen.Targets {
+                let GatewayFrozenTarget::Model(Target) = Target else {
+                    return Err(Fault::New(
+                        "Gateway.ModelRoute",
                         "Session route contains a non-model target",
                     ));
                 };
-                self.driver
-                    .validateBinding(&target.model.instance, &target.model.binding)?;
-                if !target
-                    .model
-                    .binding
-                    .capabilities
+                self.Driver
+                    .ValidateBinding(&Target.Model.Instance, &Target.Model.Binding)?;
+                if !Target
+                    .Model
+                    .Binding
+                    .Capabilities
                     .iter()
-                    .any(|capability| capability == "chat")
+                    .any(|Capability| Capability == "Chat")
                     || self
-                        .driver
-                        .implementationDigest(&target.model.instance.driver)?
-                        != target.driverDigest
+                        .Driver
+                        .ImplementationDigest(&Target.Model.Instance.Driver)?
+                        != Target.DriverDigest
                 {
-                    return Err(Fault::new(
-                        "gateway.modelRoute",
+                    return Err(Fault::New(
+                        "Gateway.ModelRoute",
                         "Candidate capability or driver implementation changed",
                     ));
                 }
                 // Automatic/main compaction belongs to Deferent. Auxiliary and
                 // delegated loops keep their own budgets, not this window policy.
-                if mapping.modelBinding == anchors[0] {
-                    let mut candidate = snapshot.clone();
-                    candidate.binding = target.model.binding.clone();
-                    candidate.instance = target.model.instance.clone();
-                    ArmillaryCore::Compaction::validatePolicy(&candidate)?;
+                if Mapping.ModelBinding == Anchors[0] {
+                    let mut Candidate = Snapshot.clone();
+                    Candidate.Binding = Target.Model.Binding.clone();
+                    Candidate.Instance = Target.Model.Instance.clone();
+                    ArmillaryCore::Compaction::ValidatePolicy(&Candidate)?;
                 }
             }
         }

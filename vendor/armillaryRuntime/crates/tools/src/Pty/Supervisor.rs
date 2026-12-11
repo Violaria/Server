@@ -12,197 +12,197 @@ use tokio::{
     sync::Semaphore,
 };
 
-pub(super) const SOCKET: &str = "supervisor.sock";
-const VERSION: &str = "1";
+pub(super) const Socket: &str = "supervisor.sock";
+const Version: &str = "1";
 
 /// Serve spawn requests for holders under `root` until the process is stopped.
-pub async fn supervise(root: PathBuf) -> Result<()> {
-    if !root.is_absolute() {
-        return Err(fault("pty.config"));
+pub async fn Supervise(Root: PathBuf) -> Result<()> {
+    if !Root.is_absolute() {
+        return Err(Fault("Pty.Config"));
     }
-    let (opened, listener, own) = {
-        let root = root.clone();
+    let (Opened, Listener, Own) = {
+        let Root = Root.clone();
         tokio::task::spawn_blocking(move || {
-            match std::fs::DirBuilder::new().mode(0o700).create(&root) {
+            match std::fs::DirBuilder::new().mode(0o700).create(&Root) {
                 Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(_) => return Err(fault("pty.endpoint")),
+                Err(Error) if Error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(_) => return Err(Fault("Pty.Endpoint")),
             }
-            let opened = Directory::open(&root)?;
+            let Opened = Directory::Open(&Root)?;
             // A socket left by a stopped supervisor refuses connections; a live one answers.
-            if std::os::unix::net::UnixStream::connect(opened.address(SOCKET)).is_ok() {
-                return Err(fault("pty.endpoint"));
+            if std::os::unix::net::UnixStream::connect(Opened.Address(Socket)).is_ok() {
+                return Err(Fault("Pty.Endpoint"));
             }
-            opened.discard(SOCKET)?;
-            let listener = opened.bind(SOCKET)?;
-            let own = digest(&std::fs::read("/proc/self/exe").map_err(|_| fault("pty.config"))?);
-            Ok((opened, listener, own))
+            Opened.Discard(Socket)?;
+            let Listener = Opened.Bind(Socket)?;
+            let Own = Digest(&std::fs::read("/proc/self/exe").map_err(|_| Fault("Pty.Config"))?);
+            Ok((Opened, Listener, Own))
         })
         .await
-        .map_err(|_| fault("pty.task"))??
+        .map_err(|_| Fault("Pty.Task"))??
     };
-    let _root = opened;
-    let listener = UnixListener::from_std(listener).map_err(|_| fault("pty.endpoint"))?;
-    let shared = Arc::new(Supervisor {
-        root,
-        own,
-        holders: Arc::new(Semaphore::new(LimitPtySupervisedHolders as usize)),
+    let _Root = Opened;
+    let Listener = UnixListener::from_std(Listener).map_err(|_| Fault("Pty.Endpoint"))?;
+    let Shared = Arc::new(Supervisor {
+        Root,
+        Own,
+        Holders: Arc::new(Semaphore::new(LimitPtySupervisedHolders as usize)),
     });
-    let connections = Arc::new(Semaphore::new(LimitPtyConnections as usize));
+    let Connections = Arc::new(Semaphore::new(LimitPtyConnections as usize));
     loop {
-        let (mut stream, _) = listener
+        let (mut Stream, _) = Listener
             .accept()
             .await
-            .map_err(|_| fault("pty.transport"))?;
-        if stream
+            .map_err(|_| Fault("Pty.Transport"))?;
+        if Stream
             .peer_cred()
-            .map_err(|_| fault("pty.transport"))?
+            .map_err(|_| Fault("Pty.Transport"))?
             .uid()
             != rustix::process::getuid().as_raw()
         {
             continue;
         }
-        let Ok(permit) = connections.clone().try_acquire_owned() else {
+        let Ok(Permit) = Connections.clone().try_acquire_owned() else {
             continue;
         };
-        let shared = shared.clone();
+        let Shared = Shared.clone();
         tokio::spawn(async move {
-            let _permit = permit;
-            let reply =
-                match Transport::read::<PtySpawnRequest>(&mut stream, "PtySpawnRequest").await {
-                    Ok(request) => shared.spawn(request).await,
-                    Err(error) => Err(error),
+            let _Permit = Permit;
+            let Reply =
+                match Transport::Read::<PtySpawnRequest>(&mut Stream, "PtySpawnRequest").await {
+                    Ok(Request) => Shared.Spawn(Request).await,
+                    Err(Error) => Err(Error),
                 };
-            let reply = match reply {
+            let Reply = match Reply {
                 Ok(()) => PtySpawnReply::Ready(PtySpawnReady {
-                    kind: "ready".into(),
+                    Kind: "Ready".into(),
                 }),
-                Err(error) => PtySpawnReply::Error(PtyErrorReply {
-                    kind: "error".into(),
-                    code: error.code,
+                Err(Error) => PtySpawnReply::Error(PtyErrorReply {
+                    Kind: "Error".into(),
+                    Code: Error.Code,
                 }),
             };
             // A lost reply leaves a ready holder observable through its binding.
-            if let Err(error) = Transport::write(&mut stream, &reply).await {
-                eprintln!("PTY spawn reply was not delivered: {}", error.code);
+            if let Err(Error) = Transport::Write(&mut Stream, &Reply).await {
+                eprintln!("PTY spawn reply was not delivered: {}", Error.Code);
             }
         });
     }
 }
 
 struct Supervisor {
-    root: PathBuf,
-    own: String,
-    holders: Arc<Semaphore>,
+    Root: PathBuf,
+    Own: String,
+    Holders: Arc<Semaphore>,
 }
 
 impl Supervisor {
-    async fn spawn(&self, request: PtySpawnRequest) -> Result<()> {
-        if request.version != VERSION {
-            return Err(fault("pty.request"));
+    async fn Spawn(&self, Request: PtySpawnRequest) -> Result<()> {
+        if Request.Version != Version {
+            return Err(Fault("Pty.Request"));
         }
-        if request.holderSha256 != self.own {
-            return Err(fault("pty.holderChanged"));
+        if Request.HolderSha256 != self.Own {
+            return Err(Fault("Pty.HolderChanged"));
         }
-        let bytes = serde_json::to_vec(&request.launch).map_err(|_| fault("pty.config"))?;
-        let launch = PtyLaunchConfig::decode(&bytes)?;
-        if launch.jobId != request.name {
-            return Err(fault("pty.identity"));
+        let Bytes = serde_json::to_vec(&Request.Launch).map_err(|_| Fault("Pty.Config"))?;
+        let Launch = PtyLaunchConfig::Decode(&Bytes)?;
+        if Launch.JobId != Request.Name {
+            return Err(Fault("Pty.Identity"));
         }
-        let permit = self
-            .holders
+        let Permit = self
+            .Holders
             .clone()
             .try_acquire_owned()
-            .map_err(|_| fault("pty.capacity"))?;
-        let mut child = tokio::process::Command::new("/proc/self/exe")
+            .map_err(|_| Fault("Pty.Capacity"))?;
+        let mut Child = tokio::process::Command::new("/proc/self/exe")
             .arg("--directory")
-            .arg(self.root.join(&request.name))
+            .arg(self.Root.join(&Request.Name))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|_| fault("pty.spawn"))?;
-        let started = ready(&mut child, &bytes).await;
-        if let Err(error) = started {
-            if let Err(stop) = child.kill().await {
+            .map_err(|_| Fault("Pty.Spawn"))?;
+        let Started = Ready(&mut Child, &Bytes).await;
+        if let Err(Error) = Started {
+            if let Err(Stop) = Child.kill().await {
                 eprintln!(
                     "PTY holder that failed to start was not stopped: {}",
-                    stop.kind()
+                    Stop.kind()
                 );
             }
-            return Err(error);
+            return Err(Error);
         }
         tokio::spawn(async move {
-            let _permit = permit;
-            if let Err(error) = child.wait().await {
-                eprintln!("PTY holder was not reaped: {}", error.kind());
+            let _Permit = Permit;
+            if let Err(Error) = Child.wait().await {
+                eprintln!("PTY holder was not reaped: {}", Error.kind());
             }
         });
         Ok(())
     }
 }
 
-async fn ready(child: &mut tokio::process::Child, launch: &[u8]) -> Result<()> {
-    let mut input = child.stdin.take().ok_or_else(|| fault("pty.spawn"))?;
-    let mut output = child.stdout.take().ok_or_else(|| fault("pty.spawn"))?;
-    tokio::time::timeout(super::HOLDER_STARTUP, async {
-        input
-            .write_all(launch)
+async fn Ready(Child: &mut tokio::process::Child, Launch: &[u8]) -> Result<()> {
+    let mut Input = Child.stdin.take().ok_or_else(|| Fault("Pty.Spawn"))?;
+    let mut Output = Child.stdout.take().ok_or_else(|| Fault("Pty.Spawn"))?;
+    tokio::time::timeout(super::HolderStartup, async {
+        Input
+            .write_all(Launch)
             .await
-            .map_err(|_| fault("pty.transport"))?;
-        drop(input);
-        let mut ready = [0; 6];
-        output
-            .read_exact(&mut ready)
+            .map_err(|_| Fault("Pty.Transport"))?;
+        drop(Input);
+        let mut Ready = [0; 6];
+        Output
+            .read_exact(&mut Ready)
             .await
-            .map_err(|_| fault("pty.spawn"))?;
-        if &ready != b"ready\n" {
-            return Err(fault("pty.spawn"));
+            .map_err(|_| Fault("Pty.Spawn"))?;
+        if &Ready != b"ready\n" {
+            return Err(Fault("Pty.Spawn"));
         }
         Ok(())
     })
     .await
-    .map_err(|_| fault("pty.timeout"))?
+    .map_err(|_| Fault("Pty.Timeout"))?
 }
 
 /// Ask the supervisor in `root` to start the holder for `launch`.
-pub(super) async fn request(
-    root: &Path,
-    holderSha256: &str,
-    name: &str,
-    launch: &PtyLaunchConfig,
+pub(super) async fn Request(
+    Root: &Path,
+    HolderSha256: &str,
+    Name: &str,
+    Launch: &PtyLaunchConfig,
 ) -> Result<()> {
-    let value = serde_json::to_value(launch).map_err(|_| fault("pty.config"))?;
-    let launch = match value {
-        serde_json::Value::Object(map) => map.into_iter().collect(),
-        _ => return Err(fault("pty.config")),
+    let Value = serde_json::to_value(Launch).map_err(|_| Fault("Pty.Config"))?;
+    let Launch = match Value {
+        serde_json::Value::Object(Map) => Map.into_iter().collect(),
+        _ => return Err(Fault("Pty.Config")),
     };
-    let request = PtySpawnRequest {
-        version: VERSION.into(),
-        holderSha256: holderSha256.into(),
-        name: name.into(),
-        launch,
+    let Request = PtySpawnRequest {
+        Version: Version.into(),
+        HolderSha256: HolderSha256.into(),
+        Name: Name.into(),
+        Launch,
     };
-    if serde_json::to_vec(&request)
-        .map_err(|_| fault("pty.config"))?
+    if serde_json::to_vec(&Request)
+        .map_err(|_| Fault("Pty.Config"))?
         .len()
         > LimitPtyFrameBytes as usize
     {
-        return Err(fault("pty.frame"));
+        return Err(Fault("Pty.Frame"));
     }
-    let mut stream = super::Endpoint::connect(root, SOCKET)
+    let mut Stream = super::Endpoint::Connect(Root, Socket)
         .await
-        .map_err(|_| fault("pty.supervisor"))?;
-    Transport::write(&mut stream, &request).await?;
+        .map_err(|_| Fault("Pty.Supervisor"))?;
+    Transport::Write(&mut Stream, &Request).await?;
     // Allow the holder startup budget plus the bounded request and reply.
-    match Transport::within::<PtySpawnReply>(
-        &mut stream,
+    match Transport::Within::<PtySpawnReply>(
+        &mut Stream,
         "PtySpawnReply",
-        super::HOLDER_STARTUP + Duration::from_millis(2 * LimitPtyRequestMilliseconds),
+        super::HolderStartup + Duration::from_millis(2 * LimitPtyRequestMilliseconds),
     )
     .await?
     {
         PtySpawnReply::Ready(_) => Ok(()),
-        PtySpawnReply::Error(reply) => Err(fault(&reply.code)),
+        PtySpawnReply::Error(Reply) => Err(Fault(&Reply.Code)),
     }
 }

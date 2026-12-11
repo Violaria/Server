@@ -4,128 +4,128 @@ mod Tools;
 pub(crate) use Tools::CronTools;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct SessionCronConfig {
-    pub descriptions: BTreeMap<String, String>,
+    pub Descriptions: BTreeMap<String, String>,
 }
 impl SessionCronConfig {
-    pub fn validate(&self) -> Result<()> {
-        let names = ["CronCreate", "CronList", "CronDelete"];
-        if self.descriptions.len() != 3
-            || names.iter().any(|name| {
-                self.descriptions.get(*name).is_none_or(|value| {
-                    value.trim().is_empty() || value.len() > crate::Limits::DESCRIPTION_BYTES
+    pub fn Validate(&self) -> Result<()> {
+        let Names = ["CronCreate", "CronList", "CronDelete"];
+        if self.Descriptions.len() != 3
+            || Names.iter().any(|Name| {
+                self.Descriptions.get(*Name).is_none_or(|Value| {
+                    Value.trim().is_empty() || Value.len() > crate::Limits::DescriptionBytes
                 })
             })
         {
-            return Err(Fault::new(
-                "cron.config",
+            return Err(Fault::New(
+                "Cron.Config",
                 "Configure bounded descriptions for CronCreate, CronList and CronDelete",
             ));
         }
         Ok(())
     }
 }
-fn nowMs() -> Result<u64> {
-    super::Triggers::nowMs()
+fn NowMs() -> Result<u64> {
+    super::Triggers::NowMs()
 }
 impl Host {
-    pub async fn crons(&self, caller: &Caller, session: &str) -> Result<SessionCronList> {
-        self.reach(caller, session).await?;
-        self.store.crons(session).await
+    pub async fn Crons(&self, Caller: &Caller, Session: &str) -> Result<SessionCronList> {
+        self.Reach(Caller, Session).await?;
+        self.Store.Crons(Session).await
     }
-    pub async fn cron(
+    pub async fn Cron(
         &self,
-        caller: &Caller,
-        session: &str,
-        task: &str,
+        Caller: &Caller,
+        Session: &str,
+        Task: &str,
     ) -> Result<SessionCronView> {
-        self.reach(caller, session).await?;
-        self.store.cron(session, task).await
+        self.Reach(Caller, Session).await?;
+        self.Store.Cron(Session, Task).await
     }
-    pub async fn createCron(
+    pub async fn CreateCron(
         &self,
-        caller: &Caller,
-        session: &str,
-        key: &str,
-        request: SessionCronRequest,
+        Caller: &Caller,
+        Session: &str,
+        Key: &str,
+        Request: SessionCronRequest,
     ) -> Result<SessionCronView> {
-        self.reach(caller, session).await?;
-        if key.starts_with("tool:") {
-            return Err(Fault::new(
-                "idempotency.reserved",
+        self.Reach(Caller, Session).await?;
+        if Key.starts_with("tool:") {
+            return Err(Fault::New(
+                "Idempotency.Reserved",
                 "Tool submission keys are reserved",
             ));
         }
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Host is stopping"));
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Host is stopping"));
         }
         // Confirm an uncertain original receipt even if configuration was disabled afterward.
-        if let Some(view) = self.store.lookupCron(session, key, &request).await? {
-            return Ok(view);
+        if let Some(View) = self.Store.LookupCron(Session, Key, &Request).await? {
+            return Ok(View);
         }
-        if self.config.sessionCron.is_none() {
-            return Err(Fault::new(
-                "cron.unavailable",
+        if self.Config.SessionCron.is_none() {
+            return Err(Fault::New(
+                "Cron.Unavailable",
                 "Session Cron tools are not configured",
             ));
         }
-        self.store
-            .createCronFrom(session, key, &request, nowMs()?, None, Some(caller))
+        self.Store
+            .CreateCronFrom(Session, Key, &Request, NowMs()?, None, Some(Caller))
             .await
     }
-    pub async fn deleteCron(
+    pub async fn DeleteCron(
         &self,
-        caller: &Caller,
-        session: &str,
-        task: &str,
+        Caller: &Caller,
+        Session: &str,
+        Task: &str,
     ) -> Result<SessionCronView> {
-        self.reach(caller, session).await?;
-        self.store.deleteCron(session, task, None).await
+        self.Reach(Caller, Session).await?;
+        self.Store.DeleteCron(Session, Task, None).await
     }
-    pub async fn decideCron(
+    pub async fn DecideCron(
         &self,
-        caller: &Caller,
-        session: &str,
-        task: &str,
-        request: SessionCronDecision,
+        Caller: &Caller,
+        Session: &str,
+        Task: &str,
+        Request: SessionCronDecision,
     ) -> Result<SessionCronView> {
-        self.reach(caller, session).await?;
-        self.store
-            .decideCron(session, task, &request, nowMs()?)
+        self.Reach(Caller, Session).await?;
+        self.Store
+            .DecideCron(Session, Task, &Request, NowMs()?)
             .await
     }
-    pub async fn cronFires(
+    pub async fn CronFires(
         &self,
-        caller: &Caller,
-        session: &str,
-        task: &str,
-        before: Option<u64>,
+        Caller: &Caller,
+        Session: &str,
+        Task: &str,
+        Before: Option<u64>,
     ) -> Result<SessionCronFirePage> {
-        self.reach(caller, session).await?;
-        self.store.cronFires(session, task, before).await
+        self.Reach(Caller, Session).await?;
+        self.Store.CronFires(Session, Task, Before).await
     }
-    pub(crate) fn startSessionCrons(self: &Arc<Self>) {
-        if self.config.sessionCron.is_none() {
+    pub(crate) fn StartSessionCrons(self: &Arc<Self>) {
+        if self.Config.SessionCron.is_none() {
             return;
         }
-        let weak = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        let intervals = self.config.intervals;
-        self.tasks.spawn(async move {
-            let mut ticks =
-                tokio::time::interval(crate::WakeTimers::period(intervals.sessionCronMs));
-            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let Weak = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        let Intervals = self.Config.Intervals;
+        self.Tasks.spawn(async move {
+            let mut Ticks =
+                tokio::time::interval(crate::WakeTimers::Period(Intervals.SessionCronMs));
+            Ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                tokio::select! {biased;_=shutdown.cancelled()=>break,_=ticks.tick()=>{}}
-                let Some(host) = weak.upgrade() else { break };
-                match nowMs() {
-                    Ok(now) => {
-                        if let Err(error) = host.store.tickCrons(now).await {
-                            eprintln!("Session Cron scan: {}", error.code);
+                tokio::select! {biased;_=Shutdown.cancelled()=>break,_=Ticks.tick()=>{}}
+                let Some(Host) = Weak.upgrade() else { break };
+                match NowMs() {
+                    Ok(Now) => {
+                        if let Err(Error) = Host.Store.TickCrons(Now).await {
+                            eprintln!("Session Cron scan: {}", Error.Code);
                         }
                     }
-                    Err(error) => eprintln!("Session Cron clock: {}", error.code),
+                    Err(Error) => eprintln!("Session Cron clock: {}", Error.Code),
                 }
             }
         });

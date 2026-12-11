@@ -1,151 +1,151 @@
 use super::*;
 
-fn dataNode(id: &str, kind: &str, input: Value, config: Value) -> Value {
-    let mut value = node(id, input, config);
-    value["kind"] = json!(kind);
-    value
+fn DataNode(Id: &str, Kind: &str, Input: Value, Config: Value) -> Value {
+    let mut Value = Node(Id, Input, Config);
+    Value["Kind"] = json!(Kind);
+    Value
 }
 #[tokio::test]
-async fn modelWriteReviewAndStrictHandoffCompleteOnSecondIteration() {
-    let serialized = json!({"expression":{"kind":"json","arguments":[{"kind":"input","pointer":""}]},"inputSchema":{},"outputSchema":{"type":"string"}});
-    let agent = |role: &str, input: &str| {
-        dataNode(
-            role,
-            "agent",
-            json!({"$step":input,"pointer":""}),
-            json!({"prompt":role,"tools":[],"maxTurns":1,"maxOutputTokens":32,"maxTokensPerTurn":32}),
+async fn ModelWriteReviewAndStrictHandoffCompleteOnSecondIteration() {
+    let Serialized = json!({"Expression":{"Kind":"Json","Arguments":[{"Kind":"Input","Pointer":""}]},"InputSchema":{},"OutputSchema":{"type":"string"}});
+    let Agent = |Role: &str, Input: &str| {
+        DataNode(
+            Role,
+            "Agent",
+            json!({"$Step":Input,"Pointer":""}),
+            json!({"Prompt":Role,"Tools":[],"MaxTurns":1,"MaxOutputTokens":32,"MaxTokensPerTurn":32}),
         )
     };
-    let child = childFlow(
+    let Child = ChildFlow(
         "body",
         vec![
-            dataNode(
+            DataNode(
                 "writeInput",
-                "transform",
-                json!({"$input":"/state"}),
-                serialized.clone(),
+                "Transform",
+                json!({"$Input":"/State"}),
+                Serialized.clone(),
             ),
-            agent("write", "writeInput"),
-            dataNode(
+            Agent("write", "writeInput"),
+            DataNode(
                 "reviewInput",
-                "transform",
-                json!({"iteration":{"$input":"/iteration"},"draft":{"$step":"write","pointer":"/text"}}),
-                serialized,
+                "Transform",
+                json!({"Iteration":{"$Input":"/Iteration"},"Draft":{"$Step":"write","Pointer":"/Text"}}),
+                Serialized,
             ),
-            agent("review", "reviewInput"),
-            dataNode(
+            Agent("Review", "reviewInput"),
+            DataNode(
                 "check",
-                "validateResult",
-                json!({"kind":"jsonText","text":{"$step":"review","pointer":"/text"}}),
-                json!({"schema":{"type":"object","properties":{"approved":{"type":"boolean"},"revisionRequests":{"type":"array","items":{"type":"string"}}},"required":["approved","revisionRequests"],"additionalProperties":false}}),
+                "ValidateResult",
+                json!({"Kind":"JsonText","Text":{"$Step":"Review","Pointer":"/Text"}}),
+                json!({"Schema":{"type":"object","properties":{"Approved":{"type":"boolean"},"revisionRequests":{"type":"array","items":{"type":"string"}}},"required":["Approved","revisionRequests"],"additionalProperties":false}}),
             ),
         ],
-        json!({"state":{"draft":{"$step":"write","pointer":"/text"},"revisionRequests":{"$step":"check","pointer":"/revisionRequests"}},"done":{"$step":"check","pointer":"/approved"},"result":{"$step":"write","pointer":"/text"}}),
+        json!({"State":{"Draft":{"$Step":"write","Pointer":"/Text"},"revisionRequests":{"$Step":"check","Pointer":"/revisionRequests"}},"Done":{"$Step":"check","Pointer":"/Approved"},"Result":{"$Step":"write","Pointer":"/Text"}}),
     );
-    let fixture = Fixture::withChildren(
-        definition(vec![loopNode(3)], json!({"$step":"refine","pointer":""})),
-        vec![child],
+    let Fixture = Fixture::WithChildren(
+        Definition(vec![LoopNode(3)], json!({"$Step":"refine","Pointer":""})),
+        vec![Child],
     )
     .await;
-    let (session, job) = fixture.launch().await;
-    let view = fixture.wait(&session, &job, JobState::Completed).await;
-    let output = flowOutput(&fixture, &session, &view).await;
-    assert_eq!(output["status"], "completed");
-    assert_eq!(output["iterations"], 2);
-    assert_eq!(output["state"]["revisionRequests"], json!([]));
-    let budget = view.workflowBudget.unwrap();
-    assert_eq!((budget.turns, budget.chargedTokens), (4, 28));
-    assert_eq!(view.workflowSteps.unwrap().len(), 11);
-    fixture.finish().await;
+    let (Session, Job) = Fixture.Launch().await;
+    let View = Fixture.Wait(&Session, &Job, JobState::Completed).await;
+    let Output = FlowOutput(&Fixture, &Session, &View).await;
+    assert_eq!(Output["Status"], "Completed");
+    assert_eq!(Output["Iterations"], 2);
+    assert_eq!(Output["State"]["revisionRequests"], json!([]));
+    let Budget = View.WorkflowBudget.unwrap();
+    assert_eq!((Budget.Turns, Budget.ChargedTokens), (4, 28));
+    assert_eq!(View.WorkflowSteps.unwrap().len(), 11);
+    Fixture.Finish().await;
 }
 
-fn loopNode(maxIterations: u64) -> Value {
-    json!({"id":"refine","kind":"loop","config":{"workflow":"body","maxIterations":maxIterations,"stateSchema":{"type":"object"}},
-        "input":{"$input":""},"dependsOn":[],"timeoutSeconds":60,"maxAttempts":3})
+fn LoopNode(MaxIterations: u64) -> Value {
+    json!({"Id":"refine","Kind":"Loop","Config":{"Workflow":"body","MaxIterations":MaxIterations,"StateSchema":{"type":"object"}},
+        "Input":{"$Input":""},"DependsOn":[],"TimeoutSeconds":60,"MaxAttempts":3})
 }
-fn body(done: Value) -> Value {
-    childFlow(
+fn Body(Done: Value) -> Value {
+    ChildFlow(
         "body",
-        vec![node("write", json!({"$input":"/state"}), json!({}))],
-        json!({"state":{"$step":"write","pointer":""},"done":done,"result":{"$input":"/iteration"}}),
+        vec![Node("write", json!({"$Input":"/State"}), json!({}))],
+        json!({"State":{"$Step":"write","Pointer":""},"Done":Done,"Result":{"$Input":"/Iteration"}}),
     )
 }
 
 #[tokio::test]
-async fn loopCommitsEachRoundAndDistinguishesExhaustion() {
-    for (done, expected, count) in [(true, "completed", 1), (false, "exhausted", 3)] {
-        let fixture = Fixture::withChildren(
-            definition(vec![loopNode(3)], json!({"$step":"refine","pointer":""})),
-            vec![body(json!(done))],
+async fn LoopCommitsEachRoundAndDistinguishesExhaustion() {
+    for (Done, Expected, Count) in [(true, "Completed", 1), (false, "Exhausted", 3)] {
+        let Fixture = Fixture::WithChildren(
+            Definition(vec![LoopNode(3)], json!({"$Step":"refine","Pointer":""})),
+            vec![Body(json!(Done))],
         )
         .await;
-        let (session, job) = fixture.launch().await;
-        let view = fixture.wait(&session, &job, JobState::Completed).await;
-        let output = flowOutput(&fixture, &session, &view).await;
-        assert_eq!(output["status"], expected);
-        assert_eq!(output["iterations"], count);
-        assert_eq!(output["result"], count - 1);
-        let iterations = view.workflowIterations.unwrap();
-        assert_eq!(iterations.len(), count as usize);
+        let (Session, Job) = Fixture.Launch().await;
+        let View = Fixture.Wait(&Session, &Job, JobState::Completed).await;
+        let Output = FlowOutput(&Fixture, &Session, &View).await;
+        assert_eq!(Output["Status"], Expected);
+        assert_eq!(Output["Iterations"], Count);
+        assert_eq!(Output["Result"], Count - 1);
+        let Iterations = View.WorkflowIterations.unwrap();
+        assert_eq!(Iterations.len(), Count as usize);
         assert!(
-            iterations
+            Iterations
                 .iter()
-                .all(|value| value.state == "completed" && value.done == Some(done))
+                .all(|Value| Value.State == "Completed" && Value.Done == Some(Done))
         );
-        assert_eq!(fixture.probe.calls.lock().await.len(), count as usize);
-        let budget = view.workflowBudget.unwrap();
-        assert_eq!((budget.turns, budget.chargedTokens), (0, 0));
-        for step in view
-            .workflowSteps
+        assert_eq!(Fixture.Probe.Calls.lock().await.len(), Count as usize);
+        let Budget = View.WorkflowBudget.unwrap();
+        assert_eq!((Budget.Turns, Budget.ChargedTokens), (0, 0));
+        for Step in View
+            .WorkflowSteps
             .unwrap()
             .iter()
-            .filter(|step| step.nodeId == "write")
+            .filter(|Step| Step.NodeId == "write")
         {
-            assert_eq!(step.loopPath.as_deref(), Some("refine"));
-            assert!(step.iteration.is_some());
+            assert_eq!(Step.LoopPath.as_deref(), Some("refine"));
+            assert!(Step.Iteration.is_some());
         }
-        fixture.finish().await;
+        Fixture.Finish().await;
     }
 }
 
 #[tokio::test]
-async fn loopWaitRestartsWithoutRepeatingConfirmedChildren() {
-    let mut child = body(json!(false));
-    child["nodes"].as_array_mut().unwrap().push(json!({"id":"gate","kind":"wait","config":{"signal":"continue"},"input":{"$step":"write","pointer":""},"dependsOn":[],"timeoutSeconds":60,"maxAttempts":1}));
-    let mut fixture = Fixture::withChildren(
-        definition(vec![loopNode(2)], json!({"$step":"refine","pointer":""})),
-        vec![child],
+async fn LoopWaitRestartsWithoutRepeatingConfirmedChildren() {
+    let mut Child = Body(json!(false));
+    Child["Nodes"].as_array_mut().unwrap().push(json!({"Id":"gate","Kind":"Wait","Config":{"Signal":"Continue"},"Input":{"$Step":"write","Pointer":""},"DependsOn":[],"TimeoutSeconds":60,"MaxAttempts":1}));
+    let mut Fixture = Fixture::WithChildren(
+        Definition(vec![LoopNode(2)], json!({"$Step":"refine","Pointer":""})),
+        vec![Child],
     )
     .await;
-    let (session, job) = fixture.launch().await;
-    fixture.wait(&session, &job, JobState::Waiting).await;
-    let config = fixture.host.config.clone();
-    fixture.host.stop().await;
-    drop(fixture.host);
-    fixture.host = Host::open(
-        config,
+    let (Session, Job) = Fixture.Launch().await;
+    Fixture.Wait(&Session, &Job, JobState::Waiting).await;
+    let Config = Fixture.Host.Config.clone();
+    Fixture.Host.Stop().await;
+    drop(Fixture.Host);
+    Fixture.Host = Host::Open(
+        Config,
         ArmillaryHost::HostExtensions {
-            workflowNodes: vec![fixture.probe.clone()],
+            WorkflowNodes: vec![Fixture.Probe.clone()],
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    for iteration in 0..2 {
-        let path = format!("refine/iterations/{iteration}/gate");
+    for Iteration in 0..2 {
+        let Path = format!("refine/iterations/{Iteration}/gate");
         tokio::time::timeout(Duration::from_secs(15), async {
             loop {
-                let view = fixture
-                    .host
-                    .job(&ArmillaryHost::Caller::LocalOwner, &session, &job)
+                let View = Fixture
+                    .Host
+                    .Job(&ArmillaryHost::Caller::LocalOwner, &Session, &Job)
                     .await
                     .unwrap();
-                if view.summary.state == JobState::Waiting
-                    && view
-                        .workflowWaits
+                if View.Summary.State == JobState::Waiting
+                    && View
+                        .WorkflowWaits
                         .unwrap()
                         .iter()
-                        .any(|wait| wait.stepPath == path && wait.state == "waiting")
+                        .any(|Wait| Wait.StepPath == Path && Wait.State == "Waiting")
                 {
                     break;
                 }
@@ -154,412 +154,412 @@ async fn loopWaitRestartsWithoutRepeatingConfirmedChildren() {
         })
         .await
         .unwrap();
-        fixture
-            .host
-            .signalWorkflow(
+        Fixture
+            .Host
+            .SignalWorkflow(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
-                &job,
+                &Session,
+                &Job,
                 &WorkflowSignalRequest {
-                    stepPath: path,
-                    signal: "continue".into(),
-                    idempotencyKey: format!("round{iteration}"),
-                    payload: json!(null),
+                    StepPath: Path,
+                    Signal: "Continue".into(),
+                    IdempotencyKey: format!("round{Iteration}"),
+                    Payload: json!(null),
                 },
             )
             .await
             .unwrap();
     }
-    let view = fixture.wait(&session, &job, JobState::Completed).await;
+    let View = Fixture.Wait(&Session, &Job, JobState::Completed).await;
     assert_eq!(
-        flowOutput(&fixture, &session, &view).await["status"],
-        "exhausted"
+        FlowOutput(&Fixture, &Session, &View).await["Status"],
+        "Exhausted"
     );
     assert!(
-        fixture
-            .probe
-            .calls
+        Fixture
+            .Probe
+            .Calls
             .lock()
             .await
             .values()
-            .all(|count| *count == 1)
+            .all(|Count| *Count == 1)
     );
     assert!(
-        view.workflowSteps
+        View.WorkflowSteps
             .unwrap()
             .iter()
-            .all(|step| step.attempt == 1)
+            .all(|Step| Step.Attempt == 1)
     );
-    fixture.finish().await;
+    Fixture.Finish().await;
 }
 
 #[tokio::test]
-async fn loopRecoveryReusesChildrenAcrossBothDecisionCommitWindows() {
-    for afterDecision in [false, true] {
-        let fixture = Fixture::withChildren(
-            definition(vec![loopNode(3)], json!({"$step":"refine","pointer":""})),
-            vec![body(json!(false))],
+async fn LoopRecoveryReusesChildrenAcrossBothDecisionCommitWindows() {
+    for AfterDecision in [false, true] {
+        let Fixture = Fixture::WithChildren(
+            Definition(vec![LoopNode(3)], json!({"$Step":"refine","Pointer":""})),
+            vec![Body(json!(false))],
         )
         .await;
-        let pool = sqlx::SqlitePool::connect(&format!(
+        let Pool = sqlx::SqlitePool::connect(&format!(
             "sqlite:{}",
-            fixture
-                ._dir
+            Fixture
+                ._Dir
                 .path()
                 .join("data/armillarium.sqlite3")
                 .display()
         ))
         .await
         .unwrap();
-        let trigger = if afterDecision {
+        let Trigger = if AfterDecision {
             "CREATE TRIGGER injectDecisionWindow BEFORE INSERT ON WorkflowIterations WHEN NEW.Iteration=1 BEGIN SELECT RAISE(ABORT,'injected after decision'); END"
         } else {
-            "CREATE TRIGGER injectDecisionWindow BEFORE UPDATE ON WorkflowIterations WHEN NEW.State='completed' BEGIN SELECT RAISE(ABORT,'injected before decision'); END"
+            "CREATE TRIGGER injectDecisionWindow BEFORE UPDATE ON WorkflowIterations WHEN NEW.State='Completed' BEGIN SELECT RAISE(ABORT,'injected before decision'); END"
         };
-        sqlx::query(trigger).execute(&pool).await.unwrap();
-        let (session, job) = fixture.launch().await;
-        let failed = fixture.wait(&session, &job, JobState::Failed).await;
-        let iterations = failed.workflowIterations.unwrap();
-        assert_eq!(iterations.len(), 1);
+        sqlx::query(Trigger).execute(&Pool).await.unwrap();
+        let (Session, Job) = Fixture.Launch().await;
+        let Failed = Fixture.Wait(&Session, &Job, JobState::Failed).await;
+        let Iterations = Failed.WorkflowIterations.unwrap();
+        assert_eq!(Iterations.len(), 1);
         assert_eq!(
-            iterations[0].state,
-            if afterDecision {
-                "completed"
+            Iterations[0].State,
+            if AfterDecision {
+                "Completed"
             } else {
-                "running"
+                "Running"
             }
         );
         assert_eq!(
-            fixture.probe.calls.lock().await["refine/iterations/0/write"],
+            Fixture.Probe.Calls.lock().await["refine/iterations/0/write"],
             1
         );
         sqlx::query("DROP TRIGGER injectDecisionWindow")
-            .execute(&pool)
+            .execute(&Pool)
             .await
             .unwrap();
-        fixture
-            .host
-            .resumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &session, &job)
+        Fixture
+            .Host
+            .ResumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &Session, &Job)
             .await
             .unwrap();
-        let completed = fixture.wait(&session, &job, JobState::Completed).await;
+        let Completed = Fixture.Wait(&Session, &Job, JobState::Completed).await;
         assert_eq!(
-            flowOutput(&fixture, &session, &completed).await["iterations"],
+            FlowOutput(&Fixture, &Session, &Completed).await["Iterations"],
             3
         );
         assert!(
-            fixture
-                .probe
-                .calls
+            Fixture
+                .Probe
+                .Calls
                 .lock()
                 .await
                 .values()
-                .all(|count| *count == 1)
+                .all(|Count| *Count == 1)
         );
-        assert_eq!(completed.workflowIterations.unwrap().len(), 3);
-        pool.close().await;
-        fixture.finish().await;
+        assert_eq!(Completed.WorkflowIterations.unwrap().len(), 3);
+        Pool.close().await;
+        Fixture.Finish().await;
     }
 }
 
 struct RetryProbe {
-    known: bool,
-    calls: std::sync::atomic::AtomicUsize,
+    Known: bool,
+    Calls: std::sync::atomic::AtomicUsize,
 }
 #[async_trait]
 impl NodeExecutor for RetryProbe {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "retryProbe".into(),
-            implementationDigest: digest(b"retryProbe"),
-            configSchema: json!({"type":"object"}),
-            inputSchema: json!({}),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::None,
+            Kind: "retryProbe".into(),
+            ImplementationDigest: Digest(b"retryProbe"),
+            ConfigSchema: json!({"type":"object"}),
+            InputSchema: json!({}),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::None,
         }
     }
-    fn resolve(&self, _: &Value) -> Result<WorkflowResolvedNode> {
-        let spec = self.specification();
+    fn Resolve(&self, _: &Value) -> Result<WorkflowResolvedNode> {
+        let Spec = self.Specification();
         Ok(WorkflowResolvedNode {
-            kind: spec.kind,
-            implementationDigest: spec.implementationDigest,
-            inputSchema: spec.inputSchema,
-            outputSchema: spec.outputSchema,
-            retrySafety: WorkflowRetrySafety::ReadOnly,
+            Kind: Spec.Kind,
+            ImplementationDigest: Spec.ImplementationDigest,
+            InputSchema: Spec.InputSchema,
+            OutputSchema: Spec.OutputSchema,
+            RetrySafety: WorkflowRetrySafety::ReadOnly,
         })
     }
-    async fn failureCertainty(
+    async fn FailureCertainty(
         &self,
         _: &NodeContext,
         _: &Fault,
     ) -> Result<WorkflowExecutionCertainty> {
-        Ok(if self.known {
+        Ok(if self.Known {
             WorkflowExecutionCertainty::Failed
         } else {
             WorkflowExecutionCertainty::Unknown
         })
     }
-    async fn execute(&self, context: &NodeContext, config: &Value, input: &Value) -> Result<Value> {
-        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if context.attempt == 1 || config["alwaysFail"] == true {
-            return Err(Fault::new(
-                "model.http",
+    async fn Execute(&self, Context: &NodeContext, Config: &Value, Input: &Value) -> Result<Value> {
+        self.Calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if Context.Attempt == 1 || Config["alwaysFail"] == true {
+            return Err(Fault::New(
+                "Model.Http",
                 "Fixture temporary upstream failure",
             ));
         }
-        Ok(input.clone())
+        Ok(Input.clone())
     }
 }
 
-fn retryNode(delay: u64, alwaysFail: bool) -> Value {
-    let mut value = dataNode(
-        "retry",
+fn RetryNode(Delay: u64, AlwaysFail: bool) -> Value {
+    let mut Value = DataNode(
+        "Retry",
         "retryProbe",
         json!(42),
-        json!({"alwaysFail":alwaysFail}),
+        json!({"alwaysFail":AlwaysFail}),
     );
-    value["failurePolicy"] = json!({"mode":"retry","retryOn":["upstream"],"initialDelayMilliseconds":delay,"maxDelayMilliseconds":delay});
-    value
+    Value["FailurePolicy"] = json!({"Mode":"Retry","RetryOn":["Upstream"],"InitialDelayMilliseconds":Delay,"MaxDelayMilliseconds":Delay});
+    Value
 }
 
 #[tokio::test]
-async fn dueRetryRunsWhileSiblingIsActiveAndFinalFailureDrainsIt() {
-    let probe = Arc::new(RetryProbe {
-        known: true,
-        calls: std::sync::atomic::AtomicUsize::new(0),
+async fn DueRetryRunsWhileSiblingIsActiveAndFinalFailureDrainsIt() {
+    let Probe = Arc::new(RetryProbe {
+        Known: true,
+        Calls: std::sync::atomic::AtomicUsize::new(0),
     });
-    let fixture = Fixture::withNodes(
-        definition(
+    let Fixture = Fixture::WithNodes(
+        Definition(
             vec![
-                retryNode(50, true),
-                node("sibling", json!(1), json!({"wait":true})),
+                RetryNode(50, true),
+                Node("sibling", json!(1), json!({"wait":true})),
             ],
-            json!({"$step":"retry","pointer":""}),
+            json!({"$Step":"Retry","Pointer":""}),
         ),
         vec![],
-        vec![probe.clone()],
+        vec![Probe.clone()],
     )
     .await;
-    let (session, job) = fixture.launch().await;
-    let view = fixture.wait(&session, &job, JobState::Failed).await;
-    assert_eq!(probe.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
-    assert_eq!(fixture.probe.calls.lock().await["sibling"], 1);
+    let (Session, Job) = Fixture.Launch().await;
+    let View = Fixture.Wait(&Session, &Job, JobState::Failed).await;
+    assert_eq!(Probe.Calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(Fixture.Probe.Calls.lock().await["sibling"], 1);
     assert!(
-        view.workflowSteps
+        View.WorkflowSteps
             .unwrap()
             .iter()
-            .all(|step| step.state != WorkflowStepState::Running)
+            .all(|Step| Step.State != WorkflowStepState::Running)
     );
     assert_eq!(
-        fixture
-            .host
-            .resumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &session, &job)
+        Fixture
+            .Host
+            .ResumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &Session, &Job)
             .await
             .unwrap_err()
-            .code,
-        "workflow.attempts"
+            .Code,
+        "Workflow.Attempts"
     );
-    fixture.finish().await;
+    Fixture.Finish().await;
 }
 
 #[tokio::test]
-async fn retryCannotDispatchAfterPauseAndCloseOrFailedDecisionCommit() {
-    for failCommit in [false, true] {
-        let probe = Arc::new(RetryProbe {
-            known: true,
-            calls: std::sync::atomic::AtomicUsize::new(0),
+async fn RetryCannotDispatchAfterPauseAndCloseOrFailedDecisionCommit() {
+    for FailCommit in [false, true] {
+        let Probe = Arc::new(RetryProbe {
+            Known: true,
+            Calls: std::sync::atomic::AtomicUsize::new(0),
         });
-        let fixture = Fixture::withNodes(
-            definition(
-                vec![retryNode(1000, false)],
-                json!({"$step":"retry","pointer":""}),
+        let Fixture = Fixture::WithNodes(
+            Definition(
+                vec![RetryNode(1000, false)],
+                json!({"$Step":"Retry","Pointer":""}),
             ),
             vec![],
-            vec![probe.clone()],
+            vec![Probe.clone()],
         )
         .await;
-        let pool = sqlx::SqlitePool::connect(&format!(
+        let Pool = sqlx::SqlitePool::connect(&format!(
             "sqlite:{}",
-            fixture
-                ._dir
+            Fixture
+                ._Dir
                 .path()
                 .join("data/armillarium.sqlite3")
                 .display()
         ))
         .await
         .unwrap();
-        if failCommit {
-            sqlx::query("CREATE TRIGGER rejectRetry BEFORE INSERT ON WorkflowWaits WHEN NEW.Kind='retry' BEGIN SELECT RAISE(ABORT,'injected retry failure'); END").execute(&pool).await.unwrap();
+        if FailCommit {
+            sqlx::query("CREATE TRIGGER rejectRetry BEFORE INSERT ON WorkflowWaits WHEN NEW.Kind='Retry' BEGIN SELECT RAISE(ABORT,'injected retry failure'); END").execute(&Pool).await.unwrap();
         }
-        let (session, job) = fixture.launch().await;
-        if failCommit {
-            let view = fixture.wait(&session, &job, JobState::Failed).await;
-            assert!(view.workflowWaits.unwrap().is_empty());
+        let (Session, Job) = Fixture.Launch().await;
+        if FailCommit {
+            let View = Fixture.Wait(&Session, &Job, JobState::Failed).await;
+            assert!(View.WorkflowWaits.unwrap().is_empty());
         } else {
-            fixture.wait(&session, &job, JobState::Waiting).await;
-            fixture
-                .host
-                .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "pause")
+            Fixture.Wait(&Session, &Job, JobState::Waiting).await;
+            Fixture
+                .Host
+                .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "pause")
                 .await
                 .unwrap();
             tokio::time::sleep(Duration::from_millis(1100)).await;
-            assert_eq!(probe.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-            fixture
-                .host
-                .lifecycle(&ArmillaryHost::Caller::LocalOwner, &session, "close")
+            assert_eq!(Probe.Calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+            Fixture
+                .Host
+                .Lifecycle(&ArmillaryHost::Caller::LocalOwner, &Session, "close")
                 .await
                 .unwrap();
-            fixture.wait(&session, &job, JobState::Cancelled).await;
+            Fixture.Wait(&Session, &Job, JobState::Cancelled).await;
         }
-        assert_eq!(probe.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-        pool.close().await;
-        fixture.finish().await;
+        assert_eq!(Probe.Calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        Pool.close().await;
+        Fixture.Finish().await;
     }
 }
 #[tokio::test]
-async fn retryParksReleasesSiblingsAndNeverRepeatsUnknownOutcomes() {
-    for known in [true, false] {
-        let probe = Arc::new(RetryProbe {
-            known,
-            calls: std::sync::atomic::AtomicUsize::new(0),
+async fn RetryParksReleasesSiblingsAndNeverRepeatsUnknownOutcomes() {
+    for Known in [true, false] {
+        let Probe = Arc::new(RetryProbe {
+            Known,
+            Calls: std::sync::atomic::AtomicUsize::new(0),
         });
-        let mut retry = node("retry", json!(42), json!({}));
-        retry["kind"] = json!("retryProbe");
-        retry["failurePolicy"] = json!({"mode":"retry","retryOn":["upstream"],"initialDelayMilliseconds":1000,"maxDelayMilliseconds":2000});
-        let mut fixture = Fixture::withNodes(
-            definition(
-                vec![retry, node("sibling", json!(1), json!({}))],
-                json!({"$step":"retry","pointer":""}),
+        let mut Retry = Node("Retry", json!(42), json!({}));
+        Retry["Kind"] = json!("retryProbe");
+        Retry["FailurePolicy"] = json!({"Mode":"Retry","RetryOn":["Upstream"],"InitialDelayMilliseconds":1000,"MaxDelayMilliseconds":2000});
+        let mut Fixture = Fixture::WithNodes(
+            Definition(
+                vec![Retry, Node("sibling", json!(1), json!({}))],
+                json!({"$Step":"Retry","Pointer":""}),
             ),
             vec![],
-            vec![probe.clone()],
+            vec![Probe.clone()],
         )
         .await;
-        let (session, job) = fixture.launch().await;
-        if known {
-            let view = fixture.wait(&session, &job, JobState::Waiting).await;
-            assert_eq!(fixture.probe.calls.lock().await["sibling"], 1);
-            let attempt = view
-                .workflowSteps
+        let (Session, Job) = Fixture.Launch().await;
+        if Known {
+            let View = Fixture.Wait(&Session, &Job, JobState::Waiting).await;
+            assert_eq!(Fixture.Probe.Calls.lock().await["sibling"], 1);
+            let Attempt = View
+                .WorkflowSteps
                 .unwrap()
                 .into_iter()
-                .find(|step| step.nodeId == "retry")
+                .find(|Step| Step.NodeId == "Retry")
                 .unwrap();
-            assert_eq!(attempt.state, WorkflowStepState::Failed);
-            assert_eq!(attempt.retry.unwrap().failedAttempt, 1);
-            let config = fixture.host.config.clone();
-            fixture.host.stop().await;
-            drop(fixture.host);
-            fixture.host = Host::open(
-                config,
+            assert_eq!(Attempt.State, WorkflowStepState::Failed);
+            assert_eq!(Attempt.Retry.unwrap().FailedAttempt, 1);
+            let Config = Fixture.Host.Config.clone();
+            Fixture.Host.Stop().await;
+            drop(Fixture.Host);
+            Fixture.Host = Host::Open(
+                Config,
                 ArmillaryHost::HostExtensions {
-                    workflowNodes: vec![fixture.probe.clone(), probe.clone()],
+                    WorkflowNodes: vec![Fixture.Probe.clone(), Probe.clone()],
                     ..Default::default()
                 },
             )
             .await
             .unwrap();
-            let view = fixture.wait(&session, &job, JobState::Completed).await;
-            assert_eq!(flowOutput(&fixture, &session, &view).await, json!(42));
-            assert_eq!(probe.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+            let View = Fixture.Wait(&Session, &Job, JobState::Completed).await;
+            assert_eq!(FlowOutput(&Fixture, &Session, &View).await, json!(42));
+            assert_eq!(Probe.Calls.load(std::sync::atomic::Ordering::SeqCst), 2);
         } else {
-            let view = fixture.wait(&session, &job, JobState::Failed).await;
-            assert!(view.workflowWaits.unwrap().is_empty());
-            assert_eq!(probe.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+            let View = Fixture.Wait(&Session, &Job, JobState::Failed).await;
+            assert!(View.WorkflowWaits.unwrap().is_empty());
+            assert_eq!(Probe.Calls.load(std::sync::atomic::Ordering::SeqCst), 1);
         }
-        fixture.finish().await;
+        Fixture.Finish().await;
     }
 }
 
 #[tokio::test]
-async fn explicitRecoverySupersedesARetryExpiredByASiblingTimeout() {
-    let probe = Arc::new(RetryProbe {
-        known: true,
-        calls: std::sync::atomic::AtomicUsize::new(0),
+async fn ExplicitRecoverySupersedesARetryExpiredByASiblingTimeout() {
+    let Probe = Arc::new(RetryProbe {
+        Known: true,
+        Calls: std::sync::atomic::AtomicUsize::new(0),
     });
-    let mut retry = node("retry", json!(42), json!({}));
-    retry["kind"] = json!("retryProbe");
-    retry["maxAttempts"] = json!(3);
-    retry["failurePolicy"] = json!({"mode":"retry","retryOn":["upstream"],"initialDelayMilliseconds":5000,"maxDelayMilliseconds":5000});
-    let mut sibling = node("sibling", json!(1), json!({"wait":true}));
-    sibling["timeoutSeconds"] = json!(1);
-    let fixture = Fixture::withNodes(
-        definition(vec![retry, sibling], json!({"$step":"retry","pointer":""})),
+    let mut Retry = Node("Retry", json!(42), json!({}));
+    Retry["Kind"] = json!("retryProbe");
+    Retry["MaxAttempts"] = json!(3);
+    Retry["FailurePolicy"] = json!({"Mode":"Retry","RetryOn":["Upstream"],"InitialDelayMilliseconds":5000,"MaxDelayMilliseconds":5000});
+    let mut Sibling = Node("sibling", json!(1), json!({"wait":true}));
+    Sibling["TimeoutSeconds"] = json!(1);
+    let Fixture = Fixture::WithNodes(
+        Definition(vec![Retry, Sibling], json!({"$Step":"Retry","Pointer":""})),
         vec![],
-        vec![probe.clone()],
+        vec![Probe.clone()],
     )
     .await;
-    let (session, job) = fixture.launch().await;
-    let failed = fixture.wait(&session, &job, JobState::Failed).await;
-    assert_eq!(failed.error.unwrap().code, "workflow.stepTimeout");
-    assert_eq!(probe.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let (Session, Job) = Fixture.Launch().await;
+    let Failed = Fixture.Wait(&Session, &Job, JobState::Failed).await;
+    assert_eq!(Failed.Error.unwrap().Code, "Workflow.StepTimeout");
+    assert_eq!(Probe.Calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     // Recovery claims the expired retry instead of refusing it. The sibling
     // keeps its original deadline, so it times out again on its own.
-    fixture
-        .host
-        .resumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &session, &job)
+    Fixture
+        .Host
+        .ResumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &Session, &Job)
         .await
         .unwrap();
-    let view = tokio::time::timeout(Duration::from_secs(15), async {
+    let View = tokio::time::timeout(Duration::from_secs(15), async {
         loop {
-            let view = fixture
-                .host
-                .job(&ArmillaryHost::Caller::LocalOwner, &session, &job)
+            let View = Fixture
+                .Host
+                .Job(&ArmillaryHost::Caller::LocalOwner, &Session, &Job)
                 .await
                 .unwrap();
-            if view.summary.state == JobState::Failed
-                && view.summary.updatedAt != failed.summary.updatedAt
+            if View.Summary.State == JobState::Failed
+                && View.Summary.UpdatedAt != Failed.Summary.UpdatedAt
             {
-                break view;
+                break View;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .unwrap();
-    let steps = view.workflowSteps.unwrap();
-    let retried = steps
+    let Steps = View.WorkflowSteps.unwrap();
+    let Retried = Steps
         .iter()
-        .find(|step| step.nodeId == "retry" && step.attempt == 2)
+        .find(|Step| Step.NodeId == "Retry" && Step.Attempt == 2)
         .unwrap();
-    assert_eq!(retried.state, WorkflowStepState::Completed);
-    assert_eq!(retried.output, Some(json!(42)));
-    assert!(steps.iter().all(|step| {
-        step.error
+    assert_eq!(Retried.State, WorkflowStepState::Completed);
+    assert_eq!(Retried.Output, Some(json!(42)));
+    assert!(Steps.iter().all(|Step| {
+        Step.Error
             .as_ref()
-            .is_none_or(|error| error.code != "workflow.retryConflict")
+            .is_none_or(|Error| Error.Code != "Workflow.RetryConflict")
     }));
-    assert_eq!(view.error.unwrap().code, "workflow.stepTimeout");
-    assert_eq!(probe.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
-    fixture.finish().await;
+    assert_eq!(View.Error.unwrap().Code, "Workflow.StepTimeout");
+    assert_eq!(Probe.Calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    Fixture.Finish().await;
 }
 
 #[tokio::test]
-async fn recoveringAnInterruptedLoopStepNeedsASecondAttempt() {
-    for maxAttempts in [1, 2] {
-        let mut child = body(json!(true));
-        child["nodes"][0]["config"] = json!({"wait":true});
-        child["nodes"][0]["maxAttempts"] = json!(maxAttempts);
-        let mut refine = loopNode(1);
-        refine["maxAttempts"] = json!(maxAttempts);
-        let mut fixture = Fixture::withChildren(
-            definition(vec![refine], json!({"$step":"refine","pointer":""})),
-            vec![child],
+async fn RecoveringAnInterruptedLoopStepNeedsASecondAttempt() {
+    for MaxAttempts in [1, 2] {
+        let mut Child = Body(json!(true));
+        Child["Nodes"][0]["Config"] = json!({"wait":true});
+        Child["Nodes"][0]["MaxAttempts"] = json!(MaxAttempts);
+        let mut Refine = LoopNode(1);
+        Refine["MaxAttempts"] = json!(MaxAttempts);
+        let mut Fixture = Fixture::WithChildren(
+            Definition(vec![Refine], json!({"$Step":"refine","Pointer":""})),
+            vec![Child],
         )
         .await;
-        let (session, job) = fixture.launch().await;
-        let running = |view: &JobView| {
-            view.workflowSteps.as_ref().is_some_and(|steps| {
-                steps
+        let (Session, Job) = Fixture.Launch().await;
+        let Running = |View: &JobView| {
+            View.WorkflowSteps.as_ref().is_some_and(|Steps| {
+                Steps
                     .iter()
-                    .any(|step| step.nodeId == "write" && step.state == WorkflowStepState::Running)
+                    .any(|Step| Step.NodeId == "write" && Step.State == WorkflowStepState::Running)
             })
         };
         tokio::time::timeout(Duration::from_secs(15), async {
-            while !running(
-                &fixture
-                    .host
-                    .job(&ArmillaryHost::Caller::LocalOwner, &session, &job)
+            while !Running(
+                &Fixture
+                    .Host
+                    .Job(&ArmillaryHost::Caller::LocalOwner, &Session, &Job)
                     .await
                     .unwrap(),
             ) {
@@ -569,41 +569,41 @@ async fn recoveringAnInterruptedLoopStepNeedsASecondAttempt() {
         .await
         .unwrap();
         // The Host stops while the loop body's step is executing.
-        let config = fixture.host.config.clone();
-        fixture.host.stop().await;
-        drop(fixture.host);
-        fixture.host = Host::open(
-            config,
+        let Config = Fixture.Host.Config.clone();
+        Fixture.Host.Stop().await;
+        drop(Fixture.Host);
+        Fixture.Host = Host::Open(
+            Config,
             ArmillaryHost::HostExtensions {
-                workflowNodes: vec![fixture.probe.clone()],
+                WorkflowNodes: vec![Fixture.Probe.clone()],
                 ..Default::default()
             },
         )
         .await
         .unwrap();
-        let interrupted = fixture
-            .host
-            .job(&ArmillaryHost::Caller::LocalOwner, &session, &job)
+        let Interrupted = Fixture
+            .Host
+            .Job(&ArmillaryHost::Caller::LocalOwner, &Session, &Job)
             .await
             .unwrap();
-        assert_eq!(interrupted.summary.state, JobState::Interrupted);
-        fixture.probe.release.add_permits(1);
-        let resumed = fixture
-            .host
-            .resumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &session, &job)
+        assert_eq!(Interrupted.Summary.State, JobState::Interrupted);
+        Fixture.Probe.Release.add_permits(1);
+        let Resumed = Fixture
+            .Host
+            .ResumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &Session, &Job)
             .await;
-        if maxAttempts == 1 {
-            let code = match resumed {
-                Err(error) => error.code,
+        if MaxAttempts == 1 {
+            let Code = match Resumed {
+                Err(Error) => Error.Code,
                 Ok(_) => tokio::time::timeout(Duration::from_secs(15), async {
                     loop {
-                        let view = fixture
-                            .host
-                            .job(&ArmillaryHost::Caller::LocalOwner, &session, &job)
+                        let View = Fixture
+                            .Host
+                            .Job(&ArmillaryHost::Caller::LocalOwner, &Session, &Job)
                             .await
                             .unwrap();
-                        if view.summary.state == JobState::Failed {
-                            break view.error.unwrap().code;
+                        if View.Summary.State == JobState::Failed {
+                            break View.Error.unwrap().Code;
                         }
                         tokio::time::sleep(Duration::from_millis(10)).await;
                     }
@@ -611,15 +611,15 @@ async fn recoveringAnInterruptedLoopStepNeedsASecondAttempt() {
                 .await
                 .unwrap(),
             };
-            assert_eq!(code, "workflow.attempts");
+            assert_eq!(Code, "Workflow.Attempts");
         } else {
-            resumed.unwrap();
-            let view = fixture.wait(&session, &job, JobState::Completed).await;
+            Resumed.unwrap();
+            let View = Fixture.Wait(&Session, &Job, JobState::Completed).await;
             assert_eq!(
-                flowOutput(&fixture, &session, &view).await["status"],
-                "completed"
+                FlowOutput(&Fixture, &Session, &View).await["Status"],
+                "Completed"
             );
         }
-        fixture.finish().await;
+        Fixture.Finish().await;
     }
 }

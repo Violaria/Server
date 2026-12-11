@@ -10,50 +10,50 @@ use ArmillaryProtocol::{
 use std::collections::BTreeMap;
 
 /// The most characters Session instructions hold.
-const INSTRUCTIONS_CHARACTERS: usize = 16_000;
+const InstructionsCharacters: usize = 16_000;
 
 impl Host {
     /// One candidate's controls: the standard controls of its driver's
     /// parameter catalog and its Recipe's own controls.
-    fn candidateControls(
+    fn CandidateControls(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
     ) -> BTreeMap<String, ModelControlContract> {
-        let driver = binding.driver.as_deref().unwrap_or(&instance.driver);
-        let catalog = self
-            .driver
-            .manifests()
+        let Driver = Binding.Driver.as_deref().unwrap_or(&Instance.Driver);
+        let Catalog = self
+            .Driver
+            .Manifests()
             .into_iter()
-            .find(|manifest| manifest.id == driver)
-            .and_then(|manifest| manifest.modelRecipes?.catalog)
-            .map(|catalog| json!(catalog));
-        ModelControls::candidate(
-            ModelControls::standard(
-                catalog.as_ref(),
-                &binding.providerModel,
-                binding.maxOutputTokens,
+            .find(|Manifest| Manifest.Id == Driver)
+            .and_then(|Manifest| Manifest.ModelRecipes?.Catalog)
+            .map(|Catalog| json!(Catalog));
+        ModelControls::Candidate(
+            ModelControls::Standard(
+                Catalog.as_ref(),
+                &Binding.ProviderModel,
+                Binding.MaxOutputTokens,
             ),
-            binding
-                .recipe
+            Binding
+                .Recipe
                 .as_ref()
-                .and_then(|recipe| recipe.controls.as_ref()),
+                .and_then(|Recipe| Recipe.Controls.as_ref()),
         )
     }
     /// The controls a direct call to a Route may set: the union over its
     /// model candidates.
-    pub(crate) fn routeControls(
+    pub(crate) fn RouteControls(
         &self,
-        route: &ArmillaryProtocol::GatewayRouteSnapshot,
+        Route: &ArmillaryProtocol::GatewayRouteSnapshot,
     ) -> BTreeMap<String, ModelControlContract> {
-        ModelControls::offered(
-            route
-                .targets
+        ModelControls::Offered(
+            Route
+                .Targets
                 .iter()
-                .filter_map(|target| match target {
-                    GatewayFrozenTarget::Model(target) => Some((
-                        target.model.binding.id.clone(),
-                        self.candidateControls(&target.model.instance, &target.model.binding),
+                .filter_map(|Target| match Target {
+                    GatewayFrozenTarget::Model(Target) => Some((
+                        Target.Model.Binding.Id.clone(),
+                        self.CandidateControls(&Target.Model.Instance, &Target.Model.Binding),
                     )),
                     GatewayFrozenTarget::Capability(_) => None,
                 })
@@ -63,100 +63,100 @@ impl Host {
     }
     /// The controls a client may set for a Session's primary model: the union
     /// over its Route's model candidates, or its frozen model's, less pinned ones.
-    pub(crate) fn offeredControls(
+    pub(crate) fn OfferedControls(
         &self,
-        snapshot: &SessionSnapshot,
+        Snapshot: &SessionSnapshot,
     ) -> BTreeMap<String, ModelControlContract> {
-        let mut controls = match ArmillaryCore::Gateway::Selection::routeFor(snapshot) {
-            Some(route) => self.routeControls(route),
-            None => ModelControls::offered(
+        let mut Controls = match ArmillaryCore::Gateway::Selection::RouteFor(Snapshot) {
+            Some(Route) => self.RouteControls(Route),
+            None => ModelControls::Offered(
                 vec![(
-                    snapshot.binding.id.clone(),
-                    self.candidateControls(&snapshot.instance, &snapshot.binding),
+                    Snapshot.Binding.Id.clone(),
+                    self.CandidateControls(&Snapshot.Instance, &Snapshot.Binding),
                 )],
                 None,
             ),
         };
-        for name in snapshot
-            .recipe
-            .pinnedControls
+        for Name in Snapshot
+            .Recipe
+            .PinnedControls
             .iter()
             .flatten()
-            .map(|(name, _)| name)
+            .map(|(Name, _)| Name)
         {
-            controls.remove(name);
+            Controls.remove(Name);
         }
-        controls
+        Controls
     }
     /// Admits values a client states for a Session's primary model.
-    pub(crate) fn validateClientControls(
+    pub(crate) fn ValidateClientControls(
         &self,
-        snapshot: &SessionSnapshot,
-        values: &ControlValues,
+        Snapshot: &SessionSnapshot,
+        Values: &ControlValues,
     ) -> Result<()> {
-        ModelControls::validateOffered(&self.offeredControls(snapshot), values)
+        ModelControls::ValidateOffered(&self.OfferedControls(Snapshot), Values)
     }
-    pub async fn sessionSettings(
+    pub async fn SessionSettings(
         &self,
-        caller: &Caller,
-        session: &str,
+        Caller: &Caller,
+        Session: &str,
     ) -> Result<SessionSettingsView> {
-        self.reach(caller, session).await?;
-        let snapshot = self.store.sessionSnapshot(session).await?;
+        self.Reach(Caller, Session).await?;
+        let Snapshot = self.Store.SessionSnapshot(Session).await?;
         Ok(SessionSettingsView {
-            settings: self.store.sessionSettings(session).await?,
-            controls: self.offeredControls(&snapshot),
+            Settings: self.Store.SessionSettings(Session).await?,
+            Controls: self.OfferedControls(&Snapshot),
         })
     }
-    pub async fn publishSessionSettings(
+    pub async fn PublishSessionSettings(
         &self,
-        caller: &Caller,
-        session: &str,
-        update: SessionSettingsUpdate,
+        Caller: &Caller,
+        Session: &str,
+        Update: SessionSettingsUpdate,
     ) -> Result<SessionSettingsView> {
-        self.reach(caller, session).await?;
-        let snapshot = self.store.sessionSnapshot(session).await?;
-        let controls = self.offeredControls(&snapshot);
-        ModelControls::validateOffered(&controls, &update.controls)?;
-        if update
-            .instructions
+        self.Reach(Caller, Session).await?;
+        let Snapshot = self.Store.SessionSnapshot(Session).await?;
+        let Controls = self.OfferedControls(&Snapshot);
+        ModelControls::ValidateOffered(&Controls, &Update.Controls)?;
+        if Update
+            .Instructions
             .as_ref()
-            .is_some_and(|text| text.chars().count() > INSTRUCTIONS_CHARACTERS)
+            .is_some_and(|Text| Text.chars().count() > InstructionsCharacters)
         {
-            return Err(Fault::new(
-                "settings.instructionsLength",
+            return Err(Fault::New(
+                "Settings.InstructionsLength",
                 "Session instructions exceed their length limit",
             )
-            .param("maximum", INSTRUCTIONS_CHARACTERS));
+            .Param("Maximum", InstructionsCharacters));
         }
-        let mut update = update;
-        update.instructions = update.instructions.filter(|text| !text.trim().is_empty());
+        let mut Update = Update;
+        Update.Instructions = Update.Instructions.filter(|Text| !Text.trim().is_empty());
         Ok(SessionSettingsView {
-            settings: self.store.publishSessionSettings(session, &update).await?,
-            controls,
+            Settings: self.Store.PublishSessionSettings(Session, &Update).await?,
+            Controls,
         })
     }
 }
 
 /// The control values a Run's settings add to the Session's creation values.
-pub(crate) fn sessionControls(
-    created: Option<&ControlValues>,
-    settings: Option<&SessionSettings>,
+pub(crate) fn SessionControls(
+    Created: Option<&ControlValues>,
+    Settings: Option<&SessionSettings>,
 ) -> ControlValues {
     // Settings start from the creation controls, so a Run that recorded
     // settings carries every Session value.
-    match settings {
-        Some(settings) => settings.controls.clone(),
-        None => created.cloned().unwrap_or_default(),
+    match Settings {
+        Some(Settings) => Settings.Controls.clone(),
+        None => Created.cloned().unwrap_or_default(),
     }
 }
 
 /// The heading of appended instructions, in the language they are written in.
-fn heading(instructions: &str) -> &'static str {
-    let han = instructions
+fn Heading(Instructions: &str) -> &'static str {
+    let Han = Instructions
         .chars()
-        .any(|character| ('\u{4e00}'..='\u{9fff}').contains(&character));
-    if han {
+        .any(|Character| ('\u{4e00}'..='\u{9fff}').contains(&Character));
+    if Han {
         "会话补充说明"
     } else {
         "Session instructions"
@@ -166,28 +166,28 @@ fn heading(instructions: &str) -> &'static str {
 /// Applies a Run's Session instructions to the system prompt of its primary
 /// model. `append` adds them as their own section; `replace` makes them the
 /// whole system prompt.
-pub(crate) fn applyInstructions(
-    snapshot: &mut SessionSnapshot,
-    settings: Option<&SessionSettings>,
+pub(crate) fn ApplyInstructions(
+    Snapshot: &mut SessionSnapshot,
+    Settings: Option<&SessionSettings>,
 ) {
-    let Some((settings, instructions)) =
-        settings.and_then(|settings| Some((settings, settings.instructions.as_deref()?)))
+    let Some((Settings, Instructions)) =
+        Settings.and_then(|Settings| Some((Settings, Settings.Instructions.as_deref()?)))
     else {
         return;
     };
-    let Some(prompt) = snapshot.prompts.get_mut("system") else {
+    let Some(Prompt) = Snapshot.Prompts.get_mut("System") else {
         return;
     };
-    prompt.content = match settings.instructionsMode.as_str() {
-        "replace" => instructions.to_owned(),
-        _ if prompt.content.trim().is_empty() => {
-            format!("## {}\n\n{instructions}", heading(instructions))
+    Prompt.Content = match Settings.InstructionsMode.as_str() {
+        "Replace" => Instructions.to_owned(),
+        _ if Prompt.Content.trim().is_empty() => {
+            format!("## {}\n\n{Instructions}", Heading(Instructions))
         }
         _ => format!(
-            "{}\n\n## {}\n\n{instructions}",
-            prompt.content.trim_end(),
-            heading(instructions)
+            "{}\n\n## {}\n\n{Instructions}",
+            Prompt.Content.trim_end(),
+            Heading(Instructions)
         ),
     };
-    prompt.sha256 = ArmillaryCore::digest(prompt.content.as_bytes());
+    Prompt.Sha256 = ArmillaryCore::Digest(Prompt.Content.as_bytes());
 }

@@ -17,54 +17,54 @@ compile_error!(
 );
 
 /// The features that run inside the command sandbox.
-const SANDBOX_FEATURES: [&str; 4] = ["commands", "terminals", "worktrees", "sandboxedWorkers"];
+const SandboxFeatures: [&str; 4] = ["Commands", "Terminals", "Worktrees", "SandboxedWorkers"];
 /// How long the sandbox probe may take.
-pub(crate) const SANDBOX_PROBE: Duration = Duration::from_secs(10);
+pub(crate) const SandboxProbe: Duration = Duration::from_secs(10);
 /// The tail of the launcher's error output a refusal carries.
-const DETAIL_BYTES: usize = 2048;
+const DetailBytes: usize = 2048;
 
 /// Whether `errno` from `openat2` means the kernel or its seccomp policy refuses
 /// the call itself, not the path.
-pub(crate) fn openat2Refused(errno: Errno) -> bool {
-    matches!(errno, Errno::NOSYS | Errno::PERM)
+pub(crate) fn Openat2Refused(Errno: Errno) -> bool {
+    matches!(Errno, Errno::NOSYS | Errno::PERM)
 }
 
 /// The fault for a workspace that `openat2` could not resolve.
-pub(crate) fn workspaceUnopened(errno: Errno) -> Fault {
-    if openat2Refused(errno) {
-        Fault::new(
-            "platform.unsupported",
+pub(crate) fn WorkspaceUnopened(Errno: Errno) -> Fault {
+    if Openat2Refused(Errno) {
+        Fault::New(
+            "Platform.Unsupported",
             "File tools need openat2 (Linux 5.6 or later), and this kernel or its seccomp policy refuses it",
         )
-        .param("feature", "files")
-        .param("error", errno.to_string())
+        .Param("Feature", "Files")
+        .Param("Error", Errno.to_string())
     } else {
-        Fault::new("workspace.missing", errno.to_string())
+        Fault::New("Workspace.Missing", Errno.to_string())
     }
 }
 
-fn sandboxRefused(status: String, detail: &str) -> Fault {
-    let start = detail.ceil_char_boundary(detail.len().saturating_sub(DETAIL_BYTES));
-    Fault::new(
-        "platform.sandbox",
+fn SandboxRefused(Status: String, Detail: &str) -> Fault {
+    let Start = Detail.ceil_char_boundary(Detail.len().saturating_sub(DetailBytes));
+    Fault::New(
+        "Platform.Sandbox",
         "The command sandbox cannot start on this machine: bubblewrap needs unprivileged user namespaces and its --bind-fd and --ro-bind-fd options",
     )
-    .param("status", status)
-    .param("detail", detail[start..].trim())
-    .param("features", json!(SANDBOX_FEATURES))
+    .Param("Status", Status)
+    .Param("Detail", Detail[Start..].trim())
+    .Param("Features", json!(SandboxFeatures))
 }
 
 /// Starts `launcher` once with the namespaces and descriptor binds that every
 /// sandbox uses. It must exit successfully within `deadline`.
-pub(crate) fn probeSandbox(launcher: &Path, deadline: Duration) -> Result<()> {
-    let opened = || {
+pub(crate) fn ProbeSandbox(Launcher: &Path, Deadline: Duration) -> Result<()> {
+    let Opened = || {
         std::fs::File::open("/usr")
             .map(OwnedFd::from)
-            .map_err(|error| sandboxRefused("unopened".into(), &error.to_string()))
+            .map_err(|Error| SandboxRefused("unopened".into(), &Error.to_string()))
     };
-    let passed = [opened()?, opened()?];
-    let mut command = Command::new(launcher);
-    command.args([
+    let Passed = [Opened()?, Opened()?];
+    let mut Command = Command::new(Launcher);
+    Command.args([
         "--unshare-all",
         "--die-with-parent",
         "--new-session",
@@ -72,32 +72,32 @@ pub(crate) fn probeSandbox(launcher: &Path, deadline: Duration) -> Result<()> {
         "ALL",
         "--clearenv",
     ]);
-    for directory in crate::SANDBOX_SYSTEM {
-        if Path::new(directory).exists() {
-            command.args(["--ro-bind", directory, directory]);
+    for Directory in crate::SandboxSystem {
+        if Path::new(Directory).exists() {
+            Command.args(["--ro-bind", Directory, Directory]);
         }
     }
-    command
+    Command
         .args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"])
         .arg("--bind-fd")
-        .arg(passed[0].as_raw_fd().to_string())
+        .arg(Passed[0].as_raw_fd().to_string())
         .arg("/tmp/bound")
         .arg("--ro-bind-fd")
-        .arg(passed[1].as_raw_fd().to_string())
+        .arg(Passed[1].as_raw_fd().to_string())
         .arg("/tmp/readOnly")
         .args(["--", "/bin/sh", "-c", ":"])
         .env_clear()
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    let mut child = crate::Worktree::spawnPassing(&mut command, &passed)?
-        .map_err(|error| sandboxRefused("unstarted".into(), &error.to_string()))?;
-    drop(passed);
-    let started = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if started.elapsed() < deadline => {
+    let mut Child = crate::Worktree::SpawnPassing(&mut Command, &Passed)?
+        .map_err(|Error| SandboxRefused("unstarted".into(), &Error.to_string()))?;
+    drop(Passed);
+    let Started = Instant::now();
+    let Status = loop {
+        match Child.try_wait() {
+            Ok(Some(Status)) => break Some(Status),
+            Ok(None) if Started.elapsed() < Deadline => {
                 std::thread::sleep(Duration::from_millis(5));
             }
             // Timed out, or the status cannot be read: the probe failed either way.
@@ -105,25 +105,25 @@ pub(crate) fn probeSandbox(launcher: &Path, deadline: Duration) -> Result<()> {
         }
     };
     // A launcher that exited meanwhile has nothing to kill; it is reaped already.
-    if status.is_none() && child.kill().is_ok() {
-        child
+    if Status.is_none() && Child.kill().is_ok() {
+        Child
             .wait()
-            .map_err(|error| sandboxRefused("unreaped".into(), &error.to_string()))?;
+            .map_err(|Error| SandboxRefused("unreaped".into(), &Error.to_string()))?;
     }
-    let mut detail = Vec::new();
-    if let Some(stderr) = child.stderr.take()
-        && stderr.take(64 * 1024).read_to_end(&mut detail).is_err()
+    let mut Detail = Vec::new();
+    if let Some(Stderr) = Child.stderr.take()
+        && Stderr.take(64 * 1024).read_to_end(&mut Detail).is_err()
     {
         // What the launcher wrote is a diagnosis; an unreadable one is left out.
-        detail.clear();
+        Detail.clear();
     }
-    let detail = String::from_utf8_lossy(&detail);
-    match status {
-        Some(status) if status.success() => Ok(()),
-        Some(status) => Err(sandboxRefused(status.to_string(), &detail)),
-        None => Err(sandboxRefused(
-            format!("timeout after {} seconds", deadline.as_secs()),
-            &detail,
+    let Detail = String::from_utf8_lossy(&Detail);
+    match Status {
+        Some(Status) if Status.success() => Ok(()),
+        Some(Status) => Err(SandboxRefused(Status.to_string(), &Detail)),
+        None => Err(SandboxRefused(
+            format!("timeout after {} seconds", Deadline.as_secs()),
+            &Detail,
         )),
     }
 }
@@ -133,74 +133,74 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn onlyARefusedCallIsAPlatformBoundary() {
-        for errno in [Errno::NOSYS, Errno::PERM] {
-            assert!(openat2Refused(errno));
-            let fault = workspaceUnopened(errno);
-            assert_eq!(fault.code, "platform.unsupported");
-            assert_eq!(fault.params["feature"], "files");
+    fn OnlyARefusedCallIsAPlatformBoundary() {
+        for Errno in [Errno::NOSYS, Errno::PERM] {
+            assert!(Openat2Refused(Errno));
+            let Fault = WorkspaceUnopened(Errno);
+            assert_eq!(Fault.Code, "Platform.Unsupported");
+            assert_eq!(Fault.Params["feature"], "Files");
         }
-        for errno in [Errno::ACCESS, Errno::NOENT, Errno::LOOP, Errno::XDEV] {
-            assert!(!openat2Refused(errno));
-            assert_eq!(workspaceUnopened(errno).code, "workspace.missing");
+        for Errno in [Errno::ACCESS, Errno::NOENT, Errno::LOOP, Errno::XDEV] {
+            assert!(!Openat2Refused(Errno));
+            assert_eq!(WorkspaceUnopened(Errno).Code, "Workspace.Missing");
         }
     }
 
     /// A launcher script in its own directory.
-    fn launcher(script: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    fn Launcher(Script: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         use std::os::unix::fs::PermissionsExt;
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("bwrap");
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (directory, path)
+        let Directory = tempfile::tempdir().unwrap();
+        let Path = Directory.path().join("bwrap");
+        std::fs::write(&Path, format!("#!/bin/sh\n{Script}\n")).unwrap();
+        std::fs::set_permissions(&Path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (Directory, Path)
     }
 
     #[test]
-    fn theRealSandboxPassesTheProbe() {
-        probeSandbox(Path::new("/usr/bin/bwrap"), SANDBOX_PROBE).unwrap();
+    fn TheRealSandboxPassesTheProbe() {
+        ProbeSandbox(Path::new("/usr/bin/bwrap"), SandboxProbe).unwrap();
     }
 
     #[test]
-    fn aLauncherThatCannotCreateNamespacesIsRefusedWithItsReason() {
-        let (_directory, path) =
-            launcher("echo 'bwrap: setting up uid map: Permission denied' >&2; exit 1");
-        let fault = probeSandbox(&path, SANDBOX_PROBE).unwrap_err();
-        assert_eq!(fault.code, "platform.sandbox");
-        assert_eq!(fault.params["status"], "exit status: 1");
+    fn ALauncherThatCannotCreateNamespacesIsRefusedWithItsReason() {
+        let (_Directory, Path) =
+            Launcher("echo 'bwrap: setting up uid map: Permission denied' >&2; exit 1");
+        let Fault = ProbeSandbox(&Path, SandboxProbe).unwrap_err();
+        assert_eq!(Fault.Code, "Platform.Sandbox");
+        assert_eq!(Fault.Params["Status"], "exit status: 1");
         assert_eq!(
-            fault.params["detail"],
+            Fault.Params["Detail"],
             "bwrap: setting up uid map: Permission denied"
         );
-        assert_eq!(fault.params["features"], json!(SANDBOX_FEATURES));
+        assert_eq!(Fault.Params["Features"], json!(SandboxFeatures));
     }
 
     #[test]
-    fn aLauncherWithoutDescriptorBindsIsRefused() {
+    fn ALauncherWithoutDescriptorBindsIsRefused() {
         // An older bubblewrap stops at the first option it does not know.
-        let (_directory, path) = launcher(
+        let (_Directory, Path) = Launcher(
             r#"for argument in "$@"; do [ "$argument" = --ro-bind-fd ] && { echo "bwrap: Unknown option $argument" >&2; exit 1; }; done; exit 0"#,
         );
-        let fault = probeSandbox(&path, SANDBOX_PROBE).unwrap_err();
-        assert_eq!(fault.params["detail"], "bwrap: Unknown option --ro-bind-fd");
+        let Fault = ProbeSandbox(&Path, SandboxProbe).unwrap_err();
+        assert_eq!(Fault.Params["Detail"], "bwrap: Unknown option --ro-bind-fd");
     }
 
     #[test]
-    fn aLauncherThatHangsIsRefusedAtTheDeadline() {
-        let (_directory, path) = launcher("exec sleep 30");
-        let started = Instant::now();
-        let fault = probeSandbox(&path, Duration::from_millis(300)).unwrap_err();
-        assert!(started.elapsed() < Duration::from_secs(5));
-        assert_eq!(fault.code, "platform.sandbox");
-        assert_eq!(fault.params["status"], "timeout after 0 seconds");
+    fn ALauncherThatHangsIsRefusedAtTheDeadline() {
+        let (_Directory, Path) = Launcher("exec sleep 30");
+        let Started = Instant::now();
+        let Fault = ProbeSandbox(&Path, Duration::from_millis(300)).unwrap_err();
+        assert!(Started.elapsed() < Duration::from_secs(5));
+        assert_eq!(Fault.Code, "Platform.Sandbox");
+        assert_eq!(Fault.Params["Status"], "timeout after 0 seconds");
     }
 
     #[test]
-    fn aRefusalKeepsTheEndOfTheLaunchersOutput() {
-        let detail = format!("{}é tail", "x".repeat(4000));
-        let fault = sandboxRefused("exit status: 1".into(), &detail);
-        let kept = fault.params["detail"].as_str().unwrap();
-        assert!(kept.len() <= DETAIL_BYTES && kept.ends_with("é tail"));
-        assert_eq!(fault.params["features"].as_array().unwrap().len(), 4);
+    fn ARefusalKeepsTheEndOfTheLaunchersOutput() {
+        let Detail = format!("{}é tail", "x".repeat(4000));
+        let Fault = SandboxRefused("exit status: 1".into(), &Detail);
+        let Kept = Fault.Params["Detail"].as_str().unwrap();
+        assert!(Kept.len() <= DetailBytes && Kept.ends_with("é tail"));
+        assert_eq!(Fault.Params["Features"].as_array().unwrap().len(), 4);
     }
 }

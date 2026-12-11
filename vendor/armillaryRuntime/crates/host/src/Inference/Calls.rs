@@ -6,91 +6,91 @@ use ArmillaryCore::CallContext;
 
 /// The response of one call and the attempt that produced it.
 pub(crate) struct CallOutcome {
-    pub output: ModelOutput,
-    pub attempt: GatewayAttempt,
+    pub Output: ModelOutput,
+    pub Attempt: GatewayAttempt,
 }
 
 impl GovernedModel {
     /// Generates `input`, whose owner is `call`.
-    pub(crate) async fn generateCall(
+    pub(crate) async fn GenerateCall(
         &self,
-        call: &CallContext,
-        target: &GatewayFrozenModelTarget,
-        policy: &GatewayPolicy,
-        requirements: &GatewayNativeRequirements,
-        input: ModelInput<'_>,
-        events: &dyn EventSink,
+        Call: &CallContext,
+        Target: &GatewayFrozenModelTarget,
+        Policy: &GatewayPolicy,
+        Requirements: &GatewayNativeRequirements,
+        Input: ModelInput<'_>,
+        Events: &dyn EventSink,
     ) -> Result<CallOutcome> {
-        let prepared =
-            PreparedModel::admit(self.drivers.clone(), target, policy, requirements, input)?;
-        let instancePolicy = Some(VersionRef {
-            id: target.instancePolicy.id.clone(),
-            revision: target.instancePolicy.revision,
+        let Prepared =
+            PreparedModel::Admit(self.Drivers.clone(), Target, Policy, Requirements, Input)?;
+        let InstancePolicy = Some(VersionRef {
+            Id: Target.InstancePolicy.Id.clone(),
+            Revision: Target.InstancePolicy.Revision,
         });
-        let authority = DispatchAuthority {
-            owner: GatewayCallOwner::Client(GatewayClientOwner {
-                kind: "client".into(),
-                principalId: call.principalId.clone(),
-                callId: call.callId.clone(),
+        let Authority = DispatchAuthority {
+            Owner: GatewayCallOwner::Client(GatewayClientOwner {
+                Kind: "Client".into(),
+                PrincipalId: Call.PrincipalId.clone(),
+                CallId: Call.CallId.clone(),
             }),
-            fence: None,
+            Fence: None,
         };
-        let usage = self.drivers.measurementUsage(&call.inference())?;
-        let measureId = format!("measure:{}", call.callId);
-        let attempt = self
-            .admit(
-                &prepared,
-                instancePolicy.clone(),
-                &authority,
+        let Usage = self.Drivers.MeasurementUsage(&Call.Inference())?;
+        let MeasureId = format!("measure:{}", Call.CallId);
+        let Attempt = self
+            .Admit(
+                &Prepared,
+                InstancePolicy.clone(),
+                &Authority,
                 Operation {
-                    id: &measureId,
-                    purpose: GatewayPurpose::Measure,
-                    execution: None,
-                    outputLimit: 0,
-                    contextLimit: target.model.binding.contextTokens,
-                    measurementUsage: &usage,
+                    Id: &MeasureId,
+                    Purpose: GatewayPurpose::Measure,
+                    Execution: None,
+                    OutputLimit: 0,
+                    ContextLimit: Target.Model.Binding.ContextTokens,
+                    MeasurementUsage: &Usage,
                 },
             )
             .await?;
-        let grant = prepared
-            .grantFor(
-                Arc::new(self.store.clone()),
-                &attempt.attemptId,
+        let Grant = Prepared
+            .GrantFor(
+                Arc::new(self.Store.clone()),
+                &Attempt.AttemptId,
                 ModelPhase::Measure,
-                &authority,
+                &Authority,
             )
             .await?;
-        let measured = prepared.measure(grant).await?;
-        ArmillaryCore::Context::requireFit(&measured)?;
-        let generateId = format!("generate:{}", call.callId);
-        let attempt = self
-            .admit(
-                &prepared,
-                instancePolicy,
-                &authority,
+        let Measured = Prepared.Measure(Grant).await?;
+        ArmillaryCore::Context::RequireFit(&Measured)?;
+        let GenerateId = format!("generate:{}", Call.CallId);
+        let Attempt = self
+            .Admit(
+                &Prepared,
+                InstancePolicy,
+                &Authority,
                 Operation {
-                    id: &generateId,
-                    purpose: GatewayPurpose::Generate,
-                    execution: None,
-                    outputLimit: measured.reservedOutputTokens,
-                    contextLimit: measured.effectiveContextTokens,
-                    measurementUsage: &usage,
+                    Id: &GenerateId,
+                    Purpose: GatewayPurpose::Generate,
+                    Execution: None,
+                    OutputLimit: Measured.ReservedOutputTokens,
+                    ContextLimit: Measured.EffectiveContextTokens,
+                    MeasurementUsage: &Usage,
                 },
             )
             .await?;
-        let grant = prepared
-            .grantFor(
-                Arc::new(self.store.clone()),
-                &attempt.attemptId,
+        let Grant = Prepared
+            .GrantFor(
+                Arc::new(self.Store.clone()),
+                &Attempt.AttemptId,
                 ModelPhase::Generate,
-                &authority,
+                &Authority,
             )
             .await?;
-        let output = prepared
-            .generateResult(grant, events)
+        let Output = Prepared
+            .GenerateResult(Grant, Events)
             .await?
-            .intoMessage()?;
-        let attempt = self.store.gatewayAttempt(&attempt.attemptId).await?;
-        Ok(CallOutcome { output, attempt })
+            .IntoMessage()?;
+        let Attempt = self.Store.GatewayAttempt(&Attempt.AttemptId).await?;
+        Ok(CallOutcome { Output, Attempt })
     }
 }

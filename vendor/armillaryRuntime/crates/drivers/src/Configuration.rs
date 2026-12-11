@@ -4,36 +4,36 @@ use ArmillaryCore::{Fault, Result};
 use serde_json::{Value, json};
 /// Reads an integer instance parameter the instance may leave out. A value of
 /// any other type is not what instance validation admits.
-pub(crate) fn integerParameter(parameters: &Value, name: &str) -> Result<Option<u64>> {
-    parameters
-        .get(name)
-        .map(|value| {
-            value.as_u64().ok_or_else(|| {
-                Fault::new(
-                    "instance.parameters",
+pub(crate) fn IntegerParameter(Parameters: &Value, Name: &str) -> Result<Option<u64>> {
+    Parameters
+        .get(Name)
+        .map(|Value| {
+            Value.as_u64().ok_or_else(|| {
+                Fault::New(
+                    "Instance.Parameters",
                     "Instance parameter is not an integer",
                 )
-                .param("parameter", name)
+                .Param("Parameter", Name)
             })
         })
         .transpose()
 }
-pub fn instanceParameters(allowed: &[&str]) -> Value {
-    let properties = allowed
+pub fn InstanceParameters(Allowed: &[&str]) -> Value {
+    let Properties = Allowed
         .iter()
-        .map(|name| {
+        .map(|Name| {
             (
-                (*name).into(),
-                match *name {
+                (*Name).into(),
+                match *Name {
                     // The owning driver states which meters it implements.
-                    "contextMeter" => json!({"type":"string"}),
-                    "idleTimeoutSeconds" => json!({"type":"integer","minimum":1,"maximum":crate::Limits::IDLE_TIMEOUT_SECONDS}),
-                    "keepAliveSeconds" => json!({"type":"integer","minimum":0,"maximum":crate::Limits::KEEP_ALIVE_SECONDS}),
-                    "numGpu" => json!({"type":"integer","minimum":0,"maximum":crate::Limits::GPU_COUNT}),
+                    "ContextMeter" => json!({"type":"string"}),
+                    "IdleTimeoutSeconds" => json!({"type":"integer","minimum":1,"maximum":crate::Limits::IdleTimeoutSeconds}),
+                    "KeepAliveSeconds" => json!({"type":"integer","minimum":0,"maximum":crate::Limits::KeepAliveSeconds}),
+                    "NumGpu" => json!({"type":"integer","minimum":0,"maximum":crate::Limits::GpuCount}),
                     _ => json!({}),
                 },
             )
         })
         .collect::<serde_json::Map<_, _>>();
-    json!({"type":"object","properties":properties,"additionalProperties":false})
+    json!({"type":"object","properties":Properties,"additionalProperties":false})
 }

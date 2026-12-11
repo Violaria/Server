@@ -2,190 +2,190 @@ use super::*;
 use ArmillaryCore::{JobContext, JobResource, ResourceScheduler};
 
 struct RemoteFixture {
-    scheduler: Arc<ResourceScheduler>,
-    resumed: Semaphore,
-    started: Semaphore,
-    finish: Semaphore,
+    Scheduler: Arc<ResourceScheduler>,
+    Resumed: Semaphore,
+    Started: Semaphore,
+    Finish: Semaphore,
 }
 
 #[async_trait]
 impl JobExecutor for RemoteFixture {
-    fn specification(&self) -> JobExecutorSpec {
+    fn Specification(&self) -> JobExecutorSpec {
         JobExecutorSpec {
-            kind: "remoteFixture".into(),
-            inputSchema: json!({"type":"object"}),
-            implementationDigest: "remote-v1".into(),
+            Kind: "remoteFixture".into(),
+            InputSchema: json!({"type":"object"}),
+            ImplementationDigest: "remote-v1".into(),
         }
     }
-    fn resource(&self, _: &JobPlan) -> Result<Option<JobResource>> {
+    fn Resource(&self, _: &JobPlan) -> Result<Option<JobResource>> {
         Ok(Some(JobResource {
-            scheduler: self.scheduler.clone(),
-            group: "renderer".into(),
-            capacity: 1,
+            Scheduler: self.Scheduler.clone(),
+            Group: "renderer".into(),
+            Capacity: 1,
         }))
     }
-    fn recoverable(&self) -> bool {
+    fn Recoverable(&self) -> bool {
         true
     }
-    async fn prepare(&self, _: &SessionContext, input: &Value) -> Result<JobPlan> {
+    async fn Prepare(&self, _: &SessionContext, Input: &Value) -> Result<JobPlan> {
         Ok(JobPlan {
-            kind: "remoteFixture".into(),
-            executorDigest: "remote-v1".into(),
-            input: input.clone(),
-            prepared: json!({}),
-            sideEffect: SideEffect::Reconcile,
-            timeoutSeconds: 30,
-            outputLimitBytes: 1024,
+            Kind: "remoteFixture".into(),
+            ExecutorDigest: "remote-v1".into(),
+            Input: Input.clone(),
+            Prepared: json!({}),
+            SideEffect: SideEffect::Reconcile,
+            TimeoutSeconds: 30,
+            OutputLimitBytes: 1024,
         })
     }
-    async fn observe(&self, _: &JobContext, _: &str) -> Result<JobObservation> {
+    async fn Observe(&self, _: &JobContext, _: &str) -> Result<JobObservation> {
         Ok(JobObservation {
-            value: json!({"running":true}),
-            text: "running".into(),
-            truncated: false,
+            Value: json!({"running":true}),
+            Text: "Running".into(),
+            Truncated: false,
         })
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        ctx: &JobContext,
+        Ctx: &JobContext,
         _: &JobPlan,
         _: Arc<dyn JobOutput>,
     ) -> Result<JobOutcome> {
-        let _permit = self
-            .scheduler
-            .acquireForJob(
-                Some(&ctx.jobId),
+        let _Permit = self
+            .Scheduler
+            .AcquireForJob(
+                Some(&Ctx.JobId),
                 "renderer",
                 1,
                 1,
                 1000,
-                &ctx.control.cancel,
+                &Ctx.Control.Cancel,
             )
             .await?;
-        if ctx.recovering {
-            self.resumed.add_permits(1)
+        if Ctx.Recovering {
+            self.Resumed.add_permits(1)
         } else {
-            self.started.add_permits(1)
+            self.Started.add_permits(1)
         }
-        self.finish.acquire().await.unwrap().forget();
+        self.Finish.acquire().await.unwrap().forget();
         Ok(JobOutcome {
-            content: json!({}),
-            isError: false,
-            artifacts: vec![],
-            receipt: None,
+            Content: json!({}),
+            IsError: false,
+            Artifacts: vec![],
+            Receipt: None,
         })
     }
 }
 
 #[tokio::test]
-async fn restartRestoresSharedResourceBeforeAcceptingAnotherJob() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let mut session = context(&store).await;
-    let executor = Arc::new(RemoteFixture {
-        scheduler: Arc::default(),
-        resumed: Semaphore::new(0),
-        started: Semaphore::new(0),
-        finish: Semaphore::new(0),
+async fn RestartRestoresSharedResourceBeforeAcceptingAnotherJob() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let mut Session = Context(&Store).await;
+    let Executor = Arc::new(RemoteFixture {
+        Scheduler: Arc::default(),
+        Resumed: Semaphore::new(0),
+        Started: Semaphore::new(0),
+        Finish: Semaphore::new(0),
     });
-    let call = ToolCall {
-        id: "remote".into(),
-        name: "StartJob".into(),
-        arguments: json!({"kind":"remoteFixture","input":{}}),
+    let Call = ToolCall {
+        Id: "remote".into(),
+        Name: "StartJob".into(),
+        Arguments: json!({"Kind":"remoteFixture","Input":{}}),
     };
-    let preview = ArmillaryCore::jobPreview(executor.prepare(&session, &json!({})).await.unwrap());
-    let ToolPreview::Job(plan) = &preview else {
+    let Preview = ArmillaryCore::JobPreview(Executor.Prepare(&Session, &json!({})).await.unwrap());
+    let ToolPreview::Job(Plan) = &Preview else {
         unreachable!()
     };
-    store
-        .journal(&session.sessionId, &session.runId)
-        .beginPreparedCall(
-            &call,
+    Store
+        .Journal(&Session.SessionId, &Session.RunId)
+        .BeginPreparedCall(
+            &Call,
             &SideEffect::Idempotent,
-            Some(&preview),
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+            Some(&Preview),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
         )
         .await
         .unwrap();
-    let (job, _, _) = store.acceptJob(&session, &call, plan, 4).await.unwrap();
-    let id = &job.summary.id;
+    let (Job, _, _) = Store.AcceptJob(&Session, &Call, Plan, 4).await.unwrap();
+    let Id = &Job.Summary.Id;
     assert!(
-        store
-            .startJobWithPermit("session", id, Some(("renderer", 1)))
+        Store
+            .StartJobWithPermit("Session", Id, Some(("renderer", 1)))
             .await
             .unwrap()
     );
-    store
-        .bindJob(
-            "session",
-            id,
+    Store
+        .BindJob(
+            "Session",
+            Id,
             &JobBinding {
-                executorDigest: "remote-v1".into(),
-                expiresAt: chrono::Utc::now().timestamp_millis() as u64 + 25000,
-                value: json!({"id":"upstream"}),
+                ExecutorDigest: "remote-v1".into(),
+                ExpiresAt: chrono::Utc::now().timestamp_millis() as u64 + 25000,
+                Value: json!({"Id":"Upstream"}),
             },
         )
         .await
         .unwrap();
-    drop(store);
+    drop(Store);
 
-    let store = Store::open(dir.path()).await.unwrap();
-    store.recover().await.unwrap();
-    let manager = JobManager::new(
-        store.clone(),
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store.Recover().await.unwrap();
+    let Manager = JobManager::New(
+        Store.clone(),
         JobConfig {
-            maxConcurrent: 3,
-            ..config()
+            MaxConcurrent: 3,
+            ..Config()
         },
-        vec![executor.clone()],
+        vec![Executor.clone()],
     )
     .unwrap();
-    manager.recoverBindings().await.unwrap();
-    assert_eq!(executor.scheduler.observe().await[0].available, 0);
-    tokio::time::timeout(Duration::from_secs(5), executor.resumed.acquire())
+    Manager.RecoverBindings().await.unwrap();
+    assert_eq!(Executor.Scheduler.Observe().await[0].Available, 0);
+    tokio::time::timeout(Duration::from_secs(5), Executor.Resumed.acquire())
         .await
         .unwrap()
         .unwrap()
         .forget();
-    store
-        .createSession(
+    Store
+        .CreateSession(
             "other",
             "work",
-            &session.snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Session.Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "other",
             "new",
-            &serde_json::from_value(json!({"input":"new"})).unwrap(),
+            &serde_json::from_value(json!({"Input":"new"})).unwrap(),
         )
         .await
         .unwrap();
-    store
-        .journal("other", &run.id)
-        .transition(RunState::Running, None)
+    Store
+        .Journal("other", &Run.Id)
+        .Transition(RunState::Running, None)
         .await
         .unwrap();
-    session.sessionId = "other".into();
-    session.runId = run.id;
-    let second = submit(
-        &manager,
-        &store,
-        &session,
+    Session.SessionId = "other".into();
+    Session.RunId = Run.Id;
+    let Second = Submit(
+        &Manager,
+        &Store,
+        &Session,
         "other-job",
         "remoteFixture",
         json!({}),
     )
     .await;
-    let second = second.content["jobId"].as_str().unwrap();
+    let Second = Second.Content["JobId"].as_str().unwrap();
     tokio::time::timeout(Duration::from_secs(4), async {
         loop {
-            let job = store.job("other", second).await.unwrap();
-            if job.summary.admission.is_some() {
-                assert_eq!(job.summary.state, JobState::Queued);
+            let Job = Store.Job("other", Second).await.unwrap();
+            if Job.Summary.Admission.is_some() {
+                assert_eq!(Job.Summary.State, JobState::Queued);
                 break;
             }
             tokio::task::yield_now().await;
@@ -193,41 +193,41 @@ async fn restartRestoresSharedResourceBeforeAcceptingAnotherJob() {
     })
     .await
     .unwrap();
-    assert_eq!(executor.started.available_permits(), 0);
-    executor.finish.add_permits(1);
-    tokio::time::timeout(Duration::from_secs(5), executor.started.acquire())
+    assert_eq!(Executor.Started.available_permits(), 0);
+    Executor.Finish.add_permits(1);
+    tokio::time::timeout(Duration::from_secs(5), Executor.Started.acquire())
         .await
         .unwrap()
         .unwrap()
         .forget();
-    assert!(!store.holdsJobPermit(id).await.unwrap());
-    assert!(store.holdsJobPermit(second).await.unwrap());
-    executor.finish.add_permits(1);
+    assert!(!Store.HoldsJobPermit(Id).await.unwrap());
+    assert!(Store.HoldsJobPermit(Second).await.unwrap());
+    Executor.Finish.add_permits(1);
     tokio::time::timeout(Duration::from_secs(3), async {
-        while store.holdsJobPermit(second).await.unwrap() {
+        while Store.HoldsJobPermit(Second).await.unwrap() {
             tokio::task::yield_now().await;
         }
     })
     .await
     .unwrap();
-    manager.stop().await;
+    Manager.Stop().await;
 }
 
 #[tokio::test]
-async fn dispatchInsideAnAdmittedJobObeysQueueLimits() {
-    let scheduler = Arc::new(ArmillaryCore::ResourceScheduler::default());
-    let resource = ArmillaryCore::JobResource {
-        scheduler: scheduler.clone(),
-        group: "renderer".into(),
-        capacity: 1,
+async fn DispatchInsideAnAdmittedJobObeysQueueLimits() {
+    let Scheduler = Arc::new(ArmillaryCore::ResourceScheduler::default());
+    let Resource = ArmillaryCore::JobResource {
+        Scheduler: Scheduler.clone(),
+        Group: "renderer".into(),
+        Capacity: 1,
     };
-    let hold = resource.tryHold("first").await.unwrap().unwrap();
-    let cancel = tokio_util::sync::CancellationToken::new();
-    let dispatch = || scheduler.acquireForJob(Some("first"), "renderer", 1, 0, 1000, &cancel);
-    let permit = dispatch().await.unwrap();
-    assert_eq!(dispatch().await.err().unwrap().code, "gateway.queueFull");
-    drop(hold);
-    assert!(resource.tryHold("next").await.unwrap().is_none());
-    drop(permit);
-    assert!(resource.tryHold("next").await.unwrap().is_some());
+    let Hold = Resource.TryHold("First").await.unwrap().unwrap();
+    let Cancel = tokio_util::sync::CancellationToken::new();
+    let Dispatch = || Scheduler.AcquireForJob(Some("First"), "renderer", 1, 0, 1000, &Cancel);
+    let Permit = Dispatch().await.unwrap();
+    assert_eq!(Dispatch().await.err().unwrap().Code, "Gateway.QueueFull");
+    drop(Hold);
+    assert!(Resource.TryHold("Next").await.unwrap().is_none());
+    drop(Permit);
+    assert!(Resource.TryHold("Next").await.unwrap().is_some());
 }

@@ -1,105 +1,105 @@
 //! Reattach an original Run to a durable approval, provider operation or summary.
 use crate::*;
 impl Host {
-    pub(crate) fn startRemoteRecovery(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        let store = self.store.clone();
-        let wake = self.recoveryWake.clone();
-        let retry = crate::WakeTimers::period(self.config.intervals.scanRetryMs);
-        self.tasks.spawn(async move {
+    pub(crate) fn StartRemoteRecovery(self: &Arc<Self>) {
+        let Weak = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        let Store = self.Store.clone();
+        let Wake = self.RecoveryWake.clone();
+        let Retry = crate::WakeTimers::Period(self.Config.Intervals.ScanRetryMs);
+        self.Tasks.spawn(async move {
             // A Run becomes recoverable when it or its remote operation changes,
             // when its instance or route is enabled again, when its Session
             // resumes, or when its former worker has ended. Subscribed before the
             // first scan, so nothing in between is missed.
-            let subscribed = async {
+            let Subscribed = async {
                 Ok::<_, Fault>((
-                    store.subscribe(Topic::Runs).await?,
-                    store.subscribe(Topic::GatewayConfiguration).await?,
+                    Store.Subscribe(Topic::Runs).await?,
+                    Store.Subscribe(Topic::GatewayConfiguration).await?,
                 ))
             };
-            let (mut runs, mut gateway) = match subscribed.await {
-                Ok(subscribed) => subscribed,
-                Err(error) => {
-                    eprintln!("Remote Run recovery: {}", error.code);
+            let (mut Runs, mut Gateway) = match Subscribed.await {
+                Ok(Subscribed) => Subscribed,
+                Err(Error) => {
+                    eprintln!("Remote Run recovery: {}", Error.Code);
                     return;
                 }
             };
             loop {
-                let Some(host) = weak.upgrade() else { break };
-                let unsettled = host.recoverRemoteRuns().await;
-                drop(host);
+                let Some(Host) = Weak.upgrade() else { break };
+                let Unsettled = Host.RecoverRemoteRuns().await;
+                drop(Host);
                 tokio::select! {
-                    _ = shutdown.cancelled() => break,
-                    _ = runs.changed() => {}
-                    _ = gateway.changed() => {}
-                    _ = wake.notified() => {}
+                    _ = Shutdown.cancelled() => break,
+                    _ = Runs.Changed() => {}
+                    _ = Gateway.Changed() => {}
+                    _ = Wake.notified() => {}
                     // A scan cut short by storage left Runs no change announces.
-                    _ = tokio::time::sleep(retry), if unsettled => {}
+                    _ = tokio::time::sleep(Retry), if Unsettled => {}
                 }
             }
         });
     }
     /// Offers every recoverable Run once. True when storage cut the scan short.
-    async fn recoverRemoteRuns(self: &Arc<Self>) -> bool {
-        let mut after = 0;
+    async fn RecoverRemoteRuns(self: &Arc<Self>) -> bool {
+        let mut After = 0;
         loop {
-            let page = match self.store.recoverableRemoteRuns(after, 32).await {
-                Ok(page) => page,
-                Err(error) => {
-                    eprintln!("Remote Run recovery: {}", error.code);
+            let Page = match self.Store.RecoverableRemoteRuns(After, 32).await {
+                Ok(Page) => Page,
+                Err(Error) => {
+                    eprintln!("Remote Run recovery: {}", Error.Code);
                     return true;
                 }
             };
-            let Some(last) = page.last() else {
+            let Some(Last) = Page.last() else {
                 return false;
             };
-            after = last.0;
-            for (_, session, run) in page {
-                if self.shutdown.is_cancelled() {
+            After = Last.0;
+            for (_, Session, Run) in Page {
+                if self.Shutdown.is_cancelled() {
                     return false;
                 }
-                match self.recoverRemoteRun(&session, &run).await {
+                match self.RecoverRemoteRun(&Session, &Run).await {
                     Ok(()) => {}
                     // Each of these is lifted by a change this loop is woken for,
                     // or stands until an operator changes the configuration.
-                    Err(error)
+                    Err(Error)
                         if matches!(
-                            error.code.as_str(),
-                            "run.recoveryConflict"
-                                | "run.active"
-                                | "budget.timeout"
-                                | "model.operationContext"
-                                | "gateway.instanceDisabled"
-                                | "gateway.routeDisabled"
+                            Error.Code.as_str(),
+                            "Run.RecoveryConflict"
+                                | "Run.Active"
+                                | "Budget.Timeout"
+                                | "Model.OperationContext"
+                                | "Gateway.InstanceDisabled"
+                                | "Gateway.RouteDisabled"
                         ) => {}
-                    Err(error) if crate::Supervision::storageFault(&error) => {
-                        eprintln!("Remote Run {run} recovery: {}", error.code);
+                    Err(Error) if crate::Supervision::StorageFault(&Error) => {
+                        eprintln!("Remote Run {Run} recovery: {}", Error.Code);
                         return true;
                     }
-                    Err(error) => eprintln!("Remote Run {run} recovery: {}", error.code),
+                    Err(Error) => eprintln!("Remote Run {Run} recovery: {}", Error.Code),
                 }
             }
         }
     }
-    async fn recoverRemoteRun(self: &Arc<Self>, session: &str, run: &str) -> Result<()> {
-        let _command = self.sessions.lock(session).await;
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Host is stopping"));
+    async fn RecoverRemoteRun(self: &Arc<Self>, Session: &str, Run: &str) -> Result<()> {
+        let _Command = self.Sessions.Lock(Session).await;
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Host is stopping"));
         }
-        if self.controls.lock().await.contains_key(run) {
-            return Err(Fault::new(
-                "run.active",
+        if self.Controls.lock().await.contains_key(Run) {
+            return Err(Fault::New(
+                "Run.Active",
                 "Original Run worker has not stopped",
             ));
         }
-        let view = self.store.session(session).await?;
-        let original = self.store.runRequest(session, run).await?;
-        let snapshot = self.store.runSnapshot(run).await?;
-        self.validateSnapshot(&snapshot)?;
-        self.tools.validateAccess(&snapshot, &view.workspaceId)?;
-        let claimed = self.store.recoverRemoteRun(session, run).await?;
-        self.spawnRun(session, &claimed, original, snapshot, &view)
+        let View = self.Store.Session(Session).await?;
+        let Original = self.Store.RunRequest(Session, Run).await?;
+        let Snapshot = self.Store.RunSnapshot(Run).await?;
+        self.ValidateSnapshot(&Snapshot)?;
+        self.Tools.ValidateAccess(&Snapshot, &View.WorkspaceId)?;
+        let Claimed = self.Store.RecoverRemoteRun(Session, Run).await?;
+        self.SpawnRun(Session, &Claimed, Original, Snapshot, &View)
             .await;
         Ok(())
     }

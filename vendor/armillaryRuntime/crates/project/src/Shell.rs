@@ -5,101 +5,101 @@ use tokio::process::Command;
 use tokio::time::{Duration, timeout};
 
 #[cfg(windows)]
-pub(super) const NAME: &str = "PowerShell";
+pub(super) const Name: &str = "PowerShell";
 #[cfg(not(windows))]
-pub(super) const NAME: &str = "Bash";
+pub(super) const Name: &str = "Bash";
 #[cfg(windows)]
-pub(super) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-pub(super) const DESCRIPTION: &str = "Run a shell command on the user's machine in the current project. Requires foreground approval.";
+pub(super) const CreateNoWindow: u32 = 0x0800_0000;
+pub(super) const Description: &str = "Run a shell command on the user's machine in the current project. Requires foreground approval.";
 
-async fn capture(mut input: impl AsyncRead + Unpin) -> io::Result<(String, bool)> {
-    let mut bytes = Vec::new();
-    let mut truncated = false;
-    let mut buffer = [0; 8192];
+async fn Capture(mut Input: impl AsyncRead + Unpin) -> io::Result<(String, bool)> {
+    let mut Bytes = Vec::new();
+    let mut Truncated = false;
+    let mut Buffer = [0; 8192];
     loop {
-        let size = input.read(&mut buffer).await?;
-        if size == 0 {
+        let Size = Input.read(&mut Buffer).await?;
+        if Size == 0 {
             break;
         }
-        let kept = size.min(32768 - bytes.len());
-        bytes.extend_from_slice(&buffer[..kept]);
-        truncated |= kept < size;
+        let Kept = Size.min(32768 - Bytes.len());
+        Bytes.extend_from_slice(&Buffer[..Kept]);
+        Truncated |= Kept < Size;
     }
-    Ok((String::from_utf8_lossy(&bytes).into_owned(), truncated))
+    Ok((String::from_utf8_lossy(&Bytes).into_owned(), Truncated))
 }
 
 #[cfg(windows)]
-pub(super) fn powershell() -> io::Result<Command> {
-    let system =
-        std::env::var_os("SystemRoot").ok_or_else(|| invalid("SystemRoot is unavailable"))?;
-    let command =
-        Command::new(Path::new(&system).join("System32/WindowsPowerShell/v1.0/powershell.exe"));
-    Ok(command)
+pub(super) fn Powershell() -> io::Result<Command> {
+    let System =
+        std::env::var_os("SystemRoot").ok_or_else(|| Invalid("SystemRoot is unavailable"))?;
+    let Command =
+        Command::new(Path::new(&System).join("System32/WindowsPowerShell/v1.0/powershell.exe"));
+    Ok(Command)
 }
 
-pub(super) async fn run(root: &Path, script: &str) -> io::Result<Value> {
+pub(super) async fn Run(Root: &Path, Script: &str) -> io::Result<Value> {
     #[cfg(windows)]
-    let mut command = {
-        let mut command = powershell()?;
+    let mut Command = {
+        let mut Command = Powershell()?;
         // PowerShell writes to a pipe in the system's code page, which is seldom UTF-8. Its
         // output encoding is the console's, so the command has a console of its own.
-        let script = format!(
-            "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$ProgressPreference='SilentlyContinue';{script}"
+        let Script = format!(
+            "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$ProgressPreference='SilentlyContinue';{Script}"
         );
-        command.creation_flags(CREATE_NO_WINDOW).args([
+        Command.creation_flags(CreateNoWindow).args([
             "-NoLogo",
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            &script,
+            &Script,
         ]);
-        command
+        Command
     };
     #[cfg(not(windows))]
-    let mut command = {
-        let mut command = Command::new("/bin/bash");
-        command.args(["--noprofile", "--norc", "-c", script]);
-        command
+    let mut Command = {
+        let mut Command = Command::new("/bin/bash");
+        Command.args(["--noprofile", "--norc", "-c", Script]);
+        Command
     };
-    command.current_dir(root);
-    output(command).await
+    Command.current_dir(Root);
+    Output(Command).await
 }
 
 /// The processes a command started. Dropping this before the command has ended stops them.
 pub(super) struct Tree {
-    leader: Option<i32>,
+    Leader: Option<i32>,
 }
 impl Tree {
-    pub(super) fn of(child: &tokio::process::Child) -> io::Result<Self> {
-        let leader = child
+    pub(super) fn Of(Child: &tokio::process::Child) -> io::Result<Self> {
+        let Leader = Child
             .id()
-            .and_then(|id| i32::try_from(id).ok())
-            .filter(|id| *id > 1)
+            .and_then(|Id| i32::try_from(Id).ok())
+            .filter(|Id| *Id > 1)
             .ok_or_else(|| io::Error::other("The command has no process identifier"))?;
         Ok(Self {
-            leader: Some(leader),
+            Leader: Some(Leader),
         })
     }
-    pub(super) fn none() -> Self {
-        Self { leader: None }
+    pub(super) fn None() -> Self {
+        Self { Leader: None }
     }
     /// The command has ended by itself.
-    pub(super) fn release(&mut self) {
-        self.leader = None;
+    pub(super) fn Release(&mut self) {
+        self.Leader = None;
     }
 }
 impl Drop for Tree {
     fn drop(&mut self) {
-        let Some(leader) = self.leader else { return };
+        let Some(Leader) = self.Leader else { return };
         // Processes that have already ended leave nothing to stop.
         #[cfg(unix)]
-        if let Some(group) = rustix::process::Pid::from_raw(leader) {
-            rustix::process::kill_process_group(group, rustix::process::Signal::KILL).ok();
+        if let Some(Group) = rustix::process::Pid::from_raw(Leader) {
+            rustix::process::kill_process_group(Group, rustix::process::Signal::KILL).ok();
         }
         #[cfg(windows)]
-        if let Some(system) = std::env::var_os("SystemRoot") {
-            std::process::Command::new(Path::new(&system).join("System32/taskkill.exe"))
-                .args(["/T", "/F", "/PID", &leader.to_string()])
+        if let Some(System) = std::env::var_os("SystemRoot") {
+            std::process::Command::new(Path::new(&System).join("System32/taskkill.exe"))
+                .args(["/T", "/F", "/PID", &Leader.to_string()])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -109,24 +109,24 @@ impl Drop for Tree {
     }
 }
 
-pub(super) async fn output(mut command: Command) -> io::Result<Value> {
+pub(super) async fn Output(mut Command: Command) -> io::Result<Value> {
     #[cfg(unix)]
-    command.process_group(0);
-    let mut child = command
+    Command.process_group(0);
+    let mut Child = Command
         .kill_on_drop(true)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let mut tree = Tree::of(&child)?;
-    let stdout = child.stdout.take().expect("piped stdout");
-    let stderr = child.stderr.take().expect("piped stderr");
-    let (status, out, err) = timeout(Duration::from_secs(60), async {
-        let (out, err) = tokio::try_join!(capture(stdout), capture(stderr))?;
+    let mut Tree = Tree::Of(&Child)?;
+    let Stdout = Child.stdout.take().expect("piped stdout");
+    let Stderr = Child.stderr.take().expect("piped stderr");
+    let (Status, Out, Failure) = timeout(Duration::from_secs(60), async {
+        let (Out, Failure) = tokio::try_join!(Capture(Stdout), Capture(Stderr))?;
         // Reaping the leader frees its identifier, so nothing is stopped after this.
-        let status = child.wait().await?;
-        tree.leader = None;
-        Ok::<_, io::Error>((status, out, err))
+        let Status = Child.wait().await?;
+        Tree.Leader = None;
+        Ok::<_, io::Error>((Status, Out, Failure))
     })
     .await
     .map_err(|_| {
@@ -135,5 +135,7 @@ pub(super) async fn output(mut command: Command) -> io::Result<Value> {
             "Command timed out; inspect any local effects",
         )
     })??;
-    Ok(json!({"exitCode":status.code(),"stdout":out.0,"stderr":err.0,"truncated":out.1||err.1}))
+    Ok(
+        json!({"ExitCode":Status.code(),"Stdout":Out.0,"Stderr":Failure.0,"Truncated":Out.1||Failure.1}),
+    )
 }

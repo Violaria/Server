@@ -1,488 +1,489 @@
 //! Research uses the same prepared-call journal as every other durable tool.
 use crate::*;
 use ArmillaryCore::{
-    EventSink, ToolSpec, digest,
+    Digest, EventSink,
     Gateway::Ledger::DispatchAuthority,
     Research::{
-        DispatchGuard, WebDocumentReader,
+        DispatchGuard,
         Ledger::{Admission, Operation, Request, Reservation},
+        WebDocumentReader,
     },
-    StableJson,
+    StableJson, ToolSpec,
 };
-use ArmillaryDrivers::Research::Network::{Scope, documentUrl};
+use ArmillaryDrivers::Research::Network::{DocumentUrl, Scope};
 use async_trait::async_trait;
 
 mod Evidence;
-const TOOLS: &[&str] = &["WebSearch", "WebFetch"];
+const Tools: &[&str] = &["WebSearch", "WebFetch"];
 /// Whether `name` is one of this host's tools.
-pub(crate) fn owns(name: &str) -> bool {
-    TOOLS.contains(&name)
+pub(crate) fn Owns(Name: &str) -> bool {
+    Tools.contains(&Name)
 }
 pub(crate) struct ResearchTools {
-    pub inner: Arc<Tools>,
-    research: Arc<Research::Research>,
-    store: Store,
+    pub Inner: Arc<Tools>,
+    Research: Arc<Research::Research>,
+    Store: Store,
 }
 impl std::ops::Deref for ResearchTools {
     type Target = Tools;
     fn deref(&self) -> &Self::Target {
-        &self.inner
+        &self.Inner
     }
 }
 impl ResearchTools {
-    pub fn new(inner: Arc<Tools>, research: Arc<Research::Research>, store: Store) -> Result<Self> {
-        if inner
-            .describe()
+    pub fn New(Inner: Arc<Tools>, Research: Arc<Research::Research>, Store: Store) -> Result<Self> {
+        if Inner
+            .Describe()
             .iter()
-            .any(|toolSpec| TOOLS.contains(&toolSpec.name.as_str()))
+            .any(|ToolSpec| Tools.contains(&ToolSpec.Name.as_str()))
         {
-            return Err(Fault::new(
-                "research.toolConflict",
+            return Err(Fault::New(
+                "Research.ToolConflict",
                 "Research tool names are reserved",
             ));
         }
         Ok(Self {
-            inner,
-            research,
-            store,
+            Inner,
+            Research,
+            Store,
         })
     }
-    fn spec(&self, name: &str, snapshot: Option<&SessionSnapshot>) -> Option<ToolSpec> {
-        let description = self.research.descriptions.get(name)?;
-        let binding = snapshot.and_then(|snapshot| snapshot.research.as_ref());
-        if snapshot.is_some()
-            && binding.is_none_or(|binding| {
-                if name == "WebSearch" {
-                    binding.search.is_empty()
+    fn Spec(&self, Name: &str, Snapshot: Option<&SessionSnapshot>) -> Option<ToolSpec> {
+        let Description = self.Research.Descriptions.get(Name)?;
+        let Binding = Snapshot.and_then(|Snapshot| Snapshot.Research.as_ref());
+        if Snapshot.is_some()
+            && Binding.is_none_or(|Binding| {
+                if Name == "WebSearch" {
+                    Binding.Search.is_empty()
                 } else {
-                    binding.fetchScope.is_none()
+                    Binding.FetchScope.is_none()
                 }
             })
         {
             return None;
         }
-        let schemaName = if name == "WebSearch" {
+        let SchemaName = if Name == "WebSearch" {
             "ResearchSearchRequest"
         } else {
             "ResearchFetchRequest"
         };
-        let mut inputSchema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
-            .expect("bundled schema")["$defs"][schemaName]
+        let mut InputSchema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
+            .expect("bundled schema")["$defs"][SchemaName]
             .clone();
-        if name == "WebSearch"
-            && let Some(binding) = binding
+        if Name == "WebSearch"
+            && let Some(Binding) = Binding
         {
-            inputSchema["properties"]["binding"]["enum"] =
-                json!(binding.search.keys().collect::<Vec<_>>());
+            InputSchema["properties"]["Binding"]["enum"] =
+                json!(Binding.Search.keys().collect::<Vec<_>>());
         }
         Some(ToolSpec {
-            name: name.into(), description: description.clone(), inputSchema,
-            outputSchema: json!({"type":"object"}), sideEffect: SideEffect::Reconcile,
-            implementationDigest: digest(&StableJson::toVec(&json!({"version":"researchTools", "name":name,"description":description,"binding":binding})).expect("JSON")),
+            Name: Name.into(), Description: Description.clone(), InputSchema,
+            OutputSchema: json!({"type":"object"}), SideEffect: SideEffect::Reconcile,
+            ImplementationDigest: Digest(&StableJson::ToVec(&json!({"Version":"ResearchTools", "Name":Name,"Description":Description,"Binding":Binding})).expect("JSON")),
             // Research is a read whose unknown dispatch is reconciled. The
             // research ledger records each request under its owning execution
             // and archives its evidence, so capture collects none of it.
-            attributes: ArmillaryCore::ToolAttributePolicy::declared(
-                if name == "WebSearch" {
-                    "research.search"
+            Attributes: ArmillaryCore::ToolAttributePolicy::Declared(
+                if Name == "WebSearch" {
+                    "Research.Search"
                 } else {
-                    "research.fetch"
+                    "Research.Fetch"
                 },
                 ArmillaryProtocol::ToolApprovalKind::Never,
                 ArmillaryProtocol::ToolScope::Both,
             )
-            .uncaptured()
-            .selfRecorded(),
+            .Uncaptured()
+            .SelfRecorded(),
         })
     }
-    fn plan(&self, context: &SessionContext, call: &ToolCall) -> Result<ResearchCallPreview> {
-        let spec = self
-            .spec(&call.name, Some(&context.snapshot))
+    fn Plan(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ResearchCallPreview> {
+        let Spec = self
+            .Spec(&Call.Name, Some(&Context.Snapshot))
             .ok_or_else(|| {
-                Fault::new(
-                    "research.disabled",
+                Fault::New(
+                    "Research.Disabled",
                     "Research tool is not configured for this Session",
                 )
             })?;
-        if !context
-            .snapshot
-            .recipe
-            .permissions
-            .allowedTools
-            .contains(&call.name)
+        if !Context
+            .Snapshot
+            .Recipe
+            .Permissions
+            .AllowedTools
+            .contains(&Call.Name)
         {
-            return Err(Fault::new("tool.denied", "Research tool is not authorized"));
+            return Err(Fault::New("Tool.Denied", "Research tool is not authorized"));
         }
-        self.research.validateSnapshot(&context.snapshot)?;
-        let frozen = context
-            .snapshot
-            .research
+        self.Research.ValidateSnapshot(&Context.Snapshot)?;
+        let Frozen = Context
+            .Snapshot
+            .Research
             .as_ref()
             .expect("validated binding");
-        let (action, scope, search) = match call.name.as_str() {
+        let (Action, Scope, Search) = match Call.Name.as_str() {
             "WebSearch" => {
-                ValidateDocument("ResearchSearchRequest", &call.arguments)
-                    .map_err(|error| Fault::new("tool.invalidArguments", error))?;
-                let request: ResearchSearchRequest =
-                    serde_json::from_value(call.arguments.clone()).expect("validated request");
-                let search = frozen.search.get(&request.binding).ok_or_else(|| {
-                    Fault::new(
-                        "research.binding",
+                ValidateDocument("ResearchSearchRequest", &Call.Arguments)
+                    .map_err(|Error| Fault::New("Tool.InvalidArguments", Error))?;
+                let Request: ResearchSearchRequest =
+                    serde_json::from_value(Call.Arguments.clone()).expect("validated request");
+                let Search = Frozen.Search.get(&Request.Binding).ok_or_else(|| {
+                    Fault::New(
+                        "Research.Binding",
                         "Search alias is not bound in this Session",
                     )
                 })?;
-                self.research
-                    .providers
-                    .get(&search.instance.provider)?
-                    .validateRequest(search, &request)?;
+                self.Research
+                    .Providers
+                    .Get(&Search.Instance.Provider)?
+                    .ValidateRequest(Search, &Request)?;
                 (
                     ResearchAction::Search(ResearchSearchAction {
-                        kind: "search".into(),
-                        request,
+                        Kind: "Search".into(),
+                        Request,
                     }),
-                    search.scope.clone(),
-                    Some(search.clone()),
+                    Search.Scope.clone(),
+                    Some(Search.clone()),
                 )
             }
             "WebFetch" => {
-                ValidateDocument("ResearchFetchRequest", &call.arguments)
-                    .map_err(|error| Fault::new("tool.invalidArguments", error))?;
-                let request: ResearchFetchRequest =
-                    serde_json::from_value(call.arguments.clone()).expect("validated request");
-                let scope = frozen.fetchScope.as_ref().expect("available scope");
-                let (_, url) = documentUrl(&request.url)?;
-                Scope::from(scope).validateUrl(&url)?;
+                ValidateDocument("ResearchFetchRequest", &Call.Arguments)
+                    .map_err(|Error| Fault::New("Tool.InvalidArguments", Error))?;
+                let Request: ResearchFetchRequest =
+                    serde_json::from_value(Call.Arguments.clone()).expect("validated request");
+                let Scope = Frozen.FetchScope.as_ref().expect("available scope");
+                let (_, Url) = DocumentUrl(&Request.Url)?;
+                Scope::from(Scope).ValidateUrl(&Url)?;
                 (
                     ResearchAction::Fetch(ResearchFetchAction {
-                        kind: "fetch".into(),
-                        request,
+                        Kind: "Fetch".into(),
+                        Request,
                     }),
-                    scope.clone(),
+                    Scope.clone(),
                     None,
                 )
             }
-            _ => return Err(Fault::new("tool.unknown", "Unknown research tool")),
+            _ => return Err(Fault::New("Tool.Unknown", "Unknown research tool")),
         };
         Ok(ResearchCallPreview {
-            workspaceId: context.workspaceId.clone(),
-            action,
-            scope,
-            search,
-            bindingDigest: digest(&StableJson::toVec(frozen).expect("snapshot")),
-            implementationDigest: spec.implementationDigest,
-            budget: context
-                .snapshot
-                .recipe
-                .research
+            WorkspaceId: Context.WorkspaceId.clone(),
+            Action,
+            Scope,
+            Search,
+            BindingDigest: Digest(&StableJson::ToVec(Frozen).expect("snapshot")),
+            ImplementationDigest: Spec.ImplementationDigest,
+            Budget: Context
+                .Snapshot
+                .Recipe
+                .Research
                 .as_ref()
                 .expect("validated binding")
-                .budget
+                .Budget
                 .clone(),
         })
     }
-    fn preview(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolPreview> {
-        let research = self.plan(context, call)?;
-        if StableJson::toVec(&json!(research)).expect("preview").len()
-            > crate::Limits::RESEARCH_PREVIEW_BYTES
+    fn Preview(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolPreview> {
+        let Research = self.Plan(Context, Call)?;
+        if StableJson::ToVec(&json!(Research)).expect("preview").len()
+            > crate::Limits::ResearchPreviewBytes
         {
-            return Err(Fault::new(
-                "research.previewLimit",
+            return Err(Fault::New(
+                "Research.PreviewLimit",
                 format!(
                     "Prepared research configuration exceeds the {} journal allowance",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::RESEARCH_PREVIEW_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::ResearchPreviewBytes)
                 ),
             ));
         }
         Ok(ToolPreview::Research(ResearchToolPreview {
-            kind: "research".into(),
-            digest: digest(&StableJson::toVec(&json!(research)).expect("preview")),
-            research,
+            Kind: "Research".into(),
+            Digest: Digest(&StableJson::ToVec(&json!(Research)).expect("preview")),
+            Research,
         }))
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: &ToolPreview,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: &ToolPreview,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        let ToolPreview::Research(research) = preview else {
+        let ToolPreview::Research(Research) = Preview else {
             unreachable!("checked preview")
         };
-        let authority = events.executionAuthority().ok_or_else(|| {
-            Fault::new(
-                "research.owner",
+        let Authority = Events.ExecutionAuthority().ok_or_else(|| {
+            Fault::New(
+                "Research.Owner",
                 "Research requires a durable execution journal",
             )
         })?;
-        let (owner, session) = match &authority.owner {
-            GatewayCallOwner::Run(owner) => {
-                (ResearchCallOwner::Run(owner.clone()), &owner.sessionId)
+        let (Owner, Session) = match &Authority.Owner {
+            GatewayCallOwner::Run(Owner) => {
+                (ResearchCallOwner::Run(Owner.clone()), &Owner.SessionId)
             }
-            GatewayCallOwner::Agent(owner) => {
-                (ResearchCallOwner::Agent(owner.clone()), &owner.sessionId)
+            GatewayCallOwner::Agent(Owner) => {
+                (ResearchCallOwner::Agent(Owner.clone()), &Owner.SessionId)
             }
-            GatewayCallOwner::Workflow(owner) => {
-                (ResearchCallOwner::Workflow(owner.clone()), &owner.sessionId)
+            GatewayCallOwner::Workflow(Owner) => {
+                (ResearchCallOwner::Workflow(Owner.clone()), &Owner.SessionId)
             }
             _ => {
-                return Err(Fault::new(
-                    "research.owner",
+                return Err(Fault::New(
+                    "Research.Owner",
                     "Research requires an Agent or workflow owner",
                 ));
             }
         };
-        if session != &context.sessionId {
-            return Err(Fault::new(
-                "research.owner",
+        if Session != &Context.SessionId {
+            return Err(Fault::New(
+                "Research.Owner",
                 "Execution belongs to another Session",
             ));
         }
-        if context.control.cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+        if Context.Control.Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        let operation = match &research.research.action {
-            ResearchAction::Search(action) => Operation::Search {
-                binding: action.request.binding.clone(),
+        let Operation = match &Research.Research.Action {
+            ResearchAction::Search(Action) => Operation::Search {
+                Binding: Action.Request.Binding.clone(),
             },
             ResearchAction::Fetch(_) => Operation::Fetch,
         };
-        let reservation = match self
-            .store
-            .reserveResearch(
-                &authority,
+        let Reservation = match self
+            .Store
+            .ReserveResearch(
+                &Authority,
                 &Request {
-                    callId: call.id.clone(),
-                    inputDigest: preview.Digest().into(),
-                    operation,
+                    CallId: Call.Id.clone(),
+                    InputDigest: Preview.Digest().into(),
+                    Operation,
                 },
             )
             .await
         {
-            Err(error) if error.code != "research.uncertain" => {
+            Err(Error) if Error.Code != "Research.Uncertain" => {
                 return Ok(ToolResult {
-                    callId: call.id.clone(),
-                    name: call.name.clone(),
-                    content: json!({"code":error.code,"message":error.message,"stage":"notSent"}),
-                    isError: true,
-                    artifacts: vec![],
-                    receipt: None,
-                    skill: None,
+                    CallId: Call.Id.clone(),
+                    Name: Call.Name.clone(),
+                    Content: json!({"Code":Error.Code,"Message":Error.Message,"Stage":"NotSent"}),
+                    IsError: true,
+                    Artifacts: vec![],
+                    Receipt: None,
+                    Skill: None,
                 });
             }
-            Err(error) => return Err(error),
-            Ok(Admission::Saved(saved)) => {
-                return serde_json::from_value(saved).map_err(|_| {
-                    Fault::new("research.receipt", "Saved research receipt is invalid")
+            Err(Error) => return Err(Error),
+            Ok(Admission::Saved(Saved)) => {
+                return serde_json::from_value(Saved).map_err(|_| {
+                    Fault::New("Research.Receipt", "Saved research receipt is invalid")
                 });
             }
-            Ok(Admission::Reserved(value)) => value,
+            Ok(Admission::Reserved(Value)) => Value,
         };
-        let dispatch = BudgetDispatch {
-            store: self.store.clone(),
-            authority: authority.clone(),
-            reservation: reservation.clone(),
-            sent: Mutex::new(false),
+        let Dispatch = BudgetDispatch {
+            Store: self.Store.clone(),
+            Authority: Authority.clone(),
+            Reservation: Reservation.clone(),
+            Sent: Mutex::new(false),
         };
-        let mut scope = research.research.scope.clone();
-        scope.maxWireBytes = reservation.maxWireBytes;
-        scope.maxDecodedBytes = reservation.maxDecodedBytes;
-        let source = Evidence::Source {
-            context,
-            call,
-            requestId: &reservation.id,
-            owner,
+        let mut Scope = Research.Research.Scope.clone();
+        Scope.MaxWireBytes = Reservation.MaxWireBytes;
+        Scope.MaxDecodedBytes = Reservation.MaxDecodedBytes;
+        let Source = Evidence::Source {
+            Context,
+            Call,
+            RequestId: &Reservation.Id,
+            Owner,
         };
-        let output = match &research.research.action {
-            ResearchAction::Search(action) => {
-                let mut binding = research.research.search.clone().expect("search preview");
-                binding.scope = scope;
+        let Output = match &Research.Research.Action {
+            ResearchAction::Search(Action) => {
+                let mut Binding = Research.Research.Search.clone().expect("search preview");
+                Binding.Scope = Scope;
                 match self
-                    .research
-                    .providers
-                    .get(&binding.instance.provider)?
-                    .searchWithDispatch(
-                        &binding,
-                        &action.request,
-                        &context.control.cancel,
-                        &dispatch,
+                    .Research
+                    .Providers
+                    .Get(&Binding.Instance.Provider)?
+                    .SearchWithDispatch(
+                        &Binding,
+                        &Action.Request,
+                        &Context.Control.Cancel,
+                        &Dispatch,
                     )
                     .await
                 {
-                    Ok(output) => {
-                        self.searchEvidence(&source, &binding, &action.request, output)
+                    Ok(Output) => {
+                        self.SearchEvidence(&Source, &Binding, &Action.Request, Output)
                             .await
                     }
-                    Err(error) => Err(error),
+                    Err(Error) => Err(Error),
                 }
             }
-            ResearchAction::Fetch(action) => {
+            ResearchAction::Fetch(Action) => {
                 match self
-                    .research
-                    .reader
-                    .readWithDispatch(
-                        &scope,
-                        &action.request.url,
-                        &context.control.cancel,
-                        &dispatch,
+                    .Research
+                    .Reader
+                    .ReadWithDispatch(
+                        &Scope,
+                        &Action.Request.Url,
+                        &Context.Control.Cancel,
+                        &Dispatch,
                     )
                     .await
                 {
-                    Ok(output) => self.pageEvidence(&source, &scope, output).await,
-                    Err(error) => Err(error),
+                    Ok(Output) => self.PageEvidence(&Source, &Scope, Output).await,
+                    Err(Error) => Err(Error),
                 }
             }
         };
-        let evidence = match output {
-            Ok(value) => value,
-            Err(error) => {
+        let Evidence = match Output {
+            Ok(Value) => Value,
+            Err(Error) => {
                 // Only storage can prove that no dispatch marker was committed.
                 // A committed marker is never refunded on a timeout or lost response.
-                self.store.releaseResearch(&authority, &reservation).await.map_err(|_| Fault::new("research.uncertain", "Research may have been dispatched; its allowance is retained and automatic replay is blocked").param("cause", error.code.clone()))?;
+                self.Store.ReleaseResearch(&Authority, &Reservation).await.map_err(|_| Fault::New("Research.Uncertain", "Research may have been dispatched; its allowance is retained and automatic replay is blocked").Param("Cause", Error.Code.clone()))?;
                 return Ok(ToolResult {
-                    callId: call.id.clone(),
-                    name: call.name.clone(),
-                    content: json!({"code":error.code,"message":error.message,"stage":"notSent"}),
-                    isError: true,
-                    artifacts: vec![],
-                    receipt: None,
-                    skill: None,
+                    CallId: Call.Id.clone(),
+                    Name: Call.Name.clone(),
+                    Content: json!({"Code":Error.Code,"Message":Error.Message,"Stage":"NotSent"}),
+                    IsError: true,
+                    Artifacts: vec![],
+                    Receipt: None,
+                    Skill: None,
                 });
             }
         };
-        let mut result = ToolResult {
-            callId: call.id.clone(),
-            name: call.name.clone(),
-            content: evidence.inline,
-            isError: evidence.isError,
-            artifacts: evidence.artifacts,
-            skill: None,
-            receipt: Some(EffectReceipt::Research(ResearchEffectReceipt {
-                kind: "research".into(),
-                research: ResearchCallReceipt {
-                    preview: preview.clone(),
-                    requestId: reservation.id.clone(),
-                    evidence: evidence.reference,
-                    wireBytes: evidence.wireBytes,
-                    decodedBytes: evidence.decodedBytes,
-                    outcome: "confirmed".into(),
+        let mut Result = ToolResult {
+            CallId: Call.Id.clone(),
+            Name: Call.Name.clone(),
+            Content: Evidence.Inline,
+            IsError: Evidence.IsError,
+            Artifacts: Evidence.Artifacts,
+            Skill: None,
+            Receipt: Some(EffectReceipt::Research(ResearchEffectReceipt {
+                Kind: "Research".into(),
+                Research: ResearchCallReceipt {
+                    Preview: Preview.clone(),
+                    RequestId: Reservation.Id.clone(),
+                    Evidence: Evidence.Reference,
+                    WireBytes: Evidence.WireBytes,
+                    DecodedBytes: Evidence.DecodedBytes,
+                    Outcome: "Confirmed".into(),
                 },
             })),
         };
-        Evidence::boundResult(&mut result)?;
-        ValidateDocument("ToolResult", &json!(result))
-            .map_err(|error| Fault::new("research.receipt", error))?;
-        self.store
-            .settleResearchTool(
-                &authority,
-                &reservation,
-                evidence.wireBytes,
-                evidence.decodedBytes,
-                &result,
+        Evidence::BoundResult(&mut Result)?;
+        ValidateDocument("ToolResult", &json!(Result))
+            .map_err(|Error| Fault::New("Research.Receipt", Error))?;
+        self.Store
+            .SettleResearchTool(
+                &Authority,
+                &Reservation,
+                Evidence.WireBytes,
+                Evidence.DecodedBytes,
+                &Result,
             )
             .await?;
-        Ok(result)
+        Ok(Result)
     }
 }
 struct BudgetDispatch {
-    store: Store,
-    authority: DispatchAuthority,
-    reservation: Reservation,
-    sent: Mutex<bool>,
+    Store: Store,
+    Authority: DispatchAuthority,
+    Reservation: Reservation,
+    Sent: Mutex<bool>,
 }
 #[async_trait]
 impl DispatchGuard for BudgetDispatch {
-    async fn beforeSend(&self) -> Result<()> {
-        let mut sent = self.sent.lock().await;
-        if *sent {
-            self.store.authorizeGatewayOwner(&self.authority).await?;
+    async fn BeforeSend(&self) -> Result<()> {
+        let mut Sent = self.Sent.lock().await;
+        if *Sent {
+            self.Store.AuthorizeGatewayOwner(&self.Authority).await?;
         } else {
-            self.store
-                .dispatchResearch(&self.authority, &self.reservation)
+            self.Store
+                .DispatchResearch(&self.Authority, &self.Reservation)
                 .await?;
-            *sent = true;
+            *Sent = true;
         }
         Ok(())
     }
 }
 #[async_trait]
 impl ToolHost for ResearchTools {
-    fn describe(&self) -> Vec<ToolSpec> {
-        let mut specs = self.inner.describe();
-        specs.extend(TOOLS.iter().filter_map(|name| self.spec(name, None)));
-        specs
+    fn Describe(&self) -> Vec<ToolSpec> {
+        let mut Specs = self.Inner.Describe();
+        Specs.extend(Tools.iter().filter_map(|Name| self.Spec(Name, None)));
+        Specs
     }
-    fn describeFor(&self, snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
-        let mut specs = self.inner.describeFor(snapshot);
-        specs.extend(
-            TOOLS
+    fn DescribeFor(&self, Snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
+        let mut Specs = self.Inner.DescribeFor(Snapshot);
+        Specs.extend(
+            Tools
                 .iter()
-                .filter_map(|name| self.spec(name, Some(snapshot))),
+                .filter_map(|Name| self.Spec(Name, Some(Snapshot))),
         );
-        specs
+        Specs
     }
-    fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
-        if TOOLS.contains(&call.name.as_str()) {
-            Err(Fault::new(
-                "research.context",
+    fn Validate(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        if Tools.contains(&Call.Name.as_str()) {
+            Err(Fault::New(
+                "Research.Context",
                 "Research requires a Session snapshot",
             ))
         } else {
-            self.inner.validate(call)
+            self.Inner.Validate(Call)
         }
     }
-    fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        if !TOOLS.contains(&call.name.as_str()) {
-            return self.inner.validateFor(context, call);
+    fn ValidateFor(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        if !Tools.contains(&Call.Name.as_str()) {
+            return self.Inner.ValidateFor(Context, Call);
         }
-        self.plan(context, call)?;
+        self.Plan(Context, Call)?;
         Ok(self
-            .spec(&call.name, Some(&context.snapshot))
+            .Spec(&Call.Name, Some(&Context.Snapshot))
             .expect("validated tool"))
     }
-    async fn prepare(
+    async fn Prepare(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
-        if !TOOLS.contains(&call.name.as_str()) {
-            return self.inner.prepare(context, call).await;
+        if !Tools.contains(&Call.Name.as_str()) {
+            return self.Inner.Prepare(Context, Call).await;
         }
-        self.preview(context, call).map(Some)
+        self.Preview(Context, Call).map(Some)
     }
-    async fn invokePrepared(
+    async fn InvokePrepared(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if !TOOLS.contains(&call.name.as_str()) {
+        if !Tools.contains(&Call.Name.as_str()) {
             return self
-                .inner
-                .invokePrepared(context, call, preview, events)
+                .Inner
+                .InvokePrepared(Context, Call, Preview, Events)
                 .await;
         }
-        let expected = self.preview(context, call)?;
-        if preview != Some(&expected) {
-            return Err(Fault::new(
-                "tool.invalidPreview",
+        let Expected = self.Preview(Context, Call)?;
+        if Preview != Some(&Expected) {
+            return Err(Fault::New(
+                "Tool.InvalidPreview",
                 "Research request differs from its prepared preview",
             ));
         }
-        self.execute(context, call, &expected, events).await
+        self.Execute(Context, Call, &Expected, Events).await
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if !TOOLS.contains(&call.name.as_str()) {
-            return self.inner.invoke(context, call, events).await;
+        if !Tools.contains(&Call.Name.as_str()) {
+            return self.Inner.Invoke(Context, Call, Events).await;
         }
-        Err(Fault::new(
-            "tool.previewRequired",
+        Err(Fault::New(
+            "Tool.PreviewRequired",
             "Research requires a durable prepared call",
         ))
     }

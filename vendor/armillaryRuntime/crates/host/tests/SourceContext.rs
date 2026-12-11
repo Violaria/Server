@@ -20,38 +20,38 @@ use tokio::sync::{Mutex, Notify};
 
 #[derive(Default)]
 struct Backend {
-    requests: Mutex<Vec<Value>>,
-    hold: AtomicBool,
-    started: Notify,
-    release: Notify,
+    Requests: Mutex<Vec<Value>>,
+    Hold: AtomicBool,
+    Started: Notify,
+    Release: Notify,
 }
-async fn chat(State(backend): State<Arc<Backend>>, Json(body): Json<Value>) -> impl IntoResponse {
-    backend.requests.lock().await.push(body.clone());
-    let messages = body["messages"].as_array().unwrap();
-    let last = messages.last().unwrap();
-    let evidence: Value = messages
+async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> impl IntoResponse {
+    Backend.Requests.lock().await.push(Body.clone());
+    let Messages = Body["Messages"].as_array().unwrap();
+    let Last = Messages.last().unwrap();
+    let Evidence: Value = Messages
         .iter()
-        .filter_map(|message| message["content"].as_str())
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .find(|text| text.get("sourceMemory").is_some())
+        .filter_map(|Message| Message["Content"].as_str())
+        .filter_map(|Line| serde_json::from_str::<Value>(Line).ok())
+        .find(|Text| Text.get("SourceMemory").is_some())
         .unwrap_or(Value::Null);
-    let (delta, reason) = if last["role"] == "user"
-        && last["content"].as_str().unwrap_or("").ends_with("two-turn")
+    let (Delta, Reason) = if Last["Role"] == "User"
+        && Last["Content"].as_str().unwrap_or("").ends_with("two-turn")
     {
-        if backend.hold.load(Ordering::SeqCst) {
-            backend.started.notify_one();
-            backend.release.notified().await;
+        if Backend.Hold.load(Ordering::SeqCst) {
+            Backend.Started.notify_one();
+            Backend.Release.notified().await;
         }
         (
-            json!({"tool_calls":[{"index":0,"id":"read-source-test","type":"function","function":{"name":"Read","arguments":"{\"path\":\"probe.txt\"}"}}]}),
+            json!({"tool_calls":[{"index":0,"id":"read-source-test","type":"function","function":{"name":"Read","arguments":"{\"Path\":\"probe.txt\"}"}}]}),
             "tool_calls",
         )
     } else {
-        let has = evidence["sourceMemory"]["items"]
+        let Has = Evidence["SourceMemory"]["Items"]
             .as_array()
-            .is_some_and(|items| {
-                items.iter().any(|index| {
-                    index["evidence"]["content"]
+            .is_some_and(|Items| {
+                Items.iter().any(|Index| {
+                    Index["Evidence"]["Content"]
                         .as_str()
                         .unwrap_or("")
                         .contains("7315")
@@ -59,71 +59,71 @@ async fn chat(State(backend): State<Arc<Backend>>, Json(body): Json<Value>) -> i
             });
         // `provider_state` is a field only the exact native continuation retains;
         // its ordinal names the request that produced the answer.
-        let ordinal = backend.requests.lock().await.len();
+        let Ordinal = Backend.Requests.lock().await.len();
         (
-            json!({"content":if has{"port 7315"}else{"absent"},"provider_state":{"answer":ordinal}}),
-            "stop",
+            json!({"content":if Has{"port 7315"}else{"absent"},"provider_state":{"answer":Ordinal}}),
+            "Stop",
         )
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":delta,"finish_reason":reason}]})
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":Reason}]})
         ),
     )
 }
 struct Fixture {
-    _dir: tempfile::TempDir,
-    host: Arc<Host>,
-    backend: Arc<Backend>,
-    server: tokio::task::JoinHandle<()>,
-    archive: VersionRef,
+    _Dir: tempfile::TempDir,
+    Host: Arc<Host>,
+    Backend: Arc<Backend>,
+    Server: tokio::task::JoinHandle<()>,
+    Archive: VersionRef,
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
-        self.server.abort();
+        self.Server.abort();
     }
 }
 impl Fixture {
     /// `window` narrows the model context so that history overflows it.
-    async fn new(window: bool) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("probe.txt"), "file observation").unwrap();
-        let backend = Arc::new(Backend::default());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let app = Router::new()
-            .route("/v1/chat/completions", post(chat))
-            .with_state(backend.clone());
-        let server = tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
+    async fn New(Window: bool) -> Self {
+        let Dir = tempfile::tempdir().unwrap();
+        std::fs::write(Dir.path().join("probe.txt"), "file observation").unwrap();
+        let Backend = Arc::new(Backend::default());
+        let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+        let App = Router::new()
+            .route("/v1/chat/completions", post(Chat))
+            .with_state(Backend.clone());
+        let Server = tokio::spawn(async move {
+            axum::serve(Listener, App).await.unwrap();
         });
-        let config:HostConfig=serde_json::from_value(json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path(),"other":dir.path()},"readDescription":"Read selected workspace text.","jobs":{"workflowDescription":"Run a configured workflow.","maxConcurrent":2,"maxActivePerSession":4,"descriptions":{"StartJob":"Submit a workflow.","GetJob":"Inspect a workflow.","CancelJob":"Cancel a workflow."}}})).unwrap();
-        let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path(),"other":Dir.path()},"readDescription":"Read selected workspace text.","Jobs":{"workflowDescription":"Run a configured workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit a workflow.","GetJob":"Inspect a workflow.","CancelJob":"Cancel a workflow."}}})).unwrap();
+        let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"cpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":if window{8000}else{32768},"maxOutputTokens":256,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":"archive","identity":{"authority":host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["w"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":100})).await.unwrap();
-        let archive = VersionRef {
-            id: "archive".into(),
-            revision: 1,
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"cpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":if Window{8000}else{32768},"MaxOutputTokens":256,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "MemoryArchives",0,json!({"Id":"archive","Identity":{"Authority":Host.HostId,"SpaceId":"Project"},"Revision":1,"Scope":{"Kind":"Project","Key":"p"},"WorkspaceIds":["w"],"MaxSourceBytes":4096,"MaxTotalBytes":65536,"MaxVersions":100})).await.unwrap();
+        let Archive = VersionRef {
+            Id: "archive".into(),
+            Revision: 1,
         };
-        host.importMemorySource(&archive,"w",serde_json::from_value(json!({"operationId":"import","sourceId":"relay","expectedRevision":0,"actor":"user","provenance":{"kind":"document","recordId":"original"},"mediaType":"text/plain","content":"The relay listens at port 7315. 原文事实。"})).unwrap()).await.unwrap();
-        let build = host
-            .rebuildMemoryIndex(&archive, "w", "index", Some(Chunking::default()), None)
+        Host.ImportMemorySource(&Archive,"w",serde_json::from_value(json!({"OperationId":"Import","SourceId":"relay","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"original"},"MediaType":"text/plain","Content":"The relay listens at port 7315. 原文事实。"})).unwrap()).await.unwrap();
+        let Build = Host
+            .RebuildMemoryIndex(&Archive, "w", "Index", Some(Chunking::default()), None)
             .await
             .unwrap();
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
-                let builds = host.memoryIndexBuilds(&archive, "w").await.unwrap();
-                let current = builds
+                let Builds = Host.MemoryIndexBuilds(&Archive, "w").await.unwrap();
+                let Current = Builds
                     .iter()
-                    .find(|candidate| candidate.target.generation == build.target.generation)
+                    .find(|Candidate| Candidate.Target.Generation == Build.Target.Generation)
                     .unwrap();
-                assert_ne!(current.state, "failed", "{:?}", current.errorCode);
-                if current.state == "ready" {
+                assert_ne!(Current.State, "Failed", "{:?}", Current.ErrorCode);
+                if Current.State == "Ready" {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -131,70 +131,70 @@ impl Fixture {
         })
         .await
         .unwrap();
-        crate::ModelRoutes::single(&host.store, "brain", 1).await;
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"},"sourceMemory":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":30},"sourceMemory":{"bindings":{"project":{"archive":archive,"policy":{"revision":1,"visibleMessages":false,"toolResults":false,"assistantText":false,"maxRecordBytes":4096},"recall":{"plan":{"lexicalCandidates":10,"denseCandidates":0,"resultLimit":5,"rankConstant":60,"lexicalWeight":1,"denseWeight":0,"vectorFailure":"error","rerankFailure":"error","rerankCandidates":0,"expandParent":true,"neighborChunks":0,"maxEvidenceBytes":4096},"onUnavailable":"error"}}},"context":{"maxBytes":8192,"historyMode":if window{"window"}else{"full"},"keepRecentRounds":1,"preserveInitialUser":true,"pinnedMessageIds":[]}}})).await.unwrap();
+        crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"},"SourceMemory":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":30},"SourceMemory":{"Bindings":{"Project":{"Archive":Archive,"Policy":{"Revision":1,"VisibleMessages":false,"ToolResults":false,"AssistantText":false,"MaxRecordBytes":4096},"Recall":{"Plan":{"LexicalCandidates":10,"DenseCandidates":0,"ResultLimit":5,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":true,"NeighborChunks":0,"MaxEvidenceBytes":4096},"OnUnavailable":"Error"}}},"Context":{"MaxBytes":8192,"HistoryMode":if Window{"Window"}else{"Full"},"KeepRecentRounds":1,"PreserveInitialUser":true,"PinnedMessageIds":[]}}})).await.unwrap();
         Self {
-            _dir: dir,
-            host,
-            backend,
-            server,
-            archive,
+            _Dir: Dir,
+            Host,
+            Backend,
+            Server,
+            Archive,
         }
     }
-    async fn session(&self) -> String {
-        self.host
-            .createSession(
+    async fn Session(&self) -> String {
+        self.Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
                 SessionCreate {
-                    anonymous: None,
-                    approvalMode: None,
-                    worktree: None,
-                    model: None,
-                    controls: None,
-                    recipe: VersionRef {
-                        id: "agent".into(),
-                        revision: 1,
+                    Anonymous: None,
+                    ApprovalMode: None,
+                    Worktree: None,
+                    Model: None,
+                    Controls: None,
+                    Recipe: VersionRef {
+                        Id: "Agent".into(),
+                        Revision: 1,
                     }
                     .into(),
-                    workspaceId: "w".into(),
+                    WorkspaceId: "w".into(),
                 },
             )
             .await
             .unwrap()
-            .id
+            .Id
     }
-    async fn start(&self, session: &str, text: &str) {
-        self.host
-            .startRun(
+    async fn Start(&self, Session: &str, Text: &str) {
+        self.Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                session,
-                &ArmillaryCore::id(),
+                Session,
+                &ArmillaryCore::Id(),
                 RunRequest {
-                    compactionWindow: None,
-                    input: text.into(),
-                    attemptOf: None,
-                    workflow: None,
-                    compaction: None,
-                    skill: None,
-                    controls: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Input: Text.into(),
+                    AttemptOf: None,
+                    Workflow: None,
+                    Compaction: None,
+                    Skill: None,
+                    Controls: None,
+                    Attachments: None,
                 },
             )
             .await
             .unwrap();
     }
-    async fn done(&self, session: &str) -> Value {
+    async fn Done(&self, Session: &str) -> Value {
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
-                let snapshot = self
-                    .host
-                    .snapshot(&ArmillaryHost::Caller::LocalOwner, session)
+                let Snapshot = self
+                    .Host
+                    .Snapshot(&ArmillaryHost::Caller::LocalOwner, Session)
                     .await
                     .unwrap();
-                let run = snapshot["runs"].as_array().unwrap().last().unwrap();
-                assert_ne!(run["state"], "failed", "{run}");
-                if run["state"] == "completed" {
-                    break snapshot;
+                let Run = Snapshot["Runs"].as_array().unwrap().last().unwrap();
+                assert_ne!(Run["State"], "Failed", "{Run}");
+                if Run["State"] == "Completed" {
+                    break Snapshot;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -203,223 +203,223 @@ impl Fixture {
         .unwrap()
     }
 }
-fn evidence(body: &Value) -> Value {
-    body["messages"]
+fn Evidence(Body: &Value) -> Value {
+    Body["Messages"]
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|message| message["content"].as_str())
-        .filter_map(|text| serde_json::from_str::<Value>(text).ok())
-        .find(|text| text.get("sourceMemory").is_some())
-        .unwrap()["sourceMemory"]
+        .filter_map(|Message| Message["Content"].as_str())
+        .filter_map(|Text| serde_json::from_str::<Value>(Text).ok())
+        .find(|Text| Text.get("SourceMemory").is_some())
+        .unwrap()["SourceMemory"]
         .clone()
 }
 
 #[tokio::test]
-async fn newSessionUsesOriginalEvidenceWithoutSummariesOrModelMemoryWrite() {
-    let fixture = Fixture::new(false).await;
+async fn NewSessionUsesOriginalEvidenceWithoutSummariesOrModelMemoryWrite() {
+    let Fixture = Fixture::New(false).await;
     for _ in 0..2 {
-        let session = fixture.session().await;
-        fixture
-            .start(&session, "What is the relay port 7315?")
+        let Session = Fixture.Session().await;
+        Fixture
+            .Start(&Session, "What is the relay port 7315?")
             .await;
-        let snapshot = fixture.done(&session).await;
-        assert_eq!(snapshot["messages"].as_array().unwrap().len(), 2);
-        let run = snapshot["runs"].as_array().unwrap().last().unwrap()["id"]
+        let Snapshot = Fixture.Done(&Session).await;
+        assert_eq!(Snapshot["Messages"].as_array().unwrap().len(), 2);
+        let Run = Snapshot["Runs"].as_array().unwrap().last().unwrap()["Id"]
             .as_str()
             .unwrap();
-        let pinned = fixture.host.store.runSnapshot(run).await.unwrap();
-        assert!(pinned.recipe.compaction.is_none());
-        assert!(pinned.recipe.memory.is_none());
-        assert!(pinned.memoryContext.is_none());
-        assert!(pinned.sourceMemoryContext.is_some());
+        let Pinned = Fixture.Host.Store.RunSnapshot(Run).await.unwrap();
+        assert!(Pinned.Recipe.Compaction.is_none());
+        assert!(Pinned.Recipe.Memory.is_none());
+        assert!(Pinned.MemoryContext.is_none());
+        assert!(Pinned.SourceMemoryContext.is_some());
         assert!(
-            snapshot["messages"]
+            Snapshot["Messages"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .all(|item| !item["id"].as_str().unwrap().starts_with("sourceMemory:"))
+                .all(|Item| !Item["Id"].as_str().unwrap().starts_with("sourceMemory:"))
         );
     }
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 2);
-    for body in requests.iter() {
-        let frame = evidence(body);
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 2);
+    for Body in Requests.iter() {
+        let Frame = Evidence(Body);
         assert!(
-            frame["items"][0]["evidence"]["content"]
+            Frame["Items"][0]["Evidence"]["Content"]
                 .as_str()
                 .unwrap()
                 .contains("7315")
         );
-        assert_eq!(frame["items"][0]["evidence"]["actor"], "user");
+        assert_eq!(Frame["Items"][0]["Evidence"]["Actor"], "User");
         assert_eq!(
-            frame["context"]["recalls"][0]["sourceWatermark"],
-            frame["context"]["recalls"][0]["indexWatermark"]
+            Frame["Context"]["Recalls"][0]["SourceWatermark"],
+            Frame["Context"]["Recalls"][0]["IndexWatermark"]
         );
         assert!(
-            body["messages"]
+            Body["Messages"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .all(|message| message["role"] != "system")
+                .all(|Message| Message["Role"] != "System")
         );
     }
-    drop(requests);
-    fixture.host.stop().await;
+    drop(Requests);
+    Fixture.Host.Stop().await;
 }
 #[tokio::test]
-async fn overflowWindowsCompleteRoundsAndKeepsInitialTaskWithoutMutatingHistory() {
-    let fixture = Fixture::new(true).await;
-    let session = fixture.session().await;
-    let mut first = String::new();
-    for index in 0..7 {
-        let text = format!("Port 7315 request {index} {}", "x".repeat(1500));
-        if index == 0 {
-            first = text.clone();
+async fn OverflowWindowsCompleteRoundsAndKeepsInitialTaskWithoutMutatingHistory() {
+    let Fixture = Fixture::New(true).await;
+    let Session = Fixture.Session().await;
+    let mut First = String::new();
+    for Index in 0..7 {
+        let Text = format!("Port 7315 request {Index} {}", "x".repeat(1500));
+        if Index == 0 {
+            First = Text.clone();
         }
-        fixture.start(&session, &text).await;
-        fixture.done(&session).await;
+        Fixture.Start(&Session, &Text).await;
+        Fixture.Done(&Session).await;
     }
-    let snapshot = fixture
-        .host
-        .snapshot(&ArmillaryHost::Caller::LocalOwner, &session)
+    let Snapshot = Fixture
+        .Host
+        .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session)
         .await
         .unwrap();
-    assert_eq!(snapshot["messages"].as_array().unwrap().len(), 14);
-    let requests = fixture.backend.requests.lock().await;
-    let last = requests.last().unwrap();
-    let messages = last["messages"].as_array().unwrap();
-    assert!(messages.len() < 15);
-    assert!(messages.iter().any(|message| message["content"] == first));
+    assert_eq!(Snapshot["Messages"].as_array().unwrap().len(), 14);
+    let Requests = Fixture.Backend.Requests.lock().await;
+    let Last = Requests.last().unwrap();
+    let Messages = Last["Messages"].as_array().unwrap();
+    assert!(Messages.len() < 15);
+    assert!(Messages.iter().any(|Message| Message["Content"] == First));
     assert!(
-        messages.last().unwrap()["content"]
+        Messages.last().unwrap()["Content"]
             .as_str()
             .unwrap()
             .contains("request 6")
     );
-    assert!(!evidence(last)["items"].as_array().unwrap().is_empty());
-    drop(requests);
-    fixture.host.stop().await;
+    assert!(!Evidence(Last)["Items"].as_array().unwrap().is_empty());
+    drop(Requests);
+    Fixture.Host.Stop().await;
 }
 /// Ordinals of the native continuations a request replays, in wire order.
-fn nativeAnswers(body: &Value) -> Vec<u64> {
-    body["messages"]
+fn NativeAnswers(Body: &Value) -> Vec<u64> {
+    Body["Messages"]
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|item| item["provider_state"]["answer"].as_u64())
+        .filter_map(|Item| Item["provider_state"]["Answer"].as_u64())
         .collect()
 }
 #[tokio::test]
-async fn overflowSendsNativeContinuationsOfWindowRoundsOnly() {
-    let fixture = Fixture::new(true).await;
-    let session = fixture.session().await;
-    for index in 0..7 {
-        fixture
-            .start(
-                &session,
+async fn OverflowSendsNativeContinuationsOfWindowRoundsOnly() {
+    let Fixture = Fixture::New(true).await;
+    let Session = Fixture.Session().await;
+    for Index in 0..7 {
+        Fixture
+            .Start(
+                &Session,
                 // About 1500 estimated tokens at three bytes each.
-                &format!("Port 7315 request {index} {}", "x".repeat(4500)),
+                &format!("Port 7315 request {Index} {}", "x".repeat(4500)),
             )
             .await;
-        fixture.done(&session).await;
+        Fixture.Done(&Session).await;
     }
-    let snapshot = fixture
-        .host
-        .snapshot(&ArmillaryHost::Caller::LocalOwner, &session)
+    let Snapshot = Fixture
+        .Host
+        .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session)
         .await
         .unwrap();
-    let stored: Vec<_> = snapshot["messages"]
+    let Stored: Vec<_> = Snapshot["Messages"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|message| message["role"] == "assistant")
+        .filter(|Message| Message["Role"] == "Assistant")
         .collect();
-    assert_eq!(stored.len(), 7);
+    assert_eq!(Stored.len(), 7);
     assert!(
-        stored
+        Stored
             .iter()
-            .all(|message| message["native"]["replay"] == "exact")
+            .all(|Message| Message["Native"]["Replay"] == "Exact")
     );
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 7);
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 7);
     // History that fits replays every native continuation.
-    assert_eq!(nativeAnswers(&requests[2]), [1, 2]);
+    assert_eq!(NativeAnswers(&Requests[2]), [1, 2]);
     // After overflow the one retained round replays its own continuation and
     // the six dropped rounds contribute none.
-    let last = requests.last().unwrap();
-    assert_eq!(nativeAnswers(last), [6]);
-    let assistants: Vec<_> = last["messages"]
+    let Last = Requests.last().unwrap();
+    assert_eq!(NativeAnswers(Last), [6]);
+    let Assistants: Vec<_> = Last["Messages"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|message| message["role"] == "assistant")
+        .filter(|Message| Message["Role"] == "Assistant")
         .collect();
-    assert_eq!(assistants.len(), 1);
-    assert_eq!(assistants[0]["content"], "port 7315");
-    drop(requests);
-    fixture.host.stop().await;
+    assert_eq!(Assistants.len(), 1);
+    assert_eq!(Assistants[0]["Content"], "port 7315");
+    drop(Requests);
+    Fixture.Host.Stop().await;
 }
 #[tokio::test]
-async fn withdrawnSourceIsRemovedBeforeTheNextModelTurn() {
-    let fixture = Fixture::new(false).await;
-    fixture.backend.hold.store(true, Ordering::SeqCst);
-    let session = fixture.session().await;
-    fixture.start(&session, "Port 7315 two-turn").await;
-    tokio::time::timeout(Duration::from_secs(10), fixture.backend.started.notified())
+async fn WithdrawnSourceIsRemovedBeforeTheNextModelTurn() {
+    let Fixture = Fixture::New(false).await;
+    Fixture.Backend.Hold.store(true, Ordering::SeqCst);
+    let Session = Fixture.Session().await;
+    Fixture.Start(&Session, "Port 7315 two-turn").await;
+    tokio::time::timeout(Duration::from_secs(10), Fixture.Backend.Started.notified())
         .await
         .unwrap();
-    fixture
-        .host
-        .deleteMemorySource(
-            &fixture.archive,
+    Fixture
+        .Host
+        .DeleteMemorySource(
+            &Fixture.Archive,
             "w",
             MemorySourceDelete {
-                operationId: "withdraw".into(),
-                sourceId: "relay".into(),
-                expectedRevision: 1,
+                OperationId: "withdraw".into(),
+                SourceId: "relay".into(),
+                ExpectedRevision: 1,
             },
         )
         .await
         .unwrap();
-    fixture.backend.release.notify_one();
-    let snapshot = fixture.done(&session).await;
+    Fixture.Backend.Release.notify_one();
+    let Snapshot = Fixture.Done(&Session).await;
     assert_eq!(
-        snapshot["messages"].as_array().unwrap().last().unwrap()["blocks"][0]["text"],
+        Snapshot["Messages"].as_array().unwrap().last().unwrap()["Blocks"][0]["Text"],
         "absent"
     );
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 2);
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 2);
     assert!(
-        !evidence(&requests[0])["items"]
+        !Evidence(&Requests[0])["Items"]
             .as_array()
             .unwrap()
             .is_empty()
     );
-    let after = evidence(&requests[1]);
-    assert!(after["items"].as_array().unwrap().is_empty());
-    assert!(after["withheld"].as_u64().unwrap() > 0);
+    let After = Evidence(&Requests[1]);
+    assert!(After["Items"].as_array().unwrap().is_empty());
+    assert!(After["Withheld"].as_u64().unwrap() > 0);
     assert!(
-        after["context"]["recalls"][0]["selections"]
+        After["Context"]["Recalls"][0]["Selections"]
             .as_array()
             .unwrap()
             .is_empty()
     );
-    drop(requests);
-    fixture.host.stop().await;
+    drop(Requests);
+    Fixture.Host.Stop().await;
 }
 
-async fn failed(host: &Host, session: &str) -> Value {
+async fn Failed(Host: &Host, Session: &str) -> Value {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let snapshot = host
-                .snapshot(&ArmillaryHost::Caller::LocalOwner, session)
+            let Snapshot = Host
+                .Snapshot(&ArmillaryHost::Caller::LocalOwner, Session)
                 .await
                 .unwrap();
-            let run = snapshot["runs"].as_array().unwrap().last().unwrap();
-            assert_ne!(run["state"], "completed", "{run}");
-            if run["state"] == "failed" {
-                break run.clone();
+            let Run = Snapshot["Runs"].as_array().unwrap().last().unwrap();
+            assert_ne!(Run["State"], "Completed", "{Run}");
+            if Run["State"] == "Failed" {
+                break Run.clone();
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -428,177 +428,177 @@ async fn failed(host: &Host, session: &str) -> Value {
     .unwrap()
 }
 #[tokio::test]
-async fn unavailableArchiveObeysExplicitErrorOrOmitWithoutFabricatingEvidence() {
-    let fixture = Fixture::new(false).await;
-    let build = fixture
-        .host
-        .inspectMemoryIndex(&fixture.archive, "w")
+async fn UnavailableArchiveObeysExplicitErrorOrOmitWithoutFabricatingEvidence() {
+    let Fixture = Fixture::New(false).await;
+    let Build = Fixture
+        .Host
+        .InspectMemoryIndex(&Fixture.Archive, "w")
         .await
         .unwrap()
         .unwrap();
-    fixture
-        .host
-        .store
-        .invalidateMemoryIndex(build.snapshot.as_ref().unwrap())
+    Fixture
+        .Host
+        .Store
+        .InvalidateMemoryIndex(Build.Snapshot.as_ref().unwrap())
         .await
         .unwrap();
-    let strict = fixture.session().await;
-    fixture.start(&strict, "Port 7315").await;
-    let error = failed(&fixture.host, &strict).await;
-    assert_eq!(error["error"]["code"], "memory.indexUnavailable");
-    assert!(fixture.backend.requests.lock().await.is_empty());
-    let mut recipe = fixture.host.config("recipes", "agent", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    recipe["sourceMemory"]["bindings"]["project"]["recall"]["onUnavailable"] = json!("omit");
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+    let Strict = Fixture.Session().await;
+    Fixture.Start(&Strict, "Port 7315").await;
+    let Error = Failed(&Fixture.Host, &Strict).await;
+    assert_eq!(Error["Error"]["Code"], "Memory.IndexUnavailable");
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
+    let mut Recipe = Fixture.Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    Recipe["SourceMemory"]["Bindings"]["Project"]["Recall"]["OnUnavailable"] = json!("Omit");
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
-    let session = fixture
-        .host
-        .createSession(
+    let Session = Fixture
+        .Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 2,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 2,
                 }
                 .into(),
-                workspaceId: "w".into(),
+                WorkspaceId: "w".into(),
             },
         )
         .await
         .unwrap()
-        .id;
-    fixture.start(&session, "Port 7315").await;
-    fixture.done(&session).await;
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 1);
-    let frame = evidence(&requests[0]);
-    assert!(frame["items"].as_array().unwrap().is_empty());
-    assert_eq!(frame["context"]["recalls"][0]["state"], "unavailable");
+        .Id;
+    Fixture.Start(&Session, "Port 7315").await;
+    Fixture.Done(&Session).await;
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 1);
+    let Frame = Evidence(&Requests[0]);
+    assert!(Frame["Items"].as_array().unwrap().is_empty());
+    assert_eq!(Frame["Context"]["Recalls"][0]["State"], "Unavailable");
     assert_eq!(
-        frame["context"]["recalls"][0]["reason"],
-        "memory.indexUnavailable"
+        Frame["Context"]["Recalls"][0]["Reason"],
+        "Memory.IndexUnavailable"
     );
-    drop(requests);
-    fixture.host.stop().await;
+    drop(Requests);
+    Fixture.Host.Stop().await;
 }
 #[tokio::test]
-async fn revokedAclDiscardsPreviouslySelectedContextBeforeNextTurn() {
-    let fixture = Fixture::new(false).await;
-    let mut recipe = fixture.host.config("recipes", "agent", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    recipe["sourceMemory"]["bindings"]["project"]["recall"]["onUnavailable"] = json!("omit");
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+async fn RevokedAclDiscardsPreviouslySelectedContextBeforeNextTurn() {
+    let Fixture = Fixture::New(false).await;
+    let mut Recipe = Fixture.Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    Recipe["SourceMemory"]["Bindings"]["Project"]["Recall"]["OnUnavailable"] = json!("Omit");
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
-    let session = fixture
-        .host
-        .createSession(
+    let Session = Fixture
+        .Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 2,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 2,
                 }
                 .into(),
-                workspaceId: "w".into(),
+                WorkspaceId: "w".into(),
             },
         )
         .await
         .unwrap()
-        .id;
-    fixture.backend.hold.store(true, Ordering::SeqCst);
-    fixture.start(&session, "Port 7315 two-turn").await;
-    tokio::time::timeout(Duration::from_secs(10), fixture.backend.started.notified())
+        .Id;
+    Fixture.Backend.Hold.store(true, Ordering::SeqCst);
+    Fixture.Start(&Session, "Port 7315 two-turn").await;
+    tokio::time::timeout(Duration::from_secs(10), Fixture.Backend.Started.notified())
         .await
         .unwrap();
-    let mut archive = fixture
-        .host
-        .config("memoryArchives", "archive", 1)
+    let mut Archive = Fixture
+        .Host
+        .Config("MemoryArchives", "archive", 1)
         .await
         .unwrap();
-    archive["revision"] = json!(2);
-    archive["workspaceIds"] = json!(["other"]);
-    fixture
-        .host
-        .publishConfig(
+    Archive["Revision"] = json!(2);
+    Archive["WorkspaceIds"] = json!(["other"]);
+    Fixture
+        .Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "memoryArchives",
+            "MemoryArchives",
             1,
-            archive,
+            Archive,
         )
         .await
         .unwrap();
-    fixture.backend.release.notify_one();
-    fixture.done(&session).await;
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 2);
-    let after = evidence(&requests[1]);
-    assert!(after["items"].as_array().unwrap().is_empty());
-    assert_eq!(after["context"]["recalls"][0]["state"], "unavailable");
-    assert!(after["withheld"].as_u64().unwrap() > 0);
-    drop(requests);
-    fixture.host.stop().await;
+    Fixture.Backend.Release.notify_one();
+    Fixture.Done(&Session).await;
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 2);
+    let After = Evidence(&Requests[1]);
+    assert!(After["Items"].as_array().unwrap().is_empty());
+    assert_eq!(After["Context"]["Recalls"][0]["State"], "Unavailable");
+    assert!(After["Withheld"].as_u64().unwrap() > 0);
+    drop(Requests);
+    Fixture.Host.Stop().await;
 }
 #[tokio::test]
-async fn requiredInputOverflowFailsBeforeAnyModelSampling() {
-    let fixture = Fixture::new(true).await;
-    let mut binding = fixture.host.config("bindings", "brain", 1).await.unwrap();
-    binding["revision"] = json!(2);
-    binding["contextTokens"] = json!(1024);
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings", 1, binding)
+async fn RequiredInputOverflowFailsBeforeAnyModelSampling() {
+    let Fixture = Fixture::New(true).await;
+    let mut Binding = Fixture.Host.Config("Bindings", "brain", 1).await.unwrap();
+    Binding["Revision"] = json!(2);
+    Binding["ContextTokens"] = json!(1024);
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings", 1, Binding)
         .await
         .unwrap();
-    let mut recipe = fixture.host.config("recipes", "agent", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    crate::ModelRoutes::single(&fixture.host.store, "brain", 2).await;
-    recipe["modelRoute"]["revision"] = json!(2);
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+    let mut Recipe = Fixture.Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    crate::ModelRoutes::Single(&Fixture.Host.Store, "brain", 2).await;
+    Recipe["ModelRoute"]["Revision"] = json!(2);
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
-    let session = fixture
-        .host
-        .createSession(
+    let Session = Fixture
+        .Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 2,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 2,
                 }
                 .into(),
-                workspaceId: "w".into(),
+                WorkspaceId: "w".into(),
             },
         )
         .await
         .unwrap()
-        .id;
-    fixture.start(&session, "Port 7315").await;
-    let error = failed(&fixture.host, &session).await;
-    assert_eq!(error["error"]["code"], "model.contextLimit");
-    assert!(fixture.backend.requests.lock().await.is_empty());
-    fixture.host.stop().await;
+        .Id;
+    Fixture.Start(&Session, "Port 7315").await;
+    let Error = Failed(&Fixture.Host, &Session).await;
+    assert_eq!(Error["Error"]["Code"], "Model.ContextLimit");
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
+    Fixture.Host.Stop().await;
 }

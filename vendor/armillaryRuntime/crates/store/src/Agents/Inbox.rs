@@ -1,226 +1,233 @@
 use super::*;
 impl Store {
-    pub async fn sendAgentMessage(
+    pub async fn SendAgentMessage(
         &self,
-        session: &str,
-        agent: &str,
-        keyValue: &str,
-        source: &AgentOrigin,
-        request: &AgentMessageRequest,
+        Session: &str,
+        Agent: &str,
+        KeyValue: &str,
+        Source: &AgentOrigin,
+        Request: &AgentMessageRequest,
     ) -> Result<AgentInboxMessage> {
-        key(keyValue)?;
-        ValidateDocument("AgentMessageRequest", &json!(request)).map_err(Agents::invalid)?;
-        ValidateDocument("AgentOrigin", &json!(source)).map_err(Agents::invalid)?;
-        if request.input.len() > crate::Limits::AGENT_INPUT_BYTES {
-            return Err(Agents::invalid(format!(
+        Key(KeyValue)?;
+        ValidateDocument("AgentMessageRequest", &json!(Request)).map_err(Agents::Invalid)?;
+        ValidateDocument("AgentOrigin", &json!(Source)).map_err(Agents::Invalid)?;
+        if Request.Input.len() > crate::Limits::AgentInputBytes {
+            return Err(Agents::Invalid(format!(
                 "Agent message exceeds {} UTF-8 bytes",
-                crate::Limits::AGENT_INPUT_BYTES
+                crate::Limits::AgentInputBytes
             )));
         }
-        let hash = digest(encode(&json!({"source":source,"request":request}))?.as_bytes());
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        agentTransaction(&mut transaction, session, agent).await?;
-        if let Some(row) =
+        let Hash = Digest(Encode(&json!({"Source":Source,"Request":Request}))?.as_bytes());
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        AgentTransaction(&mut Transaction, Session, Agent).await?;
+        if let Some(Row) =
             sqlx::query("SELECT RequestHash,Body FROM AgentInbox WHERE AgentId=? AND IdemKey=?")
-                .bind(agent)
-                .bind(keyValue)
-                .fetch_optional(&mut **transaction)
+                .bind(Agent)
+                .bind(KeyValue)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?
+                .map_err(Database)?
         {
-            if row.get::<String, _>("RequestHash") != hash {
-                return Err(Fault::new(
-                    "agent.idempotencyConflict",
+            if Row.get::<String, _>("RequestHash") != Hash {
+                return Err(Fault::New(
+                    "Agent.IdempotencyConflict",
                     "Message key has another payload or sender",
                 ));
             }
-            return decode(row.get("Body"));
+            return Decode(Row.get("Body"));
         }
-        let root = sessionTransaction(&mut transaction, session, false).await?;
-        Admission::source(&mut transaction, session, source, &root).await?;
-        let policy = Agents::policy(&root)?;
-        let (count, bytes): (i64,i64) = sqlx::query_as("SELECT count(*),coalesce(sum(Bytes),0) FROM AgentInbox WHERE AgentId=? AND State='queued'")
-            .bind(agent).fetch_one(&mut **transaction).await.map_err(database)?;
-        if count >= policy.maxInboxMessages as i64
-            || bytes as u64 + request.input.len() as u64 > policy.maxInboxBytes
+        let Root = SessionTransaction(&mut Transaction, Session, false).await?;
+        Admission::Source(&mut Transaction, Session, Source, &Root).await?;
+        let Policy = Agents::Policy(&Root)?;
+        let (Count, Bytes): (i64,i64) = sqlx::query_as("SELECT count(*),coalesce(sum(Bytes),0) FROM AgentInbox WHERE AgentId=? AND State='Queued'")
+            .bind(Agent).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if Count >= Policy.MaxInboxMessages as i64
+            || Bytes as u64 + Request.Input.len() as u64 > Policy.MaxInboxBytes
         {
-            return Err(Fault::new(
-                "agent.inboxFull",
+            return Err(Fault::New(
+                "Agent.InboxFull",
                 "Agent inbox capacity is exhausted",
             ));
         }
-        let mut message = AgentInboxMessage {
-            id: id(),
-            agentId: agent.into(),
-            sessionId: session.into(),
-            sequence: "0".into(),
-            source: source.clone(),
-            input: request.input.clone(),
-            state: AgentInboxState::Queued,
-            createdAt: now(),
-            executionId: None,
-            messageId: None,
+        let mut Message = AgentInboxMessage {
+            Id: Id(),
+            AgentId: Agent.into(),
+            SessionId: Session.into(),
+            Sequence: "0".into(),
+            Source: Source.clone(),
+            Input: Request.Input.clone(),
+            State: AgentInboxState::Queued,
+            CreatedAt: Now(),
+            ExecutionId: None,
+            MessageId: None,
         };
-        let sequence: i64 = sqlx::query_scalar("INSERT INTO AgentInbox(SessionId,AgentId,Id,IdemKey,RequestHash,Bytes,State,Body) VALUES(?,?,?,?,?,?,'queued',?) RETURNING Sequence")
-            .bind(session).bind(agent).bind(&message.id).bind(keyValue).bind(hash).bind(request.input.len() as i64).bind(encode(&message)?)
-            .fetch_one(&mut **transaction).await.map_err(database)?;
-        message.sequence = sequence.to_string();
+        let Sequence: i64 = sqlx::query_scalar("INSERT INTO AgentInbox(SessionId,AgentId,Id,IdemKey,RequestHash,Bytes,State,Body) VALUES(?,?,?,?,?,?,'Queued',?) RETURNING Sequence")
+            .bind(Session).bind(Agent).bind(&Message.Id).bind(KeyValue).bind(Hash).bind(Request.Input.len() as i64).bind(Encode(&Message)?)
+            .fetch_one(&mut **Transaction).await.map_err(Database)?;
+        Message.Sequence = Sequence.to_string();
         sqlx::query("UPDATE AgentInbox SET Body=? WHERE Id=?")
-            .bind(encode(&message)?)
-            .bind(&message.id)
-            .execute(&mut **transaction)
+            .bind(Encode(&Message)?)
+            .bind(&Message.Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        notice(
-            &mut transaction,
-            session,
-            "message",
-            json!({"agentId":agent,"messageId":message.id,"sequence":message.sequence}),
+            .map_err(Database)?;
+        Notice(
+            &mut Transaction,
+            Session,
+            "Message",
+            json!({"AgentId":Agent,"MessageId":Message.Id,"Sequence":Message.Sequence}),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(message)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Message)
     }
-    pub async fn acceptedAgentMessage(
+    pub async fn AcceptedAgentMessage(
         &self,
-        session: &str,
-        agent: &str,
-        keyValue: &str,
+        Session: &str,
+        Agent: &str,
+        KeyValue: &str,
     ) -> Result<Option<AgentInboxMessage>> {
-        key(keyValue)?;
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        agentTransaction(&mut transaction, session, agent).await?;
-        let body: Option<String> =
+        Key(KeyValue)?;
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        AgentTransaction(&mut Transaction, Session, Agent).await?;
+        let Body: Option<String> =
             sqlx::query_scalar("SELECT Body FROM AgentInbox WHERE AgentId=? AND IdemKey=?")
-                .bind(agent)
-                .bind(keyValue)
-                .fetch_optional(&mut *transaction)
+                .bind(Agent)
+                .bind(KeyValue)
+                .fetch_optional(&mut *Transaction)
                 .await
-                .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        body.map(|encoded| decode(&encoded)).transpose()
+                .map_err(Database)?;
+        Transaction.commit().await.map_err(Database)?;
+        Body.map(|Encoded| Decode(&Encoded)).transpose()
     }
-    pub async fn agentInbox(
+    pub async fn AgentInbox(
         &self,
-        session: &str,
-        agent: &str,
-        after: u64,
+        Session: &str,
+        Agent: &str,
+        After: u64,
     ) -> Result<AgentInboxPage> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        agentTransaction(&mut transaction, session, agent).await?;
-        let rows = sqlx::query(
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        AgentTransaction(&mut Transaction, Session, Agent).await?;
+        let Rows = sqlx::query(
             "SELECT Body FROM AgentInbox WHERE AgentId=? AND Sequence>? ORDER BY Sequence LIMIT 17",
         )
-        .bind(agent)
-        .bind(cursor(after)?)
-        .fetch_all(&mut *transaction)
+        .bind(Agent)
+        .bind(Cursor(After)?)
+        .fetch_all(&mut *Transaction)
         .await
-        .map_err(database)?;
-        let items: Vec<AgentInboxMessage> = rows
+        .map_err(Database)?;
+        let Items: Vec<AgentInboxMessage> = Rows
             .iter()
             .take(16)
-            .map(|row| decode(row.get("Body")))
+            .map(|Row| Decode(Row.get("Body")))
             .collect::<Result<_>>()?;
-        let nextCursor = pageCursor(items.last().map(|item| item.sequence.clone()), after);
-        transaction.commit().await.map_err(database)?;
+        let NextCursor = PageCursor(Items.last().map(|Item| Item.Sequence.clone()), After);
+        Transaction.commit().await.map_err(Database)?;
         Ok(AgentInboxPage {
-            items,
-            nextCursor,
-            complete: rows.len() <= 16,
+            Items,
+            NextCursor,
+            Complete: Rows.len() <= 16,
         })
     }
 
     /// Called by the execution journal only at a complete tool-round boundary.
     /// Persisting input and its receipt is one transaction, including size failure.
-    pub async fn consumeAgentMessages(
+    pub async fn ConsumeAgentMessages(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
     ) -> Result<usize> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let root = sessionTransaction(&mut transaction, session, true).await?;
-        let view = executionTransaction(&mut transaction, session, agent, execution).await?;
-        if view.state != AgentExecutionState::Running {
-            return Err(Fault::new(
-                "agent.state",
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Root = SessionTransaction(&mut Transaction, Session, true).await?;
+        let View = ExecutionTransaction(&mut Transaction, Session, Agent, Execution).await?;
+        if View.State != AgentExecutionState::Running {
+            return Err(Fault::New(
+                "Agent.State",
                 "Only a running execution can consume input",
             ));
         }
-        let count = consumeTransaction(
-            &mut transaction,
-            session,
-            agent,
-            execution,
-            Agents::policy(&root)?.maxTranscriptBytes,
+        let Count = ConsumeTransaction(
+            &mut Transaction,
+            Session,
+            Agent,
+            Execution,
+            Agents::Policy(&Root)?.MaxTranscriptBytes,
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(count)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Count)
     }
 }
 
-pub(super) async fn consumeTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    agent: &str,
-    execution: &str,
-    limit: u64,
+pub(super) async fn ConsumeTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Agent: &str,
+    Execution: &str,
+    Limit: u64,
 ) -> Result<usize> {
-    let messages: Vec<String> =
+    let Messages: Vec<String> =
         sqlx::query_scalar("SELECT Body FROM AgentMessages WHERE AgentId=? ORDER BY Ordinal")
-            .bind(agent)
-            .fetch_all(&mut **transaction)
+            .bind(Agent)
+            .fetch_all(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let mut pending = std::collections::HashSet::new();
-    for body in messages {
-        let message: Message = decode(&body)?;
-        for block in message.blocks {
-            if let Some(call) = block.toolCall {
-                pending.insert(call.id);
+            .map_err(Database)?;
+    let mut Pending = std::collections::HashSet::new();
+    for Body in Messages {
+        let Message: Message = Decode(&Body)?;
+        for Block in Message.Blocks {
+            if let Some(Call) = Block.ToolCall {
+                Pending.insert(Call.Id);
             }
-            if let Some(result) = block.toolResult {
-                pending.remove(&result.callId);
+            if let Some(Result) = Block.ToolResult {
+                Pending.remove(&Result.CallId);
             }
         }
     }
-    if !pending.is_empty() {
-        return Err(Fault::new(
-            "agent.roundPending",
+    if !Pending.is_empty() {
+        return Err(Fault::New(
+            "Agent.RoundPending",
             "Inbox consumption requires a complete tool round",
         ));
     }
-    let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT Body FROM AgentInbox WHERE AgentId=? AND State='queued' ORDER BY Sequence LIMIT 16",
+    let Rows: Vec<String> = sqlx::query_scalar(
+        "SELECT Body FROM AgentInbox WHERE AgentId=? AND State='Queued' ORDER BY Sequence LIMIT 16",
     )
-    .bind(agent)
-    .fetch_all(&mut **transaction)
+    .bind(Agent)
+    .fetch_all(&mut **Transaction)
     .await
-    .map_err(database)?;
-    for body in &rows {
-        let mut input: AgentInboxMessage = decode(body)?;
-        let mut message = textMessage("user", &input.input);
-        message.id = format!("inbox:{}", input.id);
-        appendMessage(transaction, agent, execution, &message, limit).await?;
-        input.state = AgentInboxState::Consumed;
-        input.executionId = Some(execution.into());
-        input.messageId = Some(message.id.clone());
-        sqlx::query("UPDATE AgentInbox SET State='consumed',Body=? WHERE Id=? AND State='queued'")
-            .bind(encode(&input)?)
-            .bind(&input.id)
-            .execute(&mut **transaction)
+    .map_err(Database)?;
+    for Body in &Rows {
+        let mut Input: AgentInboxMessage = Decode(Body)?;
+        let mut Message = TextMessage("User", &Input.Input);
+        Message.Id = format!("inbox:{}", Input.Id);
+        AppendMessage(Transaction, Agent, Execution, &Message, Limit).await?;
+        Input.State = AgentInboxState::Consumed;
+        Input.ExecutionId = Some(Execution.into());
+        Input.MessageId = Some(Message.Id.clone());
+        sqlx::query("UPDATE AgentInbox SET State='Consumed',Body=? WHERE Id=? AND State='Queued'")
+            .bind(Encode(&Input)?)
+            .bind(&Input.Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        notice(transaction, session, "consumed", json!({"agentId":agent,"executionId":execution,"messageId":input.id,"journalMessageId":message.id})).await?;
+            .map_err(Database)?;
+        Notice(Transaction, Session, "Consumed", json!({"AgentId":Agent,"ExecutionId":Execution,"MessageId":Input.Id,"JournalMessageId":Message.Id})).await?;
     }
-    let notifications = super::Notifications::consume(
-        transaction,
-        session,
-        "execution",
-        execution,
-        Some((agent, limit)),
+    let Notifications = super::Notifications::Consume(
+        Transaction,
+        Session,
+        "Execution",
+        Execution,
+        Some((Agent, Limit)),
     )
     .await?;
-    Ok(rows.len() + notifications)
+    let Jobs = crate::JobNotices::Deliver(
+        Transaction,
+        Session,
+        crate::JobNotices::Recipient::Agent { Agent, Execution },
+        Limit,
+    )
+    .await?;
+    Ok(Rows.len() + Notifications + Jobs)
 }

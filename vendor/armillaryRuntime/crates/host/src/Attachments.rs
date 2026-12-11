@@ -2,71 +2,71 @@
 use crate::*;
 use tokio::sync::Semaphore;
 
-static ATTACHMENT_DECODERS: Semaphore = Semaphore::const_new(2);
+static AttachmentDecoders: Semaphore = Semaphore::const_new(2);
 
 impl Host {
-    pub async fn listSessionMedia(
+    pub async fn ListSessionMedia(
         &self,
-        caller: &Caller,
-        session: &str,
-        before: Option<&str>,
+        Caller: &Caller,
+        Session: &str,
+        Before: Option<&str>,
     ) -> Result<MediaArtifactPage> {
-        if !caller.hasScope(&Scope::SessionsRead) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        if !Caller.HasScope(&Scope::SessionsRead) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Session read scope is required",
             ));
         }
-        self.reach(caller, session).await?;
-        let before = before
-            .map(|entry| {
-                entry
+        self.Reach(Caller, Session).await?;
+        let Before = Before
+            .map(|Entry| {
+                Entry
                     .parse::<i64>()
                     .ok()
-                    .filter(|value| *value > 0 && value.to_string() == entry)
-                    .ok_or_else(|| Fault::new("request.invalid", "Invalid media pagination cursor"))
+                    .filter(|Value| *Value > 0 && Value.to_string() == Entry)
+                    .ok_or_else(|| Fault::New("Request.Invalid", "Invalid media pagination cursor"))
             })
             .transpose()?;
-        self.store.sessionMedia(session, before).await
+        self.Store.SessionMedia(Session, Before).await
     }
 
-    pub async fn importSessionAttachment(
+    pub async fn ImportSessionAttachment(
         &self,
-        caller: &Caller,
-        session: &str,
-        bytes: Vec<u8>,
+        Caller: &Caller,
+        Session: &str,
+        Bytes: Vec<u8>,
     ) -> Result<ArtifactRef> {
-        if !caller.hasScope(&Scope::SessionsWrite) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        if !Caller.HasScope(&Scope::SessionsWrite) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Session write scope is required",
             ));
         }
-        self.reach(caller, session).await?;
-        if bytes.len() as u64 > LimitMediaAttachmentBytes {
-            return Err(Fault::new(
-                "attachment.limit",
+        self.Reach(Caller, Session).await?;
+        if Bytes.len() as u64 > LimitMediaAttachmentBytes {
+            return Err(Fault::New(
+                "Attachment.Limit",
                 "Media attachment exceeds its byte limit",
             ));
         }
-        let decoder = ATTACHMENT_DECODERS
+        let Decoder = AttachmentDecoders
             .try_acquire()
-            .map_err(|_| Fault::new("attachment.busy", "Media attachment decoders are busy"))?;
-        let (bytes, media) = tokio::task::spawn_blocking(move || {
-            let _decoder = decoder;
-            let media = ArmillaryDrivers::Media::inspectAttachment(&bytes)?;
-            Ok::<_, Fault>((bytes, media))
+            .map_err(|_| Fault::New("Attachment.Busy", "Media attachment decoders are busy"))?;
+        let (Bytes, Media) = tokio::task::spawn_blocking(move || {
+            let _Decoder = Decoder;
+            let Media = ArmillaryDrivers::Media::InspectAttachment(&Bytes)?;
+            Ok::<_, Fault>((Bytes, Media))
         })
         .await
-        .map_err(|error| Fault::new("attachment.decodeFailed", error.to_string()))??;
-        let mut metadata = media.properties;
-        metadata["kind"] = json!(match media.contentType {
-            "audio/wav" => "audioAttachment",
-            "application/pdf" => "documentAttachment",
-            _ => "imageAttachment",
+        .map_err(|Error| Fault::New("Attachment.DecodeFailed", Error.to_string()))??;
+        let mut Metadata = Media.Properties;
+        Metadata["Kind"] = json!(match Media.ContentType {
+            "audio/wav" => "AudioAttachment",
+            "application/pdf" => "DocumentAttachment",
+            _ => "ImageAttachment",
         });
-        self.store
-            .publishAttachment(session, &bytes, media.contentType, metadata)
+        self.Store
+            .PublishAttachment(Session, &Bytes, Media.ContentType, Metadata)
             .await
     }
 }

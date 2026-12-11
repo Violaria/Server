@@ -27,87 +27,87 @@ pub enum FailureKind {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DriverFailure {
-    pub kind: FailureKind,
-    pub retryAfterMs: Option<u64>,
+    pub Kind: FailureKind,
+    pub RetryAfterMs: Option<u64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Fault {
-    pub code: String,
-    pub message: String,
-    pub params: Box<Value>,
+    pub Code: String,
+    pub Message: String,
+    pub Params: Box<Value>,
     /// Trusted, in-process adapter evidence. Wire errors cannot grant retry authority.
     #[serde(skip)]
-    pub inference: Option<Box<DriverFailure>>,
+    pub Inference: Option<Box<DriverFailure>>,
 }
 impl Fault {
-    pub fn new(code: &str, message: impl Into<String>) -> Self {
+    pub fn New(Code: &str, Message: impl Into<String>) -> Self {
         Self {
-            code: code.into(),
-            message: message.into(),
-            params: Box::new(json!({})),
-            inference: None,
+            Code: Code.into(),
+            Message: Message.into(),
+            Params: Box::new(json!({})),
+            Inference: None,
         }
     }
-    pub fn param(mut self, key: &str, value: impl Into<Value>) -> Self {
-        self.params[key] = value.into();
+    pub fn Param(mut self, Key: &str, Value: impl Into<Value>) -> Self {
+        self.Params[Key] = Value.into();
         self
     }
-    pub fn cancelled() -> Self {
-        Self::new("run.cancelled", "Run was cancelled")
+    pub fn Cancelled() -> Self {
+        Self::New("Run.Cancelled", "Run was cancelled")
     }
     /// The wire form of this fault for the request or record `requestId`
     /// names. The protocol's fault registry alone answers for the class and
     /// for whether repeating the request can succeed.
-    pub fn errorInfo(&self, requestId: impl Into<String>) -> ArmillaryProtocol::ErrorInfo {
+    pub fn ErrorInfo(&self, RequestId: impl Into<String>) -> ArmillaryProtocol::ErrorInfo {
         ArmillaryProtocol::ErrorInfo {
-            code: self.code.clone(),
-            class: ArmillaryProtocol::ClassifyFault(&self.code),
-            message: self.message.clone(),
-            params: self.params.as_ref().clone(),
-            requestId: requestId.into(),
-            retryable: ArmillaryProtocol::IsFaultRetryable(&self.code),
+            Code: self.Code.clone(),
+            Class: ArmillaryProtocol::ClassifyFault(&self.Code),
+            Message: self.Message.clone(),
+            Params: self.Params.as_ref().clone(),
+            RequestId: RequestId.into(),
+            Retryable: ArmillaryProtocol::IsFaultRetryable(&self.Code),
         }
     }
 }
 impl std::fmt::Display for Fault {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}: {}", self.code, self.message)
+    fn fmt(&self, Formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(Formatter, "{}: {}", self.Code, self.Message)
     }
 }
 impl std::error::Error for Fault {}
-pub fn HashBytes(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+pub fn HashBytes(Bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(Bytes))
 }
-pub fn ValidatePreview(preview: &ToolPreview) -> Result<()> {
-    ArmillaryProtocol::ValidateDocument("ToolPreview", &json!(preview))
-        .map_err(|error| Fault::new("tool.invalidPreview", error))?;
-    let body = match preview {
-        ToolPreview::FileChange(preview) => json!(preview.fileChange),
-        ToolPreview::Command(preview) => json!(preview.command),
-        ToolPreview::Job(preview) => json!(preview.job),
-        ToolPreview::Mcp(preview) => json!(preview.mcp),
-        ToolPreview::Research(preview) => json!(preview.research),
-        ToolPreview::JobInteraction(preview) => json!(preview.jobInteraction),
+pub fn ValidatePreview(Preview: &ToolPreview) -> Result<()> {
+    ArmillaryProtocol::ValidateDocument("ToolPreview", &json!(Preview))
+        .map_err(|Error| Fault::New("Tool.InvalidPreview", Error))?;
+    let Body = match Preview {
+        ToolPreview::FileChange(Preview) => json!(Preview.FileChange),
+        ToolPreview::Command(Preview) => json!(Preview.Command),
+        ToolPreview::Job(Preview) => json!(Preview.Job),
+        ToolPreview::Mcp(Preview) => json!(Preview.Mcp),
+        ToolPreview::Research(Preview) => json!(Preview.Research),
+        ToolPreview::JobInteraction(Preview) => json!(Preview.JobInteraction),
     };
-    if preview.Digest() != HashBytes(&crate::StableJson::toVec(&body).expect("JSON value")) {
-        return Err(Fault::new(
-            "tool.invalidPreview",
+    if Preview.Digest() != HashBytes(&crate::StableJson::ToVec(&Body).expect("JSON value")) {
+        return Err(Fault::New(
+            "Tool.InvalidPreview",
             "Preview digest does not match its contents",
         ));
     }
     Ok(())
 }
-pub fn BuildFilePreview(change: FileChangePreview) -> ToolPreview {
+pub fn BuildFilePreview(Change: FileChangePreview) -> ToolPreview {
     ToolPreview::FileChange(FileToolPreview {
-        kind: "fileChange".into(),
-        digest: HashBytes(&crate::StableJson::toVec(&json!(change)).expect("JSON value")),
-        fileChange: change,
+        Kind: "FileChange".into(),
+        Digest: HashBytes(&crate::StableJson::ToVec(&json!(Change)).expect("JSON value")),
+        FileChange: Change,
     })
 }
-pub fn BuildCommandPreview(command: CommandPreview) -> ToolPreview {
+pub fn BuildCommandPreview(Command: CommandPreview) -> ToolPreview {
     ToolPreview::Command(CommandToolPreview {
-        kind: "command".into(),
-        digest: HashBytes(&crate::StableJson::toVec(&json!(command)).expect("JSON value")),
-        command,
+        Kind: "Command".into(),
+        Digest: HashBytes(&crate::StableJson::ToVec(&json!(Command)).expect("JSON value")),
+        Command,
     })
 }

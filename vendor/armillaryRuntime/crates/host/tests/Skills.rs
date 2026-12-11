@@ -7,36 +7,36 @@ use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::Mutex;
 struct Backend {
-    requests: Mutex<Vec<Value>>,
+    Requests: Mutex<Vec<Value>>,
 }
-async fn chat(
-    State(backend): State<Arc<Backend>>,
-    Json(body): Json<Value>,
+async fn Chat(
+    State(Backend): State<Arc<Backend>>,
+    Json(Body): Json<Value>,
 ) -> impl axum::response::IntoResponse {
-    backend.requests.lock().await.push(body.clone());
-    let last = body["messages"].as_array().unwrap().last().unwrap();
-    let text = last["content"].as_str().unwrap_or("");
-    let calls = if last["role"] == "user" && text.starts_with("invoke ") {
+    Backend.Requests.lock().await.push(Body.clone());
+    let Last = Body["Messages"].as_array().unwrap().last().unwrap();
+    let Text = Last["Content"].as_str().unwrap_or("");
+    let Calls = if Last["Role"] == "User" && Text.starts_with("invoke ") {
         vec![
             (
                 "skill",
                 "Skill",
-                json!({"skill":&text[7..],"args":"\"hello world\" tail"}),
+                json!({"Skill":&Text[7..],"Args":"\"hello world\" tail"}),
             ),
-            ("read", "Read", json!({"path":"missing.txt"})),
+            ("Read", "Read", json!({"Path":"missing.txt"})),
         ]
-    } else if last["role"] == "user" && text.starts_with("Expanded:") {
-        vec![("forbidden", "Exec", json!({"command":"whoami"}))]
+    } else if Last["Role"] == "User" && Text.starts_with("Expanded:") {
+        vec![("Forbidden", "Exec", json!({"Command":"whoami"}))]
     } else {
         vec![]
     };
-    let delta = if calls.is_empty() {
-        json!({"content":"done"})
+    let Delta = if Calls.is_empty() {
+        json!({"Content":"Done"})
     } else {
-        json!({"tool_calls":calls.iter().enumerate().map(|(index,(id,name,args))|json!({"index":index,"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}})).collect::<Vec<_>>()})
+        json!({"tool_calls":Calls.iter().enumerate().map(|(Index,(Id,Name,Args))|json!({"Index":Index,"Id":Id,"type":"function","function":{"Name":Name,"Arguments":Args.to_string()}})).collect::<Vec<_>>()})
     };
-    let finish = if calls.is_empty() {
-        "stop"
+    let Finish = if Calls.is_empty() {
+        "Stop"
     } else {
         "tool_calls"
     };
@@ -44,133 +44,133 @@ async fn chat(
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"delta":delta,"index":0,"finish_reason":null}]}),
-            json!({"choices":[{"delta":{},"index":0,"finish_reason":finish}],"usage":{"completion_tokens":16}})
+            json!({"choices":[{"delta":Delta,"index":0,"finish_reason":null}]}),
+            json!({"choices":[{"delta":{},"index":0,"finish_reason":Finish}],"usage":{"completion_tokens":16}})
         ),
     )
 }
 struct Fixture {
-    _dir: tempfile::TempDir,
-    host: Arc<Host>,
-    backend: Arc<Backend>,
-    server: tokio::task::JoinHandle<()>,
+    _Dir: tempfile::TempDir,
+    Host: Arc<Host>,
+    Backend: Arc<Backend>,
+    Server: tokio::task::JoinHandle<()>,
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
-        self.server.abort();
+        self.Server.abort();
     }
 }
 impl Fixture {
-    async fn new(approval: bool) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = Arc::new(Backend {
-            requests: Mutex::new(vec![]),
+    async fn New(Approval: bool) -> Self {
+        let Dir = tempfile::tempdir().unwrap();
+        let Backend = Arc::new(Backend {
+            Requests: Mutex::new(vec![]),
         });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let serverState = backend.clone();
-        let server = tokio::spawn(async move {
+        let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+        let ServerState = Backend.clone();
+        let Server = tokio::spawn(async move {
             axum::serve(
-                listener,
+                Listener,
                 Router::new()
-                    .route("/v1/chat/completions", post(chat))
-                    .with_state(serverState),
+                    .route("/v1/chat/completions", post(Chat))
+                    .with_state(ServerState),
             )
             .await
             .unwrap()
         });
-        let config:HostConfig=serde_json::from_value(json!({"dataDir":dir.path().join("data"),"workspaces":{"work":dir.path()},"readDescription":"Read file","toolDescriptions":{"Skill":"Load a configured skill from this catalog."}})).unwrap();
-        let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"readDescription":"Read file","toolDescriptions":{"Skill":"Load a configured skill from this catalog."}})).unwrap();
+        let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        for (kind, body) in [
+        for (Kind, Body) in [
             (
-                "instances",
-                json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"g","maxConcurrency":2,"parameters":{"contextMeter":"utf8Estimate"}}),
+                "Instances",
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}}),
             ),
             (
-                "bindings",
-                json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+                "Bindings",
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
-                "skills",
-                json!({"id":"review","revision":1,"description":"Review arguments","content":"Expanded: $file / $1 / ${ARMILLARY_SESSION_ID}","argumentNames":["file"]}),
+                "Skills",
+                json!({"Id":"Review","Revision":1,"Description":"Review arguments","Content":"Expanded: $file / $1 / ${ARMILLARY_SESSION_ID}","ArgumentNames":["file"]}),
             ),
             (
-                "skills",
-                json!({"id":"hidden","revision":1,"description":"Secret catalog text","content":"HIDDEN BODY","disableModelInvocation":true,"emptyArgumentsContent":"USAGE BODY"}),
+                "Skills",
+                json!({"Id":"hidden","Revision":1,"Description":"Secret catalog text","Content":"HIDDEN BODY","DisableModelInvocation":true,"EmptyArgumentsContent":"USAGE BODY"}),
             ),
             (
-                "recipes",
-                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"skillBindings":{"review":{"id":"review","revision":1},"hidden":{"id":"hidden","revision":1}},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Skill","Read"],"requireApproval":if approval{vec!["Skill"]}else{vec![]}},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":20}}),
+                "Recipes",
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"SkillBindings":{"review":{"Id":"Review","Revision":1},"hidden":{"Id":"hidden","Revision":1}},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Skill","Read"],"RequireApproval":if Approval{vec!["Skill"]}else{vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":20}}),
             ),
         ] {
-            if kind == "recipes" {
-                crate::ModelRoutes::single(&host.store, "brain", 1).await;
+            if Kind == "Recipes" {
+                crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
             }
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, kind, 0, body)
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, Kind, 0, Body)
                 .await
                 .unwrap();
         }
         Self {
-            _dir: dir,
-            host,
-            backend,
-            server,
+            _Dir: Dir,
+            Host,
+            Backend,
+            Server,
         }
     }
-    async fn session(&self) -> String {
-        self.host
-            .createSession(
+    async fn Session(&self) -> String {
+        self.Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
                 SessionCreate {
-                    anonymous: None,
-                    approvalMode: None,
-                    worktree: None,
-                    model: None,
-                    controls: None,
-                    recipe: VersionRef {
-                        id: "agent".into(),
-                        revision: 1,
+                    Anonymous: None,
+                    ApprovalMode: None,
+                    Worktree: None,
+                    Model: None,
+                    Controls: None,
+                    Recipe: VersionRef {
+                        Id: "Agent".into(),
+                        Revision: 1,
                     }
                     .into(),
-                    workspaceId: "work".into(),
+                    WorkspaceId: "work".into(),
                 },
             )
             .await
             .unwrap()
-            .id
+            .Id
     }
-    async fn run(&self, session: &str, text: &str) {
-        self.host
-            .startRun(
+    async fn Run(&self, Session: &str, Text: &str) {
+        self.Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                session,
-                text,
+                Session,
+                Text,
                 RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    input: text.into(),
-                    attemptOf: None,
-                    workflow: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Input: Text.into(),
+                    AttemptOf: None,
+                    Workflow: None,
+                    Attachments: None,
                 },
             )
             .await
             .unwrap();
     }
-    async fn wait(&self, session: &str, predicate: impl Fn(&Value) -> bool) -> Value {
+    async fn Wait(&self, Session: &str, Predicate: impl Fn(&Value) -> bool) -> Value {
         tokio::time::timeout(Duration::from_secs(8), async {
             loop {
-                let value = self
-                    .host
-                    .snapshot(&ArmillaryHost::Caller::LocalOwner, session)
+                let Value = self
+                    .Host
+                    .Snapshot(&ArmillaryHost::Caller::LocalOwner, Session)
                     .await
                     .unwrap();
-                if predicate(&value) {
-                    return value;
+                if Predicate(&Value) {
+                    return Value;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -178,432 +178,432 @@ impl Fixture {
         .await
         .unwrap()
     }
-    async fn done(&self, session: &str) -> Value {
-        self.wait(session, |value| {
-            value["runs"]
+    async fn Done(&self, Session: &str) -> Value {
+        self.Wait(Session, |Value| {
+            Value["Runs"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|run| run["state"] == "completed")
+                .any(|Run| Run["State"] == "Completed")
         })
         .await
     }
 }
 #[tokio::test]
-async fn pinnedSkillInjectionFollowsWholeBatchAndPreservesPermissions() {
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session().await;
-    let before = fixture.host.store.sessionSnapshot(&session).await.unwrap();
-    fixture
-        .host
-        .publishConfig(
+async fn PinnedSkillInjectionFollowsWholeBatchAndPreservesPermissions() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session().await;
+    let Before = Fixture.Host.Store.SessionSnapshot(&Session).await.unwrap();
+    Fixture
+        .Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "skills",
+            "Skills",
             1,
-            json!({"id":"review","revision":2,"description":"new","content":"NEW BODY"}),
+            json!({"Id":"Review","Revision":2,"Description":"new","Content":"NEW BODY"}),
         )
         .await
         .unwrap();
-    fixture.run(&session, "invoke /review").await;
-    let value = fixture.done(&session).await;
+    Fixture.Run(&Session, "invoke /review").await;
+    let Value = Fixture.Done(&Session).await;
     assert_eq!(
-        before,
-        fixture.host.store.sessionSnapshot(&session).await.unwrap()
+        Before,
+        Fixture.Host.Store.SessionSnapshot(&Session).await.unwrap()
     );
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 3);
-    assert!(!requests[0].to_string().contains("Secret catalog"));
-    assert!(!requests[0].to_string().contains("HIDDEN BODY"));
-    let msgs = requests[1]["messages"].as_array().unwrap();
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 3);
+    assert!(!Requests[0].to_string().contains("Secret catalog"));
+    assert!(!Requests[0].to_string().contains("HIDDEN BODY"));
+    let Msgs = Requests[1]["Messages"].as_array().unwrap();
     assert_eq!(
-        msgs.iter()
-            .map(|message| message["role"].as_str().unwrap())
+        Msgs.iter()
+            .map(|Message| Message["Role"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        vec!["user", "assistant", "tool", "tool", "user"]
+        vec!["User", "Assistant", "Tool", "Tool", "User"]
     );
     assert_eq!(
-        msgs.last().unwrap()["content"],
-        format!("Expanded: hello world / tail / {session}")
+        Msgs.last().unwrap()["Content"],
+        format!("Expanded: hello world / tail / {Session}")
     );
-    assert!(!msgs[2]["content"].as_str().unwrap().contains("Expanded:"));
-    assert!(requests[2].to_string().contains("permission.denied"));
-    let messages: Vec<Message> = serde_json::from_value(value["messages"].clone()).unwrap();
-    let projected = ArmillaryCore::Skills::modelMessages(&messages);
-    let injected: Vec<_> = projected
+    assert!(!Msgs[2]["Content"].as_str().unwrap().contains("Expanded:"));
+    assert!(Requests[2].to_string().contains("Permission.Denied"));
+    let Messages: Vec<Message> = serde_json::from_value(Value["Messages"].clone()).unwrap();
+    let Projected = ArmillaryCore::Skills::ModelMessages(&Messages);
+    let Injected: Vec<_> = Projected
         .iter()
-        .filter(|message| message.id.starts_with("skill:"))
+        .filter(|Message| Message.Id.starts_with("skill:"))
         .collect();
-    assert_eq!(injected.len(), 1);
+    assert_eq!(Injected.len(), 1);
     assert_eq!(
-        injected[0].blocks[0].text.as_deref(),
-        Some(format!("Expanded: hello world / tail / {session}").as_str())
+        Injected[0].Blocks[0].Text.as_deref(),
+        Some(format!("Expanded: hello world / tail / {Session}").as_str())
     );
-    let reloaded: Vec<Message> = serde_json::from_value(
-        fixture
-            .host
-            .snapshot(&ArmillaryHost::Caller::LocalOwner, &session)
+    let Reloaded: Vec<Message> = serde_json::from_value(
+        Fixture
+            .Host
+            .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session)
             .await
-            .unwrap()["messages"]
+            .unwrap()["Messages"]
             .clone(),
     )
     .unwrap();
-    assert_eq!(projected, ArmillaryCore::Skills::modelMessages(&reloaded));
-    let results: Vec<_> = messages
+    assert_eq!(Projected, ArmillaryCore::Skills::ModelMessages(&Reloaded));
+    let Results: Vec<_> = Messages
         .iter()
-        .flat_map(|message| &message.blocks)
-        .filter_map(|block| block.toolResult.as_ref())
+        .flat_map(|Message| &Message.Blocks)
+        .filter_map(|Block| Block.ToolResult.as_ref())
         .collect();
-    let skill = results[0].skill.as_ref().unwrap();
-    assert_eq!(skill.reference.revision, 1);
+    let Skill = Results[0].Skill.as_ref().unwrap();
+    assert_eq!(Skill.Reference.Revision, 1);
     assert_eq!(
-        skill.sha256,
-        ArmillaryCore::digest(skill.content.as_bytes())
+        Skill.Sha256,
+        ArmillaryCore::Digest(Skill.Content.as_bytes())
     );
     assert_eq!(
-        results
+        Results
             .iter()
-            .filter(|result| result.skill.is_some())
+            .filter(|Result| Result.Skill.is_some())
             .count(),
         1
     );
     assert!(
-        messages
+        Messages
             .iter()
-            .filter(|message| message.role == "user")
+            .filter(|Message| Message.Role == "User")
             .count()
             == 1
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 #[tokio::test]
-async fn disabledOrUnboundAliasDoesNotInject() {
-    let fixture = Fixture::new(false).await;
-    for alias in ["hidden", "missing"] {
-        let session = fixture.session().await;
-        fixture.run(&session, &format!("invoke {alias}")).await;
-        let value = fixture.done(&session).await;
-        let text = value["messages"].to_string();
-        assert!(text.contains("skill.notFound"));
-        assert!(!text.contains("HIDDEN BODY"));
+async fn DisabledOrUnboundAliasDoesNotInject() {
+    let Fixture = Fixture::New(false).await;
+    for Alias in ["hidden", "missing"] {
+        let Session = Fixture.Session().await;
+        Fixture.Run(&Session, &format!("invoke {Alias}")).await;
+        let Value = Fixture.Done(&Session).await;
+        let Text = Value["Messages"].to_string();
+        assert!(Text.contains("Skill.NotFound"));
+        assert!(!Text.contains("HIDDEN BODY"));
     }
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 #[tokio::test]
-async fn deniedSkillDoesNotExpandOrAddAModelTurn() {
-    let fixture = Fixture::new(true).await;
-    let session = fixture.session().await;
-    fixture.run(&session, "invoke review").await;
-    let value = fixture
-        .wait(&session, |value| {
-            value["approvals"]
+async fn DeniedSkillDoesNotExpandOrAddAModelTurn() {
+    let Fixture = Fixture::New(true).await;
+    let Session = Fixture.Session().await;
+    Fixture.Run(&Session, "invoke review").await;
+    let Value = Fixture
+        .Wait(&Session, |Value| {
+            Value["Approvals"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|approval| approval["status"] == "pending")
+                .any(|Approval| Approval["Status"] == "Pending")
         })
         .await;
-    let id = value["approvals"]
+    let Id = Value["Approvals"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|approval| approval["status"] == "pending")
-        .unwrap()["id"]
+        .find(|Approval| Approval["Status"] == "Pending")
+        .unwrap()["Id"]
         .as_str()
         .unwrap();
-    fixture
-        .host
-        .decideApproval(&ArmillaryHost::Caller::LocalOwner, id, "deny")
+    Fixture
+        .Host
+        .DecideApproval(&ArmillaryHost::Caller::LocalOwner, Id, "Deny")
         .await
         .unwrap();
-    let value = fixture.done(&session).await;
-    assert!(!value["messages"].to_string().contains("Expanded:"));
-    assert_eq!(fixture.backend.requests.lock().await.len(), 2);
-    fixture.host.stop().await;
+    let Value = Fixture.Done(&Session).await;
+    assert!(!Value["Messages"].to_string().contains("Expanded:"));
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 2);
+    Fixture.Host.Stop().await;
 }
 #[tokio::test]
-async fn unsupportedFeaturesAndOversizedSnapshotAreRejected() {
-    let fixture = Fixture::new(false).await;
-    for body in [
-        json!({"content":"!`pwd`"}),
-        json!({"content":"${ARMILLARY_SKILL_DIR}"}),
-        json!({"context":"fork"}),
-        json!({"hooks":{}}),
-        json!({"allowedTools":["Exec"]}),
+async fn UnsupportedFeaturesAndOversizedSnapshotAreRejected() {
+    let Fixture = Fixture::New(false).await;
+    for Body in [
+        json!({"Content":"!`pwd`"}),
+        json!({"Content":"${ARMILLARY_SKILL_DIR}"}),
+        json!({"Context":"Fork"}),
+        json!({"Hooks":{}}),
+        json!({"AllowedTools":["Exec"]}),
     ] {
-        let mut value =
-            json!({"id":"unsupported","revision":1,"description":"unsupported","content":"body"});
-        value
+        let mut Value =
+            json!({"Id":"Unsupported","Revision":1,"Description":"Unsupported","Content":"body"});
+        Value
             .as_object_mut()
             .unwrap()
-            .extend(body.as_object().unwrap().clone());
+            .extend(Body.as_object().unwrap().clone());
         assert!(
-            fixture
-                .host
-                .publishConfig(&ArmillaryHost::Caller::LocalOwner, "skills", 0, value)
+            Fixture
+                .Host
+                .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Skills", 0, Value)
                 .await
                 .is_err()
         );
     }
-    let large =
-        json!({"id":"large","revision":1,"description":"large","content":"x".repeat(32768)});
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "skills", 0, large)
+    let Large =
+        json!({"Id":"large","Revision":1,"Description":"large","Content":"x".repeat(32768)});
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Skills", 0, Large)
         .await
         .unwrap();
-    let mut recipe = fixture.host.config("recipes", "agent", 1).await.unwrap();
-    recipe["id"] = json!("large");
-    recipe["skillBindings"] = json!({"a":{"id":"large","revision":1},"b":{"id":"large","revision":1},"c":{"id":"large","revision":1},"d":{"id":"large","revision":1}});
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 0, recipe)
+    let mut Recipe = Fixture.Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Recipe["Id"] = json!("large");
+    Recipe["SkillBindings"] = json!({"a":{"Id":"large","Revision":1},"b":{"Id":"large","Revision":1},"c":{"Id":"large","Revision":1},"d":{"Id":"large","Revision":1}});
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, Recipe)
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .host
-            .createSession(
+        Fixture
+            .Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
                 SessionCreate {
-                    anonymous: None,
-                    approvalMode: None,
-                    worktree: None,
-                    model: None,
-                    controls: None,
-                    recipe: VersionRef {
-                        id: "large".into(),
-                        revision: 1
+                    Anonymous: None,
+                    ApprovalMode: None,
+                    Worktree: None,
+                    Model: None,
+                    Controls: None,
+                    Recipe: VersionRef {
+                        Id: "large".into(),
+                        Revision: 1
                     }
                     .into(),
-                    workspaceId: "work".into()
+                    WorkspaceId: "work".into()
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "skill.snapshotLimit"
+            .Code,
+        "Skill.SnapshotLimit"
     );
-    let session = fixture.session().await;
-    let pool = sqlx::SqlitePool::connect_with(
+    let Session = Fixture.Session().await;
+    let Pool = sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(fixture._dir.path().join("data/armillarium.sqlite3")),
+            .filename(Fixture._Dir.path().join("data/armillarium.sqlite3")),
     )
     .await
     .unwrap();
-    sqlx::query("UPDATE Configs SET Body=json_set(Body,'$.content','tampered') WHERE Kind='skills' AND Id='review'").execute(&pool).await.unwrap();
+    sqlx::query("UPDATE Configs SET Body=json_set(Body,'$.Content','tampered') WHERE Kind='Skills' AND Id='Review'").execute(&Pool).await.unwrap();
     assert_eq!(
-        fixture
-            .host
-            .startRun(
+        Fixture
+            .Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
+                &Session,
                 "tamper",
                 RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    input: "invoke review".into(),
-                    attemptOf: None,
-                    workflow: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Input: "invoke review".into(),
+                    AttemptOf: None,
+                    Workflow: None,
+                    Attachments: None,
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "snapshot.mismatch"
+            .Code,
+        "Snapshot.Mismatch"
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn skillsDoNotResetRunBudget() {
-    let fixture = Fixture::new(false).await;
-    let mut recipe = fixture.host.config("recipes", "agent", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    recipe["budget"]["maxTurns"] = json!(1);
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+async fn SkillsDoNotResetRunBudget() {
+    let Fixture = Fixture::New(false).await;
+    let mut Recipe = Fixture.Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    Recipe["Budget"]["MaxTurns"] = json!(1);
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
-    let session = fixture
-        .host
-        .createSession(
+    let Session = Fixture
+        .Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 2,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 2,
                 }
                 .into(),
-                workspaceId: "work".into(),
+                WorkspaceId: "work".into(),
             },
         )
         .await
         .unwrap()
-        .id;
-    fixture.run(&session, "invoke review").await;
-    let value = fixture
-        .wait(&session, |value| {
-            value["runs"]
+        .Id;
+    Fixture.Run(&Session, "invoke review").await;
+    let Value = Fixture
+        .Wait(&Session, |Value| {
+            Value["Runs"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|run| run["state"] == "failed")
+                .any(|Run| Run["State"] == "Failed")
         })
         .await;
-    assert!(value["runs"].to_string().contains("budget.turns"));
-    assert_eq!(fixture.backend.requests.lock().await.len(), 1);
-    fixture.host.stop().await;
+    assert!(Value["Runs"].to_string().contains("Budget.Turns"));
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn explicitInputIsAtomicPinnedAndDoesNotGrantTools() {
-    let fixture = Fixture::new(true).await;
-    let session = fixture.session().await;
-    let before = fixture
-        .host
-        .snapshot(&ArmillaryHost::Caller::LocalOwner, &session)
+async fn ExplicitInputIsAtomicPinnedAndDoesNotGrantTools() {
+    let Fixture = Fixture::New(true).await;
+    let Session = Fixture.Session().await;
+    let Before = Fixture
+        .Host
+        .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session)
         .await
         .unwrap();
-    for (text, selector) in [("/missing x", "missing"), ("/review x", "hidden")] {
-        let request = RunRequest {
-            compactionWindow: None,
-            controls: None,
-            compaction: None,
-            input: text.into(),
-            skill: Some(SkillInvocation {
-                skill: selector.into(),
-                args: Some("x".into()),
+    for (Text, Selector) in [("/missing x", "missing"), ("/review x", "hidden")] {
+        let Request = RunRequest {
+            CompactionWindow: None,
+            Controls: None,
+            Compaction: None,
+            Input: Text.into(),
+            Skill: Some(SkillInvocation {
+                Skill: Selector.into(),
+                Args: Some("x".into()),
             }),
-            attemptOf: None,
-            workflow: None,
-            attachments: None,
+            AttemptOf: None,
+            Workflow: None,
+            Attachments: None,
         };
         assert!(
-            fixture
-                .host
-                .startRun(&ArmillaryHost::Caller::LocalOwner, &session, text, request)
+            Fixture
+                .Host
+                .StartRun(&ArmillaryHost::Caller::LocalOwner, &Session, Text, Request)
                 .await
                 .is_err()
         );
         assert_eq!(
-            fixture
-                .host
-                .snapshot(&ArmillaryHost::Caller::LocalOwner, &session)
+            Fixture
+                .Host
+                .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session)
                 .await
                 .unwrap(),
-            before
+            Before
         );
     }
-    fixture
-        .host
-        .publishConfig(
+    Fixture
+        .Host
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "skills",
+            "Skills",
             1,
-            json!({"id":"review","revision":2,"description":"Changed","content":"NEW BODY"}),
+            json!({"Id":"Review","Revision":2,"Description":"Changed","Content":"NEW BODY"}),
         )
         .await
         .unwrap();
-    let input = "/review \"hello world\" tail";
-    let request = RunRequest {
-        compactionWindow: None,
-        controls: None,
-        compaction: None,
-        input: input.into(),
-        skill: ParseSkillCommand(input),
-        attemptOf: None,
-        workflow: None,
-        attachments: None,
+    let Input = "/review \"hello world\" tail";
+    let Request = RunRequest {
+        CompactionWindow: None,
+        Controls: None,
+        Compaction: None,
+        Input: Input.into(),
+        Skill: ParseSkillCommand(Input),
+        AttemptOf: None,
+        Workflow: None,
+        Attachments: None,
     };
-    let run = fixture
-        .host
-        .startRun(
+    let Run = Fixture
+        .Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
+            &Session,
             "explicit",
-            request.clone(),
+            Request.clone(),
         )
         .await
         .unwrap();
-    let value = fixture.done(&session).await;
-    assert_eq!(run.skill, request.skill);
+    let Value = Fixture.Done(&Session).await;
+    assert_eq!(Run.Skill, Request.Skill);
     assert_eq!(
-        fixture
-            .host
-            .startRun(
+        Fixture
+            .Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
+                &Session,
                 "explicit",
-                request.clone()
+                Request.clone()
             )
             .await
             .unwrap()
-            .id,
-        run.id
+            .Id,
+        Run.Id
     );
     assert!(
-        value["approvals"].as_array().unwrap().is_empty(),
+        Value["Approvals"].as_array().unwrap().is_empty(),
         "user invocation is not a forged Skill call"
     );
-    assert_eq!(value["messages"][0]["skill"]["reference"]["revision"], 1);
-    assert_eq!(value["messages"][0]["blocks"][0]["text"], input);
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 2);
+    assert_eq!(Value["Messages"][0]["Skill"]["Reference"]["Revision"], 1);
+    assert_eq!(Value["Messages"][0]["Blocks"][0]["Text"], Input);
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 2);
     assert_eq!(
-        requests[0]["messages"][1]["content"],
-        format!("Expanded: hello world / tail / {session}")
+        Requests[0]["Messages"][1]["Content"],
+        format!("Expanded: hello world / tail / {Session}")
     );
-    assert!(requests[1].to_string().contains("permission.denied"));
-    drop(requests);
-    fixture.host.stop().await;
+    assert!(Requests[1].to_string().contains("Permission.Denied"));
+    drop(Requests);
+    Fixture.Host.Stop().await;
 }
 #[tokio::test]
-async fn userOnlySkillAndLiteralSlashAreDistinctAndEmptyBodyIsExternal() {
-    let fixture = Fixture::new(false).await;
-    for (input, selected, expected) in [
+async fn UserOnlySkillAndLiteralSlashAreDistinctAndEmptyBodyIsExternal() {
+    let Fixture = Fixture::New(false).await;
+    for (Input, Selected, Expected) in [
         ("/hidden", true, "USAGE BODY"),
         ("/hidden x", true, "HIDDEN BODY\n\nARGUMENTS: x"),
         ("/hidden", false, "/hidden"),
     ] {
-        let session = fixture.session().await;
-        let request = RunRequest {
-            compactionWindow: None,
-            controls: None,
-            compaction: None,
-            input: input.into(),
-            skill: if selected {
-                ParseSkillCommand(input)
+        let Session = Fixture.Session().await;
+        let Request = RunRequest {
+            CompactionWindow: None,
+            Controls: None,
+            Compaction: None,
+            Input: Input.into(),
+            Skill: if Selected {
+                ParseSkillCommand(Input)
             } else {
                 None
             },
-            workflow: None,
-            attemptOf: None,
-            attachments: None,
+            Workflow: None,
+            AttemptOf: None,
+            Attachments: None,
         };
-        fixture
-            .host
-            .startRun(
+        Fixture
+            .Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
-                &session,
-                request,
+                &Session,
+                &Session,
+                Request,
             )
             .await
             .unwrap();
-        let value = fixture.done(&session).await;
-        let requests = fixture.backend.requests.lock().await;
-        let messages = requests.last().unwrap()["messages"].as_array().unwrap();
-        assert_eq!(messages.last().unwrap()["content"], expected);
-        assert_eq!(value["messages"][0].get("skill").is_some(), selected);
+        let Value = Fixture.Done(&Session).await;
+        let Requests = Fixture.Backend.Requests.lock().await;
+        let Messages = Requests.last().unwrap()["Messages"].as_array().unwrap();
+        assert_eq!(Messages.last().unwrap()["Content"], Expected);
+        assert_eq!(Value["Messages"][0].get("Skill").is_some(), Selected);
     }
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }

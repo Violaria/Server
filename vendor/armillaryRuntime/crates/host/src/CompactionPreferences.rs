@@ -8,242 +8,244 @@ use ArmillaryProtocol::{
 };
 use std::path::Path;
 
-const FILE: &str = "compaction.json";
-const PENDING: &str = "compaction.json.pending";
+const FileName: &str = "compaction.json";
+const PendingName: &str = "compaction.json.pending";
 /// The settings key of the embedded Host's owner, which has no principal.
-const LOCAL_OWNER: &str = ":localOwner";
+const LocalOwner: &str = ":localOwner";
 
-fn failure(error: impl std::fmt::Display) -> Fault {
-    Fault::new("storage.compaction", error.to_string())
+fn Failure(Error: impl std::fmt::Display) -> Fault {
+    Fault::New("Storage.Compaction", Error.to_string())
 }
 
-fn initial() -> CompactionSettings {
+fn Initial() -> CompactionSettings {
     CompactionSettings {
-        version: 0,
-        autoCompactWindow: None,
-        models: BTreeMap::new(),
-        idleCompaction: true,
+        Version: 0,
+        AutoCompactWindow: None,
+        Models: BTreeMap::new(),
+        IdleCompaction: true,
     }
 }
 
-fn key(principal: Option<&str>) -> String {
-    principal.unwrap_or(LOCAL_OWNER).to_owned()
+fn Key(Principal: Option<&str>) -> String {
+    Principal.unwrap_or(LocalOwner).to_owned()
 }
 
-fn callerKey(caller: &Caller) -> String {
-    match caller {
-        Caller::LocalOwner => key(None),
-        Caller::Principal { id, .. } => key(Some(id)),
+fn CallerKey(Caller: &Caller) -> String {
+    match Caller {
+        Caller::LocalOwner => Key(None),
+        Caller::Principal { Id, .. } => Key(Some(Id)),
     }
 }
 
-async fn read(data: &Path) -> Result<BTreeMap<String, CompactionSettings>> {
-    match tokio::fs::read(data.join(FILE)).await {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(failure),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-        Err(error) => Err(failure(error)),
+async fn Read(Data: &Path) -> Result<BTreeMap<String, CompactionSettings>> {
+    match tokio::fs::read(Data.join(FileName)).await {
+        Ok(Bytes) => serde_json::from_slice(&Bytes).map_err(Failure),
+        Err(Error) if Error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(Error) => Err(Failure(Error)),
     }
 }
 
 /// Published by rename, as the stage settings are.
-async fn write(data: &Path, all: &BTreeMap<String, CompactionSettings>) -> Result<()> {
+async fn Write(Data: &Path, All: &BTreeMap<String, CompactionSettings>) -> Result<()> {
     use tokio::io::AsyncWriteExt;
-    let bytes = serde_json::to_vec(all).map_err(failure)?;
-    let pending = data.join(PENDING);
-    let mut file = tokio::fs::File::create(&pending).await.map_err(failure)?;
-    file.write_all(&bytes).await.map_err(failure)?;
-    file.sync_all().await.map_err(failure)?;
-    drop(file);
-    tokio::fs::rename(&pending, data.join(FILE))
+    let Bytes = serde_json::to_vec(All).map_err(Failure)?;
+    let Pending = Data.join(PendingName);
+    let mut File = tokio::fs::File::create(&Pending).await.map_err(Failure)?;
+    File.write_all(&Bytes).await.map_err(Failure)?;
+    File.sync_all().await.map_err(Failure)?;
+    drop(File);
+    tokio::fs::rename(&Pending, Data.join(FileName))
         .await
-        .map_err(failure)?;
-    tokio::fs::File::open(data)
+        .map_err(Failure)?;
+    tokio::fs::File::open(Data)
         .await
-        .map_err(failure)?
+        .map_err(Failure)?
         .sync_all()
         .await
-        .map_err(failure)
+        .map_err(Failure)
 }
 
 impl Host {
-    pub async fn compactionSettings(&self, caller: &Caller) -> Result<CompactionSettings> {
-        let _gate = self.compactionGate.lock().await;
-        Ok(read(&self.config.dataDir)
+    pub async fn CompactionSettings(&self, Caller: &Caller) -> Result<CompactionSettings> {
+        let _Gate = self.CompactionGate.lock().await;
+        Ok(Read(&self.Config.DataDir)
             .await?
-            .remove(&callerKey(caller))
-            .unwrap_or_else(initial))
+            .remove(&CallerKey(Caller))
+            .unwrap_or_else(Initial))
     }
     /// Stores the caller's settings as the version after `expectedVersion`, or answers
     /// `compaction.conflict` with the current version when another writer came first.
-    pub async fn publishCompactionSettings(
+    pub async fn PublishCompactionSettings(
         &self,
-        caller: &Caller,
-        update: &CompactionSettingsUpdate,
+        Caller: &Caller,
+        Update: &CompactionSettingsUpdate,
     ) -> Result<CompactionSettings> {
-        ArmillaryProtocol::ValidateDocument("CompactionSettingsUpdate", &json!(update))
-            .map_err(|error| Fault::new("compaction.invalid", error))?;
-        let _gate = self.compactionGate.lock().await;
-        let mut all = read(&self.config.dataDir).await?;
-        let key = callerKey(caller);
-        let current = all.get(&key).cloned().unwrap_or_else(initial);
-        if current.version != update.expectedVersion {
-            return Err(Fault::new(
-                "compaction.conflict",
+        ArmillaryProtocol::ValidateDocument("CompactionSettingsUpdate", &json!(Update))
+            .map_err(|Error| Fault::New("Compaction.Invalid", Error))?;
+        let _Gate = self.CompactionGate.lock().await;
+        let mut All = Read(&self.Config.DataDir).await?;
+        let Key = CallerKey(Caller);
+        let Current = All.get(&Key).cloned().unwrap_or_else(Initial);
+        if Current.Version != Update.ExpectedVersion {
+            return Err(Fault::New(
+                "Compaction.Conflict",
                 "Compaction settings changed since they were read",
             )
-            .param("currentVersion", current.version));
+            .Param("CurrentVersion", Current.Version));
         }
-        let settings = CompactionSettings {
-            version: current.version + 1,
-            autoCompactWindow: update.autoCompactWindow,
-            models: update.models.clone(),
-            idleCompaction: update.idleCompaction,
+        let Settings = CompactionSettings {
+            Version: Current.Version + 1,
+            AutoCompactWindow: Update.AutoCompactWindow,
+            Models: Update.Models.clone(),
+            IdleCompaction: Update.IdleCompaction,
         };
-        all.insert(key, settings.clone());
-        write(&self.config.dataDir, &all).await?;
-        Ok(settings)
+        All.insert(Key, Settings.clone());
+        Write(&self.Config.DataDir, &All).await?;
+        Ok(Settings)
     }
     /// The layers a Run of `session` freezes: its owner's settings and a pinned window
     /// from the client or the agent definition.
-    pub(crate) async fn compactionLayers(
+    pub(crate) async fn CompactionLayers(
         &self,
-        session: &str,
-        pinned: Option<CompactionWindowPin>,
+        Session: &str,
+        Pinned: Option<CompactionWindowPin>,
     ) -> Result<CompactionWindowLayers> {
-        let principal = self.store.sessionPrincipal(session).await?;
-        let settings = {
-            let _gate = self.compactionGate.lock().await;
-            read(&self.config.dataDir)
+        let Principal = self.Store.SessionPrincipal(Session).await?;
+        let Settings = {
+            let _Gate = self.CompactionGate.lock().await;
+            Read(&self.Config.DataDir)
                 .await?
-                .remove(&key(principal.as_deref()))
-                .unwrap_or_else(initial)
+                .remove(&Key(Principal.as_deref()))
+                .unwrap_or_else(Initial)
         };
         Ok(CompactionWindowLayers {
-            pinned,
-            autoCompactWindow: settings.autoCompactWindow,
-            models: settings.models,
-            idleCompaction: settings.idleCompaction,
+            Pinned,
+            AutoCompactWindow: Settings.AutoCompactWindow,
+            Models: Settings.Models,
+            IdleCompaction: Settings.IdleCompaction,
         })
     }
 }
 
 /// Idle time after which a prompt cache has expired, for drivers that declare none.
-const PROMPT_CACHE_SECONDS: u64 = 300;
+const PromptCacheSeconds: u64 = 300;
 
 impl Host {
     /// After `run` ends, waits out the prompt cache lifetime and compacts the Session if it is
     /// still idle and its context is past half of its compaction window.
-    pub(crate) fn scheduleIdleCompaction(self: &Arc<Self>, session: String, run: String) {
-        if self.shutdown.is_cancelled() {
+    pub(crate) fn ScheduleIdleCompaction(self: &Arc<Self>, Session: String, Run: String) {
+        if self.Shutdown.is_cancelled() {
             return;
         }
-        let host = self.clone();
+        let Host = self.clone();
         tokio::spawn(async move {
-            let idle = host.promptCacheLifetime(&run).await;
+            let Idle = Host.PromptCacheLifetime(&Run).await;
             tokio::select! {
-                _ = host.shutdown.cancelled() => return,
-                _ = tokio::time::sleep(idle) => {}
+                _ = Host.Shutdown.cancelled() => return,
+                _ = tokio::time::sleep(Idle) => {}
             }
-            if let Err(error) = host.idleCompaction(&session, &run).await
-                && error.code != "run.active"
+            if let Err(Error) = Host.IdleCompaction(&Session, &Run).await
+                && Error.Code != "Run.Active"
             {
                 eprintln!(
-                    "Idle compaction of Session {session} failed: {}",
-                    error.code
+                    "Idle compaction of Session {Session} failed: {}",
+                    Error.Code
                 );
             }
         });
     }
     /// How long the provider of `run`'s instance keeps an unused prompt cache: the next
     /// request after it pays for the whole context again.
-    async fn promptCacheLifetime(&self, run: &str) -> std::time::Duration {
-        let driver = self
-            .store
-            .runSnapshot(run)
+    async fn PromptCacheLifetime(&self, Run: &str) -> std::time::Duration {
+        let Instance = self
+            .Store
+            .RunSnapshot(Run)
             .await
             .ok()
-            .map(|snapshot| snapshot.instance.driver.to_string());
-        let seconds = driver
-            .and_then(|driver| {
-                self.driver
-                    .manifests()
+            .map(|Snapshot| Snapshot.Instance);
+        let Seconds = Instance
+            .and_then(|Instance| {
+                let Declared = self
+                    .Driver
+                    .Manifests()
                     .into_iter()
-                    .find(|manifest| manifest.id.as_str() == driver)
+                    .find(|Manifest| Manifest.Id.as_str() == Instance.Driver.as_str())
+                    .and_then(|Manifest| Manifest.PromptCacheSeconds);
+                ArmillaryDrivers::Native::PromptCacheSeconds(&Instance, Declared)
             })
-            .and_then(|manifest| manifest.promptCacheSeconds)
-            .unwrap_or(PROMPT_CACHE_SECONDS);
-        std::time::Duration::from_secs(seconds)
+            .unwrap_or(PromptCacheSeconds);
+        std::time::Duration::from_secs(Seconds)
     }
-    async fn idleCompaction(self: &Arc<Self>, session: &str, run: &str) -> Result<()> {
-        if self.store.session(session).await?.state != ArmillaryProtocol::SessionState::Active {
+    async fn IdleCompaction(self: &Arc<Self>, Session: &str, Run: &str) -> Result<()> {
+        if self.Store.Session(Session).await?.State != ArmillaryProtocol::SessionState::Active {
             return Ok(());
         }
-        let finished = self.store.run(run).await?;
-        if finished.state != RunState::Completed
-            || finished
-                .compaction
+        let Finished = self.Store.Run(Run).await?;
+        if Finished.State != RunState::Completed
+            || Finished
+                .Compaction
                 .as_ref()
-                .is_some_and(|request| request.origin.is_some())
+                .is_some_and(|Request| Request.Origin.is_some())
         {
             return Ok(());
         }
-        let snapshot = self.store.runSnapshot(run).await?;
+        let Snapshot = self.Store.RunSnapshot(Run).await?;
         // The Session's own setting decides before its owner's.
-        let enabled = match self.store.sessionSettings(session).await?.idleCompaction {
-            Some(enabled) => enabled,
-            None => snapshot
-                .compactionWindow
+        let Enabled = match self.Store.SessionSettings(Session).await?.IdleCompaction {
+            Some(Enabled) => Enabled,
+            None => Snapshot
+                .CompactionWindow
                 .as_ref()
-                .is_none_or(|layers| layers.idleCompaction),
+                .is_none_or(|Layers| Layers.IdleCompaction),
         };
-        let automatic = snapshot
-            .recipe
-            .compaction
+        let Automatic = Snapshot
+            .Recipe
+            .Compaction
             .as_ref()
-            .is_some_and(|policy| policy.automatic.is_some());
-        if !enabled || !automatic {
+            .is_some_and(|Policy| Policy.Automatic.is_some());
+        if !Enabled || !Automatic {
             return Ok(());
         }
-        let Some(reading) = self.store.idleCompactionReading(session, run).await? else {
+        let Some(Reading) = self.Store.IdleCompactionReading(Session, Run).await? else {
             return Ok(());
         };
-        let window = reading.compaction.as_ref().map_or_else(
+        let Window = Reading.Compaction.as_ref().map_or_else(
             || {
-                ArmillaryCore::AutomaticCompaction::window(
-                    &snapshot,
-                    reading.effectiveContextTokens,
+                ArmillaryCore::AutomaticCompaction::Window(
+                    &Snapshot,
+                    Reading.EffectiveContextTokens,
                 )
                 .0
             },
-            |compaction| compaction.windowTokens,
+            |Compaction| Compaction.WindowTokens,
         );
-        if !ArmillaryCore::AutomaticCompaction::idleDue(&reading, window) {
+        if !ArmillaryCore::AutomaticCompaction::IdleDue(&Reading, Window) {
             return Ok(());
         }
-        let request = RunRequest {
-            input: "/compact".into(),
-            compaction: Some(ArmillaryProtocol::CompactionRequest {
-                instructions: None,
-                reuse: None,
-                origin: Some("idle".into()),
+        let Request = RunRequest {
+            Input: "/compact".into(),
+            Compaction: Some(ArmillaryProtocol::CompactionRequest {
+                Instructions: None,
+                Reuse: None,
+                Origin: Some("Idle".into()),
             }),
-            compactionWindow: None,
-            controls: None,
-            skill: None,
-            attemptOf: None,
-            workflow: None,
-            attachments: None,
+            CompactionWindow: None,
+            Controls: None,
+            Skill: None,
+            AttemptOf: None,
+            Workflow: None,
+            Attachments: None,
         };
-        let caller = self.store.runDispatchCaller(run).await?;
-        self.startSelected(
-            &caller,
+        let Caller = self.Store.RunDispatchCaller(Run).await?;
+        self.StartSelected(
+            &Caller,
             ExecutionActor::Host(HostActor {
-                kind: "host".into(),
-                task: "idleCompaction".into(),
+                Kind: "Host".into(),
+                Task: "idleCompaction".into(),
             }),
-            session,
-            &format!("idle:{run}"),
-            request,
+            Session,
+            &format!("idle:{Run}"),
+            Request,
             None,
         )
         .await
@@ -252,9 +254,9 @@ impl Host {
 }
 
 /// A client's unsaved window as the pinned layer.
-pub(crate) fn clientPin(window: Option<&CompactionWindowOverride>) -> Option<CompactionWindowPin> {
-    window.map(|window| CompactionWindowPin {
-        tokens: window.tokens,
-        source: window.source.clone(),
+pub(crate) fn ClientPin(Window: Option<&CompactionWindowOverride>) -> Option<CompactionWindowPin> {
+    Window.map(|Window| CompactionWindowPin {
+        Tokens: Window.Tokens,
+        Source: Window.Source.clone(),
     })
 }

@@ -1,5 +1,5 @@
 use super::{Config::*, Resources, Wire::Connection};
-use ArmillaryCore::{Result, SessionContext, ToolSpec, Schemas::SchemaCache};
+use ArmillaryCore::{Result, Schemas::SchemaCache, SessionContext, ToolSpec};
 use ArmillaryProtocol::{
     McpConnectionList, McpConnectionState, McpConnectionView, McpDiscovery, SideEffect, ToolCall,
     ToolResult,
@@ -18,26 +18,26 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 struct Slot {
-    connection: AsyncMutex<Option<Connection>>,
-    cancel: CancellationToken,
-    _permit: OwnedSemaphorePermit,
+    Connection: AsyncMutex<Option<Connection>>,
+    Cancel: CancellationToken,
+    _Permit: OwnedSemaphorePermit,
 }
 struct Entry {
-    config: McpConfig,
-    capacity: Arc<Semaphore>,
-    slots: Mutex<BTreeMap<String, Arc<Slot>>>,
-    state: AtomicU8,
+    Config: McpConfig,
+    Capacity: Arc<Semaphore>,
+    Slots: Mutex<BTreeMap<String, Arc<Slot>>>,
+    State: AtomicU8,
 }
 struct Binding {
-    entry: Arc<Entry>,
-    config: McpBinding,
-    validator: Arc<jsonschema::Validator>,
-    spec: ToolSpec,
+    Entry: Arc<Entry>,
+    Config: McpBinding,
+    Validator: Arc<jsonschema::Validator>,
+    Spec: ToolSpec,
 }
 /// A tool of the registry itself, over the resources of its servers.
 struct ResourceTool {
-    spec: ToolSpec,
-    validator: Arc<jsonschema::Validator>,
+    Spec: ToolSpec,
+    Validator: Arc<jsonschema::Validator>,
 }
 /// What an operation does on the connection of a Session.
 enum Work<'a> {
@@ -47,222 +47,225 @@ enum Work<'a> {
     ReadResource(&'a str),
 }
 pub struct Mcp {
-    entries: BTreeMap<String, Arc<Entry>>,
-    bindings: BTreeMap<String, Binding>,
-    resourceTools: BTreeMap<String, ResourceTool>,
-    secrets: BTreeMap<String, PathBuf>,
+    Entries: BTreeMap<String, Arc<Entry>>,
+    Bindings: BTreeMap<String, Binding>,
+    ResourceTools: BTreeMap<String, ResourceTool>,
+    Secrets: BTreeMap<String, PathBuf>,
     /// Compiled tool schemas of every server and connection of this registry.
-    schemas: Arc<SchemaCache>,
-    stop: CancellationToken,
+    Schemas: Arc<SchemaCache>,
+    Stop: CancellationToken,
 }
 impl Mcp {
-    pub fn new(configs: Vec<McpConfig>, secrets: BTreeMap<String, PathBuf>) -> Result<Self> {
-        if configs.len() > 64 {
-            return Err(fault("mcp.config", "Too many MCP servers"));
+    pub fn New(Configs: Vec<McpConfig>, Secrets: BTreeMap<String, PathBuf>) -> Result<Self> {
+        if Configs.len() > 64 {
+            return Err(Fault("Mcp.Config", "Too many MCP servers"));
         }
-        let schemas = Arc::new(SchemaCache::default());
-        let mut resourceTools = BTreeMap::new();
-        for spec in Resources::specs(&configs) {
-            let validator = schema(&schemas, &spec.inputSchema)?;
-            resourceTools.insert(spec.name.clone(), ResourceTool { spec, validator });
+        let Schemas = Arc::new(SchemaCache::default());
+        let mut ResourceTools = BTreeMap::new();
+        for Spec in Resources::Specs(&Configs) {
+            let Validator = Schema(&Schemas, &Spec.InputSchema)?;
+            ResourceTools.insert(Spec.Name.clone(), ResourceTool { Spec, Validator });
         }
-        let mut entries = BTreeMap::new();
-        let mut bindings = BTreeMap::new();
-        for config in configs {
-            config.validate(&secrets, &schemas)?;
-            let implementationDigest = format!(
+        let mut Entries = BTreeMap::new();
+        let mut Bindings = BTreeMap::new();
+        for Config in Configs {
+            Config.Validate(&Secrets, &Schemas)?;
+            let ImplementationDigest = format!(
                 "armillaryMcp:{}",
-                ArmillaryCore::digest(&serde_json::to_vec(&config).expect("MCP config"))
+                ArmillaryCore::Digest(&serde_json::to_vec(&Config).expect("MCP config"))
             );
-            let entry = Arc::new(Entry {
-                capacity: Arc::new(Semaphore::new(config.maxConnections)),
-                config,
-                slots: Mutex::new(BTreeMap::new()),
-                state: AtomicU8::new(0),
+            let Entry = Arc::new(Entry {
+                Capacity: Arc::new(Semaphore::new(Config.MaxConnections)),
+                Config,
+                Slots: Mutex::new(BTreeMap::new()),
+                State: AtomicU8::new(0),
             });
-            for binding in &entry.config.tools {
-                let spec = ToolSpec {
-                    name: binding.name.clone(),
-                    description: binding.description.clone(),
-                    inputSchema: binding.descriptor["inputSchema"].clone(),
-                    outputSchema: json!({"type":"object","required":["content"],"properties":{"content":{"type":"array"},"structuredContent":{"type":"object"},"isError":{"type":"boolean"}}}),
-                    sideEffect: binding.sideEffect.clone(),
-                    implementationDigest: implementationDigest.clone(),
-                    attributes: ArmillaryCore::ToolAttributePolicy::byEffect("mcp", &binding.sideEffect),
+            for Binding in &Entry.Config.Tools {
+                let Spec = ToolSpec {
+                    Name: Binding.Name.clone(),
+                    Description: Binding.Description.clone(),
+                    InputSchema: Binding.Descriptor["inputSchema"].clone(),
+                    OutputSchema: json!({"type":"object","required":["content"],"properties":{"content":{"type":"array"},"structuredContent":{"type":"object"},"isError":{"type":"boolean"}}}),
+                    SideEffect: Binding.SideEffect.clone(),
+                    ImplementationDigest: ImplementationDigest.clone(),
+                    Attributes: ArmillaryCore::ToolAttributePolicy::ByEffect(
+                        "Mcp",
+                        &Binding.SideEffect,
+                    ),
                 };
-                let compiled = Binding {
-                    entry: entry.clone(),
-                    config: binding.clone(),
-                    validator: schema(&schemas, &binding.descriptor["inputSchema"])?,
-                    spec,
+                let Compiled = Binding {
+                    Entry: Entry.clone(),
+                    Config: Binding.clone(),
+                    Validator: Schema(&Schemas, &Binding.Descriptor["inputSchema"])?,
+                    Spec,
                 };
-                if resourceTools.contains_key(&binding.name)
-                    || bindings.insert(binding.name.clone(), compiled).is_some()
+                if ResourceTools.contains_key(&Binding.Name)
+                    || Bindings.insert(Binding.Name.clone(), Compiled).is_some()
                 {
-                    return Err(fault(
-                        "tool.duplicate",
+                    return Err(Fault(
+                        "Tool.Duplicate",
                         "MCP local tool names must be unique",
                     ));
                 }
             }
-            if entries.insert(entry.config.id.clone(), entry).is_some() {
-                return Err(fault("mcp.config", "MCP server IDs must be unique"));
+            if Entries.insert(Entry.Config.Id.clone(), Entry).is_some() {
+                return Err(Fault("Mcp.Config", "MCP server IDs must be unique"));
             }
         }
         Ok(Self {
-            entries,
-            bindings,
-            resourceTools,
-            secrets,
-            schemas,
-            stop: CancellationToken::new(),
+            Entries,
+            Bindings,
+            ResourceTools,
+            Secrets,
+            Schemas,
+            Stop: CancellationToken::new(),
         })
     }
-    pub fn contains(&self, name: &str) -> bool {
-        self.bindings.contains_key(name) || self.resourceTools.contains_key(name)
+    pub fn Contains(&self, Name: &str) -> bool {
+        self.Bindings.contains_key(Name) || self.ResourceTools.contains_key(Name)
     }
-    pub fn describe(&self) -> Vec<ToolSpec> {
-        self.bindings
+    pub fn Describe(&self) -> Vec<ToolSpec> {
+        self.Bindings
             .values()
-            .map(|binding| &binding.spec)
-            .chain(self.resourceTools.values().map(|tool| &tool.spec))
+            .map(|Binding| &Binding.Spec)
+            .chain(self.ResourceTools.values().map(|Tool| &Tool.Spec))
             .cloned()
             .collect()
     }
-    pub fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
-        let (spec, validator) = match self.resourceTools.get(&call.name) {
-            Some(tool) => (&tool.spec, &tool.validator),
+    pub fn Validate(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        let (Spec, Validator) = match self.ResourceTools.get(&Call.Name) {
+            Some(Tool) => (&Tool.Spec, &Tool.Validator),
             None => {
-                let binding = self.binding(call)?;
-                (&binding.spec, &binding.validator)
+                let Binding = self.Binding(Call)?;
+                (&Binding.Spec, &Binding.Validator)
             }
         };
-        if serde_json::to_vec(&call.arguments).map_or(true, |value| value.len() > MAX_MESSAGE / 2)
-            || !validator.is_valid(&call.arguments)
+        if serde_json::to_vec(&Call.Arguments).map_or(true, |Value| Value.len() > MaxMessage / 2)
+            || !Validator.is_valid(&Call.Arguments)
         {
-            return Err(fault(
-                "tool.invalidArguments",
+            return Err(Fault(
+                "Tool.InvalidArguments",
                 "MCP tool arguments do not match the pinned schema or size limit",
             ));
         }
-        Ok(spec.clone())
+        Ok(Spec.clone())
     }
-    pub fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        let spec = self.validate(call)?;
-        if self.resourceTools.contains_key(&call.name) {
-            if let Some(server) = call.arguments["server"].as_str()
+    pub fn ValidateFor(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        let Spec = self.Validate(Call)?;
+        if self.ResourceTools.contains_key(&Call.Name) {
+            if let Some(Server) = Call.Arguments["Server"].as_str()
                 && !self
-                    .resourceServers(context)
-                    .any(|entry| entry.config.id == server)
+                    .ResourceServers(Context)
+                    .any(|Entry| Entry.Config.Id == Server)
             {
-                return Err(fault(
-                    "mcp.unknown",
+                return Err(Fault(
+                    "Mcp.Unknown",
                     "No MCP server of this ID offers resources to the workspace",
                 ));
             }
-            return Ok(spec);
+            return Ok(Spec);
         }
-        let binding = self.binding(call)?;
-        if !binding
-            .entry
-            .config
-            .workspaces
-            .contains(&context.workspaceId)
+        let Binding = self.Binding(Call)?;
+        if !Binding
+            .Entry
+            .Config
+            .Workspaces
+            .contains(&Context.WorkspaceId)
         {
-            return Err(fault(
-                "workspace.notAuthorized",
+            return Err(Fault(
+                "Workspace.NotAuthorized",
                 "Workspace is not authorized for this MCP server",
             ));
         }
-        if spec.sideEffect == SideEffect::Reconcile
-            && !context
-                .snapshot
-                .recipe
-                .permissions
-                .requireApproval
-                .contains(&call.name)
+        if Spec.SideEffect == SideEffect::Reconcile
+            && !Context
+                .Snapshot
+                .Recipe
+                .Permissions
+                .RequireApproval
+                .contains(&Call.Name)
         {
-            return Err(fault(
-                "tool.approvalRequired",
+            return Err(Fault(
+                "Tool.ApprovalRequired",
                 "Effectful MCP tools require explicit approval policy",
             ));
         }
-        Ok(spec)
+        Ok(Spec)
     }
     /// The servers whose resources a Session may read.
-    fn resourceServers<'a>(
+    fn ResourceServers<'a>(
         &'a self,
-        context: &'a SessionContext,
+        Context: &'a SessionContext,
     ) -> impl Iterator<Item = &'a Arc<Entry>> {
-        self.entries.values().filter(|entry| {
-            entry.config.resources && entry.config.workspaces.contains(&context.workspaceId)
+        self.Entries.values().filter(|Entry| {
+            Entry.Config.Resources && Entry.Config.Workspaces.contains(&Context.WorkspaceId)
         })
     }
     /// Runs a resource tool. A server that cannot be asked is named when all are listed.
-    async fn resources(&self, context: &SessionContext, call: &ToolCall) -> Result<Value> {
-        let server = call.arguments["server"].as_str();
-        let uri = call.arguments["uri"].as_str();
-        let mut content = Vec::new();
-        let mut unavailable = Vec::new();
-        for entry in self.resourceServers(context) {
-            let id = &entry.config.id;
-            if server.is_some_and(|server| server != id) {
+    async fn Resources(&self, Context: &SessionContext, Call: &ToolCall) -> Result<Value> {
+        let Server = Call.Arguments["Server"].as_str();
+        let Uri = Call.Arguments["Uri"].as_str();
+        let mut Content = Vec::new();
+        let mut Unavailable = Vec::new();
+        for Entry in self.ResourceServers(Context) {
+            let Id = &Entry.Config.Id;
+            if Server.is_some_and(|Server| Server != Id) {
                 continue;
             }
-            let work = match uri {
-                Some(uri) => Work::ReadResource(uri),
+            let Work = match Uri {
+                Some(Uri) => Work::ReadResource(Uri),
                 None => Work::Resources,
             };
-            match self.operate(context, entry, work).await {
-                Ok(Some(Value::Array(found))) => {
-                    content.extend(found.into_iter().map(|mut item| {
-                        item["server"] = json!(id);
-                        item
+            match self.Operate(Context, Entry, Work).await {
+                Ok(Some(Value::Array(Found))) => {
+                    Content.extend(Found.into_iter().map(|mut Item| {
+                        Item["Server"] = json!(Id);
+                        Item
                     }));
                 }
                 Ok(_) => {}
-                Err((error, _)) if server.is_some() || context.control.cancel.is_cancelled() => {
-                    return Err(error);
+                Err((Error, _)) if Server.is_some() || Context.Control.Cancel.is_cancelled() => {
+                    return Err(Error);
                 }
-                Err((error, _)) => {
-                    unavailable
-                        .push(json!({"server":id,"code":error.code,"message":error.message}));
+                Err((Error, _)) => {
+                    Unavailable
+                        .push(json!({"Server":Id,"Code":Error.Code,"Message":Error.Message}));
                 }
             }
         }
-        let mut result = json!({"content":content});
-        if !unavailable.is_empty() {
-            result["unavailable"] = json!(unavailable);
+        let mut Result = json!({"Content":Content});
+        if !Unavailable.is_empty() {
+            Result["Unavailable"] = json!(Unavailable);
         }
-        Ok(result)
+        Ok(Result)
     }
-    fn binding(&self, call: &ToolCall) -> Result<&Binding> {
-        self.bindings
-            .get(&call.name)
-            .ok_or_else(|| fault("tool.unknown", "MCP tool is not configured"))
+    fn Binding(&self, Call: &ToolCall) -> Result<&Binding> {
+        self.Bindings
+            .get(&Call.Name)
+            .ok_or_else(|| Fault("Tool.Unknown", "MCP tool is not configured"))
     }
-    pub fn list(&self) -> McpConnectionList {
+    pub fn List(&self) -> McpConnectionList {
         McpConnectionList {
-            items: self
-                .entries
+            Items: self
+                .Entries
                 .values()
-                .map(|entry| McpConnectionView {
-                    id: entry.config.id.clone(),
-                    transport: entry.config.kind(),
-                    protocolVersion: entry.config.protocolVersion.clone(),
-                    workspaces: entry.config.workspaces.clone(),
-                    tools: entry
-                        .config
-                        .tools
+                .map(|Entry| McpConnectionView {
+                    Id: Entry.Config.Id.clone(),
+                    Transport: Entry.Config.Kind(),
+                    ProtocolVersion: Entry.Config.ProtocolVersion.clone(),
+                    Workspaces: Entry.Config.Workspaces.clone(),
+                    Tools: Entry
+                        .Config
+                        .Tools
                         .iter()
-                        .map(|tool| tool.name.clone())
+                        .map(|Tool| Tool.Name.clone())
                         .collect(),
-                    activeConnections: (entry.config.maxConnections
-                        - entry.capacity.available_permits())
+                    ActiveConnections: (Entry.Config.MaxConnections
+                        - Entry.Capacity.available_permits())
                         as u64,
-                    maxConnections: entry.config.maxConnections as u64,
-                    timeoutSeconds: entry.config.timeoutSeconds,
-                    state: match entry.state.load(Ordering::Relaxed) {
+                    MaxConnections: Entry.Config.MaxConnections as u64,
+                    TimeoutSeconds: Entry.Config.TimeoutSeconds,
+                    State: match Entry.State.load(Ordering::Relaxed) {
                         1 => McpConnectionState::Connected,
                         2 => McpConnectionState::Unavailable,
                         _ => McpConnectionState::Idle,
@@ -271,232 +274,232 @@ impl Mcp {
                 .collect(),
         }
     }
-    pub async fn probe(&self, id: &str) -> Result<McpDiscovery> {
-        let entry = self
-            .entries
-            .get(id)
-            .ok_or_else(|| fault("mcp.unknown", "MCP server is not configured"))?;
-        let _permit = entry
-            .capacity
+    pub async fn Probe(&self, Id: &str) -> Result<McpDiscovery> {
+        let Entry = self
+            .Entries
+            .get(Id)
+            .ok_or_else(|| Fault("Mcp.Unknown", "MCP server is not configured"))?;
+        let _Permit = Entry
+            .Capacity
             .clone()
             .try_acquire_owned()
-            .map_err(|_| fault("mcp.capacity", "MCP connection capacity is exhausted"))?;
-        let work = async {
-            let mut connection =
-                Connection::open(&entry.config, &self.secrets, self.schemas.clone()).await?;
-            connection.discover(id).await
+            .map_err(|_| Fault("Mcp.Capacity", "MCP connection capacity is exhausted"))?;
+        let Work = async {
+            let mut Connection =
+                Connection::Open(&Entry.Config, &self.Secrets, self.Schemas.clone()).await?;
+            Connection.Discover(Id).await
         };
-        let result = tokio::select! {biased;_=self.stop.cancelled()=>Err(fault("mcp.closed","MCP Host is stopping")),result=tokio::time::timeout(Duration::from_secs(entry.config.timeoutSeconds),work)=>result.map_err(|_|fault("mcp.timeout","MCP probe timed out"))?};
-        if entry.slots.lock().expect("MCP slots").is_empty() {
-            entry
-                .state
-                .store(if result.is_ok() { 0 } else { 2 }, Ordering::Relaxed);
+        let Result = tokio::select! {biased;_=self.Stop.cancelled()=>Err(Fault("Mcp.Closed","MCP Host is stopping")),Result=tokio::time::timeout(Duration::from_secs(Entry.Config.TimeoutSeconds),Work)=>Result.map_err(|_|Fault("Mcp.Timeout","MCP probe timed out"))?};
+        if Entry.Slots.lock().expect("MCP slots").is_empty() {
+            Entry
+                .State
+                .store(if Result.is_ok() { 0 } else { 2 }, Ordering::Relaxed);
         }
-        result
+        Result
     }
-    pub fn preview(
+    pub fn Preview(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<Option<ArmillaryProtocol::ToolPreview>> {
-        let spec = self.validateFor(context, call)?;
-        if spec.sideEffect == SideEffect::None {
+        let Spec = self.ValidateFor(Context, Call)?;
+        if Spec.SideEffect == SideEffect::None {
             return Ok(None);
         }
-        let binding = self.binding(call)?;
-        let mcp = ArmillaryProtocol::McpCallPreview {
-            serverId: binding.entry.config.id.clone(),
-            remoteName: binding.config.descriptor["name"]
+        let Binding = self.Binding(Call)?;
+        let Mcp = ArmillaryProtocol::McpCallPreview {
+            ServerId: Binding.Entry.Config.Id.clone(),
+            RemoteName: Binding.Config.Descriptor["name"]
                 .as_str()
                 .expect("validated name")
                 .into(),
-            protocolVersion: binding.entry.config.protocolVersion.clone(),
-            workspaceId: context.workspaceId.clone(),
-            descriptorDigest: descriptorDigest(&binding.config.descriptor),
-            implementationDigest: spec.implementationDigest,
-            argumentsDigest: ArmillaryCore::digest(
-                &ArmillaryCore::StableJson::toVec(&call.arguments).expect("JSON arguments"),
+            ProtocolVersion: Binding.Entry.Config.ProtocolVersion.clone(),
+            WorkspaceId: Context.WorkspaceId.clone(),
+            DescriptorDigest: DescriptorDigest(&Binding.Config.Descriptor),
+            ImplementationDigest: Spec.ImplementationDigest,
+            ArgumentsDigest: ArmillaryCore::Digest(
+                &ArmillaryCore::StableJson::ToVec(&Call.Arguments).expect("JSON arguments"),
             ),
         };
         Ok(Some(ArmillaryProtocol::ToolPreview::Mcp(
             ArmillaryProtocol::McpToolPreview {
-                kind: "mcp".into(),
-                digest: ArmillaryCore::digest(
-                    &ArmillaryCore::StableJson::toVec(&json!(mcp)).expect("JSON preview"),
+                Kind: "Mcp".into(),
+                Digest: ArmillaryCore::Digest(
+                    &ArmillaryCore::StableJson::ToVec(&json!(Mcp)).expect("JSON preview"),
                 ),
-                mcp,
+                Mcp,
             },
         )))
     }
-    pub async fn prepare(&self, context: &SessionContext, call: &ToolCall) -> Result<()> {
-        self.validateFor(context, call)?;
-        if self.resourceTools.contains_key(&call.name) {
+    pub async fn Prepare(&self, Context: &SessionContext, Call: &ToolCall) -> Result<()> {
+        self.ValidateFor(Context, Call)?;
+        if self.ResourceTools.contains_key(&Call.Name) {
             return Ok(());
         }
-        let binding = self.binding(call)?;
-        self.operate(context, &binding.entry, Work::Prepare(&binding.config))
+        let Binding = self.Binding(Call)?;
+        self.Operate(Context, &Binding.Entry, Work::Prepare(&Binding.Config))
             .await
             .map(|_| ())
-            .map_err(|(error, _)| error)
+            .map_err(|(Error, _)| Error)
     }
-    pub async fn invoke(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolResult> {
+    pub async fn Invoke(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolResult> {
         // Errors before dispatch are confirmed failures. After dispatch an Err is
         // intentionally retained so core's Reconcile journal records effect_unknown.
-        if let Err(error) = self.validateFor(context, call) {
-            return Ok(crate::fileFailure(call, error));
+        if let Err(Error) = self.ValidateFor(Context, Call) {
+            return Ok(crate::FileFailure(Call, Error));
         }
-        if self.resourceTools.contains_key(&call.name) {
-            return Ok(match self.resources(context, call).await {
-                Ok(content) => ToolResult {
-                    skill: None,
-                    callId: call.id.clone(),
-                    name: call.name.clone(),
-                    isError: false,
-                    content,
-                    artifacts: vec![],
-                    receipt: None,
+        if self.ResourceTools.contains_key(&Call.Name) {
+            return Ok(match self.Resources(Context, Call).await {
+                Ok(Content) => ToolResult {
+                    Skill: None,
+                    CallId: Call.Id.clone(),
+                    Name: Call.Name.clone(),
+                    IsError: false,
+                    Content,
+                    Artifacts: vec![],
+                    Receipt: None,
                 },
-                Err(error) => crate::fileFailure(call, error),
+                Err(Error) => crate::FileFailure(Call, Error),
             });
         }
-        let binding = self.binding(call)?;
-        let work = Work::Call(&binding.config, &call.arguments);
-        match self.operate(context, &binding.entry, work).await {
-            Ok(Some(content)) => Ok(ToolResult {
-                skill: None,
-                callId: call.id.clone(),
-                name: call.name.clone(),
-                isError: content["isError"] == true,
-                content,
-                artifacts: vec![],
-                receipt: None,
+        let Binding = self.Binding(Call)?;
+        let Work = Work::Call(&Binding.Config, &Call.Arguments);
+        match self.Operate(Context, &Binding.Entry, Work).await {
+            Ok(Some(Content)) => Ok(ToolResult {
+                Skill: None,
+                CallId: Call.Id.clone(),
+                Name: Call.Name.clone(),
+                IsError: Content["isError"] == true,
+                Content,
+                Artifacts: vec![],
+                Receipt: None,
             }),
             Ok(None) => unreachable!("invocation returns content"),
-            Err((error, false)) => Ok(crate::fileFailure(call, error)),
-            Err((error, true)) => Err(error),
+            Err((Error, false)) => Ok(crate::FileFailure(Call, Error)),
+            Err((Error, true)) => Err(Error),
         }
     }
-    async fn operate(
+    async fn Operate(
         &self,
-        context: &SessionContext,
-        entry: &Arc<Entry>,
-        task: Work<'_>,
+        Context: &SessionContext,
+        Entry: &Arc<Entry>,
+        Task: Work<'_>,
     ) -> std::result::Result<Option<Value>, (ArmillaryCore::Fault, bool)> {
-        let slot = {
-            let mut slots = entry.slots.lock().expect("MCP slots");
-            if self.stop.is_cancelled() || context.control.cancel.is_cancelled() {
-                return Err((ArmillaryCore::Fault::cancelled(), false));
+        let Slot = {
+            let mut Slots = Entry.Slots.lock().expect("MCP slots");
+            if self.Stop.is_cancelled() || Context.Control.Cancel.is_cancelled() {
+                return Err((ArmillaryCore::Fault::Cancelled(), false));
             }
-            if let Some(slot) = slots.get(&context.sessionId) {
-                slot.clone()
+            if let Some(Slot) = Slots.get(&Context.SessionId) {
+                Slot.clone()
             } else {
-                let permit = entry.capacity.clone().try_acquire_owned().map_err(|_| {
+                let Permit = Entry.Capacity.clone().try_acquire_owned().map_err(|_| {
                     (
-                        fault("mcp.capacity", "MCP connection capacity is exhausted"),
+                        Fault("Mcp.Capacity", "MCP connection capacity is exhausted"),
                         false,
                     )
                 })?;
-                let slot = Arc::new(Slot {
-                    connection: AsyncMutex::new(None),
-                    cancel: CancellationToken::new(),
-                    _permit: permit,
+                let Slot = Arc::new(Slot {
+                    Connection: AsyncMutex::new(None),
+                    Cancel: CancellationToken::new(),
+                    _Permit: Permit,
                 });
-                slots.insert(context.sessionId.clone(), slot.clone());
-                slot
+                Slots.insert(Context.SessionId.clone(), Slot.clone());
+                Slot
             }
         };
-        let mut guard = tokio::select! {biased;_=self.stop.cancelled()=>return Err((ArmillaryCore::Fault::cancelled(),false)),_=context.control.cancel.cancelled()=>return Err((ArmillaryCore::Fault::cancelled(),false)),_=slot.cancel.cancelled()=>return Err((ArmillaryCore::Fault::cancelled(),false)),guard=tokio::time::timeout(Duration::from_secs(entry.config.timeoutSeconds),slot.connection.lock())=>guard.map_err(|_|(fault("mcp.timeout","MCP connection is busy"),false))?};
+        let mut Guard = tokio::select! {biased;_=self.Stop.cancelled()=>return Err((ArmillaryCore::Fault::Cancelled(),false)),_=Context.Control.Cancel.cancelled()=>return Err((ArmillaryCore::Fault::Cancelled(),false)),_=Slot.Cancel.cancelled()=>return Err((ArmillaryCore::Fault::Cancelled(),false)),Guard=tokio::time::timeout(Duration::from_secs(Entry.Config.TimeoutSeconds),Slot.Connection.lock())=>Guard.map_err(|_|(Fault("Mcp.Timeout","MCP connection is busy"),false))?};
         // The connection leaves the cache before any await. Dropping this future
         // destroys it instead of letting the next caller read an old response.
-        let mut connection = guard.take();
-        let mut dispatched = false;
-        let work = async {
-            entry.config.verifyFiles()?;
-            if connection.is_none() {
-                connection = Some(
-                    Connection::open(&entry.config, &self.secrets, self.schemas.clone()).await?,
+        let mut Connection = Guard.take();
+        let mut Dispatched = false;
+        let Work = async {
+            Entry.Config.VerifyFiles()?;
+            if Connection.is_none() {
+                Connection = Some(
+                    Connection::Open(&Entry.Config, &self.Secrets, self.Schemas.clone()).await?,
                 );
             }
-            let activeConnection = connection.as_mut().expect("opened");
-            let (binding, arguments) = match task {
+            let ActiveConnection = Connection.as_mut().expect("opened");
+            let (Binding, Arguments) = match Task {
                 Work::Resources => {
-                    return activeConnection
-                        .resources()
+                    return ActiveConnection
+                        .Resources()
                         .await
-                        .map(|found| Some(Value::Array(found)));
+                        .map(|Found| Some(Value::Array(Found)));
                 }
-                Work::ReadResource(uri) => {
-                    return activeConnection
-                        .readResource(uri)
+                Work::ReadResource(Uri) => {
+                    return ActiveConnection
+                        .ReadResource(Uri)
                         .await
-                        .map(|found| Some(Value::Array(found)));
+                        .map(|Found| Some(Value::Array(Found)));
                 }
-                Work::Prepare(binding) => (binding, None),
-                Work::Call(binding, arguments) => (binding, Some(arguments)),
+                Work::Prepare(Binding) => (Binding, None),
+                Work::Call(Binding, Arguments) => (Binding, Some(Arguments)),
             };
-            activeConnection
-                .verify(&entry.config.id, &binding.descriptor)
+            ActiveConnection
+                .Verify(&Entry.Config.Id, &Binding.Descriptor)
                 .await?;
-            let Some(arguments) = arguments else {
+            let Some(Arguments) = Arguments else {
                 return Ok(None);
             };
-            let extra = activeConnection.callHeaders(&binding.descriptor, arguments)?;
-            if context.control.cancel.is_cancelled()
-                || slot.cancel.is_cancelled()
-                || self.stop.is_cancelled()
+            let Extra = ActiveConnection.CallHeaders(&Binding.Descriptor, Arguments)?;
+            if Context.Control.Cancel.is_cancelled()
+                || Slot.Cancel.is_cancelled()
+                || self.Stop.is_cancelled()
             {
-                return Err(ArmillaryCore::Fault::cancelled());
+                return Err(ArmillaryCore::Fault::Cancelled());
             }
-            dispatched = true;
-            activeConnection
-                .call(&binding.descriptor, arguments, extra)
+            Dispatched = true;
+            ActiveConnection
+                .Call(&Binding.Descriptor, Arguments, Extra)
                 .await
                 .map(Some)
         };
         // An MCP operation that outlives its configured time budget becomes a timeout fault.
-        let result = tokio::select! {biased;_=self.stop.cancelled()=>Err(ArmillaryCore::Fault::cancelled()),_=context.control.cancel.cancelled()=>Err(ArmillaryCore::Fault::cancelled()),_=slot.cancel.cancelled()=>Err(ArmillaryCore::Fault::cancelled()),result=tokio::time::timeout(Duration::from_secs(entry.config.timeoutSeconds),work)=>result.unwrap_or_else(|_|Err(fault("mcp.timeout","MCP operation timed out")))};
-        if result.is_ok() && !slot.cancel.is_cancelled() && !self.stop.is_cancelled() {
-            *guard = connection;
-            entry.state.store(1, Ordering::Relaxed);
+        let Result = tokio::select! {biased;_=self.Stop.cancelled()=>Err(ArmillaryCore::Fault::Cancelled()),_=Context.Control.Cancel.cancelled()=>Err(ArmillaryCore::Fault::Cancelled()),_=Slot.Cancel.cancelled()=>Err(ArmillaryCore::Fault::Cancelled()),Result=tokio::time::timeout(Duration::from_secs(Entry.Config.TimeoutSeconds),Work)=>Result.unwrap_or_else(|_|Err(Fault("Mcp.Timeout","MCP operation timed out")))};
+        if Result.is_ok() && !Slot.Cancel.is_cancelled() && !self.Stop.is_cancelled() {
+            *Guard = Connection;
+            Entry.State.store(1, Ordering::Relaxed);
         } else {
-            if let Some(activeConnection) = connection.as_mut() {
-                activeConnection.cancel().await;
+            if let Some(ActiveConnection) = Connection.as_mut() {
+                ActiveConnection.Cancel().await;
             }
-            entry.state.store(2, Ordering::Relaxed);
-            let mut slots = entry.slots.lock().expect("MCP slots");
-            if slots
-                .get(&context.sessionId)
-                .is_some_and(|sessionId| Arc::ptr_eq(sessionId, &slot))
+            Entry.State.store(2, Ordering::Relaxed);
+            let mut Slots = Entry.Slots.lock().expect("MCP slots");
+            if Slots
+                .get(&Context.SessionId)
+                .is_some_and(|SessionId| Arc::ptr_eq(SessionId, &Slot))
             {
-                slots.remove(&context.sessionId);
-                slot.cancel.cancel();
+                Slots.remove(&Context.SessionId);
+                Slot.Cancel.cancel();
             }
         }
-        result.map_err(|error| (error, dispatched))
+        Result.map_err(|Error| (Error, Dispatched))
     }
-    pub async fn closeSession(&self, id: &str) {
-        for entry in self.entries.values() {
-            let slot = entry.slots.lock().expect("MCP slots").remove(id);
-            if let Some(slot) = slot {
-                slot.cancel.cancel();
-                slot.connection.lock().await.take();
+    pub async fn CloseSession(&self, Id: &str) {
+        for Entry in self.Entries.values() {
+            let Slot = Entry.Slots.lock().expect("MCP slots").remove(Id);
+            if let Some(Slot) = Slot {
+                Slot.Cancel.cancel();
+                Slot.Connection.lock().await.take();
             }
-            if entry.capacity.available_permits() == entry.config.maxConnections {
-                entry.state.store(0, Ordering::Relaxed);
+            if Entry.Capacity.available_permits() == Entry.Config.MaxConnections {
+                Entry.State.store(0, Ordering::Relaxed);
             }
         }
     }
-    pub async fn shutdown(&self) {
-        self.stop.cancel();
-        for entry in self.entries.values() {
-            let slots = std::mem::take(&mut *entry.slots.lock().expect("MCP slots"));
-            for slot in slots.values() {
-                slot.cancel.cancel();
+    pub async fn Shutdown(&self) {
+        self.Stop.cancel();
+        for Entry in self.Entries.values() {
+            let Slots = std::mem::take(&mut *Entry.Slots.lock().expect("MCP slots"));
+            for Slot in Slots.values() {
+                Slot.Cancel.cancel();
             }
-            for slot in slots.into_values() {
-                slot.connection.lock().await.take();
+            for Slot in Slots.into_values() {
+                Slot.Connection.lock().await.take();
             }
-            entry.state.store(0, Ordering::Relaxed);
+            Entry.State.store(0, Ordering::Relaxed);
         }
     }
 }

@@ -1,126 +1,126 @@
 use super::*;
 #[async_trait]
 impl AgentJournal for StepJournal {
-    async fn pendingModel(&self) -> Result<Option<ArmillaryCore::SamplingReservation>> {
-        self.ready().await?;
-        let mut transaction = self
-            .store
-            .write
-            .beginImmediate(&self.store.pool)
+    async fn PendingModel(&self) -> Result<Option<ArmillaryCore::SamplingReservation>> {
+        self.Ready().await?;
+        let mut Transaction = self
+            .Store
+            .Write
+            .BeginImmediate(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guard(&mut transaction).await?;
-        let value = self
-            .scope()
-            .pendingModel(&mut transaction, self.context.attempt)
+            .map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        let Value = self
+            .Scope()
+            .PendingModel(&mut Transaction, self.Context.Attempt)
             .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(value)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Value)
     }
 
-    async fn state(&self) -> Result<AgentState> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        let (turns, chargedTokens) = self.scope().modelUsage(&mut transaction).await?;
-        transaction.commit().await.map_err(database)?;
+    async fn State(&self) -> Result<AgentState> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        let (Turns, ChargedTokens) = self.Scope().ModelUsage(&mut Transaction).await?;
+        Transaction.commit().await.map_err(Database)?;
         Ok(AgentState {
-            messages: self.messages().await?,
-            turns,
-            chargedTokens,
+            Messages: self.Messages().await?,
+            Turns,
+            ChargedTokens,
         })
     }
-    async fn reserveModel(&self, tokens: u64) -> Result<String> {
-        self.reserveSelectedModel(tokens, None).await
+    async fn ReserveModel(&self, Tokens: u64) -> Result<String> {
+        self.ReserveSelectedModel(Tokens, None).await
     }
-    async fn reserveSelectedModel(&self, tokens: u64, selection: Option<&str>) -> Result<String> {
+    async fn ReserveSelectedModel(&self, Tokens: u64, Selection: Option<&str>) -> Result<String> {
         loop {
-            self.ready().await?;
-            let mut transaction = self
-                .store
-                .write
-                .begin(&self.store.pool)
+            self.Ready().await?;
+            let mut Transaction = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
                 .await
-                .map_err(database)?;
-            if let Err(error) = self.guard(&mut transaction).await {
-                if error.code == "workflow.paused" {
+                .map_err(Database)?;
+            if let Err(Error) = self.Guard(&mut Transaction).await {
+                if Error.Code == "Workflow.Paused" {
                     continue;
                 }
-                return Err(error);
+                return Err(Error);
             }
-            let snapshot = crate::ModelSelectors::selected(
-                &mut transaction,
-                &self.context.session.snapshot,
-                &self.gatewayAuthority().owner,
-                selection,
+            let Snapshot = crate::ModelSelectors::Selected(
+                &mut Transaction,
+                &self.Context.Session.Snapshot,
+                &self.GatewayAuthority().Owner,
+                Selection,
             )
             .await?;
-            let id = self
-                .scope()
-                .reserveModel(
-                    &mut transaction,
-                    &self.modelRequest,
-                    tokens,
-                    &self.context.session.snapshot.recipe.budget,
-                    self.context.attempt,
+            let Id = self
+                .Scope()
+                .ReserveModel(
+                    &mut Transaction,
+                    &self.ModelRequest,
+                    Tokens,
+                    &self.Context.Session.Snapshot.Recipe.Budget,
+                    self.Context.Attempt,
                 )
                 .await?;
-            let parentDeadline =
-                crate::WorkflowBudgets::parent(&mut transaction, &self.context.workflowId)
+            let ParentDeadline =
+                crate::WorkflowBudgets::Parent(&mut Transaction, &self.Context.WorkflowId)
                     .await?
-                    .deadline()?;
-            let executionDeadline = self.context.deadline.min(parentDeadline);
-            let remaining = executionDeadline
+                    .Deadline()?;
+            let ExecutionDeadline = self.Context.Deadline.min(ParentDeadline);
+            let Remaining = ExecutionDeadline
                 .checked_duration_since(tokio::time::Instant::now())
-                .filter(|duration| !duration.is_zero())
+                .filter(|Duration| !Duration.is_zero())
                 .ok_or_else(|| {
-                    Fault::new(
-                        "budget.timeout",
+                    Fault::New(
+                        "Budget.Timeout",
                         "Original workflow sampling deadline expired",
                     )
                 })?;
-            let deadline = crate::MemoryFederation::nowMs()
-                .checked_add(u64::try_from(remaining.as_millis()).map_err(database)?)
-                .filter(|deadline| *deadline <= ArmillaryCore::Limits::EXACT_INTEGER)
-                .ok_or_else(|| database("Invalid workflow sampling deadline"))?;
-            sqlx::query("UPDATE WorkflowActivities SET ModelDeadlineMs=? WHERE JobId=? AND StepPath=? AND Id=? AND Kind='model' AND ModelDeadlineMs IS NULL")
-                .bind(deadline as i64).bind(&self.context.workflowId).bind(&self.context.stepPath).bind(&id)
-                .execute(&mut **transaction).await.map_err(database)?;
-            crate::ModelSelectors::Sampling::reserve(
-                &mut transaction,
-                &snapshot,
-                &self.gatewayAuthority().owner,
+            let Deadline = crate::MemoryFederation::NowMs()
+                .checked_add(u64::try_from(Remaining.as_millis()).map_err(Database)?)
+                .filter(|Deadline| *Deadline <= ArmillaryCore::Limits::ExactInteger)
+                .ok_or_else(|| Database("Invalid workflow sampling deadline"))?;
+            sqlx::query("UPDATE WorkflowActivities SET ModelDeadlineMs=? WHERE JobId=? AND StepPath=? AND Id=? AND Kind='Model' AND ModelDeadlineMs IS NULL")
+                .bind(Deadline as i64).bind(&self.Context.WorkflowId).bind(&self.Context.StepPath).bind(&Id)
+                .execute(&mut **Transaction).await.map_err(Database)?;
+            crate::ModelSelectors::Sampling::Reserve(
+                &mut Transaction,
+                &Snapshot,
+                &self.GatewayAuthority().Owner,
                 &ArmillaryCore::SamplingReservation {
-                    id: id.clone(),
-                    tokens,
+                    Id: Id.clone(),
+                    Tokens,
                 },
                 crate::ModelSelectors::Sampling::OwnerBudget::Workflow {
-                    job: &self.context.workflowId,
-                    path: &self.context.stepPath,
-                    limit: self.context.session.snapshot.recipe.budget.maxOutputTokens,
-                    deadline: executionDeadline,
+                    Job: &self.Context.WorkflowId,
+                    Path: &self.Context.StepPath,
+                    Limit: self.Context.Session.Snapshot.Recipe.Budget.MaxOutputTokens,
+                    Deadline: ExecutionDeadline,
                 },
             )
             .await?;
-            self.notice(&mut transaction, "model", &id).await?;
-            crate::WorkflowBudgets::enforce(&mut transaction, &self.context.workflowId).await?;
-            transaction.commit().await.map_err(database)?;
-            return Ok(id);
+            self.Notice(&mut Transaction, "Model", &Id).await?;
+            crate::WorkflowBudgets::Enforce(&mut Transaction, &self.Context.WorkflowId).await?;
+            Transaction.Commit().await.map_err(Database)?;
+            return Ok(Id);
         }
     }
-    async fn commitModel(&self, reservation: &str, output: &ModelOutput) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn CommitModel(&self, Reservation: &str, Output: &ModelOutput) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.scope()
-            .commitModel(&mut transaction, reservation, output)
+            .map_err(Database)?;
+        self.Scope()
+            .CommitModel(&mut Transaction, Reservation, Output)
             .await?;
-        let mut message = output.message.clone();
-        message.id = format!("model:{reservation}");
-        self.recordMessage(&mut transaction, &message).await?;
-        self.notice(&mut transaction, "model", reservation).await?;
-        transaction.commit().await.map_err(database)?;
+        let mut Message = Output.Message.clone();
+        Message.Id = format!("model:{Reservation}");
+        self.RecordMessage(&mut Transaction, &Message).await?;
+        self.Notice(&mut Transaction, "Model", Reservation).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }

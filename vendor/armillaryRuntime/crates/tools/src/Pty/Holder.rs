@@ -14,239 +14,239 @@ use std::{
 };
 use tokio::{net::UnixListener, sync::Semaphore, task::JoinSet};
 
-pub async fn run(directory: PathBuf, config: PtyLaunchConfig) -> Result<()> {
-    runReady(directory, config, None).await
+pub async fn Run(Directory: PathBuf, Config: PtyLaunchConfig) -> Result<()> {
+    RunReady(Directory, Config, None).await
 }
 
-pub async fn runReady(
-    directory: PathBuf,
-    config: PtyLaunchConfig,
-    ready: Option<tokio::sync::oneshot::Sender<()>>,
+pub async fn RunReady(
+    Directory: PathBuf,
+    Config: PtyLaunchConfig,
+    Ready: Option<tokio::sync::oneshot::Sender<()>>,
 ) -> Result<()> {
-    config.validate()?;
-    let identity = config.identity()?;
-    let (prepared, opened, listener, size) = {
-        let identity = identity.clone();
+    Config.Validate()?;
+    let Identity = Config.Identity()?;
+    let (Prepared, Opened, Listener, Size) = {
+        let Identity = Identity.clone();
         tokio::task::spawn_blocking(move || {
-            let (opened, listener) = endpoint(&directory, &config.workspace, &identity)?;
-            let prepared = Native::prepare(&config)?;
-            Ok::<_, Fault>((prepared, opened, listener, config.size))
+            let (Opened, Listener) = Endpoint(&Directory, &Config.Workspace, &Identity)?;
+            let Prepared = Native::Prepare(&Config)?;
+            Ok::<_, Fault>((Prepared, Opened, Listener, Config.Size))
         })
         .await
-        .map_err(|_| fault("pty.task"))??
+        .map_err(|_| Fault("Pty.Task"))??
     };
-    let listener = UnixListener::from_std(listener).map_err(|_| fault("pty.endpoint"))?;
-    let master = prepared.master.clone();
-    let shared = Shared::new(identity, size, prepared.outputLimitBytes);
-    let _cancelOnExit = shared.cancel.clone().drop_guard();
-    let running = shared.clone();
-    let execution = tokio::spawn(async move { execute(prepared, running).await });
-    let supervisor = shared.clone();
-    let supervisor = tokio::spawn(async move {
-        let _finishedOnExit = supervisor.finished.clone().drop_guard();
-        let result = execution
+    let Listener = UnixListener::from_std(Listener).map_err(|_| Fault("Pty.Endpoint"))?;
+    let Master = Prepared.Master.clone();
+    let Shared = Shared::New(Identity, Size, Prepared.OutputLimitBytes);
+    let _CancelOnExit = Shared.Cancel.clone().drop_guard();
+    let Running = Shared.clone();
+    let Execution = tokio::spawn(async move { Execute(Prepared, Running).await });
+    let Supervisor = Shared.clone();
+    let Supervisor = tokio::spawn(async move {
+        let _FinishedOnExit = Supervisor.Finished.clone().drop_guard();
+        let Result = Execution
             .await
-            .map_err(|_| fault("pty.task"))
-            .and_then(|value| value);
-        if let Err(error) = result {
-            let mut state = supervisor.state.lock().await;
-            state.terminal = PtyState::Failed;
-            state.faultCode = Some(error.code);
+            .map_err(|_| Fault("Pty.Task"))
+            .and_then(|Value| Value);
+        if let Err(Error) = Result {
+            let mut State = Supervisor.State.lock().await;
+            State.Terminal = PtyState::Failed;
+            State.FaultCode = Some(Error.Code);
         }
-        supervisor.changed.notify_waiters();
-        supervisor.finished.cancel();
+        Supervisor.Changed.notify_waiters();
+        Supervisor.Finished.cancel();
     });
-    if let Some(ready) = ready
-        && ready.send(()).is_err()
+    if let Some(Ready) = Ready
+        && Ready.send(()).is_err()
     {
         // The owner lost the readiness reply. The bound holder remains observable.
         eprintln!("PTY readiness observer disconnected");
     }
-    let result = serve(listener, shared.clone(), master).await;
-    shared.cancel.cancel();
-    supervisor.await.map_err(|_| fault("pty.task"))?;
-    tokio::task::spawn_blocking(move || opened.remove("holder.sock"))
+    let Result = Serve(Listener, Shared.clone(), Master).await;
+    Shared.Cancel.cancel();
+    Supervisor.await.map_err(|_| Fault("Pty.Task"))?;
+    tokio::task::spawn_blocking(move || Opened.Remove("holder.sock"))
         .await
-        .map_err(|_| fault("pty.task"))??;
-    result
+        .map_err(|_| Fault("Pty.Task"))??;
+    Result
 }
 
-fn endpoint(
-    directory: &Path,
-    workspace: &Path,
-    identity: &PtyIdentity,
+fn Endpoint(
+    Directory: &Path,
+    Workspace: &Path,
+    Identity: &PtyIdentity,
 ) -> Result<(super::Endpoint::Directory, std::os::unix::net::UnixListener)> {
-    if !directory.is_absolute() {
-        return Err(fault("pty.endpoint"));
+    if !Directory.is_absolute() {
+        return Err(Fault("Pty.Endpoint"));
     }
-    let workspace = workspace
+    let Workspace = Workspace
         .canonicalize()
-        .map_err(|_| fault("pty.endpoint"))?;
-    let parent = directory
+        .map_err(|_| Fault("Pty.Endpoint"))?;
+    let Parent = Directory
         .parent()
-        .ok_or_else(|| fault("pty.endpoint"))?
+        .ok_or_else(|| Fault("Pty.Endpoint"))?
         .canonicalize()
-        .map_err(|_| fault("pty.endpoint"))?;
-    if parent.starts_with(workspace) {
-        return Err(fault("pty.endpoint"));
+        .map_err(|_| Fault("Pty.Endpoint"))?;
+    if Parent.starts_with(Workspace) {
+        return Err(Fault("Pty.Endpoint"));
     }
     std::fs::DirBuilder::new()
         .mode(0o700)
-        .create(directory)
-        .map_err(|_| fault("pty.endpoint"))?;
-    let opened = super::Endpoint::Directory::open(directory)?;
-    let listener = opened.bind("holder.sock")?;
-    let mut file = OpenOptions::new()
+        .create(Directory)
+        .map_err(|_| Fault("Pty.Endpoint"))?;
+    let Opened = super::Endpoint::Directory::Open(Directory)?;
+    let Listener = Opened.Bind("holder.sock")?;
+    let mut File = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(directory.join("identity.json"))
-        .map_err(|_| fault("pty.endpoint"))?;
-    let bytes = serde_json::to_vec(identity).map_err(|_| fault("pty.config"))?;
-    file.write_all(&bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|_| fault("pty.endpoint"))?;
-    Ok((opened, listener))
+        .open(Directory.join("identity.json"))
+        .map_err(|_| Fault("Pty.Endpoint"))?;
+    let Bytes = serde_json::to_vec(Identity).map_err(|_| Fault("Pty.Config"))?;
+    File.write_all(&Bytes)
+        .and_then(|()| File.sync_all())
+        .map_err(|_| Fault("Pty.Endpoint"))?;
+    Ok((Opened, Listener))
 }
 
-async fn serve(listener: UnixListener, shared: Arc<Shared>, master: Arc<File>) -> Result<()> {
-    let slots = Arc::new(Semaphore::new(
+async fn Serve(Listener: UnixListener, Shared: Arc<Shared>, Master: Arc<File>) -> Result<()> {
+    let Slots = Arc::new(Semaphore::new(
         ArmillaryProtocol::LimitPtyConnections as usize,
     ));
-    let mut connections = JoinSet::new();
-    let retention = tokio::time::sleep(Duration::from_secs(
+    let mut Connections = JoinSet::new();
+    let Retention = tokio::time::sleep(Duration::from_secs(
         ArmillaryProtocol::LimitPtyRetentionSeconds,
     ));
-    tokio::pin!(retention);
-    let mut finished = false;
+    tokio::pin!(Retention);
+    let mut Finished = false;
     loop {
         tokio::select! {
-            _ = shared.finished.cancelled(), if !finished => {
-                finished = true;
-                retention.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(ArmillaryProtocol::LimitPtyRetentionSeconds));
+            _ = Shared.Finished.cancelled(), if !Finished => {
+                Finished = true;
+                Retention.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(ArmillaryProtocol::LimitPtyRetentionSeconds));
             }
-            _ = &mut retention, if finished => break,
-            Some(result) = connections.join_next(), if !connections.is_empty() => {
-                result.map_err(|_| fault("pty.task"))?;
+            _ = &mut Retention, if Finished => break,
+            Some(Result) = Connections.join_next(), if !Connections.is_empty() => {
+                Result.map_err(|_| Fault("Pty.Task"))?;
             }
-            connection = listener.accept() => {
-                let (mut stream, _) = connection.map_err(|_| fault("pty.transport"))?;
-                if stream.peer_cred().map_err(|_| fault("pty.transport"))?.uid() != rustix::process::getuid().as_raw() { continue; }
-                if connections.len() >= ArmillaryProtocol::LimitPtyConnections as usize { continue; }
-                let Ok(permit) = slots.clone().try_acquire_owned() else { continue; };
-                let (shared, master) = (shared.clone(), master.clone());
-                connections.spawn(async move {
-                    let _permit = permit;
-                    let result = match Transport::read(&mut stream, "PtyRequest").await {
-                        Ok(request) => Control::dispatch(&shared, &master, request).await,
-                        Err(error) => Err(error),
+            Connection = Listener.accept() => {
+                let (mut Stream, _) = Connection.map_err(|_| Fault("Pty.Transport"))?;
+                if Stream.peer_cred().map_err(|_| Fault("Pty.Transport"))?.uid() != rustix::process::getuid().as_raw() { continue; }
+                if Connections.len() >= ArmillaryProtocol::LimitPtyConnections as usize { continue; }
+                let Ok(Permit) = Slots.clone().try_acquire_owned() else { continue; };
+                let (Shared, Master) = (Shared.clone(), Master.clone());
+                Connections.spawn(async move {
+                    let _Permit = Permit;
+                    let Result = match Transport::Read(&mut Stream, "PtyRequest").await {
+                        Ok(Request) => Control::Dispatch(&Shared, &Master, Request).await,
+                        Err(Error) => Err(Error),
                     };
-                    let reply = match result {
-                        Ok(view) => PtyReply::View(PtyViewReply { kind: "view".into(), view }),
-                        Err(error) => PtyReply::Error(PtyErrorReply { kind: "error".into(), code: error.code }),
+                    let Reply = match Result {
+                        Ok(View) => PtyReply::View(PtyViewReply { Kind: "View".into(), View }),
+                        Err(Error) => PtyReply::Error(PtyErrorReply { Kind: "Error".into(), Code: Error.Code }),
                     };
                     // The effect and receipt are already settled. A missing observer
                     // must not undo or replay them; the exact sequence can reconnect.
-                    if let Err(error) = Transport::write(&mut stream, &reply).await {
-                        eprintln!("PTY observer reply was not delivered: {}", error.code);
+                    if let Err(Error) = Transport::Write(&mut Stream, &Reply).await {
+                        eprintln!("PTY observer reply was not delivered: {}", Error.Code);
                     }
                 });
             }
         }
     }
-    connections.abort_all();
-    while connections.join_next().await.is_some() {}
+    Connections.abort_all();
+    while Connections.join_next().await.is_some() {}
     Ok(())
 }
 
-async fn execute(prepared: Native::Prepared, shared: Arc<Shared>) -> Result<()> {
+async fn Execute(Prepared: Native::Prepared, Shared: Arc<Shared>) -> Result<()> {
     let Native::Prepared {
-        workspace,
-        lease,
-        mut command,
-        master,
-        timeoutSeconds,
-        expiresAt,
+        Workspace,
+        Lease,
+        mut Command,
+        Master,
+        TimeoutSeconds,
+        ExpiresAt,
         ..
-    } = prepared;
-    let _workspace = workspace;
-    let _lease = lease;
-    let timeout = match expiresAt {
-        Some(expiresAt) => Duration::from_millis(
-            expiresAt
-                .checked_sub(now()?)
-                .filter(|remaining| *remaining > 0)
-                .ok_or_else(|| fault("pty.expired"))?,
+    } = Prepared;
+    let _Workspace = Workspace;
+    let _Lease = Lease;
+    let Timeout = match ExpiresAt {
+        Some(ExpiresAt) => Duration::from_millis(
+            ExpiresAt
+                .checked_sub(Now()?)
+                .filter(|Remaining| *Remaining > 0)
+                .ok_or_else(|| Fault("Pty.Expired"))?,
         )
-        .min(Duration::from_secs(timeoutSeconds)),
-        None => Duration::from_secs(timeoutSeconds),
+        .min(Duration::from_secs(TimeoutSeconds)),
+        None => Duration::from_secs(TimeoutSeconds),
     };
-    let mut child = command.spawn().map_err(|_| fault("pty.spawn"))?;
-    drop(command);
-    let mut group = ProcessGroup::of(&child).ok_or_else(|| fault("pty.spawn"))?;
-    let outputState = shared.clone();
-    let mut output = tokio::task::spawn_blocking(move || capture(master, outputState, timeout));
-    let deadline = tokio::time::sleep(timeout);
-    tokio::pin!(deadline);
-    let (terminal, status, outputFinished) = tokio::select! {
-        status = child.wait() => (PtyState::Exited, status, false),
-        _ = shared.cancel.cancelled() => {
-            (PtyState::Cancelled, terminate(&mut child, &group).await, false)
+    let mut Child = Command.Spawn().map_err(|_| Fault("Pty.Spawn"))?;
+    drop(Command);
+    let mut Group = ProcessGroup::Of(&Child).ok_or_else(|| Fault("Pty.Spawn"))?;
+    let OutputState = Shared.clone();
+    let mut Output = tokio::task::spawn_blocking(move || Capture(Master, OutputState, Timeout));
+    let Deadline = tokio::time::sleep(Timeout);
+    tokio::pin!(Deadline);
+    let (Terminal, Status, OutputFinished) = tokio::select! {
+        Status = Child.wait() => (PtyState::Exited, Status, false),
+        _ = Shared.Cancel.cancelled() => {
+            (PtyState::Cancelled, Terminate(&mut Child, &Group).await, false)
         }
-        _ = &mut deadline => {
-            (PtyState::TimedOut, terminate(&mut child, &group).await, false)
+        _ = &mut Deadline => {
+            (PtyState::TimedOut, Terminate(&mut Child, &Group).await, false)
         }
-        result = &mut output => {
-            let result = result.map_err(|_| fault("pty.task")).and_then(|value| value);
-            if let Err(error) = result {
-                shared.state.lock().await.faultCode = Some(error.code);
-                (PtyState::Failed, terminate(&mut child, &group).await, true)
+        Result = &mut Output => {
+            let Result = Result.map_err(|_| Fault("Pty.Task")).and_then(|Value| Value);
+            if let Err(Error) = Result {
+                Shared.State.lock().await.FaultCode = Some(Error.Code);
+                (PtyState::Failed, Terminate(&mut Child, &Group).await, true)
             } else {
-                let (terminal, status) = tokio::select! {
-                    status = child.wait() => (PtyState::Exited, status),
-                    _ = shared.cancel.cancelled() => (PtyState::Cancelled, terminate(&mut child, &group).await),
-                    _ = &mut deadline => (PtyState::TimedOut, terminate(&mut child, &group).await),
+                let (Terminal, Status) = tokio::select! {
+                    Status = Child.wait() => (PtyState::Exited, Status),
+                    _ = Shared.Cancel.cancelled() => (PtyState::Cancelled, Terminate(&mut Child, &Group).await),
+                    _ = &mut Deadline => (PtyState::TimedOut, Terminate(&mut Child, &Group).await),
                 };
-                (terminal, status, true)
+                (Terminal, Status, true)
             }
         }
     };
-    let status = status.map_err(|_| fault("pty.io"))?;
-    group.disarm();
-    if !outputFinished {
+    let Status = Status.map_err(|_| Fault("Pty.Io"))?;
+    Group.Disarm();
+    if !OutputFinished {
         match tokio::time::timeout(
             Duration::from_millis(ArmillaryProtocol::LimitPtyDrainMilliseconds),
-            &mut output,
+            &mut Output,
         )
         .await
         {
-            Ok(result) => result.map_err(|_| fault("pty.task"))??,
+            Ok(Result) => Result.map_err(|_| Fault("Pty.Task"))??,
             Err(_) => {
-                output.abort();
-                return Err(fault("pty.output"));
+                Output.abort();
+                return Err(Fault("Pty.Output"));
             }
         }
     }
-    let mut state = shared.state.lock().await;
-    state.terminal = if state.faultCode.is_some() {
+    let mut State = Shared.State.lock().await;
+    State.Terminal = if State.FaultCode.is_some() {
         PtyState::Failed
     } else {
-        terminal
+        Terminal
     };
-    state.exitCode = status.code().map(|code| code as u64);
-    state.signal = status.signal().map(|signal| signal as u64);
-    shared.changed.notify_waiters();
+    State.ExitCode = Status.code().map(|Code| Code as u64);
+    State.Signal = Status.signal().map(|Signal| Signal as u64);
+    Shared.Changed.notify_waiters();
     Ok(())
 }
 
-async fn terminate(
-    child: &mut tokio::process::Child,
-    group: &ProcessGroup,
+async fn Terminate(
+    Child: &mut tokio::process::Child,
+    Group: &ProcessGroup,
 ) -> std::io::Result<std::process::ExitStatus> {
-    group.terminate();
+    Group.Terminate();
     tokio::time::timeout(
         Duration::from_millis(ArmillaryProtocol::LimitPtyRequestMilliseconds),
-        child.wait(),
+        Child.wait(),
     )
     .await
     .map_err(|_| {
@@ -257,20 +257,20 @@ async fn terminate(
     })?
 }
 
-fn capture(master: Arc<File>, shared: Arc<Shared>, timeout: Duration) -> Result<()> {
-    let deadline = std::time::Instant::now()
-        + timeout
+fn Capture(Master: Arc<File>, Shared: Arc<Shared>, Timeout: Duration) -> Result<()> {
+    let Deadline = std::time::Instant::now()
+        + Timeout
         + Duration::from_millis(ArmillaryProtocol::LimitPtyDrainMilliseconds);
-    let mut buffer = [0; 4096];
+    let mut Buffer = [0; 4096];
     loop {
-        Native::ready(&master, rustix::event::PollFlags::IN, deadline)?;
-        let count = match rustix::io::read(&master, &mut buffer) {
+        Native::Ready(&Master, rustix::event::PollFlags::IN, Deadline)?;
+        let Count = match rustix::io::read(&Master, &mut Buffer) {
             Ok(0) | Err(rustix::io::Errno::IO) => return Ok(()),
             Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INTR) => continue,
-            Err(_) => return Err(fault("pty.output")),
-            Ok(count) => count,
+            Err(_) => return Err(Fault("Pty.Output")),
+            Ok(Count) => Count,
         };
-        shared.state.blocking_lock().append(&buffer[..count])?;
-        shared.changed.notify_waiters();
+        Shared.State.blocking_lock().Append(&Buffer[..Count])?;
+        Shared.Changed.notify_waiters();
     }
 }

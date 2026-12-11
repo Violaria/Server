@@ -1,344 +1,344 @@
 use super::*;
 use ArmillaryCore::{
-    MemoryArchiveAccess::verifyDocument,
-    MemoryIndexContracts::{IndexRow, invalid},
+    MemoryArchiveAccess::VerifyDocument,
+    MemoryIndexContracts::{IndexRow, Invalid},
     MemoryQuery::*,
 };
 
 #[derive(serde::Deserialize)]
 struct ChunkMetadata {
-    chunk: MemoryChunkRef,
+    Chunk: MemoryChunkRef,
 }
 
 /// Query evidence uses the current head. Historical archive reads have separate
 /// semantics; correction cannot leave obsolete facts eligible for injection.
-async fn active(
-    transaction: &mut Transaction<'_, Sqlite>,
-    source: &MemorySourceRef,
+async fn Active(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Source: &MemorySourceRef,
 ) -> Result<bool> {
-    if !crate::MemoryFederation::sourceUsable(transaction, source).await? {
+    if !crate::MemoryFederation::SourceUsable(Transaction, Source).await? {
         return Ok(false);
     }
-    let body:Option<String>=sqlx::query_scalar("SELECT v.Body FROM MemorySourceHeads h JOIN MemorySourceVersions v USING(Authority,SpaceId,SourceId,Revision) WHERE h.Authority=? AND h.SpaceId=? AND h.SourceId=? AND h.Deleted=0 AND h.Revision=? AND h.Epoch=?")
-        .bind(&source.space.authority).bind(&source.space.spaceId).bind(&source.sourceId).bind(source.revision as i64).bind(source.epoch as i64)
-        .fetch_optional(&mut **transaction).await.map_err(database)?;
-    let Some(body) = body else {
+    let Body:Option<String>=sqlx::query_scalar("SELECT v.Body FROM MemorySourceHeads h JOIN MemorySourceVersions v USING(Authority,SpaceId,SourceId,Revision) WHERE h.Authority=? AND h.SpaceId=? AND h.SourceId=? AND h.Deleted=0 AND h.Revision=? AND h.Epoch=?")
+        .bind(&Source.Space.Authority).bind(&Source.Space.SpaceId).bind(&Source.SourceId).bind(Source.Revision as i64).bind(Source.Epoch as i64)
+        .fetch_optional(&mut **Transaction).await.map_err(Database)?;
+    let Some(Body) = Body else {
         return Ok(false);
     };
-    Ok(decode::<MemorySourceVersion>(&body)?.source == *source)
+    Ok(Decode::<MemorySourceVersion>(&Body)?.Source == *Source)
 }
-pub(super) async fn redactReceipt(
-    transaction: &mut Transaction<'_, Sqlite>,
-    receipt: &mut Option<MemoryQueryReceipt>,
+pub(super) async fn RedactReceipt(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Receipt: &mut Option<MemoryQueryReceipt>,
 ) -> Result<()> {
-    if let Some(receipt) = receipt {
-        let mut matches = Vec::new();
-        for matched in std::mem::take(&mut receipt.matches) {
-            if active(transaction, &matched.citation.source).await? {
-                matches.push(matched);
+    if let Some(Receipt) = Receipt {
+        let mut Matches = Vec::new();
+        for Matched in std::mem::take(&mut Receipt.Matches) {
+            if Active(Transaction, &Matched.Citation.Source).await? {
+                Matches.push(Matched);
             }
         }
-        receipt.matches = matches;
+        Receipt.Matches = Matches;
     }
     Ok(())
 }
-pub(super) async fn candidateRow(
-    transaction: &mut Transaction<'_, Sqlite>,
-    work: &QueryWork,
-    chunk: &MemoryChunkRef,
+pub(super) async fn CandidateRow(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Work: &QueryWork,
+    Chunk: &MemoryChunkRef,
 ) -> Result<Option<IndexRow>> {
-    if chunk.source.space != work.archive.identity {
-        return Err(invalid("Candidate crossed archive authority"));
+    if Chunk.Source.Space != Work.Archive.Identity {
+        return Err(Invalid("Candidate crossed archive authority"));
     }
-    let body: Option<String> = sqlx::query_scalar(
+    let Body: Option<String> = sqlx::query_scalar(
         "SELECT Body FROM MemoryIndexChunks WHERE Lineage=? AND Id=? AND RowDigest IS NOT NULL",
     )
-    .bind(work.generation.target.lineage())
-    .bind(&chunk.id)
-    .fetch_optional(&mut **transaction)
+    .bind(Work.Generation.Target.Lineage())
+    .bind(&Chunk.Id)
+    .fetch_optional(&mut **Transaction)
     .await
-    .map_err(database)?;
-    let Some(body) = body else {
-        return Err(invalid("Candidate has no frozen generation row"));
+    .map_err(Database)?;
+    let Some(Body) = Body else {
+        return Err(Invalid("Candidate has no frozen generation row"));
     };
-    let row: IndexRow = decode(&body)?;
-    if row.chunk != *chunk {
-        return Err(invalid(
+    let Row: IndexRow = Decode(&Body)?;
+    if Row.Chunk != *Chunk {
+        return Err(Invalid(
             "Candidate differs from authoritative chunk reference",
         ));
     }
-    let filter = candidateFilter(&work.request);
-    if (!filter.sourceIds.is_empty() && !filter.sourceIds.contains(&chunk.source.sourceId))
-        || filter.kind.as_ref().is_some_and(|kind| *kind != row.kind)
-        || filter
-            .actor
+    let Filter = CandidateFilter(&Work.Request);
+    if (!Filter.SourceIds.is_empty() && !Filter.SourceIds.contains(&Chunk.Source.SourceId))
+        || Filter.Kind.as_ref().is_some_and(|Kind| *Kind != Row.Kind)
+        || Filter
+            .Actor
             .as_ref()
-            .is_some_and(|actor| *actor != row.actor)
+            .is_some_and(|Actor| *Actor != Row.Actor)
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Index returned a candidate outside the requested filter",
         ));
     }
-    if !active(transaction, &chunk.source).await? {
+    if !Active(Transaction, &Chunk.Source).await? {
         return Ok(None);
     }
-    Ok(Some(row))
+    Ok(Some(Row))
 }
-pub(super) async fn readCitation(
-    transaction: &mut Transaction<'_, Sqlite>,
-    archive: &MemoryArchiveDefinition,
-    citation: &MemorySourceCitation,
-    maxBytes: u64,
+pub(super) async fn ReadCitation(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Archive: &MemoryArchiveDefinition,
+    Citation: &MemorySourceCitation,
+    MaxBytes: u64,
 ) -> Result<Option<MemoryEvidenceSnippet>> {
-    ValidateDocument("MemorySourceCitation", &json!(citation)).map_err(invalid)?;
-    if citation.source.space != archive.identity {
-        return Err(Fault::new(
-            "memory.workspace",
+    ValidateDocument("MemorySourceCitation", &json!(Citation)).map_err(Invalid)?;
+    if Citation.Source.Space != Archive.Identity {
+        return Err(Fault::New(
+            "Memory.Workspace",
             "Citation belongs to another archive",
         ));
     }
-    let bytes = citation
-        .range
-        .end
-        .checked_sub(citation.range.start)
-        .filter(|length| *length > 0 && *length <= maxBytes)
+    let Bytes = Citation
+        .Range
+        .End
+        .checked_sub(Citation.Range.Start)
+        .filter(|Length| *Length > 0 && *Length <= MaxBytes)
         .ok_or_else(|| {
-            Fault::new(
-                "memory.evidenceBudget",
+            Fault::New(
+                "Memory.EvidenceBudget",
                 "Citation exceeds evidence byte budget",
             )
         })?;
-    if maxBytes > ArmillaryCore::Limits::MEMORY_CITATION_BYTES {
-        return Err(invalid(format!(
+    if MaxBytes > ArmillaryCore::Limits::MemoryCitationBytes {
+        return Err(Invalid(format!(
             "Citation budget exceeds {}",
-            ArmillaryCore::Limits::byteSize(ArmillaryCore::Limits::MEMORY_CITATION_BYTES as usize)
+            ArmillaryCore::Limits::ByteSize(ArmillaryCore::Limits::MemoryCitationBytes as usize)
         )));
     }
-    if !active(transaction, &citation.source).await? {
+    if !Active(Transaction, &Citation.Source).await? {
         return Ok(None);
     }
-    let row=sqlx::query("SELECT Body,Content FROM MemorySourceVersions WHERE Authority=? AND SpaceId=? AND SourceId=? AND Revision=? AND Content IS NOT NULL")
-        .bind(&citation.source.space.authority).bind(&citation.source.space.spaceId).bind(&citation.source.sourceId).bind(citation.source.revision as i64).fetch_one(&mut **transaction).await.map_err(database)?;
-    let document = MemorySourceDocument {
-        version: decode(row.get("Body"))?,
-        content: row.get("Content"),
+    let Row=sqlx::query("SELECT Body,Content FROM MemorySourceVersions WHERE Authority=? AND SpaceId=? AND SourceId=? AND Revision=? AND Content IS NOT NULL")
+        .bind(&Citation.Source.Space.Authority).bind(&Citation.Source.Space.SpaceId).bind(&Citation.Source.SourceId).bind(Citation.Source.Revision as i64).fetch_one(&mut **Transaction).await.map_err(Database)?;
+    let Document = MemorySourceDocument {
+        Version: Decode(Row.get("Body"))?,
+        Content: Row.get("Content"),
     };
-    verifyDocument(&document)?;
-    if document.version.source != citation.source {
-        return Err(invalid("Citation digest does not match original"));
+    VerifyDocument(&Document)?;
+    if Document.Version.Source != Citation.Source {
+        return Err(Invalid("Citation digest does not match original"));
     }
-    let text = document
-        .content
-        .get(citation.range.start as usize..citation.range.end as usize)
-        .filter(|start| start.len() == bytes as usize)
-        .ok_or_else(|| invalid("Citation is not an original UTF-8 byte range"))?;
-    let mut headingPath = None;
-    if let Some(id) = &citation.chunkId {
+    let Text = Document
+        .Content
+        .get(Citation.Range.Start as usize..Citation.Range.End as usize)
+        .filter(|Start| Start.len() == Bytes as usize)
+        .ok_or_else(|| Invalid("Citation is not an original UTF-8 byte range"))?;
+    let mut HeadingPath = None;
+    if let Some(Id) = &Citation.ChunkId {
         // Identity includes source and chunker, so duplicates across generations
         // have the same reference. Parent rows contain references directly.
-        let row = sqlx::query("SELECT Body,RowDigest FROM MemoryIndexChunks WHERE Id=? LIMIT 1")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+        let Row = sqlx::query("SELECT Body,RowDigest FROM MemoryIndexChunks WHERE Id=? LIMIT 1")
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
-            .ok_or_else(|| invalid("Citation names an unknown chunk"))?;
-        let chunk: MemoryChunkRef = if row.get::<Option<String>, _>("RowDigest").is_some() {
-            decode::<ChunkMetadata>(row.get("Body"))?.chunk
+            .map_err(Database)?
+            .ok_or_else(|| Invalid("Citation names an unknown chunk"))?;
+        let Chunk: MemoryChunkRef = if Row.get::<Option<String>, _>("RowDigest").is_some() {
+            Decode::<ChunkMetadata>(Row.get("Body"))?.Chunk
         } else {
-            decode(row.get("Body"))?
+            Decode(Row.get("Body"))?
         };
-        if chunk.source != citation.source || chunk.range != citation.range {
-            return Err(invalid("Citation range differs from its chunk identity"));
+        if Chunk.Source != Citation.Source || Chunk.Range != Citation.Range {
+            return Err(Invalid("Citation range differs from its chunk identity"));
         }
-        headingPath = Some(chunk.headingPath);
+        HeadingPath = Some(Chunk.HeadingPath);
     }
     Ok(Some(MemoryEvidenceSnippet {
-        citation: citation.clone(),
-        content: text.into(),
-        expansion: "child".into(),
-        actor: document.version.actor,
-        kind: document.version.provenance.kind,
-        headingPath,
+        Citation: Citation.clone(),
+        Content: Text.into(),
+        Expansion: "Child".into(),
+        Actor: Document.Version.Actor,
+        Kind: Document.Version.Provenance.Kind,
+        HeadingPath,
     }))
 }
-async fn expansionRefs(
-    transaction: &mut Transaction<'_, Sqlite>,
-    work: &QueryWork,
-    child: &MemoryChunkRef,
+async fn ExpansionRefs(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Work: &QueryWork,
+    Child: &MemoryChunkRef,
 ) -> Result<(Option<MemoryChunkRef>, Vec<MemoryChunkRef>)> {
-    let mut parent = None;
-    if work.request.plan.expandParent
-        && let Some(id) = &child.parentId
+    let mut Parent = None;
+    if Work.Request.Plan.ExpandParent
+        && let Some(Id) = &Child.ParentId
     {
-        let body: Option<String> = sqlx::query_scalar(
+        let Body: Option<String> = sqlx::query_scalar(
             "SELECT Body FROM MemoryIndexChunks WHERE Lineage=? AND Id=? AND RowDigest IS NULL",
         )
-        .bind(work.generation.target.lineage())
-        .bind(id)
-        .fetch_optional(&mut **transaction)
+        .bind(Work.Generation.Target.Lineage())
+        .bind(Id)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if let Some(body) = body {
-            let parentChunk: MemoryChunkRef = decode(&body)?;
-            if parentChunk.source != child.source
-                || parentChunk.groupId != child.groupId
-                || parentChunk.range.start > child.range.start
-                || parentChunk.range.end < child.range.end
+        .map_err(Database)?;
+        if let Some(Body) = Body {
+            let ParentChunk: MemoryChunkRef = Decode(&Body)?;
+            if ParentChunk.Source != Child.Source
+                || ParentChunk.GroupId != Child.GroupId
+                || ParentChunk.Range.Start > Child.Range.Start
+                || ParentChunk.Range.End < Child.Range.End
             {
-                return Err(invalid("Parent does not contain its original child group"));
+                return Err(Invalid("Parent does not contain its original child group"));
             }
-            parent = Some(parentChunk);
+            Parent = Some(ParentChunk);
         }
     }
-    let mut neighbors = Vec::new();
-    if work.request.plan.neighborChunks > 0 {
-        for (comparison, order) in [("<", "DESC"), (">", "ASC")] {
+    let mut Neighbors = Vec::new();
+    if Work.Request.Plan.NeighborChunks > 0 {
+        for (Comparison, Order) in [("<", "DESC"), (">", "ASC")] {
             // Both SQL fragments are fixed constants above, never caller input.
-            let sql = format!(
-                "SELECT Body FROM MemoryIndexChunks WHERE Lineage=? AND Source=? AND RowDigest IS NOT NULL AND json_extract(Body,'$.chunk.range.start') {comparison} ? ORDER BY json_extract(Body,'$.chunk.range.start') {order},Id LIMIT ?"
+            let Sql = format!(
+                "SELECT Body FROM MemoryIndexChunks WHERE Lineage=? AND Source=? AND RowDigest IS NOT NULL AND json_extract(Body,'$.Chunk.Range.Start') {Comparison} ? ORDER BY json_extract(Body,'$.Chunk.Range.Start') {Order},Id LIMIT ?"
             );
-            let bodies: Vec<String> = sqlx::query_scalar(&sql)
-                .bind(work.generation.target.lineage())
-                .bind(encode(&child.source)?)
-                .bind(child.range.start as i64)
-                .bind(work.request.plan.neighborChunks as i64)
-                .fetch_all(&mut **transaction)
+            let Bodies: Vec<String> = sqlx::query_scalar(&Sql)
+                .bind(Work.Generation.Target.Lineage())
+                .bind(Encode(&Child.Source)?)
+                .bind(Child.Range.Start as i64)
+                .bind(Work.Request.Plan.NeighborChunks as i64)
+                .fetch_all(&mut **Transaction)
                 .await
-                .map_err(database)?;
-            for body in bodies {
-                let row: ChunkMetadata = decode(&body)?;
-                if row.chunk.source == child.source && row.chunk.groupId == child.groupId {
-                    neighbors.push(row.chunk);
+                .map_err(Database)?;
+            for Body in Bodies {
+                let Row: ChunkMetadata = Decode(&Body)?;
+                if Row.Chunk.Source == Child.Source && Row.Chunk.GroupId == Child.GroupId {
+                    Neighbors.push(Row.Chunk);
                 }
             }
         }
-        neighbors.sort_by(|left, right| {
-            left.range
-                .start
-                .cmp(&right.range.start)
-                .then_with(|| left.id.cmp(&right.id))
+        Neighbors.sort_by(|Left, Right| {
+            Left.Range
+                .Start
+                .cmp(&Right.Range.Start)
+                .then_with(|| Left.Id.cmp(&Right.Id))
         });
     }
-    Ok((parent, neighbors))
+    Ok((Parent, Neighbors))
 }
 impl Store {
-    pub async fn readMemoryCitation(
+    pub async fn ReadMemoryCitation(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        input: &MemoryCitationRead,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        Input: &MemoryCitationRead,
     ) -> Result<Option<MemoryEvidenceSnippet>> {
-        ValidateDocument("MemoryCitationRead", &json!(input)).map_err(invalid)?;
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        MemoryArchive::authorizeCurrent(&mut transaction, archive, workspace).await?;
-        readCitation(&mut transaction, archive, &input.citation, input.maxBytes).await
+        ValidateDocument("MemoryCitationRead", &json!(Input)).map_err(Invalid)?;
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        MemoryArchive::AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
+        ReadCitation(&mut Transaction, Archive, &Input.Citation, Input.MaxBytes).await
     }
-    pub async fn memoryQueryPage(
+    pub async fn MemoryQueryPage(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        page: &MemoryQueryPageRequest,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        Page: &MemoryQueryPageRequest,
     ) -> Result<MemoryQueryPage> {
-        ValidateDocument("MemoryQueryPageRequest", &json!(page)).map_err(invalid)?;
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let work =
-            MemoryQuery::authorizedQuery(&mut transaction, archive, workspace, &page.queryId)
+        ValidateDocument("MemoryQueryPageRequest", &json!(Page)).map_err(Invalid)?;
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Work =
+            MemoryQuery::AuthorizedQuery(&mut Transaction, Archive, Workspace, &Page.QueryId)
                 .await?;
-        if work.view.state != MemoryQueryState::Ready {
-            return Err(Fault::new(
-                "memory.queryNotReady",
+        if Work.View.State != MemoryQueryState::Ready {
+            return Err(Fault::New(
+                "Memory.QueryNotReady",
                 "Query has no completed result snapshot",
             ));
         }
-        let frozen = work
-            .view
-            .receipt
+        let Frozen = Work
+            .View
+            .Receipt
             .as_ref()
-            .ok_or_else(|| invalid("Ready query has no receipt"))?;
-        if page.offset > frozen.matches.len() as u64 {
-            return Err(invalid("Page offset exceeds frozen result count"));
+            .ok_or_else(|| Invalid("Ready query has no receipt"))?;
+        if Page.Offset > Frozen.Matches.len() as u64 {
+            return Err(Invalid("Page offset exceeds frozen result count"));
         }
-        let end = (page.offset + page.limit).min(frozen.matches.len() as u64) as usize;
-        let mut position = page.offset as usize;
-        let mut items: Vec<MemoryEvidenceSnippet> = Vec::new();
-        let mut withheld = 0;
-        let mut remaining = work.request.plan.maxEvidenceBytes;
-        while position < end {
-            let hit = &frozen.matches[position];
-            if !active(&mut transaction, &hit.citation.source).await? {
-                withheld += 1;
-                position += 1;
+        let End = (Page.Offset + Page.Limit).min(Frozen.Matches.len() as u64) as usize;
+        let mut Position = Page.Offset as usize;
+        let mut Items: Vec<MemoryEvidenceSnippet> = Vec::new();
+        let mut Withheld = 0;
+        let mut Remaining = Work.Request.Plan.MaxEvidenceBytes;
+        while Position < End {
+            let Hit = &Frozen.Matches[Position];
+            if !Active(&mut Transaction, &Hit.Citation.Source).await? {
+                Withheld += 1;
+                Position += 1;
                 continue;
             }
-            if items.iter().any(|item| {
-                item.citation.source == hit.citation.source
-                    && item.citation.range.start <= hit.citation.range.start
-                    && item.citation.range.end >= hit.citation.range.end
+            if Items.iter().any(|Item| {
+                Item.Citation.Source == Hit.Citation.Source
+                    && Item.Citation.Range.Start <= Hit.Citation.Range.Start
+                    && Item.Citation.Range.End >= Hit.Citation.Range.End
             }) {
-                position += 1;
+                Position += 1;
                 continue;
             }
-            let body:String=sqlx::query_scalar("SELECT Body FROM MemoryIndexChunks WHERE Lineage=? AND Id=? AND RowDigest IS NOT NULL")
-                .bind(work.generation.target.lineage()).bind(&hit.citation.chunkId).fetch_one(&mut *transaction).await.map_err(database)?;
-            let row: ChunkMetadata = decode(&body)?;
-            if citation(&row.chunk) != hit.citation {
-                return Err(invalid(
+            let Body:String=sqlx::query_scalar("SELECT Body FROM MemoryIndexChunks WHERE Lineage=? AND Id=? AND RowDigest IS NOT NULL")
+                .bind(Work.Generation.Target.Lineage()).bind(&Hit.Citation.ChunkId).fetch_one(&mut *Transaction).await.map_err(Database)?;
+            let Row: ChunkMetadata = Decode(&Body)?;
+            if Citation(&Row.Chunk) != Hit.Citation {
+                return Err(Invalid(
                     "Frozen result no longer matches generation evidence",
                 ));
             }
-            let (parent, neighbors) = expansionRefs(&mut transaction, &work, &row.chunk).await?;
-            let selected = parent
+            let (Parent, Neighbors) = ExpansionRefs(&mut Transaction, &Work, &Row.Chunk).await?;
+            let Selected = Parent
                 .as_ref()
-                .filter(|parent| parent.range.end - parent.range.start <= remaining)
+                .filter(|Parent| Parent.Range.End - Parent.Range.Start <= Remaining)
                 // The parent replaces its chunk only when it fits the remaining budget.
-                .unwrap_or(&row.chunk);
-            if selected.range.end - selected.range.start > remaining {
-                if items.is_empty() && withheld == 0 {
-                    return Err(Fault::new(
-                        "memory.evidenceBudget",
+                .unwrap_or(&Row.Chunk);
+            if Selected.Range.End - Selected.Range.Start > Remaining {
+                if Items.is_empty() && Withheld == 0 {
+                    return Err(Fault::New(
+                        "Memory.EvidenceBudget",
                         "Evidence budget cannot hold the next child; use a bounded citation read or a new query plan",
                     ));
                 }
                 break;
             }
-            if let Some(mut snippet) =
-                readCitation(&mut transaction, archive, &citation(selected), remaining).await?
+            if let Some(mut Snippet) =
+                ReadCitation(&mut Transaction, Archive, &Citation(Selected), Remaining).await?
             {
-                if selected.id != row.chunk.id {
-                    snippet.expansion = "parent".into();
+                if Selected.Id != Row.Chunk.Id {
+                    Snippet.Expansion = "Parent".into();
                 }
-                remaining -= snippet.content.len() as u64;
-                items.push(snippet);
+                Remaining -= Snippet.Content.len() as u64;
+                Items.push(Snippet);
             } else {
-                withheld += 1;
+                Withheld += 1;
             }
-            for neighbor in neighbors {
-                if neighbor.range.end - neighbor.range.start > remaining
-                    || items.iter().any(|item| {
-                        item.citation.source == neighbor.source
-                            && item.citation.range.start <= neighbor.range.start
-                            && item.citation.range.end >= neighbor.range.end
+            for Neighbor in Neighbors {
+                if Neighbor.Range.End - Neighbor.Range.Start > Remaining
+                    || Items.iter().any(|Item| {
+                        Item.Citation.Source == Neighbor.Source
+                            && Item.Citation.Range.Start <= Neighbor.Range.Start
+                            && Item.Citation.Range.End >= Neighbor.Range.End
                     })
                 {
                     continue;
                 }
-                if let Some(mut snippet) =
-                    readCitation(&mut transaction, archive, &citation(&neighbor), remaining).await?
+                if let Some(mut Snippet) =
+                    ReadCitation(&mut Transaction, Archive, &Citation(&Neighbor), Remaining).await?
                 {
-                    snippet.expansion = "neighbor".into();
-                    remaining -= snippet.content.len() as u64;
-                    items.push(snippet);
+                    Snippet.Expansion = "Neighbor".into();
+                    Remaining -= Snippet.Content.len() as u64;
+                    Items.push(Snippet);
                 }
             }
-            position += 1;
+            Position += 1;
         }
-        let mut receipt = work.view.receipt.clone();
-        redactReceipt(&mut transaction, &mut receipt).await?;
+        let mut Receipt = Work.View.Receipt.clone();
+        RedactReceipt(&mut Transaction, &mut Receipt).await?;
         Ok(MemoryQueryPage {
-            receipt: receipt.expect("ready receipt"),
-            items,
-            nextOffset: (position < frozen.matches.len()).then_some(position as u64),
-            withheld,
+            Receipt: Receipt.expect("ready receipt"),
+            Items,
+            NextOffset: (Position < Frozen.Matches.len()).then_some(Position as u64),
+            Withheld,
         })
     }
 }

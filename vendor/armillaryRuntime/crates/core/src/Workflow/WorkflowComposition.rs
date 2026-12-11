@@ -4,88 +4,88 @@ use super::*;
 #[derive(Clone, Debug)]
 pub enum Composition {
     Subflow {
-        workflow: String,
+        Workflow: String,
     },
     ForEach {
-        workflow: String,
-        maxItems: u64,
+        Workflow: String,
+        MaxItems: u64,
     },
     Loop {
-        workflow: String,
-        maxIterations: u64,
-        stateSchema: Value,
+        Workflow: String,
+        MaxIterations: u64,
+        StateSchema: Value,
     },
 }
 impl Composition {
-    pub fn workflow(&self) -> &str {
+    pub fn Workflow(&self) -> &str {
         match self {
-            Self::Subflow { workflow }
-            | Self::ForEach { workflow, .. }
-            | Self::Loop { workflow, .. } => workflow,
+            Self::Subflow { Workflow }
+            | Self::ForEach { Workflow, .. }
+            | Self::Loop { Workflow, .. } => Workflow,
         }
     }
 }
 struct Container(bool);
 #[async_trait]
 impl NodeExecutor for Container {
-    fn specification(&self) -> NodeSpec {
-        let kind = if self.0 { "foreach" } else { "subflow" };
-        let mut config = json!({"type":"object","properties":{"workflow":{"type":"string","minLength":1,"maxLength":64}},"required":["workflow"],"additionalProperties":false});
+    fn Specification(&self) -> NodeSpec {
+        let Kind = if self.0 { "Foreach" } else { "Subflow" };
+        let mut Config = json!({"type":"object","properties":{"Workflow":{"type":"string","minLength":1,"maxLength":64}},"required":["Workflow"],"additionalProperties":false});
         if self.0 {
-            config["properties"]["maxItems"] =
+            Config["properties"]["maxItems"] =
                 json!({"type":"integer","minimum":1,"maximum":LimitWorkflowCollectionItems});
-            config["required"]
+            Config["required"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!("maxItems"));
         }
         NodeSpec {
-            kind: kind.into(),
-            implementationDigest: digest(format!("armillary-{kind}").as_bytes()),
-            configSchema: config,
-            inputSchema: if self.0 {
+            Kind: Kind.into(),
+            ImplementationDigest: Digest(format!("armillary-{Kind}").as_bytes()),
+            ConfigSchema: Config,
+            InputSchema: if self.0 {
                 json!({"type":"array","maxItems":LimitWorkflowCollectionItems})
             } else {
                 json!({})
             },
-            outputSchema: if self.0 {
+            OutputSchema: if self.0 {
                 json!({"type":"array","maxItems":LimitWorkflowCollectionItems})
             } else {
                 json!({})
             },
-            sideEffect: SideEffect::None,
+            SideEffect: SideEffect::None,
         }
     }
-    fn composition(&self, config: &Value) -> Result<Option<Composition>> {
-        let workflow = config["workflow"]
+    fn Composition(&self, Config: &Value) -> Result<Option<Composition>> {
+        let Workflow = Config["Workflow"]
             .as_str()
-            .ok_or_else(|| Fault::new("workflow.config", "Workflow alias is required"))?
+            .ok_or_else(|| Fault::New("Workflow.Config", "Workflow alias is required"))?
             .into();
         Ok(Some(if self.0 {
             Composition::ForEach {
-                workflow,
-                maxItems: config["maxItems"]
+                Workflow,
+                MaxItems: Config["MaxItems"]
                     .as_u64()
-                    .filter(|number| (1..=LimitWorkflowCollectionItems).contains(number))
-                    .ok_or_else(|| Fault::new("workflow.config", "maxItems must be 1..16"))?,
+                    .filter(|Number| (1..=LimitWorkflowCollectionItems).contains(Number))
+                    .ok_or_else(|| Fault::New("Workflow.Config", "maxItems must be 1..16"))?,
             }
         } else {
-            Composition::Subflow { workflow }
+            Composition::Subflow { Workflow }
         }))
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        _context: &NodeContext,
-        _config: &Value,
-        _input: &Value,
+        _Context: &NodeContext,
+        _Config: &Value,
+        _Input: &Value,
     ) -> Result<Value> {
-        Err(Fault::new(
-            "workflow.container",
+        Err(Fault::New(
+            "Workflow.Container",
             "Composition must be dispatched by the workflow scheduler",
         ))
     }
 }
-pub(super) fn builtins() -> Vec<Arc<dyn NodeExecutor>> {
+pub(super) fn Builtins() -> Vec<Arc<dyn NodeExecutor>> {
     vec![
         Arc::new(Container(false)),
         Arc::new(Container(true)),
@@ -95,193 +95,193 @@ pub(super) fn builtins() -> Vec<Arc<dyn NodeExecutor>> {
 
 #[derive(Clone)]
 pub struct CompositionPlan {
-    pub bindings: BTreeMap<String, WorkflowDefinition>,
-    pub paths: BTreeMap<String, WorkflowNode>,
+    pub Bindings: BTreeMap<String, WorkflowDefinition>,
+    pub Paths: BTreeMap<String, WorkflowNode>,
 }
 impl CompositionPlan {
-    pub(super) fn new(
-        registry: &Registry,
-        root: &WorkflowDefinition,
-        snapshot: &SessionSnapshot,
+    pub(super) fn New(
+        Registry: &Registry,
+        Root: &WorkflowDefinition,
+        Snapshot: &SessionSnapshot,
     ) -> Result<Self> {
-        let mut plan = Self {
-            bindings: BTreeMap::new(),
-            paths: BTreeMap::new(),
+        let mut Plan = Self {
+            Bindings: BTreeMap::new(),
+            Paths: BTreeMap::new(),
         };
-        plan.visit(registry, root, snapshot, "", &mut Vec::new())?;
-        Ok(plan)
+        Plan.Visit(Registry, Root, Snapshot, "", &mut Vec::new())?;
+        Ok(Plan)
     }
-    fn visit(
+    fn Visit(
         &mut self,
-        registry: &Registry,
-        definition: &WorkflowDefinition,
-        snapshot: &SessionSnapshot,
-        prefix: &str,
-        stack: &mut Vec<(String, u64)>,
+        Registry: &Registry,
+        Definition: &WorkflowDefinition,
+        Snapshot: &SessionSnapshot,
+        Prefix: &str,
+        Stack: &mut Vec<(String, u64)>,
     ) -> Result<()> {
-        let identity = (definition.id.clone(), definition.revision);
-        if stack.contains(&identity) {
-            return Err(Fault::new(
-                "workflow.recursion",
+        let Identity = (Definition.Id.clone(), Definition.Revision);
+        if Stack.contains(&Identity) {
+            return Err(Fault::New(
+                "Workflow.Recursion",
                 "Workflow composition is recursive",
             ));
         }
-        if stack.len() > LimitWorkflowNesting as usize {
-            return Err(Fault::new(
-                "workflow.nesting",
+        if Stack.len() > LimitWorkflowNesting as usize {
+            return Err(Fault::New(
+                "Workflow.Nesting",
                 "Workflow exceeds four nested child levels",
             ));
         }
-        registry.validate(definition, Some(snapshot))?;
-        stack.push(identity);
-        for node in &definition.nodes {
-            let path = join(prefix, &node.id)?;
-            if self.paths.insert(path.clone(), node.clone()).is_some() {
-                return Err(Fault::new("workflow.path", "Duplicate expanded step path"));
+        Registry.Validate(Definition, Some(Snapshot))?;
+        Stack.push(Identity);
+        for Node in &Definition.Nodes {
+            let Path = Join(Prefix, &Node.Id)?;
+            if self.Paths.insert(Path.clone(), Node.clone()).is_some() {
+                return Err(Fault::New("Workflow.Path", "Duplicate expanded step path"));
             }
-            if self.paths.len() > LimitWorkflowExpandedNodes as usize {
-                return Err(Fault::new(
-                    "workflow.expansionLimit",
+            if self.Paths.len() > LimitWorkflowExpandedNodes as usize {
+                return Err(Fault::New(
+                    "Workflow.ExpansionLimit",
                     "Composition exceeds 32 expanded nodes including containers",
                 ));
             }
-            if let Some(composition) = registry
-                .entry(&node.kind)?
-                .executor
-                .composition(&node.config)?
+            if let Some(Composition) = Registry
+                .Entry(&Node.Kind)?
+                .Executor
+                .Composition(&Node.Config)?
             {
-                let alias = composition.workflow();
-                let child = snapshot
-                    .workflowDefinitions
+                let Alias = Composition.Workflow();
+                let Child = Snapshot
+                    .WorkflowDefinitions
                     .as_ref()
-                    .and_then(|definitions| definitions.get(alias))
+                    .and_then(|Definitions| Definitions.get(Alias))
                     .ok_or_else(|| {
-                        Fault::new(
-                            "workflow.notBound",
+                        Fault::New(
+                            "Workflow.NotBound",
                             "Child workflow alias is not bound in this Session",
                         )
-                        .param("workflow", alias)
+                        .Param("Workflow", Alias)
                     })?;
-                self.bindings.insert(alias.into(), child.clone());
-                match &composition {
+                self.Bindings.insert(Alias.into(), Child.clone());
+                match &Composition {
                     Composition::Subflow { .. } => {
-                        self.visit(registry, child, snapshot, &path, stack)?
+                        self.Visit(Registry, Child, Snapshot, &Path, Stack)?
                     }
-                    Composition::ForEach { maxItems, .. } => {
-                        if !(1..=LimitWorkflowCollectionItems).contains(maxItems) {
-                            return Err(Fault::new(
-                                "workflow.expansionLimit",
+                    Composition::ForEach { MaxItems, .. } => {
+                        if !(1..=LimitWorkflowCollectionItems).contains(MaxItems) {
+                            return Err(Fault::New(
+                                "Workflow.ExpansionLimit",
                                 "Collection limit must be 1..16",
                             ));
                         }
-                        for index in 0..*maxItems {
-                            self.visit(
-                                registry,
-                                child,
-                                snapshot,
-                                &join(&path, &index.to_string())?,
-                                stack,
+                        for Index in 0..*MaxItems {
+                            self.Visit(
+                                Registry,
+                                Child,
+                                Snapshot,
+                                &Join(&Path, &Index.to_string())?,
+                                Stack,
                             )?;
                         }
                     }
-                    Composition::Loop { maxIterations, .. } => {
-                        for iteration in 0..*maxIterations {
-                            self.visit(
-                                registry,
-                                child,
-                                snapshot,
-                                &join(&join(&path, "iterations")?, &iteration.to_string())?,
-                                stack,
+                    Composition::Loop { MaxIterations, .. } => {
+                        for Iteration in 0..*MaxIterations {
+                            self.Visit(
+                                Registry,
+                                Child,
+                                Snapshot,
+                                &Join(&Join(&Path, "Iterations")?, &Iteration.to_string())?,
+                                Stack,
                             )?;
                         }
                     }
                 }
             }
         }
-        stack.pop();
+        Stack.pop();
         Ok(())
     }
     /// The composition section of every prepared plan: bound child definitions,
     /// their node identities and the attempt limit of each expanded step path.
-    pub fn prepared(&self, registry: &Registry) -> Result<Value> {
-        let identities = self
-            .bindings
+    pub fn Prepared(&self, Registry: &Registry) -> Result<Value> {
+        let Identities = self
+            .Bindings
             .iter()
-            .map(|(alias, definition)| Ok((alias.clone(), registry.identities(definition)?)))
+            .map(|(Alias, Definition)| Ok((Alias.clone(), Registry.Identities(Definition)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let stepLimits = self
-            .paths
+        let StepLimits = self
+            .Paths
             .iter()
-            .map(|(path, node)| (path, node.maxAttempts))
+            .map(|(Path, Node)| (Path, Node.MaxAttempts))
             .collect::<BTreeMap<_, _>>();
         Ok(
-            json!({"version":1,"definitions":self.bindings,"nodes":identities,"stepLimits":stepLimits}),
+            json!({"Version":1,"Definitions":self.Bindings,"Nodes":Identities,"StepLimits":StepLimits}),
         )
     }
-    pub fn validateCheckpoints(
+    pub fn ValidateCheckpoints(
         &self,
-        registry: &Registry,
-        steps: &[WorkflowStepRun],
+        Registry: &Registry,
+        Steps: &[WorkflowStepRun],
     ) -> Result<()> {
-        let mut seen = BTreeSet::new();
-        for step in steps {
-            let path = stepPath(step);
-            let node = self.paths.get(path).ok_or_else(|| {
-                Fault::new("workflow.checkpoint", "Unknown checkpoint path").param("path", path)
+        let mut Seen = BTreeSet::new();
+        for Step in Steps {
+            let Path = StepPath(Step);
+            let Node = self.Paths.get(Path).ok_or_else(|| {
+                Fault::New("Workflow.Checkpoint", "Unknown checkpoint path").Param("Path", Path)
             })?;
-            if node.id != step.nodeId
-                || !seen.insert(path)
-                || step.attempt == 0
-                || step.attempt > node.maxAttempts
+            if Node.Id != Step.NodeId
+                || !Seen.insert(Path)
+                || Step.Attempt == 0
+                || Step.Attempt > Node.MaxAttempts
             {
-                return Err(Fault::new(
-                    "workflow.checkpoint",
+                return Err(Fault::New(
+                    "Workflow.Checkpoint",
                     "Checkpoint identity or attempt is invalid",
                 ));
             }
-            if step.state == WorkflowStepState::Running {
-                return Err(Fault::new(
-                    "workflow.busy",
+            if Step.State == WorkflowStepState::Running {
+                return Err(Fault::New(
+                    "Workflow.Busy",
                     "A workflow step is already running",
                 ));
             }
             if !matches!(
-                step.state,
+                Step.State,
                 WorkflowStepState::Completed
                     | WorkflowStepState::Skipped
                     | WorkflowStepState::Waiting
-            ) && step.attempt >= node.maxAttempts
+            ) && Step.Attempt >= Node.MaxAttempts
             {
                 return Err(
-                    Fault::new("workflow.attempts", "Step attempt budget exhausted")
-                        .param("node", path),
+                    Fault::New("Workflow.Attempts", "Step attempt budget exhausted")
+                        .Param("Node", Path),
                 );
             }
-            if step.state == WorkflowStepState::Completed {
-                let value = step.output.as_ref().ok_or_else(|| {
-                    Fault::new("workflow.checkpoint", "Completed step lacks output")
+            if Step.State == WorkflowStepState::Completed {
+                let Value = Step.Output.as_ref().ok_or_else(|| {
+                    Fault::New("Workflow.Checkpoint", "Completed step lacks output")
                 })?;
-                bounded(value)?;
-                registry
-                    .schema(&registry.resolve(node)?.outputSchema)?
-                    .validate(value)
-                    .map_err(|error| diagnostic("workflow.checkpoint", error))?;
+                Bounded(Value)?;
+                Registry
+                    .Schema(&Registry.Resolve(Node)?.OutputSchema)?
+                    .validate(Value)
+                    .map_err(|Error| Diagnostic("Workflow.Checkpoint", Error))?;
             }
             if matches!(
-                step.state,
+                Step.State,
                 WorkflowStepState::Completed | WorkflowStepState::Skipped
             ) {
-                let prefix = format!("{path}/");
-                if steps.iter().any(|existing| {
-                    stepPath(existing).starts_with(&prefix)
-                        && (step.state == WorkflowStepState::Skipped
+                let Prefix = format!("{Path}/");
+                if Steps.iter().any(|Existing| {
+                    StepPath(Existing).starts_with(&Prefix)
+                        && (Step.State == WorkflowStepState::Skipped
                             || !matches!(
-                                existing.state,
+                                Existing.State,
                                 WorkflowStepState::Completed | WorkflowStepState::Skipped
                             ))
                 }) {
-                    return Err(Fault::new(
-                        "workflow.checkpoint",
+                    return Err(Fault::New(
+                        "Workflow.Checkpoint",
                         "Completed container has unresolved descendants",
                     ));
                 }
@@ -290,20 +290,20 @@ impl CompositionPlan {
         Ok(())
     }
 }
-pub(super) fn join(prefix: &str, node: &str) -> Result<String> {
-    let path = if prefix.is_empty() {
-        node.into()
+pub(super) fn Join(Prefix: &str, Node: &str) -> Result<String> {
+    let Path = if Prefix.is_empty() {
+        Node.into()
     } else {
-        format!("{prefix}/{node}")
+        format!("{Prefix}/{Node}")
     };
-    if path.len() > crate::Limits::WORKFLOW_STEP_PATH_BYTES {
-        return Err(Fault::new(
-            "workflow.pathLimit",
+    if Path.len() > crate::Limits::WorkflowStepPathBytes {
+        return Err(Fault::New(
+            "Workflow.PathLimit",
             format!(
                 "Step path exceeds {}",
-                crate::Limits::byteSize(crate::Limits::WORKFLOW_STEP_PATH_BYTES)
+                crate::Limits::ByteSize(crate::Limits::WorkflowStepPathBytes)
             ),
         ));
     }
-    Ok(path)
+    Ok(Path)
 }

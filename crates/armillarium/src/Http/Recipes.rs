@@ -2,35 +2,35 @@
 use super::*;
 use ArmillaryHost::Caller;
 
-pub(crate) async fn listRecipes(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    Query(query): Query<BTreeMap<String, String>>,
+pub(crate) async fn ListRecipes(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Query(Filter): Query<BTreeMap<String, String>>,
 ) -> Api<RecipeList> {
     Ok(Json(
-        service
-            .recipes(&caller, query.get("after").map(String::as_str))
+        Service
+            .Recipes(&Caller, Filter.get("After").map(String::as_str))
             .await?,
     ))
 }
-pub(crate) async fn getRecipe(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(recipe): RoutePath<String>,
+pub(crate) async fn GetRecipe(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Recipe): RoutePath<String>,
 ) -> Api<RecipeContract> {
-    Ok(Json(service.recipe(&caller, &recipe).await?))
+    Ok(Json(Service.Recipe(&Caller, &Recipe).await?))
 }
-pub(crate) async fn createRecipeRun(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(recipe): RoutePath<String>,
-    headers: HeaderMap,
-    body: Body,
+pub(crate) async fn CreateRecipeRun(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Recipe): RoutePath<String>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Api<RecipeRunView> {
-    let key = idempotencyKey(&headers)?;
+    let Key = IdempotencyKey(&Headers)?;
     Ok(Json(
-        service
-            .runRecipe(&caller, &recipe, key, parse(body, "RecipeRunRequest")?)
+        Service
+            .RunRecipe(&Caller, &Recipe, Key, Parse(Body, "RecipeRunRequest")?)
             .await?,
     ))
 }

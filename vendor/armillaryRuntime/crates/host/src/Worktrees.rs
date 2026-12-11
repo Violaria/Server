@@ -15,445 +15,445 @@ use ArmillaryTools::{GitDirectory, WorktreeGit};
 use std::os::unix::fs::DirBuilderExt;
 
 /// Worktrees whose change state one list computes.
-const LIST_CHANGES: usize = 32;
-const LIST_LIMIT: u32 = 100;
+const ListChanges: usize = 32;
+const ListLimit: u32 = 100;
 
 pub(crate) struct Worktrees {
-    git: WorktreeGit,
-    root: PathBuf,
-    limit: u32,
-    tools: Arc<Tools>,
+    Git: WorktreeGit,
+    Root: PathBuf,
+    Limit: u32,
+    Tools: Arc<Tools>,
 }
-fn unavailable(message: &str) -> Fault {
-    Fault::new("worktree.unavailable", message)
+fn Unavailable(Message: &str) -> Fault {
+    Fault::New("Worktree.Unavailable", Message)
 }
-fn missing() -> Fault {
-    Fault::new(
-        "worktree.missing",
+fn Missing() -> Fault {
+    Fault::New(
+        "Worktree.Missing",
         "The worktree directory is missing or was replaced",
     )
 }
-fn validName(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    (1..=48).contains(&bytes.len())
-        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
-        && bytes
+fn ValidName(Name: &str) -> bool {
+    let Bytes = Name.as_bytes();
+    (1..=48).contains(&Bytes.len())
+        && (Bytes[0].is_ascii_lowercase() || Bytes[0].is_ascii_digit())
+        && Bytes
             .iter()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(byte))
+            .all(|Byte| Byte.is_ascii_lowercase() || Byte.is_ascii_digit() || b"._-".contains(Byte))
 }
 /// `s-` and the first eight hex digits of the Session ID.
-fn defaultName(session: &str) -> String {
-    let digits: String = session
+fn DefaultName(Session: &str) -> String {
+    let Digits: String = Session
         .trim_start_matches("once-")
         .chars()
         .filter(char::is_ascii_hexdigit)
         .take(8)
         .collect::<String>()
         .to_ascii_lowercase();
-    format!("s-{digits}")
+    format!("s-{Digits}")
 }
-fn gitDirectory(record: &WorktreeRecord) -> GitDirectory {
+fn GitDirectory(Record: &WorktreeRecord) -> GitDirectory {
     GitDirectory {
-        path: PathBuf::from(&record.gitDir),
-        device: record.gitDevice,
-        inode: record.gitInode,
+        Path: PathBuf::from(&Record.GitDir),
+        Device: Record.GitDevice,
+        Inode: Record.GitInode,
     }
 }
 
 impl Worktrees {
-    pub(crate) fn open(config: &HostConfig, tools: Arc<Tools>) -> Result<Option<Arc<Self>>> {
-        let Some(worktrees) = &config.worktrees else {
+    pub(crate) fn Open(Config: &HostConfig, Tools: Arc<Tools>) -> Result<Option<Arc<Self>>> {
+        let Some(Worktrees) = &Config.Worktrees else {
             return Ok(None);
         };
-        let execution = config
-            .execution
+        let Execution = Config
+            .Execution
             .as_ref()
-            .ok_or_else(|| unavailable("Worktrees require execution configuration"))?;
-        let invalid = |message: &str| Fault::new("worktree.config", message);
-        let root = match &worktrees.root {
-            Some(root) => root.clone(),
-            None => config.dataDir.join("worktrees"),
+            .ok_or_else(|| Unavailable("Worktrees require execution configuration"))?;
+        let Invalid = |Message: &str| Fault::New("Worktree.Config", Message);
+        let Root = match &Worktrees.Root {
+            Some(Root) => Root.clone(),
+            None => Config.DataDir.join("worktrees"),
         };
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(&root)
-            .map_err(|error| invalid(&error.to_string()))?;
-        let root = root
+            .create(&Root)
+            .map_err(|Error| Invalid(&Error.to_string()))?;
+        let Root = Root
             .canonicalize()
-            .map_err(|error| invalid(&error.to_string()))?;
-        for workspace in tools.workspaces.values() {
-            if root.starts_with(&workspace.path) || workspace.path.starts_with(&root) {
-                return Err(invalid(
+            .map_err(|Error| Invalid(&Error.to_string()))?;
+        for Workspace in Tools.Workspaces.values() {
+            if Root.starts_with(&Workspace.Path) || Workspace.Path.starts_with(&Root) {
+                return Err(Invalid(
                     "The worktree root and the workspaces must not contain each other",
                 ));
             }
         }
         Ok(Some(Arc::new(Self {
-            git: WorktreeGit::new(execution.launcher.clone(), worktrees.git.clone())?,
-            root,
-            limit: worktrees.maxPerWorkspace,
-            tools,
+            Git: WorktreeGit::New(Execution.Launcher.clone(), Worktrees.Git.clone())?,
+            Root,
+            Limit: Worktrees.MaxPerWorkspace,
+            Tools,
         })))
     }
-    fn base(&self, workspace: &str) -> Result<PathBuf> {
+    fn Base(&self, Workspace: &str) -> Result<PathBuf> {
         Ok(self
-            .tools
-            .workspaces
-            .get(workspace)
-            .ok_or_else(|| unavailable("The worktree's workspace is not configured"))?
-            .path
+            .Tools
+            .Workspaces
+            .get(Workspace)
+            .ok_or_else(|| Unavailable("The worktree's workspace is not configured"))?
+            .Path
             .clone())
     }
     /// The directory holding a workspace's worktrees.
-    fn directory(&self, workspace: &str) -> Result<PathBuf> {
-        if workspace.is_empty()
-            || workspace == "."
-            || workspace == ".."
-            || workspace.contains('/')
-            || workspace.contains('\0')
+    fn Directory(&self, Workspace: &str) -> Result<PathBuf> {
+        if Workspace.is_empty()
+            || Workspace == "."
+            || Workspace == ".."
+            || Workspace.contains('/')
+            || Workspace.contains('\0')
         {
-            return Err(unavailable(
+            return Err(Unavailable(
                 "This workspace ID cannot name a worktree directory",
             ));
         }
-        Ok(self.root.join(workspace))
+        Ok(self.Root.join(Workspace))
     }
     /// Opens a recorded worktree and makes it the directory of Sessions that
     /// name it.
-    fn register(&self, record: &WorktreeRecord) -> Result<()> {
-        let identity = record.identity.ok_or_else(missing)?;
-        let workspace = ArmillaryTools::Workspace::openWorktree(
-            Path::new(&record.path),
-            identity,
-            gitDirectory(record),
+    fn Register(&self, Record: &WorktreeRecord) -> Result<()> {
+        let Identity = Record.Identity.ok_or_else(Missing)?;
+        let Workspace = ArmillaryTools::Workspace::OpenWorktree(
+            Path::new(&Record.Path),
+            Identity,
+            GitDirectory(Record),
         )?;
-        self.tools.registerWorktree(&record.id, workspace)
+        self.Tools.RegisterWorktree(&Record.Id, Workspace)
     }
-    async fn changes(&self, record: &WorktreeRecord) -> Option<WorktreeChanges> {
-        let base = self.base(&record.workspaceId).ok()?;
-        let directory = self.directory(&record.workspaceId).ok()?;
-        let admin = record.adminDir.as_ref()?;
-        let changes = self
-            .git
-            .changes(
-                &base,
-                &directory,
-                Path::new(&record.path),
-                Path::new(admin),
-                &record.branch,
+    async fn Changes(&self, Record: &WorktreeRecord) -> Option<WorktreeChanges> {
+        let Base = self.Base(&Record.WorkspaceId).ok()?;
+        let Directory = self.Directory(&Record.WorkspaceId).ok()?;
+        let Admin = Record.AdminDir.as_ref()?;
+        let Changes = self
+            .Git
+            .Changes(
+                &Base,
+                &Directory,
+                Path::new(&Record.Path),
+                Path::new(Admin),
+                &Record.Branch,
             )
             .await?;
         Some(WorktreeChanges {
-            files: changes.files,
-            commits: changes.commits,
+            Files: Changes.Files,
+            Commits: Changes.Commits,
         })
     }
-    async fn remove(&self, record: &WorktreeRecord) -> Result<()> {
-        self.tools.forgetWorktree(&record.id)?;
-        let base = self.base(&record.workspaceId)?;
-        let directory = self.directory(&record.workspaceId)?;
+    async fn Remove(&self, Record: &WorktreeRecord) -> Result<()> {
+        self.Tools.ForgetWorktree(&Record.Id)?;
+        let Base = self.Base(&Record.WorkspaceId)?;
+        let Directory = self.Directory(&Record.WorkspaceId)?;
         // The base's git directory must still be the one the worktree belongs to.
-        gitDirectory(record).open()?;
-        self.git
-            .remove(&base, &directory, Path::new(&record.path), &record.branch)
+        GitDirectory(Record).Open()?;
+        self.Git
+            .Remove(&Base, &Directory, Path::new(&Record.Path), &Record.Branch)
             .await
     }
 }
 
 impl Host {
-    fn worktreeService(&self) -> Result<&Arc<Worktrees>> {
-        self.worktrees
+    fn WorktreeService(&self) -> Result<&Arc<Worktrees>> {
+        self.Worktrees
             .as_ref()
-            .ok_or_else(|| unavailable("This Host does not manage worktrees"))
+            .ok_or_else(|| Unavailable("This Host does not manage worktrees"))
     }
     /// The worktree a new Session of `workspace` takes: a kept one of that name
     /// that no open Session holds, or a new one. Returns its ID.
-    pub(crate) async fn sessionWorktree(
+    pub(crate) async fn SessionWorktree(
         &self,
-        workspace: &str,
-        session: &str,
-        request: &SessionWorktreeRequest,
+        Workspace: &str,
+        Session: &str,
+        Request: &SessionWorktreeRequest,
     ) -> Result<String> {
-        let service = self.worktreeService()?;
-        let name = match &request.name {
-            Some(name) => name.clone(),
-            None => defaultName(session),
+        let Service = self.WorktreeService()?;
+        let Name = match &Request.Name {
+            Some(Name) => Name.clone(),
+            None => DefaultName(Session),
         };
-        if !validName(&name) {
-            return Err(Fault::new("worktree.name", "Invalid worktree name").param("name", name));
+        if !ValidName(&Name) {
+            return Err(Fault::New("Worktree.Name", "Invalid worktree name").Param("Name", Name));
         }
-        if let Some(existing) = self.store.liveWorktree(workspace, &name).await? {
-            if let Some(holder) = &existing.sessionId {
+        if let Some(Existing) = self.Store.LiveWorktree(Workspace, &Name).await? {
+            if let Some(Holder) = &Existing.SessionId {
                 return Err(
-                    Fault::new("worktree.busy", "An open Session uses the worktree")
-                        .param("sessionId", holder.as_str()),
+                    Fault::New("Worktree.Busy", "An open Session uses the worktree")
+                        .Param("SessionId", Holder.as_str()),
                 );
             }
-            if existing.state != WorktreeState::Ready {
-                return Err(Fault::new(
-                    "worktree.state",
+            if Existing.State != WorktreeState::Ready {
+                return Err(Fault::New(
+                    "Worktree.State",
                     "The worktree is being created or removed",
                 ));
             }
-            service.register(&existing)?;
-            return Ok(existing.id);
+            Service.Register(&Existing)?;
+            return Ok(Existing.Id);
         }
-        let base = service.base(workspace)?;
-        let git = GitDirectory::identify(&base).map_err(|_| {
-            if std::fs::symlink_metadata(base.join(".git")).is_err() {
-                Fault::new(
-                    "worktree.notRepository",
+        let Base = Service.Base(Workspace)?;
+        let Git = GitDirectory::Identify(&Base).map_err(|_| {
+            if std::fs::symlink_metadata(Base.join(".git")).is_err() {
+                Fault::New(
+                    "Worktree.NotRepository",
                     "The workspace is not the top level of a git repository",
                 )
             } else {
-                Fault::new(
-                    "worktree.unsupportedRepository",
+                Fault::New(
+                    "Worktree.UnsupportedRepository",
                     "The workspace's .git is not a directory: linked worktrees, submodules and links are not supported",
                 )
             }
         })?;
-        let directory = service.directory(workspace)?;
+        let Directory = Service.Directory(Workspace)?;
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(&directory)
-            .map_err(|error| Fault::new("worktree.git", error.to_string()))?;
-        let branch = format!("armillary/{name}");
-        if service.git.hasBranch(&base, &branch).await? {
-            return Err(Fault::new(
-                "worktree.branchExists",
+            .create(&Directory)
+            .map_err(|Error| Fault::New("Worktree.Git", Error.to_string()))?;
+        let Branch = format!("armillary/{Name}");
+        if Service.Git.HasBranch(&Base, &Branch).await? {
+            return Err(Fault::New(
+                "Worktree.BranchExists",
                 "The repository already has this branch",
             )
-            .param("branch", branch));
+            .Param("Branch", Branch));
         }
-        let baseCommit = service.git.head(&base).await?;
-        let path = directory.join(&name);
-        let record = self
-            .store
-            .beginWorktree(
+        let BaseCommit = Service.Git.Head(&Base).await?;
+        let Path = Directory.join(&Name);
+        let Record = self
+            .Store
+            .BeginWorktree(
                 &NewWorktree {
-                    id: id(),
-                    workspaceId: workspace.into(),
-                    name,
-                    path: path.display().to_string(),
-                    branch,
-                    baseCommit,
-                    gitDir: git.path.display().to_string(),
-                    gitDevice: git.device,
-                    gitInode: git.inode,
+                    Id: Id(),
+                    WorkspaceId: Workspace.into(),
+                    Name,
+                    Path: Path.display().to_string(),
+                    Branch,
+                    BaseCommit,
+                    GitDir: Git.Path.display().to_string(),
+                    GitDevice: Git.Device,
+                    GitInode: Git.Inode,
                 },
-                service.limit,
+                Service.Limit,
             )
             .await?;
-        let added = async {
-            let added = service
-                .git
-                .add(&base, &directory, &path, &record.branch, &record.baseCommit)
+        let Added = async {
+            let Added = Service
+                .Git
+                .Add(&Base, &Directory, &Path, &Record.Branch, &Record.BaseCommit)
                 .await?;
-            let identity = ArmillaryTools::Workspace::open(&path)?.identity()?;
-            self.store
-                .recordWorktreeDirectory(
-                    &record.id,
-                    &added.adminDirectory.display().to_string(),
-                    identity,
+            let Identity = ArmillaryTools::Workspace::Open(&Path)?.Identity()?;
+            self.Store
+                .RecordWorktreeDirectory(
+                    &Record.Id,
+                    &Added.AdminDirectory.display().to_string(),
+                    Identity,
                 )
                 .await?;
-            service.register(&self.store.worktree(&record.id).await?)
+            Service.Register(&self.Store.Worktree(&Record.Id).await?)
         }
         .await;
-        if let Err(error) = added {
-            self.failWorktree(&record, &error).await;
-            return Err(error);
+        if let Err(Error) = Added {
+            self.FailWorktree(&Record, &Error).await;
+            return Err(Error);
         }
-        Ok(record.id)
+        Ok(Record.Id)
     }
     /// Gives an idle Session the worktree it names, or its workspace. The
     /// worktree it leaves is kept.
-    pub async fn moveSession(
+    pub async fn MoveSession(
         &self,
-        caller: &Caller,
-        session: &str,
-        request: SessionMove,
+        Caller: &Caller,
+        Session: &str,
+        Request: SessionMove,
     ) -> Result<SessionView> {
-        ArmillaryProtocol::ValidateDocument("SessionMove", &json!(&request))
-            .map_err(|_| Fault::new("request.invalid", "Invalid Session move"))?;
-        let _command = self.sessions.lock(session).await;
-        self.reach(caller, session).await?;
-        let view = self.store.session(session).await?;
-        if view.activity != SessionActivity::Idle {
-            return Err(Fault::new(
-                "session.busy",
+        ArmillaryProtocol::ValidateDocument("SessionMove", &json!(&Request))
+            .map_err(|_| Fault::New("Request.Invalid", "Invalid Session move"))?;
+        let _Command = self.Sessions.Lock(Session).await;
+        self.Reach(Caller, Session).await?;
+        let View = self.Store.Session(Session).await?;
+        if View.Activity != SessionActivity::Idle {
+            return Err(Fault::New(
+                "Session.Busy",
                 "Work of the Session is unfinished in its current directory",
             ));
         }
-        let Some(request) = &request.worktree else {
-            return match view.worktree {
-                Some(_) => self.store.moveSession(session, None).await,
-                None => Ok(view),
+        let Some(Request) = &Request.Worktree else {
+            return match View.Worktree {
+                Some(_) => self.Store.MoveSession(Session, None).await,
+                None => Ok(View),
             };
         };
-        if let (Some(held), Some(name)) = (&view.worktree, &request.name)
-            && &held.name == name
+        if let (Some(Held), Some(Name)) = (&View.Worktree, &Request.Name)
+            && &Held.Name == Name
         {
-            return Ok(view);
+            return Ok(View);
         }
-        let worktree = self
-            .sessionWorktree(&view.workspaceId, session, request)
+        let Worktree = self
+            .SessionWorktree(&View.WorkspaceId, Session, Request)
             .await?;
-        let moved = self.store.moveSession(session, Some(&worktree)).await;
-        if let Err(error) = &moved {
-            self.abandonWorktree(&worktree, error).await;
+        let Moved = self.Store.MoveSession(Session, Some(&Worktree)).await;
+        if let Err(Error) = &Moved {
+            self.AbandonWorktree(&Worktree, Error).await;
         }
-        moved
+        Moved
     }
     /// Undoes a worktree whose Session was not created: a new one is removed,
     /// a kept one stays as it was.
-    pub(crate) async fn abandonWorktree(&self, id: &str, error: &Fault) {
-        if let Ok(record) = self.store.worktree(id).await
-            && record.state == WorktreeState::Creating
+    pub(crate) async fn AbandonWorktree(&self, Id: &str, Error: &Fault) {
+        if let Ok(Record) = self.Store.Worktree(Id).await
+            && Record.State == WorktreeState::Creating
         {
-            self.failWorktree(&record, error).await;
+            self.FailWorktree(&Record, Error).await;
         }
     }
     /// Removes what git added for a worktree that could not be created and
     /// records why it failed.
-    async fn failWorktree(&self, record: &WorktreeRecord, error: &Fault) {
-        let mut reason = error.message.clone();
-        if let Some(service) = &self.worktrees
-            && let Err(cleanup) = service.remove(record).await
+    async fn FailWorktree(&self, Record: &WorktreeRecord, Error: &Fault) {
+        let mut Reason = Error.Message.clone();
+        if let Some(Service) = &self.Worktrees
+            && let Err(Cleanup) = Service.Remove(Record).await
         {
-            reason = format!("{reason}; cleanup: {}", cleanup.message);
+            Reason = format!("{Reason}; cleanup: {}", Cleanup.Message);
         }
-        if let Err(failed) = self
-            .store
-            .setWorktreeState(
-                &record.id,
+        if let Err(Failed) = self
+            .Store
+            .SetWorktreeState(
+                &Record.Id,
                 &[WorktreeState::Creating],
                 WorktreeState::Failed,
-                Some(&reason),
+                Some(&Reason),
             )
             .await
         {
             eprintln!(
                 "worktree {}: could not record the failure: {}",
-                record.id, failed.message
+                Record.Id, Failed.Message
             );
         }
     }
     /// Worktrees of a workspace with their holding Session and, for ready
     /// ones, what removing them would discard.
-    pub async fn worktrees(&self, caller: &Caller, workspace: &str) -> Result<WorktreeList> {
-        caller.require(Resource::Workspaces, workspace, || {
-            Fault::new("workspace.notFound", "Workspace does not exist")
-                .param("workspace", workspace)
+    pub async fn Worktrees(&self, Caller: &Caller, Workspace: &str) -> Result<WorktreeList> {
+        Caller.Require(Resource::Workspaces, Workspace, || {
+            Fault::New("Workspace.NotFound", "Workspace does not exist")
+                .Param("Workspace", Workspace)
         })?;
-        let service = self.worktreeService()?;
-        let mut items = vec![];
-        let mut computed = 0;
-        for record in self.store.worktrees(workspace, LIST_LIMIT).await? {
-            let changes = if record.state == WorktreeState::Ready && computed < LIST_CHANGES {
-                computed += 1;
-                service.changes(&record).await
+        let Service = self.WorktreeService()?;
+        let mut Items = vec![];
+        let mut Computed = 0;
+        for Record in self.Store.Worktrees(Workspace, ListLimit).await? {
+            let Changes = if Record.State == WorktreeState::Ready && Computed < ListChanges {
+                Computed += 1;
+                Service.Changes(&Record).await
             } else {
                 None
             };
-            items.push(record.view(changes));
+            Items.push(Record.View(Changes));
         }
-        Ok(WorktreeList { items })
+        Ok(WorktreeList { Items })
     }
     /// Removes a worktree no open Session holds, with its directory and
     /// branch. Uncommitted files, commits no other local branch reaches, or an
     /// unknown state are discarded only when the request says so.
-    pub async fn removeWorktree(
+    pub async fn RemoveWorktree(
         &self,
-        caller: &Caller,
-        id: &str,
-        request: WorktreeRemoveRequest,
+        Caller: &Caller,
+        Id: &str,
+        Request: WorktreeRemoveRequest,
     ) -> Result<WorktreeRemoval> {
-        let service = self.worktreeService()?;
-        let record = self.store.worktree(id).await?;
-        if !caller.allows(Resource::Workspaces, &record.workspaceId) {
-            return Err(Fault::new("worktree.notFound", "Worktree does not exist"));
+        let Service = self.WorktreeService()?;
+        let Record = self.Store.Worktree(Id).await?;
+        if !Caller.Allows(Resource::Workspaces, &Record.WorkspaceId) {
+            return Err(Fault::New("Worktree.NotFound", "Worktree does not exist"));
         }
         // From here no Session can take the worktree.
-        let record = self.store.beginWorktreeRemoval(id).await?;
-        let changes = service.changes(&record).await;
-        let discard = request.discardChanges == Some(true);
-        let dirty = changes
+        let Record = self.Store.BeginWorktreeRemoval(Id).await?;
+        let Changes = Service.Changes(&Record).await;
+        let Discard = Request.DiscardChanges == Some(true);
+        let Dirty = Changes
             .as_ref()
-            .is_none_or(|changes| changes.files > 0 || changes.commits > 0);
-        if dirty && !discard {
-            self.store
-                .setWorktreeState(id, &[WorktreeState::Removing], WorktreeState::Ready, None)
+            .is_none_or(|Changes| Changes.Files > 0 || Changes.Commits > 0);
+        if Dirty && !Discard {
+            self.Store
+                .SetWorktreeState(Id, &[WorktreeState::Removing], WorktreeState::Ready, None)
                 .await?;
-            let fault = Fault::new(
-                "worktree.changes",
+            let Fault = Fault::New(
+                "Worktree.Changes",
                 "The worktree has work that removal would discard",
             );
-            return Err(match changes {
-                Some(changes) => fault
-                    .param("files", changes.files)
-                    .param("commits", changes.commits),
-                None => fault.param("state", "unknown"),
+            return Err(match Changes {
+                Some(Changes) => Fault
+                    .Param("Files", Changes.Files)
+                    .Param("Commits", Changes.Commits),
+                None => Fault.Param("State", "Unknown"),
             });
         }
-        if let Err(error) = service.remove(&record).await {
-            self.store
-                .setWorktreeState(
-                    id,
+        if let Err(Error) = Service.Remove(&Record).await {
+            self.Store
+                .SetWorktreeState(
+                    Id,
                     &[WorktreeState::Removing],
                     WorktreeState::Ready,
-                    Some(&error.message),
+                    Some(&Error.Message),
                 )
                 .await?;
-            return Err(error);
+            return Err(Error);
         }
-        let removed = self
-            .store
-            .setWorktreeState(id, &[WorktreeState::Removing], WorktreeState::Removed, None)
+        let Removed = self
+            .Store
+            .SetWorktreeState(Id, &[WorktreeState::Removing], WorktreeState::Removed, None)
             .await?;
         Ok(WorktreeRemoval {
-            worktree: removed.view(None),
-            discarded: if discard { changes } else { None },
+            Worktree: Removed.View(None),
+            Discarded: if Discard { Changes } else { None },
         })
     }
     /// Finishes worktrees a stopped Host left creating or removing, and opens
     /// those of open Sessions.
-    pub(crate) async fn recoverWorktrees(&self) -> Result<()> {
-        let Some(service) = &self.worktrees else {
+    pub(crate) async fn RecoverWorktrees(&self) -> Result<()> {
+        let Some(Service) = &self.Worktrees else {
             return Ok(());
         };
-        for record in self.store.worktreesIn(WorktreeState::Creating).await? {
-            self.failWorktree(
-                &record,
-                &Fault::new(
-                    "worktree.git",
+        for Record in self.Store.WorktreesIn(WorktreeState::Creating).await? {
+            self.FailWorktree(
+                &Record,
+                &Fault::New(
+                    "Worktree.Git",
                     "The Host stopped while creating the worktree",
                 ),
             )
             .await;
         }
-        for record in self.store.worktreesIn(WorktreeState::Removing).await? {
-            let (state, error) = match service.remove(&record).await {
+        for Record in self.Store.WorktreesIn(WorktreeState::Removing).await? {
+            let (State, Error) = match Service.Remove(&Record).await {
                 Ok(()) => (WorktreeState::Removed, None),
-                Err(error) => (WorktreeState::Ready, Some(error.message)),
+                Err(Error) => (WorktreeState::Ready, Some(Error.Message)),
             };
-            self.store
-                .setWorktreeState(
-                    &record.id,
+            self.Store
+                .SetWorktreeState(
+                    &Record.Id,
                     &[WorktreeState::Removing],
-                    state,
-                    error.as_deref(),
+                    State,
+                    Error.as_deref(),
                 )
                 .await?;
         }
-        for record in self.store.worktreesIn(WorktreeState::Ready).await? {
+        for Record in self.Store.WorktreesIn(WorktreeState::Ready).await? {
             // A worktree that cannot be opened leaves its Session without tools.
-            if record.sessionId.is_some()
-                && let Err(error) = service.register(&record)
+            if Record.SessionId.is_some()
+                && let Err(Error) = Service.Register(&Record)
             {
-                eprintln!("worktree {}: {}", record.id, error.message);
+                eprintln!("worktree {}: {}", Record.Id, Error.Message);
             }
         }
         Ok(())
@@ -464,13 +464,13 @@ impl Host {
 mod Tests {
     use super::*;
     #[test]
-    fn namesFollowThePatternAndDefaultToTheSession() {
-        assert!(validName("feature-1.x_y"));
-        assert!(!validName("Feature"));
-        assert!(!validName("-a"));
-        assert!(!validName(&"a".repeat(49)));
-        assert!(!validName("a/b"));
-        assert_eq!(defaultName("0A1b2c3d-e5f6-7890"), "s-0a1b2c3d");
-        assert_eq!(defaultName("once-89abcdef0123"), "s-89abcdef");
+    fn NamesFollowThePatternAndDefaultToTheSession() {
+        assert!(ValidName("feature-1.x_y"));
+        assert!(!ValidName("Feature"));
+        assert!(!ValidName("-a"));
+        assert!(!ValidName(&"a".repeat(49)));
+        assert!(!ValidName("a/b"));
+        assert_eq!(DefaultName("0A1b2c3d-e5f6-7890"), "s-0a1b2c3d");
+        assert_eq!(DefaultName("once-89abcdef0123"), "s-89abcdef");
     }
 }

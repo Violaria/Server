@@ -1,28 +1,28 @@
 use super::*;
 
-pub(crate) async fn listPermissionRules(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
+pub(crate) async fn ListPermissionRules(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
 ) -> Api<PermissionRuleList> {
-    Ok(Json(service.host.permissionRules(&caller).await?))
+    Ok(Json(Service.Host.PermissionRules(&Caller).await?))
 }
-pub(crate) async fn createPermissionRule(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    body: Body,
+pub(crate) async fn CreatePermissionRule(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
 ) -> Api<PermissionRuleView> {
     Ok(Json(
-        service
-            .host
-            .addPermissionRule(&caller, &parse(body, "PermissionRuleCreate")?)
+        Service
+            .Host
+            .AddPermissionRule(&Caller, &Parse(Body, "PermissionRuleCreate")?)
             .await?,
     ))
 }
-pub(crate) async fn deletePermissionRule(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(rule): RoutePath<String>,
+pub(crate) async fn DeletePermissionRule(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Rule): RoutePath<String>,
 ) -> Api<Value> {
-    service.host.removePermissionRule(&caller, &rule).await?;
+    Service.Host.RemovePermissionRule(&Caller, &Rule).await?;
     Ok(Json(json!({})))
 }

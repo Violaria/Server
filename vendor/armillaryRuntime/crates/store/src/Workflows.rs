@@ -1,259 +1,259 @@
 //! Escapement checkpoints share the owning Job's transaction and Session lifetime.
 use super::*;
-fn step(row: &SqliteRow) -> Result<WorkflowStepRun> {
-    let path: String = row.get("StepPath");
-    let iteration = path
-        .rsplit_once("/iterations/")
-        .and_then(|(parent, suffix)| {
-            suffix
+fn Step(Row: &SqliteRow) -> Result<WorkflowStepRun> {
+    let Path: String = Row.get("StepPath");
+    let Iteration = Path
+        .rsplit_once("/Iterations/")
+        .and_then(|(Parent, Suffix)| {
+            Suffix
                 .split_once('/')
-                .and_then(|(index, _)| index.parse::<u64>().ok())
-                .map(|index| (parent.to_owned(), index))
+                .and_then(|(Index, _)| Index.parse::<u64>().ok())
+                .map(|Index| (Parent.to_owned(), Index))
         });
     Ok(WorkflowStepRun {
-        nodeId: row.get("NodeId"),
-        stepPath: (row.get::<String, _>("StepPath") != row.get::<String, _>("NodeId"))
-            .then(|| row.get("StepPath")),
-        attempt: row.get::<i64, _>("Attempt") as u64,
-        state: decode(&encode(&row.get::<String, _>("State"))?)?,
-        input: decode(row.get("Input"))?,
-        output: row
+        NodeId: Row.get("NodeId"),
+        StepPath: (Row.get::<String, _>("StepPath") != Row.get::<String, _>("NodeId"))
+            .then(|| Row.get("StepPath")),
+        Attempt: Row.get::<i64, _>("Attempt") as u64,
+        State: Decode(&Encode(&Row.get::<String, _>("State"))?)?,
+        Input: Decode(Row.get("Input"))?,
+        Output: Row
             .get::<Option<String>, _>("Output")
-            .map(|encoded| decode(&encoded))
+            .map(|Encoded| Decode(&Encoded))
             .transpose()?,
-        error: row
+        Error: Row
             .get::<Option<String>, _>("Error")
-            .map(|encoded| decode(&encoded))
+            .map(|Encoded| Decode(&Encoded))
             .transpose()?,
-        startedAt: row.get("StartedAt"),
-        updatedAt: row.get("UpdatedAt"),
-        retry: row
+        StartedAt: Row.get("StartedAt"),
+        UpdatedAt: Row.get("UpdatedAt"),
+        Retry: Row
             .get::<Option<String>, _>("Retry")
-            .map(|value| decode(&value))
+            .map(|Value| Decode(&Value))
             .transpose()?,
-        loopPath: iteration.as_ref().map(|(parent, _)| parent.clone()),
-        iteration: iteration.map(|(_, index)| index),
+        LoopPath: Iteration.as_ref().map(|(Parent, _)| Parent.clone()),
+        Iteration: Iteration.map(|(_, Index)| Index),
     })
 }
-async fn event(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    job: &str,
-    node: &str,
-    attempt: u64,
+async fn Event(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Job: &str,
+    Node: &str,
+    Attempt: u64,
 ) -> Result<()> {
-    let row = sqlx::query("SELECT * FROM WorkflowSteps WHERE JobId=? AND StepPath=? AND Attempt=?")
-        .bind(job)
-        .bind(node)
-        .bind(attempt as i64)
-        .fetch_one(&mut **transaction)
+    let Row = sqlx::query("SELECT * FROM WorkflowSteps WHERE JobId=? AND StepPath=? AND Attempt=?")
+        .bind(Job)
+        .bind(Node)
+        .bind(Attempt as i64)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-    eventTransaction(
-        transaction,
-        session,
+        .map_err(Database)?;
+    EventTransaction(
+        Transaction,
+        Session,
         None,
         None,
-        "extension.job.workflowStep",
-        json!({"jobId":job,"step":step(&row)?}),
+        "Extension.Job.WorkflowStep",
+        json!({"JobId":Job,"Step":Step(&Row)?}),
     )
     .await?;
     Ok(())
 }
 impl Store {
-    pub async fn workflowSecondsRemaining(
+    pub async fn WorkflowSecondsRemaining(
         &self,
-        session: &str,
-        job: &str,
-        budget: u64,
+        Session: &str,
+        Job: &str,
+        Budget: u64,
     ) -> Result<u64> {
-        let elapsed:Option<i64>=sqlx::query_scalar("SELECT CAST(strftime('%s','now') AS INTEGER)-CAST(strftime('%s',CreatedAt) AS INTEGER) FROM Jobs WHERE Id=? AND SessionId=? AND ExecutionClass='Workflow'").bind(job).bind(session).fetch_optional(&self.pool).await.map_err(database)?;
-        let elapsed =
-            elapsed.ok_or_else(|| Fault::new("workflow.notFound", "Workflow Job not found"))?;
-        if elapsed < 0 || elapsed as u64 >= budget {
-            return Err(Fault::new(
-                "workflow.timeout",
+        let Elapsed:Option<i64>=sqlx::query_scalar("SELECT CAST(strftime('%s','now') AS INTEGER)-CAST(strftime('%s',CreatedAt) AS INTEGER) FROM Jobs WHERE Id=? AND SessionId=? AND ExecutionClass='Workflow'").bind(Job).bind(Session).fetch_optional(&self.Pool).await.map_err(Database)?;
+        let Elapsed =
+            Elapsed.ok_or_else(|| Fault::New("Workflow.NotFound", "Workflow Job not found"))?;
+        if Elapsed < 0 || Elapsed as u64 >= Budget {
+            return Err(Fault::New(
+                "Workflow.Timeout",
                 "Workflow acceptance deadline expired or the clock moved backwards",
             ));
         }
-        Ok(budget - elapsed as u64)
+        Ok(Budget - Elapsed as u64)
     }
-    pub async fn workflowSteps(&self, session: &str, job: &str) -> Result<Vec<WorkflowStepRun>> {
-        let owner: bool = sqlx::query_scalar(
+    pub async fn WorkflowSteps(&self, Session: &str, Job: &str) -> Result<Vec<WorkflowStepRun>> {
+        let Owner: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM Jobs WHERE Id=? AND SessionId=? AND ExecutionClass='Workflow')",
         )
-        .bind(job)
-        .bind(session)
-        .fetch_one(&self.pool)
+        .bind(Job)
+        .bind(Session)
+        .fetch_one(&self.Pool)
         .await
-        .map_err(database)?;
-        if !owner {
-            return Err(Fault::new(
-                "workflow.notFound",
+        .map_err(Database)?;
+        if !Owner {
+            return Err(Fault::New(
+                "Workflow.NotFound",
                 "Workflow Job is absent or belongs to another Session",
             ));
         }
         sqlx::query("SELECT * FROM WorkflowSteps WHERE JobId=? ORDER BY StepPath,Attempt")
-            .bind(job)
-            .fetch_all(&self.pool)
+            .bind(Job)
+            .fetch_all(&self.Pool)
             .await
-            .map_err(database)?
+            .map_err(Database)?
             .iter()
-            .map(step)
+            .map(Step)
             .collect()
     }
-    pub async fn workflowReady(&self, session: &str, job: &str) -> Result<bool> {
-        let state:Option<String>=sqlx::query_scalar("SELECT s.State FROM Sessions s JOIN Jobs j ON j.SessionId=s.Id WHERE s.Id=? AND j.Id=? AND j.ExecutionClass='Workflow' AND j.State='running' AND j.CancelRequested=0").bind(session).bind(job).fetch_optional(&self.pool).await.map_err(database)?;
-        match state.as_deref() {
-            Some("active") => Ok(true),
-            Some("paused" | "pausing") => Ok(false),
-            _ => Err(Fault::new(
-                "workflow.ownerInactive",
+    pub async fn WorkflowReady(&self, Session: &str, Job: &str) -> Result<bool> {
+        let State:Option<String>=sqlx::query_scalar("SELECT s.State FROM Sessions s JOIN Jobs j ON j.SessionId=s.Id WHERE s.Id=? AND j.Id=? AND j.ExecutionClass='Workflow' AND j.State='Running' AND j.CancelRequested=0").bind(Session).bind(Job).fetch_optional(&self.Pool).await.map_err(Database)?;
+        match State.as_deref() {
+            Some("Active") => Ok(true),
+            Some("Paused" | "Pausing") => Ok(false),
+            _ => Err(Fault::New(
+                "Workflow.OwnerInactive",
                 "Workflow no longer has an active owner",
             )),
         }
     }
-    pub async fn beginWorkflowStep(
+    pub async fn BeginWorkflowStep(
         &self,
-        session: &str,
-        job: &str,
-        path: &str,
-        node: &WorkflowNode,
-        input: &Value,
-        skipped: bool,
+        Session: &str,
+        Job: &str,
+        Path: &str,
+        Node: &WorkflowNode,
+        Input: &Value,
+        Skipped: bool,
     ) -> Result<WorkflowStepRun> {
-        ArmillaryCore::Workflow::bounded(input)?;
-        let identity = json!({"nodeId":node.id,"stepPath":path,"attempt":1,"state":"running","input":null,"startedAt":"pending","updatedAt":"pending"});
-        ArmillaryProtocol::ValidateDocument("WorkflowStepRun", &identity)
-            .map_err(|error| Fault::new("workflow.path", error))?;
-        if path.rsplit('/').next() != Some(node.id.as_str()) {
-            return Err(Fault::new(
-                "workflow.path",
+        ArmillaryCore::Workflow::Bounded(Input)?;
+        let Identity = json!({"NodeId":Node.Id,"StepPath":Path,"Attempt":1,"State":"Running","Input":null,"StartedAt":"Pending","UpdatedAt":"Pending"});
+        ArmillaryProtocol::ValidateDocument("WorkflowStepRun", &Identity)
+            .map_err(|Error| Fault::New("Workflow.Path", Error))?;
+        if Path.rsplit('/').next() != Some(Node.Id.as_str()) {
+            return Err(Fault::New(
+                "Workflow.Path",
                 "Step path must end with the local node ID",
             ));
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let state:Option<String>=sqlx::query_scalar("SELECT s.State FROM Sessions s JOIN Jobs j ON j.SessionId=s.Id WHERE s.Id=? AND j.Id=? AND j.ExecutionClass='Workflow' AND j.State='running' AND j.CancelRequested=0").bind(session).bind(job).fetch_optional(&mut **transaction).await.map_err(database)?;
-        match state.as_deref() {
-            Some("active") => {}
-            Some("paused" | "pausing") => {
-                return Err(Fault::new("workflow.paused", "Session is paused"));
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let State:Option<String>=sqlx::query_scalar("SELECT s.State FROM Sessions s JOIN Jobs j ON j.SessionId=s.Id WHERE s.Id=? AND j.Id=? AND j.ExecutionClass='Workflow' AND j.State='Running' AND j.CancelRequested=0").bind(Session).bind(Job).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+        match State.as_deref() {
+            Some("Active") => {}
+            Some("Paused" | "Pausing") => {
+                return Err(Fault::New("Workflow.Paused", "Session is paused"));
             }
             _ => {
-                return Err(Fault::new(
-                    "workflow.ownerInactive",
+                return Err(Fault::New(
+                    "Workflow.OwnerInactive",
                     "Workflow owner cannot dispatch",
                 ));
             }
         }
-        let previous=sqlx::query("SELECT * FROM WorkflowSteps WHERE JobId=? AND StepPath=? ORDER BY Attempt DESC LIMIT 1").bind(job).bind(path).fetch_optional(&mut **transaction).await.map_err(database)?.as_ref().map(step).transpose()?;
-        if let Some(previous) = &previous
-            && previous.state == WorkflowStepState::Waiting
-            && previous.input == *input
-            && !skipped
+        let Previous=sqlx::query("SELECT * FROM WorkflowSteps WHERE JobId=? AND StepPath=? ORDER BY Attempt DESC LIMIT 1").bind(Job).bind(Path).fetch_optional(&mut **Transaction).await.map_err(Database)?.as_ref().map(Step).transpose()?;
+        if let Some(Previous) = &Previous
+            && Previous.State == WorkflowStepState::Waiting
+            && Previous.Input == *Input
+            && !Skipped
         {
-            sqlx::query("UPDATE WorkflowSteps SET State='running',Error=NULL,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND Attempt=?").bind(job).bind(path).bind(previous.attempt as i64).execute(&mut **transaction).await.map_err(database)?;
-            event(&mut transaction, session, job, path, previous.attempt).await?;
-            transaction.commit().await.map_err(database)?;
-            let mut resumed = previous.clone();
-            resumed.state = WorkflowStepState::Running;
-            resumed.error = None;
-            return Ok(resumed);
+            sqlx::query("UPDATE WorkflowSteps SET State='Running',Error=NULL,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND Attempt=?").bind(Job).bind(Path).bind(Previous.Attempt as i64).execute(&mut **Transaction).await.map_err(Database)?;
+            Event(&mut Transaction, Session, Job, Path, Previous.Attempt).await?;
+            Transaction.Commit().await.map_err(Database)?;
+            let mut Resumed = Previous.clone();
+            Resumed.State = WorkflowStepState::Running;
+            Resumed.Error = None;
+            return Ok(Resumed);
         }
-        let attempt = if let Some(previous) = previous {
+        let Attempt = if let Some(Previous) = Previous {
             if !matches!(
-                previous.state,
+                Previous.State,
                 WorkflowStepState::Failed | WorkflowStepState::Interrupted
-            ) || previous.input != *input
+            ) || Previous.Input != *Input
             {
-                return Err(Fault::new(
-                    "workflow.checkpoint",
+                return Err(Fault::New(
+                    "Workflow.Checkpoint",
                     "Step is already reserved or its input changed",
                 ));
             }
-            previous.attempt + 1
+            Previous.Attempt + 1
         } else {
             1
         };
-        crate::WorkflowRetries::claim(&mut transaction, job, path, attempt).await?;
-        if attempt > node.maxAttempts || attempt > LimitWorkflowAttempts {
-            return Err(Fault::new(
-                "workflow.attempts",
+        crate::WorkflowRetries::Claim(&mut Transaction, Job, Path, Attempt).await?;
+        if Attempt > Node.MaxAttempts || Attempt > LimitWorkflowAttempts {
+            return Err(Fault::New(
+                "Workflow.Attempts",
                 "Step attempt budget exhausted",
             ));
         }
-        sqlx::query("INSERT INTO WorkflowSteps(JobId,NodeId,StepPath,Attempt,State,Input,Output) VALUES(?,?,?,?,?,?,?)").bind(job).bind(&node.id).bind(path).bind(attempt as i64).bind(if skipped{"skipped"}else{"running"}).bind(encode(input)?).bind(if skipped{Some("null")}else{None}).execute(&mut **transaction).await.map_err(database)?;
-        event(&mut transaction, session, job, path, attempt).await?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.workflowSteps(session, job)
+        sqlx::query("INSERT INTO WorkflowSteps(JobId,NodeId,StepPath,Attempt,State,Input,Output) VALUES(?,?,?,?,?,?,?)").bind(Job).bind(&Node.Id).bind(Path).bind(Attempt as i64).bind(if Skipped{"Skipped"}else{"Running"}).bind(Encode(Input)?).bind(if Skipped{Some("null")}else{None}).execute(&mut **Transaction).await.map_err(Database)?;
+        Event(&mut Transaction, Session, Job, Path, Attempt).await?;
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.WorkflowSteps(Session, Job)
             .await?
             .into_iter()
-            .find(|step| ArmillaryCore::Workflow::stepPath(step) == path && step.attempt == attempt)
-            .ok_or_else(|| database("Reserved step missing"))
+            .find(|Step| ArmillaryCore::Workflow::StepPath(Step) == Path && Step.Attempt == Attempt)
+            .ok_or_else(|| Database("Reserved step missing"))
     }
-    pub async fn finishWorkflowStep(
+    pub async fn FinishWorkflowStep(
         &self,
-        session: &str,
-        job: &str,
-        node: &str,
-        attempt: u64,
-        result: &Result<Value>,
+        Session: &str,
+        Job: &str,
+        Node: &str,
+        Attempt: u64,
+        Result: &Result<Value>,
     ) -> Result<()> {
-        self.finishWorkflowStepWithRetry(session, job, node, attempt, result, None)
+        self.FinishWorkflowStepWithRetry(Session, Job, Node, Attempt, Result, None)
             .await
     }
-    pub(crate) async fn finishWorkflowStepWithRetry(
+    pub(crate) async fn FinishWorkflowStepWithRetry(
         &self,
-        session: &str,
-        job: &str,
-        node: &str,
-        attempt: u64,
-        result: &Result<Value>,
-        retry: Option<(
+        Session: &str,
+        Job: &str,
+        Node: &str,
+        Attempt: u64,
+        Result: &Result<Value>,
+        Retry: Option<(
             &ArmillaryCore::Workflow::NodeContext,
             &WorkflowRetryObservation,
         )>,
     ) -> Result<()> {
-        if let Ok(value) = result {
-            ArmillaryCore::Workflow::bounded(value)?;
+        if let Ok(Value) = Result {
+            ArmillaryCore::Workflow::Bounded(Value)?;
         }
-        let error = result
+        let Error = Result
             .as_ref()
             .err()
-            .map(|error| error.errorInfo(format!("{job}:{node}:{attempt}")));
-        let state = if result.is_ok() {
-            "completed"
-        } else if error
+            .map(|Error| Error.ErrorInfo(format!("{Job}:{Node}:{Attempt}")));
+        let State = if Result.is_ok() {
+            "Completed"
+        } else if Error
             .as_ref()
-            .is_some_and(|error| error.code == "workflow.waiting")
+            .is_some_and(|Error| Error.Code == "Workflow.Waiting")
         {
-            "waiting"
-        } else if error
+            "Waiting"
+        } else if Error
             .as_ref()
-            .is_some_and(|error| error.code == "workflow.interrupted")
+            .is_some_and(|Error| Error.Code == "Workflow.Interrupted")
         {
-            "interrupted"
+            "Interrupted"
         } else {
-            "failed"
+            "Failed"
         };
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let changed=sqlx::query("UPDATE WorkflowSteps SET State=?,Output=?,Error=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND Attempt=? AND State='running' AND EXISTS(SELECT 1 FROM Jobs WHERE Id=WorkflowSteps.JobId AND SessionId=?)").bind(state).bind(result.as_ref().ok().map(encode).transpose()?).bind(error.as_ref().map(encode).transpose()?).bind(job).bind(node).bind(attempt as i64).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
-        if changed != 1 {
-            return Err(Fault::new(
-                "workflow.checkpoint",
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Changed=sqlx::query("UPDATE WorkflowSteps SET State=?,Output=?,Error=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND Attempt=? AND State='Running' AND EXISTS(SELECT 1 FROM Jobs WHERE Id=WorkflowSteps.JobId AND SessionId=?)").bind(State).bind(Result.as_ref().ok().map(Encode).transpose()?).bind(Error.as_ref().map(Encode).transpose()?).bind(Job).bind(Node).bind(Attempt as i64).bind(Session).execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+        if Changed != 1 {
+            return Err(Fault::New(
+                "Workflow.Checkpoint",
                 "Step owner or attempt changed",
             ));
         }
-        sqlx::query("UPDATE WorkflowActivities SET State='interrupted',UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND State='running'").bind(job).bind(node).execute(&mut **transaction).await.map_err(database)?;
-        if state != "waiting" {
-            Activities::expireApprovals(&mut transaction, Some(job), Some(node)).await?;
-            sqlx::query("UPDATE WorkflowWaits SET State='expired' WHERE JobId=? AND StepPath=? AND Kind='approval' AND State IN ('waiting','ready')").bind(job).bind(node).execute(&mut **transaction).await.map_err(database)?;
+        sqlx::query("UPDATE WorkflowActivities SET State='Interrupted',UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND State='Running'").bind(Job).bind(Node).execute(&mut **Transaction).await.map_err(Database)?;
+        if State != "Waiting" {
+            Activities::ExpireApprovals(&mut Transaction, Some(Job), Some(Node)).await?;
+            sqlx::query("UPDATE WorkflowWaits SET State='Expired' WHERE JobId=? AND StepPath=? AND Kind='Approval' AND State IN ('Waiting','Ready')").bind(Job).bind(Node).execute(&mut **Transaction).await.map_err(Database)?;
         }
-        if let Some((context, observation)) = retry {
-            crate::WorkflowRetries::schedule(&mut transaction, context, observation).await?;
+        if let Some((Context, Observation)) = Retry {
+            crate::WorkflowRetries::Schedule(&mut Transaction, Context, Observation).await?;
         }
-        event(&mut transaction, session, job, node, attempt).await?;
-        transaction.commit().await.map_err(database)?;
+        Event(&mut Transaction, Session, Job, Node, Attempt).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
     /// Settles every running step of one Job as interrupted in one
@@ -262,96 +262,96 @@ impl Store {
     /// running activities become interrupted, its open approvals expire and
     /// its step event is appended. A dispatched effect without a result keeps
     /// its activity record and still requires reconciliation.
-    pub async fn interruptWorkflowSteps(
+    pub async fn InterruptWorkflowSteps(
         &self,
-        session: &str,
-        job: &str,
-        reason: &str,
+        Session: &str,
+        Job: &str,
+        Reason: &str,
     ) -> Result<Vec<WorkflowStepRun>> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let owned: bool =
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Owned: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs WHERE Id=? AND SessionId=?)")
-                .bind(job)
-                .bind(session)
-                .fetch_one(&mut **transaction)
+                .bind(Job)
+                .bind(Session)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        if !owned {
-            return Err(Fault::new("job.notFound", "Job does not exist"));
+                .map_err(Database)?;
+        if !Owned {
+            return Err(Fault::New("Job.NotFound", "Job does not exist"));
         }
-        let running: Vec<(String, i64)> = sqlx::query_as("SELECT StepPath,Attempt FROM WorkflowSteps WHERE JobId=? AND State='running' ORDER BY StepPath,Attempt")
-            .bind(job).fetch_all(&mut **transaction).await.map_err(database)?;
-        let mut interrupted = Vec::with_capacity(running.len());
-        for (path, attempt) in running {
-            let error = Fault::new("workflow.interrupted", reason)
-                .errorInfo(format!("{job}:{path}:{attempt}"));
-            sqlx::query("UPDATE WorkflowSteps SET State='interrupted',Output=NULL,Error=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND Attempt=?").bind(encode(&error)?).bind(job).bind(&path).bind(attempt).execute(&mut **transaction).await.map_err(database)?;
-            sqlx::query("UPDATE WorkflowActivities SET State='interrupted',UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND State='running'").bind(job).bind(&path).execute(&mut **transaction).await.map_err(database)?;
-            Activities::expireApprovals(&mut transaction, Some(job), Some(&path)).await?;
-            event(&mut transaction, session, job, &path, attempt as u64).await?;
-            let row = sqlx::query(
+        let Running: Vec<(String, i64)> = sqlx::query_as("SELECT StepPath,Attempt FROM WorkflowSteps WHERE JobId=? AND State='Running' ORDER BY StepPath,Attempt")
+            .bind(Job).fetch_all(&mut **Transaction).await.map_err(Database)?;
+        let mut Interrupted = Vec::with_capacity(Running.len());
+        for (Path, Attempt) in Running {
+            let Error = Fault::New("Workflow.Interrupted", Reason)
+                .ErrorInfo(format!("{Job}:{Path}:{Attempt}"));
+            sqlx::query("UPDATE WorkflowSteps SET State='Interrupted',Output=NULL,Error=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND Attempt=?").bind(Encode(&Error)?).bind(Job).bind(&Path).bind(Attempt).execute(&mut **Transaction).await.map_err(Database)?;
+            sqlx::query("UPDATE WorkflowActivities SET State='Interrupted',UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND State='Running'").bind(Job).bind(&Path).execute(&mut **Transaction).await.map_err(Database)?;
+            Activities::ExpireApprovals(&mut Transaction, Some(Job), Some(&Path)).await?;
+            Event(&mut Transaction, Session, Job, &Path, Attempt as u64).await?;
+            let Row = sqlx::query(
                 "SELECT * FROM WorkflowSteps WHERE JobId=? AND StepPath=? AND Attempt=?",
             )
-            .bind(job)
-            .bind(&path)
-            .bind(attempt)
-            .fetch_one(&mut **transaction)
+            .bind(Job)
+            .bind(&Path)
+            .bind(Attempt)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-            interrupted.push(step(&row)?);
+            .map_err(Database)?;
+            Interrupted.push(Step(&Row)?);
         }
-        transaction.commit().await.map_err(database)?;
-        Ok(interrupted)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Interrupted)
     }
-    pub async fn recoverWorkflowSteps(&self) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        Activities::expireApprovals(&mut transaction, None, None).await?;
-        sqlx::query("UPDATE WorkflowActivities SET State='interrupted',UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE State='running'").execute(&mut **transaction).await.map_err(database)?;
-        let rows=sqlx::query("SELECT w.*,j.SessionId FROM WorkflowSteps w JOIN Jobs j ON j.Id=w.JobId WHERE w.State='running'").fetch_all(&mut **transaction).await.map_err(database)?;
-        for row in rows {
-            let job: String = row.get("JobId");
-            let session: String = row.get("SessionId");
-            let node: String = row.get("StepPath");
-            let attempt: i64 = row.get("Attempt");
-            let error = Fault::new(
-                "workflow.interrupted",
+    pub async fn RecoverWorkflowSteps(&self) -> Result<()> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        Activities::ExpireApprovals(&mut Transaction, None, None).await?;
+        sqlx::query("UPDATE WorkflowActivities SET State='Interrupted',UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE State='Running'").execute(&mut **Transaction).await.map_err(Database)?;
+        let Rows=sqlx::query("SELECT w.*,j.SessionId FROM WorkflowSteps w JOIN Jobs j ON j.Id=w.JobId WHERE w.State='Running'").fetch_all(&mut **Transaction).await.map_err(Database)?;
+        for Row in Rows {
+            let Job: String = Row.get("JobId");
+            let Session: String = Row.get("SessionId");
+            let Node: String = Row.get("StepPath");
+            let Attempt: i64 = Row.get("Attempt");
+            let Error = Fault::New(
+                "Workflow.Interrupted",
                 "Host stopped before the step result was committed",
             )
-            .errorInfo(format!("{job}:{node}:{attempt}"));
-            sqlx::query("UPDATE WorkflowSteps SET State='interrupted',Error=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND Attempt=?").bind(encode(&error)?).bind(&job).bind(&node).bind(attempt).execute(&mut **transaction).await.map_err(database)?;
-            event(&mut transaction, &session, &job, &node, attempt as u64).await?;
+            .ErrorInfo(format!("{Job}:{Node}:{Attempt}"));
+            sqlx::query("UPDATE WorkflowSteps SET State='Interrupted',Error=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND Attempt=?").bind(Encode(&Error)?).bind(&Job).bind(&Node).bind(Attempt).execute(&mut **Transaction).await.map_err(Database)?;
+            Event(&mut Transaction, &Session, &Job, &Node, Attempt as u64).await?;
         }
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    pub async fn queueWorkflowResume(
+    pub async fn QueueWorkflowResume(
         &self,
-        session: &str,
-        job: &str,
-        maxActive: u64,
+        Session: &str,
+        Job: &str,
+        MaxActive: u64,
     ) -> Result<JobView> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let active:i64=sqlx::query_scalar("SELECT count(*) FROM Jobs WHERE SessionId=? AND State IN ('queued','running','waiting','reconcileRequired')").bind(session).fetch_one(&mut **transaction).await.map_err(database)?;
-        if active as u64 >= maxActive {
-            return Err(Fault::new("job.capacity", "Session job capacity reached"));
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Active:i64=sqlx::query_scalar("SELECT count(*) FROM Jobs WHERE SessionId=? AND State IN ('Queued','Running','Waiting','ReconcileRequired')").bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if Active as u64 >= MaxActive {
+            return Err(Fault::New("Job.Capacity", "Session job capacity reached"));
         }
-        let changed=sqlx::query("UPDATE Jobs SET State='queued',Error=NULL,Outcome=NULL,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=? AND SessionId=? AND ExecutionClass='Workflow' AND State IN ('interrupted','failed') AND CancelRequested=0 AND EXISTS(SELECT 1 FROM Sessions WHERE Id=Jobs.SessionId AND State='active') AND EXISTS(SELECT 1 FROM Runs WHERE Id=Jobs.RunId AND State IN ('completed','interrupted')) AND NOT EXISTS(SELECT 1 FROM WorkflowSteps WHERE JobId=Jobs.Id AND State='running') AND NOT EXISTS(SELECT 1 FROM UnresolvedToolAttempts WHERE OwnerKind='workflow' AND OwnerId=Jobs.Id)").bind(job).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
-        if changed != 1 {
-            return Err(Fault::new(
-                "workflow.resumeState",
+        let Changed=sqlx::query("UPDATE Jobs SET State='Queued',Error=NULL,Outcome=NULL,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=? AND SessionId=? AND ExecutionClass='Workflow' AND State IN ('Interrupted','Failed') AND CancelRequested=0 AND EXISTS(SELECT 1 FROM Sessions WHERE Id=Jobs.SessionId AND State='Active') AND EXISTS(SELECT 1 FROM Runs WHERE Id=Jobs.RunId AND State IN ('Completed','Interrupted')) AND NOT EXISTS(SELECT 1 FROM WorkflowSteps WHERE JobId=Jobs.Id AND State='Running') AND NOT EXISTS(SELECT 1 FROM UnresolvedToolAttempts WHERE OwnerKind='Workflow' AND OwnerId=Jobs.Id)").bind(Job).bind(Session).execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+        if Changed != 1 {
+            return Err(Fault::New(
+                "Workflow.ResumeState",
                 "Workflow cannot be resumed in its current owner or execution state",
             ));
         }
-        eventTransaction(
-            &mut transaction,
-            session,
+        EventTransaction(
+            &mut Transaction,
+            Session,
             None,
             None,
-            "extension.job.resumed",
-            json!({"jobId":job}),
+            "Extension.Job.Resumed",
+            json!({"JobId":Job}),
         )
         .await?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.job(session, job).await
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Job(Session, Job).await
     }
 }

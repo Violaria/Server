@@ -1,33 +1,102 @@
 {
-  "id": "workspace.language.observe",
-  "revision": 1,
-  "version": "1.0.0",
-  "inputSchema": {
+  "Id": "Workspace.Language.Observe",
+  "Revision": 1,
+  "Version": "1.0.0",
+  "InputSchema": {
     "type": "object",
     "properties": {
-      "path": {"type":"string","minLength":1,"maxLength":4096},
-      "kind": {"enum":["hover","definition","documentSymbols"]},
-      "line": {"type":"integer","minimum":0,"maximum":2147483647},
-      "character": {"type":"integer","minimum":0,"maximum":2147483647}
+      "Path": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "Kind": {
+        "enum": [
+          "Hover",
+          "Definition",
+          "DocumentSymbols"
+        ]
+      },
+      "Line": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "Character": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      }
     },
-    "required": ["path","kind"],
+    "required": [
+      "Path",
+      "Kind"
+    ],
     "additionalProperties": false,
     "oneOf": [
-      {"properties":{"kind":{"enum":["hover","definition"]}},"required":["line","character"]},
-      {"properties":{"kind":{"const":"documentSymbols"}},"not":{"anyOf":[{"required":["line"]},{"required":["character"]}]}}
+      {
+        "properties": {
+          "Kind": {
+            "enum": [
+              "Hover",
+              "Definition"
+            ]
+          }
+        },
+        "required": [
+          "Line",
+          "Character"
+        ]
+      },
+      {
+        "properties": {
+          "Kind": {
+            "const": "DocumentSymbols"
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "Line"
+              ]
+            },
+            {
+              "required": [
+                "Character"
+              ]
+            }
+          ]
+        }
+      }
     ]
   },
-  "outputSchema": {
+  "OutputSchema": {
     "type": "object",
     "properties": {
-      "path": {"type":"string"},
-      "kind": {"enum":["hover","definition","documentSymbols"]},
-      "result": {}
+      "Path": {
+        "type": "string"
+      },
+      "Kind": {
+        "enum": [
+          "Hover",
+          "Definition",
+          "DocumentSymbols"
+        ]
+      },
+      "Result": {}
     },
-    "required": ["path","kind","result"],
+    "required": [
+      "Path",
+      "Kind",
+      "Result"
+    ],
     "additionalProperties": false
   },
-  "parametersSchema": {"type":"object","additionalProperties":false},
-  "streaming": false,
-  "sideEffect": "none"
+  "ParametersSchema": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "Streaming": false,
+  "SideEffect": "None"
 }

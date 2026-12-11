@@ -1,368 +1,418 @@
 //! Versioned Model Gateway Core configuration. No transport, secret loading or live selection.
 use super::*;
 use ArmillaryCore::Gateway::{
-    GatewayConfigurationStore, configurationIdentity, invalid, Kinds, validateConfiguration,
+    ConfigurationIdentity, GatewayConfigurationStore, Invalid, Kinds, ValidateConfiguration,
 };
 
-pub(super) async fn config(
-    transaction: &mut Transaction<'_, Sqlite>,
-    kind: &str,
-    reference: &VersionRef,
+pub(super) async fn Config(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Kind: &str,
+    Reference: &VersionRef,
 ) -> Result<GatewayConfiguration> {
-    let body: Option<String> = sqlx::query_scalar(
+    // A reference by ID names the newest revision.
+    if !Reference.Resolved() {
+        return Latest(Transaction, Kind, &Reference.Id).await;
+    }
+    let Body: Option<String> = sqlx::query_scalar(
         "SELECT Body FROM GatewayConfigVersions WHERE Kind=? AND Id=? AND Revision=?",
     )
-    .bind(kind)
-    .bind(&reference.id)
-    .bind(i64::try_from(reference.revision).map_err(database)?)
-    .fetch_optional(&mut **transaction)
+    .bind(Kind)
+    .bind(&Reference.Id)
+    .bind(i64::try_from(Reference.Revision).map_err(Database)?)
+    .fetch_optional(&mut **Transaction)
     .await
-    .map_err(database)?;
-    decode(&body.ok_or_else(|| {
-        Fault::new(
-            "gateway.configMissing",
+    .map_err(Database)?;
+    Decode(&Body.ok_or_else(|| {
+        Fault::New(
+            "Gateway.ConfigMissing",
             "Gateway configuration revision does not exist",
         )
     })?)
 }
 
-pub(super) async fn latest(
-    transaction: &mut Transaction<'_, Sqlite>,
-    kind: &str,
-    id: &str,
+pub(super) async fn Latest(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Kind: &str,
+    Id: &str,
 ) -> Result<GatewayConfiguration> {
-    let body: Option<String> = sqlx::query_scalar("SELECT v.Body FROM GatewayConfigHeads h JOIN GatewayConfigVersions v USING(Kind,Id,Revision) WHERE h.Kind=? AND h.Id=?")
-        .bind(kind).bind(id).fetch_optional(&mut **transaction).await.map_err(database)?;
-    decode(&body.ok_or_else(|| {
-        Fault::new(
-            "gateway.configMissing",
+    let Body: Option<String> = sqlx::query_scalar("SELECT v.Body FROM GatewayConfigHeads h JOIN GatewayConfigVersions v USING(Kind,Id,Revision) WHERE h.Kind=? AND h.Id=?")
+        .bind(Kind).bind(Id).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+    Decode(&Body.ok_or_else(|| {
+        Fault::New(
+            "Gateway.ConfigMissing",
             "Gateway configuration does not exist",
         )
     })?)
 }
 
-pub(super) async fn existing(
-    transaction: &mut Transaction<'_, Sqlite>,
-    kind: &str,
-    reference: &VersionRef,
+pub(super) async fn Existing(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Kind: &str,
+    Reference: &VersionRef,
 ) -> Result<Value> {
-    let body: Option<String> =
+    // A reference by ID names the newest revision of a configuration that is not deleted.
+    let Body: Option<String> = if Reference.Resolved() {
         sqlx::query_scalar("SELECT Body FROM Configs WHERE Kind=? AND Id=? AND Revision=?")
-            .bind(kind)
-            .bind(&reference.id)
-            .bind(i64::try_from(reference.revision).map_err(database)?)
-            .fetch_optional(&mut **transaction)
+            .bind(Kind)
+            .bind(&Reference.Id)
+            .bind(i64::try_from(Reference.Revision).map_err(Database)?)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    decode(&body.ok_or_else(|| {
-        Fault::new(
-            "gateway.targetMissing",
+            .map_err(Database)?
+    } else {
+        let Query = format!(
+            "SELECT c.Body FROM Configs c WHERE c.Kind=? AND c.Id=? AND NOT {} ORDER BY c.Revision DESC LIMIT 1",
+            ConfigurationRemoval::DeletedCondition
+        );
+        sqlx::query_scalar(&Query)
+            .bind(Kind)
+            .bind(&Reference.Id)
+            .fetch_optional(&mut **Transaction)
+            .await
+            .map_err(Database)?
+    };
+    Decode(&Body.ok_or_else(|| {
+        Fault::New(
+            "Gateway.TargetMissing",
             "Referenced instance or binding does not exist",
         )
     })?)
 }
 
-async fn references(
-    transaction: &mut Transaction<'_, Sqlite>,
-    value: &GatewayConfiguration,
+async fn References(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Value: &GatewayConfiguration,
 ) -> Result<()> {
-    match value {
-        GatewayConfiguration::Routes(entry) => {
-            config(transaction, Kinds::POLICIES, &entry.value.policy).await?;
-            for target in &entry.value.candidates {
-                let (kind, reference) = ArmillaryCore::Gateway::targetReference(&target.target);
-                let binding = existing(transaction, kind, reference).await?;
-                if let GatewayTargetRef::Capability(target) = &target.target
-                    && binding["capability"] != json!(target.capability)
+    match Value {
+        GatewayConfiguration::Routes(Entry) => {
+            Config(Transaction, Kinds::Policies, &Entry.Value.Policy).await?;
+            for Target in &Entry.Value.Candidates {
+                let (Kind, Reference) = ArmillaryCore::Gateway::TargetReference(&Target.Target);
+                let Binding = Existing(Transaction, Kind, Reference).await?;
+                if let GatewayTargetRef::Capability(Target) = &Target.Target
+                    && Binding["Capability"]["Id"] != Target.Capability.Id.as_str()
                 {
-                    return Err(invalid("Capability target disagrees with its binding"));
+                    return Err(Invalid("Capability target disagrees with its binding"));
                 }
             }
         }
-        GatewayConfiguration::Consumers(entry) => {
-            config(transaction, Kinds::ROUTES, &entry.value.route).await?;
+        GatewayConfiguration::Consumers(Entry) => {
+            Config(Transaction, Kinds::Routes, &Entry.Value.Route).await?;
         }
-        GatewayConfiguration::InstancePolicies(entry) => {
-            existing(transaction, "instances", &entry.value.instance).await?;
-            if let Some(group) = &entry.value.quotaGroup {
-                config(transaction, Kinds::QUOTAS, group).await?;
+        GatewayConfiguration::InstancePolicies(Entry) => {
+            Existing(Transaction, "Instances", &Entry.Value.Instance).await?;
+            if let Some(Group) = &Entry.Value.QuotaGroup {
+                Config(Transaction, Kinds::Quotas, Group).await?;
             }
         }
-        GatewayConfiguration::Prices(entry) => {
-            existing(transaction, "instances", &entry.value.instance).await?;
+        GatewayConfiguration::Prices(Entry) => {
+            Existing(Transaction, "Instances", &Entry.Value.Instance).await?;
         }
         _ => {}
     }
     Ok(())
 }
 
-async fn reserveNames(
-    transaction: &mut Transaction<'_, Sqlite>,
-    value: &GatewayConfiguration,
+async fn ReserveNames(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Value: &GatewayConfiguration,
 ) -> Result<()> {
-    match value {
-        GatewayConfiguration::Routes(entry) => {
-            for name in std::iter::once(&entry.value.id).chain(entry.value.aliases.iter()) {
-                let owner: Option<String> =
+    match Value {
+        GatewayConfiguration::Routes(Entry) => {
+            for Name in std::iter::once(&Entry.Value.Id).chain(Entry.Value.Aliases.iter()) {
+                let Owner: Option<String> =
                     sqlx::query_scalar("SELECT RouteId FROM GatewayRouteNames WHERE Name=?")
-                        .bind(name)
-                        .fetch_optional(&mut **transaction)
+                        .bind(Name)
+                        .fetch_optional(&mut **Transaction)
                         .await
-                        .map_err(database)?;
-                if owner.as_deref().is_some_and(|id| id != entry.value.id) {
-                    return Err(Fault::new(
-                        "gateway.nameConflict",
+                        .map_err(Database)?;
+                if Owner.as_deref().is_some_and(|Id| Id != Entry.Value.Id) {
+                    return Err(Fault::New(
+                        "Gateway.NameConflict",
                         "Route ID or alias belongs to another route",
                     ));
                 }
                 sqlx::query("INSERT OR IGNORE INTO GatewayRouteNames(Name,RouteId) VALUES(?,?)")
-                    .bind(name)
-                    .bind(&entry.value.id)
-                    .execute(&mut **transaction)
+                    .bind(Name)
+                    .bind(&Entry.Value.Id)
+                    .execute(&mut **Transaction)
                     .await
-                    .map_err(database)?;
+                    .map_err(Database)?;
             }
         }
-        GatewayConfiguration::Consumers(entry) => {
-            let conflict: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM GatewayConsumers WHERE (Consumer=? AND ConfigId!=?) OR (ConfigId=? AND Consumer!=?)")
-                .bind(&entry.value.consumer).bind(&entry.value.id).bind(&entry.value.id).bind(&entry.value.consumer)
-                .fetch_one(&mut **transaction).await.map_err(database)?;
-            if conflict != 0 {
-                return Err(Fault::new(
-                    "gateway.consumerConflict",
+        GatewayConfiguration::Consumers(Entry) => {
+            let Conflict: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM GatewayConsumers WHERE (Consumer=? AND ConfigId!=?) OR (ConfigId=? AND Consumer!=?)")
+                .bind(&Entry.Value.Consumer).bind(&Entry.Value.Id).bind(&Entry.Value.Id).bind(&Entry.Value.Consumer)
+                .fetch_one(&mut **Transaction).await.map_err(Database)?;
+            if Conflict != 0 {
+                return Err(Fault::New(
+                    "Gateway.ConsumerConflict",
                     "Consumer identity is already bound or changed",
                 ));
             }
             sqlx::query("INSERT OR IGNORE INTO GatewayConsumers(Consumer,ConfigId) VALUES(?,?)")
-                .bind(&entry.value.consumer)
-                .bind(&entry.value.id)
-                .execute(&mut **transaction)
+                .bind(&Entry.Value.Consumer)
+                .bind(&Entry.Value.Id)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         }
-        GatewayConfiguration::InstancePolicies(entry) => {
-            // A policy belongs to one instance and follows it to newer revisions; an instance has one policy.
-            let instance = &entry.value.instance;
-            let conflict: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM GatewayInstances WHERE (InstanceId=? AND ConfigId!=?) OR (ConfigId=? AND (InstanceId!=? OR InstanceRevision>?))")
-                .bind(&instance.id).bind(&entry.value.id).bind(&entry.value.id).bind(&instance.id).bind(instance.revision as i64)
-                .fetch_one(&mut **transaction).await.map_err(database)?;
-            if conflict != 0 {
-                return Err(Fault::new(
-                    "gateway.instanceConflict",
-                    "Instance has another policy, or the policy names another instance or an older revision",
+        GatewayConfiguration::InstancePolicies(Entry) => {
+            // A policy belongs to one instance by ID; an instance has one policy.
+            let Instance = &Entry.Value.Instance;
+            let Conflict: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM GatewayInstances WHERE (InstanceId=? AND ConfigId!=?) OR (ConfigId=? AND InstanceId!=?)")
+                .bind(&Instance.Id).bind(&Entry.Value.Id).bind(&Entry.Value.Id).bind(&Instance.Id)
+                .fetch_one(&mut **Transaction).await.map_err(Database)?;
+            if Conflict != 0 {
+                return Err(Fault::New(
+                    "Gateway.InstanceConflict",
+                    "Instance has another policy, or the policy names another instance",
                 ));
             }
-            sqlx::query("INSERT INTO GatewayInstances(InstanceId,InstanceRevision,ConfigId) VALUES(?,?,?) ON CONFLICT(ConfigId) DO UPDATE SET InstanceRevision=excluded.InstanceRevision")
-                .bind(&instance.id).bind(instance.revision as i64).bind(&entry.value.id).execute(&mut **transaction).await.map_err(database)?;
+            sqlx::query("INSERT OR IGNORE INTO GatewayInstances(InstanceId,ConfigId) VALUES(?,?)")
+                .bind(&Instance.Id)
+                .bind(&Entry.Value.Id)
+                .execute(&mut **Transaction)
+                .await
+                .map_err(Database)?;
         }
         _ => {}
     }
     Ok(())
 }
 
+impl Store {
+    /// A gateway configuration with the resolved revision written into each reference.
+    pub async fn PinnedGateway(&self, Value: GatewayConfiguration) -> Result<GatewayConfiguration> {
+        let Kind = ConfigurationIdentity(&Value).0;
+        let mut Body = serde_json::to_value(&Value).map_err(Database)?;
+        self.PinReferences(Kind, &mut Body).await?;
+        serde_json::from_value(Body).map_err(Database)
+    }
+    /// A gateway configuration as it is stored: references by ID, each naming a configuration that exists.
+    async fn NormalizedGateway(
+        &self,
+        Value: &GatewayConfiguration,
+    ) -> Result<GatewayConfiguration> {
+        let Kind = ConfigurationIdentity(Value).0;
+        let mut Body = serde_json::to_value(Value).map_err(Database)?;
+        self.NormalizeReferences(Kind, &mut Body).await?;
+        serde_json::from_value(Body).map_err(Database)
+    }
+}
+
 #[async_trait]
 impl GatewayConfigurationStore for Store {
-    async fn publishGatewayConfiguration(
+    async fn PublishGatewayConfiguration(
         &self,
-        request: &GatewayPublishRequest,
+        Request: &GatewayPublishRequest,
     ) -> Result<GatewayConfiguration> {
-        ValidateDocument("GatewayPublishRequest", &json!(request)).map_err(invalid)?;
-        validateConfiguration(&request.configuration)?;
-        let canonical = encode(request)?;
-        if canonical.len() > crate::Limits::GATEWAY_CONFIGURATION_BYTES {
-            return Err(invalid(format!(
+        ValidateDocument("GatewayPublishRequest", &json!(Request)).map_err(Invalid)?;
+        // A replayed operation compares with the request as it was sent.
+        let Canonical = Encode(Request)?;
+        let mut Request = Request.clone();
+        Request.Configuration = self.NormalizedGateway(&Request.Configuration).await?;
+        let Request = &Request;
+        ValidateConfiguration(&Request.Configuration)?;
+        if Canonical.len() > crate::Limits::GatewayConfigurationBytes {
+            return Err(Invalid(format!(
                 "Gateway configuration exceeds {}",
-                ArmillaryCore::Limits::byteSize(crate::Limits::GATEWAY_CONFIGURATION_BYTES)
+                ArmillaryCore::Limits::ByteSize(crate::Limits::GatewayConfigurationBytes)
             )));
         }
-        let (kind, id, revision) = configurationIdentity(&request.configuration);
-        if Some(revision) != request.expectedRevision.checked_add(1) {
-            return Err(Fault::new(
-                "gateway.revisionConflict",
+        let (Kind, Id, Revision) = ConfigurationIdentity(&Request.Configuration);
+        if Some(Revision) != Request.ExpectedRevision.checked_add(1) {
+            return Err(Fault::New(
+                "Gateway.RevisionConflict",
                 "Revision must follow the expected revision",
             ));
         }
         // Immediate transaction also serializes independent Store handles/processes.
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let prior =
+            .map_err(Database)?;
+        let Prior =
             sqlx::query("SELECT Request,Response FROM GatewayConfigOperations WHERE OperationId=?")
-                .bind(&request.operationId)
-                .fetch_optional(&mut **transaction)
+                .bind(&Request.OperationId)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        if let Some(prior) = prior {
-            if prior.get::<String, _>("Request") != canonical {
-                return Err(Fault::new(
-                    "gateway.operationConflict",
+                .map_err(Database)?;
+        if let Some(Prior) = Prior {
+            if Prior.get::<String, _>("Request") != Canonical {
+                return Err(Fault::New(
+                    "Gateway.OperationConflict",
                     "Operation ID was used for different content",
                 ));
             }
-            return decode(prior.get("Response"));
+            return Decode(Prior.get("Response"));
         }
-        let current: Option<i64> =
+        let Current: Option<i64> =
             sqlx::query_scalar("SELECT Revision FROM GatewayConfigHeads WHERE Kind=? AND Id=?")
-                .bind(kind)
-                .bind(id)
-                .fetch_optional(&mut **transaction)
+                .bind(Kind)
+                .bind(Id)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         // A configuration withdrawn with its instance continues its revisions.
-        let continued = match current {
-            Some(revision) => Some(revision),
-            None => ConfigurationRemoval::retiredGatewayRevision(&mut transaction, kind, id).await?,
+        let Continued = match Current {
+            Some(Revision) => Some(Revision),
+            None => {
+                ConfigurationRemoval::RetiredGatewayRevision(&mut Transaction, Kind, Id).await?
+            }
         };
-        if headRevision(continued) != request.expectedRevision {
-            return Err(Fault::new(
-                "gateway.revisionConflict",
+        if HeadRevision(Continued) != Request.ExpectedRevision {
+            return Err(Fault::New(
+                "Gateway.RevisionConflict",
                 "Gateway configuration has changed",
             ));
         }
-        if current.is_some()
-            && let GatewayConfiguration::Quotas(next) = &request.configuration
-            && let GatewayConfiguration::Quotas(prior) =
-                latest(&mut transaction, Kinds::QUOTAS, id).await?
-            && prior.value.scope != next.value.scope
+        if Current.is_some()
+            && let GatewayConfiguration::Quotas(Next) = &Request.Configuration
+            && let GatewayConfiguration::Quotas(Prior) =
+                Latest(&mut Transaction, Kinds::Quotas, Id).await?
+            && Prior.Value.Scope != Next.Value.Scope
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Quota scope identity is immutable across revisions",
             ));
         }
-        if current.is_some()
-            && let GatewayConfiguration::Prices(next) = &request.configuration
-            && let GatewayConfiguration::Prices(prior) =
-                latest(&mut transaction, Kinds::PRICES, id).await?
-            // A price stays with its instance and may follow it to a newer revision.
-            && (prior.value.instance.id != next.value.instance.id
-                || prior.value.instance.revision > next.value.instance.revision
-                || prior.value.model != next.value.model
-                || prior.value.metric != next.value.metric
-                || prior.value.unit != next.value.unit
-                || prior.value.currency != next.value.currency)
+        if Current.is_some()
+            && let GatewayConfiguration::Prices(Next) = &Request.Configuration
+            && let GatewayConfiguration::Prices(Prior) =
+                Latest(&mut Transaction, Kinds::Prices, Id).await?
+            // A price stays with its instance.
+            && (Prior.Value.Instance.Id != Next.Value.Instance.Id
+                || Prior.Value.Model != Next.Value.Model
+                || Prior.Value.Metric != Next.Value.Metric
+                || Prior.Value.Unit != Next.Value.Unit
+                || Prior.Value.Currency != Next.Value.Currency)
         {
-            return Err(invalid("Price identity is immutable across revisions"));
+            return Err(Invalid("Price identity is immutable across revisions"));
         }
-        references(&mut transaction, &request.configuration).await?;
-        reserveNames(&mut transaction, &request.configuration).await?;
-        let body = encode(&request.configuration)?;
+        References(&mut Transaction, &Request.Configuration).await?;
+        ReserveNames(&mut Transaction, &Request.Configuration).await?;
+        let Body = Encode(&Request.Configuration)?;
         sqlx::query("INSERT INTO GatewayConfigVersions(Kind,Id,Revision,Body) VALUES(?,?,?,?)")
-            .bind(kind)
-            .bind(id)
-            .bind(revision as i64)
-            .bind(&body)
-            .execute(&mut **transaction)
+            .bind(Kind)
+            .bind(Id)
+            .bind(Revision as i64)
+            .bind(&Body)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
         sqlx::query("INSERT INTO GatewayConfigHeads(Kind,Id,Revision) VALUES(?,?,?) ON CONFLICT(Kind,Id) DO UPDATE SET Revision=excluded.Revision")
-            .bind(kind).bind(id).bind(revision as i64).execute(&mut **transaction).await.map_err(database)?;
+            .bind(Kind).bind(Id).bind(Revision as i64).execute(&mut **Transaction).await.map_err(Database)?;
         sqlx::query(
             "INSERT INTO GatewayConfigOperations(OperationId,Request,Response) VALUES(?,?,?)",
         )
-        .bind(&request.operationId)
-        .bind(canonical)
-        .bind(body)
-        .execute(&mut **transaction)
+        .bind(&Request.OperationId)
+        .bind(Canonical)
+        .bind(Body)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(request.configuration.clone())
+        .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Request.Configuration.clone())
     }
 
-    async fn gatewayConfiguration(
+    async fn GatewayConfiguration(
         &self,
-        kind: &str,
-        reference: &VersionRef,
+        Kind: &str,
+        Reference: &VersionRef,
     ) -> Result<GatewayConfiguration> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        config(&mut transaction, kind, reference).await
+        let Reference = self.Exact(Kind, Reference).await?;
+        let Value = {
+            let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+            Config(&mut Transaction, Kind, &Reference).await?
+        };
+        self.PinnedGateway(Value).await
     }
 
-    async fn gatewayConfigurations(
+    async fn GatewayConfigurations(
         &self,
-        request: &GatewayConfigListRequest,
+        Request: &GatewayConfigListRequest,
     ) -> Result<GatewayConfigPage> {
-        ValidateDocument("GatewayConfigListRequest", &json!(request)).map_err(invalid)?;
-        let rows: Vec<String> = sqlx::query_scalar("SELECT v.Body FROM GatewayConfigHeads h JOIN GatewayConfigVersions v USING(Kind,Id,Revision) WHERE h.Kind=? AND h.Id>? ORDER BY h.Id LIMIT ?")
-            .bind(&request.kind).bind(afterIdentifier(request.afterId.as_deref()))
-            .bind((request.limit+1) as i64).fetch_all(&self.pool).await.map_err(database)?;
-        let more = rows.len() > request.limit as usize;
-        let items: Vec<GatewayConfiguration> = rows
+        ValidateDocument("GatewayConfigListRequest", &json!(Request)).map_err(Invalid)?;
+        let Rows: Vec<String> = sqlx::query_scalar("SELECT v.Body FROM GatewayConfigHeads h JOIN GatewayConfigVersions v USING(Kind,Id,Revision) WHERE h.Kind=? AND h.Id>? ORDER BY h.Id LIMIT ?")
+            .bind(&Request.Kind).bind(AfterIdentifier(Request.AfterId.as_deref()))
+            .bind((Request.Limit+1) as i64).fetch_all(&self.Pool).await.map_err(Database)?;
+        let More = Rows.len() > Request.Limit as usize;
+        let Items: Vec<GatewayConfiguration> = Rows
             .iter()
-            .take(request.limit as usize)
-            .map(|request| decode(request))
+            .take(Request.Limit as usize)
+            .map(|Request| Decode(Request))
             .collect::<Result<_>>()?;
-        let nextId = if more {
-            items
+        let NextId = if More {
+            Items
                 .last()
-                .map(|value| configurationIdentity(value).1.to_string())
+                .map(|Value| ConfigurationIdentity(Value).1.to_string())
         } else {
             None
         };
-        Ok(GatewayConfigPage { items, nextId })
+        Ok(GatewayConfigPage { Items, NextId })
     }
 
-    async fn gatewayRouteNamed(&self, name: &str) -> Result<GatewayRoute> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let id: Option<String> =
+    async fn GatewayRouteNamed(&self, Name: &str) -> Result<GatewayRoute> {
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Id: Option<String> =
             sqlx::query_scalar("SELECT RouteId FROM GatewayRouteNames WHERE Name=?")
-                .bind(name)
-                .fetch_optional(&mut *transaction)
+                .bind(Name)
+                .fetch_optional(&mut *Transaction)
                 .await
-                .map_err(database)?;
-        let id =
-            id.ok_or_else(|| Fault::new("gateway.routeUnknown", "Route name is not configured"))?;
-        let GatewayConfiguration::Routes(entry) =
-            latest(&mut transaction, Kinds::ROUTES, &id).await?
-        else {
-            return Err(database("Invalid route record"));
+                .map_err(Database)?;
+        let Id =
+            Id.ok_or_else(|| Fault::New("Gateway.RouteUnknown", "Route name is not configured"))?;
+        let Latest = Latest(&mut Transaction, Kinds::Routes, &Id).await?;
+        drop(Transaction);
+        let GatewayConfiguration::Routes(Entry) = self.PinnedGateway(Latest).await? else {
+            return Err(Database("Invalid route record"));
         };
-        if name != entry.value.id && !entry.value.aliases.iter().any(|value| value == name) {
-            return Err(Fault::new(
-                "gateway.aliasRetired",
+        if Name != Entry.Value.Id && !Entry.Value.Aliases.iter().any(|Value| Value == Name) {
+            return Err(Fault::New(
+                "Gateway.AliasRetired",
                 "Route alias is retired and cannot be reused",
             ));
         }
-        Ok(entry.value)
+        Ok(Entry.Value)
     }
 
-    async fn gatewayConsumer(&self, consumer: &str) -> Result<Option<GatewayConsumerBinding>> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let id: Option<String> =
+    async fn GatewayConsumer(&self, Consumer: &str) -> Result<Option<GatewayConsumerBinding>> {
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Id: Option<String> =
             sqlx::query_scalar("SELECT ConfigId FROM GatewayConsumers WHERE Consumer=?")
-                .bind(consumer)
-                .fetch_optional(&mut *transaction)
+                .bind(Consumer)
+                .fetch_optional(&mut *Transaction)
                 .await
-                .map_err(database)?;
-        let Some(id) = id else { return Ok(None) };
-        let GatewayConfiguration::Consumers(entry) =
-            latest(&mut transaction, Kinds::CONSUMERS, &id).await?
-        else {
-            return Err(database("Invalid consumer record"));
+                .map_err(Database)?;
+        let Some(Id) = Id else { return Ok(None) };
+        let Latest = Latest(&mut Transaction, Kinds::Consumers, &Id).await?;
+        drop(Transaction);
+        let GatewayConfiguration::Consumers(Entry) = self.PinnedGateway(Latest).await? else {
+            return Err(Database("Invalid consumer record"));
         };
-        Ok(Some(entry.value))
+        Ok(Some(Entry.Value))
     }
 
-    async fn gatewayInstancePolicy(
+    async fn GatewayInstancePolicy(
         &self,
-        instance: &VersionRef,
+        Instance: &VersionRef,
     ) -> Result<Option<GatewayInstancePolicy>> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let id: Option<String> = sqlx::query_scalar(
-            "SELECT ConfigId FROM GatewayInstances WHERE InstanceId=? ORDER BY InstanceRevision DESC LIMIT 1",
-        )
-        .bind(&instance.id)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(database)?;
-        let Some(id) = id else { return Ok(None) };
-        let GatewayConfiguration::InstancePolicies(entry) =
-            latest(&mut transaction, Kinds::INSTANCE_POLICIES, &id).await?
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Id: Option<String> =
+            sqlx::query_scalar("SELECT ConfigId FROM GatewayInstances WHERE InstanceId=?")
+                .bind(&Instance.Id)
+                .fetch_optional(&mut *Transaction)
+                .await
+                .map_err(Database)?;
+        let Some(Id) = Id else { return Ok(None) };
+        let Latest = Latest(&mut Transaction, Kinds::InstancePolicies, &Id).await?;
+        drop(Transaction);
+        let GatewayConfiguration::InstancePolicies(Entry) = self.PinnedGateway(Latest).await?
         else {
-            return Err(database("Invalid instance policy record"));
+            return Err(Database("Invalid instance policy record"));
         };
-        Ok(Some(entry.value))
+        Ok(Some(Entry.Value))
     }
 }

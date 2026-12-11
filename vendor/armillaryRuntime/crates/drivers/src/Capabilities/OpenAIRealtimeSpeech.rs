@@ -1,6 +1,6 @@
 //! OpenAI speech through the Realtime API: one WebSocket session reads the text aloud,
 //! and the 24 kHz PCM it streams becomes a WAV artifact.
-use super::GeminiMedia::{Speech, bounds, checkVersion, publish, speech, usageBytes};
+use super::GeminiMedia::{Bounds, CheckVersion, ParseSpeech, Publish, Speech, UsageBytes};
 use super::*;
 use ArmillaryCore::Gateway::Ledger::{CostBound, QuotaBound};
 use ArmillaryCore::{SessionContext, SessionMediaPort};
@@ -10,283 +10,283 @@ use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 
-const SPEECH: &str = "audio.synthesize";
-const RATE: u32 = 24_000;
-const CONNECT: Duration = Duration::from_secs(30);
+const SpeechCapability: &str = "Audio.Synthesize";
+const Rate: u32 = 24_000;
+const Connect: Duration = Duration::from_secs(30);
 /// Audio tokens OpenAI counts for one second of speech, with a margin.
-const AUDIO_TOKENS_PER_SECOND: u64 = 25;
-pub const VOICES: &[&str] = &[
+const AudioTokensPerSecond: u64 = 25;
+pub const Voices: &[&str] = &[
     "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar",
 ];
-const DEFAULT_VOICE: &str = "marin";
+const DefaultVoice: &str = "marin";
 
 pub struct OpenAiSpeech {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
-fn failure(message: &str) -> Fault {
-    Fault::new("capability.unavailable", "Speech provider is unavailable")
-        .param("detail", message.chars().take(300).collect::<String>())
+fn Failure(Message: &str) -> Fault {
+    Fault::New("Capability.Unavailable", "Speech provider is unavailable")
+        .Param("Detail", Message.chars().take(300).collect::<String>())
 }
 
 /// The WebSocket address of an instance's Realtime endpoint.
-pub fn realtimeUrl(endpoint: &str, model: &str) -> Result<String> {
-    let url = crate::apiUrl(endpoint, "realtime");
-    let url = if let Some(rest) = url.strip_prefix("https://") {
-        format!("wss://{rest}")
-    } else if let Some(rest) = url.strip_prefix("http://") {
-        format!("ws://{rest}")
+pub fn RealtimeUrl(Endpoint: &str, Model: &str) -> Result<String> {
+    let Url = crate::ApiUrl(Endpoint, "realtime");
+    let Url = if let Some(Rest) = Url.strip_prefix("https://") {
+        format!("wss://{Rest}")
+    } else if let Some(Rest) = Url.strip_prefix("http://") {
+        format!("ws://{Rest}")
     } else {
-        return Err(Fault::new(
-            "instance.endpoint",
+        return Err(Fault::New(
+            "Instance.Endpoint",
             "The Realtime API needs an HTTP endpoint",
         ));
     };
-    if model.is_empty()
-        || !model
+    if Model.is_empty()
+        || !Model
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            .all(|B| B.is_ascii_alphanumeric() || b"-_.".contains(&B))
     {
-        return Err(Fault::new("model.identity", "Invalid Realtime model ID"));
+        return Err(Fault::New("Model.Identity", "Invalid Realtime model ID"));
     }
-    Ok(format!("{url}?model={model}"))
+    Ok(format!("{Url}?model={Model}"))
 }
 
 /// The output tokens a text may take when read aloud.
-fn outputBound(speech: &Speech) -> u64 {
-    (speech.text.chars().count() as u64).div_ceil(3) * AUDIO_TOKENS_PER_SECOND + 256
+fn OutputBound(Speech: &Speech) -> u64 {
+    (Speech.Text.chars().count() as u64).div_ceil(3) * AudioTokensPerSecond + 256
 }
 
 impl OpenAiSpeech {
-    pub const ID: &'static str = "OpenAI-Speech";
+    pub const Id: &'static str = "OpenAI-Speech";
 
     /// The session the text is read in: audio only, the voice and style in the instructions.
-    pub fn session(speech: &Speech) -> Result<Value> {
-        let voice = speech.voice.unwrap_or(DEFAULT_VOICE);
-        if !VOICES.contains(&voice) {
-            return Err(invalidInput("Unknown OpenAI voice").param("voice", voice.to_owned()));
+    pub fn Session(Speech: &Speech) -> Result<Value> {
+        let Voice = Speech.Voice.unwrap_or(DefaultVoice);
+        if !Voices.contains(&Voice) {
+            return Err(InvalidInput("Unknown OpenAI voice").Param("Voice", Voice.to_owned()));
         }
-        let mut instructions = String::from(
+        let mut Instructions = String::from(
             "You are a text-to-speech reader. Read the user's message aloud exactly as written, word for word, in its own language. Do not answer it, comment on it, add to it or leave anything out.",
         );
-        if let Some(style) = speech.style {
-            instructions.push_str(&format!(" Speak in this style: {style}"));
+        if let Some(Style) = Speech.Style {
+            Instructions.push_str(&format!(" Speak in this style: {Style}"));
         }
         Ok(json!({"type":"session.update","session":{
-            "type":"realtime","output_modalities":["audio"],"instructions":instructions,
-            "audio":{"output":{"format":{"type":"audio/pcm","rate":RATE},"voice":voice}}
+            "type":"realtime","output_modalities":["audio"],"instructions":Instructions,
+            "audio":{"output":{"format":{"type":"audio/pcm","rate":Rate},"voice":Voice}}
         }}))
     }
 
-    pub fn messages(speech: &Speech) -> Result<Vec<Value>> {
+    pub fn Messages(Speech: &Speech) -> Result<Vec<Value>> {
         Ok(vec![
-            Self::session(speech)?,
+            Self::Session(Speech)?,
             json!({"type":"conversation.item.create","item":{"type":"message","role":"user",
-                "content":[{"type":"input_text","text":speech.text}]}}),
+                "content":[{"type":"input_text","text":Speech.Text}]}}),
             json!({"type":"response.create","response":{"output_modalities":["audio"],
-                "max_output_tokens":outputBound(speech)}}),
+                "max_output_tokens":OutputBound(Speech)}}),
         ])
     }
 
-    async fn synthesize(
+    async fn Synthesize(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        let speech = speech(&binding.binding.parameters, input)?;
-        let messages = Self::messages(&speech)?;
-        let model = binding.binding.model.as_deref().expect("validated model");
-        let mut request = realtimeUrl(&binding.instance.endpoint, model)?
+        let Speech = ParseSpeech(&Binding.Binding.Parameters, Input)?;
+        let Messages = Self::Messages(&Speech)?;
+        let Model = Binding.Binding.Model.as_deref().expect("validated model");
+        let mut Request = RealtimeUrl(&Binding.Instance.Endpoint, Model)?
             .into_client_request()
-            .map_err(|_| Fault::new("instance.endpoint", "Invalid Realtime endpoint"))?;
-        if let Some(secret) = self.transport.secret(&binding.instance).await? {
-            let value = HeaderValue::from_str(&format!("Bearer {secret}"))
-                .map_err(|_| Fault::new("secret.invalid", "Credential is not a valid header"))?;
-            request.headers_mut().insert("Authorization", value);
+            .map_err(|_| Fault::New("Instance.Endpoint", "Invalid Realtime endpoint"))?;
+        if let Some(Secret) = self.Transport.Secret(&Binding.Instance).await? {
+            let Value = HeaderValue::from_str(&format!("Bearer {Secret}"))
+                .map_err(|_| Fault::New("Secret.Invalid", "Credential is not a valid header"))?;
+            Request.headers_mut().insert("Authorization", Value);
         }
-        let (mut socket, _) =
-            tokio::time::timeout(CONNECT, tokio_tungstenite::connect_async(request))
+        let (mut Socket, _) =
+            tokio::time::timeout(Connect, tokio_tungstenite::connect_async(Request))
                 .await
-                .map_err(|_| failure("connection timed out"))?
-                .map_err(|error| match error {
-                    tokio_tungstenite::tungstenite::Error::Http(response)
-                        if [401, 403, 429].contains(&response.status().as_u16()) =>
+                .map_err(|_| Failure("connection timed out"))?
+                .map_err(|Error| match Error {
+                    tokio_tungstenite::tungstenite::Error::Http(Response)
+                        if [401, 403, 429].contains(&Response.status().as_u16()) =>
                     {
-                        Fault::new("capability.refused", "Speech provider refused the request")
-                            .param("status", u64::from(response.status().as_u16()))
+                        Fault::New("Capability.Refused", "Speech provider refused the request")
+                            .Param("Status", u64::from(Response.status().as_u16()))
                     }
-                    error => failure(&error.to_string()),
+                    Error => Failure(&Error.to_string()),
                 })?;
-        for message in &messages {
-            socket
-                .send(Message::Text(message.to_string().into()))
+        for Message in &Messages {
+            Socket
+                .send(Message::Text(Message.to_string().into()))
                 .await
-                .map_err(|error| failure(&error.to_string()))?;
+                .map_err(|Error| Failure(&Error.to_string()))?;
         }
-        let mut pcm = Vec::new();
-        let done = loop {
-            let message = tokio::select! {
-                () = context.control.cancel.cancelled() => {
-                    let _ = socket.send(Message::Text(json!({"type":"response.cancel"}).to_string().into())).await;
-                    let _ = socket.close(None).await;
-                    return Err(Fault::cancelled());
+        let mut Pcm = Vec::new();
+        let Done = loop {
+            let Message = tokio::select! {
+                () = Context.Control.Cancel.cancelled() => {
+                    let _ = Socket.send(Message::Text(json!({"type":"response.cancel"}).to_string().into())).await;
+                    let _ = Socket.close(None).await;
+                    return Err(Fault::Cancelled());
                 }
-                message = socket.next() => message,
+                Message = Socket.next() => Message,
             };
-            let text = match message {
-                Some(Ok(Message::Text(text))) => text,
+            let Text = match Message {
+                Some(Ok(Message::Text(Text))) => Text,
                 Some(Ok(Message::Close(_))) | None => {
-                    return Err(failure("the session closed before the speech was done"));
+                    return Err(Failure("the session closed before the speech was done"));
                 }
                 Some(Ok(_)) => continue,
-                Some(Err(error)) => return Err(failure(&error.to_string())),
+                Some(Err(Error)) => return Err(Failure(&Error.to_string())),
             };
-            let event: Value = serde_json::from_str(text.as_str())
-                .map_err(|_| invalidOutput("Speech provider sent invalid JSON"))?;
-            match event["type"].as_str() {
+            let Event: Value = serde_json::from_str(Text.as_str())
+                .map_err(|_| InvalidOutput("Speech provider sent invalid JSON"))?;
+            match Event["type"].as_str() {
                 Some("response.output_audio.delta") => {
-                    let chunk = event["delta"]
+                    let Chunk = Event["delta"]
                         .as_str()
-                        .and_then(|data| STANDARD.decode(data).ok())
-                        .ok_or_else(|| invalidOutput("Provider returned undecodable audio"))?;
-                    pcm.extend_from_slice(&chunk);
-                    if pcm.len() > LimitArtifactBytes as usize {
-                        return Err(invalidOutput("Speech exceeds the artifact size limit"));
+                        .and_then(|Data| STANDARD.decode(Data).ok())
+                        .ok_or_else(|| InvalidOutput("Provider returned undecodable audio"))?;
+                    Pcm.extend_from_slice(&Chunk);
+                    if Pcm.len() > LimitArtifactBytes as usize {
+                        return Err(InvalidOutput("Speech exceeds the artifact size limit"));
                     }
                 }
-                Some("response.done") => break event,
+                Some("response.done") => break Event,
                 Some("error") => {
-                    let message = event["error"]["message"].as_str().unwrap_or("");
-                    return Err(Fault::new(
-                        "capability.http",
+                    let Message = Event["error"]["message"].as_str().unwrap_or("");
+                    return Err(Fault::New(
+                        "Capability.Http",
                         "Speech provider rejected the request",
                     )
-                    .param("detail", message.chars().take(300).collect::<String>()));
+                    .Param("Detail", Message.chars().take(300).collect::<String>()));
                 }
                 _ => {}
             }
         };
-        let _ = socket.close(None).await;
-        let response = &done["response"];
-        if response["status"] != "completed" {
+        let _ = Socket.close(None).await;
+        let Response = &Done["response"];
+        if Response["status"] != "completed" {
             return Err(
-                Fault::new("capability.output", "The speech response did not complete").param(
-                    "status",
-                    response["status"].as_str().unwrap_or("").to_owned(),
+                Fault::New("Capability.Output", "The speech response did not complete").Param(
+                    "Status",
+                    Response["status"].as_str().unwrap_or("").to_owned(),
                 ),
             );
         }
-        if pcm.is_empty() {
-            return Err(Fault::new(
-                "speech.refused",
+        if Pcm.is_empty() {
+            return Err(Fault::New(
+                "Speech.Refused",
                 "The provider refused to generate the media",
             )
-            .param("reason", "NO_AUDIO"));
+            .Param("Reason", "NO_AUDIO"));
         }
-        let usage = response["usage"].clone();
-        usageBytes(&usage)?;
-        let wave = crate::Media::wave(&pcm, RATE, 1, 16);
-        let media = crate::Media::inspect(&wave)?;
-        let duration = pcm.len() as f64 / f64::from(RATE * 2);
-        let artifact = publish(
-            self.artifacts.as_ref(),
-            Self::ID,
-            context,
-            binding,
-            callId,
-            &wave,
-            media.contentType,
-            media.properties,
+        let Usage = Response["usage"].clone();
+        UsageBytes(&Usage)?;
+        let Wave = crate::Media::Wave(&Pcm, Rate, 1, 16);
+        let Media = crate::Media::Inspect(&Wave)?;
+        let Duration = Pcm.len() as f64 / f64::from(Rate * 2);
+        let Artifact = Publish(
+            self.Artifacts.as_ref(),
+            Self::Id,
+            Context,
+            Binding,
+            CallId,
+            &Wave,
+            Media.ContentType,
+            Media.Properties,
         )
         .await?;
         Ok(CapabilityOutput {
-            summary: json!({"durationSeconds":duration}),
-            data: json!({"audioArtifactId":artifact.id,"durationSeconds":duration}),
-            usage,
-            artifacts: vec![artifact],
+            Summary: json!({"DurationSeconds":Duration}),
+            Data: json!({"AudioArtifactId":Artifact.Id,"DurationSeconds":Duration}),
+            Usage,
+            Artifacts: vec![Artifact],
         })
     }
 }
 
 #[async_trait::async_trait]
 impl CapabilityDriver for OpenAiSpeech {
-    fn manifest(&self) -> DriverManifest {
+    fn Manifest(&self) -> DriverManifest {
         DriverManifest {
-            promptCacheSeconds: None,
-            nativeTools: None,
-            id: Self::ID.into(),
-            version: "1.0.0".into(),
-            protocol: Self::ID.into(),
-            family: Some("openai".into()),
-            capabilities: vec![SPEECH.into()],
-            modelRecipes: None,
-            instanceParametersSchema: Some(crate::Configuration::instanceParameters(&[])),
-            modelParametersSchema: None,
-            remoteCancellation: false,
+            PromptCacheSeconds: None,
+            NativeTools: None,
+            Id: Self::Id.into(),
+            Version: "1.0.0".into(),
+            Protocol: Self::Id.into(),
+            Family: Some("OpenAI".into()),
+            Capabilities: vec![SpeechCapability.into()],
+            ModelRecipes: None,
+            InstanceParametersSchema: Some(crate::Configuration::InstanceParameters(&[])),
+            ModelParametersSchema: None,
+            RemoteCancellation: false,
         }
     }
-    fn implementationDigest(&self) -> String {
-        digest(format!("{}:realtime", Self::ID).as_bytes())
+    fn ImplementationDigest(&self) -> String {
+        Digest(format!("{}:realtime", Self::Id).as_bytes())
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        if instance.driver != Self::ID {
-            return Err(Fault::new(
-                "driver.missing",
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        if Instance.Driver != Self::Id {
+            return Err(Fault::New(
+                "Driver.Missing",
                 "Instance selects a different driver",
             ));
         }
-        self.transport.validateInstance(instance, &[])
+        self.Transport.ValidateInstance(Instance, &[])
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.validateInstance(instance)?;
-        Ok(json!({"ready":true}))
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.ValidateInstance(Instance)?;
+        Ok(json!({"Ready":true}))
     }
-    fn validate(&self, resolved: &ResolvedCapability) -> Result<()> {
-        self.validateInstance(&resolved.instance)?;
-        checkVersion(resolved, SPEECH, "2.0.0")?;
-        if let Some(voice) = resolved.binding.parameters["voice"].as_str()
-            && !VOICES.contains(&voice)
+    fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
+        self.ValidateInstance(&Resolved.Instance)?;
+        CheckVersion(Resolved, SpeechCapability, "2.0.0")?;
+        if let Some(Voice) = Resolved.Binding.Parameters["Voice"].as_str()
+            && !Voices.contains(&Voice)
         {
-            return Err(Fault::new("binding.parameters", "Unknown OpenAI voice"));
+            return Err(Fault::New("Binding.Parameters", "Unknown OpenAI voice"));
         }
         Ok(())
     }
-    fn preflight(&self, resolved: &ResolvedCapability, input: &Value) -> Result<String> {
-        self.validate(resolved)?;
-        Self::session(&speech(&resolved.binding.parameters, input)?)?;
-        Ok(ArmillaryCore::StableJson::digest(&json!({
-            "driver":Self::ID,"endpoint":resolved.instance.endpoint,"model":resolved.binding.model,
-            "input":input,"parameters":resolved.binding.parameters
+    fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
+        self.Validate(Resolved)?;
+        Self::Session(&ParseSpeech(&Resolved.Binding.Parameters, Input)?)?;
+        Ok(ArmillaryCore::StableJson::Digest(&json!({
+            "Driver":Self::Id,"Endpoint":Resolved.Instance.Endpoint,"Model":Resolved.Binding.Model,
+            "Input":Input,"Parameters":Resolved.Binding.Parameters
         })))
     }
-    fn nativeUsage(&self, usage: &Value) -> GatewayUsage {
-        crate::Usage::openAiRealtime(usage)
+    fn NativeUsage(&self, Usage: &Value) -> GatewayUsage {
+        crate::Usage::OpenAiRealtime(Usage)
     }
-    fn quotaBounds(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Vec<QuotaBound>> {
-        let bound = self.costBound(resolved, input)?.expect("speech bound");
-        Ok(bounds(bound.inputTokens, bound.outputTokens))
+    fn QuotaBounds(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Vec<QuotaBound>> {
+        let Bound = self.CostBound(Resolved, Input)?.expect("speech bound");
+        Ok(Bounds(Bound.InputTokens, Bound.OutputTokens))
     }
-    fn costBound(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Option<CostBound>> {
-        let speech = speech(&resolved.binding.parameters, input)?;
+    fn CostBound(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Option<CostBound>> {
+        let Speech = ParseSpeech(&Resolved.Binding.Parameters, Input)?;
         Ok(Some(CostBound {
-            inputTokens: (speech.text.len() + speech.style.map_or(0, str::len)) as u64 + 512,
-            outputTokens: outputBound(&speech),
-            requests: Default::default(),
+            InputTokens: (Speech.Text.len() + Speech.Style.map_or(0, str::len)) as u64 + 512,
+            OutputTokens: OutputBound(&Speech),
+            Requests: Default::default(),
             ..Default::default()
         }))
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        resolved: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Resolved: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        self.validate(resolved)?;
-        self.synthesize(context, resolved, callId, input).await
+        self.Validate(Resolved)?;
+        self.Synthesize(Context, Resolved, CallId, Input).await
     }
 }
 
@@ -295,26 +295,26 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn realtimeUrlUsesWebSockets() {
+    fn RealtimeUrlUsesWebSockets() {
         assert_eq!(
-            realtimeUrl("https://api.openai.com", "gpt-realtime-2.1-mini").unwrap(),
+            RealtimeUrl("https://api.openai.com", "gpt-realtime-2.1-mini").unwrap(),
             "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini"
         );
     }
 
     #[test]
-    fn sessionCarriesVoiceAndStyle() {
-        let input = json!({"text":"hello","voice":"cedar","style":"calm"});
-        let request = speech(&Value::Null, &input).unwrap();
-        let session = OpenAiSpeech::session(&request).unwrap();
-        assert_eq!(session["session"]["audio"]["output"]["voice"], "cedar");
+    fn SessionCarriesVoiceAndStyle() {
+        let Input = json!({"text":"hello","voice":"cedar","style":"calm"});
+        let Request = ParseSpeech(&Value::Null, &Input).unwrap();
+        let Session = OpenAiSpeech::Session(&Request).unwrap();
+        assert_eq!(Session["session"]["audio"]["output"]["voice"], "cedar");
         assert!(
-            session["session"]["instructions"]
+            Session["session"]["instructions"]
                 .as_str()
                 .unwrap()
                 .ends_with("calm")
         );
-        let unknown = json!({"text":"hello","voice":"Kore"});
-        assert!(OpenAiSpeech::session(&speech(&Value::Null, &unknown).unwrap()).is_err());
+        let Unknown = json!({"text":"hello","voice":"Kore"});
+        assert!(OpenAiSpeech::Session(&ParseSpeech(&Value::Null, &Unknown).unwrap()).is_err());
     }
 }

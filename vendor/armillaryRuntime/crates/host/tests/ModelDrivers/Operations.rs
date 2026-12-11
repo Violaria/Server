@@ -3,173 +3,173 @@ use ArmillaryCore::Gateway::Operations::{
     RemoteCompletion, RemoteOperationResult, RemoteTermination,
 };
 impl ExternalModel {
-    pub(super) async fn remoteResult(
+    pub(super) async fn RemoteResult(
         &self,
-        context: &ArmillaryCore::InferenceContext<'_>,
-        operation: &ModelOperationResult,
-        events: &dyn EventSink,
+        Context: &ArmillaryCore::InferenceContext<'_>,
+        Operation: &ModelOperationResult,
+        Events: &dyn EventSink,
     ) -> Result<RemoteOperationResult> {
         assert_eq!(
-            operation.origin,
-            ArmillaryCore::Native::origin(context, "fixture.native")?
+            Operation.Origin,
+            ArmillaryCore::Native::Origin(Context, "Fixture.Native")?
         );
         if self
-            .evidence
-            .remoteBlocked
+            .Evidence
+            .RemoteBlocked
             .load(std::sync::atomic::Ordering::SeqCst)
         {
-            let mut operation = operation.clone();
-            operation.state = "running".into();
+            let mut Operation = Operation.clone();
+            Operation.State = "Running".into();
             return Ok(RemoteOperationResult::Pending {
-                operation,
-                response: "{\"state\":\"running\"}".into(),
+                Operation,
+                Response: "{\"State\":\"Running\"}".into(),
             });
         }
-        let mut remote = self.evidence.remote.lock().await;
-        let (message, tokens, polled) = remote
-            .get_mut(&operation.remoteId)
+        let mut Remote = self.Evidence.Remote.lock().await;
+        let (Message, Tokens, Polled) = Remote
+            .get_mut(&Operation.RemoteId)
             .expect("existing remote job");
-        if !*polled {
-            *polled = true;
-            let mut operation = operation.clone();
-            operation.state = "running".into();
+        if !*Polled {
+            *Polled = true;
+            let mut Operation = Operation.clone();
+            Operation.State = "Running".into();
             return Ok(RemoteOperationResult::Pending {
-                operation,
-                response: "{\"state\":\"running\"}".into(),
+                Operation,
+                Response: "{\"State\":\"Running\"}".into(),
             });
         }
         if self
-            .evidence
-            .remoteLoseReply
+            .Evidence
+            .RemoteLoseReply
             .swap(false, std::sync::atomic::Ordering::SeqCst)
         {
-            return Err(Fault::new("model.unavailable", "Fixture lost a GET reply"));
+            return Err(Fault::New("Model.Unavailable", "Fixture lost a GET reply"));
         }
-        let usage = serde_json::from_value(json!({"quantities":[{"metric":"output","unit":"token","quantity":tokens.to_string(),"provenance":"reported"}]})).unwrap();
-        events.usage(&usage).await?;
+        let Usage = serde_json::from_value(json!({"Quantities":[{"Metric":"Output","Unit":"Token","Quantity":Tokens.to_string(),"Provenance":"Reported"}]})).unwrap();
+        Events.Usage(&Usage).await?;
         Ok(RemoteOperationResult::Completed(Box::new(
             RemoteCompletion {
-                output: ModelOutput {
-                    message: message.clone(),
-                    outputTokens: *tokens,
+                Output: ModelOutput {
+                    Message: Message.clone(),
+                    OutputTokens: *Tokens,
                 },
-                receipt: RemoteTermination {
-                    origin: operation.origin.clone(),
-                    remoteId: operation.remoteId.clone(),
-                    state: "completed".into(),
-                    response: "{\"fixture\":\"complete\"}".into(),
-                    usage,
+                Receipt: RemoteTermination {
+                    Origin: Operation.Origin.clone(),
+                    RemoteId: Operation.RemoteId.clone(),
+                    State: "Completed".into(),
+                    Response: "{\"fixture\":\"complete\"}".into(),
+                    Usage,
                 },
             },
         )))
     }
 }
 #[tokio::test]
-async fn backgroundMainChildSummaryAndWorkflowUseOriginalSampling() {
-    exerciseNativeLoops(false, "background").await;
+async fn BackgroundMainChildSummaryAndWorkflowUseOriginalSampling() {
+    ExerciseNativeLoops(false, "Background").await;
 }
 #[tokio::test]
-async fn backgroundRoutedLoopsKeepTheFrozenTargetAndNativeToolContinuation() {
-    exerciseNativeLoops(true, "background").await;
+async fn BackgroundRoutedLoopsKeepTheFrozenTargetAndNativeToolContinuation() {
+    ExerciseNativeLoops(true, "Background").await;
 }
 
 #[tokio::test]
-async fn restartResumesOnlyKnownRemoteIdentityOnOriginalRunAndBudget() {
+async fn RestartResumesOnlyKnownRemoteIdentityOnOriginalRunAndBudget() {
     use ArmillaryCore::Journal;
     use std::sync::atomic::Ordering;
-    for known in [true, false] {
-        let dir = tempfile::tempdir().unwrap();
+    for Known in [true, false] {
+        let Dir = tempfile::tempdir().unwrap();
         std::fs::write(
-            dir.path().join("evidence.txt"),
+            Dir.path().join("evidence.txt"),
             "remote source survives Host restart",
         )
         .unwrap();
-        let config: HostConfig = serde_json::from_value(json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path()},"readDescription":"Read text."})).unwrap();
-        let evidence = Arc::new(Evidence::default());
-        evidence.remoteBlocked.store(true, Ordering::SeqCst);
-        evidence
-            .remoteWithoutReceipt
-            .store(!known, Ordering::SeqCst);
-        let host = Host::open(config.clone(), extensions(&evidence))
+        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text."})).unwrap();
+        let Evidence = Arc::new(Evidence::default());
+        Evidence.RemoteBlocked.store(true, Ordering::SeqCst);
+        Evidence
+            .RemoteWithoutReceipt
+            .store(!Known, Ordering::SeqCst);
+        let Host = Host::Open(Config.clone(), Extensions(&Evidence))
             .await
             .unwrap();
-        *evidence.responses.lock().await = Some(Arc::new(
-            ArmillaryCore::Native::NativeResponses::new(Arc::new(host.store.clone())),
+        *Evidence.Responses.lock().await = Some(Arc::new(
+            ArmillaryCore::Native::NativeResponses::New(Arc::new(Host.Store.clone())),
         ));
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":32768,"maxOutputTokens":128,"capabilities":["chat"],"parameters":{"native":{"exact":true}},"recipe":{"version":"1","profile":"background"}})).await.unwrap();
-        crate::ModelRoutes::single(&host.store, "main", 1).await;
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":512,"timeoutSeconds":60}})).await.unwrap();
-        let session = host
-            .createSession(
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"main","Revision":1,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"main","Revision":1,"Instance":{"Id":"main","Revision":1},"ProviderModel":"main","ContextTokens":32768,"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{"Native":{"exact":true}},"Recipe":{"Version":"1","Profile":"Background"}})).await.unwrap();
+        crate::ModelRoutes::Single(&Host.Store, "main", 1).await;
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"main","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":512,"TimeoutSeconds":60}})).await.unwrap();
+        let Session = Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
-                serde_json::from_value(json!({"recipe":{"id":"r","revision":1},"workspaceId":"w"}))
+                serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w"}))
                     .unwrap(),
             )
             .await
             .unwrap()
-            .id;
-        let run = host
-            .startRun(
+            .Id;
+        let Run = Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
+                &Session,
                 "original",
-                serde_json::from_value(json!({"input":"Read source."})).unwrap(),
+                serde_json::from_value(json!({"Input":"Read source."})).unwrap(),
             )
             .await
             .unwrap();
-        let attempt = tokio::time::timeout(Duration::from_secs(5), async {
+        let Attempt = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let page = host
-                    .store
-                    .gatewayUsage(
+                let Page = Host
+                    .Store
+                    .GatewayUsage(
                         &serde_json::from_value(
-                            json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":100}),
+                            json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":100}),
                         )
                         .unwrap(),
                     )
                     .await
                     .unwrap();
-                if let Some(entry) = page
-                    .items
+                if let Some(Entry) = Page
+                    .Items
                     .iter()
-                    .find(|entry| entry.call.purpose == GatewayPurpose::Generate)
-                    && !evidence.remote.lock().await.is_empty()
-                    && (!known
-                        || host
-                            .store
-                            .gatewayOperation(&entry.attempt.attemptId)
+                    .find(|Entry| Entry.Call.Purpose == GatewayPurpose::Generate)
+                    && !Evidence.Remote.lock().await.is_empty()
+                    && (!Known
+                        || Host
+                            .Store
+                            .GatewayOperation(&Entry.Attempt.AttemptId)
                             .await
                             .unwrap()
                             .is_some())
                 {
-                    break entry.attempt.attemptId.clone();
+                    break Entry.Attempt.AttemptId.clone();
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
         .unwrap();
-        let before = host
-            .store
-            .journal(&session, &run.id)
-            .budgetState()
+        let Before = Host
+            .Store
+            .Journal(&Session, &Run.Id)
+            .BudgetState()
             .await
             .unwrap();
-        host.stop().await;
-        drop(host);
-        let host = Host::open(config, extensions(&evidence)).await.unwrap();
-        *evidence.responses.lock().await = Some(Arc::new(
-            ArmillaryCore::Native::NativeResponses::new(Arc::new(host.store.clone())),
+        Host.Stop().await;
+        drop(Host);
+        let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
+        *Evidence.Responses.lock().await = Some(Arc::new(
+            ArmillaryCore::Native::NativeResponses::New(Arc::new(Host.Store.clone())),
         ));
-        evidence.remoteBlocked.store(false, Ordering::SeqCst);
-        if known {
+        Evidence.RemoteBlocked.store(false, Ordering::SeqCst);
+        if Known {
             tokio::time::timeout(Duration::from_secs(5), async {
-                while host
-                    .run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+                while Host
+                    .Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
                     .await
                     .unwrap()
-                    .state
+                    .State
                     == RunState::Interrupted
                 {
                     tokio::time::sleep(Duration::from_millis(10)).await;
@@ -177,188 +177,188 @@ async fn restartResumesOnlyKnownRemoteIdentityOnOriginalRunAndBudget() {
             })
             .await
             .unwrap();
-            wait(&host, &session, &run.id, false).await;
-            let after = host
-                .store
-                .journal(&session, &run.id)
-                .budgetState()
+            Wait(&Host, &Session, &Run.Id, false).await;
+            let After = Host
+                .Store
+                .Journal(&Session, &Run.Id)
+                .BudgetState()
                 .await
                 .unwrap();
-            assert_eq!(before.deadlineAt, after.deadlineAt);
-            assert_eq!(after.turns, 2);
-            assert_eq!(after.ownTokens, 8);
+            assert_eq!(Before.DeadlineAt, After.DeadlineAt);
+            assert_eq!(After.Turns, 2);
+            assert_eq!(After.OwnTokens, 8);
             assert!(
-                host.store
-                    .gatewayResponse(&attempt)
+                Host.Store
+                    .GatewayResponse(&Attempt)
                     .await
                     .unwrap()
                     .is_some()
             );
             assert_eq!(
-                evidence
-                    .calls
+                Evidence
+                    .Calls
                     .lock()
                     .await
                     .iter()
-                    .filter(|call| call["kind"] == "infer")
+                    .filter(|Call| Call["Kind"] == "infer")
                     .count(),
                 2
             );
         } else {
             tokio::time::sleep(Duration::from_millis(250)).await;
             assert_eq!(
-                host.run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+                Host.Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
                     .await
                     .unwrap()
-                    .state,
+                    .State,
                 RunState::Interrupted
             );
             assert_eq!(
-                evidence
-                    .calls
+                Evidence
+                    .Calls
                     .lock()
                     .await
                     .iter()
-                    .filter(|call| call["kind"] == "infer")
+                    .filter(|Call| Call["Kind"] == "infer")
                     .count(),
                 1
             );
             assert!(
-                host.store
-                    .gatewayOperation(&attempt)
+                Host.Store
+                    .GatewayOperation(&Attempt)
                     .await
                     .unwrap()
                     .is_none()
             );
             assert_eq!(
-                host.store.gatewayAttempt(&attempt).await.unwrap().state,
+                Host.Store.GatewayAttempt(&Attempt).await.unwrap().State,
                 GatewayAttemptState::Uncertain
             );
         }
-        host.stop().await;
+        Host.Stop().await;
     }
 }
 
 #[tokio::test]
-async fn childAndWorkflowRecoveryReuseOriginalRemoteSamplingUnderNewEpoch() {
+async fn ChildAndWorkflowRecoveryReuseOriginalRemoteSamplingUnderNewEpoch() {
     use std::sync::atomic::Ordering;
-    for childMode in [true, false] {
-        let (_dir, host, evidence, session) = Candidates::setup(Value::Null).await;
-        evidence.remoteBlocked.store(true, Ordering::SeqCst);
-        let child = if childMode {
-            Some(host.startAgent(&ArmillaryHost::Caller::LocalOwner, &session,"remote-child",&serde_json::from_value(json!({"agent":"helper","input":"Read evidence.","origin":{"kind":"host"},"contextMode":"empty","mode":"background","budget":{"maxTurns":4,"maxOutputTokens":512,"maxTokensPerTurn":128,"timeoutSeconds":30}})).unwrap()).await.unwrap())
+    for ChildMode in [true, false] {
+        let (_Dir, Host, Evidence, Session) = Candidates::Setup(Value::Null).await;
+        Evidence.RemoteBlocked.store(true, Ordering::SeqCst);
+        let Child = if ChildMode {
+            Some(Host.StartAgent(&ArmillaryHost::Caller::LocalOwner, &Session,"remote-child",&serde_json::from_value(json!({"Agent":"helper","Input":"Read evidence.","Origin":{"Kind":"Host"},"ContextMode":"Empty","Mode":"Background","Budget":{"MaxTurns":4,"MaxOutputTokens":512,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).unwrap()).await.unwrap())
         } else {
-            let run = host
-                .startRun(
+            let Run = Host
+                .StartRun(
                     &ArmillaryHost::Caller::LocalOwner,
-                    &session,
+                    &Session,
                     "remote-flow",
                     serde_json::from_value(
-                        json!({"input":"Run review.","workflow":{"workflow":"flow","input":{}}}),
+                        json!({"Input":"Run review.","Workflow":{"Workflow":"flow","Input":{}}}),
                     )
                     .unwrap(),
                 )
                 .await
                 .unwrap();
-            wait(&host, &session, &run.id, true).await;
+            Wait(&Host, &Session, &Run.Id, true).await;
             None
         };
-        let entry = tokio::time::timeout(Duration::from_secs(5), async {
+        let Entry = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let page = host
-                    .store
-                    .gatewayUsage(
+                let Page = Host
+                    .Store
+                    .GatewayUsage(
                         &serde_json::from_value(
-                            json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":100}),
+                            json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":100}),
                         )
                         .unwrap(),
                     )
                     .await
                     .unwrap();
-                if let Some(entry) = page
-                    .items
+                if let Some(Entry) = Page
+                    .Items
                     .into_iter()
-                    .find(|entry| entry.call.purpose == GatewayPurpose::Generate)
-                    && host
-                        .store
-                        .gatewayOperation(&entry.attempt.attemptId)
+                    .find(|Entry| Entry.Call.Purpose == GatewayPurpose::Generate)
+                    && Host
+                        .Store
+                        .GatewayOperation(&Entry.Attempt.AttemptId)
                         .await
                         .unwrap()
                         .is_some()
                 {
-                    break entry;
+                    break Entry;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
         .unwrap();
-        let old = ArmillaryCore::Gateway::Ledger::DispatchAuthority {
-            owner: entry.call.owner.clone(),
-            fence: entry.call.executionFence.clone(),
+        let Old = ArmillaryCore::Gateway::Ledger::DispatchAuthority {
+            Owner: Entry.Call.Owner.clone(),
+            Fence: Entry.Call.ExecutionFence.clone(),
         };
-        let config = host.config.clone();
-        host.stop().await;
-        drop(host);
-        let host = Host::open(config, extensions(&evidence)).await.unwrap();
-        *evidence.responses.lock().await = Some(Arc::new(
-            ArmillaryCore::Native::NativeResponses::new(Arc::new(host.store.clone())),
+        let Config = Host.Config.clone();
+        Host.Stop().await;
+        drop(Host);
+        let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
+        *Evidence.Responses.lock().await = Some(Arc::new(
+            ArmillaryCore::Native::NativeResponses::New(Arc::new(Host.Store.clone())),
         ));
-        if let Some(child) = &child {
-            host.recoverAgent(
+        if let Some(Child) = &Child {
+            Host.RecoverAgent(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
-                &child.agentId,
-                &child.executionId,
+                &Session,
+                &Child.AgentId,
+                &Child.ExecutionId,
                 "resume-remote",
             )
             .await
             .unwrap();
         } else {
-            let GatewayCallOwner::Workflow(owner) = &entry.call.owner else {
+            let GatewayCallOwner::Workflow(Owner) = &Entry.Call.Owner else {
                 panic!("workflow owner")
             };
-            host.resumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &session, &owner.jobId)
+            Host.ResumeWorkflow(&ArmillaryHost::Caller::LocalOwner, &Session, &Owner.JobId)
                 .await
                 .unwrap();
         }
         assert!(
-            host.store
-                .authorizeGatewayOperation(&entry.attempt.attemptId, &old)
+            Host.Store
+                .AuthorizeGatewayOperation(&Entry.Attempt.AttemptId, &Old)
                 .await
                 .is_err()
         );
-        evidence.remoteBlocked.store(false, Ordering::SeqCst);
-        if let Some(child) = &child {
-            let completed = host
-                .waitAgent(
+        Evidence.RemoteBlocked.store(false, Ordering::SeqCst);
+        if let Some(Child) = &Child {
+            let Completed = Host
+                .WaitAgent(
                     &ArmillaryHost::Caller::LocalOwner,
-                    &session,
-                    &child.agentId,
-                    &child.executionId,
+                    &Session,
+                    &Child.AgentId,
+                    &Child.ExecutionId,
                     5000,
                 )
                 .await
                 .unwrap();
             assert_eq!(
-                completed.state,
+                Completed.State,
                 AgentExecutionState::Completed,
-                "{completed:?}"
+                "{Completed:?}"
             );
         } else {
             tokio::time::timeout(Duration::from_secs(5), async {
                 loop {
-                    let jobs = host
-                        .jobs(&ArmillaryHost::Caller::LocalOwner, &session, None)
+                    let Jobs = Host
+                        .Jobs(&ArmillaryHost::Caller::LocalOwner, &Session, None)
                         .await
                         .unwrap();
-                    if jobs.items[0].state == JobState::Completed {
+                    if Jobs.Items[0].State == JobState::Completed {
                         break;
                     }
                     assert!(
-                        !matches!(jobs.items[0].state, JobState::Failed | JobState::Cancelled),
+                        !matches!(Jobs.Items[0].State, JobState::Failed | JobState::Cancelled),
                         "{:?}",
-                        jobs.items[0]
+                        Jobs.Items[0]
                     );
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
@@ -367,86 +367,86 @@ async fn childAndWorkflowRecoveryReuseOriginalRemoteSamplingUnderNewEpoch() {
             .unwrap();
         }
         assert_eq!(
-            evidence
-                .calls
+            Evidence
+                .Calls
                 .lock()
                 .await
                 .iter()
-                .filter(|call| call["kind"] == "infer")
+                .filter(|Call| Call["Kind"] == "infer")
                 .count(),
             2
         );
-        let saved = host
-            .store
-            .gatewayAttempt(&entry.attempt.attemptId)
+        let Saved = Host
+            .Store
+            .GatewayAttempt(&Entry.Attempt.AttemptId)
             .await
             .unwrap();
-        assert_eq!(saved.executionBudget, entry.attempt.executionBudget);
-        assert_eq!(saved.workflowBudget, entry.attempt.workflowBudget);
-        assert_eq!(saved.state, GatewayAttemptState::Settled);
-        host.stop().await;
+        assert_eq!(Saved.ExecutionBudget, Entry.Attempt.ExecutionBudget);
+        assert_eq!(Saved.WorkflowBudget, Entry.Attempt.WorkflowBudget);
+        assert_eq!(Saved.State, GatewayAttemptState::Settled);
+        Host.Stop().await;
     }
 }
 
 #[tokio::test]
-async fn cancelledRemoteJobRetriesCleanupAfterRestartWithoutPublishingTools() {
+async fn CancelledRemoteJobRetriesCleanupAfterRestartWithoutPublishingTools() {
     use ArmillaryCore::Journal;
     use std::sync::atomic::Ordering;
-    let (_dir, host, evidence, session) = Candidates::setup(Value::Null).await;
-    evidence.remoteBlocked.store(true, Ordering::SeqCst);
-    evidence.cancelFailures.store(1, Ordering::SeqCst);
-    let run = host
-        .startRun(
+    let (_Dir, Host, Evidence, Session) = Candidates::Setup(Value::Null).await;
+    Evidence.RemoteBlocked.store(true, Ordering::SeqCst);
+    Evidence.CancelFailures.store(1, Ordering::SeqCst);
+    let Run = Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
+            &Session,
             "cancel-remote",
-            serde_json::from_value(json!({"input":"Read source."})).unwrap(),
+            serde_json::from_value(json!({"Input":"Read source."})).unwrap(),
         )
         .await
         .unwrap();
-    let attempt = tokio::time::timeout(Duration::from_secs(5), async {
+    let Attempt = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let page = host
-                .store
-                .gatewayUsage(
+            let Page = Host
+                .Store
+                .GatewayUsage(
                     &serde_json::from_value(
-                        json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":100}),
+                        json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":100}),
                     )
                     .unwrap(),
                 )
                 .await
                 .unwrap();
-            if let Some(entry) = page
-                .items
+            if let Some(Entry) = Page
+                .Items
                 .into_iter()
-                .find(|entry| entry.call.purpose == GatewayPurpose::Generate)
-                && host
-                    .store
-                    .gatewayOperation(&entry.attempt.attemptId)
+                .find(|Entry| Entry.Call.Purpose == GatewayPurpose::Generate)
+                && Host
+                    .Store
+                    .GatewayOperation(&Entry.Attempt.AttemptId)
                     .await
                     .unwrap()
                     .is_some()
             {
-                break entry.attempt.attemptId;
+                break Entry.Attempt.AttemptId;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    host.cancel(&ArmillaryHost::Caller::LocalOwner, &run.id)
+    Host.Cancel(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if host
-                .store
-                .gatewayAttempt(&attempt)
+            if Host
+                .Store
+                .GatewayAttempt(&Attempt)
                 .await
                 .unwrap()
-                .errorCode
+                .ErrorCode
                 .as_deref()
-                == Some("model.cleanupPending")
+                == Some("Model.CleanupPending")
             {
                 break;
             }
@@ -455,13 +455,13 @@ async fn cancelledRemoteJobRetriesCleanupAfterRestartWithoutPublishingTools() {
     })
     .await
     .unwrap();
-    let config = host.config.clone();
-    host.stop().await;
-    drop(host);
-    let host = Host::open(config, extensions(&evidence)).await.unwrap();
+    let Config = Host.Config.clone();
+    Host.Stop().await;
+    drop(Host);
+    let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
-            if host.store.gatewayAttempt(&attempt).await.unwrap().state
+            if Host.Store.GatewayAttempt(&Attempt).await.unwrap().State
                 == GatewayAttemptState::Settled
             {
                 break;
@@ -471,152 +471,162 @@ async fn cancelledRemoteJobRetriesCleanupAfterRestartWithoutPublishingTools() {
     })
     .await
     .unwrap();
-    let response = host.store.gatewayResponse(&attempt).await.unwrap().unwrap();
-    assert_eq!(response.payload["remoteTermination"]["state"], "cancelled");
-    let journal = host.store.journal(&session, &run.id);
+    let Response = Host.Store.GatewayResponse(&Attempt).await.unwrap().unwrap();
+    assert_eq!(Response.Payload["RemoteTermination"]["State"], "Cancelled");
+    let Journal = Host.Store.Journal(&Session, &Run.Id);
     assert!(
-        journal
-            .messages()
+        Journal
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .all(|message| message.role != "assistant" && message.role != "tool")
+            .all(|Message| Message.Role != "Assistant" && Message.Role != "Tool")
     );
-    let budget = journal.budgetState().await.unwrap();
-    assert_eq!((budget.ownTokens, budget.reservedTokens), (4, 0));
+    let Budget = Journal.BudgetState().await.unwrap();
+    assert_eq!((Budget.OwnTokens, Budget.ReservedTokens), (4, 0));
     assert_eq!(
-        host.run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+        Host.Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::Cancelled
     );
-    let calls = evidence.calls.lock().await;
+    let Calls = Evidence.Calls.lock().await;
     assert_eq!(
-        calls.iter().filter(|call| call["kind"] == "infer").count(),
+        Calls.iter().filter(|Call| Call["Kind"] == "infer").count(),
         1
     );
     assert_eq!(
-        calls.iter().filter(|call| call["kind"] == "cancel").count(),
+        Calls.iter().filter(|Call| Call["Kind"] == "Cancel").count(),
         2
     );
-    drop(calls);
-    host.stop().await;
+    drop(Calls);
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn aRecoveryRefusedForADisabledInstanceProceedsOnceItIsEnabled() {
+async fn ARecoveryRefusedForADisabledInstanceProceedsOnceItIsEnabled() {
     use ArmillaryCore::Journal;
     use std::sync::atomic::Ordering;
-    let dir = tempfile::tempdir().unwrap();
+    let Dir = tempfile::tempdir().unwrap();
     std::fs::write(
-        dir.path().join("evidence.txt"),
+        Dir.path().join("evidence.txt"),
         "remote source survives Host restart",
     )
     .unwrap();
-    let config: HostConfig = serde_json::from_value(json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path()},"readDescription":"Read text."})).unwrap();
-    let evidence = Arc::new(Evidence::default());
-    evidence.remoteBlocked.store(true, Ordering::SeqCst);
-    evidence.remoteWithoutReceipt.store(false, Ordering::SeqCst);
-    let host = Host::open(config.clone(), extensions(&evidence))
+    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text."})).unwrap();
+    let Evidence = Arc::new(Evidence::default());
+    Evidence.RemoteBlocked.store(true, Ordering::SeqCst);
+    Evidence.RemoteWithoutReceipt.store(false, Ordering::SeqCst);
+    let Host = Host::Open(Config.clone(), Extensions(&Evidence))
         .await
         .unwrap();
-    *evidence.responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::new(
-        Arc::new(host.store.clone()),
+    *Evidence.Responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::New(
+        Arc::new(Host.Store.clone()),
     )));
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
-    Routes::publish(&host,"instancePolicies",json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"enabled":true})).await;
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":32768,"maxOutputTokens":128,"capabilities":["chat"],"parameters":{"native":{"exact":true}},"recipe":{"version":"1","profile":"background"}})).await.unwrap();
-    crate::ModelRoutes::single(&host.store, "main", 1).await;
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":512,"timeoutSeconds":60}})).await.unwrap();
-    let session = host
-        .createSession(
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"main","Revision":1,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
+    Routes::Publish(
+        &Host,
+        "InstancePolicies",
+        json!({"Id":"main","Revision":1,"Instance":{"Id":"main","Revision":1},"Enabled":true}),
+    )
+    .await;
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"main","Revision":1,"Instance":{"Id":"main","Revision":1},"ProviderModel":"main","ContextTokens":32768,"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{"Native":{"exact":true}},"Recipe":{"Version":"1","Profile":"Background"}})).await.unwrap();
+    crate::ModelRoutes::Single(&Host.Store, "main", 1).await;
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"main","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":512,"TimeoutSeconds":60}})).await.unwrap();
+    let Session = Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
-            serde_json::from_value(json!({"recipe":{"id":"r","revision":1},"workspaceId":"w"}))
+            serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w"}))
                 .unwrap(),
         )
         .await
         .unwrap()
-        .id;
-    let run = host
-        .startRun(
+        .Id;
+    let Run = Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
+            &Session,
             "original",
-            serde_json::from_value(json!({"input":"Read source."})).unwrap(),
+            serde_json::from_value(json!({"Input":"Read source."})).unwrap(),
         )
         .await
         .unwrap();
-    let attempt = tokio::time::timeout(Duration::from_secs(5), async {
+    let Attempt = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let page = host
-                .store
-                .gatewayUsage(
+            let Page = Host
+                .Store
+                .GatewayUsage(
                     &serde_json::from_value(
-                        json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":100}),
+                        json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":100}),
                     )
                     .unwrap(),
                 )
                 .await
                 .unwrap();
-            if let Some(entry) = page
-                .items
+            if let Some(Entry) = Page
+                .Items
                 .iter()
-                .find(|entry| entry.call.purpose == GatewayPurpose::Generate)
-                && !evidence.remote.lock().await.is_empty()
+                .find(|Entry| Entry.Call.Purpose == GatewayPurpose::Generate)
+                && !Evidence.Remote.lock().await.is_empty()
                 && (false
-                    || host
-                        .store
-                        .gatewayOperation(&entry.attempt.attemptId)
+                    || Host
+                        .Store
+                        .GatewayOperation(&Entry.Attempt.AttemptId)
                         .await
                         .unwrap()
                         .is_some())
             {
-                break entry.attempt.attemptId.clone();
+                break Entry.Attempt.AttemptId.clone();
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    let before = host
-        .store
-        .journal(&session, &run.id)
-        .budgetState()
+    let Before = Host
+        .Store
+        .Journal(&Session, &Run.Id)
+        .BudgetState()
         .await
         .unwrap();
-    host.stop().await;
-    drop(host);
-    let _ = (attempt, before);
+    Host.Stop().await;
+    drop(Host);
+    let _ = (Attempt, Before);
     // The instance is disabled while no Host runs, so the first recovery scan
     // after the restart already finds it disabled.
-    let store = ArmillaryStore::Store::open(&config.dataDir).await.unwrap();
+    let Store = ArmillaryStore::Store::Open(&Config.DataDir).await.unwrap();
     {
         use ArmillaryCore::Gateway::GatewayConfigurationStore;
-        store.publishGatewayConfiguration(&serde_json::from_value(json!({"operationId":id(),"expectedRevision":1,"configuration":{"kind":"instancePolicies","value":{"id":"main","revision":2,"instance":{"id":"main","revision":1},"enabled":false}}})).unwrap()).await.unwrap();
+        Store.PublishGatewayConfiguration(&serde_json::from_value(json!({"OperationId":Id(),"ExpectedRevision":1,"Configuration":{"Kind":"InstancePolicies","Value":{"Id":"main","Revision":2,"Instance":{"Id":"main","Revision":1},"Enabled":false}}})).unwrap()).await.unwrap();
     }
-    store.close().await;
-    let host = Host::open(config, extensions(&evidence)).await.unwrap();
-    *evidence.responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::new(
-        Arc::new(host.store.clone()),
+    Store.Close().await;
+    let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
+    *Evidence.Responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::New(
+        Arc::new(Host.Store.clone()),
     )));
-    evidence.remoteBlocked.store(false, Ordering::SeqCst);
+    Evidence.RemoteBlocked.store(false, Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(
-        host.run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+        Host.Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::Interrupted
     );
     // Enabling the instance is the only change: no Run or remote operation moves.
-    Routes::publish(&host,"instancePolicies",json!({"id":"main","revision":3,"instance":{"id":"main","revision":1},"enabled":true})).await;
+    Routes::Publish(
+        &Host,
+        "InstancePolicies",
+        json!({"Id":"main","Revision":3,"Instance":{"Id":"main","Revision":1},"Enabled":true}),
+    )
+    .await;
     tokio::time::timeout(Duration::from_secs(5), async {
-        while host
-            .run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+        while Host
+            .Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
             .await
             .unwrap()
-            .state
+            .State
             == RunState::Interrupted
         {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -624,6 +634,6 @@ async fn aRecoveryRefusedForADisabledInstanceProceedsOnceItIsEnabled() {
     })
     .await
     .expect("the enabled instance must let the refused recovery proceed");
-    wait(&host, &session, &run.id, false).await;
-    host.stop().await;
+    Wait(&Host, &Session, &Run.Id, false).await;
+    Host.Stop().await;
 }

@@ -1,67 +1,67 @@
 //! Private, frozen model input for retrieval and cleanup after Host restart.
-use crate::{Control, SessionContext, Inference::ModelRequest, NativeTools::ModelToolMode};
+use crate::{Control, Inference::ModelRequest, NativeTools::ModelToolMode, SessionContext};
 use ArmillaryProtocol::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct RemoteModelRequest {
-    pub sessionId: String,
-    pub runId: String,
-    pub workspaceId: String,
-    pub snapshot: SessionSnapshot,
-    pub modelControls: Option<crate::ModelControls::ControlValues>,
-    pub toolsDisabled: bool,
-    pub gatewaySelection: Option<crate::Gateway::Selection::ModelSelection>,
-    pub messages: Vec<Message>,
-    pub tools: Vec<ToolDefinition>,
-    pub remainingTokens: u64,
+    pub SessionId: String,
+    pub RunId: String,
+    pub WorkspaceId: String,
+    pub Snapshot: SessionSnapshot,
+    pub ModelControls: Option<crate::ModelControls::ControlValues>,
+    pub ToolsDisabled: bool,
+    pub GatewaySelection: Option<crate::Gateway::Selection::ModelSelection>,
+    pub Messages: Vec<Message>,
+    pub Tools: Vec<ToolDefinition>,
+    pub RemainingTokens: u64,
 }
 impl RemoteModelRequest {
-    pub fn capture(request: ModelRequest<'_>) -> Self {
-        let context = request.context;
+    pub fn Capture(Request: ModelRequest<'_>) -> Self {
+        let Context = Request.Context;
         Self {
-            sessionId: context.sessionId.clone(),
-            runId: context.runId.clone(),
-            workspaceId: context.workspaceId.clone(),
-            snapshot: context.snapshot.clone(),
-            modelControls: context.modelControls.clone(),
-            toolsDisabled: context.modelTools == ModelToolMode::Disabled,
-            gatewaySelection: context.gatewaySelection.as_deref().cloned(),
-            messages: request.messages.to_vec(),
-            tools: request.tools.to_vec(),
-            remainingTokens: request.remainingTokens,
+            SessionId: Context.SessionId.clone(),
+            RunId: Context.RunId.clone(),
+            WorkspaceId: Context.WorkspaceId.clone(),
+            Snapshot: Context.Snapshot.clone(),
+            ModelControls: Context.ModelControls.clone(),
+            ToolsDisabled: Context.ModelTools == ModelToolMode::Disabled,
+            GatewaySelection: Context.GatewaySelection.as_deref().cloned(),
+            Messages: Request.Messages.to_vec(),
+            Tools: Request.Tools.to_vec(),
+            RemainingTokens: Request.RemainingTokens,
         }
     }
     /// Restore original input, before routing replaces its model snapshot.
     /// The gateway must reapply the saved target and verify its effective digest.
     /// Recovery supplies its current control; JSON cannot revive an old worker.
-    pub fn context(&self, control: Arc<Control>) -> SessionContext {
+    pub fn Context(&self, Control: Arc<Control>) -> SessionContext {
         SessionContext {
-            worktreeId: None,
-            sessionId: self.sessionId.clone(),
-            runId: self.runId.clone(),
-            workspaceId: self.workspaceId.clone(),
-            snapshot: self.snapshot.clone(),
-            modelControls: self.modelControls.clone(),
-            modelTools: if self.toolsDisabled {
+            WorktreeId: None,
+            SessionId: self.SessionId.clone(),
+            RunId: self.RunId.clone(),
+            WorkspaceId: self.WorkspaceId.clone(),
+            Snapshot: self.Snapshot.clone(),
+            ModelControls: self.ModelControls.clone(),
+            ModelTools: if self.ToolsDisabled {
                 ModelToolMode::Disabled
             } else {
                 ModelToolMode::Authorized
             },
-            gatewaySelection: self.gatewaySelection.clone().map(Arc::new),
-            control,
+            GatewaySelection: self.GatewaySelection.clone().map(Arc::new),
+            Control,
         }
     }
-    pub fn inputDigest(&self) -> String {
-        let context = self.context(Arc::new(Control::default()));
+    pub fn InputDigest(&self) -> String {
+        let Context = self.Context(Arc::new(Control::default()));
         ModelRequest {
-            context: &context,
-            messages: &self.messages,
-            tools: &self.tools,
-            remainingTokens: self.remainingTokens,
+            Context: &Context,
+            Messages: &self.Messages,
+            Tools: &self.Tools,
+            RemainingTokens: self.RemainingTokens,
         }
-        .digest()
+        .Digest()
     }
 }

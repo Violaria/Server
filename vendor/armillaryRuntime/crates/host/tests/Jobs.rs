@@ -12,198 +12,200 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 #[path = "Jobs/Interactions.rs"]
 mod Interactions;
+#[path = "Jobs/Notices.rs"]
+mod Notices;
 #[path = "Jobs/ResourceRecovery.rs"]
 mod ResourceRecovery;
 
 struct Fixture {
-    release: Semaphore,
-    started: Semaphore,
+    Release: Semaphore,
+    Started: Semaphore,
 }
 #[async_trait]
 impl JobExecutor for Fixture {
-    fn specification(&self) -> JobExecutorSpec {
+    fn Specification(&self) -> JobExecutorSpec {
         JobExecutorSpec {
-            kind: "fixture".into(),
-            inputSchema: json!({"type":"object","additionalProperties":false}),
-            implementationDigest: "fixture-v1".into(),
+            Kind: "Fixture".into(),
+            InputSchema: json!({"type":"object","additionalProperties":false}),
+            ImplementationDigest: "fixture-v1".into(),
         }
     }
-    async fn prepare(&self, _: &SessionContext, input: &Value) -> Result<JobPlan> {
+    async fn Prepare(&self, _: &SessionContext, Input: &Value) -> Result<JobPlan> {
         Ok(JobPlan {
-            kind: "fixture".into(),
-            executorDigest: "fixture-v1".into(),
-            input: input.clone(),
-            prepared: json!({"fixture":true}),
-            sideEffect: SideEffect::None,
-            timeoutSeconds: 10,
-            outputLimitBytes: 1024,
+            Kind: "Fixture".into(),
+            ExecutorDigest: "fixture-v1".into(),
+            Input: Input.clone(),
+            Prepared: json!({"fixture":true}),
+            SideEffect: SideEffect::None,
+            TimeoutSeconds: 10,
+            OutputLimitBytes: 1024,
         })
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        context: &ArmillaryCore::JobContext,
+        Context: &ArmillaryCore::JobContext,
         _: &JobPlan,
-        output: Arc<dyn JobOutput>,
+        Output: Arc<dyn JobOutput>,
     ) -> Result<JobOutcome> {
-        output.append("stdout", "星月 fixture\n", false).await?;
-        self.started.add_permits(1);
-        tokio::select! {permit=self.release.acquire()=>permit.unwrap().forget(),_=context.control.cancel.cancelled()=>return Err(Fault::cancelled())};
+        Output.Append("Stdout", "星月 fixture\n", false).await?;
+        self.Started.add_permits(1);
+        tokio::select! {Permit=self.Release.acquire()=>Permit.unwrap().forget(),_=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled())};
         Ok(JobOutcome {
-            content: json!({"finished":true}),
-            isError: false,
-            artifacts: vec![],
-            receipt: None,
+            Content: json!({"Finished":true}),
+            IsError: false,
+            Artifacts: vec![],
+            Receipt: None,
         })
     }
 }
-fn config() -> JobConfig {
+fn Config() -> JobConfig {
     JobConfig {
-        maxConcurrent: 1,
-        capabilityDescription: None,
-        workflowDescription: None,
-        terminal: None,
-        maxActivePerSession: 4,
-        maxRunningPerSession: None,
-        maxRunningPerPrincipal: None,
-        descriptions: ["StartJob", "GetJob", "CancelJob"]
-            .map(|name| (name.into(), format!("Configured {name}")))
+        MaxConcurrent: 1,
+        CapabilityDescription: None,
+        WorkflowDescription: None,
+        Terminal: None,
+        MaxActivePerSession: 4,
+        MaxRunningPerSession: None,
+        MaxRunningPerPrincipal: None,
+        Descriptions: ["StartJob", "GetJob", "CancelJob"]
+            .map(|Name| (Name.into(), format!("Configured {Name}")))
             .into(),
     }
 }
-async fn context(store: &Store) -> SessionContext {
-    for (kind, body) in [
+async fn Context(Store: &Store) -> SessionContext {
+    for (Kind, Body) in [
         (
-            "instances",
-            json!({"id":"i","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}}),
+            "Instances",
+            json!({"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}}),
         ),
         (
-            "bindings",
-            json!({"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"fixture","contextTokens":8192,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+            "Bindings",
+            json!({"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
-            "recipes",
-            json!({"id":"r","revision":1,"modelRoute":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["StartJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            "Recipes",
+            json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["StartJob"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
-        if kind == "recipes" {
-            crate::ModelRoutes::single(store, "b", 1).await;
+        if Kind == "Recipes" {
+            crate::ModelRoutes::Single(Store, "b", 1).await;
         }
-        store.publishConfig(kind, 0, body).await.unwrap();
+        Store.PublishConfig(Kind, 0, Body).await.unwrap();
     }
-    let snapshot = store
-        .resolve(
+    let Snapshot = Store
+        .Resolve(
             &VersionRef {
-                id: "r".into(),
-                revision: 1,
+                Id: "r".into(),
+                Revision: 1,
             },
             &BTreeMap::new(),
         )
         .await
         .unwrap();
-    store
-        .createSession(
-            "session",
+    Store
+        .CreateSession(
+            "Session",
             "work",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
-            "session",
-            "once",
+    let (Run, _) = Store
+        .AcceptRun(
+            "Session",
+            "Once",
             &RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                workflow: None,
-                input: "start".into(),
-                attemptOf: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Workflow: None,
+                Input: "start".into(),
+                AttemptOf: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    store
-        .journal("session", &run.id)
-        .transition(RunState::Running, None)
+    Store
+        .Journal("Session", &Run.Id)
+        .Transition(RunState::Running, None)
         .await
         .unwrap();
     SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: "session".into(),
-        runId: run.id,
-        workspaceId: "work".into(),
-        snapshot,
-        control: Arc::new(Control::default()),
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: "Session".into(),
+        RunId: Run.Id,
+        WorkspaceId: "work".into(),
+        Snapshot,
+        Control: Arc::new(Control::default()),
     }
 }
-async fn submit(
-    manager: &Arc<JobManager>,
-    store: &Store,
-    context: &SessionContext,
-    callId: &str,
-    kind: &str,
-    input: Value,
+async fn Submit(
+    Manager: &Arc<JobManager>,
+    Store: &Store,
+    Context: &SessionContext,
+    CallId: &str,
+    Kind: &str,
+    Input: Value,
 ) -> ToolResult {
-    let request = JobSubmitRequest {
-        kind: kind.into(),
-        input,
+    let Request = JobSubmitRequest {
+        Kind: Kind.into(),
+        Input,
     };
-    let preview = manager.prepare(context, &request).await.unwrap();
-    let call = ToolCall {
-        id: callId.into(),
-        name: "StartJob".into(),
-        arguments: json!(request),
+    let Preview = Manager.Prepare(Context, &Request).await.unwrap();
+    let Call = ToolCall {
+        Id: CallId.into(),
+        Name: "StartJob".into(),
+        Arguments: json!(Request),
     };
-    let journal = store.journal(&context.sessionId, &context.runId);
-    journal
-        .appendMessage(&Message {
-            native: None,
-            skill: None,
-            source: None,
-            id: format!("message-{callId}"),
-            role: "assistant".into(),
-            blocks: vec![ContentBlock {
-                kind: "toolCall".into(),
-                toolCall: Some(call.clone()),
-                text: None,
-                toolResult: None,
-                artifact: None,
-                nativeTool: None,
+    let Journal = Store.Journal(&Context.SessionId, &Context.RunId);
+    Journal
+        .AppendMessage(&Message {
+            Native: None,
+            Skill: None,
+            Source: None,
+            Id: format!("message-{CallId}"),
+            Role: "Assistant".into(),
+            Blocks: vec![ContentBlock {
+                Kind: "ToolCall".into(),
+                ToolCall: Some(Call.clone()),
+                Text: None,
+                ToolResult: None,
+                Artifact: None,
+                NativeTool: None,
             }],
         })
         .await
         .unwrap();
-    journal
-        .beginPreparedCall(
-            &call,
+    Journal
+        .BeginPreparedCall(
+            &Call,
             &SideEffect::Idempotent,
-            Some(&preview),
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+            Some(&Preview),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
         )
         .await
         .unwrap();
-    let result = manager.submit(context, &call, &preview).await.unwrap();
+    let Result = Manager.Submit(Context, &Call, &Preview).await.unwrap();
     // Runtime's later write is idempotent, including the submission receipt.
-    journal.recordCallResult(&result).await.unwrap();
+    Journal.RecordCallResult(&Result).await.unwrap();
     assert_eq!(
-        manager.submit(context, &call, &preview).await.unwrap(),
-        result
+        Manager.Submit(Context, &Call, &Preview).await.unwrap(),
+        Result
     );
-    result
+    Result
 }
-async fn waitJob(store: &Store, id: &str, state: JobState) -> JobView {
+async fn WaitJob(Store: &Store, Id: &str, State: JobState) -> JobView {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let job = store.job("session", id).await.unwrap();
-            if job.summary.state == state {
-                return job;
+            let Job = Store.Job("Session", Id).await.unwrap();
+            if Job.Summary.State == State {
+                return Job;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -213,316 +215,316 @@ async fn waitJob(store: &Store, id: &str, state: JobState) -> JobView {
 }
 
 #[tokio::test]
-async fn queuedInputWaitsForCancelledParentJobsToSettle() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let context = context(&store).await;
-    let executor = Arc::new(Fixture {
-        release: Semaphore::new(0),
-        started: Semaphore::new(0),
+async fn QueuedInputWaitsForCancelledParentJobsToSettle() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Context = Context(&Store).await;
+    let Executor = Arc::new(Fixture {
+        Release: Semaphore::new(0),
+        Started: Semaphore::new(0),
     });
-    let manager = JobManager::new(store.clone(), config(), vec![executor.clone()]).unwrap();
-    submit(&manager, &store, &context, "job", "fixture", json!({})).await;
-    executor.started.acquire().await.unwrap().forget();
-    store
-        .journal("session", &context.runId)
-        .transition(RunState::Cancelled, None)
+    let Manager = JobManager::New(Store.clone(), Config(), vec![Executor.clone()]).unwrap();
+    Submit(&Manager, &Store, &Context, "Job", "Fixture", json!({})).await;
+    Executor.Started.acquire().await.unwrap().forget();
+    Store
+        .Journal("Session", &Context.RunId)
+        .Transition(RunState::Cancelled, None)
         .await
         .unwrap();
-    let input = store
-        .enqueueInput(
-            "session",
-            "queued",
+    let Input = Store
+        .EnqueueInput(
+            "Session",
+            "Queued",
             &SessionInputRequest {
-                compactionWindow: None,
-                skill: None,
-                input: "replacement".into(),
-                whenOnline: None,
-                priority: InputPriority::Now,
-                attachments: None,
+                CompactionWindow: None,
+                Skill: None,
+                Input: "replacement".into(),
+                WhenOnline: None,
+                Priority: InputPriority::Now,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
     assert_eq!(
-        store
-            .acceptInputBatch("session", std::slice::from_ref(&input))
+        Store
+            .AcceptInputBatch("Session", std::slice::from_ref(&Input))
             .await
             .unwrap_err()
-            .code,
-        "input.settling"
+            .Code,
+        "Input.Settling"
     );
     assert_eq!(
-        store.input("session", &input.id).await.unwrap().state,
+        Store.Input("Session", &Input.Id).await.unwrap().State,
         InputState::Pending
     );
-    let job = store.jobs("session", None).await.unwrap().items.remove(0);
-    manager.cancel("session", &job.id).await.unwrap();
-    waitJob(&store, &job.id, JobState::Cancelled).await;
-    let (run, accepted) = store
-        .acceptInputBatch("session", std::slice::from_ref(&input))
+    let Job = Store.Jobs("Session", None).await.unwrap().Items.remove(0);
+    Manager.Cancel("Session", &Job.Id).await.unwrap();
+    WaitJob(&Store, &Job.Id, JobState::Cancelled).await;
+    let (Run, Accepted) = Store
+        .AcceptInputBatch("Session", std::slice::from_ref(&Input))
         .await
         .unwrap();
-    assert!(accepted);
+    assert!(Accepted);
     assert_eq!(
-        store
-            .input("session", &input.id)
+        Store
+            .Input("Session", &Input.Id)
             .await
             .unwrap()
-            .runId
+            .RunId
             .as_deref(),
-        Some(run.id.as_str())
+        Some(Run.Id.as_str())
     );
-    manager.stop().await;
+    Manager.Stop().await;
 }
 #[tokio::test]
-async fn genericJobSurvivesParentCompletionAndKeepsAcceptanceSeparate() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let context = context(&store).await;
-    let executor = Arc::new(Fixture {
-        release: Semaphore::new(0),
-        started: Semaphore::new(0),
+async fn GenericJobSurvivesParentCompletionAndKeepsAcceptanceSeparate() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Context = Context(&Store).await;
+    let Executor = Arc::new(Fixture {
+        Release: Semaphore::new(0),
+        Started: Semaphore::new(0),
     });
-    let manager = JobManager::new(store.clone(), config(), vec![executor.clone()]).unwrap();
+    let Manager = JobManager::New(Store.clone(), Config(), vec![Executor.clone()]).unwrap();
     assert!(
-        manager
-            .prepare(
-                &context,
+        Manager
+            .Prepare(
+                &Context,
                 &JobSubmitRequest {
-                    kind: "unknown".into(),
-                    input: json!({})
+                    Kind: "Unknown".into(),
+                    Input: json!({})
                 }
             )
             .await
             .is_err()
     );
-    let result = submit(&manager, &store, &context, "first", "fixture", json!({})).await;
-    let id = result.content["jobId"].as_str().unwrap();
-    executor.started.acquire().await.unwrap().forget();
-    let running = store.job("session", id).await.unwrap();
-    assert!(running.outcome.is_none());
-    assert_eq!(running.summary.state, JobState::Running);
-    ValidateDocument("JobView", &json!(running)).unwrap();
-    assert!(store.job("another-session", id).await.is_err());
-    store
-        .journal("session", &context.runId)
-        .finishCall(&result)
+    let Result = Submit(&Manager, &Store, &Context, "First", "Fixture", json!({})).await;
+    let Id = Result.Content["JobId"].as_str().unwrap();
+    Executor.Started.acquire().await.unwrap().forget();
+    let Running = Store.Job("Session", Id).await.unwrap();
+    assert!(Running.Outcome.is_none());
+    assert_eq!(Running.Summary.State, JobState::Running);
+    ValidateDocument("JobView", &json!(Running)).unwrap();
+    assert!(Store.Job("another-session", Id).await.is_err());
+    Store
+        .Journal("Session", &Context.RunId)
+        .FinishCall(&Result)
         .await
         .unwrap();
-    store
-        .journal("session", &context.runId)
-        .transition(RunState::Completed, None)
+    Store
+        .Journal("Session", &Context.RunId)
+        .Transition(RunState::Completed, None)
         .await
         .unwrap();
     assert_eq!(
-        store.job("session", id).await.unwrap().summary.state,
+        Store.Job("Session", Id).await.unwrap().Summary.State,
         JobState::Running
     );
-    let output = store.jobOutput("session", id, 0).await.unwrap();
-    assert_eq!(output.entries[0].text, "星月 fixture\n");
-    assert!(!output.complete);
-    executor.release.add_permits(1);
-    let complete = waitJob(&store, id, JobState::Completed).await;
-    assert!(complete.outcome.is_some());
-    assert!(store.jobOutput("session", id, 1).await.unwrap().complete);
-    let snapshot = store.snapshot("session").await.unwrap();
-    assert_eq!(snapshot["jobs"][0]["id"], id);
-    let events = store.events("session", 0, 256).await.unwrap();
-    for event in events {
-        ValidateDocument("Event", &json!(event)).unwrap();
+    let Output = Store.JobOutput("Session", Id, 0).await.unwrap();
+    assert_eq!(Output.Entries[0].Text, "星月 fixture\n");
+    assert!(!Output.Complete);
+    Executor.Release.add_permits(1);
+    let Complete = WaitJob(&Store, Id, JobState::Completed).await;
+    assert!(Complete.Outcome.is_some());
+    assert!(Store.JobOutput("Session", Id, 1).await.unwrap().Complete);
+    let Snapshot = Store.Snapshot("Session").await.unwrap();
+    assert_eq!(Snapshot["Jobs"][0]["Id"], Id);
+    let Events = Store.Events("Session", 0, 256).await.unwrap();
+    for Event in Events {
+        ValidateDocument("Event", &json!(Event)).unwrap();
     }
-    manager.stop().await;
+    Manager.Stop().await;
 }
 #[tokio::test]
-async fn queuedCancellationPauseCapacityAndShutdownAreOwned() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let context = context(&store).await;
-    let executor = Arc::new(Fixture {
-        release: Semaphore::new(0),
-        started: Semaphore::new(0),
+async fn QueuedCancellationPauseCapacityAndShutdownAreOwned() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Context = Context(&Store).await;
+    let Executor = Arc::new(Fixture {
+        Release: Semaphore::new(0),
+        Started: Semaphore::new(0),
     });
-    let manager = JobManager::new(store.clone(), config(), vec![executor.clone()]).unwrap();
-    let firstResult = submit(&manager, &store, &context, "a", "fixture", json!({})).await;
-    let firstJob = firstResult.content["jobId"].as_str().unwrap();
-    executor.started.acquire().await.unwrap().forget();
-    let secondResult = submit(&manager, &store, &context, "b", "fixture", json!({})).await;
-    let secondJob = secondResult.content["jobId"].as_str().unwrap();
+    let Manager = JobManager::New(Store.clone(), Config(), vec![Executor.clone()]).unwrap();
+    let FirstResult = Submit(&Manager, &Store, &Context, "a", "Fixture", json!({})).await;
+    let FirstJob = FirstResult.Content["JobId"].as_str().unwrap();
+    Executor.Started.acquire().await.unwrap().forget();
+    let SecondResult = Submit(&Manager, &Store, &Context, "b", "Fixture", json!({})).await;
+    let SecondJob = SecondResult.Content["JobId"].as_str().unwrap();
     assert_eq!(
-        store.job("session", secondJob).await.unwrap().summary.state,
+        Store.Job("Session", SecondJob).await.unwrap().Summary.State,
         JobState::Queued
     );
     assert_eq!(
-        manager
-            .cancel("session", secondJob)
+        Manager
+            .Cancel("Session", SecondJob)
             .await
             .unwrap()
-            .summary
-            .state,
+            .Summary
+            .State,
         JobState::Cancelled
     );
-    let thirdResult = submit(&manager, &store, &context, "c", "fixture", json!({})).await;
-    let thirdJob = thirdResult.content["jobId"].as_str().unwrap();
-    store
-        .setSessionState("session", SessionState::Paused)
+    let ThirdResult = Submit(&Manager, &Store, &Context, "c", "Fixture", json!({})).await;
+    let ThirdJob = ThirdResult.Content["JobId"].as_str().unwrap();
+    Store
+        .SetSessionState("Session", SessionState::Paused)
         .await
         .unwrap();
-    executor.release.add_permits(1);
-    waitJob(&store, firstJob, JobState::Completed).await;
+    Executor.Release.add_permits(1);
+    WaitJob(&Store, FirstJob, JobState::Completed).await;
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert_eq!(
-        store.job("session", thirdJob).await.unwrap().summary.state,
+        Store.Job("Session", ThirdJob).await.unwrap().Summary.State,
         JobState::Queued
     );
-    store
-        .setSessionState("session", SessionState::Active)
+    Store
+        .SetSessionState("Session", SessionState::Active)
         .await
         .unwrap();
-    executor.started.acquire().await.unwrap().forget();
-    manager.cancel("session", thirdJob).await.unwrap();
-    waitJob(&store, thirdJob, JobState::Cancelled).await;
-    let fourthResult = submit(&manager, &store, &context, "d", "fixture", json!({})).await;
-    let fourthJob = fourthResult.content["jobId"].as_str().unwrap();
-    executor.started.acquire().await.unwrap().forget();
-    manager.stop().await;
-    waitJob(&store, fourthJob, JobState::Cancelled).await;
-    assert!(store.activeJobs(None, None).await.unwrap().is_empty());
+    Executor.Started.acquire().await.unwrap().forget();
+    Manager.Cancel("Session", ThirdJob).await.unwrap();
+    WaitJob(&Store, ThirdJob, JobState::Cancelled).await;
+    let FourthResult = Submit(&Manager, &Store, &Context, "d", "Fixture", json!({})).await;
+    let FourthJob = FourthResult.Content["JobId"].as_str().unwrap();
+    Executor.Started.acquire().await.unwrap().forget();
+    Manager.Stop().await;
+    WaitJob(&Store, FourthJob, JobState::Cancelled).await;
+    assert!(Store.ActiveJobs(None, None).await.unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn boundedOutputRecoveryReconciliationAndNoReplay() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let context = context(&store).await;
-    let plan = JobPlan {
-        kind: "fixture".into(),
-        executorDigest: "fixture-v1".into(),
-        input: json!({}),
-        prepared: json!({}),
-        sideEffect: SideEffect::Reconcile,
-        timeoutSeconds: 10,
-        outputLimitBytes: 65536,
+async fn BoundedOutputRecoveryReconciliationAndNoReplay() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Context = Context(&Store).await;
+    let Plan = JobPlan {
+        Kind: "Fixture".into(),
+        ExecutorDigest: "fixture-v1".into(),
+        Input: json!({}),
+        Prepared: json!({}),
+        SideEffect: SideEffect::Reconcile,
+        TimeoutSeconds: 10,
+        OutputLimitBytes: 65536,
     };
-    let preview = ArmillaryCore::jobPreview(plan);
-    let ToolPreview::Job(jobPreview) = &preview else {
+    let Preview = ArmillaryCore::JobPreview(Plan);
+    let ToolPreview::Job(JobPreview) = &Preview else {
         unreachable!()
     };
-    let call = ToolCall {
-        id: "unknown".into(),
-        name: "StartJob".into(),
-        arguments: json!({"kind":"fixture","input":{}}),
+    let Call = ToolCall {
+        Id: "Unknown".into(),
+        Name: "StartJob".into(),
+        Arguments: json!({"Kind":"Fixture","Input":{}}),
     };
-    let journal = store.journal("session", &context.runId);
-    journal
-        .beginPreparedCall(
-            &call,
+    let Journal = Store.Journal("Session", &Context.RunId);
+    Journal
+        .BeginPreparedCall(
+            &Call,
             &SideEffect::Idempotent,
-            Some(&preview),
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+            Some(&Preview),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
         )
         .await
         .unwrap();
-    let (job, receipt, _) = store
-        .acceptJob(&context, &call, jobPreview, 2)
+    let (Job, Receipt, _) = Store
+        .AcceptJob(&Context, &Call, JobPreview, 2)
         .await
         .unwrap();
-    let id = &job.summary.id;
-    store.startJob("session", id).await.unwrap();
+    let Id = &Job.Summary.Id;
+    Store.StartJob("Session", Id).await.unwrap();
     for _ in 0..300 {
-        store
-            .appendJobOutput(
-                "session",
-                id,
-                "stdout",
+        Store
+            .AppendJobOutput(
+                "Session",
+                Id,
+                "Stdout",
                 "星\u{0000}".repeat(1024).as_str(),
                 false,
             )
             .await
             .unwrap();
     }
-    let mut cursor = 0;
-    let mut length = 0;
+    let mut Cursor = 0;
+    let mut Length = 0;
     loop {
-        let page = store.jobOutput("session", id, cursor).await.unwrap();
-        ValidateDocument("JobOutputPage", &json!(page)).unwrap();
-        assert!(page.truncated);
-        assert!(ArmillaryCore::StableJson::toVec(&page).unwrap().len() < 66000);
-        length += page
-            .entries
+        let Page = Store.JobOutput("Session", Id, Cursor).await.unwrap();
+        ValidateDocument("JobOutputPage", &json!(Page)).unwrap();
+        assert!(Page.Truncated);
+        assert!(ArmillaryCore::StableJson::ToVec(&Page).unwrap().len() < 66000);
+        Length += Page
+            .Entries
             .iter()
-            .map(|entry| entry.text.len())
+            .map(|Entry| Entry.Text.len())
             .sum::<usize>();
-        cursor = page.nextCursor.parse().unwrap();
-        if !page.hasMore {
+        Cursor = Page.NextCursor.parse().unwrap();
+        if !Page.HasMore {
             break;
         }
     }
-    assert!(length <= 393216);
-    assert!(cursor <= 256);
-    journal.finishCall(&receipt).await.unwrap();
-    journal.transition(RunState::Completed, None).await.unwrap();
-    store.close().await;
-    let recovered = Store::open(dir.path()).await.unwrap();
-    recovered.recover().await.unwrap();
-    let job = recovered.job("session", id).await.unwrap();
-    assert_eq!(job.summary.state, JobState::ReconcileRequired);
-    ValidateDocument("JobView", &json!(job)).unwrap();
+    assert!(Length <= 393216);
+    assert!(Cursor <= 256);
+    Journal.FinishCall(&Receipt).await.unwrap();
+    Journal.Transition(RunState::Completed, None).await.unwrap();
+    Store.Close().await;
+    let Recovered = Store::Open(Dir.path()).await.unwrap();
+    Recovered.Recover().await.unwrap();
+    let Job = Recovered.Job("Session", Id).await.unwrap();
+    assert_eq!(Job.Summary.State, JobState::ReconcileRequired);
+    ValidateDocument("JobView", &json!(Job)).unwrap();
     assert_eq!(
-        recovered
-            .acceptRun(
-                "session",
+        Recovered
+            .AcceptRun(
+                "Session",
                 "new",
                 &RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "next".into(),
-                    attemptOf: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "Next".into(),
+                    AttemptOf: None,
+                    Attachments: None,
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "job.reconcileRequired"
+            .Code,
+        "Job.ReconcileRequired"
     );
-    assert!(!recovered.startJob("session", id).await.unwrap());
-    recovered
-        .reconcileJob(
-            "session",
-            id,
+    assert!(!Recovered.StartJob("Session", Id).await.unwrap());
+    Recovered
+        .ReconcileJob(
+            "Session",
+            Id,
             &JobReconcileRequest {
-                outcome: JobOutcome {
-                    content: json!({"observed":"fixture effect checked"}),
-                    isError: false,
-                    artifacts: vec![],
-                    receipt: None,
+                Outcome: JobOutcome {
+                    Content: json!({"observed":"fixture effect checked"}),
+                    IsError: false,
+                    Artifacts: vec![],
+                    Receipt: None,
                 },
-                note: "Verified existing state; did not execute again".into(),
+                Note: "Verified existing state; did not execute again".into(),
             },
         )
         .await
         .unwrap();
     assert_eq!(
-        recovered.run(&context.runId).await.unwrap().state,
+        Recovered.Run(&Context.RunId).await.unwrap().State,
         RunState::Completed
     );
-    recovered
-        .acceptRun(
-            "session",
+    Recovered
+        .AcceptRun(
+            "Session",
             "new",
             &RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                workflow: None,
-                input: "next".into(),
-                attemptOf: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Workflow: None,
+                Input: "Next".into(),
+                AttemptOf: None,
+                Attachments: None,
             },
         )
         .await
@@ -530,48 +532,48 @@ async fn boundedOutputRecoveryReconciliationAndNoReplay() {
 }
 
 #[tokio::test]
-async fn actualCommandJobSurvivesHostProcessExitWithoutReexecution() {
-    const ENV: &str = "ARMILLARY_JOB_CRASH_TEST";
-    if let Some(path) = std::env::var_os(ENV) {
-        let root = std::path::PathBuf::from(path);
-        let store = Store::open(&root.join("data")).await.unwrap();
-        let context = context(&store).await;
-        let executable = |path: &str| ArmillaryTools::Executable {
-            path: path.into(),
-            sha256: ArmillaryCore::digest(&std::fs::read(path).unwrap()),
+async fn ActualCommandJobSurvivesHostProcessExitWithoutReexecution() {
+    const Env: &str = "ARMILLARY_JOB_CRASH_TEST";
+    if let Some(Path) = std::env::var_os(Env) {
+        let Root = std::path::PathBuf::from(Path);
+        let Store = Store::Open(&Root.join("data")).await.unwrap();
+        let Context = Context(&Store).await;
+        let Executable = |Path: &str| ArmillaryTools::Executable {
+            Path: Path.into(),
+            Sha256: ArmillaryCore::Digest(&std::fs::read(Path).unwrap()),
         };
-        let tools = Arc::new(
-            ArmillaryTools::Tools::new(
+        let Tools = Arc::new(
+            ArmillaryTools::Tools::New(
                 BTreeMap::from([(
                     "work".into(),
-                    ArmillaryTools::Workspace::open(&root).unwrap(),
+                    ArmillaryTools::Workspace::Open(&Root).unwrap(),
                 )]),
                 ArmillaryTools::Workers::default(),
                 String::new(),
             )
             .unwrap()
-            .withExecution(Some(ArmillaryTools::ExecutionConfig {
-                driver: "bubblewrap".into(),
-                launcher: executable("/usr/bin/bwrap"),
-                programs: BTreeMap::from([("bash".into(), executable("/usr/bin/bash"))]),
-                description: "Approved command fixture".into(),
-                timeoutSeconds: 10,
-                outputLimitBytes: 1024,
+            .WithExecution(Some(ArmillaryTools::ExecutionConfig {
+                Driver: "Bubblewrap".into(),
+                Launcher: Executable("/usr/bin/bwrap"),
+                Programs: BTreeMap::from([("bash".into(), Executable("/usr/bin/bash"))]),
+                Description: "Approved command fixture".into(),
+                TimeoutSeconds: 10,
+                OutputLimitBytes: 1024,
             }))
             .unwrap(),
         );
-        let executor = ArmillaryTools::CommandJobExecutor::new(tools).unwrap();
-        let manager = JobManager::new(store.clone(), config(), vec![Arc::new(executor)]).unwrap();
-        let result=submit(&manager,&store,&context,"command","command",json!({"program":"bash","arguments":["-c","printf 'effect once' >> proof.txt; printf 'started'; sleep 8"]})).await;
-        let id = result.content["jobId"].as_str().unwrap();
+        let Executor = ArmillaryTools::CommandJobExecutor::New(Tools).unwrap();
+        let Manager = JobManager::New(Store.clone(), Config(), vec![Arc::new(Executor)]).unwrap();
+        let Result=Submit(&Manager,&Store,&Context,"Command","Command",json!({"Program":"bash","Arguments":["-c","printf 'effect once' >> proof.txt; printf 'started'; sleep 8"]})).await;
+        let Id = Result.Content["JobId"].as_str().unwrap();
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if root.join("proof.txt").exists()
-                    && !store
-                        .jobOutput("session", id, 0)
+                if Root.join("proof.txt").exists()
+                    && !Store
+                        .JobOutput("Session", Id, 0)
                         .await
                         .unwrap()
-                        .entries
+                        .Entries
                         .is_empty()
                 {
                     break;
@@ -581,195 +583,195 @@ async fn actualCommandJobSurvivesHostProcessExitWithoutReexecution() {
         })
         .await
         .unwrap();
-        store
-            .journal("session", &context.runId)
-            .finishCall(&result)
+        Store
+            .Journal("Session", &Context.RunId)
+            .FinishCall(&Result)
             .await
             .unwrap();
-        store
-            .journal("session", &context.runId)
-            .transition(RunState::Completed, None)
+        Store
+            .Journal("Session", &Context.RunId)
+            .Transition(RunState::Completed, None)
             .await
             .unwrap();
         std::process::exit(73);
     }
-    let dir = tempfile::tempdir().unwrap();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
+    let Dir = tempfile::tempdir().unwrap();
+    let Status = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "actualCommandJobSurvivesHostProcessExitWithoutReexecution",
+            "ActualCommandJobSurvivesHostProcessExitWithoutReexecution",
             "--nocapture",
         ])
-        .env(ENV, dir.path())
+        .env(Env, Dir.path())
         .status()
         .unwrap();
-    assert_eq!(status.code(), Some(73));
-    let store = Store::open(&dir.path().join("data")).await.unwrap();
-    store.recover().await.unwrap();
-    let job = store.jobs("session", None).await.unwrap().items.remove(0);
-    assert_eq!(job.state, JobState::ReconcileRequired);
+    assert_eq!(Status.code(), Some(73));
+    let Store = Store::Open(&Dir.path().join("data")).await.unwrap();
+    Store.Recover().await.unwrap();
+    let Job = Store.Jobs("Session", None).await.unwrap().Items.remove(0);
+    assert_eq!(Job.State, JobState::ReconcileRequired);
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("proof.txt")).unwrap(),
+        std::fs::read_to_string(Dir.path().join("proof.txt")).unwrap(),
         "effect once"
     );
     assert_eq!(
-        store.run(&job.runId).await.unwrap().state,
+        Store.Run(&Job.RunId).await.unwrap().State,
         RunState::Completed
     );
-    let page = store.jobOutput("session", &job.id, 0).await.unwrap();
-    assert!(!page.complete);
-    assert!(page.truncated);
-    let backup = dir.path().join("backup");
-    store.backup(&backup).await.unwrap();
-    let restored = dir.path().join("restored");
-    Store::restore(&backup, &restored).await.unwrap();
-    let restored = Store::open(&restored).await.unwrap();
+    let Page = Store.JobOutput("Session", &Job.Id, 0).await.unwrap();
+    assert!(!Page.Complete);
+    assert!(Page.Truncated);
+    let Backup = Dir.path().join("backup");
+    Store.Backup(&Backup).await.unwrap();
+    let Restored = Dir.path().join("restored");
+    Store::Restore(&Backup, &Restored).await.unwrap();
+    let Restored = Store::Open(&Restored).await.unwrap();
     assert_eq!(
-        restored.job("session", &job.id).await.unwrap(),
-        store.job("session", &job.id).await.unwrap()
+        Restored.Job("Session", &Job.Id).await.unwrap(),
+        Store.Job("Session", &Job.Id).await.unwrap()
     );
 }
 
 #[tokio::test]
-async fn concurrentSubmissionIsSingleAndCapacityRejectionCreatesNoJob() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let context = context(&store).await;
-    let executor = Arc::new(Fixture {
-        release: Semaphore::new(0),
-        started: Semaphore::new(0),
+async fn ConcurrentSubmissionIsSingleAndCapacityRejectionCreatesNoJob() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Context = Context(&Store).await;
+    let Executor = Arc::new(Fixture {
+        Release: Semaphore::new(0),
+        Started: Semaphore::new(0),
     });
-    let mut jobConfig = config();
-    jobConfig.maxActivePerSession = 1;
-    let manager = JobManager::new(store.clone(), jobConfig, vec![executor.clone()]).unwrap();
-    let request = JobSubmitRequest {
-        kind: "fixture".into(),
-        input: json!({}),
+    let mut JobConfig = Config();
+    JobConfig.MaxActivePerSession = 1;
+    let Manager = JobManager::New(Store.clone(), JobConfig, vec![Executor.clone()]).unwrap();
+    let Request = JobSubmitRequest {
+        Kind: "Fixture".into(),
+        Input: json!({}),
     };
-    let preview = manager.prepare(&context, &request).await.unwrap();
-    let call = ToolCall {
-        id: "one".into(),
-        name: "StartJob".into(),
-        arguments: json!(request),
+    let Preview = Manager.Prepare(&Context, &Request).await.unwrap();
+    let Call = ToolCall {
+        Id: "one".into(),
+        Name: "StartJob".into(),
+        Arguments: json!(Request),
     };
-    store
-        .journal("session", &context.runId)
-        .beginPreparedCall(
-            &call,
+    Store
+        .Journal("Session", &Context.RunId)
+        .BeginPreparedCall(
+            &Call,
             &SideEffect::Idempotent,
-            Some(&preview),
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+            Some(&Preview),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
         )
         .await
         .unwrap();
-    let (first, second) = tokio::join!(
-        manager.submit(&context, &call, &preview),
-        manager.submit(&context, &call, &preview)
+    let (First, Second) = tokio::join!(
+        Manager.Submit(&Context, &Call, &Preview),
+        Manager.Submit(&Context, &Call, &Preview)
     );
-    assert_eq!(first.unwrap(), second.unwrap());
-    executor.started.acquire().await.unwrap().forget();
-    assert_eq!(store.jobs("session", None).await.unwrap().items.len(), 1);
-    let second = ToolCall {
-        id: "two".into(),
-        ..call
+    assert_eq!(First.unwrap(), Second.unwrap());
+    Executor.Started.acquire().await.unwrap().forget();
+    assert_eq!(Store.Jobs("Session", None).await.unwrap().Items.len(), 1);
+    let Second = ToolCall {
+        Id: "two".into(),
+        ..Call
     };
-    store
-        .journal("session", &context.runId)
-        .beginPreparedCall(
-            &second,
+    Store
+        .Journal("Session", &Context.RunId)
+        .BeginPreparedCall(
+            &Second,
             &SideEffect::Idempotent,
-            Some(&preview),
-            &ArmillaryCore::ToolAttributePolicy::plain(&second.name),
+            Some(&Preview),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Second.Name),
         )
         .await
         .unwrap();
     assert_eq!(
-        manager
-            .submit(&context, &second, &preview)
+        Manager
+            .Submit(&Context, &Second, &Preview)
             .await
             .unwrap_err()
-            .code,
-        "job.capacity"
+            .Code,
+        "Job.Capacity"
     );
-    assert_eq!(store.jobs("session", None).await.unwrap().items.len(), 1);
-    manager.stop().await;
-    assert!(store.activeJobs(None, None).await.unwrap().is_empty());
+    assert_eq!(Store.Jobs("Session", None).await.unwrap().Items.len(), 1);
+    Manager.Stop().await;
+    assert!(Store.ActiveJobs(None, None).await.unwrap().is_empty());
 }
 
 struct Panicking;
 #[async_trait]
 impl JobExecutor for Panicking {
-    fn specification(&self) -> JobExecutorSpec {
+    fn Specification(&self) -> JobExecutorSpec {
         JobExecutorSpec {
-            kind: "panicking".into(),
-            inputSchema: json!({"type":"object","additionalProperties":false}),
-            implementationDigest: "panicking-v1".into(),
+            Kind: "panicking".into(),
+            InputSchema: json!({"type":"object","additionalProperties":false}),
+            ImplementationDigest: "panicking-v1".into(),
         }
     }
-    async fn prepare(&self, _: &SessionContext, input: &Value) -> Result<JobPlan> {
+    async fn Prepare(&self, _: &SessionContext, Input: &Value) -> Result<JobPlan> {
         Ok(JobPlan {
-            kind: "panicking".into(),
-            executorDigest: "panicking-v1".into(),
-            input: input.clone(),
-            prepared: json!({"fixture":true}),
-            sideEffect: SideEffect::None,
-            timeoutSeconds: 10,
-            outputLimitBytes: 1024,
+            Kind: "panicking".into(),
+            ExecutorDigest: "panicking-v1".into(),
+            Input: Input.clone(),
+            Prepared: json!({"fixture":true}),
+            SideEffect: SideEffect::None,
+            TimeoutSeconds: 10,
+            OutputLimitBytes: 1024,
         })
     }
-    async fn execute(
+    async fn Execute(
         &self,
         _: &ArmillaryCore::JobContext,
-        plan: &JobPlan,
+        Plan: &JobPlan,
         _: Arc<dyn JobOutput>,
     ) -> Result<JobOutcome> {
-        assert_ne!(plan.kind, "panicking", "Fixture executor panic");
-        Err(Fault::new("fixture.unreachable", "Executor must panic"))
+        assert_ne!(Plan.Kind, "panicking", "Fixture executor panic");
+        Err(Fault::New("Fixture.Unreachable", "Executor must panic"))
     }
 }
 #[tokio::test]
-async fn aPanickingExecutorSettlesItsJobAndFreesTheScheduler() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let context = context(&store).await;
-    let executor = Arc::new(Fixture {
-        release: Semaphore::new(1),
-        started: Semaphore::new(0),
+async fn APanickingExecutorSettlesItsJobAndFreesTheScheduler() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Context = Context(&Store).await;
+    let Executor = Arc::new(Fixture {
+        Release: Semaphore::new(1),
+        Started: Semaphore::new(0),
     });
-    let manager = JobManager::new(
-        store.clone(),
-        config(),
-        vec![Arc::new(Panicking), executor.clone()],
+    let Manager = JobManager::New(
+        Store.clone(),
+        Config(),
+        vec![Arc::new(Panicking), Executor.clone()],
     )
     .unwrap();
-    submit(&manager, &store, &context, "boom", "panicking", json!({})).await;
-    let panicked = store.jobs("session", None).await.unwrap().items.remove(0);
-    let settled = waitJob(&store, &panicked.id, JobState::Interrupted).await;
-    assert_eq!(settled.error.unwrap().code, "task.panic");
+    Submit(&Manager, &Store, &Context, "boom", "panicking", json!({})).await;
+    let Panicked = Store.Jobs("Session", None).await.unwrap().Items.remove(0);
+    let Settled = WaitJob(&Store, &Panicked.Id, JobState::Interrupted).await;
+    assert_eq!(Settled.Error.unwrap().Code, "Task.Panic");
     // The single execution slot and the Job's control were released.
-    submit(&manager, &store, &context, "next", "fixture", json!({})).await;
-    let next = store
-        .jobs("session", None)
+    Submit(&Manager, &Store, &Context, "Next", "Fixture", json!({})).await;
+    let Next = Store
+        .Jobs("Session", None)
         .await
         .unwrap()
-        .items
+        .Items
         .into_iter()
-        .find(|job| job.id != panicked.id)
+        .find(|Job| Job.Id != Panicked.Id)
         .unwrap();
-    waitJob(&store, &next.id, JobState::Completed).await;
-    manager.stop().await;
+    WaitJob(&Store, &Next.Id, JobState::Completed).await;
+    Manager.Stop().await;
 }
 
 /// Changes the Session's workspace: the scheduler holds it for the Job.
 struct Claiming {
-    inner: Fixture,
+    Inner: Fixture,
 }
 struct OneWorkspace(String);
 impl ArmillaryCore::WorkspaceGate for OneWorkspace {
-    fn key(&self) -> String {
+    fn Key(&self) -> String {
         self.0.clone()
     }
-    fn tryHold(
+    fn TryHold(
         &self,
         _: bool,
     ) -> Result<std::result::Result<ArmillaryCore::WorkspaceHold, ArmillaryCore::WorkspaceBusy>>
@@ -779,96 +781,96 @@ impl ArmillaryCore::WorkspaceGate for OneWorkspace {
 }
 #[async_trait]
 impl JobExecutor for Claiming {
-    fn specification(&self) -> JobExecutorSpec {
+    fn Specification(&self) -> JobExecutorSpec {
         JobExecutorSpec {
-            kind: "claim".into(),
-            ..self.inner.specification()
+            Kind: "claim".into(),
+            ..self.Inner.Specification()
         }
     }
-    fn workspaceGate(
+    fn WorkspaceGate(
         &self,
-        context: &SessionContext,
+        Context: &SessionContext,
     ) -> Result<Option<Arc<dyn ArmillaryCore::WorkspaceGate>>> {
-        Ok(Some(Arc::new(OneWorkspace(context.workspaceId.clone()))))
+        Ok(Some(Arc::new(OneWorkspace(Context.WorkspaceId.clone()))))
     }
-    async fn prepare(&self, context: &SessionContext, input: &Value) -> Result<JobPlan> {
+    async fn Prepare(&self, Context: &SessionContext, Input: &Value) -> Result<JobPlan> {
         Ok(JobPlan {
-            kind: "claim".into(),
-            ..self.inner.prepare(context, input).await?
+            Kind: "claim".into(),
+            ..self.Inner.Prepare(Context, Input).await?
         })
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        context: &ArmillaryCore::JobContext,
-        plan: &JobPlan,
-        output: Arc<dyn JobOutput>,
+        Context: &ArmillaryCore::JobContext,
+        Plan: &JobPlan,
+        Output: Arc<dyn JobOutput>,
     ) -> Result<JobOutcome> {
-        self.inner.execute(context, plan, output).await
+        self.Inner.Execute(Context, Plan, Output).await
     }
 }
 
 #[tokio::test]
-async fn aJobWaitingForItsWorkspaceHoldsNoSlotAndShowsWhy() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let context = context(&store).await;
-    let fixture = || Fixture {
-        release: Semaphore::new(0),
-        started: Semaphore::new(0),
+async fn AJobWaitingForItsWorkspaceHoldsNoSlotAndShowsWhy() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Context = Context(&Store).await;
+    let Fixture = || Fixture {
+        Release: Semaphore::new(0),
+        Started: Semaphore::new(0),
     };
-    let claiming = Arc::new(Claiming { inner: fixture() });
-    let plain = Arc::new(fixture());
-    let manager = JobManager::new(
-        store.clone(),
+    let Claiming = Arc::new(Claiming { Inner: Fixture() });
+    let Plain = Arc::new(Fixture());
+    let Manager = JobManager::New(
+        Store.clone(),
         JobConfig {
-            maxConcurrent: 2,
-            ..config()
+            MaxConcurrent: 2,
+            ..Config()
         },
-        vec![claiming.clone(), plain.clone()],
+        vec![Claiming.clone(), Plain.clone()],
     )
     .unwrap();
-    let id = |result: ToolResult| result.content["jobId"].as_str().unwrap().to_string();
-    let first = id(submit(&manager, &store, &context, "first", "claim", json!({})).await);
-    claiming.inner.started.acquire().await.unwrap().forget();
-    let second = id(submit(&manager, &store, &context, "second", "claim", json!({})).await);
-    let waiting = tokio::time::timeout(Duration::from_secs(10), async {
+    let Id = |Result: ToolResult| Result.Content["JobId"].as_str().unwrap().to_string();
+    let First = Id(Submit(&Manager, &Store, &Context, "First", "claim", json!({})).await);
+    Claiming.Inner.Started.acquire().await.unwrap().forget();
+    let Second = Id(Submit(&Manager, &Store, &Context, "Second", "claim", json!({})).await);
+    let Waiting = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let job = store.job("session", &second).await.unwrap();
-            if let Some(admission) = job.summary.admission {
-                return admission;
+            let Job = Store.Job("Session", &Second).await.unwrap();
+            if let Some(Admission) = Job.Summary.Admission {
+                return Admission;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(waiting.waitingFor, JobAdmissionWait::Workspace);
-    assert_eq!(waiting.holder, Some(JobAdmissionHolder::Job));
-    assert_eq!(waiting.holderJobId.as_deref(), Some(first.as_str()));
-    let listed = store.jobs("session", None).await.unwrap().items;
+    assert_eq!(Waiting.WaitingFor, JobAdmissionWait::Workspace);
+    assert_eq!(Waiting.Holder, Some(JobAdmissionHolder::Job));
+    assert_eq!(Waiting.HolderJobId.as_deref(), Some(First.as_str()));
+    let Listed = Store.Jobs("Session", None).await.unwrap().Items;
     assert!(
-        listed
+        Listed
             .iter()
-            .any(|job| job.id == second && job.admission.is_some())
+            .any(|Job| Job.Id == Second && Job.Admission.is_some())
     );
     // The waiting Job holds no slot: a Job that changes no workspace starts.
-    let third = id(submit(&manager, &store, &context, "third", "fixture", json!({})).await);
-    plain.started.acquire().await.unwrap().forget();
+    let Third = Id(Submit(&Manager, &Store, &Context, "third", "Fixture", json!({})).await);
+    Plain.Started.acquire().await.unwrap().forget();
     assert_eq!(
-        store.job("session", &second).await.unwrap().summary.state,
+        Store.Job("Session", &Second).await.unwrap().Summary.State,
         JobState::Queued
     );
-    claiming.inner.release.add_permits(1);
-    waitJob(&store, &first, JobState::Completed).await;
-    claiming.inner.started.acquire().await.unwrap().forget();
-    let started = store.job("session", &second).await.unwrap().summary;
-    assert_eq!(started.state, JobState::Running);
-    assert_eq!(started.admission, None);
-    claiming.inner.release.add_permits(1);
-    plain.release.add_permits(1);
-    waitJob(&store, &second, JobState::Completed).await;
-    waitJob(&store, &third, JobState::Completed).await;
-    manager.stop().await;
+    Claiming.Inner.Release.add_permits(1);
+    WaitJob(&Store, &First, JobState::Completed).await;
+    Claiming.Inner.Started.acquire().await.unwrap().forget();
+    let Started = Store.Job("Session", &Second).await.unwrap().Summary;
+    assert_eq!(Started.State, JobState::Running);
+    assert_eq!(Started.Admission, None);
+    Claiming.Inner.Release.add_permits(1);
+    Plain.Release.add_permits(1);
+    WaitJob(&Store, &Second, JobState::Completed).await;
+    WaitJob(&Store, &Third, JobState::Completed).await;
+    Manager.Stop().await;
 }
 
 struct AlternateWorkflow;
@@ -878,43 +880,72 @@ impl JobExecutor for AlternateWorkflow {
     fn RegisteredClass(&self) -> ArmillaryCore::ExecutionClass {
         ArmillaryCore::ExecutionClass::Workflow
     }
-    fn specification(&self) -> JobExecutorSpec {
+    fn Specification(&self) -> JobExecutorSpec {
         JobExecutorSpec {
-            kind: "alternateFlow".into(),
-            inputSchema: json!({"type":"object"}),
-            implementationDigest: "alternate-v1".into(),
+            Kind: "alternateFlow".into(),
+            InputSchema: json!({"type":"object"}),
+            ImplementationDigest: "alternate-v1".into(),
         }
     }
-    async fn prepare(&self, _: &SessionContext, Input: &Value) -> Result<JobPlan> {
+    async fn Prepare(&self, _: &SessionContext, Input: &Value) -> Result<JobPlan> {
         Ok(JobPlan {
-            kind: self.specification().kind,
-            executorDigest: self.specification().implementationDigest,
-            input: Input.clone(),
-            prepared: json!({"workflowBudget":{"maxTurns":2,"maxOutputTokens":20}}),
-            sideEffect: SideEffect::None,
-            timeoutSeconds: 10,
-            outputLimitBytes: 1024,
+            Kind: self.Specification().Kind,
+            ExecutorDigest: self.Specification().ImplementationDigest,
+            Input: Input.clone(),
+            Prepared: json!({"WorkflowBudget":{"MaxTurns":2,"MaxOutputTokens":20}}),
+            SideEffect: SideEffect::None,
+            TimeoutSeconds: 10,
+            OutputLimitBytes: 1024,
         })
     }
-    async fn execute(&self, _: &ArmillaryCore::JobContext, _: &JobPlan, _: Arc<dyn JobOutput>) -> Result<JobOutcome> {
-        Ok(JobOutcome {content: json!({"finished":true}), isError: false, artifacts: vec![], receipt: None})
+    async fn Execute(
+        &self,
+        _: &ArmillaryCore::JobContext,
+        _: &JobPlan,
+        _: Arc<dyn JobOutput>,
+    ) -> Result<JobOutcome> {
+        Ok(JobOutcome {
+            Content: json!({"Finished":true}),
+            IsError: false,
+            Artifacts: vec![],
+            Receipt: None,
+        })
     }
 }
 
 #[tokio::test]
 async fn RegisteredWorkflowKeepsItsBudgetAndClassAfterReopen() {
     let Dir = tempfile::tempdir().unwrap();
-    let Store = Store::open(Dir.path()).await.unwrap();
-    let Context = context(&Store).await;
-    let Manager = JobManager::new(Store.clone(), config(), vec![Arc::new(AlternateWorkflow)]).unwrap();
-    let Receipt = submit(&Manager, &Store, &Context, "alternate-start", "alternateFlow", json!({})).await;
-    let Id = Receipt.content["jobId"].as_str().unwrap();
-    let Job = waitJob(&Store, Id, JobState::Completed).await;
-    assert!(Job.workflowBudget.is_some());
-    Manager.stop().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Context = Context(&Store).await;
+    let Manager =
+        JobManager::New(Store.clone(), Config(), vec![Arc::new(AlternateWorkflow)]).unwrap();
+    let Receipt = Submit(
+        &Manager,
+        &Store,
+        &Context,
+        "alternate-start",
+        "alternateFlow",
+        json!({}),
+    )
+    .await;
+    let Id = Receipt.Content["JobId"].as_str().unwrap();
+    let Job = WaitJob(&Store, Id, JobState::Completed).await;
+    assert!(Job.WorkflowBudget.is_some());
+    Manager.Stop().await;
     drop(Manager);
     drop(Store);
-    let Reopened = ArmillaryStore::Store::open(Dir.path()).await.unwrap();
-    assert_eq!(Reopened.JobClass("session", Id).await.unwrap(), ArmillaryCore::ExecutionClass::Workflow);
-    assert!(Reopened.job("session", Id).await.unwrap().workflowSteps.is_some());
+    let Reopened = ArmillaryStore::Store::Open(Dir.path()).await.unwrap();
+    assert_eq!(
+        Reopened.JobClass("Session", Id).await.unwrap(),
+        ArmillaryCore::ExecutionClass::Workflow
+    );
+    assert!(
+        Reopened
+            .Job("Session", Id)
+            .await
+            .unwrap()
+            .WorkflowSteps
+            .is_some()
+    );
 }

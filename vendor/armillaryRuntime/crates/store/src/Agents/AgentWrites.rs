@@ -8,179 +8,179 @@ use ArmillaryCore::{
 
 /// How often a waiting execution rechecks conditions that no change of its
 /// Session record announces: its deadline, stop intent, epoch and owner.
-pub(super) const GUARD_RECHECK: Duration = Duration::from_secs(1);
+pub(super) const GuardRecheck: Duration = Duration::from_secs(1);
 
 pub struct SessionAgentJournal {
-    pub(super) store: Store,
-    pub(super) session: String,
-    pub(super) agent: String,
-    pub(super) execution: String,
-    pub(super) epoch: u64,
-    pub(super) snapshot: SessionSnapshot,
-    pub(super) cancel: CancellationToken,
+    pub(super) Store: Store,
+    pub(super) Session: String,
+    pub(super) Agent: String,
+    pub(super) Execution: String,
+    pub(super) Epoch: u64,
+    pub(super) Snapshot: SessionSnapshot,
+    pub(super) Cancel: CancellationToken,
 }
 impl Store {
-    pub async fn agentJournal(
+    pub async fn AgentJournal(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        cancel: CancellationToken,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Cancel: CancellationToken,
     ) -> Result<Arc<SessionAgentJournal>> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let (_, mut snapshot) = agentTransaction(&mut transaction, session, agent).await?;
-        let view = executionTransaction(&mut transaction, session, agent, execution).await?;
-        snapshot.recipe.budget = Budget {
-            maxTurns: view.budget.maxTurns,
-            maxOutputTokens: view.budget.maxOutputTokens,
-            timeoutSeconds: view.budget.timeoutSeconds,
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let (_, mut Snapshot) = AgentTransaction(&mut Transaction, Session, Agent).await?;
+        let View = ExecutionTransaction(&mut Transaction, Session, Agent, Execution).await?;
+        Snapshot.Recipe.Budget = Budget {
+            MaxTurns: View.Budget.MaxTurns,
+            MaxOutputTokens: View.Budget.MaxOutputTokens,
+            TimeoutSeconds: View.Budget.TimeoutSeconds,
         };
-        ArmillaryCore::MemoryAccessRules::agent(&mut snapshot, agent, execution);
-        let epoch: i64 = sqlx::query_scalar("SELECT Epoch FROM AgentExecutions WHERE Id=?")
-            .bind(execution)
-            .fetch_one(&mut *transaction)
+        ArmillaryCore::MemoryAccessRules::Agent(&mut Snapshot, Agent, Execution);
+        let Epoch: i64 = sqlx::query_scalar("SELECT Epoch FROM AgentExecutions WHERE Id=?")
+            .bind(Execution)
+            .fetch_one(&mut *Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        let journal = Arc::new(SessionAgentJournal {
-            store: self.clone(),
-            session: session.into(),
-            agent: agent.into(),
-            execution: execution.into(),
-            epoch: epoch as u64,
-            snapshot,
-            cancel,
+            .map_err(Database)?;
+        Transaction.commit().await.map_err(Database)?;
+        let Journal = Arc::new(SessionAgentJournal {
+            Store: self.clone(),
+            Session: Session.into(),
+            Agent: Agent.into(),
+            Execution: Execution.into(),
+            Epoch: Epoch as u64,
+            Snapshot,
+            Cancel,
         });
-        Ok(journal)
+        Ok(Journal)
     }
 }
 impl SessionAgentJournal {
-    pub fn gatewayAuthority(&self) -> ArmillaryCore::Gateway::Ledger::DispatchAuthority {
+    pub fn GatewayAuthority(&self) -> ArmillaryCore::Gateway::Ledger::DispatchAuthority {
         ArmillaryCore::Gateway::Ledger::DispatchAuthority {
-            owner: GatewayCallOwner::Agent(GatewayAgentOwner {
-                kind: "agent".into(),
-                sessionId: self.session.clone(),
-                agentId: self.agent.clone(),
-                executionId: self.execution.clone(),
+            Owner: GatewayCallOwner::Agent(GatewayAgentOwner {
+                Kind: "Agent".into(),
+                SessionId: self.Session.clone(),
+                AgentId: self.Agent.clone(),
+                ExecutionId: self.Execution.clone(),
             }),
-            fence: Some(GatewayExecutionFence {
-                kind: "agent".into(),
-                epoch: self.epoch,
+            Fence: Some(GatewayExecutionFence {
+                Kind: "Agent".into(),
+                Epoch: self.Epoch,
             }),
         }
     }
 
-    pub(super) fn scope(&self) -> ActivityScope<'_> {
+    pub(super) fn Scope(&self) -> ActivityScope<'_> {
         ActivityScope::Agent {
-            agent: &self.agent,
-            execution: &self.execution,
+            Agent: &self.Agent,
+            Execution: &self.Execution,
         }
     }
     /// Results may arrive after cancellation, but never after ownership has moved to a new epoch.
-    pub(super) async fn fence(&self, transaction: &mut Transaction<'_, Sqlite>) -> Result<()> {
-        let matches: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentExecutions WHERE Id=? AND AgentId=? AND SessionId=? AND Epoch=?)")
-            .bind(&self.execution).bind(&self.agent).bind(&self.session).bind(self.epoch as i64).fetch_one(&mut **transaction).await.map_err(database)?;
-        if !matches {
-            return Err(Fault::new(
-                "agent.staleExecution",
+    pub(super) async fn Fence(&self, Transaction: &mut Transaction<'_, Sqlite>) -> Result<()> {
+        let Matches: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentExecutions WHERE Id=? AND AgentId=? AND SessionId=? AND Epoch=?)")
+            .bind(&self.Execution).bind(&self.Agent).bind(&self.Session).bind(self.Epoch as i64).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if !Matches {
+            return Err(Fault::New(
+                "Agent.StaleExecution",
                 "Journal ownership changed during recovery",
             ));
         }
         Ok(())
     }
-    pub(super) async fn guard(
+    pub(super) async fn Guard(
         &self,
-        transaction: &mut Transaction<'_, Sqlite>,
+        Transaction: &mut Transaction<'_, Sqlite>,
     ) -> Result<AgentExecution> {
-        self.fence(transaction).await?;
-        if self.cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+        self.Fence(Transaction).await?;
+        if self.Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        let state: String = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
-            .bind(&self.session)
-            .fetch_one(&mut **transaction)
+        let State: String = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
+            .bind(&self.Session)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let view =
-            executionTransaction(transaction, &self.session, &self.agent, &self.execution).await?;
-        let stopped: bool =
+            .map_err(Database)?;
+        let View =
+            ExecutionTransaction(Transaction, &self.Session, &self.Agent, &self.Execution).await?;
+        let Stopped: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=?)")
-                .bind(&self.execution)
-                .fetch_one(&mut **transaction)
+                .bind(&self.Execution)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        if stopped {
-            return Err(Fault::cancelled());
+                .map_err(Database)?;
+        if Stopped {
+            return Err(Fault::Cancelled());
         }
-        Controls::originLive(transaction, &self.session, &view.origin).await?;
-        if !matches!(state.as_str(), "active" | "paused" | "pausing")
-            || view.state != AgentExecutionState::Running
+        Controls::OriginLive(Transaction, &self.Session, &View.Origin).await?;
+        if !matches!(State.as_str(), "Active" | "Paused" | "Pausing")
+            || View.State != AgentExecutionState::Running
         {
-            return Err(Fault::new("agent.state", "Agent execution cannot dispatch"));
+            return Err(Fault::New("Agent.State", "Agent execution cannot dispatch"));
         }
-        if DateTime::parse_from_rfc3339(&view.deadlineAt).map_err(database)? <= instant() {
-            return Err(Fault::new("agent.budget", "Execution deadline expired"));
+        if DateTime::parse_from_rfc3339(&View.DeadlineAt).map_err(Database)? <= Instant() {
+            return Err(Fault::New("Agent.Budget", "Execution deadline expired"));
         }
-        if matches!(state.as_str(), "paused" | "pausing") {
-            return Err(Fault::new("agent.paused", "Session is paused"));
+        if matches!(State.as_str(), "Paused" | "Pausing") {
+            return Err(Fault::New("Agent.Paused", "Session is paused"));
         }
-        Ok(view)
+        Ok(View)
     }
-    pub(super) async fn ready(&self) -> Result<()> {
-        let mut session = self
-            .store
-            .subscribe(Topic::Session(self.session.clone()))
+    pub(super) async fn Ready(&self) -> Result<()> {
+        let mut Session = self
+            .Store
+            .Subscribe(Topic::Session(self.Session.clone()))
             .await?;
         loop {
-            let mut transaction = self.store.pool.begin().await.map_err(database)?;
-            let result = self.guard(&mut transaction).await;
-            drop(transaction);
-            match result {
+            let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+            let Result = self.Guard(&mut Transaction).await;
+            drop(Transaction);
+            match Result {
                 Ok(_) => return Ok(()),
-                Err(error) if error.code == "agent.paused" => {}
-                Err(error) => return Err(error),
+                Err(Error) if Error.Code == "Agent.Paused" => {}
+                Err(Error) => return Err(Error),
             }
             // A paused Session resumes through its own record. The execution
             // deadline, stop intent and owner are compared with the clock or
             // other records, so they are also checked on a timer.
-            tokio::select! { _=self.cancel.cancelled()=>return Err(Fault::cancelled()), _=session.changed()=>{}, _=tokio::time::sleep(GUARD_RECHECK)=>{} }
+            tokio::select! { _=self.Cancel.cancelled()=>return Err(Fault::Cancelled()), _=Session.Changed()=>{}, _=tokio::time::sleep(GuardRecheck)=>{} }
         }
     }
-    pub(super) async fn activityNotice(
+    pub(super) async fn ActivityNotice(
         &self,
-        transaction: &mut Transaction<'_, Sqlite>,
-        kind: &str,
-        id: &str,
+        Transaction: &mut Transaction<'_, Sqlite>,
+        Kind: &str,
+        Id: &str,
     ) -> Result<()> {
-        let row = self
-            .scope()
-            .row(transaction, kind, id)
+        let Row = self
+            .Scope()
+            .Row(Transaction, Kind, Id)
             .await?
-            .ok_or_else(notFound)?;
-        notice(transaction, &self.session, "activity", json!({"agentId":self.agent,"executionId":self.execution,"sequence":row.get::<i64,_>("Sequence").to_string()})).await
+            .ok_or_else(NotFound)?;
+        Notice(Transaction, &self.Session, "Activity", json!({"AgentId":self.Agent,"ExecutionId":self.Execution,"Sequence":Row.get::<i64,_>("Sequence").to_string()})).await
     }
-    async fn message(
+    async fn Message(
         &self,
-        transaction: &mut Transaction<'_, Sqlite>,
-        message: &Message,
+        Transaction: &mut Transaction<'_, Sqlite>,
+        Message: &Message,
     ) -> Result<()> {
-        appendMessage(
-            transaction,
-            &self.agent,
-            &self.execution,
-            message,
-            Agents::policy(&self.snapshot)?.maxTranscriptBytes,
+        AppendMessage(
+            Transaction,
+            &self.Agent,
+            &self.Execution,
+            Message,
+            Agents::Policy(&self.Snapshot)?.MaxTranscriptBytes,
         )
         .await
     }
-    async fn result(
+    async fn Result(
         &self,
-        transaction: &mut Transaction<'_, Sqlite>,
-        result: &ToolResult,
+        Transaction: &mut Transaction<'_, Sqlite>,
+        Result: &ToolResult,
     ) -> Result<()> {
-        self.fence(transaction).await?;
-        if self.scope().saveResult(transaction, result).await? {
-            self.activityNotice(transaction, "tool", &result.callId)
+        self.Fence(Transaction).await?;
+        if self.Scope().SaveResult(Transaction, Result).await? {
+            self.ActivityNotice(Transaction, "Tool", &Result.CallId)
                 .await?;
         }
         Ok(())
@@ -188,842 +188,842 @@ impl SessionAgentJournal {
 }
 #[async_trait]
 impl EventSink for SessionAgentJournal {
-    fn executionAuthority(&self) -> Option<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
-        self.inferenceAuthority().ok()
+    fn ExecutionAuthority(&self) -> Option<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
+        self.InferenceAuthority().ok()
     }
-    async fn emit(&self, _kind: &str, _payload: Value) -> Result<()> {
+    async fn Emit(&self, _Kind: &str, _Payload: Value) -> Result<()> {
         Ok(())
     }
 }
 #[async_trait]
 impl Journal for SessionAgentJournal {
-    async fn selectorSampling(
+    async fn SelectorSampling(
         &self,
-        parent: &SamplingReservation,
+        Parent: &SamplingReservation,
     ) -> Result<ArmillaryCore::ModelResults::Selectors::SelectorSampling> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        self.guard(&mut transaction).await?;
-        crate::ModelSelectors::Sampling::load(
-            &mut transaction,
-            &self.gatewayAuthority().owner,
-            parent,
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        crate::ModelSelectors::Sampling::Load(
+            &mut Transaction,
+            &self.GatewayAuthority().Owner,
+            Parent,
         )
         .await
     }
-    fn inferenceAuthority(&self) -> Result<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
-        Ok(self.gatewayAuthority())
+    fn InferenceAuthority(&self) -> Result<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
+        Ok(self.GatewayAuthority())
     }
-    async fn inferenceReservation(
+    async fn InferenceReservation(
         &self,
-        reservation: &SamplingReservation,
+        Reservation: &SamplingReservation,
     ) -> Result<ArmillaryCore::Gateway::Ledger::ExecutionReservation> {
         Ok(
             ArmillaryCore::Gateway::Ledger::ExecutionReservation::Account(
                 GatewayExecutionBudgetRef {
-                    accountId: format!("agent:{}", self.execution),
-                    reservationId: reservation.id.clone(),
-                    reservedOutputTokens: reservation.tokens,
+                    AccountId: format!("agent:{}", self.Execution),
+                    ReservationId: Reservation.Id.clone(),
+                    ReservedOutputTokens: Reservation.Tokens,
                 },
             ),
         )
     }
 
-    async fn sourceMemoryContext(&self) -> Result<Option<SourceMemoryContext>> {
-        if self.snapshot.recipe.sourceMemory.is_none() {
+    async fn SourceMemoryContext(&self) -> Result<Option<SourceMemoryContext>> {
+        if self.Snapshot.Recipe.SourceMemory.is_none() {
             return Ok(None);
         }
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        self.fence(&mut transaction).await?;
-        crate::PrivateMemory::loadContext(
-            &mut transaction,
-            &self.snapshot,
-            &self.session,
-            &self.execution,
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        self.Fence(&mut Transaction).await?;
+        crate::PrivateMemory::LoadContext(
+            &mut Transaction,
+            &self.Snapshot,
+            &self.Session,
+            &self.Execution,
         )
         .await
     }
-    async fn freezeSourceMemory(
+    async fn FreezeSourceMemory(
         &self,
-        context: &SourceMemoryContext,
+        Context: &SourceMemoryContext,
     ) -> Result<SourceMemoryContext> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guard(&mut transaction).await.map_err(|error| {
-            if error.code == "agent.paused" {
-                Fault::new("memory.paused", "Session is paused")
+            .map_err(Database)?;
+        self.Guard(&mut Transaction).await.map_err(|Error| {
+            if Error.Code == "Agent.Paused" {
+                Fault::New("Memory.Paused", "Session is paused")
             } else {
-                error
+                Error
             }
         })?;
-        ArmillaryCore::SourceContext::validateContext(
-            context,
-            &self.snapshot,
-            &self.session,
-            &self.execution,
+        ArmillaryCore::SourceContext::ValidateContext(
+            Context,
+            &self.Snapshot,
+            &self.Session,
+            &self.Execution,
         )?;
-        let body: Option<String> =
+        let Body: Option<String> =
             sqlx::query_scalar("SELECT Body FROM AgentMessages WHERE AgentId=? AND Id=?")
-                .bind(&self.agent)
-                .bind(&context.queryMessageId)
-                .fetch_optional(&mut **transaction)
+                .bind(&self.Agent)
+                .bind(&Context.QueryMessageId)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        let message = decode(body.as_deref().ok_or_else(|| {
-            Fault::new(
-                "memory.contextQuery",
+                .map_err(Database)?;
+        let Message = Decode(Body.as_deref().ok_or_else(|| {
+            Fault::New(
+                "Memory.ContextQuery",
                 "Query input is outside this Agent transcript",
             )
         })?)?;
-        let workspace: String = sqlx::query_scalar("SELECT WorkspaceId FROM Sessions WHERE Id=?")
-            .bind(&self.session)
-            .fetch_one(&mut **transaction)
+        let Workspace: String = sqlx::query_scalar("SELECT WorkspaceId FROM Sessions WHERE Id=?")
+            .bind(&self.Session)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let saved = crate::PrivateMemory::freezeContext(
-            &mut transaction,
-            &self.snapshot,
-            &workspace,
-            context,
-            message,
+            .map_err(Database)?;
+        let Saved = crate::PrivateMemory::FreezeContext(
+            &mut Transaction,
+            &self.Snapshot,
+            &Workspace,
+            Context,
+            Message,
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(saved)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Saved)
     }
-    async fn consumeInputs(&self, _woke: bool) -> Result<()> {
+    async fn ConsumeInputs(&self, _Woke: bool) -> Result<()> {
         loop {
-            self.ready().await?;
-            let mut transaction = self
-                .store
-                .write
-                .begin(&self.store.pool)
+            self.Ready().await?;
+            let mut Transaction = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
                 .await
-                .map_err(database)?;
-            match self.guard(&mut transaction).await {
-                Err(error) if error.code == "agent.paused" => continue,
-                other => {
-                    other?;
+                .map_err(Database)?;
+            match self.Guard(&mut Transaction).await {
+                Err(Error) if Error.Code == "Agent.Paused" => continue,
+                Other => {
+                    Other?;
                 }
             }
-            let count = Inbox::consumeTransaction(
-                &mut transaction,
-                &self.session,
-                &self.agent,
-                &self.execution,
-                Agents::policy(&self.snapshot)?.maxTranscriptBytes,
+            let Count = Inbox::ConsumeTransaction(
+                &mut Transaction,
+                &self.Session,
+                &self.Agent,
+                &self.Execution,
+                Agents::Policy(&self.Snapshot)?.MaxTranscriptBytes,
             )
             .await?;
-            transaction.commit().await.map_err(database)?;
-            if count < 16 {
+            Transaction.Commit().await.map_err(Database)?;
+            if Count < 16 {
                 return Ok(());
             }
         }
     }
-    async fn budgetState(&self) -> Result<BudgetState> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        self.fence(&mut transaction).await?;
-        Budgets::state(&mut transaction, &format!("agent:{}", self.execution)).await
+    async fn BudgetState(&self) -> Result<BudgetState> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        self.Fence(&mut Transaction).await?;
+        Budgets::State(&mut Transaction, &format!("agent:{}", self.Execution)).await
     }
-    async fn reserveSampling(
+    async fn ReserveSampling(
         &self,
-        kind: SamplingKind,
-        tokens: u64,
+        Kind: SamplingKind,
+        Tokens: u64,
     ) -> Result<SamplingReservation> {
-        self.reserveSelectedSampling(kind, tokens, None).await
+        self.ReserveSelectedSampling(Kind, Tokens, None).await
     }
-    async fn reserveSelectedSampling(
+    async fn ReserveSelectedSampling(
         &self,
-        kind: SamplingKind,
-        tokens: u64,
-        selection: Option<&str>,
+        Kind: SamplingKind,
+        Tokens: u64,
+        Selection: Option<&str>,
     ) -> Result<SamplingReservation> {
-        match kind {
+        match Kind {
             SamplingKind::Main => Ok(SamplingReservation {
-                id: self.reserveModel(tokens).await?,
-                tokens,
+                Id: self.ReserveModel(Tokens).await?,
+                Tokens,
             }),
             SamplingKind::Summary | SamplingKind::Judgment => {
-                self.reserveSummary(tokens, selection).await
+                self.ReserveSummary(Tokens, Selection).await
             }
         }
     }
-    async fn commitSampling(
+    async fn CommitSampling(
         &self,
-        reservation: &SamplingReservation,
-        output: &ModelOutput,
+        Reservation: &SamplingReservation,
+        Output: &ModelOutput,
     ) -> Result<()> {
-        if reservation.id.starts_with(SUMMARY_PREFIX) {
-            self.confirmSummary(reservation, output).await
+        if Reservation.Id.starts_with(SummaryPrefix) {
+            self.ConfirmSummary(Reservation, Output).await
         } else {
-            self.confirmModel(reservation, output).await
+            self.ConfirmModel(Reservation, Output).await
         }
     }
-    async fn toolCallIds(&self) -> Result<Vec<String>> {
-        sqlx::query_scalar("SELECT Id FROM AgentActivities WHERE AgentId=? AND Kind='tool'")
-            .bind(&self.agent)
-            .fetch_all(&self.store.pool)
+    async fn ToolCallIds(&self) -> Result<Vec<String>> {
+        sqlx::query_scalar("SELECT Id FROM AgentActivities WHERE AgentId=? AND Kind='Tool'")
+            .bind(&self.Agent)
+            .fetch_all(&self.Store.Pool)
             .await
-            .map_err(database)
+            .map_err(Database)
     }
-    async fn beginAutomaticCompaction(&self, attempt: &AutomaticCompactionAttempt) -> Result<bool> {
-        self.beginAttempt(attempt).await
+    async fn BeginAutomaticCompaction(&self, Attempt: &AutomaticCompactionAttempt) -> Result<bool> {
+        self.BeginAttempt(Attempt).await
     }
-    async fn failAutomaticCompaction(&self, id: &str, error: &Fault) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn FailAutomaticCompaction(&self, Id: &str, Error: &Fault) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.fence(&mut transaction).await?;
-        sqlx::query("UPDATE AgentCompactionAttempts SET State='failed',ErrorCode=? WHERE Id=? AND ExecutionId=? AND State='started'")
-            .bind(&error.code).bind(id).bind(&self.execution).execute(&mut **transaction).await.map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        self.Fence(&mut Transaction).await?;
+        sqlx::query("UPDATE AgentCompactionAttempts SET State='Failed',ErrorCode=? WHERE Id=? AND ExecutionId=? AND State='Started'")
+            .bind(&Error.Code).bind(Id).bind(&self.Execution).execute(&mut **Transaction).await.map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn commitAutomaticCompaction(
+    async fn CommitAutomaticCompaction(
         &self,
-        id: &str,
-        checkpoint: &ContextCompaction,
+        Id: &str,
+        Checkpoint: &ContextCompaction,
     ) -> Result<()> {
-        self.commitCheckpoint(id, checkpoint).await
+        self.CommitCheckpoint(Id, Checkpoint).await
     }
-    fn requiresEffectReconciliation(&self, effect: &SideEffect) -> bool {
-        *effect != SideEffect::None
+    fn RequiresEffectReconciliation(&self, Effect: &SideEffect) -> bool {
+        *Effect != SideEffect::None
     }
-    async fn messages(&self) -> Result<Vec<Message>> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        let messages = super::projection(&mut transaction, &self.agent).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(messages)
+    async fn Messages(&self) -> Result<Vec<Message>> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        let Messages = super::Projection(&mut Transaction, &self.Agent).await?;
+        Transaction.commit().await.map_err(Database)?;
+        Ok(Messages)
     }
-    async fn appendMessage(&self, message: &Message) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn AppendMessage(&self, Message: &Message) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guard(&mut transaction).await?;
-        self.message(&mut transaction, message).await?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        self.Message(&mut Transaction, Message).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn transition(&self, _state: RunState, _error: Option<&Fault>) -> Result<()> {
-        Err(Fault::new(
-            "agent.parentState",
+    async fn Transition(&self, _State: RunState, _Error: Option<&Fault>) -> Result<()> {
+        Err(Fault::New(
+            "Agent.ParentState",
             "A child journal cannot transition its parent Run",
         ))
     }
-    async fn savedCall(&self, call: &ToolCall) -> Result<Option<ToolResult>> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        self.fence(&mut transaction).await?;
-        self.scope()
-            .row(&mut transaction, "tool", &call.id)
+    async fn SavedCall(&self, Call: &ToolCall) -> Result<Option<ToolResult>> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        self.Fence(&mut Transaction).await?;
+        self.Scope()
+            .Row(&mut Transaction, "Tool", &Call.Id)
             .await?
             .as_ref()
-            .map(|row| self.scope().knownResult(row, call))
+            .map(|Row| self.Scope().KnownResult(Row, Call))
             .transpose()
             .map(Option::flatten)
     }
-    async fn beginCall(
+    async fn BeginCall(
         &self,
-        call: &ToolCall,
-        effect: &SideEffect,
-        attributes: &ToolAttributes,
+        Call: &ToolCall,
+        Effect: &SideEffect,
+        Attributes: &ToolAttributes,
     ) -> Result<Option<ToolResult>> {
-        self.beginPreparedCall(call, effect, None, attributes).await
+        self.BeginPreparedCall(Call, Effect, None, Attributes).await
     }
-    async fn beginPreparedCall(
+    async fn BeginPreparedCall(
         &self,
-        call: &ToolCall,
-        effect: &SideEffect,
-        preview: Option<&ToolPreview>,
-        attributes: &ToolAttributes,
+        Call: &ToolCall,
+        Effect: &SideEffect,
+        Preview: Option<&ToolPreview>,
+        Attributes: &ToolAttributes,
     ) -> Result<Option<ToolResult>> {
-        attributes.requireDelegable(&call.name)?;
-        let body = preparedBody(call, preview)?;
-        ArmillaryCore::Workflow::bounded(&body)?;
-        let spec = self
-            .snapshot
-            .toolDefinitions
+        Attributes.RequireDelegable(&Call.Name)?;
+        let Body = PreparedBody(Call, Preview)?;
+        ArmillaryCore::Workflow::Bounded(&Body)?;
+        let Spec = self
+            .Snapshot
+            .ToolDefinitions
             .iter()
-            .find(|definition| definition.name == call.name)
-            .ok_or_else(|| Fault::new("agent.permission", "Tool is not pinned"))?;
-        if &spec.sideEffect != effect {
-            return Err(Fault::new(
-                "tool.definitionChanged",
+            .find(|Definition| Definition.Name == Call.Name)
+            .ok_or_else(|| Fault::New("Agent.Permission", "Tool is not pinned"))?;
+        if &Spec.SideEffect != Effect {
+            return Err(Fault::New(
+                "Tool.DefinitionChanged",
                 "Effect differs from frozen definition",
             ));
         }
-        if attributes.gatesDelegatedEffect(effect) && preview.is_none() {
-            return Err(Fault::new(
-                "agent.preview",
+        if Attributes.GatesDelegatedEffect(Effect) && Preview.is_none() {
+            return Err(Fault::New(
+                "Agent.Preview",
                 "Effect requires a prepared preview",
             ));
         }
         loop {
-            self.ready().await?;
-            let mut transaction = self
-                .store
-                .write
-                .begin(&self.store.pool)
+            self.Ready().await?;
+            let mut Transaction = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
                 .await
-                .map_err(database)?;
-            if let Err(error) = self.guard(&mut transaction).await {
-                if error.code == "agent.paused" {
+                .map_err(Database)?;
+            if let Err(Error) = self.Guard(&mut Transaction).await {
+                if Error.Code == "Agent.Paused" {
                     continue;
                 }
-                return Err(error);
+                return Err(Error);
             }
-            if let Some(result) = self
-                .scope()
-                .ensureCall(&mut transaction, call, self.epoch, attributes.capture)
+            if let Some(Result) = self
+                .Scope()
+                .EnsureCall(&mut Transaction, Call, self.Epoch, Attributes.Capture)
                 .await?
             {
-                return Ok(Some(result));
+                return Ok(Some(Result));
             }
-            let row = self
-                .scope()
-                .row(&mut transaction, "tool", &call.id)
+            let Row = self
+                .Scope()
+                .Row(&mut Transaction, "Tool", &Call.Id)
                 .await?
-                .ok_or_else(notFound)?;
-            crate::RunEffects::agentCaller(&mut transaction, &self.execution).await?;
-            if row.get::<i64, _>("Dispatched") != 0 && row.get::<String, _>("State") == "running" {
-                return Err(Fault::new("agent.busy", "Tool call already dispatched"));
+                .ok_or_else(NotFound)?;
+            crate::RunEffects::AgentCaller(&mut Transaction, &self.Execution).await?;
+            if Row.get::<i64, _>("Dispatched") != 0 && Row.get::<String, _>("State") == "Running" {
+                return Err(Fault::New("Agent.Busy", "Tool call already dispatched"));
             }
-            if row.get::<Option<String>, _>("ApprovalId").is_some()
-                || attributes.gatesDelegatedEffect(effect)
+            if Row.get::<Option<String>, _>("ApprovalId").is_some()
+                || Attributes.GatesDelegatedEffect(Effect)
                 || self
-                    .snapshot
-                    .recipe
-                    .permissions
-                    .requireApproval
-                    .contains(&call.name)
+                    .Snapshot
+                    .Recipe
+                    .Permissions
+                    .RequireApproval
+                    .contains(&Call.Name)
             {
-                let key: String = row.get::<Option<String>, _>("ApprovalId").ok_or_else(|| {
-                    Fault::new("approval.required", "Agent call requires approval")
+                let Key: String = Row.get::<Option<String>, _>("ApprovalId").ok_or_else(|| {
+                    Fault::New("Approval.Required", "Agent call requires approval")
                 })?;
-                let changed = sqlx::query("UPDATE ExecutionApprovals SET Consumed=1 WHERE OwnerKind='agent' AND Id=? AND SessionId=? AND AgentId=? AND ExecutionId=? AND Epoch=? AND CallId=? AND Body=? AND State='approved' AND Consumed=0")
-                    .bind(key).bind(&self.session).bind(&self.agent).bind(&self.execution).bind(self.epoch as i64).bind(&call.id).bind(encode(&body)?).execute(&mut **transaction).await.map_err(database)?.rows_affected();
-                if changed != 1 {
-                    return Err(Fault::new(
-                        "approval.expired",
+                let Changed = sqlx::query("UPDATE ExecutionApprovals SET Consumed=1 WHERE OwnerKind='Agent' AND Id=? AND SessionId=? AND AgentId=? AND ExecutionId=? AND Epoch=? AND CallId=? AND Body=? AND State='Approved' AND Consumed=0")
+                    .bind(Key).bind(&self.Session).bind(&self.Agent).bind(&self.Execution).bind(self.Epoch as i64).bind(&Call.Id).bind(Encode(&Body)?).execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+                if Changed != 1 {
+                    return Err(Fault::New(
+                        "Approval.Expired",
                         "Matching live approval is required before dispatch",
                     ));
                 }
             }
-            sqlx::query("UPDATE AgentActivities SET SideEffect=?,Preview=?,Dispatched=1,State='running',Attempt=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Sequence=?")
-                .bind(wire(effect)?).bind(preview.map(encode).transpose()?).bind(self.epoch as i64).bind(row.get::<i64,_>("Sequence")).execute(&mut **transaction).await.map_err(database)?;
-            self.activityNotice(&mut transaction, "tool", &call.id)
+            sqlx::query("UPDATE AgentActivities SET SideEffect=?,Preview=?,Dispatched=1,State='Running',Attempt=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Sequence=?")
+                .bind(Wire(Effect)?).bind(Preview.map(Encode).transpose()?).bind(self.Epoch as i64).bind(Row.get::<i64,_>("Sequence")).execute(&mut **Transaction).await.map_err(Database)?;
+            self.ActivityNotice(&mut Transaction, "Tool", &Call.Id)
                 .await?;
-            transaction.commit().await.map_err(database)?;
+            Transaction.Commit().await.map_err(Database)?;
             return Ok(None);
         }
     }
-    async fn recordCallResult(&self, result: &ToolResult) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn RecordCallResult(&self, Result: &ToolResult) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.result(&mut transaction, result).await?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        self.Result(&mut Transaction, Result).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn recordRejection(
+    async fn RecordRejection(
         &self,
-        call: &ToolCall,
-        result: &ToolResult,
-        attributes: &ToolAttributes,
+        Call: &ToolCall,
+        Result: &ToolResult,
+        Attributes: &ToolAttributes,
     ) -> Result<()> {
-        if !result.isError {
-            return Err(Fault::new(
-                "tool.invalidRejection",
+        if !Result.IsError {
+            return Err(Fault::New(
+                "Tool.InvalidRejection",
                 "Rejected call requires an error result",
             ));
         }
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guard(&mut transaction).await?;
-        self.scope()
-            .ensureCall(&mut transaction, call, self.epoch, attributes.capture)
+            .map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        self.Scope()
+            .EnsureCall(&mut Transaction, Call, self.Epoch, Attributes.Capture)
             .await?;
-        self.result(&mut transaction, result).await?;
-        transaction.commit().await.map_err(database)?;
+        self.Result(&mut Transaction, Result).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn finishCall(&self, result: &ToolResult) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn FinishCall(&self, Result: &ToolResult) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.result(&mut transaction, result).await?;
-        let message = Message {
-            native: None,
-            id: format!(
+            .map_err(Database)?;
+        self.Result(&mut Transaction, Result).await?;
+        let Message = Message {
+            Native: None,
+            Id: format!(
                 "tool:{}:{}",
-                self.execution,
-                digest(result.callId.as_bytes())
+                self.Execution,
+                Digest(Result.CallId.as_bytes())
             ),
-            role: "tool".into(),
-            skill: None,
-            source: None,
-            blocks: vec![ContentBlock {
-                kind: "toolResult".into(),
-                text: None,
-                toolCall: None,
-                toolResult: Some(result.clone()),
-                artifact: None,
-                nativeTool: None,
+            Role: "Tool".into(),
+            Skill: None,
+            Source: None,
+            Blocks: vec![ContentBlock {
+                Kind: "ToolResult".into(),
+                Text: None,
+                ToolCall: None,
+                ToolResult: Some(Result.clone()),
+                Artifact: None,
+                NativeTool: None,
             }],
         };
-        self.message(&mut transaction, &message).await?;
-        transaction.commit().await.map_err(database)?;
+        self.Message(&mut Transaction, &Message).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn judges(
+    async fn Judges(
         &self,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        hook: Option<&HookNotice>,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Hook: Option<&HookNotice>,
     ) -> Result<bool> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        let asked: bool = sqlx::query_scalar(
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        let Asked: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM AgentApprovals WHERE AgentId=? AND ExecutionId=? AND CallId=?)",
         )
-        .bind(&self.agent)
-        .bind(&self.execution)
-        .bind(&call.id)
-        .fetch_one(&mut *transaction)
+        .bind(&self.Agent)
+        .bind(&self.Execution)
+        .bind(&Call.Id)
+        .fetch_one(&mut *Transaction)
         .await
-        .map_err(database)?;
-        let request = crate::PermissionRules::Request {
-            call,
-            preview,
-            hook,
+        .map_err(Database)?;
+        let Request = crate::PermissionRules::Request {
+            Call,
+            Preview,
+            Hook,
         };
-        Ok(!asked
-            && crate::ApprovalModes::judges(&mut transaction, &self.session, &request).await?)
+        Ok(!Asked
+            && crate::ApprovalModes::Judges(&mut Transaction, &self.Session, &Request).await?)
     }
-    async fn parkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
-        let mut tx = self.store.pool.begin().await.map_err(database)?;
-        self.fence(&mut tx).await?;
-        let row =
+    async fn ParkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
+        let mut Tx = self.Store.Pool.begin().await.map_err(Database)?;
+        self.Fence(&mut Tx).await?;
+        let Row =
             sqlx::query("SELECT Snapshot,Calls,CallId FROM AgentApprovalTurns WHERE ExecutionId=?")
-                .bind(&self.execution)
-                .fetch_optional(&mut *tx)
+                .bind(&self.Execution)
+                .fetch_optional(&mut *Tx)
                 .await
-                .map_err(database)?;
-        row.map(crate::RunJournal::parkedTurn).transpose()
+                .map_err(Database)?;
+        Row.map(crate::RunJournal::ParkedTurn).transpose()
     }
-    async fn approvalForTurn(
+    async fn ApprovalForTurn(
         &self,
-        context: &ArmillaryCore::SessionContext,
-        calls: &[ToolCall],
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        attributes: &ToolAttributes,
-        notes: ArmillaryCore::ApprovalNotes<'_>,
+        Context: &ArmillaryCore::SessionContext,
+        Calls: &[ToolCall],
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Attributes: &ToolAttributes,
+        Notes: ArmillaryCore::ApprovalNotes<'_>,
     ) -> Result<bool> {
-        self.requestApproval(
-            call,
-            preview,
-            attributes,
-            notes,
-            &context.control.cancel,
-            Some((&context.snapshot, calls)),
+        self.RequestApproval(
+            Call,
+            Preview,
+            Attributes,
+            Notes,
+            &Context.Control.Cancel,
+            Some((&Context.Snapshot, Calls)),
         )
         .await
     }
-    async fn approval(
+    async fn Approval(
         &self,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        attributes: &ToolAttributes,
-        hook: Option<&HookNotice>,
-        cancel: &CancellationToken,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Attributes: &ToolAttributes,
+        Hook: Option<&HookNotice>,
+        Cancel: &CancellationToken,
     ) -> Result<bool> {
-        let notes = ArmillaryCore::ApprovalNotes {
-            hook,
-            judgment: None,
+        let Notes = ArmillaryCore::ApprovalNotes {
+            Hook,
+            Judgment: None,
         };
-        self.requestApproval(call, preview, attributes, notes, cancel, None)
+        self.RequestApproval(Call, Preview, Attributes, Notes, Cancel, None)
             .await
     }
-    async fn checkpoint(&self, label: &str) -> Result<()> {
-        if label == "toolsCompleted" {
-            let mut tx = self
-                .store
-                .write
-                .begin(&self.store.pool)
+    async fn Checkpoint(&self, Label: &str) -> Result<()> {
+        if Label == "ToolsCompleted" {
+            let mut Tx = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
                 .await
-                .map_err(database)?;
-            self.fence(&mut tx).await?;
+                .map_err(Database)?;
+            self.Fence(&mut Tx).await?;
             sqlx::query("DELETE FROM AgentApprovalTurns WHERE ExecutionId=?")
-                .bind(&self.execution)
-                .execute(&mut **tx)
+                .bind(&self.Execution)
+                .execute(&mut **Tx)
                 .await
-                .map_err(database)?;
-            tx.commit().await.map_err(database)?;
+                .map_err(Database)?;
+            Tx.Commit().await.map_err(Database)?;
         }
-        self.ready().await
+        self.Ready().await
     }
 }
 #[async_trait]
 impl AgentJournal for SessionAgentJournal {
-    fn compacts(&self) -> bool {
+    fn Compacts(&self) -> bool {
         true
     }
-    async fn pendingModel(&self) -> Result<Option<SamplingReservation>> {
-        self.ready().await?;
-        let mut transaction = self
-            .store
-            .write
-            .beginImmediate(&self.store.pool)
+    async fn PendingModel(&self) -> Result<Option<SamplingReservation>> {
+        self.Ready().await?;
+        let mut Transaction = self
+            .Store
+            .Write
+            .BeginImmediate(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guard(&mut transaction).await?;
-        let value = self
-            .scope()
-            .pendingModel(&mut transaction, self.epoch)
+            .map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        let Value = self
+            .Scope()
+            .PendingModel(&mut Transaction, self.Epoch)
             .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(value)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Value)
     }
 
-    async fn state(&self) -> Result<AgentState> {
-        let view = self
-            .store
-            .agentExecution(&self.session, &self.agent, &self.execution)
+    async fn State(&self) -> Result<AgentState> {
+        let View = self
+            .Store
+            .AgentExecution(&self.Session, &self.Agent, &self.Execution)
             .await?;
         Ok(AgentState {
-            messages: self.messages().await?,
-            turns: view.usage.turns,
-            chargedTokens: view.usage.ownTokens
-                + view.usage.reservedTokens
-                + view.usage.delegatedTokens,
+            Messages: self.Messages().await?,
+            Turns: View.Usage.Turns,
+            ChargedTokens: View.Usage.OwnTokens
+                + View.Usage.ReservedTokens
+                + View.Usage.DelegatedTokens,
         })
     }
-    async fn reserveModel(&self, tokens: u64) -> Result<String> {
-        self.reserveSelectedModel(tokens, None).await
+    async fn ReserveModel(&self, Tokens: u64) -> Result<String> {
+        self.ReserveSelectedModel(Tokens, None).await
     }
-    async fn reserveSelectedModel(&self, tokens: u64, selection: Option<&str>) -> Result<String> {
+    async fn ReserveSelectedModel(&self, Tokens: u64, Selection: Option<&str>) -> Result<String> {
         loop {
-            self.ready().await?;
-            let mut transaction = self
-                .store
-                .write
-                .begin(&self.store.pool)
+            self.Ready().await?;
+            let mut Transaction = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
                 .await
-                .map_err(database)?;
-            let view = match self.guard(&mut transaction).await {
-                Ok(execution) => execution,
-                Err(error) if error.code == "agent.paused" => continue,
-                Err(error) => return Err(error),
+                .map_err(Database)?;
+            let View = match self.Guard(&mut Transaction).await {
+                Ok(Execution) => Execution,
+                Err(Error) if Error.Code == "Agent.Paused" => continue,
+                Err(Error) => return Err(Error),
             };
-            if tokens == 0 || tokens > view.budget.maxTokensPerTurn {
-                return Err(Fault::new(
-                    "agent.budget",
+            if Tokens == 0 || Tokens > View.Budget.MaxTokensPerTurn {
+                return Err(Fault::New(
+                    "Agent.Budget",
                     "Sampling exceeds per-turn limit",
                 ));
             }
-            let selected = crate::ModelSelectors::selected(
-                &mut transaction,
-                &self.snapshot,
-                &self.gatewayAuthority().owner,
-                selection,
+            let Selected = crate::ModelSelectors::Selected(
+                &mut Transaction,
+                &self.Snapshot,
+                &self.GatewayAuthority().Owner,
+                Selection,
             )
             .await?;
-            let snapshot = &selected;
-            let request = json!({"model":snapshot.binding.providerModel,"binding":{"id":snapshot.binding.id,"revision":snapshot.binding.revision},"instance":{"id":snapshot.instance.id,"revision":snapshot.instance.revision}});
-            let id = self
-                .scope()
-                .reserveModel(
-                    &mut transaction,
-                    &request,
-                    tokens,
-                    &snapshot.recipe.budget,
-                    self.epoch,
+            let Snapshot = &Selected;
+            let Request = json!({"Model":Snapshot.Binding.ProviderModel,"Binding":{"Id":Snapshot.Binding.Id,"Revision":Snapshot.Binding.Revision},"Instance":{"Id":Snapshot.Instance.Id,"Revision":Snapshot.Instance.Revision}});
+            let Id = self
+                .Scope()
+                .ReserveModel(
+                    &mut Transaction,
+                    &Request,
+                    Tokens,
+                    &Snapshot.Recipe.Budget,
+                    self.Epoch,
                 )
                 .await?;
-            let account = format!("agent:{}", self.execution);
-            Budgets::reserve(
-                &mut transaction,
-                &account,
-                &account,
-                &id,
+            let Account = format!("agent:{}", self.Execution);
+            Budgets::Reserve(
+                &mut Transaction,
+                &Account,
+                &Account,
+                &Id,
                 SamplingKind::Main,
-                tokens,
+                Tokens,
             )
             .await
-            .map_err(|error| {
-                if error.code.starts_with("budget.") {
-                    Fault::new("agent.budget", error.message)
+            .map_err(|Error| {
+                if Error.Code.starts_with("Budget.") {
+                    Fault::New("Agent.Budget", Error.Message)
                 } else {
-                    error
+                    Error
                 }
             })?;
-            crate::ModelSelectors::Sampling::reserve(
-                &mut transaction,
-                snapshot,
-                &self.gatewayAuthority().owner,
+            crate::ModelSelectors::Sampling::Reserve(
+                &mut Transaction,
+                Snapshot,
+                &self.GatewayAuthority().Owner,
                 &SamplingReservation {
-                    id: id.clone(),
-                    tokens,
+                    Id: Id.clone(),
+                    Tokens,
                 },
-                crate::ModelSelectors::Sampling::OwnerBudget::Account(&account),
+                crate::ModelSelectors::Sampling::OwnerBudget::Account(&Account),
             )
             .await?;
-            self.activityNotice(&mut transaction, "model", &id).await?;
-            transaction.commit().await.map_err(database)?;
-            return Ok(id);
+            self.ActivityNotice(&mut Transaction, "Model", &Id).await?;
+            Transaction.Commit().await.map_err(Database)?;
+            return Ok(Id);
         }
     }
-    async fn commitModel(&self, reservation: &str, output: &ModelOutput) -> Result<()> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        let row = self
-            .scope()
-            .row(&mut transaction, "model", reservation)
+    async fn CommitModel(&self, Reservation: &str, Output: &ModelOutput) -> Result<()> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        let Row = self
+            .Scope()
+            .Row(&mut Transaction, "Model", Reservation)
             .await?
-            .ok_or_else(notFound)?;
-        let tokens = row.get::<i64, _>("ReservedTokens") as u64;
-        drop(transaction);
-        self.confirmModel(
+            .ok_or_else(NotFound)?;
+        let Tokens = Row.get::<i64, _>("ReservedTokens") as u64;
+        drop(Transaction);
+        self.ConfirmModel(
             &SamplingReservation {
-                id: reservation.into(),
-                tokens,
+                Id: Reservation.into(),
+                Tokens,
             },
-            output,
+            Output,
         )
         .await
     }
 }
 /// Summary samplings are charged to the execution's account without a model turn.
-const SUMMARY_PREFIX: &str = "summary:";
+const SummaryPrefix: &str = "summary:";
 impl SessionAgentJournal {
-    async fn reserveSummary(
+    async fn ReserveSummary(
         &self,
-        tokens: u64,
-        selection: Option<&str>,
+        Tokens: u64,
+        Selection: Option<&str>,
     ) -> Result<SamplingReservation> {
         loop {
-            self.ready().await?;
-            let mut transaction = self
-                .store
-                .write
-                .begin(&self.store.pool)
+            self.Ready().await?;
+            let mut Transaction = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
                 .await
-                .map_err(database)?;
-            match self.guard(&mut transaction).await {
+                .map_err(Database)?;
+            match self.Guard(&mut Transaction).await {
                 Ok(_) => {}
-                Err(error) if error.code == "agent.paused" => continue,
-                Err(error) => return Err(error),
+                Err(Error) if Error.Code == "Agent.Paused" => continue,
+                Err(Error) => return Err(Error),
             }
-            let owner = self.gatewayAuthority().owner;
-            let snapshot = crate::ModelSelectors::selectedSummary(
-                &mut transaction,
-                &self.snapshot,
-                &owner,
-                selection,
+            let Owner = self.GatewayAuthority().Owner;
+            let Snapshot = crate::ModelSelectors::SelectedSummary(
+                &mut Transaction,
+                &self.Snapshot,
+                &Owner,
+                Selection,
             )
             .await?;
-            let reservation = SamplingReservation {
-                id: format!("{SUMMARY_PREFIX}{}", ArmillaryCore::id()),
-                tokens,
+            let Reservation = SamplingReservation {
+                Id: format!("{SummaryPrefix}{}", ArmillaryCore::Id()),
+                Tokens,
             };
-            let account = format!("agent:{}", self.execution);
-            Budgets::reserve(
-                &mut transaction,
-                &account,
-                &account,
-                &reservation.id,
+            let Account = format!("agent:{}", self.Execution);
+            Budgets::Reserve(
+                &mut Transaction,
+                &Account,
+                &Account,
+                &Reservation.Id,
                 SamplingKind::Summary,
-                tokens,
+                Tokens,
             )
             .await?;
-            crate::ModelSelectors::Sampling::reserve(
-                &mut transaction,
-                &snapshot,
-                &owner,
-                &reservation,
-                crate::ModelSelectors::Sampling::OwnerBudget::Account(&account),
+            crate::ModelSelectors::Sampling::Reserve(
+                &mut Transaction,
+                &Snapshot,
+                &Owner,
+                &Reservation,
+                crate::ModelSelectors::Sampling::OwnerBudget::Account(&Account),
             )
             .await?;
-            transaction.commit().await.map_err(database)?;
-            return Ok(reservation);
+            Transaction.Commit().await.map_err(Database)?;
+            return Ok(Reservation);
         }
     }
-    async fn confirmSummary(
+    async fn ConfirmSummary(
         &self,
-        reservation: &SamplingReservation,
-        output: &ModelOutput,
+        Reservation: &SamplingReservation,
+        Output: &ModelOutput,
     ) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.fence(&mut transaction).await?;
-        let account = format!("agent:{}", self.execution);
-        Budgets::confirm(&mut transaction, &account, &account, reservation, output).await?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        self.Fence(&mut Transaction).await?;
+        let Account = format!("agent:{}", self.Execution);
+        Budgets::Confirm(&mut Transaction, &Account, &Account, Reservation, Output).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
     /// Admits an automatic attempt within the policy's per-execution attempts and the
     /// Agent's consecutive failures. An attempt left started by a stopped worker counts as failed.
-    async fn beginAttempt(&self, attempt: &AutomaticCompactionAttempt) -> Result<bool> {
-        let Some(policy) = self
-            .snapshot
-            .recipe
-            .compaction
+    async fn BeginAttempt(&self, Attempt: &AutomaticCompactionAttempt) -> Result<bool> {
+        let Some(Policy) = self
+            .Snapshot
+            .Recipe
+            .Compaction
             .as_ref()
-            .and_then(|policy| policy.automatic.as_ref())
+            .and_then(|Policy| Policy.Automatic.as_ref())
         else {
             return Ok(false);
         };
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guard(&mut transaction).await?;
-        sqlx::query("UPDATE AgentCompactionAttempts SET State='failed',ErrorCode='compaction.interrupted' WHERE AgentId=? AND State='started'")
-            .bind(&self.agent).execute(&mut **transaction).await.map_err(database)?;
-        let attempts: i64 =
+            .map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        sqlx::query("UPDATE AgentCompactionAttempts SET State='Failed',ErrorCode='Compaction.Interrupted' WHERE AgentId=? AND State='Started'")
+            .bind(&self.Agent).execute(&mut **Transaction).await.map_err(Database)?;
+        let Attempts: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM AgentCompactionAttempts WHERE ExecutionId=?")
-                .bind(&self.execution)
-                .fetch_one(&mut **transaction)
+                .bind(&self.Execution)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        let failures: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM AgentCompactionAttempts WHERE AgentId=?1 AND State='failed' AND Sequence>coalesce((SELECT max(Sequence) FROM AgentCompactionAttempts WHERE AgentId=?1 AND State='committed'),0)")
-            .bind(&self.agent).fetch_one(&mut **transaction).await.map_err(database)?;
-        if attempts as u64 >= policy.maxAttemptsPerRun
-            || failures as u64 >= policy.maxConsecutiveFailures
+                .map_err(Database)?;
+        let Failures: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM AgentCompactionAttempts WHERE AgentId=?1 AND State='Failed' AND Sequence>coalesce((SELECT max(Sequence) FROM AgentCompactionAttempts WHERE AgentId=?1 AND State='Committed'),0)")
+            .bind(&self.Agent).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if Attempts as u64 >= Policy.MaxAttemptsPerRun
+            || Failures as u64 >= Policy.MaxConsecutiveFailures
         {
             return Ok(false);
         }
-        let source = super::projection(&mut transaction, &self.agent).await?;
-        if ArmillaryCore::Compaction::sourceDigest(&source) != attempt.sourceDigest {
-            return Err(Fault::new(
-                "compaction.stale",
+        let Source = super::Projection(&mut Transaction, &self.Agent).await?;
+        if ArmillaryCore::Compaction::SourceDigest(&Source) != Attempt.SourceDigest {
+            return Err(Fault::New(
+                "Compaction.Stale",
                 "Agent transcript changed before automatic compaction",
             ));
         }
-        sqlx::query("INSERT INTO AgentCompactionAttempts(AgentId,ExecutionId,Id,State,WindowTokens,WindowSource) VALUES(?,?,?,'started',?,?)")
-            .bind(&self.agent)
-            .bind(&self.execution)
-            .bind(&attempt.id)
-            .bind(attempt.windowTokens.map(|tokens| tokens as i64))
-            .bind(attempt.windowSource.as_ref().map(|source| json!(source).as_str().unwrap_or_default().to_owned()))
-            .execute(&mut **transaction)
+        sqlx::query("INSERT INTO AgentCompactionAttempts(AgentId,ExecutionId,Id,State,WindowTokens,WindowSource) VALUES(?,?,?,'Started',?,?)")
+            .bind(&self.Agent)
+            .bind(&self.Execution)
+            .bind(&Attempt.Id)
+            .bind(Attempt.WindowTokens.map(|Tokens| Tokens as i64))
+            .bind(Attempt.WindowSource.as_ref().map(|Source| json!(Source).as_str().unwrap_or_default().to_owned()))
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(true)
     }
     /// Publishes a checkpoint over the projection it summarized; later turns read its
     /// summary followed by the retained messages.
-    async fn commitCheckpoint(&self, attempt: &str, checkpoint: &ContextCompaction) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn CommitCheckpoint(&self, Attempt: &str, Checkpoint: &ContextCompaction) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guard(&mut transaction).await?;
-        let projection = super::projection(&mut transaction, &self.agent).await?;
-        let stale = || {
-            Fault::new(
-                "compaction.stale",
+            .map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        let Projection = super::Projection(&mut Transaction, &self.Agent).await?;
+        let Stale = || {
+            Fault::New(
+                "Compaction.Stale",
                 "Agent transcript changed while it was summarized",
             )
         };
-        if ArmillaryCore::Compaction::sourceDigest(&projection) != checkpoint.sourceDigest
-            || checkpoint.summary.trim().is_empty()
-            || checkpoint.trigger.as_deref() != Some("automatic")
-            || checkpoint.summarizedMessages + checkpoint.retainedMessages
-                != projection.len() as u64
-            || checkpoint
-                .summarizedMessages
+        if ArmillaryCore::Compaction::SourceDigest(&Projection) != Checkpoint.SourceDigest
+            || Checkpoint.Summary.trim().is_empty()
+            || Checkpoint.Trigger.as_deref() != Some("Automatic")
+            || Checkpoint.SummarizedMessages + Checkpoint.RetainedMessages
+                != Projection.len() as u64
+            || Checkpoint
+                .SummarizedMessages
                 .checked_sub(1)
-                .and_then(|last| projection.get(last as usize))
-                .is_none_or(|message| message.id != checkpoint.throughMessageId)
+                .and_then(|Last| Projection.get(Last as usize))
+                .is_none_or(|Message| Message.Id != Checkpoint.ThroughMessageId)
         {
-            return Err(stale());
+            return Err(Stale());
         }
-        let through: i64 =
+        let Through: i64 =
             sqlx::query_scalar("SELECT Ordinal FROM AgentMessages WHERE AgentId=? AND Id=?")
-                .bind(&self.agent)
-                .bind(&checkpoint.throughMessageId)
-                .fetch_optional(&mut **transaction)
+                .bind(&self.Agent)
+                .bind(&Checkpoint.ThroughMessageId)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?
-                .ok_or_else(stale)?;
-        let admitted = sqlx::query("UPDATE AgentCompactionAttempts SET State='committed' WHERE Id=? AND ExecutionId=? AND State='started'")
-            .bind(attempt).bind(&self.execution).execute(&mut **transaction).await.map_err(database)?.rows_affected();
-        if admitted != 1 {
-            return Err(Fault::new(
-                "compaction.attempt",
+                .map_err(Database)?
+                .ok_or_else(Stale)?;
+        let Admitted = sqlx::query("UPDATE AgentCompactionAttempts SET State='Committed' WHERE Id=? AND ExecutionId=? AND State='Started'")
+            .bind(Attempt).bind(&self.Execution).execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+        if Admitted != 1 {
+            return Err(Fault::New(
+                "Compaction.Attempt",
                 "Automatic attempt is not pending for this execution",
             ));
         }
         sqlx::query("INSERT INTO AgentCompactions(AgentId,ExecutionId,Id,ThroughOrdinal,Body) VALUES(?,?,?,?,?)")
-            .bind(&self.agent)
-            .bind(&self.execution)
-            .bind(&checkpoint.id)
-            .bind(through)
-            .bind(encode(checkpoint)?)
-            .execute(&mut **transaction)
+            .bind(&self.Agent)
+            .bind(&self.Execution)
+            .bind(&Checkpoint.Id)
+            .bind(Through)
+            .bind(Encode(Checkpoint)?)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        notice(
-            &mut transaction,
-            &self.session,
-            "compaction",
-            json!({"agentId":self.agent,"executionId":self.execution,"compaction":checkpoint}),
+            .map_err(Database)?;
+        Notice(
+            &mut Transaction,
+            &self.Session,
+            "Compaction",
+            json!({"AgentId":self.Agent,"ExecutionId":self.Execution,"Compaction":Checkpoint}),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn confirmModel(
+    async fn ConfirmModel(
         &self,
-        reservation: &SamplingReservation,
-        output: &ModelOutput,
+        Reservation: &SamplingReservation,
+        Output: &ModelOutput,
     ) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.fence(&mut transaction).await?;
-        let account = format!("agent:{}", self.execution);
-        if Budgets::confirm(&mut transaction, &account, &account, reservation, output).await? {
-            self.scope()
-                .commitModel(&mut transaction, &reservation.id, output)
+            .map_err(Database)?;
+        self.Fence(&mut Transaction).await?;
+        let Account = format!("agent:{}", self.Execution);
+        if Budgets::Confirm(&mut Transaction, &Account, &Account, Reservation, Output).await? {
+            self.Scope()
+                .CommitModel(&mut Transaction, &Reservation.Id, Output)
                 .await?;
-            let mut message = output.message.clone();
-            message.id = format!("model:{}:{}", self.execution, reservation.id);
-            self.message(&mut transaction, &message).await?;
-            self.activityNotice(&mut transaction, "model", &reservation.id)
+            let mut Message = Output.Message.clone();
+            Message.Id = format!("model:{}:{}", self.Execution, Reservation.Id);
+            self.Message(&mut Transaction, &Message).await?;
+            self.ActivityNotice(&mut Transaction, "Model", &Reservation.Id)
                 .await?;
         }
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }
@@ -1031,139 +1031,139 @@ impl SessionAgentJournal {
 impl SessionAgentJournal {
     /// Called after the owned execution future has stopped. This fences late
     /// workers, preserves uncertain sampling costs and returns only unused holds.
-    pub async fn finishExecution(
+    pub async fn FinishExecution(
         &self,
-        requested: AgentExecutionState,
-        error: Option<&Fault>,
+        Requested: AgentExecutionState,
+        Error: Option<&Fault>,
     ) -> Result<AgentExecution> {
         if !matches!(
-            requested,
+            Requested,
             AgentExecutionState::Completed
                 | AgentExecutionState::Failed
                 | AgentExecutionState::Cancelled
                 | AgentExecutionState::Interrupted
         ) {
-            return Err(Fault::new(
-                "agent.state",
+            return Err(Fault::New(
+                "Agent.State",
                 "Execution finish requires a terminal or interrupted state",
             ));
         }
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        let mut view = executionTransaction(
-            &mut transaction,
-            &self.session,
-            &self.agent,
-            &self.execution,
+            .map_err(Database)?;
+        let mut View = ExecutionTransaction(
+            &mut Transaction,
+            &self.Session,
+            &self.Agent,
+            &self.Execution,
         )
         .await?;
-        let epoch: i64 = sqlx::query_scalar("SELECT Epoch FROM AgentExecutions WHERE Id=?")
-            .bind(&self.execution)
-            .fetch_one(&mut **transaction)
+        let Epoch: i64 = sqlx::query_scalar("SELECT Epoch FROM AgentExecutions WHERE Id=?")
+            .bind(&self.Execution)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if epoch as u64 == self.epoch + 1 && view.state == requested {
-            return Ok(view);
+            .map_err(Database)?;
+        if Epoch as u64 == self.Epoch + 1 && View.State == Requested {
+            return Ok(View);
         }
-        self.fence(&mut transaction).await?;
-        let unknown:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM UnresolvedToolAttempts WHERE OwnerKind='agent' AND OwnerId=?)")
-            .bind(&self.execution).fetch_one(&mut **transaction).await.map_err(database)?;
-        if !unknown
-            && requested == AgentExecutionState::Interrupted
-            && super::requeueApprovalTurn(&mut transaction, &mut view).await?
+        self.Fence(&mut Transaction).await?;
+        let Unknown:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM UnresolvedToolAttempts WHERE OwnerKind='Agent' AND OwnerId=?)")
+            .bind(&self.Execution).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if !Unknown
+            && Requested == AgentExecutionState::Interrupted
+            && super::RequeueApprovalTurn(&mut Transaction, &mut View).await?
         {
-            transaction.commit().await.map_err(database)?;
-            return Ok(view);
+            Transaction.Commit().await.map_err(Database)?;
+            return Ok(View);
         }
-        if requested == AgentExecutionState::Completed {
-            let inputPending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentInbox WHERE AgentId=? AND State='queued') OR EXISTS(SELECT 1 FROM AgentNotifications WHERE OriginKind='execution' AND OriginId=? AND Consumed=0)")
-                .bind(&self.agent).bind(&self.execution).fetch_one(&mut **transaction).await.map_err(database)?;
-            if inputPending {
-                return Err(Fault::new(
-                    "agent.inputPending",
+        if Requested == AgentExecutionState::Completed {
+            let InputPending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentInbox WHERE AgentId=? AND State='Queued') OR EXISTS(SELECT 1 FROM AgentNotifications WHERE OriginKind='Execution' AND OriginId=? AND Consumed=0)")
+                .bind(&self.Agent).bind(&self.Execution).fetch_one(&mut **Transaction).await.map_err(Database)?;
+            if InputPending {
+                return Err(Fault::New(
+                    "Agent.InputPending",
                     "Input arrived before finalization; continue at the next safe point",
                 ));
             }
-            let pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentActivities WHERE ExecutionId=? AND State='running')")
-                .bind(&self.execution).fetch_one(&mut **transaction).await.map_err(database)?;
-            let last: Option<String> = sqlx::query_scalar(
+            let Pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentActivities WHERE ExecutionId=? AND State='Running')")
+                .bind(&self.Execution).fetch_one(&mut **Transaction).await.map_err(Database)?;
+            let Last: Option<String> = sqlx::query_scalar(
                 "SELECT Body FROM AgentMessages WHERE AgentId=? ORDER BY Ordinal DESC LIMIT 1",
             )
-            .bind(&self.agent)
-            .fetch_optional(&mut **transaction)
+            .bind(&self.Agent)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-            let last: Option<Message> = last.as_deref().map(decode).transpose()?;
-            if pending
-                || unknown
-                || last.as_ref().is_none_or(|message| {
-                    message.role != "assistant"
-                        || message.blocks.iter().any(|block| block.toolCall.is_some())
+            .map_err(Database)?;
+            let Last: Option<Message> = Last.as_deref().map(Decode).transpose()?;
+            if Pending
+                || Unknown
+                || Last.as_ref().is_none_or(|Message| {
+                    Message.Role != "Assistant"
+                        || Message.Blocks.iter().any(|Block| Block.ToolCall.is_some())
                 })
             {
-                return Err(Fault::new(
-                    "agent.state",
+                return Err(Fault::New(
+                    "Agent.State",
                     "Completed execution needs a confirmed final response and no pending activity",
                 ));
             }
-            view.resultText = last.map(|message| {
-                message
-                    .blocks
+            View.ResultText = Last.map(|Message| {
+                Message
+                    .Blocks
                     .into_iter()
-                    .filter(|block| block.kind == "text")
-                    .filter_map(|block| block.text)
+                    .filter(|Block| Block.Kind == "Text")
+                    .filter_map(|Block| Block.Text)
                     .collect::<String>()
             });
         }
-        let stopped: bool =
+        let Stopped: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=?)")
-                .bind(&self.execution)
-                .fetch_one(&mut **transaction)
+                .bind(&self.Execution)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        view.state = if unknown {
+                .map_err(Database)?;
+        View.State = if Unknown {
             AgentExecutionState::ReconcileRequired
-        } else if stopped {
+        } else if Stopped {
             AgentExecutionState::Cancelled
         } else {
-            requested
+            Requested
         };
-        view.updatedAt = now();
-        view.error = error.map(|error| error.errorInfo(&self.execution));
-        sqlx::query("UPDATE AgentActivities SET State='interrupted',UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE ExecutionId=? AND State='running'")
-            .bind(&self.execution).execute(&mut **transaction).await.map_err(database)?;
-        sqlx::query("UPDATE ExecutionApprovals SET State='expired' WHERE OwnerKind='agent' AND ExecutionId=? AND Consumed=0 AND State IN ('pending','approved')")
-            .bind(&self.execution).execute(&mut **transaction).await.map_err(database)?;
+        View.UpdatedAt = Now();
+        View.Error = Error.map(|Error| Error.ErrorInfo(&self.Execution));
+        sqlx::query("UPDATE AgentActivities SET State='Interrupted',UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE ExecutionId=? AND State='Running'")
+            .bind(&self.Execution).execute(&mut **Transaction).await.map_err(Database)?;
+        sqlx::query("UPDATE ExecutionApprovals SET State='Expired' WHERE OwnerKind='Agent' AND ExecutionId=? AND Consumed=0 AND State IN ('Pending','Approved')")
+            .bind(&self.Execution).execute(&mut **Transaction).await.map_err(Database)?;
         sqlx::query("UPDATE AgentExecutions SET State=?,Body=?,Epoch=Epoch+1 WHERE Id=?")
-            .bind(wire(&view.state)?)
-            .bind(encode(&view)?)
-            .bind(&self.execution)
-            .execute(&mut **transaction)
+            .bind(Wire(&View.State)?)
+            .bind(Encode(&View)?)
+            .bind(&self.Execution)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
         if matches!(
-            view.state,
+            View.State,
             AgentExecutionState::Completed
                 | AgentExecutionState::Failed
                 | AgentExecutionState::Cancelled
         ) {
-            Budgets::close(&mut transaction, &format!("agent:{}", self.execution)).await?;
+            Budgets::Close(&mut Transaction, &format!("agent:{}", self.Execution)).await?;
         }
-        view = executionUsage(&mut transaction, view).await?;
-        ValidateDocument("AgentExecution", &json!(view)).map_err(Agents::invalid)?;
-        Notifications::publish(&mut transaction, &view).await?;
-        notice(
-            &mut transaction,
-            &self.session,
-            "state",
-            json!({"agentId":self.agent,"executionId":self.execution,"state":view.state}),
+        View = ExecutionUsage(&mut Transaction, View).await?;
+        ValidateDocument("AgentExecution", &json!(View)).map_err(Agents::Invalid)?;
+        Notifications::Publish(&mut Transaction, &View).await?;
+        Notice(
+            &mut Transaction,
+            &self.Session,
+            "State",
+            json!({"AgentId":self.Agent,"ExecutionId":self.Execution,"State":View.State}),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(view)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(View)
     }
 }

@@ -6,7 +6,7 @@
 //! directory is the workspace's, and the built-in names. The deepest directory with
 //! a matching pattern decides; within a directory `.ignore` comes before
 //! `.gitignore`, then `info/exclude`, then the built-in names.
-use super::{Workspace, ioError};
+use super::{IoError, Workspace};
 use ArmillaryCore::Result;
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -15,97 +15,97 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// Version-control directories, never searched and never counted as ignored.
-pub(super) const VERSION_CONTROL: [&str; 6] = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
+pub(super) const VersionControl: [&str; 6] = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
 /// Names excluded unless an ignore file re-includes them.
-const BUILT_IN: [&str; 4] = ["node_modules", "target", "dist", ".venv"];
+const BuiltInFilters: [&str; 4] = ["node_modules", "target", "dist", ".venv"];
 /// Ignore files of one directory, highest precedence first.
-const FILES: [&str; 2] = [".ignore", ".gitignore"];
-const MAX_RULE_FILE: u64 = 65_536;
-const MAX_RULE_FILES: usize = 256;
-const MAX_RULE_BYTES: usize = 1_048_576;
+const Files: [&str; 2] = [".ignore", ".gitignore"];
+const MaxRuleFile: u64 = 65_536;
+const MaxRuleFiles: usize = 256;
+const MaxRuleBytes: usize = 1_048_576;
 
 pub(super) struct Rules {
     /// Matchers of each directory on the walked path, the root first; within a
     /// directory, highest precedence first.
-    levels: Vec<Vec<Gitignore>>,
-    files: usize,
-    pub(super) bytes: usize,
-    pub(super) skipped: usize,
+    Levels: Vec<Vec<Gitignore>>,
+    Files: usize,
+    pub(super) Bytes: usize,
+    pub(super) Skipped: usize,
     /// An ignore file could not be applied, so entries it names may be listed.
-    pub(super) incomplete: bool,
+    pub(super) Incomplete: bool,
 }
 
 /// The path a matcher sees for a workspace-relative path: rooted at `/`, so each
 /// matcher can strip the directory it belongs to.
-fn rooted(relative: &str) -> PathBuf {
-    if relative == "." {
+fn Rooted(Relative: &str) -> PathBuf {
+    if Relative == "." {
         PathBuf::from("/")
     } else {
-        Path::new("/").join(relative)
+        Path::new("/").join(Relative)
     }
 }
 
-fn child(directory: &str, name: &str) -> String {
-    if directory == "." {
-        name.to_owned()
+fn Child(Directory: &str, Name: &str) -> String {
+    if Directory == "." {
+        Name.to_owned()
     } else {
-        format!("{directory}/{name}")
+        format!("{Directory}/{Name}")
     }
 }
 
 impl Rules {
     /// Rules of the workspace root, then of each directory down to `directory`.
-    pub(super) fn new(workspace: &Workspace, directory: &str) -> Result<Self> {
-        let mut rules = Self {
-            levels: vec![],
-            files: 0,
-            bytes: 0,
-            skipped: 0,
-            incomplete: false,
+    pub(super) fn New(Workspace: &Workspace, Directory: &str) -> Result<Self> {
+        let mut Rules = Self {
+            Levels: vec![],
+            Files: 0,
+            Bytes: 0,
+            Skipped: 0,
+            Incomplete: false,
         };
-        let mut root = rules.load(workspace, ".")?;
-        if workspace.openRelative(".git", true).is_ok()
-            && let Some(exclude) = rules.read(workspace, ".git/info/exclude", ".")?
+        let mut Root = Rules.Load(Workspace, ".")?;
+        if Workspace.OpenRelative(".git", true).is_ok()
+            && let Some(Exclude) = Rules.Read(Workspace, ".git/info/exclude", ".")?
         {
-            root.push(exclude);
+            Root.push(Exclude);
         }
-        let mut builtIn = GitignoreBuilder::new("/");
-        for name in BUILT_IN {
-            builtIn
-                .add_line(None, name)
-                .map_err(|error| ArmillaryCore::Fault::new("search.rules", error.to_string()))?;
+        let mut BuiltIn = GitignoreBuilder::new("/");
+        for Name in BuiltInFilters {
+            BuiltIn
+                .add_line(None, Name)
+                .map_err(|Error| ArmillaryCore::Fault::New("Search.Rules", Error.to_string()))?;
         }
-        root.push(
-            builtIn
+        Root.push(
+            BuiltIn
                 .build()
-                .map_err(|error| ArmillaryCore::Fault::new("search.rules", error.to_string()))?,
+                .map_err(|Error| ArmillaryCore::Fault::New("Search.Rules", Error.to_string()))?,
         );
-        rules.levels.push(root);
-        if directory != "." {
-            let mut current = String::from(".");
-            for part in directory.split('/') {
-                current = child(&current, part);
-                rules.enter(workspace, &current)?;
+        Rules.Levels.push(Root);
+        if Directory != "." {
+            let mut Current = String::from(".");
+            for Part in Directory.split('/') {
+                Current = Child(&Current, Part);
+                Rules.Enter(Workspace, &Current)?;
             }
         }
-        Ok(rules)
+        Ok(Rules)
     }
     /// Adds the rules of `directory` before the walk descends into it.
-    pub(super) fn enter(&mut self, workspace: &Workspace, directory: &str) -> Result<()> {
-        let level = self.load(workspace, directory)?;
-        self.levels.push(level);
+    pub(super) fn Enter(&mut self, Workspace: &Workspace, Directory: &str) -> Result<()> {
+        let Level = self.Load(Workspace, Directory)?;
+        self.Levels.push(Level);
         Ok(())
     }
     /// Drops the rules of the directory the walk leaves.
-    pub(super) fn leave(&mut self) {
-        self.levels.pop();
+    pub(super) fn Leave(&mut self) {
+        self.Levels.pop();
     }
     /// Whether the rules exclude the workspace-relative `path`.
-    pub(super) fn ignores(&self, path: &str, isDirectory: bool) -> bool {
-        let path = rooted(path);
-        for level in self.levels.iter().rev() {
-            for matcher in level {
-                match matcher.matched(&path, isDirectory) {
+    pub(super) fn Ignores(&self, Path: &str, IsDirectory: bool) -> bool {
+        let Path = Rooted(Path);
+        for Level in self.Levels.iter().rev() {
+            for Matcher in Level {
+                match Matcher.matched(&Path, IsDirectory) {
                     Match::None => {}
                     Match::Ignore(_) => return true,
                     Match::Whitelist(_) => return false,
@@ -114,66 +114,66 @@ impl Rules {
         }
         false
     }
-    fn load(&mut self, workspace: &Workspace, directory: &str) -> Result<Vec<Gitignore>> {
-        let mut level = Vec::new();
-        for name in FILES {
-            if let Some(matcher) = self.read(workspace, &child(directory, name), directory)? {
-                level.push(matcher);
+    fn Load(&mut self, Workspace: &Workspace, Directory: &str) -> Result<Vec<Gitignore>> {
+        let mut Level = Vec::new();
+        for Name in Files {
+            if let Some(Matcher) = self.Read(Workspace, &Child(Directory, Name), Directory)? {
+                Level.push(Matcher);
             }
         }
-        Ok(level)
+        Ok(Level)
     }
-    fn skip(&mut self) -> Result<Option<Gitignore>> {
-        self.skipped += 1;
-        self.incomplete = true;
+    fn Skip(&mut self) -> Result<Option<Gitignore>> {
+        self.Skipped += 1;
+        self.Incomplete = true;
         Ok(None)
     }
     /// Reads one ignore file whose patterns are relative to `directory`. A missing
     /// file is no rule; one that cannot be applied is skipped.
-    fn read(
+    fn Read(
         &mut self,
-        workspace: &Workspace,
-        path: &str,
-        directory: &str,
+        Workspace: &Workspace,
+        Path: &str,
+        Directory: &str,
     ) -> Result<Option<Gitignore>> {
-        let file = match workspace.openIfPresent(path) {
-            Ok(Some(file)) => file,
+        let File = match Workspace.OpenIfPresent(Path) {
+            Ok(Some(File)) => File,
             Ok(None) => return Ok(None),
-            Err(_) => return self.skip(),
+            Err(_) => return self.Skip(),
         };
-        if self.files >= MAX_RULE_FILES {
-            return self.skip();
+        if self.Files >= MaxRuleFiles {
+            return self.Skip();
         }
-        self.files += 1;
-        let meta = file.metadata().map_err(ioError)?;
-        if !meta.is_file()
-            || meta.nlink() != 1
-            || meta.len() > MAX_RULE_FILE
-            || self.bytes + meta.len() as usize > MAX_RULE_BYTES
+        self.Files += 1;
+        let Meta = File.metadata().map_err(IoError)?;
+        if !Meta.is_file()
+            || Meta.nlink() != 1
+            || Meta.len() > MaxRuleFile
+            || self.Bytes + Meta.len() as usize > MaxRuleBytes
         {
-            return self.skip();
+            return self.Skip();
         }
-        let mut bytes = Vec::new();
-        file.take(MAX_RULE_FILE + 1)
-            .read_to_end(&mut bytes)
-            .map_err(ioError)?;
-        self.bytes += bytes.len();
-        if bytes.len() as u64 > MAX_RULE_FILE || self.bytes > MAX_RULE_BYTES {
-            return self.skip();
+        let mut Bytes = Vec::new();
+        File.take(MaxRuleFile + 1)
+            .read_to_end(&mut Bytes)
+            .map_err(IoError)?;
+        self.Bytes += Bytes.len();
+        if Bytes.len() as u64 > MaxRuleFile || self.Bytes > MaxRuleBytes {
+            return self.Skip();
         }
-        let Ok(text) = std::str::from_utf8(&bytes) else {
-            return self.skip();
+        let Ok(Text) = std::str::from_utf8(&Bytes) else {
+            return self.Skip();
         };
-        let mut builder = GitignoreBuilder::new(rooted(directory));
-        for line in text.lines() {
-            if builder.add_line(None, line).is_err() {
+        let mut Builder = GitignoreBuilder::new(Rooted(Directory));
+        for Line in Text.lines() {
+            if Builder.add_line(None, Line).is_err() {
                 // Git skips a pattern it cannot parse and applies the rest.
                 continue;
             }
         }
-        match builder.build() {
-            Ok(matcher) => Ok(Some(matcher)),
-            Err(_) => self.skip(),
+        match Builder.build() {
+            Ok(Matcher) => Ok(Some(Matcher)),
+            Err(_) => self.Skip(),
         }
     }
 }

@@ -3,42 +3,42 @@ use super::*;
 /// The Server's settings beside the Host's. One document carries both: the
 /// Host's fields sit at the top level of the same object.
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
-    pub bind: SocketAddr,
-    pub allowLan: bool,
+    pub Bind: SocketAddr,
+    pub AllowLan: bool,
     /// The private key browser sessions derive their CSRF tokens from.
-    pub browserKeyFile: PathBuf,
+    pub BrowserKeyFile: PathBuf,
     #[serde(default)]
-    pub allowedOrigins: Vec<String>,
+    pub AllowedOrigins: Vec<String>,
     /// Origins this browser dashboard may observe.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dashboardPeers: Vec<String>,
+    pub DashboardPeers: Vec<String>,
     /// Dashboard origins allowed to read this Host's attention with a key.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dashboardReaders: Vec<String>,
+    pub DashboardReaders: Vec<String>,
     #[serde(default)]
-    pub triggers: Option<ArmillaryHost::TriggerConfig>,
+    pub Triggers: Option<ArmillaryHost::TriggerConfig>,
     #[serde(default)]
-    pub webDirectory: Option<PathBuf>,
+    pub WebDirectory: Option<PathBuf>,
     #[serde(flatten)]
-    pub host: ArmillaryHost::HostConfig,
+    pub Host: ArmillaryHost::HostConfig,
 }
-const DASHBOARD_LIMIT: usize = 8;
+const DashboardLimit: usize = 8;
 
-fn dashboardOrigin(value: &str) -> bool {
-    let Ok(uri) = value.parse::<axum::http::Uri>() else {
+fn DashboardOrigin(Value: &str) -> bool {
+    let Ok(Uri) = Value.parse::<axum::http::Uri>() else {
         return false;
     };
-    let (Some(scheme), Some(authority)) = (uri.scheme_str(), uri.authority()) else {
+    let (Some(Scheme), Some(Authority)) = (Uri.scheme_str(), Uri.authority()) else {
         return false;
     };
-    if value != format!("{scheme}://{authority}")
-        || !value.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b":/.-[]".contains(&byte)
+    if Value != format!("{Scheme}://{Authority}")
+        || !Value.bytes().all(|Byte| {
+            Byte.is_ascii_lowercase() || Byte.is_ascii_digit() || b":/.-[]".contains(&Byte)
         })
-        || authority.port_u16()
-            == match scheme {
+        || Authority.port_u16()
+            == match Scheme {
                 "https" => Some(443),
                 "http" => Some(80),
                 _ => return false,
@@ -46,23 +46,23 @@ fn dashboardOrigin(value: &str) -> bool {
     {
         return false;
     }
-    scheme == "https"
-        || authority.host() == "localhost"
-        || authority
+    Scheme == "https"
+        || Authority.host() == "localhost"
+        || Authority
             .host()
             .trim_matches(['[', ']'])
             .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
+            .is_ok_and(|Ip| Ip.is_loopback())
 }
 
 impl Config {
-    pub(crate) fn validateDashboardOrigins(&self) -> Result<()> {
-        for origins in [&self.dashboardPeers, &self.dashboardReaders] {
-            if origins.len() > DASHBOARD_LIMIT
-                || !origins.iter().all(|origin| dashboardOrigin(origin))
+    pub(crate) fn ValidateDashboardOrigins(&self) -> Result<()> {
+        for Origins in [&self.DashboardPeers, &self.DashboardReaders] {
+            if Origins.len() > DashboardLimit
+                || !Origins.iter().all(|Origin| DashboardOrigin(Origin))
             {
-                return Err(Fault::new(
-                    "server.config",
+                return Err(Fault::New(
+                    "Server.Config",
                     "Dashboard origins must be exact HTTPS or loopback HTTP origins, with at most eight per list",
                 ));
             }
@@ -70,220 +70,220 @@ impl Config {
         Ok(())
     }
 
-    pub async fn read(path: &Path) -> Result<Self> {
-        let bytes = tokio::fs::read(path)
+    pub async fn Read(Path: &Path) -> Result<Self> {
+        let Bytes = tokio::fs::read(Path)
             .await
-            .map_err(|error| Fault::new("server.config", error.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|error| Fault::new("server.config", error.to_string()))
+            .map_err(|Error| Fault::New("Server.Config", Error.to_string()))?;
+        serde_json::from_slice(&Bytes)
+            .map_err(|Error| Fault::New("Server.Config", Error.to_string()))
     }
     /// The configuration read when the command names none.
-    pub fn defaultPath() -> Result<PathBuf> {
-        Ok(configDirectory()?.join("server.json"))
+    pub fn DefaultPath() -> Result<PathBuf> {
+        Ok(ConfigDirectory()?.join("server.json"))
     }
     /// The path the command names, else the default one.
-    pub fn path(named: Option<PathBuf>) -> Result<PathBuf> {
-        named.map_or_else(Self::defaultPath, Ok)
+    pub fn Path(Named: Option<PathBuf>) -> Result<PathBuf> {
+        Named.map_or_else(Self::DefaultPath, Ok)
     }
     /// The configuration a document naming only the required fields reads as,
     /// so every omitted field takes the default its owner declares.
-    pub fn initial() -> Result<Self> {
-        let configDir = configDirectory()?;
-        let dataDir = baseDirectory("XDG_DATA_HOME", ".local/share")?.join("armillarium");
+    pub fn Initial() -> Result<Self> {
+        let ConfigDir = ConfigDirectory()?;
+        let DataDir = BaseDirectory("XDG_DATA_HOME", ".local/share")?.join("armillarium");
         serde_json::from_value(json!({
-            "bind": SocketAddr::from(([127, 0, 0, 1], 8642)),
-            "allowLan": false,
-            "browserKeyFile": configDir.join("browser-session.key"),
-            "dataDir": dataDir,
+            "Bind": SocketAddr::from(([127, 0, 0, 1], 8642)),
+            "AllowLan": false,
+            "BrowserKeyFile": ConfigDir.join("browser-session.key"),
+            "DataDir": DataDir,
         }))
-        .map_err(|error| Fault::new("server.config", error.to_string()))
+        .map_err(|Error| Fault::New("Server.Config", Error.to_string()))
     }
 }
 /// The directory that holds the default configuration and its secrets.
-fn configDirectory() -> Result<PathBuf> {
-    Ok(baseDirectory("XDG_CONFIG_HOME", ".config")?.join("armillarium"))
+fn ConfigDirectory() -> Result<PathBuf> {
+    Ok(BaseDirectory("XDG_CONFIG_HOME", ".config")?.join("armillarium"))
 }
 /// An XDG base directory: the variable when set, else its standard place
 /// under the home directory. Without either there is no place to name.
-fn baseDirectory(variable: &str, underHome: &str) -> Result<PathBuf> {
-    baseDirectoryFrom(
-        std::env::var_os(variable),
+fn BaseDirectory(Variable: &str, UnderHome: &str) -> Result<PathBuf> {
+    BaseDirectoryFrom(
+        std::env::var_os(Variable),
         std::env::var_os("HOME"),
-        variable,
-        underHome,
+        Variable,
+        UnderHome,
     )
 }
-fn baseDirectoryFrom(
-    named: Option<std::ffi::OsString>,
-    home: Option<std::ffi::OsString>,
-    variable: &str,
-    underHome: &str,
+fn BaseDirectoryFrom(
+    Named: Option<std::ffi::OsString>,
+    Home: Option<std::ffi::OsString>,
+    Variable: &str,
+    UnderHome: &str,
 ) -> Result<PathBuf> {
-    if let Some(named) = named {
-        return Ok(PathBuf::from(named));
+    if let Some(Named) = Named {
+        return Ok(PathBuf::from(Named));
     }
-    let home = home.ok_or_else(|| {
-        Fault::new(
-            "server.config",
-            format!("Neither {variable} nor HOME is set"),
+    let Home = Home.ok_or_else(|| {
+        Fault::New(
+            "Server.Config",
+            format!("Neither {Variable} nor HOME is set"),
         )
     })?;
-    Ok(PathBuf::from(home).join(underHome))
+    Ok(PathBuf::from(Home).join(UnderHome))
 }
-pub async fn initialize(path: &Path) -> Result<()> {
-    if path.exists() {
-        return Err(Fault::new("server.exists", "Configuration already exists"));
+pub async fn Initialize(Path: &Path) -> Result<()> {
+    if Path.exists() {
+        return Err(Fault::New("Server.Exists", "Configuration already exists"));
     }
-    let mut config = Config::initial()?;
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent)
+    let mut Config = Config::Initial()?;
+    if let Some(Parent) = Path.parent() {
+        tokio::fs::create_dir_all(Parent)
             .await
-            .map_err(|error| Fault::new("server.config", error.to_string()))?;
-        config.browserKeyFile = parent.join("browser-session.key");
+            .map_err(|Error| Fault::New("Server.Config", Error.to_string()))?;
+        Config.BrowserKeyFile = Parent.join("browser-session.key");
     }
-    privateSecret(&config.browserKeyFile).await?;
-    let mut options = tokio::fs::OpenOptions::new();
-    options.write(true).create_new(true);
+    PrivateSecret(&Config.BrowserKeyFile).await?;
+    let mut Options = tokio::fs::OpenOptions::new();
+    Options.write(true).create_new(true);
     #[cfg(unix)]
-    options.mode(0o600);
+    Options.mode(0o600);
     use tokio::io::AsyncWriteExt;
-    let mut file = options
-        .open(path)
+    let mut File = Options
+        .open(Path)
         .await
-        .map_err(|error| Fault::new("server.config", error.to_string()))?;
-    file.write_all(
-        &serde_json::to_vec_pretty(&config)
-            .map_err(|error| Fault::new("server.config", error.to_string()))?,
+        .map_err(|Error| Fault::New("Server.Config", Error.to_string()))?;
+    File.write_all(
+        &serde_json::to_vec_pretty(&Config)
+            .map_err(|Error| Fault::New("Server.Config", Error.to_string()))?,
     )
     .await
-    .map_err(|error| Fault::new("server.config", error.to_string()))?;
+    .map_err(|Error| Fault::New("Server.Config", Error.to_string()))?;
     Ok(())
 }
 /// Reads a private secret file, creating it with a fresh random value when absent.
-pub(crate) async fn privateSecret(path: &Path) -> Result<String> {
-    if !path.exists() {
-        if let Some(parent) = path.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(|_| {
-                Fault::new("auth.file", "Could not create authentication directory")
+pub(crate) async fn PrivateSecret(Path: &Path) -> Result<String> {
+    if !Path.exists() {
+        if let Some(Parent) = Path.parent() {
+            tokio::fs::create_dir_all(Parent).await.map_err(|_| {
+                Fault::New("Auth.File", "Could not create authentication directory")
             })?;
         }
-        let token = format!("{}{}", id().replace('-', ""), id().replace('-', ""));
-        let mut options = tokio::fs::OpenOptions::new();
-        options.write(true).create_new(true);
+        let Token = format!("{}{}", Id().replace('-', ""), Id().replace('-', ""));
+        let mut Options = tokio::fs::OpenOptions::new();
+        Options.write(true).create_new(true);
         #[cfg(unix)]
-        options.mode(0o600);
+        Options.mode(0o600);
         use tokio::io::AsyncWriteExt;
-        let mut file = options
-            .open(path)
+        let mut File = Options
+            .open(Path)
             .await
-            .map_err(|_| Fault::new("auth.file", "Could not create authentication file"))?;
-        file.write_all(token.as_bytes())
+            .map_err(|_| Fault::New("Auth.File", "Could not create authentication file"))?;
+        File.write_all(Token.as_bytes())
             .await
-            .map_err(|_| Fault::new("auth.file", "Could not write authentication file"))?;
-        file.sync_all()
+            .map_err(|_| Fault::New("Auth.File", "Could not write authentication file"))?;
+        File.sync_all()
             .await
-            .map_err(|_| Fault::new("auth.file", "Could not sync authentication file"))?;
+            .map_err(|_| Fault::New("Auth.File", "Could not sync authentication file"))?;
     }
-    let meta = tokio::fs::metadata(path)
+    let Meta = tokio::fs::metadata(Path)
         .await
-        .map_err(|_| Fault::new("auth.file", "Authentication file is unavailable"))?;
-    if !meta.is_file() || meta.len() > 16384 {
-        return Err(Fault::new(
-            "auth.file",
+        .map_err(|_| Fault::New("Auth.File", "Authentication file is unavailable"))?;
+    if !Meta.is_file() || Meta.len() > 16384 {
+        return Err(Fault::New(
+            "Auth.File",
             "Authentication file has invalid type or size",
         ));
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o077 != 0 {
-            return Err(Fault::new(
-                "auth.permissions",
+        if Meta.permissions().mode() & 0o077 != 0 {
+            return Err(Fault::New(
+                "Auth.Permissions",
                 "Authentication file must have mode 0600",
             ));
         }
     }
-    let token = tokio::fs::read_to_string(path)
+    let Token = tokio::fs::read_to_string(Path)
         .await
-        .map_err(|_| Fault::new("auth.file", "Authentication file is unavailable"))?;
-    let token = token.trim();
-    if token.len() < 32
-        || !token
+        .map_err(|_| Fault::New("Auth.File", "Authentication file is unavailable"))?;
+    let Token = Token.trim();
+    if Token.len() < 32
+        || !Token
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+            .all(|Byte| Byte.is_ascii_alphanumeric() || Byte == b'-' || Byte == b'_')
     {
-        return Err(Fault::new(
-            "auth.invalid",
+        return Err(Fault::New(
+            "Auth.Invalid",
             "A private secret must be at least 32 URL-safe characters",
         ));
     }
-    Ok(token.into())
+    Ok(Token.into())
 }
 
 #[cfg(test)]
 mod Tests {
     use super::*;
-    fn document() -> Value {
+    fn Document() -> Value {
         json!({
-            "bind": "127.0.0.1:8642",
-            "allowLan": false,
-            "browserKeyFile": "/etc/armillarium/browser-session.key",
-            "dataDir": "/var/lib/armillarium",
+            "Bind": "127.0.0.1:8642",
+            "AllowLan": false,
+            "BrowserKeyFile": "/etc/armillarium/browser-session.key",
+            "DataDir": "/var/lib/armillarium",
         })
     }
     #[test]
-    fn hostFieldsShareTheTopLevelOfTheServerDocument() {
-        let mut value = document();
-        value["workspaces"] = json!({"main": "/srv/main"});
-        value["jobs"] = json!(null);
-        value["webDirectory"] = json!("/srv/web");
-        let config: Config = serde_json::from_value(value).unwrap();
-        assert_eq!(config.host.dataDir, PathBuf::from("/var/lib/armillarium"));
-        assert_eq!(config.host.workspaces["main"], PathBuf::from("/srv/main"));
-        assert_eq!(config.webDirectory, Some(PathBuf::from("/srv/web")));
-        let written = serde_json::to_value(&config).unwrap();
-        assert_eq!(written["dataDir"], "/var/lib/armillarium");
-        assert_eq!(written["workspaces"]["main"], "/srv/main");
-        assert!(written.get("host").is_none());
-        let reread: Config = serde_json::from_value(written.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&reread).unwrap(), written);
+    fn HostFieldsShareTheTopLevelOfTheServerDocument() {
+        let mut Value = Document();
+        Value["Workspaces"] = json!({"main": "/srv/main"});
+        Value["Jobs"] = json!(null);
+        Value["webDirectory"] = json!("/srv/web");
+        let Config: Config = serde_json::from_value(Value).unwrap();
+        assert_eq!(Config.Host.DataDir, PathBuf::from("/var/lib/armillarium"));
+        assert_eq!(Config.Host.Workspaces["main"], PathBuf::from("/srv/main"));
+        assert_eq!(Config.WebDirectory, Some(PathBuf::from("/srv/web")));
+        let Written = serde_json::to_value(&Config).unwrap();
+        assert_eq!(Written["DataDir"], "/var/lib/armillarium");
+        assert_eq!(Written["Workspaces"]["main"], "/srv/main");
+        assert!(Written.get("Host").is_none());
+        let Reread: Config = serde_json::from_value(Written.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&Reread).unwrap(), Written);
     }
     #[test]
-    fn unknownAndMissingFieldsAreRejected() {
-        let mut unknown = document();
-        unknown["dataDirectory"] = json!("/var/lib/other");
-        assert!(serde_json::from_value::<Config>(unknown).is_err());
-        let mut missing = document();
-        missing.as_object_mut().unwrap().remove("dataDir");
-        assert!(serde_json::from_value::<Config>(missing).is_err());
+    fn UnknownAndMissingFieldsAreRejected() {
+        let mut Unknown = Document();
+        Unknown["dataDirectory"] = json!("/var/lib/other");
+        assert!(serde_json::from_value::<Config>(Unknown).is_err());
+        let mut Missing = Document();
+        Missing.as_object_mut().unwrap().remove("DataDir");
+        assert!(serde_json::from_value::<Config>(Missing).is_err());
     }
     #[test]
-    fn baseDirectoryWithoutItsVariableOrHomeIsAFault() {
-        let named = baseDirectoryFrom(Some("/etc/xdg".into()), None, "XDG_CONFIG_HOME", ".config");
-        assert_eq!(named.unwrap(), PathBuf::from("/etc/xdg"));
-        let underHome = baseDirectoryFrom(
+    fn BaseDirectoryWithoutItsVariableOrHomeIsAFault() {
+        let Named = BaseDirectoryFrom(Some("/etc/xdg".into()), None, "XDG_CONFIG_HOME", ".config");
+        assert_eq!(Named.unwrap(), PathBuf::from("/etc/xdg"));
+        let UnderHome = BaseDirectoryFrom(
             None,
             Some("/home/user".into()),
             "XDG_CONFIG_HOME",
             ".config",
         );
-        assert_eq!(underHome.unwrap(), PathBuf::from("/home/user/.config"));
-        let Err(fault) = baseDirectoryFrom(None, None, "XDG_CONFIG_HOME", ".config") else {
+        assert_eq!(UnderHome.unwrap(), PathBuf::from("/home/user/.config"));
+        let Err(Fault) = BaseDirectoryFrom(None, None, "XDG_CONFIG_HOME", ".config") else {
             panic!("A missing home directory must be a fault");
         };
-        assert_eq!(fault.code, "server.config");
+        assert_eq!(Fault.Code, "Server.Config");
     }
     #[test]
-    fn dashboardOriginsAreExactAndUseSecureTransport() {
-        for origin in [
+    fn DashboardOriginsAreExactAndUseSecureTransport() {
+        for Origin in [
             "https://dashboard.example",
             "https://dashboard.example:8642",
             "http://127.0.0.1:8642",
             "http://[::1]:8642",
         ] {
-            assert!(dashboardOrigin(origin), "{origin}");
+            assert!(DashboardOrigin(Origin), "{Origin}");
         }
-        for origin in [
+        for Origin in [
             "*",
             "https://*.example",
             "https://dashboard.example/",
@@ -293,15 +293,15 @@ mod Tests {
             "https://dashboard.example:443",
             "http://dashboard.example",
         ] {
-            assert!(!dashboardOrigin(origin), "{origin}");
+            assert!(!DashboardOrigin(Origin), "{Origin}");
         }
     }
 
     #[test]
-    fn initialConfigurationTakesTheDeclaredDefaults() {
-        let config = Config::initial().unwrap();
-        assert!(config.bind.ip().is_loopback());
-        assert!(config.host.workspaces.is_empty());
-        assert!(config.triggers.is_none() && config.webDirectory.is_none());
+    fn InitialConfigurationTakesTheDeclaredDefaults() {
+        let Config = Config::Initial().unwrap();
+        assert!(Config.Bind.ip().is_loopback());
+        assert!(Config.Host.Workspaces.is_empty());
+        assert!(Config.Triggers.is_none() && Config.WebDirectory.is_none());
     }
 }

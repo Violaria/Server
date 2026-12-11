@@ -35,34 +35,34 @@ pub enum Completion {
 
 pub fn FailureResult(Call: &ToolCall, Error: Fault) -> ToolResult {
     ToolResult {
-        skill: None,
-        callId: Call.id.clone(),
-        name: Call.name.clone(),
-        content: json!({"error": Error}),
-        isError: true,
-        artifacts: vec![],
-        receipt: None,
+        Skill: None,
+        CallId: Call.Id.clone(),
+        Name: Call.Name.clone(),
+        Content: json!({"Error": Error}),
+        IsError: true,
+        Artifacts: vec![],
+        Receipt: None,
     }
 }
 
 impl PreparedCall<'_> {
     fn ValidateResult(&self, Result: ToolResult) -> crate::Result<ToolResult> {
-        if Result.callId != self.Call.id || Result.name != self.Call.name {
-            return Err(Fault::new(
-                "tool.resultMismatch",
+        if Result.CallId != self.Call.Id || Result.Name != self.Call.Name {
+            return Err(Fault::New(
+                "Tool.ResultMismatch",
                 "Executor returned a different call identity",
             ));
         }
         ArmillaryProtocol::ValidateDocument("ToolResult", &json!(Result))
-            .map_err(|Error| Fault::new("tool.invalidResult", Error))?;
-        if (!Result.isError && self.Preview.is_some() && Result.receipt.is_none())
+            .map_err(|Error| Fault::New("Tool.InvalidResult", Error))?;
+        if (!Result.IsError && self.Preview.is_some() && Result.Receipt.is_none())
             || Result
-                .receipt
+                .Receipt
                 .as_ref()
                 .is_some_and(|Receipt| Some(Receipt.Preview()) != self.Preview)
         {
-            return Err(Fault::new(
-                "tool.receiptMismatch",
+            return Err(Fault::New(
+                "Tool.ReceiptMismatch",
                 "Result does not confirm the prepared change",
             ));
         }
@@ -81,12 +81,12 @@ impl PreparedCall<'_> {
         let (Result, Failure) = match Outcome {
             Ok(Result) => (Result, None),
             Err(Error) if Port.RequiresReconciliation(self.Definition) => {
-                return Err(Fault::new(
-                    "tool.effectUnknown",
+                return Err(Fault::New(
+                    "Tool.EffectUnknown",
                     "Tool ended without a confirmed effect result",
                 )
-                .param("callId", self.Call.id.clone())
-                .param("cause", Error.code));
+                .Param("CallId", self.Call.Id.clone())
+                .Param("Cause", Error.Code));
             }
             Err(Error) => (FailureResult(self.Call, Error.clone()), Some(Error)),
         };

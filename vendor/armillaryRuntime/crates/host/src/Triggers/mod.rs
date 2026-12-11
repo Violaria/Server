@@ -1,6 +1,6 @@
 //! The persistent service explicitly enables this supervisor. Foreground Hosts do not.
 use crate::*;
-use ArmillaryCore::{Calendar, digest};
+use ArmillaryCore::{Calendar, Digest};
 use ArmillaryStore::{PendingTriggerFire, TriggerAdmission, TriggerPublisher};
 use serde::{Deserialize, Serialize};
 use std::sync::Weak;
@@ -8,274 +8,274 @@ mod Api;
 mod Validation;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct TriggerConfig {
-    pub maxActive: u64,
+    pub MaxActive: u64,
 }
 pub(crate) struct TriggerManager {
-    host: Weak<Host>,
-    config: TriggerConfig,
-    gate: Mutex<()>,
-    tasks: TaskTracker,
-    shutdown: CancellationToken,
+    Host: Weak<Host>,
+    Config: TriggerConfig,
+    Gate: Mutex<()>,
+    Tasks: TaskTracker,
+    Shutdown: CancellationToken,
 }
 /// Whether a failed admission is the trigger's own fault and pauses it for
 /// review. A lost revision race and a storage fault say nothing about it.
-fn pausesTrigger(error: &Fault) -> bool {
-    error.code != "trigger.conflict" && !crate::Supervision::storageFault(error)
+fn PausesTrigger(Error: &Fault) -> bool {
+    Error.Code != "Trigger.Conflict" && !crate::Supervision::StorageFault(Error)
 }
-pub(crate) fn nowMs() -> Result<u64> {
+pub(crate) fn NowMs() -> Result<u64> {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as u64)
-        .map_err(|error| Fault::new("trigger.clock", error.to_string()))
+        .map(|Duration| Duration.as_millis() as u64)
+        .map_err(|Error| Fault::New("Trigger.Clock", Error.to_string()))
 }
 impl Host {
-    pub fn startServiceTriggers(self: &Arc<Self>, config: TriggerConfig) -> Result<()> {
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Host is stopping"));
+    pub fn StartServiceTriggers(self: &Arc<Self>, Config: TriggerConfig) -> Result<()> {
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Host is stopping"));
         }
-        if !(1..=crate::Limits::TRIGGER_ACTIVE_OCCURRENCES).contains(&config.maxActive) {
-            return Err(Fault::new(
-                "trigger.config",
+        if !(1..=crate::Limits::TriggerActiveOccurrences).contains(&Config.MaxActive) {
+            return Err(Fault::New(
+                "Trigger.Config",
                 format!(
                     "Active occurrence capacity must be 1..{}",
-                    crate::Limits::TRIGGER_ACTIVE_OCCURRENCES
+                    crate::Limits::TriggerActiveOccurrences
                 ),
             ));
         }
-        let manager = Arc::new(TriggerManager {
-            host: Arc::downgrade(self),
-            config,
-            gate: Mutex::new(()),
-            tasks: TaskTracker::new(),
-            shutdown: CancellationToken::new(),
+        let Manager = Arc::new(TriggerManager {
+            Host: Arc::downgrade(self),
+            Config,
+            Gate: Mutex::new(()),
+            Tasks: TaskTracker::new(),
+            Shutdown: CancellationToken::new(),
         });
-        self.triggers
-            .set(manager.clone())
-            .map_err(|_| Fault::new("trigger.started", "Scheduler is already enabled"))?;
-        manager.start();
+        self.Triggers
+            .set(Manager.clone())
+            .map_err(|_| Fault::New("Trigger.Started", "Scheduler is already enabled"))?;
+        Manager.Start();
         Ok(())
     }
-    fn triggerService(&self) -> Result<&Arc<TriggerManager>> {
-        let service = self.triggers.get().ok_or_else(|| {
-            Fault::new(
-                "trigger.unavailable",
+    fn TriggerService(&self) -> Result<&Arc<TriggerManager>> {
+        let Service = self.Triggers.get().ok_or_else(|| {
+            Fault::New(
+                "Trigger.Unavailable",
                 "Service triggers require an explicitly configured persistent Host",
             )
         })?;
-        if service.shutdown.is_cancelled() || self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Host is stopping"));
+        if Service.Shutdown.is_cancelled() || self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Host is stopping"));
         }
-        Ok(service)
+        Ok(Service)
     }
 }
 impl TriggerManager {
-    fn start(self: &Arc<Self>) {
-        let manager = self.clone();
-        let Some(every) = self
-            .host
+    fn Start(self: &Arc<Self>) {
+        let Manager = self.clone();
+        let Some(Every) = self
+            .Host
             .upgrade()
-            .map(|host| crate::WakeTimers::period(host.config.intervals.triggerScanMs))
+            .map(|Host| crate::WakeTimers::Period(Host.Config.Intervals.TriggerScanMs))
         else {
             return;
         };
-        self.tasks.spawn(async move {
-            let mut ticks = tokio::time::interval(every);
-            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        self.Tasks.spawn(async move {
+            let mut Ticks = tokio::time::interval(Every);
+            Ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                tokio::select! {biased; _=manager.shutdown.cancelled()=>break,_=ticks.tick()=>{}}
-                let Some(host) = manager.host.upgrade() else {
+                tokio::select! {biased; _=Manager.Shutdown.cancelled()=>break,_=Ticks.tick()=>{}}
+                let Some(Host) = Manager.Host.upgrade() else {
                     break;
                 };
-                if let Err(error) = manager.tick(&host).await {
-                    eprintln!("Trigger scan failed: {}", error.code);
+                if let Err(Error) = Manager.Tick(&Host).await {
+                    eprintln!("Trigger scan failed: {}", Error.Code);
                 }
             }
         });
     }
-    pub(crate) async fn stop(&self) {
-        self.shutdown.cancel();
-        self.tasks.close();
-        if tokio::time::timeout(Duration::from_secs(5), self.tasks.wait())
+    pub(crate) async fn Stop(&self) {
+        self.Shutdown.cancel();
+        self.Tasks.close();
+        if tokio::time::timeout(Duration::from_secs(5), self.Tasks.wait())
             .await
             .is_err()
         {
             eprintln!("Trigger shutdown deadline reached; admissions remain durable");
         }
     }
-    async fn tick(&self, host: &Arc<Host>) -> Result<()> {
-        let _gate = self.gate.lock().await;
-        if self.shutdown.is_cancelled() {
+    async fn Tick(&self, Host: &Arc<Host>) -> Result<()> {
+        let _Gate = self.Gate.lock().await;
+        if self.Shutdown.is_cancelled() {
             return Ok(());
         }
-        let now = nowMs()?;
-        for row in host.store.scanTriggers().await? {
-            if self.shutdown.is_cancelled() {
+        let Now = NowMs()?;
+        for Row in Host.Store.ScanTriggers().await? {
+            if self.Shutdown.is_cancelled() {
                 break;
             }
             // Each trigger is decided alone, and only a fault of the trigger itself
             // pauses it: an unreadable record or a storage fault leaves it as it is
             // for the next scan.
-            let settled = match &row.record {
-                Err(error) => Err(error.clone()),
-                Ok(trigger) if trigger.state != "enabled" => Ok(()),
-                Ok(trigger) => match self.tickTrigger(host, trigger, now).await {
-                    Err(error) if pausesTrigger(&error) => {
-                        host.store
-                            .triggerError(&trigger.definition.id, trigger.version, &error)
+            let Settled = match &Row.Record {
+                Err(Error) => Err(Error.clone()),
+                Ok(Trigger) if Trigger.State != "Enabled" => Ok(()),
+                Ok(Trigger) => match self.TickTrigger(Host, Trigger, Now).await {
+                    Err(Error) if PausesTrigger(&Error) => {
+                        Host.Store
+                            .TriggerError(&Trigger.Definition.Id, Trigger.Version, &Error)
                             .await
                     }
-                    Err(error) if error.code == "trigger.conflict" => Ok(()),
-                    result => result,
+                    Err(Error) if Error.Code == "Trigger.Conflict" => Ok(()),
+                    Result => Result,
                 },
             };
-            if let Err(error) = settled {
-                eprintln!("Trigger {} scan failed: {}", row.key, error.code);
+            if let Err(Error) = Settled {
+                eprintln!("Trigger {} scan failed: {}", Row.Key, Error.Code);
             }
         }
-        for row in host.store.pendingTriggerFires().await? {
-            if self.shutdown.is_cancelled() {
+        for Row in Host.Store.PendingTriggerFires().await? {
+            if self.Shutdown.is_cancelled() {
                 break;
             }
-            let settled = match &row.record {
-                Err(error) => Err(error.clone()),
-                Ok(pending) => match self.dispatch(host, pending).await {
-                    Err(error) if error.code == "server.stopping" => return Err(error),
-                    Err(error) if !crate::Supervision::storageFault(&error) => {
-                        host.store
-                            .finishTriggerFire(&pending.view.id, None, Some(&error))
+            let Settled = match &Row.Record {
+                Err(Error) => Err(Error.clone()),
+                Ok(Pending) => match self.Dispatch(Host, Pending).await {
+                    Err(Error) if Error.Code == "Server.Stopping" => return Err(Error),
+                    Err(Error) if !crate::Supervision::StorageFault(&Error) => {
+                        Host.Store
+                            .FinishTriggerFire(&Pending.View.Id, None, Some(&Error))
                             .await
                     }
-                    result => result,
+                    Result => Result,
                 },
             };
-            if let Err(error) = settled {
-                eprintln!("Trigger fire {} dispatch failed: {}", row.key, error.code);
+            if let Err(Error) = Settled {
+                eprintln!("Trigger fire {} dispatch failed: {}", Row.Key, Error.Code);
             }
         }
         Ok(())
     }
-    async fn tickTrigger(&self, host: &Host, trigger: &TriggerView, now: u64) -> Result<()> {
-        if trigger.timezoneDatabaseVersion != Calendar::TZDB_VERSION {
-            return Err(Fault::new(
-                "trigger.timezoneChanged",
+    async fn TickTrigger(&self, Host: &Host, Trigger: &TriggerView, Now: u64) -> Result<()> {
+        if Trigger.TimezoneDatabaseVersion != Calendar::TzdbVersion {
+            return Err(Fault::New(
+                "Trigger.TimezoneChanged",
                 "Timezone database changed; publish a reviewed revision",
             ));
         }
-        Validation::notExpired(&trigger.definition, now)?;
-        let TriggerSchedule::Cron(schedule) = &trigger.definition.schedule else {
+        Validation::NotExpired(&Trigger.Definition, Now)?;
+        let TriggerSchedule::Cron(Schedule) = &Trigger.Definition.Schedule else {
             return Ok(());
         };
-        let (Some(nominal), Some(due)) = (trigger.nextNominalUnixMs, trigger.nextDueUnixMs) else {
+        let (Some(Nominal), Some(Due)) = (Trigger.NextNominalUnixMs, Trigger.NextDueUnixMs) else {
             return Ok(());
         };
-        if due > now {
+        if Due > Now {
             return Ok(());
         }
-        let missed = now.saturating_sub(due) > schedule.graceSeconds * 1000;
-        let state = if missed {
-            match schedule.missedPolicy.as_str() {
-                "skip" => "skipped",
-                "review" => "missed",
-                _ => "pending",
+        let Missed = Now.saturating_sub(Due) > Schedule.GraceSeconds * 1000;
+        let State = if Missed {
+            match Schedule.MissedPolicy.as_str() {
+                "Skip" => "Skipped",
+                "Review" => "Missed",
+                _ => "Pending",
             }
         } else {
-            "pending"
+            "Pending"
         };
-        let next = if schedule.recurring {
-            Validation::next(&trigger.definition, now)?
+        let Next = if Schedule.Recurring {
+            Validation::Next(&Trigger.Definition, Now)?
         } else {
             None
         };
-        let key = format!("cron:{nominal}");
-        let hash = digest(
+        let Key = format!("cron:{Nominal}");
+        let Hash = Digest(
             format!(
-                "{}:{}:{nominal}",
-                trigger.definition.id, trigger.definition.revision
+                "{}:{}:{Nominal}",
+                Trigger.Definition.Id, Trigger.Definition.Revision
             )
             .as_bytes(),
         );
-        host.store
-            .admitTrigger(TriggerAdmission {
-                trigger,
-                occurrenceKey: &key,
-                requestHash: &hash,
-                payload: &Value::Null,
-                nominalMs: nominal,
-                nowMs: now,
-                state,
-                next,
-                maxActive: self.config.maxActive,
+        Host.Store
+            .AdmitTrigger(TriggerAdmission {
+                Trigger,
+                OccurrenceKey: &Key,
+                RequestHash: &Hash,
+                Payload: &Value::Null,
+                NominalMs: Nominal,
+                NowMs: Now,
+                State,
+                Next,
+                MaxActive: self.Config.MaxActive,
             })
             .await?;
         Ok(())
     }
-    async fn dispatch(&self, host: &Arc<Host>, pending: &PendingTriggerFire) -> Result<()> {
-        let request = Validation::runRequest(&pending.definition, &pending.payload)?;
-        if let Some(session) = &pending.view.sessionId
-            && let Some(run) = host
-                .store
-                .lookupRun(session, &pending.view.id, &request)
+    async fn Dispatch(&self, Host: &Arc<Host>, Pending: &PendingTriggerFire) -> Result<()> {
+        let Request = Validation::RunRequest(&Pending.Definition, &Pending.Payload)?;
+        if let Some(Session) = &Pending.View.SessionId
+            && let Some(Run) = Host
+                .Store
+                .LookupRun(Session, &Pending.View.Id, &Request)
                 .await?
         {
-            return host
-                .store
-                .finishTriggerFire(&pending.view.id, Some(&run.id), None)
+            return Host
+                .Store
+                .FinishTriggerFire(&Pending.View.Id, Some(&Run.Id), None)
                 .await;
         }
-        let (_, fingerprint) = host
-            .triggerSnapshot(&pending.definition, "triggerDependency")
+        let (_, Fingerprint) = Host
+            .TriggerSnapshot(&Pending.Definition, "triggerDependency")
             .await?;
-        if fingerprint != pending.dependencyDigest {
-            return Err(Fault::new(
-                "trigger.dependencyChanged",
+        if Fingerprint != Pending.DependencyDigest {
+            return Err(Fault::New(
+                "Trigger.DependencyChanged",
                 "Published trigger dependencies changed; publish a reviewed revision",
             ));
         }
-        let (snapshot, _) = host
-            .triggerSnapshot(&pending.definition, &pending.sessionKey)
+        let (Snapshot, _) = Host
+            .TriggerSnapshot(&Pending.Definition, &Pending.SessionKey)
             .await?;
-        let caller = match &pending.publisher {
+        let Caller = match &Pending.Publisher {
             Some(TriggerPublisher::LocalOwner) => Caller::LocalOwner,
-            Some(TriggerPublisher::Key { principalId, keyId }) => {
-                let (caller, _) = host.keyCaller(keyId).await?;
-                if caller.principalId() != Some(principalId.as_str()) {
-                    return Err(Fault::new(
-                        "auth.keyInvalid",
+            Some(TriggerPublisher::Key { PrincipalId, KeyId }) => {
+                let (Caller, _) = Host.KeyCaller(KeyId).await?;
+                if Caller.PrincipalId() != Some(PrincipalId.as_str()) {
+                    return Err(Fault::New(
+                        "Auth.KeyInvalid",
                         "Trigger publisher identity changed",
                     ));
                 }
-                caller
+                Caller
             }
             None => {
-                return Err(Fault::new(
-                    "trigger.invalid",
+                return Err(Fault::New(
+                    "Trigger.Invalid",
                     "Republish this trigger to bind its execution authority",
                 ));
             }
         };
-        host.authorizeTrigger(&caller, &pending.definition).await?;
-        let session = host.store.createTriggerSession(pending, &snapshot).await?;
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Scheduler is stopping"));
+        Host.AuthorizeTrigger(&Caller, &Pending.Definition).await?;
+        let Session = Host.Store.CreateTriggerSession(Pending, &Snapshot).await?;
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Scheduler is stopping"));
         }
-        let run = host
-            .startRunFrom(
-                &caller,
+        let Run = Host
+            .StartRunFrom(
+                &Caller,
                 ExecutionActor::Trigger(TriggerActor {
-                    kind: "trigger".into(),
-                    triggerId: pending.view.triggerId.clone(),
-                    revision: pending.view.revision,
-                    fireId: pending.view.id.clone(),
+                    Kind: "Trigger".into(),
+                    TriggerId: Pending.View.TriggerId.clone(),
+                    Revision: Pending.View.Revision,
+                    FireId: Pending.View.Id.clone(),
                 }),
-                &session,
-                &pending.view.id,
-                request,
+                &Session,
+                &Pending.View.Id,
+                Request,
             )
             .await?;
-        host.store
-            .finishTriggerFire(&pending.view.id, Some(&run.id), None)
+        Host.Store
+            .FinishTriggerFire(&Pending.View.Id, Some(&Run.Id), None)
             .await
     }
 }
@@ -285,13 +285,13 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn onlyAFaultOfTheTriggerItselfPausesIt() {
-        assert!(pausesTrigger(&Fault::new("trigger.expired", "late")));
-        assert!(pausesTrigger(&Fault::new(
-            "trigger.timezoneChanged",
+    fn OnlyAFaultOfTheTriggerItselfPausesIt() {
+        assert!(PausesTrigger(&Fault::New("Trigger.Expired", "late")));
+        assert!(PausesTrigger(&Fault::New(
+            "Trigger.TimezoneChanged",
             "tzdb"
         )));
-        assert!(!pausesTrigger(&Fault::new("trigger.conflict", "raced")));
-        assert!(!pausesTrigger(&Fault::new("storage.failure", "busy")));
+        assert!(!PausesTrigger(&Fault::New("Trigger.Conflict", "raced")));
+        assert!(!PausesTrigger(&Fault::New("Storage.Failure", "busy")));
     }
 }

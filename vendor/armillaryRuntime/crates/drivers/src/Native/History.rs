@@ -1,49 +1,67 @@
 use super::*;
-use ArmillaryCore::{ToolSpec, Native::NativeResponses};
+use ArmillaryCore::{Native::NativeResponses, ToolSpec};
 use ArmillaryProtocol::Message;
 use std::collections::BTreeMap;
 
-pub(super) fn prefix(context: &InferenceContext<'_>) -> Result<Vec<Value>> {
-    let mut system: Vec<&str> = context.system().into_iter().collect();
-    let memory = match context.session() {
-        Some(session) => {
-            let snapshot = &session.snapshot;
-            if let Some(memory) = &snapshot.memoryContext {
-                ArmillaryCore::Memory::validateContext(
-                    memory,
-                    snapshot,
-                    &session.sessionId,
-                    &session.runId,
-                )?;
-                system.push(&snapshot.prompts["memory"].content);
+/// The front of a request: the system texts and, when `messages` do not place
+/// the recall frame themselves, the frame that goes before the conversation.
+pub(super) struct Prefix<'a> {
+    pub System: Vec<&'a str>,
+    pub Recall: Option<String>,
+}
+pub(super) fn Parts<'a>(
+    Context: &'a InferenceContext<'_>,
+    Messages: &[Message],
+) -> Result<Prefix<'a>> {
+    let mut System: Vec<&str> = Context.System().into_iter().collect();
+    let mut Recall = None;
+    if let Some(Session) = Context.Session() {
+        let Snapshot = &Session.Snapshot;
+        if let Some(Memory) = &Snapshot.MemoryContext {
+            ArmillaryCore::Memory::ValidateContext(
+                Memory,
+                Snapshot,
+                &Session.SessionId,
+                &Session.RunId,
+            )?;
+            System.push(&Snapshot.Prompts["Memory"].Content);
+            let Placed = Messages
+                .iter()
+                .any(|Message| Message.Id.starts_with(ArmillaryCore::Memory::FramePrefix));
+            if !Placed {
+                Recall = Some(ArmillaryCore::Memory::FrameText(Memory));
             }
-            if snapshot.sourceMemoryContext.is_some()
-                && let Some(prompt) = snapshot.prompts.get("sourceMemory")
-            {
-                system.push(&prompt.content);
-            }
-            snapshot.memoryContext.as_ref()
         }
-        None => None,
-    };
-    let mut messages = Vec::new();
-    if !system.is_empty() {
-        messages.push(json!({"role":"system","content":system.join("\n\n")}));
+        if Snapshot.SourceMemoryContext.is_some()
+            && let Some(Prompt) = Snapshot.Prompts.get("SourceMemory")
+        {
+            System.push(&Prompt.Content);
+        }
     }
-    if let Some(memory) = memory {
-        messages.push(json!({"role":"user","content":ArmillaryCore::StableJson::toString(&json!({"memoryContext":memory})).expect("JSON")}));
+    Ok(Prefix { System, Recall })
+}
+/// The front of a request in chat form: one system message, then the recall
+/// frame when the messages do not place it.
+pub(super) fn Prefix(Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<Vec<Value>> {
+    let Prefix { System, Recall } = Parts(Context, Messages)?;
+    let mut Items = Vec::new();
+    if !System.is_empty() {
+        Items.push(json!({"role":"system","content":System.join("\n\n")}));
     }
-    Ok(messages)
+    if let Some(Recall) = Recall {
+        Items.push(json!({"role":"user","content":Recall}));
+    }
+    Ok(Items)
 }
 
 /// How one chat wire format writes reasoning and tool calls. Each driver
 /// declares the shape of its own API.
 pub(super) struct ChatWire {
     /// Assistant field that carries reasoning text in request history.
-    pub reasoning: &'static str,
+    pub Reasoning: &'static str,
     /// Assistant field a response delivers reasoning text in.
-    pub responseReasoning: &'static str,
-    pub calls: CallWire,
+    pub ResponseReasoning: &'static str,
+    pub Calls: CallWire,
 }
 #[derive(PartialEq)]
 pub(super) enum CallWire {
@@ -55,214 +73,214 @@ pub(super) enum CallWire {
 
 /// A message in chat form. Media this request sends become content parts before
 /// the text; any other medium, and provider activity from another model, become text.
-pub(super) fn neutral(
-    message: &Message,
-    wire: &ChatWire,
-    calls: &BTreeMap<String, String>,
-    media: &Media::Media,
+pub(super) fn Neutral(
+    Message: &Message,
+    Wire: &ChatWire,
+    Calls: &BTreeMap<String, String>,
+    Media: &Media::Media,
 ) -> Result<Value> {
-    let named = wire.calls == CallWire::Named;
-    let mut value = json!({"role":message.role,"content":""});
-    let mut attached = vec![];
-    let append = |value: &mut Value, text: &str| {
-        let old = value["content"].as_str().unwrap_or_default();
-        let joined = if old.is_empty() {
-            text.to_owned()
+    let Named = Wire.Calls == CallWire::Named;
+    let mut Value = json!({"role":super::Responses::WireRole(Message),"content":""});
+    let mut Attached = vec![];
+    let Append = |Value: &mut Value, Text: &str| {
+        let Old = Value["content"].as_str().unwrap_or_default();
+        let Joined = if Old.is_empty() {
+            Text.to_owned()
         } else {
-            format!("{old}\n{text}")
+            format!("{Old}\n{Text}")
         };
-        value["content"] = json!(joined);
+        Value["content"] = json!(Joined);
     };
-    for block in &message.blocks {
-        match block.kind.as_str() {
-            "text" | "reasoning" => {
-                let field = if block.kind == "text" {
+    for Block in &Message.Blocks {
+        match Block.Kind.as_str() {
+            "Text" | "Reasoning" => {
+                let Field = if Block.Kind == "Text" {
                     "content"
                 } else {
-                    wire.reasoning
+                    Wire.Reasoning
                 };
-                let text = block
-                    .text
+                let Text = Block
+                    .Text
                     .as_deref()
-                    .ok_or_else(|| error("Text block has no content"))?;
+                    .ok_or_else(|| Error("Text block has no content"))?;
                 // The first text block finds the field absent and starts from the empty string.
-                let old = value[field].as_str().unwrap_or_default().to_owned();
-                value[field] = json!(old + text);
+                let Old = Value[Field].as_str().unwrap_or_default().to_owned();
+                Value[Field] = json!(Old + Text);
             }
-            "toolCall" => {
-                let call = block
-                    .toolCall
+            "ToolCall" => {
+                let Call = Block
+                    .ToolCall
                     .as_ref()
-                    .ok_or_else(|| error("Invalid tool call"))?;
-                if value.get("tool_calls").is_none() {
-                    value["tool_calls"] = json!([]);
+                    .ok_or_else(|| Error("Invalid tool call"))?;
+                if Value.get("tool_calls").is_none() {
+                    Value["tool_calls"] = json!([]);
                 }
-                let encoded = if named {
-                    json!({"function":{"name":call.name,"arguments":call.arguments}})
+                let Encoded = if Named {
+                    json!({"function":{"name":Call.Name,"arguments":Call.Arguments}})
                 } else {
-                    json!({"id":call.id,"type":"function","function":{"name":call.name,"arguments":ArmillaryCore::StableJson::toString(&call.arguments).expect("JSON")}})
+                    json!({"id":Call.Id,"type":"function","function":{"name":Call.Name,"arguments":ArmillaryCore::StableJson::ToString(&Call.Arguments).expect("JSON")}})
                 };
-                value["tool_calls"]
+                Value["tool_calls"]
                     .as_array_mut()
                     .expect("array")
-                    .push(encoded);
+                    .push(Encoded);
             }
-            "toolResult" => {
-                let result = block
-                    .toolResult
+            "ToolResult" => {
+                let Result = Block
+                    .ToolResult
                     .as_ref()
-                    .ok_or_else(|| error("Invalid tool result"))?;
-                if message.blocks.len() != 1 || message.role != "tool" {
-                    return Err(error("Tool result requires its own message"));
+                    .ok_or_else(|| Error("Invalid tool result"))?;
+                if Message.Blocks.len() != 1 || Message.Role != "Tool" {
+                    return Err(Error("Tool result requires its own message"));
                 }
-                value["content"] =
-                    json!(ArmillaryCore::StableJson::toString(&result.content).expect("JSON"));
-                if named {
-                    value["tool_name"] = json!(
-                        calls
-                            .get(&result.callId)
-                            .ok_or_else(|| error("Tool result has no matching call"))?
+                Value["content"] =
+                    json!(ArmillaryCore::StableJson::ToString(&Result.Content).expect("JSON"));
+                if Named {
+                    Value["tool_name"] = json!(
+                        Calls
+                            .get(&Result.CallId)
+                            .ok_or_else(|| Error("Tool result has no matching call"))?
                     );
                 } else {
-                    value["tool_call_id"] = json!(result.callId);
+                    Value["tool_call_id"] = json!(Result.CallId);
                 }
             }
-            "artifact" if message.role == "user" => {
-                let reference = block
-                    .artifact
+            "Artifact" if Message.Role == "User" => {
+                let Reference = Block
+                    .Artifact
                     .as_ref()
-                    .ok_or_else(|| error("Missing artifact"))?;
-                match media.dataUrl(reference) {
-                    Some(url) if reference.mediaType == "application/pdf" => attached.push(
-                        json!({"type":"file","filename":format!("{}.pdf", reference.id),"file_data":url}),
+                    .ok_or_else(|| Error("Missing artifact"))?;
+                match Media.DataUrl(Reference) {
+                    Some(Url) if Reference.MediaType == "application/pdf" => Attached.push(
+                        json!({"type":"file","filename":format!("{}.pdf", Reference.Id),"file_data":Url}),
                     ),
-                    Some(url) => attached.push(json!({"type":"image_url","image_url":{"url":url}})),
-                    None => append(&mut value, &Media::descriptor(reference)),
+                    Some(Url) => Attached.push(json!({"type":"image_url","image_url":{"url":Url}})),
+                    None => Append(&mut Value, &Media::Descriptor(Reference)),
                 }
             }
-            "nativeTool" if message.role == "assistant" => {
-                let activity = block
-                    .nativeTool
+            "NativeTool" if Message.Role == "Assistant" => {
+                let Activity = Block
+                    .NativeTool
                     .as_ref()
-                    .ok_or_else(|| error("Missing provider tool activity"))?;
-                append(&mut value, &Media::activityText(activity));
+                    .ok_or_else(|| Error("Missing provider tool activity"))?;
+                Append(&mut Value, &Media::ActivityText(Activity));
             }
             _ => {
-                return Err(Fault::new(
-                    "model.profileUnsupported",
+                return Err(Fault::New(
+                    "Model.ProfileUnsupported",
                     "Content requires a different native execution profile",
                 ));
             }
         }
     }
-    if !attached.is_empty() {
-        let text = value["content"].as_str().unwrap_or_default().to_owned();
-        if !text.is_empty() {
-            attached.push(json!({"type":"text","text":text}));
+    if !Attached.is_empty() {
+        let Text = Value["content"].as_str().unwrap_or_default().to_owned();
+        if !Text.is_empty() {
+            Attached.push(json!({"type":"text","text":Text}));
         }
-        value["content"] = json!(attached);
+        Value["content"] = json!(Attached);
     }
-    Ok(value)
+    Ok(Value)
 }
-pub(super) fn tools(tools: &[ToolSpec]) -> Value {
-    json!(tools.iter().map(|tool|json!({"type":"function","function":{"name":tool.name,"description":tool.description,"parameters":tool.inputSchema}})).collect::<Vec<_>>())
+pub(super) fn Tools(Tools: &[ToolSpec]) -> Value {
+    json!(Tools.iter().map(|Tool|json!({"type":"function","function":{"name":Tool.Name,"description":Tool.Description,"parameters":Tool.InputSchema}})).collect::<Vec<_>>())
 }
-pub(super) fn neutralMessages(
-    message: &Message,
-    wire: &ChatWire,
-    calls: &BTreeMap<String, String>,
-    media: &Media::Media,
+pub(super) fn NeutralMessages(
+    Message: &Message,
+    Wire: &ChatWire,
+    Calls: &BTreeMap<String, String>,
+    Media: &Media::Media,
 ) -> Result<Vec<Value>> {
     // Runtime may group parallel tool results into one message; both native APIs
     // require one wire message per result, in the original block order.
-    if message.role == "tool" {
-        return message
-            .blocks
+    if Message.Role == "Tool" {
+        return Message
+            .Blocks
             .iter()
-            .map(|block| {
-                if block.kind != "toolResult" {
-                    return Err(error("Tool messages must contain tool results"));
+            .map(|Block| {
+                if Block.Kind != "ToolResult" {
+                    return Err(Error("Tool messages must contain tool results"));
                 }
-                let mut single = message.clone();
-                single.blocks = vec![block.clone()];
-                neutral(&single, wire, calls, media)
+                let mut Single = Message.clone();
+                Single.Blocks = vec![Block.clone()];
+                Neutral(&Single, Wire, Calls, Media)
             })
             .collect();
     }
-    Ok(vec![neutral(message, wire, calls, media)?])
+    Ok(vec![Neutral(Message, Wire, Calls, Media)?])
 }
-pub(super) fn validate(
-    context: &InferenceContext<'_>,
-    messages: &[Message],
-    format: &str,
-    wire: &ChatWire,
+pub(super) fn Validate(
+    Context: &InferenceContext<'_>,
+    Messages: &[Message],
+    Format: &str,
+    Wire: &ChatWire,
 ) -> Result<()> {
-    let mut calls = BTreeMap::new();
-    for message in messages {
-        ArmillaryCore::Native::validateReplay(context, message, format)?;
-        for block in &message.blocks {
-            if let Some(call) = &block.toolCall {
-                calls.insert(call.id.clone(), call.name.clone());
+    let mut Calls = BTreeMap::new();
+    for Message in Messages {
+        ArmillaryCore::Native::ValidateReplay(Context, Message, Format)?;
+        for Block in &Message.Blocks {
+            if let Some(Call) = &Block.ToolCall {
+                Calls.insert(Call.Id.clone(), Call.Name.clone());
             }
         }
-        neutralMessages(message, wire, &calls, &Media::Media::default())?;
+        NeutralMessages(Message, Wire, &Calls, &Media::Media::default())?;
     }
     Ok(())
 }
-const SIGHT: &str = "Images that the user attaches are shown to you directly. You can see them.";
+const Sight: &str = "Images that the user attaches are shown to you directly. You can see them.";
 
 /// Tells a Session's model that it sees images, which open models do not know of themselves.
-fn tellSight(context: &InferenceContext<'_>, encodes: &[&str], messages: &mut Vec<Value>) {
-    let declared = &context.binding.capabilities;
-    if context.session().is_none()
-        || !encodes.contains(&"imageInput")
-        || !declared.iter().any(|capability| capability == "imageInput")
+fn TellSight(Context: &InferenceContext<'_>, Encodes: &[&str], Messages: &mut Vec<Value>) {
+    let Declared = &Context.Binding.Capabilities;
+    if Context.Session().is_none()
+        || !Encodes.contains(&"ImageInput")
+        || !Declared.iter().any(|Capability| Capability == "ImageInput")
     {
         return;
     }
-    match messages.first_mut() {
-        Some(first) if first["role"] == "system" => {
-            let text = first["content"].as_str().unwrap_or_default();
-            first["content"] = json!(format!("{text}\n\n{SIGHT}"));
+    match Messages.first_mut() {
+        Some(First) if First["role"] == "system" => {
+            let Text = First["content"].as_str().unwrap_or_default();
+            First["content"] = json!(format!("{Text}\n\n{Sight}"));
         }
-        _ => messages.insert(0, json!({"role":"system","content":SIGHT})),
+        _ => Messages.insert(0, json!({"role":"system","content":Sight})),
     }
 }
 
 /// Validated history in one chat wire format, after the Session prefix.
-pub(super) async fn encode(
-    context: &InferenceContext<'_>,
-    history: &[Message],
-    native: &NativeResponses,
-    format: &str,
-    wire: &ChatWire,
-    encodes: &[&str],
+pub(super) async fn Encode(
+    Context: &InferenceContext<'_>,
+    History: &[Message],
+    Native: &NativeResponses,
+    Format: &str,
+    Wire: &ChatWire,
+    Encodes: &[&str],
 ) -> Result<Vec<Value>> {
-    let media = Media::Media::load(context, native, history, encodes, false).await?;
-    let mut messages = prefix(context)?;
-    tellSight(context, encodes, &mut messages);
-    let mut calls = BTreeMap::new();
-    for message in history {
-        for block in &message.blocks {
-            if let Some(call) = &block.toolCall {
-                calls.insert(call.id.clone(), call.name.clone());
+    let Media = Media::Media::Load(Context, Native, History, Encodes, false).await?;
+    let mut Messages = Prefix(Context, History)?;
+    TellSight(Context, Encodes, &mut Messages);
+    let mut Calls = BTreeMap::new();
+    for Message in History {
+        for Block in &Message.Blocks {
+            if let Some(Call) = &Block.ToolCall {
+                Calls.insert(Call.Id.clone(), Call.Name.clone());
             }
         }
-        if let Some(payload) = native.replay(context, message, format).await? {
-            let message = payload
-                .continuation
+        if let Some(Payload) = Native.Replay(Context, Message, Format).await? {
+            let Message = Payload
+                .Continuation
                 .get("message")
-                .filter(|message| message["role"] == "assistant")
-                .ok_or_else(|| error("Native continuation is missing its assistant message"))?;
+                .filter(|Message| Message["role"] == "assistant")
+                .ok_or_else(|| Error("Native continuation is missing its assistant message"))?;
             // Citations describe the answer; provider tool calls are what the API reads back.
-            let mut message = message.clone();
-            if let Some(fields) = message.as_object_mut() {
-                fields.remove("annotations");
+            let mut Message = Message.clone();
+            if let Some(Fields) = Message.as_object_mut() {
+                Fields.remove("annotations");
             }
-            messages.push(message);
+            Messages.push(Message);
         } else {
-            messages.extend(neutralMessages(message, wire, &calls, &media)?);
+            Messages.extend(NeutralMessages(Message, Wire, &Calls, &Media)?);
         }
     }
-    Ok(messages)
+    Ok(Messages)
 }

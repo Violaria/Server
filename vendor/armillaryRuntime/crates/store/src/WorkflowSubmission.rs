@@ -2,148 +2,148 @@
 //! They never create a second Job or implicitly resume the first Job's effects.
 use super::*;
 
-fn known(row: &SqliteRow, call: &ToolCall) -> Result<Option<ToolResult>> {
-    let mut intent: Value = decode(row.get("Intent"))?;
-    intent
+fn Known(Row: &SqliteRow, Call: &ToolCall) -> Result<Option<ToolResult>> {
+    let mut Intent: Value = Decode(Row.get("Intent"))?;
+    Intent
         .as_object_mut()
-        .ok_or_else(|| database("Invalid call intent"))?
-        .remove("preview");
-    if intent != json!(call) {
-        return Err(Fault::new(
-            "tool.callConflict",
+        .ok_or_else(|| Database("Invalid call intent"))?
+        .remove("Preview");
+    if Intent != json!(Call) {
+        return Err(Fault::New(
+            "Tool.CallConflict",
             "Saved call has different arguments",
         ));
     }
-    row.get::<Option<String>, _>("Result")
-        .map(|encoded| decode(&encoded))
+    Row.get::<Option<String>, _>("Result")
+        .map(|Encoded| Decode(&Encoded))
         .transpose()
 }
 impl StoreJournal {
-    pub(crate) async fn savedSubmissionOrCall(
+    pub(crate) async fn SavedSubmissionOrCall(
         &self,
-        call: &ToolCall,
+        Call: &ToolCall,
     ) -> Result<Option<ToolResult>> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        if let Some(row) =
+            .map_err(Database)?;
+        if let Some(Row) =
             sqlx::query("SELECT Intent,Result,Effect FROM Calls WHERE RunId=? AND CallId=?")
-                .bind(&self.runId)
-                .bind(&call.id)
-                .fetch_optional(&mut **transaction)
+                .bind(&self.RunId)
+                .bind(&Call.Id)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?
+                .map_err(Database)?
         {
-            return known(&row, call);
+            return Known(&Row, Call);
         }
-        if call.id != ArmillaryCore::Engine::WORKFLOW_SUBMISSION {
+        if Call.Id != ArmillaryCore::Engine::WorkflowSubmission {
             return Ok(None);
         }
-        let body: String =
+        let Body: String =
             sqlx::query_scalar("SELECT Request FROM Runs WHERE Id=? AND SessionId=?")
-                .bind(&self.runId)
-                .bind(&self.sessionId)
-                .fetch_one(&mut **transaction)
+                .bind(&self.RunId)
+                .bind(&self.SessionId)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        let request: RunRequest = decode(&body)?;
-        if request.workflow.is_none() {
+                .map_err(Database)?;
+        let Request: RunRequest = Decode(&Body)?;
+        if Request.Workflow.is_none() {
             return Ok(None);
         }
-        let mut parent = request.attemptOf.clone();
+        let mut Parent = Request.AttemptOf.clone();
         for _ in 0..256 {
-            let Some(key) = parent else {
+            let Some(Key) = Parent else {
                 return Ok(None);
             };
-            let body: String =
+            let Body: String =
                 sqlx::query_scalar("SELECT Request FROM Runs WHERE Id=? AND SessionId=?")
-                    .bind(&key)
-                    .bind(&self.sessionId)
-                    .fetch_one(&mut **transaction)
+                    .bind(&Key)
+                    .bind(&self.SessionId)
+                    .fetch_one(&mut **Transaction)
                     .await
-                    .map_err(database)?;
-            let prior: RunRequest = decode(&body)?;
-            if prior.workflow != request.workflow {
-                return Err(Fault::new(
-                    "workflow.attemptSelector",
+                    .map_err(Database)?;
+            let Prior: RunRequest = Decode(&Body)?;
+            if Prior.Workflow != Request.Workflow {
+                return Err(Fault::New(
+                    "Workflow.AttemptSelector",
                     "Workflow retry selector differs from its ancestor",
                 ));
             }
-            let row = sqlx::query(
+            let Row = sqlx::query(
                 "SELECT Intent,Result,Effect,Capture,DispatchRunId FROM Calls WHERE RunId=? AND CallId=?",
             )
-            .bind(&key)
-            .bind(&call.id)
-            .fetch_optional(&mut **transaction)
+            .bind(&Key)
+            .bind(&Call.Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-            if let Some(row) = row {
-                let Some(result) = known(&row, call)? else {
-                    return Err(Fault::new(
-                        "tool.pendingEffect",
+            .map_err(Database)?;
+            if let Some(Row) = Row {
+                let Some(Result) = Known(&Row, Call)? else {
+                    return Err(Fault::New(
+                        "Tool.PendingEffect",
                         "Prior submission has an unresolved intent",
                     ));
                 };
-                if result.isError {
-                    if row.get::<Option<String>, _>("DispatchRunId").is_some()
-                        || row.get::<String, _>("Effect") != "none"
+                if Result.IsError {
+                    if Row.get::<Option<String>, _>("DispatchRunId").is_some()
+                        || Row.get::<String, _>("Effect") != "None"
                     {
-                        return Err(Fault::new(
-                            "tool.pendingEffect",
+                        return Err(Fault::New(
+                            "Tool.PendingEffect",
                             "A failed dispatched submission requires investigation",
                         ));
                     }
-                    parent = prior.attemptOf;
+                    Parent = Prior.AttemptOf;
                     continue;
                 }
-                let receipt = result
-                    .receipt
+                let Receipt = Result
+                    .Receipt
                     .as_ref()
-                    .and_then(|receipt| {
-                        if let EffectReceipt::JobSubmission(receipt) = receipt {
-                            Some(&receipt.jobSubmission)
+                    .and_then(|Receipt| {
+                        if let EffectReceipt::JobSubmission(Receipt) = Receipt {
+                            Some(&Receipt.JobSubmission)
                         } else {
                             None
                         }
                     })
                     .ok_or_else(|| {
-                        Fault::new("workflow.receipt", "Accepted submission has no Job receipt")
+                        Fault::New("Workflow.Receipt", "Accepted submission has no Job receipt")
                     })?;
-                let owned: bool = sqlx::query_scalar(
+                let Owned: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT 1 FROM Jobs WHERE Id=? AND SessionId=?)",
                 )
-                .bind(&receipt.jobId)
-                .bind(&self.sessionId)
-                .fetch_one(&mut **transaction)
+                .bind(&Receipt.JobId)
+                .bind(&self.SessionId)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-                if !owned {
-                    return Err(Fault::new("workflow.receipt", "Job receipt owner differs"));
+                .map_err(Database)?;
+                if !Owned {
+                    return Err(Fault::New("Workflow.Receipt", "Job receipt owner differs"));
                 }
                 sqlx::query(
                     "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture,DispatchRunId) VALUES(?,?,?,?,?,?)",
                 )
-                .bind(&self.runId)
-                .bind(&call.id)
-                .bind(row.get::<String, _>("Intent"))
-                .bind(row.get::<String, _>("Effect"))
-                .bind(row.get::<bool, _>("Capture"))
-                .bind(row.get::<Option<String>, _>("DispatchRunId"))
-                .execute(&mut **transaction)
+                .bind(&self.RunId)
+                .bind(&Call.Id)
+                .bind(Row.get::<String, _>("Intent"))
+                .bind(Row.get::<String, _>("Effect"))
+                .bind(Row.get::<bool, _>("Capture"))
+                .bind(Row.get::<Option<String>, _>("DispatchRunId"))
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
-                saveResultTransaction(&mut transaction, &self.sessionId, &self.runId, &result)
+                .map_err(Database)?;
+                SaveResultTransaction(&mut Transaction, &self.SessionId, &self.RunId, &Result)
                     .await?;
-                transaction.commit().await.map_err(database)?;
-                return Ok(Some(result));
+                Transaction.Commit().await.map_err(Database)?;
+                return Ok(Some(Result));
             }
-            parent = prior.attemptOf;
+            Parent = Prior.AttemptOf;
         }
-        Err(Fault::new(
-            "workflow.recoveryLimit",
+        Err(Fault::New(
+            "Workflow.RecoveryLimit",
             "Workflow retry ancestry exceeds the recovery limit",
         ))
     }

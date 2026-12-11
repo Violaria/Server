@@ -1,6 +1,6 @@
 //! Speech recognition by Gemini and OpenAI: a Session WAV artifact becomes its transcript.
-use super::GeminiMedia::{bounds, checkVersion, keyed, usageBytes};
-use super::Images::{geminiBase, geminiModel};
+use super::GeminiMedia::{Bounds, CheckVersion, Keyed, UsageBytes};
+use super::Images::{GeminiBase, GeminiModel};
 use super::*;
 use ArmillaryCore::Gateway::Ledger::{CostBound, QuotaBound};
 use ArmillaryCore::{SessionContext, SessionMediaPort};
@@ -8,132 +8,132 @@ use ArmillaryProtocol::{ArtifactRef, GatewayUsage, LimitMediaAttachmentBytes};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::BTreeMap;
 
-const TRANSCRIBE: &str = "audio.transcribe";
-const AUDIO: &[&str] = &["audio/wav"];
+const Transcribe: &str = "Audio.Transcribe";
+const AudioTypes: &[&str] = &["audio/wav"];
 /// The longest WAV an attachment can hold: 8 kHz, 8-bit mono.
-const LONGEST_SECONDS: u64 = LimitMediaAttachmentBytes / 8_000 + 1;
+const LongestSeconds: u64 = LimitMediaAttachmentBytes / 8_000 + 1;
 /// Audio tokens Gemini counts for one second of input.
-const AUDIO_TOKENS_PER_SECOND: u64 = 25;
+const AudioTokensPerSecond: u64 = 25;
 /// The transcript tokens a Gemini request may produce.
-const TRANSCRIPT_TOKENS: u64 = 16_384;
+const TranscriptTokens: u64 = 16_384;
 /// The language reported when the provider names none.
-const UNDETERMINED: &str = "und";
+const Undetermined: &str = "und";
 
 pub struct GeminiTranscribe {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
 pub struct OpenAiTranscribe {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
-fn artifactId(input: &Value) -> Result<&str> {
-    let object = input
+fn ArtifactId(Input: &Value) -> Result<&str> {
+    let Object = Input
         .as_object()
-        .ok_or_else(|| invalidInput("Transcription input is an object"))?;
-    if object.keys().any(|key| key != "artifactId") {
-        return Err(invalidInput("Transcription takes only an artifact ID"));
+        .ok_or_else(|| InvalidInput("Transcription input is an object"))?;
+    if Object.keys().any(|Key| Key != "ArtifactId") {
+        return Err(InvalidInput("Transcription takes only an artifact ID"));
     }
-    input["artifactId"]
+    Input["ArtifactId"]
         .as_str()
-        .filter(|id| !id.is_empty() && id.len() <= 128)
-        .ok_or_else(|| invalidInput("Transcription requires a Session WAV artifact"))
+        .filter(|Id| !Id.is_empty() && Id.len() <= 128)
+        .ok_or_else(|| InvalidInput("Transcription requires a Session WAV artifact"))
 }
 
-async fn audio(
-    artifacts: &dyn SessionMediaPort,
-    context: &SessionContext,
-    input: &Value,
+async fn Audio(
+    Artifacts: &dyn SessionMediaPort,
+    Context: &SessionContext,
+    Input: &Value,
 ) -> Result<(ArtifactRef, Vec<u8>)> {
-    let (reference, bytes) = artifacts
-        .read(
-            &context.sessionId,
-            artifactId(input)?,
+    let (Reference, Bytes) = Artifacts
+        .Read(
+            &Context.SessionId,
+            ArtifactId(Input)?,
             LimitMediaAttachmentBytes as usize,
         )
         .await?;
-    crate::Media::require(&reference, AUDIO)?;
-    Ok((reference, bytes))
+    crate::Media::Require(&Reference, AudioTypes)?;
+    Ok((Reference, Bytes))
 }
 
-async fn describe(
-    artifacts: &dyn SessionMediaPort,
-    context: Option<&SessionContext>,
-    input: &Value,
+async fn Describe(
+    Artifacts: &dyn SessionMediaPort,
+    Context: Option<&SessionContext>,
+    Input: &Value,
 ) -> Result<()> {
-    let context = context.ok_or_else(|| invalidInput("Transcription requires a Session"))?;
-    let reference = artifacts
-        .describe(&context.sessionId, artifactId(input)?)
+    let Context = Context.ok_or_else(|| InvalidInput("Transcription requires a Session"))?;
+    let Reference = Artifacts
+        .Describe(&Context.SessionId, ArtifactId(Input)?)
         .await?;
-    crate::Media::require(&reference, AUDIO)
+    crate::Media::Require(&Reference, AudioTypes)
 }
 
 /// Seconds of a WAV, rounded up.
-pub fn waveSeconds(bytes: &[u8]) -> Option<u64> {
-    let (pcm, rate, channels, bits) = crate::Media::wavePcm(bytes)?;
-    let perSecond = u64::from(rate) * u64::from(channels) * u64::from(bits).div_ceil(8);
-    (perSecond > 0).then(|| (pcm.len() as u64).div_ceil(perSecond))
+pub fn WaveSeconds(Bytes: &[u8]) -> Option<u64> {
+    let (Pcm, Rate, Channels, Bits) = crate::Media::WavePcm(Bytes)?;
+    let PerSecond = u64::from(Rate) * u64::from(Channels) * u64::from(Bits).div_ceil(8);
+    (PerSecond > 0).then(|| (Pcm.len() as u64).div_ceil(PerSecond))
 }
 
-fn output(text: &str, language: &str, source: &ArtifactRef, usage: Value) -> CapabilityOutput {
-    let language = Some(language.trim())
-        .filter(|language| !language.is_empty() && language.chars().count() <= 48)
-        .unwrap_or(UNDETERMINED);
-    let source = json!({"artifactId":source.id,"sha256":source.sha256});
+fn Output(Text: &str, Language: &str, Source: &ArtifactRef, Usage: Value) -> CapabilityOutput {
+    let Language = Some(Language.trim())
+        .filter(|Language| !Language.is_empty() && Language.chars().count() <= 48)
+        .unwrap_or(Undetermined);
+    let Source = json!({"ArtifactId":Source.Id,"Sha256":Source.Sha256});
     CapabilityOutput {
-        summary: json!({"language":language,"preview":text.chars().take(512).collect::<String>(),"source":source}),
-        data: json!({"text":text,"language":language,"source":source}),
-        usage,
-        artifacts: vec![],
+        Summary: json!({"Language":Language,"Preview":Text.chars().take(512).collect::<String>(),"Source":Source}),
+        Data: json!({"Text":Text,"Language":Language,"Source":Source}),
+        Usage,
+        Artifacts: vec![],
     }
 }
 
-fn digestInput(id: &str, resolved: &ResolvedCapability, input: &Value) -> String {
-    ArmillaryCore::StableJson::digest(&json!({
-        "driver":id,"endpoint":resolved.instance.endpoint,"model":resolved.binding.model,"input":input
+fn DigestInput(Id: &str, Resolved: &ResolvedCapability, Input: &Value) -> String {
+    ArmillaryCore::StableJson::Digest(&json!({
+        "Driver":Id,"Endpoint":Resolved.Instance.Endpoint,"Model":Resolved.Binding.Model,"Input":Input
     }))
 }
 
-fn sameDriver(id: &str, instance: &BackendInstance) -> Result<()> {
-    if instance.driver != id {
-        return Err(Fault::new(
-            "driver.missing",
+fn SameDriver(Id: &str, Instance: &BackendInstance) -> Result<()> {
+    if Instance.Driver != Id {
+        return Err(Fault::New(
+            "Driver.Missing",
             "Instance selects a different driver",
         ));
     }
     Ok(())
 }
 
-fn manifest(id: &str, family: &str) -> DriverManifest {
+fn Manifest(Id: &str, Family: &str) -> DriverManifest {
     DriverManifest {
-        promptCacheSeconds: None,
-        nativeTools: None,
-        id: id.into(),
-        version: "1.0.0".into(),
-        protocol: id.into(),
-        family: Some(family.into()),
-        capabilities: vec![TRANSCRIBE.into()],
-        modelRecipes: None,
-        instanceParametersSchema: Some(crate::Configuration::instanceParameters(&[])),
-        modelParametersSchema: None,
-        remoteCancellation: false,
+        PromptCacheSeconds: None,
+        NativeTools: None,
+        Id: Id.into(),
+        Version: "1.0.0".into(),
+        Protocol: Id.into(),
+        Family: Some(Family.into()),
+        Capabilities: vec![Transcribe.into()],
+        ModelRecipes: None,
+        InstanceParametersSchema: Some(crate::Configuration::InstanceParameters(&[])),
+        ModelParametersSchema: None,
+        RemoteCancellation: false,
     }
 }
 
 impl GeminiTranscribe {
-    pub const ID: &'static str = "Gemini-Transcribe";
+    pub const Id: &'static str = "Gemini-Transcribe";
 
     /// The native request: the audio, an instruction, and a JSON transcript schema.
-    pub fn body(audio: &[u8]) -> Value {
+    pub fn Body(Audio: &[u8]) -> Value {
         json!({
             "contents":[{"role":"user","parts":[
-                {"inline_data":{"mime_type":"audio/wav","data":STANDARD.encode(audio)}},
+                {"inline_data":{"mime_type":"audio/wav","data":STANDARD.encode(Audio)}},
                 {"text":"Transcribe the speech in this audio verbatim, in the language spoken, with punctuation. Report the language as a BCP 47 code."}
             ]}],
             "generationConfig":{
-                "temperature":0,"maxOutputTokens":TRANSCRIPT_TOKENS,
+                "temperature":0,"maxOutputTokens":TranscriptTokens,
                 "responseMimeType":"application/json",
                 "responseSchema":{"type":"OBJECT","properties":{
                     "language":{"type":"STRING"},"text":{"type":"STRING"}},"required":["language","text"]}
@@ -142,23 +142,23 @@ impl GeminiTranscribe {
     }
 
     /// The transcript in a generateContent response.
-    pub fn transcript(response: &Value) -> Result<(String, String)> {
-        let text: String = response["candidates"][0]["content"]["parts"]
+    pub fn Transcript(Response: &Value) -> Result<(String, String)> {
+        let Text: String = Response["candidates"][0]["content"]["parts"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|part| part["text"].as_str())
+            .filter_map(|Part| Part["text"].as_str())
             .collect();
-        let value: Value = serde_json::from_str(&text)
-            .map_err(|_| invalidOutput("Gemini returned no transcript"))?;
-        let transcript = value["text"]
+        let Value: Value = serde_json::from_str(&Text)
+            .map_err(|_| InvalidOutput("Gemini returned no transcript"))?;
+        let Transcript = Value["text"]
             .as_str()
-            .ok_or_else(|| invalidOutput("Gemini returned no transcript"))?;
+            .ok_or_else(|| InvalidOutput("Gemini returned no transcript"))?;
         Ok((
-            transcript.to_owned(),
-            value["language"]
+            Transcript.to_owned(),
+            Value["language"]
                 .as_str()
-                .unwrap_or(UNDETERMINED)
+                .unwrap_or(Undetermined)
                 .to_owned(),
         ))
     }
@@ -166,118 +166,118 @@ impl GeminiTranscribe {
 
 #[async_trait::async_trait]
 impl CapabilityDriver for GeminiTranscribe {
-    fn manifest(&self) -> DriverManifest {
-        manifest(Self::ID, "gemini")
+    fn Manifest(&self) -> DriverManifest {
+        Manifest(Self::Id, "Gemini")
     }
-    fn implementationDigest(&self) -> String {
-        digest(format!("{}:transcribe", Self::ID).as_bytes())
+    fn ImplementationDigest(&self) -> String {
+        Digest(format!("{}:transcribe", Self::Id).as_bytes())
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        sameDriver(Self::ID, instance)?;
-        self.transport.validateInstance(instance, &[])
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        SameDriver(Self::Id, Instance)?;
+        self.Transport.ValidateInstance(Instance, &[])
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.validateInstance(instance)?;
-        Ok(json!({"ready":true}))
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.ValidateInstance(Instance)?;
+        Ok(json!({"Ready":true}))
     }
-    fn validate(&self, resolved: &ResolvedCapability) -> Result<()> {
-        self.validateInstance(&resolved.instance)?;
-        checkVersion(resolved, TRANSCRIBE, "1.0.0")?;
-        geminiModel(resolved.binding.model.as_deref().unwrap_or(""))?;
+    fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
+        self.ValidateInstance(&Resolved.Instance)?;
+        CheckVersion(Resolved, Transcribe, "1.0.0")?;
+        GeminiModel(Resolved.Binding.Model.as_deref().unwrap_or(""))?;
         Ok(())
     }
-    fn preflight(&self, resolved: &ResolvedCapability, input: &Value) -> Result<String> {
-        self.validate(resolved)?;
-        artifactId(input)?;
-        Ok(digestInput(Self::ID, resolved, input))
+    fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
+        self.Validate(Resolved)?;
+        ArtifactId(Input)?;
+        Ok(DigestInput(Self::Id, Resolved, Input))
     }
-    async fn validateSessionInput(
+    async fn ValidateSessionInput(
         &self,
-        context: Option<&SessionContext>,
-        input: &Value,
+        Context: Option<&SessionContext>,
+        Input: &Value,
     ) -> Result<()> {
-        describe(self.artifacts.as_ref(), context, input).await
+        Describe(self.Artifacts.as_ref(), Context, Input).await
     }
-    fn nativeUsage(&self, usage: &Value) -> GatewayUsage {
-        crate::Usage::geminiWithoutTools(usage)
+    fn NativeUsage(&self, Usage: &Value) -> GatewayUsage {
+        crate::Usage::GeminiWithoutTools(Usage)
     }
-    fn quotaBounds(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Vec<QuotaBound>> {
-        let bound = self
-            .costBound(resolved, input)?
+    fn QuotaBounds(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Vec<QuotaBound>> {
+        let Bound = self
+            .CostBound(Resolved, Input)?
             .expect("transcription bound");
-        Ok(bounds(bound.inputTokens, bound.outputTokens))
+        Ok(Bounds(Bound.InputTokens, Bound.OutputTokens))
     }
-    fn costBound(
+    fn CostBound(
         &self,
-        _resolved: &ResolvedCapability,
-        input: &Value,
+        _Resolved: &ResolvedCapability,
+        Input: &Value,
     ) -> Result<Option<CostBound>> {
-        artifactId(input)?;
+        ArtifactId(Input)?;
         Ok(Some(CostBound {
-            inputTokens: LONGEST_SECONDS * AUDIO_TOKENS_PER_SECOND + 512,
-            outputTokens: TRANSCRIPT_TOKENS,
-            requests: Default::default(),
+            InputTokens: LongestSeconds * AudioTokensPerSecond + 512,
+            OutputTokens: TranscriptTokens,
+            Requests: Default::default(),
             ..Default::default()
         }))
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        resolved: &ResolvedCapability,
-        _callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Resolved: &ResolvedCapability,
+        _CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        self.validate(resolved)?;
-        let (source, bytes) = audio(self.artifacts.as_ref(), context, input).await?;
-        let model = geminiModel(resolved.binding.model.as_deref().expect("validated model"))?;
-        let url = format!(
-            "{}/models/{model}:generateContent",
-            geminiBase(&resolved.instance.endpoint)
+        self.Validate(Resolved)?;
+        let (Source, Bytes) = Audio(self.Artifacts.as_ref(), Context, Input).await?;
+        let Model = GeminiModel(Resolved.Binding.Model.as_deref().expect("validated model"))?;
+        let Url = format!(
+            "{}/models/{Model}:generateContent",
+            GeminiBase(&Resolved.Instance.Endpoint)
         );
-        let secret = self.transport.secret(&resolved.instance).await?;
-        let request = keyed(
-            self.transport
-                .clientFor(&url)
-                .post(&url)
-                .json(&Self::body(&bytes)),
-            &secret,
+        let Secret = self.Transport.Secret(&Resolved.Instance).await?;
+        let Request = Keyed(
+            self.Transport
+                .ClientFor(&Url)
+                .post(&Url)
+                .json(&Self::Body(&Bytes)),
+            &Secret,
         )?;
-        let response = super::GeminiMedia::send(
+        let Response = super::GeminiMedia::Send(
             "transcription",
-            request,
-            Some(context),
-            resolved.binding.maxOutputBytes as usize,
+            Request,
+            Some(Context),
+            Resolved.Binding.MaxOutputBytes as usize,
         )
         .await?;
-        let usage = response["usageMetadata"].clone();
-        usageBytes(&usage)?;
-        let (text, language) = Self::transcript(&response)?;
-        Ok(output(&text, &language, &source, usage))
+        let Usage = Response["usageMetadata"].clone();
+        UsageBytes(&Usage)?;
+        let (Text, Language) = Self::Transcript(&Response)?;
+        Ok(Output(&Text, &Language, &Source, Usage))
     }
 }
 
 impl OpenAiTranscribe {
-    pub const ID: &'static str = "OpenAI-Transcribe";
+    pub const Id: &'static str = "OpenAI-Transcribe";
 
     /// The transcript and language of a transcription response.
-    pub fn transcript(response: &Value) -> Result<(String, String)> {
-        let text = response["text"]
+    pub fn Transcript(Response: &Value) -> Result<(String, String)> {
+        let Text = Response["text"]
             .as_str()
-            .ok_or_else(|| invalidOutput("OpenAI returned no transcript"))?;
-        let language = response["languages"][0]["code"]
+            .ok_or_else(|| InvalidOutput("OpenAI returned no transcript"))?;
+        let Language = Response["languages"][0]["code"]
             .as_str()
-            .or_else(|| response["language"].as_str())
-            .unwrap_or(UNDETERMINED);
-        Ok((text.to_owned(), language.to_owned()))
+            .or_else(|| Response["language"].as_str())
+            .unwrap_or(Undetermined);
+        Ok((Text.to_owned(), Language.to_owned()))
     }
 
     /// The usage a response reports, or the audio's length when it reports none.
-    pub fn usage(response: &Value, seconds: Option<u64>) -> Value {
-        match &response["usage"] {
-            Value::Object(usage) if !usage.is_empty() => Value::Object(usage.clone()),
-            _ => seconds.map_or(
+    pub fn Usage(Response: &Value, Seconds: Option<u64>) -> Value {
+        match &Response["usage"] {
+            Value::Object(Usage) if !Usage.is_empty() => Value::Object(Usage.clone()),
+            _ => Seconds.map_or(
                 Value::Null,
-                |seconds| json!({"type":"duration","seconds":seconds}),
+                |Seconds| json!({"type":"duration","seconds":Seconds}),
             ),
         }
     }
@@ -285,100 +285,100 @@ impl OpenAiTranscribe {
 
 #[async_trait::async_trait]
 impl CapabilityDriver for OpenAiTranscribe {
-    fn manifest(&self) -> DriverManifest {
-        manifest(Self::ID, "openai")
+    fn Manifest(&self) -> DriverManifest {
+        Manifest(Self::Id, "OpenAI")
     }
-    fn implementationDigest(&self) -> String {
-        digest(format!("{}:transcribe", Self::ID).as_bytes())
+    fn ImplementationDigest(&self) -> String {
+        Digest(format!("{}:transcribe", Self::Id).as_bytes())
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        sameDriver(Self::ID, instance)?;
-        self.transport.validateInstance(instance, &[])
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        SameDriver(Self::Id, Instance)?;
+        self.Transport.ValidateInstance(Instance, &[])
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.validateInstance(instance)?;
-        Ok(json!({"ready":true}))
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.ValidateInstance(Instance)?;
+        Ok(json!({"Ready":true}))
     }
-    fn validate(&self, resolved: &ResolvedCapability) -> Result<()> {
-        self.validateInstance(&resolved.instance)?;
-        checkVersion(resolved, TRANSCRIBE, "1.0.0")
+    fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
+        self.ValidateInstance(&Resolved.Instance)?;
+        CheckVersion(Resolved, Transcribe, "1.0.0")
     }
-    fn preflight(&self, resolved: &ResolvedCapability, input: &Value) -> Result<String> {
-        self.validate(resolved)?;
-        artifactId(input)?;
-        Ok(digestInput(Self::ID, resolved, input))
+    fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
+        self.Validate(Resolved)?;
+        ArtifactId(Input)?;
+        Ok(DigestInput(Self::Id, Resolved, Input))
     }
-    async fn validateSessionInput(
+    async fn ValidateSessionInput(
         &self,
-        context: Option<&SessionContext>,
-        input: &Value,
+        Context: Option<&SessionContext>,
+        Input: &Value,
     ) -> Result<()> {
-        describe(self.artifacts.as_ref(), context, input).await
+        Describe(self.Artifacts.as_ref(), Context, Input).await
     }
-    fn nativeUsage(&self, usage: &Value) -> GatewayUsage {
-        crate::Usage::openAiTranscription(usage)
+    fn NativeUsage(&self, Usage: &Value) -> GatewayUsage {
+        crate::Usage::OpenAiTranscription(Usage)
     }
-    fn quotaBounds(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Vec<QuotaBound>> {
-        let bound = self
-            .costBound(resolved, input)?
+    fn QuotaBounds(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Vec<QuotaBound>> {
+        let Bound = self
+            .CostBound(Resolved, Input)?
             .expect("transcription bound");
-        let mut quotas = bounds(bound.inputTokens, bound.outputTokens);
-        quotas.push(QuotaBound {
-            metric: "audioSeconds".into(),
-            unit: "second".into(),
-            currency: None,
-            quantity: LONGEST_SECONDS.to_string(),
+        let mut Quotas = Bounds(Bound.InputTokens, Bound.OutputTokens);
+        Quotas.push(QuotaBound {
+            Metric: "AudioSeconds".into(),
+            Unit: "Second".into(),
+            Currency: None,
+            Quantity: LongestSeconds.to_string(),
         });
-        Ok(quotas)
+        Ok(Quotas)
     }
-    fn costBound(
+    fn CostBound(
         &self,
-        _resolved: &ResolvedCapability,
-        input: &Value,
+        _Resolved: &ResolvedCapability,
+        Input: &Value,
     ) -> Result<Option<CostBound>> {
-        artifactId(input)?;
+        ArtifactId(Input)?;
         Ok(Some(CostBound {
-            inputTokens: LONGEST_SECONDS * AUDIO_TOKENS_PER_SECOND,
-            outputTokens: TRANSCRIPT_TOKENS,
-            requests: BTreeMap::from([("audioSeconds".to_owned(), LONGEST_SECONDS)]),
+            InputTokens: LongestSeconds * AudioTokensPerSecond,
+            OutputTokens: TranscriptTokens,
+            Requests: BTreeMap::from([("AudioSeconds".to_owned(), LongestSeconds)]),
             ..Default::default()
         }))
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        resolved: &ResolvedCapability,
-        _callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Resolved: &ResolvedCapability,
+        _CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        self.validate(resolved)?;
-        let (source, bytes) = audio(self.artifacts.as_ref(), context, input).await?;
-        let seconds = waveSeconds(&bytes);
-        let model = resolved.binding.model.as_deref().expect("validated model");
-        let url = crate::apiUrl(&resolved.instance.endpoint, "audio/transcriptions");
-        let part = reqwest::multipart::Part::bytes(bytes)
+        self.Validate(Resolved)?;
+        let (Source, Bytes) = Audio(self.Artifacts.as_ref(), Context, Input).await?;
+        let Seconds = WaveSeconds(&Bytes);
+        let Model = Resolved.Binding.Model.as_deref().expect("validated model");
+        let Url = crate::ApiUrl(&Resolved.Instance.Endpoint, "audio/transcriptions");
+        let Part = reqwest::multipart::Part::bytes(Bytes)
             .file_name("audio.wav")
             .mime_str("audio/wav")
-            .map_err(|_| invalidInput("Could not prepare the audio"))?;
-        let form = reqwest::multipart::Form::new()
-            .part("file", part)
-            .text("model", model.to_owned())
+            .map_err(|_| InvalidInput("Could not prepare the audio"))?;
+        let Form = reqwest::multipart::Form::new()
+            .part("file", Part)
+            .text("model", Model.to_owned())
             .text("response_format", "json");
-        let mut request = self.transport.clientFor(&url).post(&url).multipart(form);
-        if let Some(secret) = self.transport.secret(&resolved.instance).await? {
-            request = request.bearer_auth(secret);
+        let mut Request = self.Transport.ClientFor(&Url).post(&Url).multipart(Form);
+        if let Some(Secret) = self.Transport.Secret(&Resolved.Instance).await? {
+            Request = Request.bearer_auth(Secret);
         }
-        let response = super::Images::send(
-            request,
-            context,
-            crate::Transport::OPENAI_REFUSALS,
-            resolved.binding.maxOutputBytes as usize,
+        let Response = super::Images::Send(
+            Request,
+            Context,
+            crate::Transport::OpenaiRefusals,
+            Resolved.Binding.MaxOutputBytes as usize,
         )
         .await?;
-        let usage = Self::usage(&response, seconds);
-        usageBytes(&usage)?;
-        let (text, language) = Self::transcript(&response)?;
-        Ok(output(&text, &language, &source, usage))
+        let Usage = Self::Usage(&Response, Seconds);
+        UsageBytes(&Usage)?;
+        let (Text, Language) = Self::Transcript(&Response)?;
+        Ok(Output(&Text, &Language, &Source, Usage))
     }
 }
 
@@ -387,31 +387,31 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn geminiTranscriptIsReadFromJson() {
-        let response = json!({"candidates":[{"content":{"parts":[{"text":"{\"language\":\"zh\",\"text\":\"你好\"}"}]}}]});
+    fn GeminiTranscriptIsReadFromJson() {
+        let Response = json!({"candidates":[{"content":{"parts":[{"text":"{\"language\":\"zh\",\"text\":\"你好\"}"}]}}]});
         assert_eq!(
-            GeminiTranscribe::transcript(&response).unwrap(),
+            GeminiTranscribe::Transcript(&Response).unwrap(),
             ("你好".into(), "zh".into())
         );
     }
 
     #[test]
-    fn openAiUsageFallsBackToTheAudioLength() {
-        let response = json!({"text":"hello","languages":[{"code":"en"}]});
+    fn OpenAiUsageFallsBackToTheAudioLength() {
+        let Response = json!({"text":"hello","languages":[{"code":"en"}]});
         assert_eq!(
-            OpenAiTranscribe::usage(&response, Some(4)),
+            OpenAiTranscribe::Usage(&Response, Some(4)),
             json!({"type":"duration","seconds":4})
         );
         assert_eq!(
-            OpenAiTranscribe::transcript(&response).unwrap(),
+            OpenAiTranscribe::Transcript(&Response).unwrap(),
             ("hello".into(), "en".into())
         );
     }
 
     #[test]
-    fn waveLengthRoundsUp() {
+    fn WaveLengthRoundsUp() {
         // One frame past a second of 16-bit mono at 24 kHz.
-        let wave = crate::Media::wave(&vec![0; 48_002], 24_000, 1, 16);
-        assert_eq!(waveSeconds(&wave), Some(2));
+        let Wave = crate::Media::Wave(&vec![0; 48_002], 24_000, 1, 16);
+        assert_eq!(WaveSeconds(&Wave), Some(2));
     }
 }

@@ -2,36 +2,36 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
-pub fn modelKey(reference: &VersionRef) -> String {
-    format!("{}@{}", reference.id, reference.revision)
+pub fn ModelKey(Reference: &VersionRef) -> String {
+    format!("{}@{}", Reference.Id, Reference.Revision)
 }
-pub fn routeFor(snapshot: &SessionSnapshot) -> Option<&GatewayRouteSnapshot> {
-    snapshot
-        .gatewayRoutes
+pub fn RouteFor(Snapshot: &SessionSnapshot) -> Option<&GatewayRouteSnapshot> {
+    Snapshot
+        .GatewayRoutes
         .as_ref()?
-        .get(&modelKey(&Snapshot::version(
-            &snapshot.binding.id,
-            snapshot.binding.revision,
+        .get(&ModelKey(&Snapshot::Version(
+            &Snapshot.Binding.Id,
+            Snapshot.Binding.Revision,
         )))
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SelectionIntent {
-    pub id: String,
-    pub owner: GatewayCallOwner,
-    pub slot: String,
-    pub requestDigest: String,
-    pub route: GatewayRouteSnapshot,
-    pub createdAtUnixMs: u64,
+    pub Id: String,
+    pub Owner: GatewayCallOwner,
+    pub Slot: String,
+    pub RequestDigest: String,
+    pub Route: GatewayRouteSnapshot,
+    pub CreatedAtUnixMs: u64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ModelChoice {
-    pub target: GatewayTargetIdentity,
-    pub candidates: Vec<GatewayCandidateDecision>,
-    pub decidedAtUnixMs: u64,
+    pub Target: GatewayTargetIdentity,
+    pub Candidates: Vec<GatewayCandidateDecision>,
+    pub DecidedAtUnixMs: u64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ModelSelection {
-    pub intent: SelectionIntent,
-    pub ordinal: u64,
-    pub choice: Option<ModelChoice>,
+    pub Intent: SelectionIntent,
+    pub Ordinal: u64,
+    pub Choice: Option<ModelChoice>,
 }

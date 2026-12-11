@@ -1,4 +1,4 @@
-use ArmillaryCore::{Control, Result, SessionContext, digest, Workflow::*};
+use ArmillaryCore::{Control, Digest, Result, SessionContext, Workflow::*};
 use ArmillaryProtocol::*;
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -12,404 +12,404 @@ use tokio::sync::{Mutex, Semaphore};
 struct Unchanging;
 #[async_trait]
 impl ReadinessWatch for Unchanging {
-    async fn changed(&mut self) {
+    async fn Changed(&mut self) {
         std::future::pending().await
     }
 }
 struct State {
-    write: Mutex<()>,
-    started: Semaphore,
-    finished: AtomicBool,
+    Write: Mutex<()>,
+    Started: Semaphore,
+    Finished: AtomicBool,
 }
 struct LockedNode(Arc<State>);
 #[async_trait]
 impl NodeExecutor for LockedNode {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "locked".into(),
-            implementationDigest: digest(b"locked-node"),
-            configSchema: json!({}),
-            inputSchema: json!({}),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::None,
+            Kind: "locked".into(),
+            ImplementationDigest: Digest(b"locked-node"),
+            ConfigSchema: json!({}),
+            InputSchema: json!({}),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::None,
         }
     }
-    async fn execute(&self, _: &NodeContext, _: &Value, _: &Value) -> Result<Value> {
+    async fn Execute(&self, _: &NodeContext, _: &Value, _: &Value) -> Result<Value> {
         // Reproduce cancellation during a pending database write: the journal
         // needs this same lock to persist the final workflow step state.
-        let _write = self.0.write.lock().await;
-        self.0.started.add_permits(1);
+        let _Write = self.0.Write.lock().await;
+        self.0.Started.add_permits(1);
         std::future::pending().await
     }
 }
 struct Recorder(Arc<State>);
 #[async_trait]
 impl WorkflowJournal for Recorder {
-    async fn steps(&self) -> Result<Vec<WorkflowStepRun>> {
+    async fn Steps(&self) -> Result<Vec<WorkflowStepRun>> {
         Ok(vec![])
     }
-    async fn ready(&self) -> Result<bool> {
+    async fn Ready(&self) -> Result<bool> {
         Ok(true)
     }
-    async fn watch(&self) -> Result<Box<dyn ReadinessWatch>> {
+    async fn Watch(&self) -> Result<Box<dyn ReadinessWatch>> {
         Ok(Box::new(Unchanging))
     }
-    async fn begin(
+    async fn Begin(
         &self,
-        path: &str,
-        node: &WorkflowNode,
-        input: &Value,
+        Path: &str,
+        Node: &WorkflowNode,
+        Input: &Value,
         _: bool,
     ) -> Result<WorkflowStepRun> {
         Ok(
-            serde_json::from_value(json!({"nodeId":node.id,"stepPath":path,"attempt":1,
-            "state":"running","input":input,"startedAt":"2026-11-09T00:00:00Z",
-            "updatedAt":"2026-11-09T00:00:00Z"}))
+            serde_json::from_value(json!({"NodeId":Node.Id,"StepPath":Path,"Attempt":1,
+            "State":"Running","Input":Input,"StartedAt":"2026-11-09T00:00:00Z",
+            "UpdatedAt":"2026-11-09T00:00:00Z"}))
             .unwrap(),
         )
     }
-    async fn finish(&self, _: &str, _: u64, result: &Result<Value>) -> Result<()> {
-        let _write = self.0.write.lock().await;
-        assert!(result.is_err());
-        self.0.finished.store(true, Ordering::SeqCst);
+    async fn Finish(&self, _: &str, _: u64, Result: &Result<Value>) -> Result<()> {
+        let _Write = self.0.Write.lock().await;
+        assert!(Result.is_err());
+        self.0.Finished.store(true, Ordering::SeqCst);
         Ok(())
     }
-    async fn interruptRunning(&self) -> Result<()> {
+    async fn InterruptRunning(&self) -> Result<()> {
         Ok(())
     }
 }
 
 #[tokio::test]
-async fn cancellationAndTimeoutReleaseNodeLocksBeforePersistingCompletion() {
-    for cancel in [true, false] {
-        let state = Arc::new(State {
-            write: Mutex::new(()),
-            started: Semaphore::new(0),
-            finished: AtomicBool::new(false),
+async fn CancellationAndTimeoutReleaseNodeLocksBeforePersistingCompletion() {
+    for Cancel in [true, false] {
+        let State = Arc::new(State {
+            Write: Mutex::new(()),
+            Started: Semaphore::new(0),
+            Finished: AtomicBool::new(false),
         });
-        let registry = Registry::new(vec![Arc::new(LockedNode(state.clone()))]).unwrap();
-        let control = Arc::new(Control::default());
-        let context = SessionContext {
-            worktreeId: None,
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            sessionId: "s".into(),
-            runId: "r".into(),
-            workspaceId: "w".into(),
-            modelControls: None,
-            control: control.clone(),
-            snapshot: serde_json::from_str(include_str!("../../../fixtures/agents/session.json"))
+        let Registry = Registry::New(vec![Arc::new(LockedNode(State.clone()))]).unwrap();
+        let Control = Arc::new(Control::default());
+        let Context = SessionContext {
+            WorktreeId: None,
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            SessionId: "s".into(),
+            RunId: "r".into(),
+            WorkspaceId: "w".into(),
+            ModelControls: None,
+            Control: Control.clone(),
+            Snapshot: serde_json::from_str(include_str!("../../../fixtures/agents/session.json"))
                 .unwrap(),
         };
-        let definition: WorkflowDefinition =
-            serde_json::from_value(json!({"id":"flow","revision":1,
-            "inputSchema":{},"outputSchema":{},"maxConcurrent":1,"timeoutSeconds":30,
-            "nodes":[{"id":"locked","kind":"locked","config":{},"input":null,"dependsOn":[],
-                "timeoutSeconds":if cancel {10} else {1},"maxAttempts":1}],
-            "output":{"$step":"locked","pointer":""}}))
+        let Definition: WorkflowDefinition =
+            serde_json::from_value(json!({"Id":"flow","Revision":1,
+            "InputSchema":{},"OutputSchema":{},"MaxConcurrent":1,"TimeoutSeconds":30,
+            "Nodes":[{"Id":"locked","Kind":"locked","Config":{},"Input":null,"DependsOn":[],
+                "TimeoutSeconds":if Cancel {10} else {1},"MaxAttempts":1}],
+            "Output":{"$Step":"locked","Pointer":""}}))
             .unwrap();
-        let journal = Arc::new(Recorder(state.clone()));
-        let work = tokio::spawn(async move {
-            registry
-                .execute(&context, "job", &definition, &json!({}), journal)
+        let Journal = Arc::new(Recorder(State.clone()));
+        let Work = tokio::spawn(async move {
+            Registry
+                .Execute(&Context, "Job", &Definition, &json!({}), Journal)
                 .await
         });
-        tokio::time::timeout(Duration::from_secs(3), state.started.acquire())
+        tokio::time::timeout(Duration::from_secs(3), State.Started.acquire())
             .await
             .unwrap()
             .unwrap()
             .forget();
-        if cancel {
-            control.cancel.cancel();
+        if Cancel {
+            Control.Cancel.cancel();
         }
-        let error = tokio::time::timeout(Duration::from_secs(3), work)
+        let Error = tokio::time::timeout(Duration::from_secs(3), Work)
             .await
             .expect("completion must not deadlock behind the cancelled operation")
             .unwrap()
             .unwrap_err();
         assert_eq!(
-            error.code,
-            if cancel {
-                "run.cancelled"
+            Error.Code,
+            if Cancel {
+                "Run.Cancelled"
             } else {
-                "workflow.stepTimeout"
+                "Workflow.StepTimeout"
             }
         );
-        assert!(state.finished.load(Ordering::SeqCst));
+        assert!(State.Finished.load(Ordering::SeqCst));
     }
 }
 
 struct Siblings {
-    started: Semaphore,
-    finishes: std::sync::Mutex<Vec<(String, bool)>>,
-    interruptions: std::sync::atomic::AtomicUsize,
+    Started: Semaphore,
+    Finishes: std::sync::Mutex<Vec<(String, bool)>>,
+    Interruptions: std::sync::atomic::AtomicUsize,
 }
 /// An effect that has already happened when cancellation arrives and reports it afterwards.
 struct SettlingEffect(Arc<Siblings>);
 #[async_trait]
 impl NodeExecutor for SettlingEffect {
-    fn journalsEffects(&self) -> bool {
+    fn JournalsEffects(&self) -> bool {
         true
     }
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "settling".into(),
-            implementationDigest: digest(b"settling-node"),
-            configSchema: json!({}),
-            inputSchema: json!({}),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::Reconcile,
+            Kind: "settling".into(),
+            ImplementationDigest: Digest(b"settling-node"),
+            ConfigSchema: json!({}),
+            InputSchema: json!({}),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::Reconcile,
         }
     }
-    async fn execute(&self, context: &NodeContext, _: &Value, _: &Value) -> Result<Value> {
-        self.0.started.add_permits(1);
-        context.session.control.cancel.cancelled().await;
+    async fn Execute(&self, Context: &NodeContext, _: &Value, _: &Value) -> Result<Value> {
+        self.0.Started.add_permits(1);
+        Context.Session.Control.Cancel.cancelled().await;
         tokio::time::sleep(Duration::from_millis(100)).await;
-        Ok(json!("applied"))
+        Ok(json!("Applied"))
     }
 }
 /// Ends once its sibling runs: with a fault, or with a value when configured to succeed.
 struct AfterSibling(Arc<Siblings>);
 #[async_trait]
 impl NodeExecutor for AfterSibling {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "after".into(),
-            implementationDigest: digest(b"after-node"),
-            configSchema: json!({}),
-            inputSchema: json!({}),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::None,
+            Kind: "after".into(),
+            ImplementationDigest: Digest(b"after-node"),
+            ConfigSchema: json!({}),
+            InputSchema: json!({}),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::None,
         }
     }
-    async fn execute(&self, _: &NodeContext, config: &Value, _: &Value) -> Result<Value> {
-        self.0.started.acquire().await.unwrap().forget();
-        if config["succeed"] == json!(true) {
-            Ok(json!("value"))
+    async fn Execute(&self, _: &NodeContext, Config: &Value, _: &Value) -> Result<Value> {
+        self.0.Started.acquire().await.unwrap().forget();
+        if Config["succeed"] == json!(true) {
+            Ok(json!("Value"))
         } else {
-            Err(ArmillaryCore::Fault::new("probe.failed", "Sibling failed"))
+            Err(ArmillaryCore::Fault::New("Probe.Failed", "Sibling failed"))
         }
     }
 }
 struct SiblingJournal(Arc<Siblings>);
 #[async_trait]
 impl WorkflowJournal for SiblingJournal {
-    async fn steps(&self) -> Result<Vec<WorkflowStepRun>> {
+    async fn Steps(&self) -> Result<Vec<WorkflowStepRun>> {
         Ok(vec![])
     }
-    async fn ready(&self) -> Result<bool> {
+    async fn Ready(&self) -> Result<bool> {
         Ok(true)
     }
-    async fn watch(&self) -> Result<Box<dyn ReadinessWatch>> {
+    async fn Watch(&self) -> Result<Box<dyn ReadinessWatch>> {
         Ok(Box::new(Unchanging))
     }
-    async fn begin(
+    async fn Begin(
         &self,
-        path: &str,
-        node: &WorkflowNode,
-        input: &Value,
+        Path: &str,
+        Node: &WorkflowNode,
+        Input: &Value,
         _: bool,
     ) -> Result<WorkflowStepRun> {
         Ok(
-            serde_json::from_value(json!({"nodeId":node.id,"stepPath":path,"attempt":1,
-            "state":"running","input":input,"startedAt":"2026-11-09T00:00:00Z",
-            "updatedAt":"2026-11-09T00:00:00Z"}))
+            serde_json::from_value(json!({"NodeId":Node.Id,"StepPath":Path,"Attempt":1,
+            "State":"Running","Input":Input,"StartedAt":"2026-11-09T00:00:00Z",
+            "UpdatedAt":"2026-11-09T00:00:00Z"}))
             .unwrap(),
         )
     }
-    async fn finish(&self, path: &str, _: u64, result: &Result<Value>) -> Result<()> {
-        if path == "trigger" && result.is_ok() {
-            return Err(ArmillaryCore::Fault::new(
-                "storage.failure",
+    async fn Finish(&self, Path: &str, _: u64, Result: &Result<Value>) -> Result<()> {
+        if Path == "Trigger" && Result.is_ok() {
+            return Err(ArmillaryCore::Fault::New(
+                "Storage.Failure",
                 "Result commit failed",
             ));
         }
         self.0
-            .finishes
+            .Finishes
             .lock()
             .unwrap()
-            .push((path.into(), result.is_ok()));
+            .push((Path.into(), Result.is_ok()));
         Ok(())
     }
-    async fn interruptRunning(&self) -> Result<()> {
-        self.0.interruptions.fetch_add(1, Ordering::SeqCst);
+    async fn InterruptRunning(&self) -> Result<()> {
+        self.0.Interruptions.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 }
-async fn runSiblings(triggerSucceeds: bool) -> (ArmillaryCore::Fault, Arc<Siblings>) {
-    let state = Arc::new(Siblings {
-        started: Semaphore::new(0),
-        finishes: Default::default(),
-        interruptions: Default::default(),
+async fn RunSiblings(TriggerSucceeds: bool) -> (ArmillaryCore::Fault, Arc<Siblings>) {
+    let State = Arc::new(Siblings {
+        Started: Semaphore::new(0),
+        Finishes: Default::default(),
+        Interruptions: Default::default(),
     });
-    let registry = Registry::new(vec![
-        Arc::new(SettlingEffect(state.clone())),
-        Arc::new(AfterSibling(state.clone())),
+    let Registry = Registry::New(vec![
+        Arc::new(SettlingEffect(State.clone())),
+        Arc::new(AfterSibling(State.clone())),
     ])
     .unwrap();
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        sessionId: "s".into(),
-        runId: "r".into(),
-        workspaceId: "w".into(),
-        modelControls: None,
-        control: Arc::new(Control::default()),
-        snapshot: serde_json::from_str(include_str!("../../../fixtures/agents/session.json"))
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        SessionId: "s".into(),
+        RunId: "r".into(),
+        WorkspaceId: "w".into(),
+        ModelControls: None,
+        Control: Arc::new(Control::default()),
+        Snapshot: serde_json::from_str(include_str!("../../../fixtures/agents/session.json"))
             .unwrap(),
     };
-    let definition: WorkflowDefinition = serde_json::from_value(json!({"id":"flow","revision":1,
-        "inputSchema":{},"outputSchema":{},"maxConcurrent":2,"timeoutSeconds":30,
-        "nodes":[
-            {"id":"effect","kind":"settling","config":{},"input":null,"dependsOn":[],
-                "timeoutSeconds":10,"maxAttempts":1},
-            {"id":"trigger","kind":"after","config":{"succeed":triggerSucceeds},"input":null,
-                "dependsOn":[],"timeoutSeconds":10,"maxAttempts":1}],
-        "output":{"$step":"effect","pointer":""}}))
+    let Definition: WorkflowDefinition = serde_json::from_value(json!({"Id":"flow","Revision":1,
+        "InputSchema":{},"OutputSchema":{},"MaxConcurrent":2,"TimeoutSeconds":30,
+        "Nodes":[
+            {"Id":"Effect","Kind":"settling","Config":{},"Input":null,"DependsOn":[],
+                "TimeoutSeconds":10,"MaxAttempts":1},
+            {"Id":"Trigger","Kind":"after","Config":{"succeed":TriggerSucceeds},"Input":null,
+                "DependsOn":[],"TimeoutSeconds":10,"MaxAttempts":1}],
+        "Output":{"$Step":"Effect","Pointer":""}}))
     .unwrap();
-    let journal = Arc::new(SiblingJournal(state.clone()));
-    let error = tokio::time::timeout(
+    let Journal = Arc::new(SiblingJournal(State.clone()));
+    let Error = tokio::time::timeout(
         Duration::from_secs(5),
-        registry.execute(&context, "job", &definition, &json!({}), journal),
+        Registry.Execute(&Context, "Job", &Definition, &json!({}), Journal),
     )
     .await
     .unwrap()
     .unwrap_err();
-    (error, state)
+    (Error, State)
 }
 
 #[tokio::test]
-async fn aFailedSiblingDrainsTheEffectAndRecordsItsCompletedResult() {
-    let (error, state) = runSiblings(false).await;
-    assert_eq!(error.code, "probe.failed");
-    let finishes = state.finishes.lock().unwrap().clone();
-    assert!(finishes.contains(&("trigger".into(), false)));
+async fn AFailedSiblingDrainsTheEffectAndRecordsItsCompletedResult() {
+    let (Error, State) = RunSiblings(false).await;
+    assert_eq!(Error.Code, "Probe.Failed");
+    let Finishes = State.Finishes.lock().unwrap().clone();
+    assert!(Finishes.contains(&("Trigger".into(), false)));
     // The effect returned its value after cancellation: it completed.
-    assert!(finishes.contains(&("effect".into(), true)));
-    assert_eq!(state.interruptions.load(Ordering::SeqCst), 1);
+    assert!(Finishes.contains(&("Effect".into(), true)));
+    assert_eq!(State.Interruptions.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
-async fn anUnrecordedResultFailsTheScopeAfterDrainingAndInterruptsReservations() {
-    let (error, state) = runSiblings(true).await;
-    assert_eq!(error.code, "storage.failure");
+async fn AnUnrecordedResultFailsTheScopeAfterDrainingAndInterruptsReservations() {
+    let (Error, State) = RunSiblings(true).await;
+    assert_eq!(Error.Code, "Storage.Failure");
     // The scope must not return while the effect node still runs.
     assert_eq!(
-        state.finishes.lock().unwrap().clone(),
-        vec![("effect".to_string(), true)]
+        State.Finishes.lock().unwrap().clone(),
+        vec![("Effect".to_string(), true)]
     );
-    assert_eq!(state.interruptions.load(Ordering::SeqCst), 1);
+    assert_eq!(State.Interruptions.load(Ordering::SeqCst), 1);
 }
 
 struct Echo;
 #[async_trait]
 impl NodeExecutor for Echo {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "echo".into(),
-            implementationDigest: digest(b"echo-node"),
-            configSchema: json!({}),
-            inputSchema: json!({}),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::None,
+            Kind: "echo".into(),
+            ImplementationDigest: Digest(b"echo-node"),
+            ConfigSchema: json!({}),
+            InputSchema: json!({}),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::None,
         }
     }
-    async fn execute(&self, _: &NodeContext, _: &Value, input: &Value) -> Result<Value> {
-        Ok(input.clone())
+    async fn Execute(&self, _: &NodeContext, _: &Value, Input: &Value) -> Result<Value> {
+        Ok(Input.clone())
     }
 }
 struct Gate {
-    ready: AtomicBool,
-    asked: std::sync::atomic::AtomicUsize,
-    changes: tokio::sync::watch::Sender<u64>,
+    Ready: AtomicBool,
+    Asked: std::sync::atomic::AtomicUsize,
+    Changes: tokio::sync::watch::Sender<u64>,
 }
 struct GateWatch(tokio::sync::watch::Receiver<u64>);
 #[async_trait]
 impl ReadinessWatch for GateWatch {
-    async fn changed(&mut self) {
+    async fn Changed(&mut self) {
         self.0.changed().await.unwrap();
     }
 }
 struct GateJournal(Arc<Gate>);
 #[async_trait]
 impl WorkflowJournal for GateJournal {
-    async fn steps(&self) -> Result<Vec<WorkflowStepRun>> {
+    async fn Steps(&self) -> Result<Vec<WorkflowStepRun>> {
         Ok(vec![])
     }
-    async fn ready(&self) -> Result<bool> {
-        self.0.asked.fetch_add(1, Ordering::SeqCst);
-        Ok(self.0.ready.load(Ordering::SeqCst))
+    async fn Ready(&self) -> Result<bool> {
+        self.0.Asked.fetch_add(1, Ordering::SeqCst);
+        Ok(self.0.Ready.load(Ordering::SeqCst))
     }
-    async fn watch(&self) -> Result<Box<dyn ReadinessWatch>> {
-        Ok(Box::new(GateWatch(self.0.changes.subscribe())))
+    async fn Watch(&self) -> Result<Box<dyn ReadinessWatch>> {
+        Ok(Box::new(GateWatch(self.0.Changes.subscribe())))
     }
-    async fn begin(
+    async fn Begin(
         &self,
-        path: &str,
-        node: &WorkflowNode,
-        input: &Value,
+        Path: &str,
+        Node: &WorkflowNode,
+        Input: &Value,
         _: bool,
     ) -> Result<WorkflowStepRun> {
         Ok(
-            serde_json::from_value(json!({"nodeId":node.id,"stepPath":path,"attempt":1,
-            "state":"running","input":input,"startedAt":"2026-11-09T00:00:00Z",
-            "updatedAt":"2026-11-09T00:00:00Z"}))
+            serde_json::from_value(json!({"NodeId":Node.Id,"StepPath":Path,"Attempt":1,
+            "State":"Running","Input":Input,"StartedAt":"2026-11-09T00:00:00Z",
+            "UpdatedAt":"2026-11-09T00:00:00Z"}))
             .unwrap(),
         )
     }
-    async fn finish(&self, _: &str, _: u64, _: &Result<Value>) -> Result<()> {
+    async fn Finish(&self, _: &str, _: u64, _: &Result<Value>) -> Result<()> {
         Ok(())
     }
-    async fn interruptRunning(&self) -> Result<()> {
+    async fn InterruptRunning(&self) -> Result<()> {
         Ok(())
     }
 }
 
 #[tokio::test]
-async fn aPausedScopeAsksReadinessOnceAndResumesWhenItChanges() {
-    let gate = Arc::new(Gate {
-        ready: AtomicBool::new(false),
-        asked: Default::default(),
-        changes: tokio::sync::watch::channel(0).0,
+async fn APausedScopeAsksReadinessOnceAndResumesWhenItChanges() {
+    let Gate = Arc::new(Gate {
+        Ready: AtomicBool::new(false),
+        Asked: Default::default(),
+        Changes: tokio::sync::watch::channel(0).0,
     });
-    let registry = Registry::new(vec![Arc::new(Echo)]).unwrap();
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        sessionId: "s".into(),
-        runId: "r".into(),
-        workspaceId: "w".into(),
-        modelControls: None,
-        control: Arc::new(Control::default()),
-        snapshot: serde_json::from_str(include_str!("../../../fixtures/agents/session.json"))
+    let Registry = Registry::New(vec![Arc::new(Echo)]).unwrap();
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        SessionId: "s".into(),
+        RunId: "r".into(),
+        WorkspaceId: "w".into(),
+        ModelControls: None,
+        Control: Arc::new(Control::default()),
+        Snapshot: serde_json::from_str(include_str!("../../../fixtures/agents/session.json"))
             .unwrap(),
     };
-    let definition: WorkflowDefinition = serde_json::from_value(json!({"id":"flow","revision":1,
-        "inputSchema":{},"outputSchema":{},"maxConcurrent":1,"timeoutSeconds":30,
-        "nodes":[{"id":"only","kind":"echo","config":{},"input":7,"dependsOn":[],
-            "timeoutSeconds":10,"maxAttempts":1}],
-        "output":{"$step":"only","pointer":""}}))
+    let Definition: WorkflowDefinition = serde_json::from_value(json!({"Id":"flow","Revision":1,
+        "InputSchema":{},"OutputSchema":{},"MaxConcurrent":1,"TimeoutSeconds":30,
+        "Nodes":[{"Id":"only","Kind":"echo","Config":{},"Input":7,"DependsOn":[],
+            "TimeoutSeconds":10,"MaxAttempts":1}],
+        "Output":{"$Step":"only","Pointer":""}}))
     .unwrap();
-    let journal = Arc::new(GateJournal(gate.clone()));
-    let work = tokio::spawn(async move {
-        registry
-            .execute(&context, "job", &definition, &json!({}), journal)
+    let Journal = Arc::new(GateJournal(Gate.clone()));
+    let Work = tokio::spawn(async move {
+        Registry
+            .Execute(&Context, "Job", &Definition, &json!({}), Journal)
             .await
     });
     // Nothing changes: the paused scope must not ask again.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(gate.asked.load(Ordering::SeqCst), 1);
-    assert!(!work.is_finished());
-    gate.ready.store(true, Ordering::SeqCst);
-    let resumed = std::time::Instant::now();
-    gate.changes.send_modify(|version| *version += 1);
-    let output = tokio::time::timeout(Duration::from_secs(3), work)
+    assert_eq!(Gate.Asked.load(Ordering::SeqCst), 1);
+    assert!(!Work.is_finished());
+    Gate.Ready.store(true, Ordering::SeqCst);
+    let Resumed = std::time::Instant::now();
+    Gate.Changes.send_modify(|Version| *Version += 1);
+    let Output = tokio::time::timeout(Duration::from_secs(3), Work)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
-    assert_eq!(output, json!(7));
-    assert!(resumed.elapsed() < Duration::from_millis(250));
+    assert_eq!(Output, json!(7));
+    assert!(Resumed.elapsed() < Duration::from_millis(250));
 }

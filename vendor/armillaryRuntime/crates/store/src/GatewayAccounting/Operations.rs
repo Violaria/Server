@@ -1,208 +1,205 @@
 use super::*;
 use ArmillaryCore::Gateway::Operations::{
-    DEADLINE_ELAPSED, OWNER_CANCELLED, RemoteOperation, validateProgress, validateSuccessor,
+    DeadlineElapsed, OwnerCancelledReason, RemoteOperation, ValidateProgress, ValidateSuccessor,
 };
 
-pub(super) async fn checkpoint(
-    store: &Store,
-    id: &str,
-    operation: &ModelOperationResult,
-    timestamp: u64,
+pub(super) async fn Checkpoint(
+    Store: &Store,
+    Id: &str,
+    Operation: &ModelOperationResult,
+    Timestamp: u64,
 ) -> Result<()> {
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    checkpointTransaction(&mut transaction, id, operation, timestamp, false).await?;
-    transaction.commit().await.map_err(database)?;
+        .map_err(Database)?;
+    CheckpointTransaction(&mut Transaction, Id, Operation, Timestamp, false).await?;
+    Transaction.Commit().await.map_err(Database)?;
     Ok(())
 }
-pub(super) async fn checkpointTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    id: &str,
-    operation: &ModelOperationResult,
-    timestamp: u64,
-    framed: bool,
+pub(super) async fn CheckpointTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
+    Operation: &ModelOperationResult,
+    Timestamp: u64,
+    Framed: bool,
 ) -> Result<()> {
-    validateProgress(operation)?;
-    if timestamp > ArmillaryCore::Limits::EXACT_INTEGER {
-        return Err(invalid("Invalid operation timestamp"));
+    ValidateProgress(Operation)?;
+    if Timestamp > ArmillaryCore::Limits::ExactInteger {
+        return Err(Invalid("Invalid operation timestamp"));
     }
-    let attempt = attemptTransaction(transaction, id).await?;
-    let call = callTransaction(transaction, &attempt.callId).await?;
-    let target = &attempt.decision.target;
-    let origin = &operation.origin;
-    let (_, binding) = ArmillaryCore::Gateway::targetReference(&target.target);
-    if !matches!(target.target, GatewayTargetRef::Model(_))
-        || origin.instance != target.instance
-        || origin.binding != *binding
-        || origin.driver != target.driver
-        || target.model.as_deref() != Some(origin.model.as_str())
-        || target.profile.as_deref() != Some(origin.profile.as_str())
-        || matches!(&call.spec.intent.owner, GatewayCallOwner::Run(owner) if owner.runId != origin.runId)
+    let Attempt = AttemptTransaction(Transaction, Id).await?;
+    let Call = CallTransaction(Transaction, &Attempt.CallId).await?;
+    let Target = &Attempt.Decision.Target;
+    let Origin = &Operation.Origin;
+    let (_, Binding) = ArmillaryCore::Gateway::TargetReference(&Target.Target);
+    if !matches!(Target.Target, GatewayTargetRef::Model(_))
+        || Origin.Instance != Target.Instance
+        || Origin.Binding != *Binding
+        || Origin.Driver != Target.Driver
+        || Target.Model.as_deref() != Some(Origin.Model.as_str())
+        || Target.Profile.as_deref() != Some(Origin.Profile.as_str())
+        || matches!(&Call.Spec.Intent.Owner, GatewayCallOwner::Run(Owner) if Owner.RunId != Origin.RunId)
         || !matches!(
-            call.spec.intent.purpose,
+            Call.Spec.Intent.Purpose,
             GatewayPurpose::Generate | GatewayPurpose::Summarize
         )
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Remote operation differs from its frozen inference target",
         ));
     }
     if !matches!(
-        attempt.state,
+        Attempt.State,
         GatewayAttemptState::Dispatched
             | GatewayAttemptState::Streaming
             | GatewayAttemptState::Uncertain
-    ) || attempt
-        .dispatchedAtUnixMs
-        .is_none_or(|sent| timestamp < sent)
+    ) || Attempt
+        .DispatchedAtUnixMs
+        .is_none_or(|Sent| Timestamp < Sent)
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Remote operation requires an unsettled dispatched attempt",
         ));
     }
-    let accepted: bool =
+    let Accepted: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM GatewayResponses WHERE AttemptId=?)")
-            .bind(id)
-            .fetch_one(&mut **transaction)
+            .bind(Id)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-    if accepted {
-        return Err(invalid("A final inference receipt cannot become pending"));
+            .map_err(Database)?;
+    if Accepted {
+        return Err(Invalid("A final inference receipt cannot become pending"));
     }
-    let taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM GatewayRemoteOperations WHERE AttemptId<>? AND json_extract(Body,'$.operation.origin.instance.id')=? AND json_extract(Body,'$.operation.origin.instance.revision')=? AND json_extract(Body,'$.operation.remoteId')=?)")
-        .bind(id).bind(&origin.instance.id).bind(origin.instance.revision as i64)
-        .bind(&operation.remoteId).fetch_one(&mut **transaction).await.map_err(database)?;
-    if taken {
-        return Err(invalid(
+    let Taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM GatewayRemoteOperations WHERE AttemptId<>? AND json_extract(Body,'$.Operation.Origin.Instance.Id')=? AND json_extract(Body,'$.Operation.Origin.Instance.Revision')=? AND json_extract(Body,'$.Operation.RemoteId')=?)")
+        .bind(Id).bind(&Origin.Instance.Id).bind(Origin.Instance.Revision as i64)
+        .bind(&Operation.RemoteId).fetch_one(&mut **Transaction).await.map_err(Database)?;
+    if Taken {
+        return Err(Invalid(
             "Remote identity already belongs to another inference attempt",
         ));
     }
-    let prior: Option<String> =
+    let Prior: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayRemoteOperations WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let prior: Option<RemoteOperation> = prior.as_deref().map(decode).transpose()?;
-    if let Some(prior) = &prior {
-        validateSuccessor(prior, operation)?;
-        if !framed && prior.operation.cursor != operation.cursor {
-            let hasFrames: bool = sqlx::query_scalar(
+            .map_err(Database)?;
+    let Prior: Option<RemoteOperation> = Prior.as_deref().map(Decode).transpose()?;
+    if let Some(Prior) = &Prior {
+        ValidateSuccessor(Prior, Operation)?;
+        if !Framed && Prior.Operation.Cursor != Operation.Cursor {
+            let HasFrames: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM GatewayOperationFrames WHERE AttemptId=?)",
             )
-            .bind(id)
-            .fetch_one(&mut **transaction)
+            .bind(Id)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-            if hasFrames {
-                return Err(invalid("Native stream cursor requires an atomic frame"));
+            .map_err(Database)?;
+            if HasFrames {
+                return Err(Invalid("Native stream cursor requires an atomic frame"));
             }
         }
 
-        if timestamp < prior.updatedAtUnixMs {
-            return Err(invalid(
+        if Timestamp < Prior.UpdatedAtUnixMs {
+            return Err(Invalid(
                 "Remote operation progress predates its durable receipt",
             ));
         }
     }
-    let mut cancelReason = prior.and_then(|operation| operation.cancelReason);
-    if cancelReason.is_none() && ownerCancelled(transaction, &call.spec.intent.owner).await? {
-        cancelReason = Some(OWNER_CANCELLED.into());
+    let mut CancelReason = Prior.and_then(|Operation| Operation.CancelReason);
+    if CancelReason.is_none() && OwnerCancelled(Transaction, &Call.Spec.Intent.Owner).await? {
+        CancelReason = Some(OwnerCancelledReason.into());
     }
-    let value = RemoteOperation {
-        attemptId: id.into(),
-        operation: operation.clone(),
-        cancelReason,
-        updatedAtUnixMs: timestamp,
+    let Value = RemoteOperation {
+        AttemptId: Id.into(),
+        Operation: Operation.clone(),
+        CancelReason,
+        UpdatedAtUnixMs: Timestamp,
     };
     // Receipt persistence is allowed after owner cancellation: otherwise a racing
     // create reply loses the only identity that can cancel/reconcile its liability.
     // This does not authorize polling or execution, which must check the owner.
     sqlx::query("INSERT INTO GatewayRemoteOperations(AttemptId,Body) VALUES(?,?) ON CONFLICT(AttemptId) DO UPDATE SET Body=excluded.Body")
-        .bind(id).bind(bounded(&value, crate::Limits::GATEWAY_REMOTE_OPERATION_BYTES)?).execute(&mut **transaction).await.map_err(database)?;
+        .bind(Id).bind(Bounded(&Value, crate::Limits::GatewayRemoteOperationBytes)?).execute(&mut **Transaction).await.map_err(Database)?;
     Ok(())
 }
 
-pub(super) async fn ownerCancelled(
-    transaction: &mut Transaction<'_, Sqlite>,
-    owner: &GatewayCallOwner,
+pub(super) async fn OwnerCancelled(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Owner: &GatewayCallOwner,
 ) -> Result<bool> {
-    let (session, cancelled) = match owner {
-        GatewayCallOwner::Run(owner) => (
-            &owner.sessionId,
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=?) OR EXISTS(SELECT 1 FROM Runs WHERE Id=? AND State='cancelled')")
-                .bind(&owner.runId).bind(&owner.runId).fetch_one(&mut **transaction).await.map_err(database)?,
+    let (Session, Cancelled) = match Owner {
+        GatewayCallOwner::Run(Owner) => (
+            &Owner.SessionId,
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=?) OR EXISTS(SELECT 1 FROM Runs WHERE Id=? AND State='Cancelled')")
+                .bind(&Owner.RunId).bind(&Owner.RunId).fetch_one(&mut **Transaction).await.map_err(Database)?,
         ),
-        GatewayCallOwner::Agent(owner) => (
-            &owner.sessionId,
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=?) OR EXISTS(SELECT 1 FROM AgentExecutions WHERE Id=? AND State='cancelled')")
-                .bind(&owner.executionId).bind(&owner.executionId).fetch_one(&mut **transaction).await.map_err(database)?,
+        GatewayCallOwner::Agent(Owner) => (
+            &Owner.SessionId,
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=?) OR EXISTS(SELECT 1 FROM AgentExecutions WHERE Id=? AND State='Cancelled')")
+                .bind(&Owner.ExecutionId).bind(&Owner.ExecutionId).fetch_one(&mut **Transaction).await.map_err(Database)?,
         ),
-        GatewayCallOwner::Workflow(owner) => (
-            &owner.sessionId,
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs WHERE Id=? AND (CancelRequested=1 OR State='cancelled'))")
-                .bind(&owner.jobId).fetch_one(&mut **transaction).await.map_err(database)?,
+        GatewayCallOwner::Workflow(Owner) => (
+            &Owner.SessionId,
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs WHERE Id=? AND (CancelRequested=1 OR State='Cancelled'))")
+                .bind(&Owner.JobId).fetch_one(&mut **Transaction).await.map_err(Database)?,
         ),
         _ => return Ok(false),
     };
-    if cancelled {
+    if Cancelled {
         return Ok(true);
     }
     sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM Sessions WHERE Id=? AND State IN ('closing','closed'))",
+        "SELECT EXISTS(SELECT 1 FROM Sessions WHERE Id=? AND State IN ('Closing','Closed'))",
     )
-    .bind(session)
-    .fetch_one(&mut **transaction)
+    .bind(Session)
+    .fetch_one(&mut **Transaction)
     .await
-    .map_err(database)
+    .map_err(Database)
 }
 
-pub(super) async fn load(store: &Store, id: &str) -> Result<Option<RemoteOperation>> {
-    let body: Option<String> =
+pub(super) async fn Load(Store: &Store, Id: &str) -> Result<Option<RemoteOperation>> {
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayRemoteOperations WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&store.pool)
+            .bind(Id)
+            .fetch_optional(&Store.Pool)
             .await
-            .map_err(database)?;
-    body.as_deref().map(decode).transpose()
+            .map_err(Database)?;
+    Body.as_deref().map(Decode).transpose()
 }
 
-pub(super) async fn cancel(store: &Store, id: &str, reason: &str, timestamp: u64) -> Result<()> {
-    if !matches!(reason, OWNER_CANCELLED | DEADLINE_ELAPSED)
-        || timestamp > ArmillaryCore::Limits::EXACT_INTEGER
+pub(super) async fn Cancel(Store: &Store, Id: &str, Reason: &str, Timestamp: u64) -> Result<()> {
+    if !matches!(Reason, OwnerCancelledReason | DeadlineElapsed)
+        || Timestamp > ArmillaryCore::Limits::ExactInteger
     {
-        return Err(invalid("Invalid remote cleanup intent"));
+        return Err(Invalid("Invalid remote cleanup intent"));
     }
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    let body: Option<String> =
+        .map_err(Database)?;
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayRemoteOperations WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let mut saved: RemoteOperation =
-        decode(&body.ok_or_else(|| invalid("Remote identity is not known"))?)?;
+            .map_err(Database)?;
+    let mut Saved: RemoteOperation =
+        Decode(&Body.ok_or_else(|| Invalid("Remote identity is not known"))?)?;
     // The first cleanup cause survives repeated requests and late progress.
-    if saved.cancelReason.is_none() {
-        saved.cancelReason = Some(reason.into());
-        saved.updatedAtUnixMs = saved.updatedAtUnixMs.max(timestamp);
+    if Saved.CancelReason.is_none() {
+        Saved.CancelReason = Some(Reason.into());
+        Saved.UpdatedAtUnixMs = Saved.UpdatedAtUnixMs.max(Timestamp);
         sqlx::query("UPDATE GatewayRemoteOperations SET Body=? WHERE AttemptId=?")
-            .bind(bounded(
-                &saved,
-                crate::Limits::GATEWAY_REMOTE_OPERATION_BYTES,
-            )?)
-            .bind(id)
-            .execute(&mut **transaction)
+            .bind(Bounded(&Saved, crate::Limits::GatewayRemoteOperationBytes)?)
+            .bind(Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
     }
-    transaction.commit().await.map_err(database)?;
+    Transaction.Commit().await.map_err(Database)?;
     Ok(())
 }

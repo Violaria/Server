@@ -4,117 +4,117 @@
 use crate::*;
 use std::path::Path;
 
-const FILE: &str = "stage.json";
-const PENDING: &str = "stage.json.pending";
-const MAX_OBJECTS: u64 = 2;
-const MAX_PERCENT: u64 = 100;
-const MAX_NAMES: usize = 256;
-const MAX_NAME_LENGTH: usize = 64;
+const FileName: &str = "stage.json";
+const PendingName: &str = "stage.json.pending";
+const MaxObjects: u64 = 2;
+const MaxPercent: u64 = 100;
+const MaxNames: usize = 256;
+const MaxNameLength: usize = 64;
 /// The settings of a Host that has stored none.
-const DEFAULT_OBJECTS: u64 = 2;
-const DEFAULT_EMPTY_PERCENT: u64 = 33;
+const DefaultObjects: u64 = 2;
+const DefaultEmptyPercent: u64 = 33;
 
-fn failure(error: std::io::Error) -> Fault {
-    Fault::new("storage.stage", error.to_string())
+fn Failure(Error: std::io::Error) -> Fault {
+    Fault::New("Storage.Stage", Error.to_string())
 }
 
-fn initial() -> StageSettings {
+fn Initial() -> StageSettings {
     StageSettings {
-        version: 0,
-        without: Vec::new(),
-        maxObjects: DEFAULT_OBJECTS,
-        emptyPercent: DEFAULT_EMPTY_PERCENT,
+        Version: 0,
+        Without: Vec::new(),
+        MaxObjects: DefaultObjects,
+        EmptyPercent: DefaultEmptyPercent,
     }
 }
 
-fn identifier(name: &str) -> bool {
-    let mut characters = name.chars();
-    name.len() <= MAX_NAME_LENGTH
-        && characters
+fn Identifier(Name: &str) -> bool {
+    let mut Characters = Name.chars();
+    Name.len() <= MaxNameLength
+        && Characters
             .next()
-            .is_some_and(|first| first.is_ascii_lowercase())
-        && characters.all(|character| character.is_ascii_alphanumeric())
+            .is_some_and(|First| First.is_ascii_uppercase())
+        && Characters.all(|Character| Character.is_ascii_alphanumeric())
 }
 
 /// The checks of the Protocol's schema, for a caller that did not come through it.
-fn check(update: &StageSettingsUpdate) -> Result<()> {
-    let names: std::collections::BTreeSet<&str> =
-        update.without.iter().map(String::as_str).collect();
-    let valid = update.without.len() <= MAX_NAMES
-        && names.len() == update.without.len()
-        && update.without.iter().all(|name| identifier(name))
-        && update.maxObjects <= MAX_OBJECTS
-        && update.emptyPercent <= MAX_PERCENT;
-    if valid {
+fn Check(Update: &StageSettingsUpdate) -> Result<()> {
+    let Names: std::collections::BTreeSet<&str> =
+        Update.Without.iter().map(String::as_str).collect();
+    let Valid = Update.Without.len() <= MaxNames
+        && Names.len() == Update.Without.len()
+        && Update.Without.iter().all(|Name| Identifier(Name))
+        && Update.MaxObjects <= MaxObjects
+        && Update.EmptyPercent <= MaxPercent;
+    if Valid {
         Ok(())
     } else {
-        Err(Fault::new(
-            "stage.invalid",
+        Err(Fault::New(
+            "Stage.Invalid",
             "Stage settings hold a name that is no identifier, a name twice, or a limit outside its range",
         ))
     }
 }
 
-async fn read(data: &Path) -> Result<StageSettings> {
-    match tokio::fs::read(data.join(FILE)).await {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|error| Fault::new("storage.stage", error.to_string())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(initial()),
-        Err(error) => Err(failure(error)),
+async fn Read(Data: &Path) -> Result<StageSettings> {
+    match tokio::fs::read(Data.join(FileName)).await {
+        Ok(Bytes) => serde_json::from_slice(&Bytes)
+            .map_err(|Error| Fault::New("Storage.Stage", Error.to_string())),
+        Err(Error) if Error.kind() == std::io::ErrorKind::NotFound => Ok(Initial()),
+        Err(Error) => Err(Failure(Error)),
     }
 }
 
 /// The document is published by rename: `stage.json` holds the settings of
 /// one version, complete and synced, whenever the process stops.
-async fn publish(data: &Path, update: &StageSettingsUpdate) -> Result<StageSettings> {
+async fn Publish(Data: &Path, Update: &StageSettingsUpdate) -> Result<StageSettings> {
     use tokio::io::AsyncWriteExt;
-    check(update)?;
-    let current = read(data).await?;
-    if current.version != update.expectedVersion {
-        return Err(Fault::new(
-            "stage.conflict",
+    Check(Update)?;
+    let Current = Read(Data).await?;
+    if Current.Version != Update.ExpectedVersion {
+        return Err(Fault::New(
+            "Stage.Conflict",
             "Stage settings changed since they were read",
         )
-        .param("currentVersion", current.version));
+        .Param("CurrentVersion", Current.Version));
     }
-    let settings = StageSettings {
-        version: current.version + 1,
-        without: update.without.clone(),
-        maxObjects: update.maxObjects,
-        emptyPercent: update.emptyPercent,
+    let Settings = StageSettings {
+        Version: Current.Version + 1,
+        Without: Update.Without.clone(),
+        MaxObjects: Update.MaxObjects,
+        EmptyPercent: Update.EmptyPercent,
     };
-    let bytes = serde_json::to_vec(&settings)
-        .map_err(|error| Fault::new("storage.stage", error.to_string()))?;
-    let pending = data.join(PENDING);
-    let mut file = tokio::fs::File::create(&pending).await.map_err(failure)?;
-    file.write_all(&bytes).await.map_err(failure)?;
-    file.sync_all().await.map_err(failure)?;
-    drop(file);
-    tokio::fs::rename(&pending, data.join(FILE))
+    let Bytes = serde_json::to_vec(&Settings)
+        .map_err(|Error| Fault::New("Storage.Stage", Error.to_string()))?;
+    let Pending = Data.join(PendingName);
+    let mut File = tokio::fs::File::create(&Pending).await.map_err(Failure)?;
+    File.write_all(&Bytes).await.map_err(Failure)?;
+    File.sync_all().await.map_err(Failure)?;
+    drop(File);
+    tokio::fs::rename(&Pending, Data.join(FileName))
         .await
-        .map_err(failure)?;
-    tokio::fs::File::open(data)
+        .map_err(Failure)?;
+    tokio::fs::File::open(Data)
         .await
-        .map_err(failure)?
+        .map_err(Failure)?
         .sync_all()
         .await
-        .map_err(failure)?;
-    Ok(settings)
+        .map_err(Failure)?;
+    Ok(Settings)
 }
 
 impl Host {
-    pub async fn stageSettings(&self) -> Result<StageSettings> {
-        let _gate = self.stageGate.lock().await;
-        read(&self.config.dataDir).await
+    pub async fn StageSettings(&self) -> Result<StageSettings> {
+        let _Gate = self.StageGate.lock().await;
+        Read(&self.Config.DataDir).await
     }
     /// Stores the settings as the version after `expectedVersion`, or answers
     /// `stage.conflict` with the current version when another writer came first.
-    pub async fn publishStageSettings(
+    pub async fn PublishStageSettings(
         &self,
-        update: &StageSettingsUpdate,
+        Update: &StageSettingsUpdate,
     ) -> Result<StageSettings> {
-        let _gate = self.stageGate.lock().await;
-        publish(&self.config.dataDir, update).await
+        let _Gate = self.StageGate.lock().await;
+        Publish(&self.Config.DataDir, Update).await
     }
 }
 
@@ -122,83 +122,83 @@ impl Host {
 mod Tests {
     use super::*;
 
-    fn update(expectedVersion: u64, without: &[&str]) -> StageSettingsUpdate {
+    fn Update(ExpectedVersion: u64, Without: &[&str]) -> StageSettingsUpdate {
         StageSettingsUpdate {
-            expectedVersion,
-            without: without.iter().map(|name| (*name).into()).collect(),
-            maxObjects: 1,
-            emptyPercent: 45,
+            ExpectedVersion,
+            Without: Without.iter().map(|Name| (*Name).into()).collect(),
+            MaxObjects: 1,
+            EmptyPercent: 45,
         }
     }
 
     #[tokio::test]
-    async fn aHostWithoutStoredSettingsAnswersTheInitialOnesAndStoresVersionByVersion() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(read(dir.path()).await.unwrap(), initial());
-        let first = publish(dir.path(), &update(0, &["dragon", "hotAirBalloon"]))
+    async fn AHostWithoutStoredSettingsAnswersTheInitialOnesAndStoresVersionByVersion() {
+        let Dir = tempfile::tempdir().unwrap();
+        assert_eq!(Read(Dir.path()).await.unwrap(), Initial());
+        let First = Publish(Dir.path(), &Update(0, &["dragon", "hotAirBalloon"]))
             .await
             .unwrap();
         assert_eq!(
-            (first.version, first.maxObjects, first.emptyPercent),
+            (First.Version, First.MaxObjects, First.EmptyPercent),
             (1, 1, 45)
         );
-        assert_eq!(first.without, ["dragon", "hotAirBalloon"]);
-        assert_eq!(read(dir.path()).await.unwrap(), first);
-        assert!(!dir.path().join(PENDING).exists());
-        let second = publish(dir.path(), &update(1, &[])).await.unwrap();
-        assert_eq!((second.version, second.without.len()), (2, 0));
+        assert_eq!(First.Without, ["dragon", "hotAirBalloon"]);
+        assert_eq!(Read(Dir.path()).await.unwrap(), First);
+        assert!(!Dir.path().join(PendingName).exists());
+        let Second = Publish(Dir.path(), &Update(1, &[])).await.unwrap();
+        assert_eq!((Second.Version, Second.Without.len()), (2, 0));
     }
 
     #[tokio::test]
-    async fn aWriterWithAnOlderVersionIsToldTheCurrentOneAndStoresNothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let stored = publish(dir.path(), &update(0, &["owl"])).await.unwrap();
-        let error = publish(dir.path(), &update(0, &[])).await.unwrap_err();
-        assert_eq!(error.code, "stage.conflict");
-        assert_eq!(error.params["currentVersion"], 1);
-        assert_eq!(read(dir.path()).await.unwrap(), stored);
+    async fn AWriterWithAnOlderVersionIsToldTheCurrentOneAndStoresNothing() {
+        let Dir = tempfile::tempdir().unwrap();
+        let Stored = Publish(Dir.path(), &Update(0, &["owl"])).await.unwrap();
+        let Error = Publish(Dir.path(), &Update(0, &[])).await.unwrap_err();
+        assert_eq!(Error.Code, "Stage.Conflict");
+        assert_eq!(Error.Params["currentVersion"], 1);
+        assert_eq!(Read(Dir.path()).await.unwrap(), Stored);
     }
 
     #[tokio::test]
-    async fn namesThatAreNoIdentifiersAndLimitsOutsideTheirRangesAreRefused() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut objects = update(0, &[]);
-        objects.maxObjects = 3;
-        let mut percent = update(0, &[]);
-        percent.emptyPercent = 101;
-        let long = "a".repeat(MAX_NAME_LENGTH + 1);
-        for refused in [
-            update(0, &["hot air balloon"]),
-            update(0, &["Owl"]),
-            update(0, &["owl", "owl"]),
-            update(0, &[long.as_str()]),
-            objects,
-            percent,
+    async fn NamesThatAreNoIdentifiersAndLimitsOutsideTheirRangesAreRefused() {
+        let Dir = tempfile::tempdir().unwrap();
+        let mut Objects = Update(0, &[]);
+        Objects.MaxObjects = 3;
+        let mut Percent = Update(0, &[]);
+        Percent.EmptyPercent = 101;
+        let Long = "a".repeat(MaxNameLength + 1);
+        for Refused in [
+            Update(0, &["hot air balloon"]),
+            Update(0, &["Owl"]),
+            Update(0, &["owl", "owl"]),
+            Update(0, &[Long.as_str()]),
+            Objects,
+            Percent,
         ] {
             assert_eq!(
-                publish(dir.path(), &refused).await.unwrap_err().code,
-                "stage.invalid"
+                Publish(Dir.path(), &Refused).await.unwrap_err().Code,
+                "Stage.Invalid"
             );
         }
-        assert_eq!(read(dir.path()).await.unwrap(), initial());
+        assert_eq!(Read(Dir.path()).await.unwrap(), Initial());
         // A name the Host has never heard of is stored: which names are figures is a fact of a client.
         assert_eq!(
-            publish(dir.path(), &update(0, &["phoenix"]))
+            Publish(Dir.path(), &Update(0, &["phoenix"]))
                 .await
                 .unwrap()
-                .without,
+                .Without,
             ["phoenix"]
         );
     }
 
     #[tokio::test]
-    async fn aStopBeforeTheRenameLeavesTheStoredVersion() {
-        let dir = tempfile::tempdir().unwrap();
-        let stored = publish(dir.path(), &update(0, &["owl"])).await.unwrap();
-        std::fs::write(dir.path().join(PENDING), b"{\"version\":").unwrap();
-        assert_eq!(read(dir.path()).await.unwrap(), stored);
+    async fn AStopBeforeTheRenameLeavesTheStoredVersion() {
+        let Dir = tempfile::tempdir().unwrap();
+        let Stored = Publish(Dir.path(), &Update(0, &["owl"])).await.unwrap();
+        std::fs::write(Dir.path().join(PendingName), b"{\"Version\":").unwrap();
+        assert_eq!(Read(Dir.path()).await.unwrap(), Stored);
         assert_eq!(
-            publish(dir.path(), &update(1, &[])).await.unwrap().version,
+            Publish(Dir.path(), &Update(1, &[])).await.unwrap().Version,
             2
         );
     }

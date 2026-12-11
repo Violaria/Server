@@ -2,135 +2,135 @@ use crate::*;
 use ArmillaryCore::MemoryArchiveAccess::{self, MemoryArchive};
 
 impl Host {
-    pub(crate) async fn memoryArchiveConfig(
+    pub(crate) async fn MemoryArchiveConfig(
         &self,
-        reference: &VersionRef,
-        workspace: &str,
+        Reference: &VersionRef,
+        Workspace: &str,
     ) -> Result<MemoryArchiveDefinition> {
-        if !self.config.workspaces.contains_key(workspace) {
-            return Err(Fault::new(
-                "workspace.notAuthorized",
+        if !self.Config.Workspaces.contains_key(Workspace) {
+            return Err(Fault::New(
+                "Workspace.NotAuthorized",
                 "Workspace is not authorized by this Host",
             ));
         }
-        let archive: MemoryArchiveDefinition = serde_json::from_value(
-            self.config("memoryArchives", &reference.id, reference.revision)
+        let Archive: MemoryArchiveDefinition = serde_json::from_value(
+            self.Config("MemoryArchives", &Reference.Id, Reference.Revision)
                 .await?,
         )
-        .map_err(MemoryArchiveAccess::invalid)?;
-        if archive.identity.authority != self.hostId {
-            return Err(Fault::new(
-                "memory.authority",
+        .map_err(MemoryArchiveAccess::Invalid)?;
+        if Archive.Identity.Authority != self.HostId {
+            return Err(Fault::New(
+                "Memory.Authority",
                 "Archive belongs to a different Host",
             ));
         }
-        MemoryArchiveAccess::authorize(&archive, workspace)?;
-        Ok(archive)
+        MemoryArchiveAccess::Authorize(&Archive, Workspace)?;
+        Ok(Archive)
     }
 
-    pub async fn importMemorySource(
+    pub async fn ImportMemorySource(
         &self,
-        reference: &VersionRef,
-        workspace: &str,
-        input: MemorySourceWrite,
+        Reference: &VersionRef,
+        Workspace: &str,
+        Input: MemorySourceWrite,
     ) -> Result<MemorySourceVersion> {
-        let archive = self.memoryArchiveConfig(reference, workspace).await?;
-        if input.provenance.web.is_some()
-            || input.operationId.starts_with("research:")
-            || input.sourceId.starts_with("research:")
-            || input.operationId.starts_with("capture:")
-            || ArmillaryCore::MemoryCapture::captured(&input.sourceId)
-            || input.sourceId.starts_with("transfer:")
-            || input.operationId.starts_with("transfer:")
+        let Archive = self.MemoryArchiveConfig(Reference, Workspace).await?;
+        if Input.Provenance.Web.is_some()
+            || Input.OperationId.starts_with("research:")
+            || Input.SourceId.starts_with("research:")
+            || Input.OperationId.starts_with("capture:")
+            || ArmillaryCore::MemoryCapture::Captured(&Input.SourceId)
+            || Input.SourceId.starts_with("transfer:")
+            || Input.OperationId.starts_with("transfer:")
         {
-            return Err(Fault::new(
-                "memory.sourceReserved",
+            return Err(Fault::New(
+                "Memory.SourceReserved",
                 "Source identity belongs to automatic journal capture",
             ));
         }
         if !matches!(
-            input.provenance.kind,
+            Input.Provenance.Kind,
             MemorySourceKind::Document | MemorySourceKind::CuratedNote
         ) || !matches!(
-            input.actor,
+            Input.Actor,
             MemorySourceActor::User | MemorySourceActor::External | MemorySourceActor::Derived
-        ) || input.provenance.sessionId.is_some()
-            || input.provenance.runId.is_some()
-            || input.provenance.callId.is_some()
-            || input.provenance.blockIndex.is_some()
-            || input.provenance.origin.is_some()
-            || input.provenance.execution.is_some()
+        ) || Input.Provenance.SessionId.is_some()
+            || Input.Provenance.RunId.is_some()
+            || Input.Provenance.CallId.is_some()
+            || Input.Provenance.BlockIndex.is_some()
+            || Input.Provenance.Origin.is_some()
+            || Input.Provenance.Execution.is_some()
         {
-            return Err(Fault::new(
-                "memory.sourceProvenance",
+            return Err(Fault::New(
+                "Memory.SourceProvenance",
                 "Imports cannot impersonate committed local or transferred records",
             ));
         }
-        self.store.writeSource(&archive, workspace, &input).await
+        self.Store.WriteSource(&Archive, Workspace, &Input).await
     }
 
-    pub async fn readMemorySource(
+    pub async fn ReadMemorySource(
         &self,
-        reference: &VersionRef,
-        workspace: &str,
-        source: &MemorySourceRef,
+        Reference: &VersionRef,
+        Workspace: &str,
+        Source: &MemorySourceRef,
     ) -> Result<Option<MemorySourceDocument>> {
-        let archive = self.memoryArchiveConfig(reference, workspace).await?;
-        self.store.readSource(&archive, workspace, source).await
+        let Archive = self.MemoryArchiveConfig(Reference, Workspace).await?;
+        self.Store.ReadSource(&Archive, Workspace, Source).await
     }
 
-    pub async fn deleteMemorySource(
+    pub async fn DeleteMemorySource(
         &self,
-        reference: &VersionRef,
-        workspace: &str,
-        input: MemorySourceDelete,
+        Reference: &VersionRef,
+        Workspace: &str,
+        Input: MemorySourceDelete,
     ) -> Result<MemorySourceVersion> {
-        let archive = self.memoryArchiveConfig(reference, workspace).await?;
-        self.store.deleteSource(&archive, workspace, &input).await
+        let Archive = self.MemoryArchiveConfig(Reference, Workspace).await?;
+        self.Store.DeleteSource(&Archive, Workspace, &Input).await
     }
 
-    pub async fn backfillMemory(
+    pub async fn BackfillMemory(
         &self,
-        reference: &VersionRef,
-        workspace: &str,
-        input: MemoryBackfillRequest,
+        Reference: &VersionRef,
+        Workspace: &str,
+        Input: MemoryBackfillRequest,
     ) -> Result<MemoryBackfillReceipt> {
-        let archive = self.memoryArchiveConfig(reference, workspace).await?;
-        self.store.backfillMemory(&archive, workspace, &input).await
+        let Archive = self.MemoryArchiveConfig(Reference, Workspace).await?;
+        self.Store.BackfillMemory(&Archive, Workspace, &Input).await
     }
 
-    pub async fn memoryCaptures(
+    pub async fn MemoryCaptures(
         &self,
-        reference: &VersionRef,
-        workspace: &str,
+        Reference: &VersionRef,
+        Workspace: &str,
     ) -> Result<MemoryCaptureList> {
-        let archive = self.memoryArchiveConfig(reference, workspace).await?;
-        self.store.memoryCaptures(&archive, workspace).await
+        let Archive = self.MemoryArchiveConfig(Reference, Workspace).await?;
+        self.Store.MemoryCaptures(&Archive, Workspace).await
     }
 
-    pub async fn retryMemoryCapture(
+    pub async fn RetryMemoryCapture(
         &self,
-        reference: &VersionRef,
-        workspace: &str,
-        id: &str,
-        epoch: u64,
+        Reference: &VersionRef,
+        Workspace: &str,
+        Id: &str,
+        Epoch: u64,
     ) -> Result<MemoryCaptureView> {
-        let archive = self.memoryArchiveConfig(reference, workspace).await?;
-        self.store
-            .retryMemoryCapture(&archive, workspace, id, epoch)
+        let Archive = self.MemoryArchiveConfig(Reference, Workspace).await?;
+        self.Store
+            .RetryMemoryCapture(&Archive, Workspace, Id, Epoch)
             .await
     }
 
-    pub async fn cancelMemoryCapture(
+    pub async fn CancelMemoryCapture(
         &self,
-        reference: &VersionRef,
-        workspace: &str,
-        id: &str,
-        epoch: u64,
+        Reference: &VersionRef,
+        Workspace: &str,
+        Id: &str,
+        Epoch: u64,
     ) -> Result<MemoryCaptureView> {
-        let archive = self.memoryArchiveConfig(reference, workspace).await?;
-        self.store
-            .cancelMemoryCapture(&archive, workspace, id, epoch)
+        let Archive = self.MemoryArchiveConfig(Reference, Workspace).await?;
+        self.Store
+            .CancelMemoryCapture(&Archive, Workspace, Id, Epoch)
             .await
     }
 }

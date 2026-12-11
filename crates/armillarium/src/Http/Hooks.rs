@@ -1,5 +1,5 @@
 use super::*;
 
-pub(crate) async fn listHooks(State(service): State<Arc<Service>>) -> Json<HookList> {
-    Json(service.hooks())
+pub(crate) async fn ListHooks(State(Service): State<Arc<Service>>) -> Json<HookList> {
+    Json(Service.Hooks())
 }

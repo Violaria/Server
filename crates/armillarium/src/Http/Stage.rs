@@ -1,17 +1,17 @@
 //! Authenticated transport only; the stage settings are kept by the shared Host.
 use super::*;
 
-pub(crate) async fn stageSettings(State(service): State<Arc<Service>>) -> Api<StageSettings> {
-    Ok(Json(service.host.stageSettings().await?))
+pub(crate) async fn StageSettings(State(Service): State<Arc<Service>>) -> Api<StageSettings> {
+    Ok(Json(Service.Host.StageSettings().await?))
 }
-pub(crate) async fn publishStageSettings(
-    State(service): State<Arc<Service>>,
-    body: Body,
+pub(crate) async fn PublishStageSettings(
+    State(Service): State<Arc<Service>>,
+    Body: Body,
 ) -> Api<StageSettings> {
     Ok(Json(
-        service
-            .host
-            .publishStageSettings(&parse(body, "StageSettingsUpdate")?)
+        Service
+            .Host
+            .PublishStageSettings(&Parse(Body, "StageSettingsUpdate")?)
             .await?,
     ))
 }

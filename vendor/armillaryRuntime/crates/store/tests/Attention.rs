@@ -5,357 +5,357 @@ use ArmillaryStore::{SessionTerms, Store};
 use serde_json::json;
 use sqlx::SqlitePool;
 
-fn snapshot() -> SessionSnapshot {
+fn Snapshot() -> SessionSnapshot {
     serde_json::from_value(json!({
-        "recipe":{"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":1024,"timeoutSeconds":10}},
-        "binding":{"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"m","contextTokens":32768,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}},
-        "instance":{"id":"i","revision":1,"driver":"vLLM","endpoint":"http://localhost:1","resourceGroup":"g","maxConcurrency":1,"parameters":{}},
-        "prompts":{},"toolDefinitions":[]
+        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},
+        "Prompts":{},"ToolDefinitions":[]
     }))
     .unwrap()
 }
 
 struct Fixture {
-    _dir: tempfile::TempDir,
-    store: Store,
+    _Dir: tempfile::TempDir,
+    Store: Store,
     /// A second connection that writes source rows the way any Store path would.
-    raw: SqlitePool,
-    run: String,
+    Raw: SqlitePool,
+    Run: String,
 }
 impl Fixture {
-    async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).await.unwrap();
-        store
-            .createSession("s", "w", &snapshot(), &SessionTerms::persistent())
+    async fn New() -> Self {
+        let Dir = tempfile::tempdir().unwrap();
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        Store
+            .CreateSession("s", "w", &Snapshot(), &SessionTerms::Persistent())
             .await
             .unwrap();
-        let request: RunRequest = serde_json::from_value(json!({"input":"hello"})).unwrap();
-        let (run, _) = store.acceptRun("s", "first", &request).await.unwrap();
-        let raw = SqlitePool::connect_with(
+        let Request: RunRequest = serde_json::from_value(json!({"Input":"hello"})).unwrap();
+        let (Run, _) = Store.AcceptRun("s", "First", &Request).await.unwrap();
+        let Raw = SqlitePool::connect_with(
             sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(dir.path().join("armillarium.sqlite3")),
+                .filename(Dir.path().join("armillarium.sqlite3")),
         )
         .await
         .unwrap();
         Self {
-            _dir: dir,
-            store,
-            raw,
-            run: run.id,
+            _Dir: Dir,
+            Store,
+            Raw,
+            Run: Run.Id,
         }
     }
-    async fn sql(&self, statement: &str) {
-        sqlx::raw_sql(statement).execute(&self.raw).await.unwrap();
+    async fn Sql(&self, Statement: &str) {
+        sqlx::raw_sql(Statement).execute(&self.Raw).await.unwrap();
     }
     /// The (id, kind, reason) of every item a principal has not seen.
-    async fn items(&self, principal: &str) -> Vec<(String, String, String)> {
-        let (entries, _) = self.store.attentionItems(principal).await.unwrap();
-        entries
+    async fn Items(&self, Principal: &str) -> Vec<(String, String, String)> {
+        let (Entries, _) = self.Store.AttentionItems(Principal).await.unwrap();
+        Entries
             .into_iter()
-            .map(|entry| {
-                let kind = serde_json::to_value(entry.item.kind).unwrap();
+            .map(|Entry| {
+                let Kind = serde_json::to_value(Entry.Item.Kind).unwrap();
                 (
-                    entry.item.id,
-                    kind.as_str().unwrap().to_owned(),
-                    entry.item.reason,
+                    Entry.Item.Id,
+                    Kind.as_str().unwrap().to_owned(),
+                    Entry.Item.Reason,
                 )
             })
             .collect()
     }
-    async fn activity(&self) -> SessionActivity {
-        self.store.session("s").await.unwrap().activity
+    async fn Activity(&self) -> SessionActivity {
+        self.Store.Session("s").await.unwrap().Activity
     }
 }
-fn item(id: &str, kind: &str, reason: &str) -> (String, String, String) {
-    (id.into(), kind.into(), reason.into())
+fn Item(Id: &str, Kind: &str, Reason: &str) -> (String, String, String) {
+    (Id.into(), Kind.into(), Reason.into())
 }
 
 #[tokio::test]
-async fn jobNoticeIsScopedAndDurableUnderConcurrentRetries() {
-    let fixture = Fixture::new().await;
-    fixture.sql(&format!(
+async fn JobNoticeIsScopedAndDurableUnderConcurrentRetries() {
+    let Fixture = Fixture::New().await;
+    Fixture.Sql(&format!(
         "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES('{}','notice','{{}}','{{}}',0);
-        INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,State,Preview) VALUES('completed-job','s','{}','notice','exec','running','{{}}');",
-        fixture.run, fixture.run,
+        INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,State,Preview) VALUES('completed-job','s','{}','notice','exec','Running','{{}}');",
+        Fixture.Run, Fixture.Run,
     )).await;
-    let s = &fixture.store;
-    let actor = ArmillaryCore::Principals::Caller::LocalOwner;
+    let S = &Fixture.Store;
+    let Actor = ArmillaryCore::Principals::Caller::LocalOwner;
     assert_eq!(
-        s.enqueueJobNotice("s", "completed-job", 100, &actor)
+        S.EnqueueJobNotice("s", "completed-job", 100, &Actor)
             .await
             .unwrap_err()
-            .code,
-        "job.state"
+            .Code,
+        "Job.State"
     );
     assert_eq!(
-        s.enqueueJobNotice("other", "completed-job", 100, &actor)
+        S.EnqueueJobNotice("other", "completed-job", 100, &Actor)
             .await
             .unwrap_err()
-            .code,
-        "job.notFound"
+            .Code,
+        "Job.NotFound"
     );
-    fixture
-        .sql("UPDATE Jobs SET State='completed' WHERE Id='completed-job'")
+    Fixture
+        .Sql("UPDATE Jobs SET State='Completed' WHERE Id='completed-job'")
         .await;
-    let (first, second) = tokio::join!(
-        s.enqueueJobNotice("s", "completed-job", 101, &actor),
-        s.enqueueJobNotice("s", "completed-job", 102, &actor),
+    let (First, Second) = tokio::join!(
+        S.EnqueueJobNotice("s", "completed-job", 101, &Actor),
+        S.EnqueueJobNotice("s", "completed-job", 102, &Actor),
     );
-    let first = first.unwrap();
-    assert_eq!(second.unwrap(), first);
-    assert_eq!(first.source.as_ref().unwrap().kind, "jobNotice");
+    let First = First.unwrap();
+    assert_eq!(Second.unwrap(), First);
+    assert_eq!(First.Source.as_ref().unwrap().Kind, "JobNotice");
     assert_eq!(
-        s.inputs("s").await.unwrap().pending,
-        std::slice::from_ref(&first)
-    );
-    assert_eq!(
-        s.withdrawInput("s", &first.id).await.unwrap_err().code,
-        "input.notEditable"
+        S.Inputs("s").await.unwrap().Pending,
+        std::slice::from_ref(&First)
     );
     assert_eq!(
-        s.enqueueJobNotice("s", "completed-job", 103, &actor)
+        S.WithdrawInput("s", &First.Id).await.unwrap_err().Code,
+        "Input.NotEditable"
+    );
+    assert_eq!(
+        S.EnqueueJobNotice("s", "completed-job", 103, &Actor)
             .await
             .unwrap(),
-        first
+        First
     );
 }
 
 #[tokio::test]
-async fn approvalsAndOutcomesFollowTheirRunAndSessionActivity() {
-    let fixture = Fixture::new().await;
-    let run = &fixture.run;
-    assert!(fixture.items("p").await.is_empty());
-    assert_eq!(fixture.activity().await, SessionActivity::Working);
-    fixture
-        .sql(&format!(
-            "INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,CallId,Body,State) VALUES('run','a1','s','{run}','c1','{{}}','pending');\
-             UPDATE Runs SET State='awaitingPermission' WHERE Id='{run}'"
+async fn ApprovalsAndOutcomesFollowTheirRunAndSessionActivity() {
+    let Fixture = Fixture::New().await;
+    let Run = &Fixture.Run;
+    assert!(Fixture.Items("p").await.is_empty());
+    assert_eq!(Fixture.Activity().await, SessionActivity::Working);
+    Fixture
+        .Sql(&format!(
+            "INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,CallId,Body,State) VALUES('Run','a1','s','{Run}','c1','{{}}','Pending');\
+             UPDATE Runs SET State='AwaitingPermission' WHERE Id='{Run}'"
         ))
         .await;
     assert_eq!(
-        fixture.items("p").await,
-        [item("approval:a1", "approval", "approval.pending")]
+        Fixture.Items("p").await,
+        [Item("approval:a1", "Approval", "Approval.Pending")]
     );
-    assert_eq!(fixture.activity().await, SessionActivity::Waiting);
-    let (entries, _) = fixture.store.attentionItems("p").await.unwrap();
+    assert_eq!(Fixture.Activity().await, SessionActivity::Waiting);
+    let (Entries, _) = Fixture.Store.AttentionItems("p").await.unwrap();
     assert_eq!(
-        json!(entries[0].item.subject),
-        json!({"kind":"approval","sessionId":"s","approvalId":"a1","runId":run})
+        json!(Entries[0].Item.Subject),
+        json!({"Kind":"Approval","SessionId":"s","ApprovalId":"a1","RunId":Run})
     );
-    assert_eq!(entries[0].place.workspaceId.as_deref(), Some("w"));
-    assert_eq!(entries[0].place.recipeId.as_deref(), Some("r"));
+    assert_eq!(Entries[0].Place.WorkspaceId.as_deref(), Some("w"));
+    assert_eq!(Entries[0].Place.RecipeId.as_deref(), Some("r"));
     // Ending the Run ends the approval it waited on.
-    fixture
-        .sql(&format!(
-            "UPDATE Runs SET State='completed' WHERE Id='{run}'"
+    Fixture
+        .Sql(&format!(
+            "UPDATE Runs SET State='Completed' WHERE Id='{Run}'"
         ))
         .await;
-    let completed = format!("run:{run}");
+    let Completed = format!("run:{Run}");
     assert_eq!(
-        fixture.items("p").await,
-        [item(&completed, "completed", "run.completed")]
+        Fixture.Items("p").await,
+        [Item(&Completed, "Completed", "Run.Completed")]
     );
-    assert_eq!(fixture.activity().await, SessionActivity::Idle);
-    let changes = fixture.store.attentionEvents("p", 0, 100).await.unwrap();
-    let kinds: Vec<_> = changes
+    assert_eq!(Fixture.Activity().await, SessionActivity::Idle);
+    let Changes = Fixture.Store.AttentionEvents("p", 0, 100).await.unwrap();
+    let Kinds: Vec<_> = Changes
         .iter()
-        .map(|change| (change.event.kind.as_str(), change.event.itemId.as_str()))
+        .map(|Change| (Change.Event.Kind.as_str(), Change.Event.ItemId.as_str()))
         .collect();
     assert_eq!(
-        kinds,
+        Kinds,
         [
-            ("attention.upserted", "approval:a1"),
+            ("Attention.Upserted", "approval:a1"),
             // One transaction: the Run's own item, then the approval it ended.
-            ("attention.upserted", completed.as_str()),
-            ("attention.removed", "approval:a1"),
+            ("Attention.Upserted", Completed.as_str()),
+            ("Attention.Removed", "approval:a1"),
         ]
     );
-    assert_eq!(fixture.store.attentionSequence().await.unwrap(), 3);
+    assert_eq!(Fixture.Store.AttentionSequence().await.unwrap(), 3);
 }
 
 #[tokio::test]
-async fn seenCursorsBelongToAPrincipalAndOnlyMoveForward() {
-    let fixture = Fixture::new().await;
-    let run = &fixture.run;
-    fixture
-        .sql(&format!("UPDATE Runs SET State='failed' WHERE Id='{run}'"))
+async fn SeenCursorsBelongToAPrincipalAndOnlyMoveForward() {
+    let Fixture = Fixture::New().await;
+    let Run = &Fixture.Run;
+    Fixture
+        .Sql(&format!("UPDATE Runs SET State='Failed' WHERE Id='{Run}'"))
         .await;
-    let (entries, _) = fixture.store.attentionItems("p").await.unwrap();
-    let sequence: u64 = entries[0]
-        .item
-        .sessionSequence
+    let (Entries, _) = Fixture.Store.AttentionItems("p").await.unwrap();
+    let Sequence: u64 = Entries[0]
+        .Item
+        .SessionSequence
         .as_ref()
         .unwrap()
         .parse()
         .unwrap();
-    let current: u64 = fixture
-        .store
-        .session("s")
+    let Current: u64 = Fixture
+        .Store
+        .Session("s")
         .await
         .unwrap()
-        .cursor
+        .Cursor
         .parse()
         .unwrap();
     assert_eq!(
-        fixture
-            .store
-            .markSessionSeen("p", "s", current + 1)
+        Fixture
+            .Store
+            .MarkSessionSeen("p", "s", Current + 1)
             .await
             .unwrap_err()
-            .code,
-        "attention.cursorAhead"
+            .Code,
+        "Attention.CursorAhead"
     );
-    let before = fixture.store.attentionSequence().await.unwrap();
+    let Before = Fixture.Store.AttentionSequence().await.unwrap();
     assert_eq!(
-        fixture
-            .store
-            .markSessionSeen("p", "s", sequence)
+        Fixture
+            .Store
+            .MarkSessionSeen("p", "s", Sequence)
             .await
             .unwrap(),
-        sequence
+        Sequence
     );
-    assert!(fixture.items("p").await.is_empty());
+    assert!(Fixture.Items("p").await.is_empty());
     // Another principal still sees the failure, and does not see p's removal.
-    assert_eq!(fixture.items("q").await.len(), 1);
-    let ofP = fixture
-        .store
-        .attentionEvents("p", before, 10)
+    assert_eq!(Fixture.Items("q").await.len(), 1);
+    let OfP = Fixture
+        .Store
+        .AttentionEvents("p", Before, 10)
         .await
         .unwrap();
-    assert_eq!(ofP.len(), 1);
-    assert_eq!(ofP[0].event.kind, "attention.removed");
+    assert_eq!(OfP.len(), 1);
+    assert_eq!(OfP[0].Event.Kind, "Attention.Removed");
     assert!(
-        fixture
-            .store
-            .attentionEvents("q", before, 10)
+        Fixture
+            .Store
+            .AttentionEvents("q", Before, 10)
             .await
             .unwrap()
             .is_empty()
     );
     // The earlier upsert no longer reaches p; it still reaches q.
     assert!(
-        fixture
-            .store
-            .attentionEvents("p", 0, 10)
+        Fixture
+            .Store
+            .AttentionEvents("p", 0, 10)
             .await
             .unwrap()
             .iter()
-            .all(|change| change.event.kind == "attention.removed")
+            .all(|Change| Change.Event.Kind == "Attention.Removed")
     );
     // A smaller cursor leaves the cursor in force.
     assert_eq!(
-        fixture.store.markSessionSeen("p", "s", 0).await.unwrap(),
-        sequence
+        Fixture.Store.MarkSessionSeen("p", "s", 0).await.unwrap(),
+        Sequence
     );
 }
 
 #[tokio::test]
-async fn decisionsOfTriggersCronsAndInterruptionsAppearAndClear() {
-    let fixture = Fixture::new().await;
-    let run = &fixture.run;
-    let definition =
-        json!({"id":"t","revision":1,"recipe":{"id":"nightly","revision":3},"workspaceId":"ops"})
+async fn DecisionsOfTriggersCronsAndInterruptionsAppearAndClear() {
+    let Fixture = Fixture::New().await;
+    let Run = &Fixture.Run;
+    let Definition =
+        json!({"Id":"t","Revision":1,"Recipe":{"Id":"nightly","Revision":3},"WorkspaceId":"ops"})
             .to_string();
-    fixture
-        .sql(&format!(
-            "INSERT INTO Triggers(Id,Revision,Version,State) VALUES('t',1,1,'enabled');\
-             INSERT INTO TriggerDefinitions(TriggerId,Revision,Body,DependencyDigest,TzdbVersion) VALUES('t',1,'{definition}','d','2026a');\
+    Fixture
+        .Sql(&format!(
+            "INSERT INTO Triggers(Id,Revision,Version,State) VALUES('t',1,1,'Enabled');\
+             INSERT INTO TriggerDefinitions(TriggerId,Revision,Body,DependencyDigest,TzdbVersion) VALUES('t',1,'{Definition}','d','2026a');\
              INSERT INTO TriggerFires(Id,TriggerId,Revision,OccurrenceKey,RequestHash,Payload,State,NominalMs,SessionKey) \
-             VALUES('f','t',1,'o','h','{{}}','missed',0,'k');\
-             UPDATE Runs SET State='interrupted' WHERE Id='{run}'"
+             VALUES('f','t',1,'o','h','{{}}','Missed',0,'k');\
+             UPDATE Runs SET State='Interrupted' WHERE Id='{Run}'"
         ))
         .await;
-    let (entries, _) = fixture.store.attentionItems("p").await.unwrap();
-    let ids: Vec<_> = entries.iter().map(|entry| entry.item.id.as_str()).collect();
+    let (Entries, _) = Fixture.Store.AttentionItems("p").await.unwrap();
+    let Ids: Vec<_> = Entries.iter().map(|Entry| Entry.Item.Id.as_str()).collect();
     // A decision ranks above an interruption.
-    assert_eq!(ids, ["triggerFire:f", format!("run:{run}").as_str()]);
+    assert_eq!(Ids, ["triggerFire:f", format!("run:{Run}").as_str()]);
     assert_eq!(
-        json!(entries[0].item.subject),
-        json!({"kind":"triggerFire","triggerId":"t","fireId":"f"})
+        json!(Entries[0].Item.Subject),
+        json!({"Kind":"TriggerFire","TriggerId":"t","FireId":"f"})
     );
-    assert_eq!(entries[0].place.workspaceId.as_deref(), Some("ops"));
-    assert_eq!(entries[0].item.recipe.as_ref().unwrap().revision, 3);
+    assert_eq!(Entries[0].Place.WorkspaceId.as_deref(), Some("ops"));
+    assert_eq!(Entries[0].Item.Recipe.as_ref().unwrap().Revision, 3);
     // Deciding the fire and retrying the Run clear both.
-    fixture
-        .sql("UPDATE TriggerFires SET State='skipped' WHERE Id='f'")
+    Fixture
+        .Sql("UPDATE TriggerFires SET State='Skipped' WHERE Id='f'")
         .await;
-    let request: RunRequest =
-        serde_json::from_value(json!({"input":"again","attemptOf":run})).unwrap();
-    fixture
-        .store
-        .acceptRun("s", "retry", &request)
+    let Request: RunRequest =
+        serde_json::from_value(json!({"Input":"again","AttemptOf":Run})).unwrap();
+    Fixture
+        .Store
+        .AcceptRun("s", "Retry", &Request)
         .await
         .unwrap();
-    assert!(fixture.items("p").await.is_empty());
+    assert!(Fixture.Items("p").await.is_empty());
 }
 
 #[tokio::test]
-async fn anItemFollowsItsSourceToAnotherKind() {
-    let fixture = Fixture::new().await;
-    let run = &fixture.run;
-    let id = format!("run:{run}");
-    for (state, kind) in [("reconcileRequired", "reconcile"), ("failed", "failed")] {
-        fixture
-            .sql(&format!("UPDATE Runs SET State='{state}' WHERE Id='{run}'"))
+async fn AnItemFollowsItsSourceToAnotherKind() {
+    let Fixture = Fixture::New().await;
+    let Run = &Fixture.Run;
+    let Id = format!("run:{Run}");
+    for (State, Kind) in [("ReconcileRequired", "Reconcile"), ("Failed", "Failed")] {
+        Fixture
+            .Sql(&format!("UPDATE Runs SET State='{State}' WHERE Id='{Run}'"))
             .await;
         assert_eq!(
-            fixture.items("p").await,
-            [item(&id, kind, &format!("run.{state}"))]
+            Fixture.Items("p").await,
+            [Item(&Id, Kind, &format!("run.{State}"))]
         );
     }
-    assert_eq!(fixture.activity().await, SessionActivity::Idle);
+    assert_eq!(Fixture.Activity().await, SessionActivity::Idle);
 }
 
 #[tokio::test]
-async fn aRebuildCorrectsDriftAndChangesNothingOnAConsistentProjection() {
-    let fixture = Fixture::new().await;
-    let run = &fixture.run;
-    fixture
-        .sql(&format!(
-            "UPDATE Runs SET State='reconcileRequired' WHERE Id='{run}'"
+async fn ARebuildCorrectsDriftAndChangesNothingOnAConsistentProjection() {
+    let Fixture = Fixture::New().await;
+    let Run = &Fixture.Run;
+    Fixture
+        .Sql(&format!(
+            "UPDATE Runs SET State='ReconcileRequired' WHERE Id='{Run}'"
         ))
         .await;
-    let before = fixture.items("p").await;
-    let sequence = fixture.store.attentionSequence().await.unwrap();
-    fixture.store.rebuildAttention().await.unwrap();
-    assert_eq!(fixture.items("p").await, before);
-    assert_eq!(fixture.store.attentionSequence().await.unwrap(), sequence);
+    let Before = Fixture.Items("p").await;
+    let Sequence = Fixture.Store.AttentionSequence().await.unwrap();
+    Fixture.Store.RebuildAttention().await.unwrap();
+    assert_eq!(Fixture.Items("p").await, Before);
+    assert_eq!(Fixture.Store.AttentionSequence().await.unwrap(), Sequence);
     // An item lost outside the projection returns with the rebuild.
-    fixture.sql("DELETE FROM AttentionItems").await;
-    fixture.store.rebuildAttention().await.unwrap();
-    assert_eq!(fixture.items("p").await, before);
-    assert_eq!(fixture.activity().await, SessionActivity::Waiting);
+    Fixture.Sql("DELETE FROM AttentionItems").await;
+    Fixture.Store.RebuildAttention().await.unwrap();
+    assert_eq!(Fixture.Items("p").await, Before);
+    assert_eq!(Fixture.Activity().await, SessionActivity::Waiting);
 }
 
 #[tokio::test]
-async fn aCursorOlderThanTheRetainedEventsMustListAgain() {
-    let fixture = Fixture::new().await;
-    let run = &fixture.run;
-    fixture
-        .sql(&format!(
-            "UPDATE Runs SET State='completed' WHERE Id='{run}'"
+async fn ACursorOlderThanTheRetainedEventsMustListAgain() {
+    let Fixture = Fixture::New().await;
+    let Run = &Fixture.Run;
+    Fixture
+        .Sql(&format!(
+            "UPDATE Runs SET State='Completed' WHERE Id='{Run}'"
         ))
         .await;
-    assert_eq!(fixture.store.attentionEvents("p", 1, 10).await.unwrap(), []);
-    fixture.sql("DELETE FROM AttentionEvents").await;
+    assert_eq!(Fixture.Store.AttentionEvents("p", 1, 10).await.unwrap(), []);
+    Fixture.Sql("DELETE FROM AttentionEvents").await;
     assert_eq!(
-        fixture
-            .store
-            .attentionEvents("p", 0, 10)
+        Fixture
+            .Store
+            .AttentionEvents("p", 0, 10)
             .await
             .unwrap_err()
-            .code,
-        "events.resetRequired"
+            .Code,
+        "Events.ResetRequired"
     );
     assert_eq!(
-        fixture
-            .store
-            .attentionEvents("p", 9, 10)
+        Fixture
+            .Store
+            .AttentionEvents("p", 9, 10)
             .await
             .unwrap_err()
-            .code,
-        "events.invalidCursor"
+            .Code,
+        "Events.InvalidCursor"
     );
 }
 
@@ -366,276 +366,282 @@ enum Clear {
 }
 /// One source of the projection: the rows that make it want an item, the item, and what clears it.
 struct Source {
-    setup: &'static str,
-    id: &'static str,
-    kind: &'static str,
-    reason: &'static str,
-    clear: Clear,
+    Setup: &'static str,
+    Id: &'static str,
+    Kind: &'static str,
+    Reason: &'static str,
+    Clear: Clear,
 }
 
 /// Every source of the projection with each state that wants an item.
-fn sources() -> Vec<Source> {
-    let agent = "INSERT INTO Agents(Id,SessionId,Body,Snapshot) VALUES('g','s','{}','{}');";
-    let job = "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES('RUN','c9','{}','{}',0);\
-               INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,State,Preview) VALUES('j','s','RUN','c9','exec','running','{}');";
-    let definition =
-        json!({"id":"t","revision":1,"recipe":{"id":"nightly","revision":3},"workspaceId":"ops"})
+fn Sources() -> Vec<Source> {
+    let Agent = "INSERT INTO Agents(Id,SessionId,Body,Snapshot) VALUES('g','s','{}','{}');";
+    let Job = "INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES('RUN','c9','{}','{}',0);\
+               INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,State,Preview) VALUES('j','s','RUN','c9','exec','Running','{}');";
+    let Definition =
+        json!({"Id":"t","Revision":1,"Recipe":{"Id":"nightly","Revision":3},"WorkspaceId":"ops"})
             .to_string();
-    let trigger = format!(
-        "INSERT INTO Triggers(Id,Revision,Version,State) VALUES('t',1,1,'enabled');\
-         INSERT INTO TriggerDefinitions(TriggerId,Revision,Body,DependencyDigest,TzdbVersion) VALUES('t',1,'{definition}','d','2026a');\
+    let Trigger = format!(
+        "INSERT INTO Triggers(Id,Revision,Version,State) VALUES('t',1,1,'Enabled');\
+         INSERT INTO TriggerDefinitions(TriggerId,Revision,Body,DependencyDigest,TzdbVersion) VALUES('t',1,'{Definition}','d','2026a');\
          INSERT INTO TriggerFires(Id,TriggerId,Revision,OccurrenceKey,RequestHash,Payload,State,NominalMs,SessionKey) \
-         VALUES('f','t',1,'o','h','{{}}','missed',0,'k');"
+         VALUES('f','t',1,'o','h','{{}}','Missed',0,'k');"
     );
-    let trigger: &'static str = Box::leak(trigger.into_boxed_str());
-    let with = |first: &str, second: &str| -> &'static str {
-        Box::leak(format!("{first}{second}").into_boxed_str())
+    let Trigger: &'static str = Box::leak(Trigger.into_boxed_str());
+    let With = |First: &str, Second: &str| -> &'static str {
+        Box::leak(format!("{First}{Second}").into_boxed_str())
     };
     vec![
         Source {
-            setup: "UPDATE Runs SET State='awaitingPermission' WHERE Id='RUN';\
-                    INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,CallId,Body,State) VALUES('run','a','s','RUN','c1','{}','pending');",
-            id: "approval:a",
-            kind: "approval",
-            reason: "approval.pending",
-            clear: Clear::Write("UPDATE ExecutionApprovals SET State='approved' WHERE OwnerKind='run' AND Id='a'"),
-        },
-        Source {
-            setup: with(
-                agent,
-                "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','waitingApproval','tool','{}');\
-                 INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,AgentId,ExecutionId,Epoch,CallId,Body,State) VALUES('agent','aa','s','g','e',1,'c','{}','pending');",
+            Setup: "UPDATE Runs SET State='AwaitingPermission' WHERE Id='RUN';\
+                    INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,CallId,Body,State) VALUES('Run','a','s','RUN','c1','{}','Pending');",
+            Id: "approval:a",
+            Kind: "Approval",
+            Reason: "Approval.Pending",
+            Clear: Clear::Write(
+                "UPDATE ExecutionApprovals SET State='Approved' WHERE OwnerKind='Run' AND Id='a'",
             ),
-            id: "agentApproval:aa",
-            kind: "approval",
-            reason: "agentApproval.pending",
-            clear: Clear::Write("UPDATE ExecutionApprovals SET Consumed=1 WHERE OwnerKind='agent' AND Id='aa'"),
         },
         Source {
-            setup: with(
-                "UPDATE Runs SET State='running' WHERE Id='RUN';",
-                with(
-                    job,
-                    "INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,JobId,StepPath,Attempt,CallId,Body,State) VALUES('workflow','wa','s','RUN','j','p',1,'c','{}','pending');",
+            Setup: With(
+                Agent,
+                "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','WaitingApproval','Tool','{}');\
+                 INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,AgentId,ExecutionId,Epoch,CallId,Body,State) VALUES('Agent','aa','s','g','e',1,'c','{}','Pending');",
+            ),
+            Id: "agentApproval:aa",
+            Kind: "Approval",
+            Reason: "AgentApproval.Pending",
+            Clear: Clear::Write(
+                "UPDATE ExecutionApprovals SET Consumed=1 WHERE OwnerKind='Agent' AND Id='aa'",
+            ),
+        },
+        Source {
+            Setup: With(
+                "UPDATE Runs SET State='Running' WHERE Id='RUN';",
+                With(
+                    Job,
+                    "INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,JobId,StepPath,Attempt,CallId,Body,State) VALUES('Workflow','wa','s','RUN','j','p',1,'c','{}','Pending');",
                 ),
             ),
-            id: "workflowApproval:wa",
-            kind: "approval",
-            reason: "workflowApproval.pending",
-            clear: Clear::Write("UPDATE ExecutionApprovals SET State='denied' WHERE OwnerKind='workflow' AND Id='wa'"),
+            Id: "workflowApproval:wa",
+            Kind: "Approval",
+            Reason: "WorkflowApproval.Pending",
+            Clear: Clear::Write(
+                "UPDATE ExecutionApprovals SET State='Denied' WHERE OwnerKind='Workflow' AND Id='wa'",
+            ),
         },
         Source {
-            setup: trigger,
-            id: "triggerFire:f",
-            kind: "decision",
-            reason: "triggerFire.missed",
-            clear: Clear::Write("UPDATE TriggerFires SET State='skipped' WHERE Id='f'"),
+            Setup: Trigger,
+            Id: "triggerFire:f",
+            Kind: "Decision",
+            Reason: "TriggerFire.Missed",
+            Clear: Clear::Write("UPDATE TriggerFires SET State='Skipped' WHERE Id='f'"),
         },
         Source {
-            setup: "INSERT INTO SessionCrons(Id,SessionId,IdemKey,Request,State,Recurring,Durable,Fold,ExpiresMs,CreatedMs,TzdbVersion) \
-                    VALUES('cr','s','k','{}','missed',0,1,'{}',0,0,'2026a');",
-            id: "sessionCron:cr",
-            kind: "decision",
-            reason: "sessionCron.missed",
-            clear: Clear::Write("UPDATE SessionCrons SET Decision='skip' WHERE Id='cr'"),
+            Setup: "INSERT INTO SessionCrons(Id,SessionId,IdemKey,Request,State,Recurring,Durable,Fold,ExpiresMs,CreatedMs,TzdbVersion) \
+                    VALUES('cr','s','k','{}','Missed',0,1,'{}',0,0,'2026a');",
+            Id: "sessionCron:cr",
+            Kind: "Decision",
+            Reason: "SessionCron.Missed",
+            Clear: Clear::Write("UPDATE SessionCrons SET Decision='Skip' WHERE Id='cr'"),
         },
         Source {
             // The selection's gateway attempt is beside the point: its rows are left out.
-            setup: "PRAGMA foreign_keys=OFF; UPDATE Runs SET State='running' WHERE Id='RUN';\
+            Setup: "PRAGMA foreign_keys=OFF; UPDATE Runs SET State='Running' WHERE Id='RUN';\
                     INSERT INTO ModelCandidateSelections(AttemptId,Body) VALUES('m','{\"policy\":{\"kind\":\"manual\"}}');\
                     INSERT INTO ModelCandidateRunAnchors(AttemptId,RunId,SourceDigest) VALUES('m','RUN','d');",
-            id: "modelSelection:m",
-            kind: "decision",
-            reason: "modelSelection.pending",
-            clear: Clear::Write(
-                "UPDATE ModelCandidateSelections SET Body=json_set(Body,'$.candidateId','c') WHERE AttemptId='m'",
+            Id: "modelSelection:m",
+            Kind: "Decision",
+            Reason: "ModelSelection.Pending",
+            Clear: Clear::Write(
+                "UPDATE ModelCandidateSelections SET Body=json_set(Body,'$.CandidateId','c') WHERE AttemptId='m'",
             ),
         },
         Source {
-            setup: "UPDATE Runs SET State='reconcileRequired' WHERE Id='RUN';",
-            id: "run:RUN",
-            kind: "reconcile",
-            reason: "run.reconcileRequired",
-            clear: Clear::Write("UPDATE Runs SET State='cancelled' WHERE Id='RUN'"),
+            Setup: "UPDATE Runs SET State='ReconcileRequired' WHERE Id='RUN';",
+            Id: "run:RUN",
+            Kind: "Reconcile",
+            Reason: "Run.ReconcileRequired",
+            Clear: Clear::Write("UPDATE Runs SET State='Cancelled' WHERE Id='RUN'"),
         },
         Source {
-            setup: "UPDATE Runs SET State='interrupted' WHERE Id='RUN';",
-            id: "run:RUN",
-            kind: "interrupted",
-            reason: "run.interrupted",
-            clear: Clear::Write("UPDATE Sessions SET State='closed' WHERE Id='s'"),
+            Setup: "UPDATE Runs SET State='Interrupted' WHERE Id='RUN';",
+            Id: "run:RUN",
+            Kind: "Interrupted",
+            Reason: "Run.Interrupted",
+            Clear: Clear::Write("UPDATE Sessions SET State='Closed' WHERE Id='s'"),
         },
         Source {
-            setup: "UPDATE Runs SET State='failed' WHERE Id='RUN';",
-            id: "run:RUN",
-            kind: "failed",
-            reason: "run.failed",
-            clear: Clear::Seen,
+            Setup: "UPDATE Runs SET State='Failed' WHERE Id='RUN';",
+            Id: "run:RUN",
+            Kind: "Failed",
+            Reason: "Run.Failed",
+            Clear: Clear::Seen,
         },
         Source {
-            setup: "UPDATE Runs SET State='completed' WHERE Id='RUN';",
-            id: "run:RUN",
-            kind: "completed",
-            reason: "run.completed",
-            clear: Clear::Seen,
+            Setup: "UPDATE Runs SET State='Completed' WHERE Id='RUN';",
+            Id: "run:RUN",
+            Kind: "Completed",
+            Reason: "Run.Completed",
+            Clear: Clear::Seen,
         },
         Source {
-            setup: with(
-                agent,
-                "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','reconcileRequired','tool','{}');",
+            Setup: With(
+                Agent,
+                "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','ReconcileRequired','Tool','{}');",
             ),
-            id: "agentExecution:e",
-            kind: "reconcile",
-            reason: "agentExecution.reconcileRequired",
-            clear: Clear::Write("UPDATE AgentExecutions SET State='cancelled' WHERE Id='e'"),
+            Id: "agentExecution:e",
+            Kind: "Reconcile",
+            Reason: "AgentExecution.ReconcileRequired",
+            Clear: Clear::Write("UPDATE AgentExecutions SET State='Cancelled' WHERE Id='e'"),
         },
         Source {
-            setup: with(
-                agent,
-                "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','interrupted','tool','{}');",
+            Setup: With(
+                Agent,
+                "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','Interrupted','Tool','{}');",
             ),
-            id: "agentExecution:e",
-            kind: "interrupted",
-            reason: "agentExecution.interrupted",
-            clear: Clear::Write("UPDATE Sessions SET State='closed' WHERE Id='s'"),
+            Id: "agentExecution:e",
+            Kind: "Interrupted",
+            Reason: "AgentExecution.Interrupted",
+            Clear: Clear::Write("UPDATE Sessions SET State='Closed' WHERE Id='s'"),
         },
         Source {
-            setup: with(
-                agent,
-                "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','failed','tool','{}');",
+            Setup: With(
+                Agent,
+                "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','Failed','Tool','{}');",
             ),
-            id: "agentExecution:e",
-            kind: "failed",
-            reason: "agentExecution.failed",
-            clear: Clear::Seen,
+            Id: "agentExecution:e",
+            Kind: "Failed",
+            Reason: "AgentExecution.Failed",
+            Clear: Clear::Seen,
         },
         Source {
-            setup: with(
-                agent,
-                "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','completed','tool','{}');",
+            Setup: With(
+                Agent,
+                "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','Completed','Tool','{}');",
             ),
-            id: "agentExecution:e",
-            kind: "completed",
-            reason: "agentExecution.completed",
-            clear: Clear::Seen,
+            Id: "agentExecution:e",
+            Kind: "Completed",
+            Reason: "AgentExecution.Completed",
+            Clear: Clear::Seen,
         },
         Source {
-            setup: with(
-                job,
-                "UPDATE Jobs SET State='reconcileRequired' WHERE Id='j';",
+            Setup: With(
+                Job,
+                "UPDATE Jobs SET State='ReconcileRequired' WHERE Id='j';",
             ),
-            id: "job:j",
-            kind: "reconcile",
-            reason: "job.reconcileRequired",
-            clear: Clear::Write("UPDATE Jobs SET State='cancelled' WHERE Id='j'"),
+            Id: "job:j",
+            Kind: "Reconcile",
+            Reason: "Job.ReconcileRequired",
+            Clear: Clear::Write("UPDATE Jobs SET State='Cancelled' WHERE Id='j'"),
         },
         Source {
-            setup: with(job, "UPDATE Jobs SET State='interrupted' WHERE Id='j';"),
-            id: "job:j",
-            kind: "interrupted",
-            reason: "job.interrupted",
-            clear: Clear::Write("UPDATE Sessions SET State='closed' WHERE Id='s'"),
+            Setup: With(Job, "UPDATE Jobs SET State='Interrupted' WHERE Id='j';"),
+            Id: "job:j",
+            Kind: "Interrupted",
+            Reason: "Job.Interrupted",
+            Clear: Clear::Write("UPDATE Sessions SET State='Closed' WHERE Id='s'"),
         },
         Source {
-            setup: with(job, "UPDATE Jobs SET State='failed' WHERE Id='j';"),
-            id: "job:j",
-            kind: "failed",
-            reason: "job.failed",
-            clear: Clear::Seen,
+            Setup: With(Job, "UPDATE Jobs SET State='Failed' WHERE Id='j';"),
+            Id: "job:j",
+            Kind: "Failed",
+            Reason: "Job.Failed",
+            Clear: Clear::Seen,
         },
         Source {
-            setup: with(job, "UPDATE Jobs SET State='completed' WHERE Id='j';"),
-            id: "job:j",
-            kind: "completed",
-            reason: "job.completed",
-            clear: Clear::Seen,
+            Setup: With(Job, "UPDATE Jobs SET State='Completed' WHERE Id='j';"),
+            Id: "job:j",
+            Kind: "Completed",
+            Reason: "Job.Completed",
+            Clear: Clear::Seen,
         },
     ]
 }
 
 #[tokio::test]
-async fn everySourceKindAppearsEqualsARebuildAndClears() {
-    for source in sources() {
-        let fixture = Fixture::new().await;
-        let run = fixture.run.clone();
-        let id = source.id.replace("RUN", &run);
-        fixture.sql(&source.setup.replace("RUN", &run)).await;
-        let listed: Vec<_> = fixture
-            .items("p")
+async fn EverySourceKindAppearsEqualsARebuildAndClears() {
+    for Source in Sources() {
+        let Fixture = Fixture::New().await;
+        let Run = Fixture.Run.clone();
+        let Id = Source.Id.replace("RUN", &Run);
+        Fixture.Sql(&Source.Setup.replace("RUN", &Run)).await;
+        let Listed: Vec<_> = Fixture
+            .Items("p")
             .await
             .into_iter()
-            .filter(|(listed, _, _)| *listed == id)
+            .filter(|(Listed, _, _)| *Listed == Id)
             .collect();
-        assert_eq!(listed, [item(&id, source.kind, source.reason)], "{id}");
+        assert_eq!(Listed, [Item(&Id, Source.Kind, Source.Reason)], "{Id}");
         // A restart rebuilds the projection from durable state; it changes nothing.
-        let before = fixture.items("p").await;
-        let sequence = fixture.store.attentionSequence().await.unwrap();
-        fixture.store.rebuildAttention().await.unwrap();
-        assert_eq!(fixture.items("p").await, before, "{id}");
+        let Before = Fixture.Items("p").await;
+        let Sequence = Fixture.Store.AttentionSequence().await.unwrap();
+        Fixture.Store.RebuildAttention().await.unwrap();
+        assert_eq!(Fixture.Items("p").await, Before, "{Id}");
         assert_eq!(
-            fixture.store.attentionSequence().await.unwrap(),
-            sequence,
-            "{id}"
+            Fixture.Store.AttentionSequence().await.unwrap(),
+            Sequence,
+            "{Id}"
         );
-        match source.clear {
-            Clear::Write(statement) => fixture.sql(&statement.replace("RUN", &run)).await,
+        match Source.Clear {
+            Clear::Write(Statement) => Fixture.Sql(&Statement.replace("RUN", &Run)).await,
             Clear::Seen => {
-                let seen = fixture.store.session("s").await.unwrap().cursor;
-                fixture
-                    .store
-                    .markSessionSeen("p", "s", seen.parse().unwrap())
+                let Seen = Fixture.Store.Session("s").await.unwrap().Cursor;
+                Fixture
+                    .Store
+                    .MarkSessionSeen("p", "s", Seen.parse().unwrap())
                     .await
                     .unwrap();
                 // Another principal still has it.
                 assert!(
-                    fixture
-                        .items("q")
+                    Fixture
+                        .Items("q")
                         .await
                         .iter()
-                        .any(|(listed, _, _)| *listed == id)
+                        .any(|(Listed, _, _)| *Listed == Id)
                 );
             }
         }
         assert!(
-            !fixture
-                .items("p")
+            !Fixture
+                .Items("p")
                 .await
                 .iter()
-                .any(|(listed, _, _)| *listed == id),
-            "{id} clears"
+                .any(|(Listed, _, _)| *Listed == Id),
+            "{Id} clears"
         );
     }
 }
 
 #[tokio::test]
-async fn filingPreservesHistoryAndDeletionRemovesOnlyTheClosedSession() {
-    let fixture = Fixture::new().await;
-    let store = &fixture.store;
-    store
-        .createSession("other", "w", &snapshot(), &SessionTerms::persistent())
+async fn FilingPreservesHistoryAndDeletionRemovesOnlyTheClosedSession() {
+    let Fixture = Fixture::New().await;
+    let Store = &Fixture.Store;
+    Store
+        .CreateSession("other", "w", &Snapshot(), &SessionTerms::Persistent())
         .await
         .unwrap();
-    let before = store.snapshot("s").await.unwrap();
+    let Before = Store.Snapshot("s").await.unwrap();
     assert_eq!(
-        store.fileSession("s", true).await.unwrap().archived,
+        Store.FileSession("s", true).await.unwrap().Archived,
         Some(true)
     );
-    assert_eq!(store.snapshot("s").await.unwrap()["runs"], before["runs"]);
+    assert_eq!(Store.Snapshot("s").await.unwrap()["Runs"], Before["Runs"]);
     assert_eq!(
-        store.deleteSession("s").await.unwrap_err().code,
-        "session.invalidTransition"
+        Store.DeleteSession("s").await.unwrap_err().Code,
+        "Session.InvalidTransition"
     );
     assert_eq!(
-        store.fileSession("s", false).await.unwrap().archived,
+        Store.FileSession("s", false).await.unwrap().Archived,
         Some(false)
     );
-    fixture.sql("UPDATE Runs SET State='completed' WHERE SessionId='s'; UPDATE Sessions SET State='closed' WHERE Id='s';").await;
-    store.deleteSession("s").await.unwrap();
+    Fixture.Sql("UPDATE Runs SET State='Completed' WHERE SessionId='s'; UPDATE Sessions SET State='Closed' WHERE Id='s';").await;
+    Store.DeleteSession("s").await.unwrap();
     assert_eq!(
-        store.snapshot("s").await.unwrap_err().code,
-        "session.notFound"
+        Store.Snapshot("s").await.unwrap_err().Code,
+        "Session.NotFound"
     );
-    assert!(!store.sessionExists("s").await.unwrap());
-    assert!(store.sessionExists("other").await.unwrap());
-    assert!(store.attentionItems("owner").await.unwrap().0.is_empty());
+    assert!(!Store.SessionExists("s").await.unwrap());
+    assert!(Store.SessionExists("other").await.unwrap());
+    assert!(Store.AttentionItems("owner").await.unwrap().0.is_empty());
 }

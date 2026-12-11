@@ -1,95 +1,95 @@
 //! Authenticated transport only; scheduling and ownership remain in the shared Host.
 use super::*;
 
-pub(crate) async fn listTriggers(State(service): State<Arc<Service>>) -> Api<TriggerList> {
-    Ok(Json(service.host.triggers().await?))
+pub(crate) async fn ListTriggers(State(Service): State<Arc<Service>>) -> Api<TriggerList> {
+    Ok(Json(Service.Host.Triggers().await?))
 }
-pub(crate) async fn getTrigger(
-    State(service): State<Arc<Service>>,
-    RoutePath(id): RoutePath<String>,
+pub(crate) async fn GetTrigger(
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
 ) -> Api<TriggerView> {
-    Ok(Json(service.host.trigger(&id).await?))
+    Ok(Json(Service.Host.Trigger(&Id).await?))
 }
-pub(crate) async fn publishTrigger(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    body: Body,
+pub(crate) async fn PublishTrigger(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
 ) -> Api<TriggerView> {
     Ok(Json(
-        service
-            .host
-            .publishTrigger(&caller, &parse(body, "TriggerPublishRequest")?)
+        Service
+            .Host
+            .PublishTrigger(&Caller, &Parse(Body, "TriggerPublishRequest")?)
             .await?,
     ))
 }
-pub(crate) async fn previewTrigger(
-    State(service): State<Arc<Service>>,
-    body: Body,
+pub(crate) async fn PreviewTrigger(
+    State(Service): State<Arc<Service>>,
+    Body: Body,
 ) -> Api<TriggerPreview> {
     Ok(Json(
-        service
-            .host
-            .previewTrigger(&parse(body, "TriggerPreviewRequest")?)
+        Service
+            .Host
+            .PreviewTrigger(&Parse(Body, "TriggerPreviewRequest")?)
             .await?,
     ))
 }
-pub(crate) async fn setTriggerState(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(id): RoutePath<String>,
-    body: Body,
+pub(crate) async fn SetTriggerState(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
+    Body: Body,
 ) -> Api<TriggerView> {
     Ok(Json(
-        service
-            .host
-            .setTriggerState(&caller, &id, &parse(body, "TriggerStateRequest")?)
+        Service
+            .Host
+            .SetTriggerState(&Caller, &Id, &Parse(Body, "TriggerStateRequest")?)
             .await?,
     ))
 }
-pub(crate) async fn deliverTriggerEvent(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(id): RoutePath<String>,
-    body: Body,
+pub(crate) async fn DeliverTriggerEvent(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
+    Body: Body,
 ) -> Api<TriggerFireView> {
     Ok(Json(
-        service
-            .host
-            .deliverTriggerEvent(&caller, &id, &parse(body, "TriggerEventRequest")?)
+        Service
+            .Host
+            .DeliverTriggerEvent(&Caller, &Id, &Parse(Body, "TriggerEventRequest")?)
             .await?,
     ))
 }
-pub(crate) async fn triggerHistory(
-    State(service): State<Arc<Service>>,
-    RoutePath(id): RoutePath<String>,
-    Query(cursor): Query<PageCursor>,
+pub(crate) async fn TriggerHistory(
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
+    Query(Cursor): Query<PageCursor>,
 ) -> Api<TriggerHistory> {
     Ok(Json(
-        service
-            .host
-            .triggerHistory(
-                &id,
-                cursor.before.as_deref().map(decimalCursor).transpose()?,
+        Service
+            .Host
+            .TriggerHistory(
+                &Id,
+                Cursor.Before.as_deref().map(DecimalCursor).transpose()?,
             )
             .await?,
     ))
 }
-pub(crate) async fn triggerFire(
-    State(service): State<Arc<Service>>,
-    RoutePath((id, fire)): RoutePath<(String, String)>,
+pub(crate) async fn TriggerFire(
+    State(Service): State<Arc<Service>>,
+    RoutePath((Id, Fire)): RoutePath<(String, String)>,
 ) -> Api<TriggerFireView> {
-    Ok(Json(service.host.triggerFire(&id, &fire).await?))
+    Ok(Json(Service.Host.TriggerFire(&Id, &Fire).await?))
 }
-pub(crate) async fn decideTriggerFire(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((id, fire)): RoutePath<(String, String)>,
-    body: Body,
+pub(crate) async fn DecideTriggerFire(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Id, Fire)): RoutePath<(String, String)>,
+    Body: Body,
 ) -> Api<TriggerFireView> {
     Ok(Json(
-        service
-            .host
-            .decideTriggerFire(&caller, &id, &fire, &parse(body, "TriggerFireDecision")?)
+        Service
+            .Host
+            .DecideTriggerFire(&Caller, &Id, &Fire, &Parse(Body, "TriggerFireDecision")?)
             .await?,
     ))
 }

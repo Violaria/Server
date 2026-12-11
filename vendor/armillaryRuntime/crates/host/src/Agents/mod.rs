@@ -3,7 +3,7 @@ use ArmillaryCore::Journal;
 mod Api;
 mod Tools;
 pub(crate) use Tools::AgentTools;
-const TOOLS: &[&str] = &[
+const Tools: &[&str] = &[
     "AgentStart",
     "AgentContinue",
     "AgentSend",
@@ -14,22 +14,22 @@ const TOOLS: &[&str] = &[
     "TeamDelete",
 ];
 /// The Agent tools that address a team.
-const TEAM_TOOLS: [&str; 3] = ["TeamCreate", "TeamSend", "TeamDelete"];
+const TeamTools: [&str; 3] = ["TeamCreate", "TeamSend", "TeamDelete"];
 /// Whether `name` is one of the Agent tools.
-pub(crate) fn owns(name: &str) -> bool {
-    TOOLS.contains(&name)
+pub(crate) fn Owns(Name: &str) -> bool {
+    Tools.contains(&Name)
 }
 
 pub(crate) struct OwnedAgent {
-    pub session: String,
-    pub control: Arc<Control>,
+    pub Session: String,
+    pub Control: Arc<Control>,
 }
-fn requireOperatorOrigin(origin: &AgentOrigin) -> Result<()> {
-    if matches!(origin, AgentOrigin::Host(host) if host.kind == "host") {
+fn RequireOperatorOrigin(Origin: &AgentOrigin) -> Result<()> {
+    if matches!(Origin, AgentOrigin::Host(Host) if Host.Kind == "Host") {
         Ok(())
     } else {
-        Err(Fault::new(
-            "agent.invalid",
+        Err(Fault::New(
+            "Agent.Invalid",
             "Operator commands require a Host origin",
         ))
     }
@@ -38,554 +38,547 @@ fn requireOperatorOrigin(origin: &AgentOrigin) -> Result<()> {
 impl Host {
     /// Verify current dependencies against the frozen Session before admission
     /// and again immediately before dispatch/recovery.
-    async fn validateAgentDependencies(&self, session: &str) -> Result<SessionView> {
-        let view = self.store.session(session).await?;
-        let snapshot = self.store.sessionSnapshot(session).await?;
-        self.validateSnapshot(&snapshot)?;
-        self.tools.validateAccess(&snapshot, &view.workspaceId)?;
-        let values = BTreeMap::from([
-            ("sessionId".into(), session.into()),
-            ("workspaceId".into(), view.workspaceId.clone()),
+    async fn ValidateAgentDependencies(&self, Session: &str) -> Result<SessionView> {
+        let View = self.Store.Session(Session).await?;
+        let Snapshot = self.Store.SessionSnapshot(Session).await?;
+        self.ValidateSnapshot(&Snapshot)?;
+        self.Tools.ValidateAccess(&Snapshot, &View.WorkspaceId)?;
+        let Values = BTreeMap::from([
+            ("sessionId".into(), Session.into()),
+            ("workspaceId".into(), View.WorkspaceId.clone()),
         ]);
-        let mut resolved = self.store.resolve(&view.recipe, &values).await?;
-        if let Some(route) = &view.model {
-            crate::Session::choosePrimaryRoute(&mut resolved, route);
-        }
-        self.capabilities.pin(&mut resolved).await?;
-        self.research.pin(&mut resolved)?;
-        self.restoreModelRoutes(&snapshot, &mut resolved).await?;
-        self.pinPlace(&mut resolved, &view.workspaceId).await?;
-        if resolved != snapshot {
-            return Err(Fault::new(
-                "agent.binding",
+        let Resolved = self.Reresolve(&View, &Snapshot, &Values).await?;
+        if Resolved != Snapshot {
+            return Err(Fault::New(
+                "Agent.Binding",
                 "Pinned Agent dependencies or workspace changed",
             ));
         }
-        Ok(view)
+        Ok(View)
     }
-    pub async fn startAgent(
+    pub async fn StartAgent(
         self: &Arc<Self>,
-        caller: &Caller,
-        session: &str,
-        key: &str,
-        request: &AgentStartRequest,
+        Caller: &Caller,
+        Session: &str,
+        Key: &str,
+        Request: &AgentStartRequest,
     ) -> Result<AgentAcceptance> {
-        self.reach(caller, session).await?;
-        if !caller.hasScope(&Scope::SessionsWrite) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        self.Reach(Caller, Session).await?;
+        if !Caller.HasScope(&Scope::SessionsWrite) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Agent admission requires sessions:write",
             ));
         }
-        requireOperatorOrigin(&request.origin)?;
-        self.startAgentFor(
-            session,
-            key,
-            request,
-            Some(caller),
+        RequireOperatorOrigin(&Request.Origin)?;
+        self.StartAgentFor(
+            Session,
+            Key,
+            Request,
+            Some(Caller),
             &CancellationToken::new(),
         )
         .await
     }
     /// `caller` ends the foreground wait only; the accepted execution continues.
-    pub(crate) async fn startAgentFor(
+    pub(crate) async fn StartAgentFor(
         self: &Arc<Self>,
-        session: &str,
-        key: &str,
-        request: &AgentStartRequest,
-        operator: Option<&Caller>,
-        caller: &CancellationToken,
+        Session: &str,
+        Key: &str,
+        Request: &AgentStartRequest,
+        Operator: Option<&Caller>,
+        Caller: &CancellationToken,
     ) -> Result<AgentAcceptance> {
-        let receipt = {
-            let _command = self.sessions.lock(session).await;
-            if self.store.acceptedAgent(session, key).await?.is_none() {
-                if self.shutdown.is_cancelled() {
-                    return Err(Fault::new("server.stopping", "Host is stopping"));
+        let Receipt = {
+            let _Command = self.Sessions.Lock(Session).await;
+            if self.Store.AcceptedAgent(Session, Key).await?.is_none() {
+                if self.Shutdown.is_cancelled() {
+                    return Err(Fault::New("Server.Stopping", "Host is stopping"));
                 }
-                self.validateAgentDependencies(session).await?;
+                self.ValidateAgentDependencies(Session).await?;
             }
-            self.store
-                .acceptAgentFrom(session, key, request, operator)
+            self.Store
+                .AcceptAgentFrom(Session, Key, Request, Operator)
                 .await?
         };
-        self.scheduleAgents().await?;
-        self.waitAgentFor(
-            session,
-            &receipt.agentId,
-            &receipt.executionId,
-            waitMs(&request.mode, request.waitMs),
-            caller,
+        self.ScheduleAgents().await?;
+        self.WaitAgentFor(
+            Session,
+            &Receipt.AgentId,
+            &Receipt.ExecutionId,
+            WaitMs(&Request.Mode, Request.WaitMs),
+            Caller,
         )
         .await?;
-        Ok(receipt)
+        Ok(Receipt)
     }
-    pub async fn continueAgent(
+    pub async fn ContinueAgent(
         self: &Arc<Self>,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        key: &str,
-        request: &AgentContinueRequest,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Key: &str,
+        Request: &AgentContinueRequest,
     ) -> Result<AgentAcceptance> {
-        self.reach(caller, session).await?;
-        if !caller.hasScope(&Scope::SessionsWrite) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        self.Reach(Caller, Session).await?;
+        if !Caller.HasScope(&Scope::SessionsWrite) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Agent admission requires sessions:write",
             ));
         }
-        requireOperatorOrigin(&request.origin)?;
-        self.continueAgentFor(
-            session,
-            agent,
-            key,
-            request,
-            Some(caller),
+        RequireOperatorOrigin(&Request.Origin)?;
+        self.ContinueAgentFor(
+            Session,
+            Agent,
+            Key,
+            Request,
+            Some(Caller),
             &CancellationToken::new(),
         )
         .await
     }
-    pub(crate) async fn continueAgentFor(
+    pub(crate) async fn ContinueAgentFor(
         self: &Arc<Self>,
-        session: &str,
-        agent: &str,
-        key: &str,
-        request: &AgentContinueRequest,
-        operator: Option<&Caller>,
-        caller: &CancellationToken,
+        Session: &str,
+        Agent: &str,
+        Key: &str,
+        Request: &AgentContinueRequest,
+        Operator: Option<&Caller>,
+        Caller: &CancellationToken,
     ) -> Result<AgentAcceptance> {
-        let receipt = {
-            let _command = self.sessions.lock(session).await;
-            if self.store.acceptedAgent(session, key).await?.is_none() {
-                if self.shutdown.is_cancelled() {
-                    return Err(Fault::new("server.stopping", "Host is stopping"));
+        let Receipt = {
+            let _Command = self.Sessions.Lock(Session).await;
+            if self.Store.AcceptedAgent(Session, Key).await?.is_none() {
+                if self.Shutdown.is_cancelled() {
+                    return Err(Fault::New("Server.Stopping", "Host is stopping"));
                 }
-                self.validateAgentDependencies(session).await?;
+                self.ValidateAgentDependencies(Session).await?;
             }
-            self.store
-                .continueAgentFrom(session, agent, key, request, operator)
+            self.Store
+                .ContinueAgentFrom(Session, Agent, Key, Request, Operator)
                 .await?
         };
-        self.scheduleAgents().await?;
-        self.waitAgentFor(
-            session,
-            agent,
-            &receipt.executionId,
-            waitMs(&request.mode, request.waitMs),
-            caller,
+        self.ScheduleAgents().await?;
+        self.WaitAgentFor(
+            Session,
+            Agent,
+            &Receipt.ExecutionId,
+            WaitMs(&Request.Mode, Request.WaitMs),
+            Caller,
         )
         .await?;
-        Ok(receipt)
+        Ok(Receipt)
     }
-    pub async fn waitAgent(
+    pub async fn WaitAgent(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        milliseconds: u64,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Milliseconds: u64,
     ) -> Result<AgentExecution> {
-        self.reach(caller, session).await?;
-        self.waitAgentFor(
-            session,
-            agent,
-            execution,
-            milliseconds,
+        self.Reach(Caller, Session).await?;
+        self.WaitAgentFor(
+            Session,
+            Agent,
+            Execution,
+            Milliseconds,
             &CancellationToken::new(),
         )
         .await
     }
     /// Returns the execution as it stands when it settles, the wait elapses, or
     /// the waiting `caller` is cancelled. The wait never owns the execution.
-    pub(crate) async fn waitAgentFor(
+    pub(crate) async fn WaitAgentFor(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        milliseconds: u64,
-        caller: &CancellationToken,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Milliseconds: u64,
+        Caller: &CancellationToken,
     ) -> Result<AgentExecution> {
-        if milliseconds > crate::Limits::AGENT_WAIT_MS {
-            return Err(Fault::new(
-                "agent.invalid",
+        if Milliseconds > crate::Limits::AgentWaitMs {
+            return Err(Fault::New(
+                "Agent.Invalid",
                 format!(
                     "Wait must be at most {} milliseconds",
-                    crate::Limits::AGENT_WAIT_MS
+                    crate::Limits::AgentWaitMs
                 ),
             ));
         }
-        let end = tokio::time::Instant::now() + Duration::from_millis(milliseconds);
+        let End = tokio::time::Instant::now() + Duration::from_millis(Milliseconds);
         // Subscribed before the first read: a change in between completes the wait.
-        let mut executions = self.store.subscribe(Topic::AgentExecutions).await?;
+        let mut Executions = self.Store.Subscribe(Topic::AgentExecutions).await?;
         loop {
-            let view = self.store.agentExecution(session, agent, execution).await?;
+            let View = self.Store.AgentExecution(Session, Agent, Execution).await?;
             if !matches!(
-                view.state,
+                View.State,
                 AgentExecutionState::Queued
                     | AgentExecutionState::Running
                     | AgentExecutionState::WaitingApproval
                     | AgentExecutionState::Paused
-            ) || tokio::time::Instant::now() >= end
-                || self.shutdown.is_cancelled()
-                || caller.is_cancelled()
+            ) || tokio::time::Instant::now() >= End
+                || self.Shutdown.is_cancelled()
+                || Caller.is_cancelled()
             {
-                return Ok(view);
+                return Ok(View);
             }
             tokio::select! {
-                _ = executions.changed() => {}
-                _ = tokio::time::sleep_until(end) => {}
-                _ = caller.cancelled() => {}
-                _ = self.shutdown.cancelled() => {}
+                _ = Executions.Changed() => {}
+                _ = tokio::time::sleep_until(End) => {}
+                _ = Caller.cancelled() => {}
+                _ = self.Shutdown.cancelled() => {}
             }
         }
     }
-    pub async fn recoverAgent(
+    pub async fn RecoverAgent(
         self: &Arc<Self>,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        key: &str,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Key: &str,
     ) -> Result<AgentExecution> {
-        self.reach(caller, session).await?;
-        if let Some(view) = self
-            .store
-            .lookupAgentRecovery(session, agent, execution, key)
+        self.Reach(Caller, Session).await?;
+        if let Some(View) = self
+            .Store
+            .LookupAgentRecovery(Session, Agent, Execution, Key)
             .await?
         {
-            return Ok(view);
+            return Ok(View);
         }
-        let view = {
-            let _command = self.sessions.lock(session).await;
-            if self.shutdown.is_cancelled() {
-                return Err(Fault::new("server.stopping", "Host is stopping"));
+        let View = {
+            let _Command = self.Sessions.Lock(Session).await;
+            if self.Shutdown.is_cancelled() {
+                return Err(Fault::New("Server.Stopping", "Host is stopping"));
             }
-            self.validateAgentDependencies(session).await?;
-            self.store
-                .recoverAgentExecution(session, agent, execution, key)
+            self.ValidateAgentDependencies(Session).await?;
+            self.Store
+                .RecoverAgentExecution(Session, Agent, Execution, Key)
                 .await?
         };
-        self.scheduleAgents().await?;
-        Ok(view)
+        self.ScheduleAgents().await?;
+        Ok(View)
     }
-    pub async fn sendAgentMessage(
+    pub async fn SendAgentMessage(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        key: &str,
-        request: &AgentMessageRequest,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Key: &str,
+        Request: &AgentMessageRequest,
     ) -> Result<AgentInboxMessage> {
-        self.reach(caller, session).await?;
-        self.store
-            .sendAgentMessage(
-                session,
-                agent,
-                key,
+        self.Reach(Caller, Session).await?;
+        self.Store
+            .SendAgentMessage(
+                Session,
+                Agent,
+                Key,
                 &AgentOrigin::Host(AgentHostOrigin {
-                    kind: "host".into(),
+                    Kind: "Host".into(),
                 }),
-                request,
+                Request,
             )
             .await
     }
-    pub async fn stopAgent(
+    pub async fn StopAgent(
         &self,
-        caller: &Caller,
-        session: &str,
-        agent: &str,
-        key: &str,
+        Caller: &Caller,
+        Session: &str,
+        Agent: &str,
+        Key: &str,
     ) -> Result<AgentView> {
-        self.reach(caller, session).await?;
-        let _command = self.sessions.lock(session).await;
-        let ids = self.store.requestAgentStop(session, agent, key).await?;
-        self.stopAgentIds(session, &ids).await?;
-        self.store.agent(session, agent).await
+        self.Reach(Caller, Session).await?;
+        let _Command = self.Sessions.Lock(Session).await;
+        let Ids = self.Store.RequestAgentStop(Session, Agent, Key).await?;
+        self.StopAgentIds(Session, &Ids).await?;
+        self.Store.Agent(Session, Agent).await
     }
-    pub(crate) async fn stopAgentIds(&self, session: &str, ids: &[String]) -> Result<()> {
-        let controls = self.agentControls.lock().await;
-        for id in ids {
-            if let Some(owned) = controls.get(id) {
-                owned.control.cancel.cancel();
+    pub(crate) async fn StopAgentIds(&self, Session: &str, Ids: &[String]) -> Result<()> {
+        let Controls = self.AgentControls.lock().await;
+        for Id in Ids {
+            if let Some(Owned) = Controls.get(Id) {
+                Owned.Control.Cancel.cancel();
             } else {
                 // No owned worker can publish a later result. Fence/settle idle
                 // queued/interrupted executions, preserving unknown effects.
-                let view = self
-                    .store
-                    .agents(session)
+                let View = self
+                    .Store
+                    .Agents(Session)
                     .await?
-                    .items
+                    .Items
                     .into_iter()
-                    .find_map(|agent| agent.execution.filter(|execution| &execution.id == id));
-                if let Some(view) = view {
-                    let journal = self
-                        .store
-                        .agentJournal(session, &view.agentId, id, CancellationToken::new())
+                    .find_map(|Agent| Agent.Execution.filter(|Execution| &Execution.Id == Id));
+                if let Some(View) = View {
+                    let Journal = self
+                        .Store
+                        .AgentJournal(Session, &View.AgentId, Id, CancellationToken::new())
                         .await?;
-                    journal
-                        .finishExecution(AgentExecutionState::Cancelled, None)
+                    Journal
+                        .FinishExecution(AgentExecutionState::Cancelled, None)
                         .await?;
                 }
             }
         }
         Ok(())
     }
-    pub(crate) fn startAgentDispatch(self: &Arc<Self>) {
-        let host = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        let store = self.store.clone();
-        let wake = self.agentWake.clone();
-        let retry = crate::WakeTimers::period(self.config.intervals.scanRetryMs);
-        self.tasks.spawn(async move {
+    pub(crate) fn StartAgentDispatch(self: &Arc<Self>) {
+        let Host = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        let Store = self.Store.clone();
+        let Wake = self.AgentWake.clone();
+        let Retry = crate::WakeTimers::Period(self.Config.Intervals.ScanRetryMs);
+        self.Tasks.spawn(async move {
             // Subscribed before the first scan: an execution queued in between
             // completes the wait below.
-            let mut queued = match store.subscribe(Topic::AgentExecutions).await {
-                Ok(queued) => queued,
-                Err(error) => {
-                    eprintln!("Agent scheduler: {}", error.code);
+            let mut Queued = match Store.Subscribe(Topic::AgentExecutions).await {
+                Ok(Queued) => Queued,
+                Err(Error) => {
+                    eprintln!("Agent scheduler: {}", Error.Code);
                     return;
                 }
             };
             loop {
-                let Some(host) = host.upgrade() else {
+                let Some(Host) = Host.upgrade() else {
                     break;
                 };
-                let scanned = host.scheduleAgents().await;
-                drop(host);
-                if let Err(error) = &scanned {
-                    eprintln!("Agent scheduler: {}", error.code);
+                let Scanned = Host.ScheduleAgents().await;
+                drop(Host);
+                if let Err(Error) = &Scanned {
+                    eprintln!("Agent scheduler: {}", Error.Code);
                 }
                 tokio::select! {
-                    _ = shutdown.cancelled() => break,
-                    _ = queued.changed() => {}
-                    _ = wake.notified() => {}
+                    _ = Shutdown.cancelled() => break,
+                    _ = Queued.Changed() => {}
+                    _ = Wake.notified() => {}
                     // A failed scan left queued work behind that no change announces.
-                    _ = tokio::time::sleep(retry), if scanned.is_err() => {}
+                    _ = tokio::time::sleep(Retry), if Scanned.is_err() => {}
                 }
             }
         });
     }
-    async fn scheduleAgents(self: &Arc<Self>) -> Result<()> {
+    async fn ScheduleAgents(self: &Arc<Self>) -> Result<()> {
         // No Session's commands wait for the scan; each execution is admitted
         // under its own Session's lock.
-        if self.shutdown.is_cancelled() {
+        if self.Shutdown.is_cancelled() {
             return Ok(());
         }
         // Each execution is admitted alone: an unreadable or failing record
         // leaves the rest of the queue schedulable. The scan reports the last
         // fault so that its caller looks again.
-        let mut outcome = Ok(());
-        for row in self.store.queuedAgents().await? {
-            let admitted = match row.record {
-                Ok(view) => self.scheduleAgent(view).await,
-                Err(error) => Err(error),
+        let mut Outcome = Ok(());
+        for Row in self.Store.QueuedAgents().await? {
+            let Admitted = match Row.Record {
+                Ok(View) => self.ScheduleAgent(View).await,
+                Err(Error) => Err(Error),
             };
-            if let Err(error) = admitted {
-                eprintln!("Agent {} scheduling failed: {}", row.key, error.code);
-                outcome = Err(error);
+            if let Err(Error) = Admitted {
+                eprintln!("Agent {} scheduling failed: {}", Row.Key, Error.Code);
+                Outcome = Err(Error);
             }
         }
-        outcome
+        Outcome
     }
-    async fn scheduleAgent(self: &Arc<Self>, view: AgentExecution) -> Result<()> {
-        let _command = self.sessions.lock(&view.sessionId).await;
-        if self.shutdown.is_cancelled() {
+    async fn ScheduleAgent(self: &Arc<Self>, View: AgentExecution) -> Result<()> {
+        let _Command = self.Sessions.Lock(&View.SessionId).await;
+        if self.Shutdown.is_cancelled() {
             return Ok(());
         }
-        let session = self.store.session(&view.sessionId).await?;
-        if matches!(session.state, SessionState::Paused | SessionState::Pausing)
-            && !self.store.hasParkedAgentTurn(&view.id).await?
+        let Session = self.Store.Session(&View.SessionId).await?;
+        if matches!(Session.State, SessionState::Paused | SessionState::Pausing)
+            && !self.Store.HasParkedAgentTurn(&View.Id).await?
         {
             return Ok(());
         }
-        let mut controls = self.agentControls.lock().await;
-        if controls.contains_key(&view.id) {
+        let mut Controls = self.AgentControls.lock().await;
+        if Controls.contains_key(&View.Id) {
             return Ok(());
         }
-        let control = Arc::new(Control::default());
-        let validation = async {
-            self.validateAgentDependencies(&view.sessionId).await?;
-            self.store
-                .claimAgentExecution(&view.sessionId, &view.agentId, &view.id)
+        let Control = Arc::new(Control::default());
+        let Validation = async {
+            self.ValidateAgentDependencies(&View.SessionId).await?;
+            self.Store
+                .ClaimAgentExecution(&View.SessionId, &View.AgentId, &View.Id)
                 .await
         }
         .await;
-        match validation {
+        match Validation {
             Ok(_) => {}
             // A storage fault decides nothing about the execution: it stays queued.
-            Err(error) if crate::Supervision::storageFault(&error) => return Err(error),
-            Err(error) => {
-                let journal = self
-                    .store
-                    .agentJournal(
-                        &view.sessionId,
-                        &view.agentId,
-                        &view.id,
-                        control.cancel.clone(),
+            Err(Error) if crate::Supervision::StorageFault(&Error) => return Err(Error),
+            Err(Error) => {
+                let Journal = self
+                    .Store
+                    .AgentJournal(
+                        &View.SessionId,
+                        &View.AgentId,
+                        &View.Id,
+                        Control.Cancel.clone(),
                     )
                     .await?;
-                journal
-                    .finishExecution(AgentExecutionState::Failed, Some(&error))
+                Journal
+                    .FinishExecution(AgentExecutionState::Failed, Some(&Error))
                     .await?;
                 return Ok(());
             }
         }
-        controls.insert(
-            view.id.clone(),
+        Controls.insert(
+            View.Id.clone(),
             OwnedAgent {
-                session: view.sessionId.clone(),
-                control: control.clone(),
+                Session: View.SessionId.clone(),
+                Control: Control.clone(),
             },
         );
-        drop(controls);
-        let worker = self.clone();
-        let host = self.clone();
-        let (ownedView, ownedControl) = (view.clone(), control.clone());
-        crate::Supervision::supervise(
-            &self.tasks,
-            async move { worker.driveAgent(&ownedView, &ownedControl).await },
-            move |exit| async move {
-                host.settleAgent(&view, &control, exit.and_then(|result| result))
+        drop(Controls);
+        let Worker = self.clone();
+        let Host = self.clone();
+        let (OwnedView, OwnedControl) = (View.clone(), Control.clone());
+        crate::Supervision::Supervise(
+            &self.Tasks,
+            async move { Worker.DriveAgent(&OwnedView, &OwnedControl).await },
+            move |Exit| async move {
+                Host.SettleAgent(&View, &Control, Exit.and_then(|Result| Result))
                     .await;
             },
         );
         Ok(())
     }
     /// Runs one claimed execution until its journal accepts a final state.
-    async fn driveAgent(&self, view: &AgentExecution, control: &Arc<Control>) -> Result<()> {
-        let journal = self
-            .store
-            .agentJournal(
-                &view.sessionId,
-                &view.agentId,
-                &view.id,
-                control.cancel.clone(),
+    async fn DriveAgent(&self, View: &AgentExecution, Control: &Arc<Control>) -> Result<()> {
+        let Journal = self
+            .Store
+            .AgentJournal(
+                &View.SessionId,
+                &View.AgentId,
+                &View.Id,
+                Control.Cancel.clone(),
             )
             .await?;
-        let mut snapshot = self
-            .store
-            .agentExecutionSnapshot(&view.sessionId, &view.agentId, &view.id)
+        let mut Snapshot = self
+            .Store
+            .AgentExecutionSnapshot(&View.SessionId, &View.AgentId, &View.Id)
             .await?;
-        self.describePlace(&mut snapshot).await?;
-        let owner = self.store.session(&view.sessionId).await?;
-        let context = SessionContext {
-            worktreeId: owner.worktree.as_ref().map(|worktree| worktree.id.clone()),
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            modelControls: None,
-            sessionId: view.sessionId.clone(),
-            runId: view.id.clone(),
-            workspaceId: owner.workspaceId,
-            snapshot,
-            control: control.clone(),
+        self.DescribePlace(&mut Snapshot).await?;
+        let Owner = self.Store.Session(&View.SessionId).await?;
+        let Context = SessionContext {
+            WorktreeId: Owner.Worktree.as_ref().map(|Worktree| Worktree.Id.clone()),
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            ModelControls: None,
+            SessionId: View.SessionId.clone(),
+            RunId: View.Id.clone(),
+            WorkspaceId: Owner.WorkspaceId,
+            Snapshot,
+            Control: Control.clone(),
         };
-        let runtime = Runtime {
-            model: self.inference.clone(),
-            tools: Arc::new(self.tools.scoped(&view.id)),
-            hooks: crate::Hooks::ScopedHooks::agents(self.hooks.clone()),
+        let Runtime = Runtime {
+            Model: self.Inference.clone(),
+            Tools: Arc::new(self.Tools.Scoped(&View.Id)),
+            Hooks: crate::Hooks::ScopedHooks::Agents(self.Hooks.clone()),
         };
-        let deadline = journal.budgetState().await?.deadline()?;
+        let Deadline = Journal.BudgetState().await?.Deadline()?;
         loop {
-            let execution =
-                runtime.runAgent(&context, journal.as_ref(), view.budget.maxTokensPerTurn);
-            tokio::pin!(execution);
-            let ended = tokio::select! {
+            let Execution =
+                Runtime.RunAgent(&Context, Journal.as_ref(), View.Budget.MaxTokensPerTurn);
+            tokio::pin!(Execution);
+            let Ended = tokio::select! {
                 biased;
-                _ = control.cancel.cancelled() => {
-                    Err(Fault::new("run.cancelled", "Agent execution cancelled"))
+                _ = Control.Cancel.cancelled() => {
+                    Err(Fault::New("Run.Cancelled", "Agent execution cancelled"))
                 }
-                _ = tokio::time::sleep_until(deadline) => {
-                    Err(Fault::new("budget.timeout", "Agent execution deadline expired"))
+                _ = tokio::time::sleep_until(Deadline) => {
+                    Err(Fault::New("Budget.Timeout", "Agent execution deadline expired"))
                 }
-                result = &mut execution => Ok(result),
+                Result = &mut Execution => Ok(Result),
             };
-            let result = match ended {
-                Ok(result) => result,
-                Err(fault) => {
-                    control.cancel.cancel();
+            let Result = match Ended {
+                Ok(Result) => Result,
+                Err(Fault) => {
+                    Control.Cancel.cancel();
                     // The fault is the outcome; calls in flight record their own results.
-                    let _ = tokio::time::timeout(ArmillaryCore::TOOL_SETTLEMENT, execution).await;
-                    Err(fault)
+                    let _ = tokio::time::timeout(ArmillaryCore::ToolSettlement, Execution).await;
+                    Err(Fault)
                 }
             };
-            let state = if control.stopping.load(std::sync::atomic::Ordering::SeqCst) {
+            let State = if Control.Stopping.load(std::sync::atomic::Ordering::SeqCst) {
                 AgentExecutionState::Interrupted
-            } else if result
+            } else if Result
                 .as_ref()
-                .is_err_and(|error| error.code == "budget.timeout")
+                .is_err_and(|Error| Error.Code == "Budget.Timeout")
             {
                 AgentExecutionState::Failed
-            } else if control.cancel.is_cancelled() {
+            } else if Control.Cancel.is_cancelled() {
                 AgentExecutionState::Cancelled
-            } else if result.is_ok() {
+            } else if Result.is_ok() {
                 AgentExecutionState::Completed
             } else {
                 AgentExecutionState::Failed
             };
-            match journal.finishExecution(state, result.as_ref().err()).await {
-                Err(error) if error.code == "agent.inputPending" => continue,
-                result => break result.map(|_| ()),
+            match Journal.FinishExecution(State, Result.as_ref().err()).await {
+                Err(Error) if Error.Code == "Agent.InputPending" => continue,
+                Result => break Result.map(|_| ()),
             }
         }
     }
     /// The Agent task has ended. An execution still recorded as running has no
     /// worker any more and is failed here before its control is released.
-    async fn settleAgent(&self, view: &AgentExecution, control: &Arc<Control>, result: Result<()>) {
-        if let Err(error) = result {
-            eprintln!("Agent {} ended: {}", view.id, error.code);
+    async fn SettleAgent(&self, View: &AgentExecution, Control: &Arc<Control>, Result: Result<()>) {
+        if let Err(Error) = Result {
+            eprintln!("Agent {} ended: {}", View.Id, Error.Code);
             if self
-                .store
-                .agentExecution(&view.sessionId, &view.agentId, &view.id)
+                .Store
+                .AgentExecution(&View.SessionId, &View.AgentId, &View.Id)
                 .await
-                .is_ok_and(|execution| execution.state == AgentExecutionState::Running)
-                && let Ok(journal) = self
-                    .store
-                    .agentJournal(
-                        &view.sessionId,
-                        &view.agentId,
-                        &view.id,
-                        control.cancel.clone(),
+                .is_ok_and(|Execution| Execution.State == AgentExecutionState::Running)
+                && let Ok(Journal) = self
+                    .Store
+                    .AgentJournal(
+                        &View.SessionId,
+                        &View.AgentId,
+                        &View.Id,
+                        Control.Cancel.clone(),
                     )
                     .await
             {
-                crate::Supervision::settled(
+                crate::Supervision::Settled(
                     "Failing an abandoned Agent execution",
-                    journal
-                        .finishExecution(AgentExecutionState::Failed, Some(&error))
+                    Journal
+                        .FinishExecution(AgentExecutionState::Failed, Some(&Error))
                         .await,
                 );
             }
         }
         // Parent success leaves background children alive; all other normal exits
         // stop descendants. Host shutdown instead leaves explicit recovery records.
-        if !self.shutdown.is_cancelled()
+        if !self.Shutdown.is_cancelled()
             && self
-                .store
-                .agentExecution(&view.sessionId, &view.agentId, &view.id)
+                .Store
+                .AgentExecution(&View.SessionId, &View.AgentId, &View.Id)
                 .await
-                .is_ok_and(|execution| execution.state != AgentExecutionState::Completed)
-            && let Ok(ids) = self
-                .store
-                .stopOriginAgents(&view.sessionId, "execution", &view.id)
+                .is_ok_and(|Execution| Execution.State != AgentExecutionState::Completed)
+            && let Ok(Ids) = self
+                .Store
+                .StopOriginAgents(&View.SessionId, "Execution", &View.Id)
                 .await
         {
-            crate::Supervision::settled(
+            crate::Supervision::Settled(
                 "Stopping descendants of an ended Agent",
-                self.stopAgentIds(&view.sessionId, &ids).await,
+                self.StopAgentIds(&View.SessionId, &Ids).await,
             );
         }
-        self.agentControls.lock().await.remove(&view.id);
-        crate::Supervision::settled(
+        self.AgentControls.lock().await.remove(&View.Id);
+        crate::Supervision::Settled(
             "Settling the Session",
-            self.store.settleSession(&view.sessionId).await,
+            self.Store.SettleSession(&View.SessionId).await,
         );
     }
 }
 /// How long a start waits for its Agent: the requested time, else the
 /// foreground default, else not at all.
-fn waitMs(mode: &AgentMode, requested: Option<u64>) -> u64 {
-    requested.unwrap_or(if *mode == AgentMode::Foreground {
-        crate::Limits::AGENT_WAIT_MS
+fn WaitMs(Mode: &AgentMode, Requested: Option<u64>) -> u64 {
+    Requested.unwrap_or(if *Mode == AgentMode::Foreground {
+        crate::Limits::AgentWaitMs
     } else {
         0
     })

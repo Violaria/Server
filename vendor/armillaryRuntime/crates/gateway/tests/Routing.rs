@@ -4,305 +4,305 @@ use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
 use serde_json::{Value, json};
 
-fn snapshot(strategy: &str) -> GatewayRouteSnapshot {
-    let policy = json!({"id":"local","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16});
-    let mut candidates = Vec::new();
-    let mut targets = Vec::new();
-    for (id, weight, priority) in [("a", 2, 1), ("b", 1, 0)] {
-        let reference = json!({"id":id,"revision":1});
-        let binding = json!({"id":id,"revision":1,"instance":reference,"providerModel":"same-model","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{"native_extension":{"opaque":true}},"recipe":{"version":"1","profile":"agent"}});
-        let instance = json!({"id":id,"revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:8000","secretRef":id,"resourceGroup":"shared-gpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}});
-        candidates.push(json!({"id":id,"target":{"kind":"model","reference":reference},"weight":weight,"priority":priority}));
-        targets.push(json!({"id":id,"kind":"model","model":{"binding":binding,"instance":instance},"driverDigest":"a".repeat(64),"instancePolicy":{"id":id,"revision":1,"instance":reference,"enabled":true}}));
+fn Snapshot(Strategy: &str) -> GatewayRouteSnapshot {
+    let Policy = json!({"Id":"local","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":1000,"MaxQueued":16});
+    let mut Candidates = Vec::new();
+    let mut Targets = Vec::new();
+    for (Id, Weight, Priority) in [("a", 2, 1), ("b", 1, 0)] {
+        let Reference = json!({"Id":Id,"Revision":1});
+        let Binding = json!({"Id":Id,"Revision":1,"Instance":Reference,"ProviderModel":"same-model","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{"native_extension":{"opaque":true}},"Recipe":{"Version":"1","Profile":"Agent"}});
+        let Instance = json!({"Id":Id,"Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:8000","SecretRef":Id,"ResourceGroup":"shared-gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}});
+        Candidates.push(json!({"Id":Id,"Target":{"Kind":"Model","Reference":Reference},"Weight":Weight,"Priority":Priority}));
+        Targets.push(json!({"Id":Id,"Kind":"Model","Model":{"Binding":Binding,"Instance":Instance},"DriverDigest":"a".repeat(64),"InstancePolicy":{"Id":Id,"Revision":1,"Instance":Reference,"Enabled":true}}));
     }
-    serde_json::from_value(json!({"route":{"id":"main","revision":1,"enabled":true,"aliases":["brain"],"strategy":strategy,"policy":{"id":"local","revision":1},"requirements":{"capabilities":["chat"],"profiles":[],"continuationFormats":[]},"candidates":candidates},"policy":policy,"targets":targets})).unwrap()
+    serde_json::from_value(json!({"Route":{"Id":"main","Revision":1,"Enabled":true,"Aliases":["brain"],"Strategy":Strategy,"Policy":{"Id":"local","Revision":1},"Requirements":{"Capabilities":["Chat"],"Profiles":[],"ContinuationFormats":[]},"Candidates":Candidates},"Policy":Policy,"Targets":Targets})).unwrap()
 }
 
-fn admissions() -> Vec<CandidateAdmission> {
+fn Admissions() -> Vec<CandidateAdmission> {
     ["a", "b"]
         .into_iter()
-        .map(|id| CandidateAdmission {
-            id: id.into(),
-            rejection: None,
+        .map(|Id| CandidateAdmission {
+            Id: Id.into(),
+            Rejection: None,
         })
         .collect()
 }
-fn select(
-    snapshot: &GatewayRouteSnapshot,
-    ordinal: u64,
-    admissions: &[CandidateAdmission],
+fn Select(
+    Snapshot: &GatewayRouteSnapshot,
+    Ordinal: u64,
+    Admissions: &[CandidateAdmission],
 ) -> ArmillaryCore::Result<GatewayRouteDecision> {
-    selectTarget(
-        snapshot,
-        admissions,
+    SelectTarget(
+        Snapshot,
+        Admissions,
         DecisionContext {
-            callId: "call",
-            attemptId: "attempt",
-            consumer: "main",
-            ordinal,
-            nowUnixMs: 1000,
+            CallId: "Call",
+            AttemptId: "attempt",
+            Consumer: "main",
+            Ordinal,
+            NowUnixMs: 1000,
         },
     )
 }
 
 #[test]
-fn priorityRoundRobinAndWeightingAreDeterministicNotRetries() {
-    let admissions = admissions();
+fn PriorityRoundRobinAndWeightingAreDeterministicNotRetries() {
+    let Admissions = Admissions();
     assert_eq!(
-        select(&snapshot("priority"), 0, &admissions)
+        Select(&Snapshot("Priority"), 0, &Admissions)
             .unwrap()
-            .target
-            .instance
-            .id,
+            .Target
+            .Instance
+            .Id,
         "b"
     );
-    let round = snapshot("roundRobin");
+    let Round = Snapshot("RoundRobin");
     assert_eq!(
         (0..4)
-            .map(|index| select(&round, index, &admissions)
+            .map(|Index| Select(&Round, Index, &Admissions)
                 .unwrap()
-                .target
-                .instance
-                .id)
+                .Target
+                .Instance
+                .Id)
             .collect::<Vec<_>>(),
         ["a", "b", "a", "b"]
     );
-    let weighted = snapshot("weighted");
+    let Weighted = Snapshot("Weighted");
     assert_eq!(
         (0..6)
-            .map(|index| select(&weighted, index, &admissions)
+            .map(|Index| Select(&Weighted, Index, &Admissions)
                 .unwrap()
-                .target
-                .instance
-                .id)
+                .Target
+                .Instance
+                .Id)
             .collect::<Vec<_>>(),
         ["a", "a", "b", "a", "a", "b"]
     );
     assert_eq!(
-        select(&weighted, 9007199254740991, &admissions).unwrap(),
-        select(&weighted, 9007199254740991, &admissions).unwrap()
+        Select(&Weighted, 9007199254740991, &Admissions).unwrap(),
+        Select(&Weighted, 9007199254740991, &Admissions).unwrap()
     );
-    assert_eq!(weighted.policy.retry.maxAttempts, 1);
+    assert_eq!(Weighted.Policy.Retry.MaxAttempts, 1);
 }
 
 #[test]
-fn candidateRefusalsDoNotCreateAnUnlistedFallback() {
-    let mut snapshot = snapshot("priority");
-    let mut admissions = admissions();
-    admissions[1].rejection = Some(GatewayRejection::Continuation);
-    let decision = select(&snapshot, 0, &admissions).unwrap();
-    assert_eq!(decision.target.instance.id, "a");
+fn CandidateRefusalsDoNotCreateAnUnlistedFallback() {
+    let mut Snapshot = Snapshot("Priority");
+    let mut Admissions = Admissions();
+    Admissions[1].Rejection = Some(GatewayRejection::Continuation);
+    let Decision = Select(&Snapshot, 0, &Admissions).unwrap();
+    assert_eq!(Decision.Target.Instance.Id, "a");
     assert_eq!(
-        decision.candidates[1].reason,
+        Decision.Candidates[1].Reason,
         Some(GatewayRejection::Continuation)
     );
-    if let GatewayFrozenTarget::Model(target) = &mut snapshot.targets[0] {
-        target.instancePolicy.enabled = false;
+    if let GatewayFrozenTarget::Model(Target) = &mut Snapshot.Targets[0] {
+        Target.InstancePolicy.Enabled = false;
     }
-    let error = select(&snapshot, 0, &admissions).unwrap_err();
-    assert_eq!(error.code, "gateway.noAdmissibleTarget");
-    assert_eq!(error.params["candidates"][0]["reason"], "disabled");
+    let Error = Select(&Snapshot, 0, &Admissions).unwrap_err();
+    assert_eq!(Error.Code, "Gateway.NoAdmissibleTarget");
+    assert_eq!(Error.Params["Candidates"][0]["Reason"], "Disabled");
 }
 
 #[test]
-fn noCandidateMaySkipAdmissionAndDisabledInstancesFail() {
-    let snapshot = snapshot("priority");
-    let admissions = admissions();
-    assert!(select(&snapshot, 0, &admissions[..1]).is_err());
-    let mut snapshot = snapshot;
-    for target in &mut snapshot.targets {
-        if let GatewayFrozenTarget::Model(target) = target {
-            target.instancePolicy.enabled = false;
+fn NoCandidateMaySkipAdmissionAndDisabledInstancesFail() {
+    let Snapshot = Snapshot("Priority");
+    let Admissions = Admissions();
+    assert!(Select(&Snapshot, 0, &Admissions[..1]).is_err());
+    let mut Snapshot = Snapshot;
+    for Target in &mut Snapshot.Targets {
+        if let GatewayFrozenTarget::Model(Target) = Target {
+            Target.InstancePolicy.Enabled = false;
         }
     }
     assert_eq!(
-        select(&snapshot, 0, &admissions).unwrap_err().code,
-        "gateway.noAdmissibleTarget"
+        Select(&Snapshot, 0, &Admissions).unwrap_err().Code,
+        "Gateway.NoAdmissibleTarget"
     );
 }
 
 #[test]
-fn frozenTargetClosureAndNativeJsonArePreserved() {
-    let snapshot = snapshot("weighted");
-    let serialized = json!(snapshot);
-    validateSnapshot(&snapshot).unwrap();
-    let decision = select(&snapshot, 0, &admissions()).unwrap();
-    assert_eq!(json!(snapshot), serialized);
-    assert_eq!(decision.target.instance.id, "a");
-    let mut mismatched = snapshot.clone();
-    if let GatewayFrozenTarget::Model(target) = &mut mismatched.targets[0] {
-        target.model.binding.instance.id = "b".into();
+fn FrozenTargetClosureAndNativeJsonArePreserved() {
+    let Snapshot = Snapshot("Weighted");
+    let Serialized = json!(Snapshot);
+    ValidateSnapshot(&Snapshot).unwrap();
+    let Decision = Select(&Snapshot, 0, &Admissions()).unwrap();
+    assert_eq!(json!(Snapshot), Serialized);
+    assert_eq!(Decision.Target.Instance.Id, "a");
+    let mut Mismatched = Snapshot.clone();
+    if let GatewayFrozenTarget::Model(Target) = &mut Mismatched.Targets[0] {
+        Target.Model.Binding.Instance.Id = "b".into();
     }
-    assert!(validateSnapshot(&mismatched).is_err());
-    let mut missing = snapshot.clone();
-    missing.targets.pop();
-    assert!(validateSnapshot(&missing).is_err());
-    let mut policy = snapshot;
-    policy.policy.revision = 2;
-    assert!(validateSnapshot(&policy).is_err());
+    assert!(ValidateSnapshot(&Mismatched).is_err());
+    let mut Missing = Snapshot.clone();
+    Missing.Targets.pop();
+    assert!(ValidateSnapshot(&Missing).is_err());
+    let mut Policy = Snapshot;
+    Policy.Policy.Revision = 2;
+    assert!(ValidateSnapshot(&Policy).is_err());
 }
 
-async fn publish(store: &Store, operation: &str, kind: &str, value: Value) {
-    let request=serde_json::from_value(json!({"operationId":operation,"expectedRevision":value["revision"].as_u64().unwrap()-1,"configuration":{"kind":kind,"value":value}})).unwrap();
-    store.publishGatewayConfiguration(&request).await.unwrap();
+async fn Publish(Store: &Store, Operation: &str, Kind: &str, Value: Value) {
+    let Request=serde_json::from_value(json!({"OperationId":Operation,"ExpectedRevision":Value["Revision"].as_u64().unwrap()-1,"Configuration":{"Kind":Kind,"Value":Value}})).unwrap();
+    Store.PublishGatewayConfiguration(&Request).await.unwrap();
 }
-async fn seed(store: &Store) -> GatewayRouteSnapshot {
-    let snapshot = snapshot("priority");
-    for target in &snapshot.targets {
-        if let GatewayFrozenTarget::Model(target) = target {
-            store
-                .publishConfig("instances", 0, json!(target.model.instance))
+async fn Seed(Store: &Store) -> GatewayRouteSnapshot {
+    let Snapshot = Snapshot("Priority");
+    for Target in &Snapshot.Targets {
+        if let GatewayFrozenTarget::Model(Target) = Target {
+            Store
+                .PublishConfig("Instances", 0, json!(Target.Model.Instance))
                 .await
                 .unwrap();
-            store
-                .publishConfig("bindings", 0, json!(target.model.binding))
+            Store
+                .PublishConfig("Bindings", 0, json!(Target.Model.Binding))
                 .await
                 .unwrap();
         }
     }
-    publish(store, "policy", "policies", json!(snapshot.policy)).await;
-    publish(store, "route", "routes", json!(snapshot.route)).await;
-    snapshot
+    Publish(Store, "policy", "Policies", json!(Snapshot.Policy)).await;
+    Publish(Store, "route", "Routes", json!(Snapshot.Route)).await;
+    Snapshot
 }
 
 #[tokio::test]
-async fn astraExplicitConsumerDefaultPrecedencePreservesVersionedTargets() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    let reference = VersionRef {
-        id: "main".into(),
-        revision: 1,
+async fn AstraExplicitConsumerDefaultPrecedencePreservesVersionedTargets() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    let Reference = VersionRef {
+        Id: "main".into(),
+        Revision: 1,
     };
     assert_eq!(
-        resolveRoute(&store, None, "unknown", None)
+        ResolveRoute(&Store, None, "Unknown", None)
             .await
             .unwrap_err()
-            .code,
-        "gateway.routeUnknown"
+            .Code,
+        "Gateway.RouteUnknown"
     );
     assert_eq!(
-        resolveRoute(&store, None, "unknown", Some(&reference))
+        ResolveRoute(&Store, None, "Unknown", Some(&Reference))
             .await
             .unwrap()
-            .source,
+            .Source,
         ResolutionSource::Default
     );
-    publish(
-        &store,
-        "consumer",
-        "consumers",
-        json!({"id":"researcher","revision":1,"consumer":"researcher","enabled":true,"route":reference}),
+    Publish(
+        &Store,
+        "Consumer",
+        "Consumers",
+        json!({"Id":"researcher","Revision":1,"Consumer":"researcher","Enabled":true,"Route":Reference}),
     )
     .await;
-    let chosen = resolveRoute(&store, None, "researcher", Some(&reference))
+    let Chosen = ResolveRoute(&Store, None, "researcher", Some(&Reference))
         .await
         .unwrap();
-    assert_eq!(chosen.source, ResolutionSource::Consumer);
-    let explicit = resolveRoute(
-        &store,
+    assert_eq!(Chosen.Source, ResolutionSource::Consumer);
+    let Explicit = ResolveRoute(
+        &Store,
         Some(RouteSelector::Name("brain")),
         "researcher",
-        Some(&reference),
+        Some(&Reference),
     )
     .await
     .unwrap();
-    assert_eq!(explicit.source, ResolutionSource::Explicit);
+    assert_eq!(Explicit.Source, ResolutionSource::Explicit);
     assert_eq!(
-        resolveRoute(
-            &store,
+        ResolveRoute(
+            &Store,
             Some(RouteSelector::Name("missing")),
             "researcher",
-            Some(&reference)
+            Some(&Reference)
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.routeUnknown"
+        .Code,
+        "Gateway.RouteUnknown"
     );
-    let mut changed = json!(snapshot.route);
-    changed["revision"] = json!(2);
-    changed["strategy"] = json!("weighted");
-    publish(&store, "change", "routes", changed).await;
+    let mut Changed = json!(Snapshot.Route);
+    Changed["Revision"] = json!(2);
+    Changed["Strategy"] = json!("Weighted");
+    Publish(&Store, "change", "Routes", Changed).await;
     assert_eq!(
-        resolveRoute(&store, None, "researcher", None)
+        ResolveRoute(&Store, None, "researcher", None)
             .await
             .unwrap()
-            .route
-            .revision,
+            .Route
+            .Revision,
         1
     );
     assert_eq!(
-        resolveRoute(
-            &store,
+        ResolveRoute(
+            &Store,
             Some(RouteSelector::Name("brain")),
             "researcher",
             None
         )
         .await
         .unwrap()
-        .route
-        .revision,
+        .Route
+        .Revision,
         2
     );
 }
 
 #[tokio::test]
-async fn disabledExplicitRouteAndConsumerNeverFallBack() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    let mut fallback = snapshot.route.clone();
-    fallback.id = "fallback".into();
-    fallback.aliases.clear();
-    publish(&store, "fallback", "routes", json!(fallback)).await;
-    let default = VersionRef {
-        id: "fallback".into(),
-        revision: 1,
+async fn DisabledExplicitRouteAndConsumerNeverFallBack() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    let mut Fallback = Snapshot.Route.clone();
+    Fallback.Id = "fallback".into();
+    Fallback.Aliases.clear();
+    Publish(&Store, "fallback", "Routes", json!(Fallback)).await;
+    let Default = VersionRef {
+        Id: "fallback".into(),
+        Revision: 1,
     };
-    let mut disabled = snapshot.route;
-    disabled.revision = 2;
-    disabled.enabled = false;
-    publish(&store, "disable", "routes", json!(disabled)).await;
+    let mut Disabled = Snapshot.Route;
+    Disabled.Revision = 2;
+    Disabled.Enabled = false;
+    Publish(&Store, "disable", "Routes", json!(Disabled)).await;
     assert_eq!(
-        resolveRoute(
-            &store,
+        ResolveRoute(
+            &Store,
             Some(RouteSelector::Name("brain")),
-            "unknown",
-            Some(&default)
+            "Unknown",
+            Some(&Default)
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.routeDisabled"
+        .Code,
+        "Gateway.RouteDisabled"
     );
     assert_eq!(
-        resolveRoute(
-            &store,
+        ResolveRoute(
+            &Store,
             Some(RouteSelector::Revision(&VersionRef {
-                id: "main".into(),
-                revision: 1
+                Id: "main".into(),
+                Revision: 1
             })),
-            "unknown",
-            Some(&default)
+            "Unknown",
+            Some(&Default)
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.routeDisabled"
+        .Code,
+        "Gateway.RouteDisabled"
     );
-    publish(
-        &store,
+    Publish(
+        &Store,
         "disabled-consumer",
-        "consumers",
-        json!({"id":"consumer","revision":1,"consumer":"main","enabled":false,"route":default}),
+        "Consumers",
+        json!({"Id":"Consumer","Revision":1,"Consumer":"main","Enabled":false,"Route":Default}),
     )
     .await;
     assert_eq!(
-        resolveRoute(&store, None, "main", Some(&default))
+        ResolveRoute(&Store, None, "main", Some(&Default))
             .await
             .unwrap_err()
-            .code,
-        "gateway.consumerDisabled"
+            .Code,
+        "Gateway.ConsumerDisabled"
     );
 }

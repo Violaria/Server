@@ -8,183 +8,183 @@ use serde_json::Value;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CallSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub selectionId: Option<String>,
-    pub intent: GatewayCallIntent,
-    pub route: Option<GatewayRouteSnapshot>,
-    pub fixedTarget: Option<GatewayTargetIdentity>,
+    pub SelectionId: Option<String>,
+    pub Intent: GatewayCallIntent,
+    pub Route: Option<GatewayRouteSnapshot>,
+    pub FixedTarget: Option<GatewayTargetIdentity>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CallRecord {
-    pub spec: CallSpec,
-    pub ordinal: u64,
+    pub Spec: CallSpec,
+    pub Ordinal: u64,
     /// Frozen from the execution store, never supplied by a model or client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workspaceId: Option<String>,
+    pub WorkspaceId: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DispatchAuthority {
-    pub owner: GatewayCallOwner,
-    pub fence: Option<GatewayExecutionFence>,
+    pub Owner: GatewayCallOwner,
+    pub Fence: Option<GatewayExecutionFence>,
 }
 
 /// Estimates are conservative upper bounds for this attempt, per configured metric.
 /// Periods, current limits and actual reservation identities are assigned by storage.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct QuotaEstimate {
-    pub group: VersionRef,
-    pub limitId: String,
-    pub quantity: String,
+    pub Group: VersionRef,
+    pub LimitId: String,
+    pub Quantity: String,
 }
 
 #[derive(Clone, Debug)]
 pub enum ExecutionReservation {
     /// An existing auxiliary hold; storage verifies the complete captured parent result.
     Selector {
-        id: String,
-        candidateAttempt: String,
-        resultDigest: String,
+        Id: String,
+        CandidateAttempt: String,
+        ResultDigest: String,
     },
     /// Existing journals may reserve before entering a driver. Attach exactly once.
     Account(GatewayExecutionBudgetRef),
     Workflow(GatewayWorkflowBudgetRef),
     /// New Run call sites can reserve the execution and gateway budgets atomically.
     ReserveRun {
-        kind: SamplingKind,
-        tokens: u64,
+        Kind: SamplingKind,
+        Tokens: u64,
     },
 }
 /// The largest quantities one attempt can consume, from which storage bounds
 /// its cost at the prices it pins.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CostBound {
-    pub inputTokens: u64,
-    pub outputTokens: u64,
+    pub InputTokens: u64,
+    pub OutputTokens: u64,
     /// Native billable quantities with an exact (metric, unit) price.
-    pub quantities: std::collections::BTreeMap<(String, String), u64>,
+    pub Quantities: std::collections::BTreeMap<(String, String), u64>,
     /// Provider tool uses by usage metric, such as `webSearch`.
-    pub requests: std::collections::BTreeMap<String, u64>,
+    pub Requests: std::collections::BTreeMap<String, u64>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Admission {
-    pub decision: GatewayRouteDecision,
-    pub effectiveRequestDigest: Option<String>,
+    pub Decision: GatewayRouteDecision,
+    pub EffectiveRequestDigest: Option<String>,
     /// Estimates of the quota limits on quantities; cost limits are bounded by storage from `bound`.
-    pub estimates: Vec<QuotaEstimate>,
-    pub bound: Option<CostBound>,
-    pub execution: Option<ExecutionReservation>,
+    pub Estimates: Vec<QuotaEstimate>,
+    pub Bound: Option<CostBound>,
+    pub Execution: Option<ExecutionReservation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AcceptedResponse {
-    pub settlement: GatewaySettlement,
-    pub payload: Value,
+    pub Settlement: GatewaySettlement,
+    pub Payload: Value,
 }
 
 /// Hash the canonical dynamic payload, independent of serde feature unification.
-pub fn responseDigest(payload: &Value) -> Result<String> {
-    crate::StableJson::toVec(payload)
-        .map(|bytes| crate::digest(&bytes))
-        .map_err(super::invalid)
+pub fn ResponseDigest(Payload: &Value) -> Result<String> {
+    crate::StableJson::ToVec(Payload)
+        .map(|Bytes| crate::Digest(&Bytes))
+        .map_err(super::Invalid)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UsageTotal {
-    pub instanceId: String,
-    pub consumer: String,
-    pub metric: String,
-    pub unit: String,
-    pub currency: Option<String>,
-    pub provenance: String,
-    pub includedIn: Option<String>,
-    pub knownQuantity: String,
-    pub unknownAttempts: u64,
+    pub InstanceId: String,
+    pub Consumer: String,
+    pub Metric: String,
+    pub Unit: String,
+    pub Currency: Option<String>,
+    pub Provenance: String,
+    pub IncludedIn: Option<String>,
+    pub KnownQuantity: String,
+    pub UnknownAttempts: u64,
 }
 
 /// Totals for exactly one bounded export page. Metric inclusion, provenance and
 /// currency are separate keys; callers must never add an included subset to its total.
-pub fn pageTotals(page: &GatewayUsagePage) -> Result<Vec<UsageTotal>> {
+pub fn PageTotals(Page: &GatewayUsagePage) -> Result<Vec<UsageTotal>> {
     use super::Amount::Amount;
     use std::collections::BTreeMap;
-    let mut totals = BTreeMap::<String, UsageTotal>::new();
-    for item in &page.items {
-        let attempt = &item.attempt;
-        let mut unknownKeys = std::collections::BTreeSet::new();
-        let mut add = |metric: &str,
-                       unit: &str,
-                       currency: Option<&str>,
-                       provenance: &str,
-                       included: Option<&str>,
-                       quantity: Option<&str>|
+    let mut Totals = BTreeMap::<String, UsageTotal>::new();
+    for Item in &Page.Items {
+        let Attempt = &Item.Attempt;
+        let mut UnknownKeys = std::collections::BTreeSet::new();
+        let mut Add = |Metric: &str,
+                       Unit: &str,
+                       Currency: Option<&str>,
+                       Provenance: &str,
+                       Included: Option<&str>,
+                       Quantity: Option<&str>|
          -> Result<()> {
-            let key = serde_json::to_string(&(
-                attempt.decision.target.instance.id.as_str(),
-                attempt.decision.consumer.as_str(),
-                metric,
-                unit,
-                currency,
-                provenance,
-                included,
+            let Key = serde_json::to_string(&(
+                Attempt.Decision.Target.Instance.Id.as_str(),
+                Attempt.Decision.Consumer.as_str(),
+                Metric,
+                Unit,
+                Currency,
+                Provenance,
+                Included,
             ))
             .expect("string tuple");
-            let total = totals.entry(key.clone()).or_insert_with(|| UsageTotal {
-                instanceId: attempt.decision.target.instance.id.clone(),
-                consumer: attempt.decision.consumer.clone(),
-                metric: metric.into(),
-                unit: unit.into(),
-                currency: currency.map(str::to_owned),
-                provenance: provenance.into(),
-                includedIn: included.map(str::to_owned),
-                knownQuantity: "0".into(),
-                unknownAttempts: 0,
+            let Total = Totals.entry(Key.clone()).or_insert_with(|| UsageTotal {
+                InstanceId: Attempt.Decision.Target.Instance.Id.clone(),
+                Consumer: Attempt.Decision.Consumer.clone(),
+                Metric: Metric.into(),
+                Unit: Unit.into(),
+                Currency: Currency.map(str::to_owned),
+                Provenance: Provenance.into(),
+                IncludedIn: Included.map(str::to_owned),
+                KnownQuantity: "0".into(),
+                UnknownAttempts: 0,
             });
-            if let Some(quantity) = quantity {
-                total.knownQuantity = total
-                    .knownQuantity
+            if let Some(Quantity) = Quantity {
+                Total.KnownQuantity = Total
+                    .KnownQuantity
                     .parse::<Amount>()?
-                    .checkedAdd(quantity.parse()?)?
+                    .CheckedAdd(Quantity.parse()?)?
                     .to_string();
             }
-            if (quantity.is_none() || provenance == "partial") && unknownKeys.insert(key) {
-                total.unknownAttempts += 1;
+            if (Quantity.is_none() || Provenance == "Partial") && UnknownKeys.insert(Key) {
+                Total.UnknownAttempts += 1;
             }
             Ok(())
         };
-        if let Some(usage) = &attempt.usage {
-            for quantity in &usage.quantities {
-                let provenance = serde_json::to_value(&quantity.provenance).expect("enum");
-                add(
-                    &quantity.metric,
-                    &quantity.unit,
+        if let Some(Usage) = &Attempt.Usage {
+            for Quantity in &Usage.Quantities {
+                let Provenance = serde_json::to_value(&Quantity.Provenance).expect("enum");
+                Add(
+                    &Quantity.Metric,
+                    &Quantity.Unit,
                     None,
-                    provenance.as_str().expect("string enum"),
-                    quantity.includedIn.as_deref(),
-                    quantity.quantity.as_deref(),
+                    Provenance.as_str().expect("string enum"),
+                    Quantity.IncludedIn.as_deref(),
+                    Quantity.Quantity.as_deref(),
                 )?;
             }
         }
         // A missing usage metric must stay visible when it had a reserved limit.
-        let mut missing = std::collections::BTreeSet::new();
-        for reservation in &attempt.reservations {
-            if reservation.currency.is_none()
-                && !attempt.usage.as_ref().is_some_and(|usage| {
-                    usage.quantities.iter().any(|quantity| {
-                        quantity.metric == reservation.metric && quantity.unit == reservation.unit
+        let mut Missing = std::collections::BTreeSet::new();
+        for Reservation in &Attempt.Reservations {
+            if Reservation.Currency.is_none()
+                && !Attempt.Usage.as_ref().is_some_and(|Usage| {
+                    Usage.Quantities.iter().any(|Quantity| {
+                        Quantity.Metric == Reservation.Metric && Quantity.Unit == Reservation.Unit
                     })
                 })
-                && missing.insert((&reservation.metric, &reservation.unit))
+                && Missing.insert((&Reservation.Metric, &Reservation.Unit))
             {
-                add(
-                    &reservation.metric,
-                    &reservation.unit,
+                Add(
+                    &Reservation.Metric,
+                    &Reservation.Unit,
                     None,
-                    "unavailable",
+                    "Unavailable",
                     None,
                     if matches!(
-                        attempt.state,
+                        Attempt.State,
                         GatewayAttemptState::Cancelled | GatewayAttemptState::Settled
-                    ) && attempt.dispatchEvidence == GatewayDispatchEvidence::NotSent
+                    ) && Attempt.DispatchEvidence == GatewayDispatchEvidence::NotSent
                     {
                         Some("0")
                     } else {
@@ -193,262 +193,262 @@ pub fn pageTotals(page: &GatewayUsagePage) -> Result<Vec<UsageTotal>> {
                 )?;
             }
         }
-        for cost in super::settledCosts(attempt) {
-            add(
-                "cost",
-                "currency",
-                cost.currency.as_deref(),
-                &cost.provenance,
+        for Cost in super::SettledCosts(Attempt) {
+            Add(
+                "Cost",
+                "Currency",
+                Cost.Currency.as_deref(),
+                &Cost.Provenance,
                 None,
-                cost.amount.as_deref(),
+                Cost.Amount.as_deref(),
             )?;
         }
     }
-    Ok(totals.into_values().collect())
+    Ok(Totals.into_values().collect())
 }
 
 #[async_trait]
 pub trait GatewayLedger: Send + Sync {
-    async fn checkpointGatewayInitial(
+    async fn CheckpointGatewayInitial(
         &self,
-        _id: &str,
-        _initial: &super::Operations::RemoteInitialResponse,
-        _at: u64,
+        _Id: &str,
+        _Initial: &super::Operations::RemoteInitialResponse,
+        _At: u64,
     ) -> Result<()> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Initial response journaling is unsupported",
         ))
     }
-    async fn gatewayInitialResponse(
+    async fn GatewayInitialResponse(
         &self,
-        _id: &str,
-        _operation: &ModelOperationResult,
+        _Id: &str,
+        _Operation: &ModelOperationResult,
     ) -> Result<Option<String>> {
         Ok(None)
     }
-    fn supportsRemoteStream(&self) -> bool {
+    fn SupportsRemoteStream(&self) -> bool {
         false
     }
-    async fn checkpointGatewayFrame(
+    async fn CheckpointGatewayFrame(
         &self,
-        _id: &str,
-        _frame: &super::Operations::RemoteStreamFrame,
-        _at: u64,
+        _Id: &str,
+        _Frame: &super::Operations::RemoteStreamFrame,
+        _At: u64,
     ) -> Result<()> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Native frame journaling is unsupported",
         ))
     }
-    async fn gatewayOperationFrames(
+    async fn GatewayOperationFrames(
         &self,
-        _id: &str,
-        _operation: &ModelOperationResult,
+        _Id: &str,
+        _Operation: &ModelOperationResult,
     ) -> Result<Vec<ArmillaryProtocol::NativeStreamEvent>> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Native frame replay is unsupported",
         ))
     }
 
     /// Cancellation/cost cleanup never reopens execution authority.
-    async fn authorizeGatewayCleanup(
+    async fn AuthorizeGatewayCleanup(
         &self,
-        _attemptId: &str,
-        _atUnixMs: u64,
+        _AttemptId: &str,
+        _AtUnixMs: u64,
     ) -> Result<Option<super::Operations::RemoteOperation>> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Remote cleanup authorization is unsupported",
         ))
     }
 
     /// Accept executable remote output only under the current journal authority.
-    async fn acceptGatewayOperation(
+    async fn AcceptGatewayOperation(
         &self,
-        _response: &AcceptedResponse,
-        _authority: &DispatchAuthority,
+        _Response: &AcceptedResponse,
+        _Authority: &DispatchAuthority,
     ) -> Result<()> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Remote completion acceptance is unsupported",
         ))
     }
 
-    async fn bindGatewayOperationRequest(
+    async fn BindGatewayOperationRequest(
         &self,
-        _attemptId: &str,
-        _request: &super::Operations::RemoteModelRequest,
+        _AttemptId: &str,
+        _Request: &super::Operations::RemoteModelRequest,
     ) -> Result<()> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Frozen operation requests are unsupported",
         ))
     }
-    async fn gatewayOperationRequest(
+    async fn GatewayOperationRequest(
         &self,
-        _attemptId: &str,
+        _AttemptId: &str,
     ) -> Result<super::Operations::RemoteModelRequest> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Frozen operation requests are unsupported",
         ))
     }
 
-    async fn authorizeGatewayOperation(
+    async fn AuthorizeGatewayOperation(
         &self,
-        _attemptId: &str,
-        _authority: &DispatchAuthority,
+        _AttemptId: &str,
+        _Authority: &DispatchAuthority,
     ) -> Result<super::Operations::RemoteOperationAccess> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Remote execution recovery is unsupported",
         ))
     }
 
     /// Persist terminal evidence and settle known cost without publishing a turn.
-    async fn terminateGatewayOperation(
+    async fn TerminateGatewayOperation(
         &self,
-        _attemptId: &str,
-        _receipt: &super::Operations::RemoteTermination,
-        _atUnixMs: u64,
+        _AttemptId: &str,
+        _Receipt: &super::Operations::RemoteTermination,
+        _AtUnixMs: u64,
     ) -> Result<()> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Remote terminal receipts are unsupported",
         ))
     }
 
-    async fn checkpointGatewayOperation(
+    async fn CheckpointGatewayOperation(
         &self,
-        _attemptId: &str,
-        _operation: &ModelOperationResult,
-        _atUnixMs: u64,
+        _AttemptId: &str,
+        _Operation: &ModelOperationResult,
+        _AtUnixMs: u64,
     ) -> Result<()> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "This ledger has no durable remote-operation support",
         ))
     }
-    async fn gatewayOperation(
+    async fn GatewayOperation(
         &self,
-        _attemptId: &str,
+        _AttemptId: &str,
     ) -> Result<Option<super::Operations::RemoteOperation>> {
         Ok(None)
     }
-    async fn cancelGatewayOperation(
+    async fn CancelGatewayOperation(
         &self,
-        _attemptId: &str,
-        _reason: &str,
-        _atUnixMs: u64,
+        _AttemptId: &str,
+        _Reason: &str,
+        _AtUnixMs: u64,
     ) -> Result<()> {
-        Err(crate::Fault::new(
-            "model.operationUnsupported",
+        Err(crate::Fault::New(
+            "Model.OperationUnsupported",
             "Remote cleanup is unsupported",
         ))
     }
-    async fn observeGatewayUsage(&self, attemptId: &str, usage: &GatewayUsage) -> Result<()>;
-    async fn gatewayHealth(
+    async fn ObserveGatewayUsage(&self, AttemptId: &str, Usage: &GatewayUsage) -> Result<()>;
+    async fn GatewayHealth(
         &self,
-        instance: &VersionRef,
-        atUnixMs: u64,
+        Instance: &VersionRef,
+        AtUnixMs: u64,
     ) -> Result<super::Health::HealthView>;
-    async fn failGatewayAttempt(
+    async fn FailGatewayAttempt(
         &self,
-        attemptId: &str,
-        failure: &super::Health::FailureRecord,
+        AttemptId: &str,
+        Failure: &super::Health::FailureRecord,
     ) -> Result<GatewayAttempt>;
-    async fn latestGatewayAttempt(&self, callId: &str) -> Result<Option<GatewayAttempt>>;
-    async fn acceptGatewayCall(&self, spec: &CallSpec) -> Result<CallRecord>;
-    async fn gatewayCall(&self, callId: &str) -> Result<CallRecord>;
-    async fn gatewayQuotaRequirements(
+    async fn LatestGatewayAttempt(&self, CallId: &str) -> Result<Option<GatewayAttempt>>;
+    async fn AcceptGatewayCall(&self, Spec: &CallSpec) -> Result<CallRecord>;
+    async fn GatewayCall(&self, CallId: &str) -> Result<CallRecord>;
+    async fn GatewayQuotaRequirements(
         &self,
-        decision: &GatewayRouteDecision,
+        Decision: &GatewayRouteDecision,
     ) -> Result<Vec<GatewayQuotaGroup>>;
-    async fn prepareGatewayAttempt(&self, admission: &Admission) -> Result<GatewayAttempt>;
+    async fn PrepareGatewayAttempt(&self, Admission: &Admission) -> Result<GatewayAttempt>;
     /// Returns true exactly once. A repeated marker never authorizes another send.
-    async fn dispatchGatewayAttempt(&self, attemptId: &str, atUnixMs: u64) -> Result<bool>;
+    async fn DispatchGatewayAttempt(&self, AttemptId: &str, AtUnixMs: u64) -> Result<bool>;
     /// Atomic compare-and-cancel: never releases a dispatched attempt's liability.
-    async fn checkpointCapability(&self, attemptId: &str, remoteId: &str) -> Result<()>;
-    async fn checkCapabilityRetrieval(&self, attemptId: &str) -> Result<()>;
-    async fn checkGatewayDispatch(&self, attemptId: &str) -> Result<()>;
-    async fn cancelPreparedGatewayAttempt(
+    async fn CheckpointCapability(&self, AttemptId: &str, RemoteId: &str) -> Result<()>;
+    async fn CheckCapabilityRetrieval(&self, AttemptId: &str) -> Result<()>;
+    async fn CheckGatewayDispatch(&self, AttemptId: &str) -> Result<()>;
+    async fn CancelPreparedGatewayAttempt(
         &self,
-        attemptId: &str,
-        code: &str,
-        atUnixMs: u64,
+        AttemptId: &str,
+        Code: &str,
+        AtUnixMs: u64,
     ) -> Result<bool>;
-    async fn streamGatewayAttempt(&self, attemptId: &str, atUnixMs: u64) -> Result<()>;
-    async fn acceptGatewayResponse(&self, response: &AcceptedResponse) -> Result<()>;
-    async fn gatewayResponse(&self, attemptId: &str) -> Result<Option<AcceptedResponse>>;
-    async fn settleGatewayAttempt(&self, settlement: &GatewaySettlement) -> Result<GatewayAttempt>;
-    async fn gatewayAttempt(&self, attemptId: &str) -> Result<GatewayAttempt>;
-    async fn gatewayUsage(&self, query: &GatewayUsageQuery) -> Result<GatewayUsagePage>;
+    async fn StreamGatewayAttempt(&self, AttemptId: &str, AtUnixMs: u64) -> Result<()>;
+    async fn AcceptGatewayResponse(&self, Response: &AcceptedResponse) -> Result<()>;
+    async fn GatewayResponse(&self, AttemptId: &str) -> Result<Option<AcceptedResponse>>;
+    async fn SettleGatewayAttempt(&self, Settlement: &GatewaySettlement) -> Result<GatewayAttempt>;
+    async fn GatewayAttempt(&self, AttemptId: &str) -> Result<GatewayAttempt>;
+    async fn GatewayUsage(&self, Query: &GatewayUsageQuery) -> Result<GatewayUsagePage>;
     /// Called only during exclusive Host recovery, never while workers are active.
-    async fn recoverGatewayAttempts(&self, atUnixMs: u64) -> Result<u64>;
+    async fn RecoverGatewayAttempts(&self, AtUnixMs: u64) -> Result<u64>;
 }
 
 /// Stable within the owning operation, including lease takeover and output replay.
-pub fn capabilityCallId(owner: &GatewayCallOwner, operation: &str) -> String {
+pub fn CapabilityCallId(Owner: &GatewayCallOwner, Operation: &str) -> String {
     format!(
         "capability:{}",
-        crate::StableJson::digest(&(owner, operation))
+        crate::StableJson::Digest(&(Owner, Operation))
     )
 }
 
 /// Adapter-proven upper bound, not reported usage or an inferred price estimate.
 #[derive(Clone, Debug)]
 pub struct QuotaBound {
-    pub metric: String,
-    pub unit: String,
-    pub currency: Option<String>,
-    pub quantity: String,
+    pub Metric: String,
+    pub Unit: String,
+    pub Currency: Option<String>,
+    pub Quantity: String,
 }
 
-pub fn quotaEstimates(
-    groups: &[GatewayQuotaGroup],
-    bounds: &[QuotaBound],
+pub fn QuotaEstimates(
+    Groups: &[GatewayQuotaGroup],
+    Bounds: &[QuotaBound],
 ) -> Result<Vec<QuotaEstimate>> {
-    use super::{Amount::Amount, invalid};
-    let mut known = std::collections::BTreeMap::new();
-    if bounds.len() > 64 {
-        return Err(invalid("Too many adapter quota bounds"));
+    use super::{Amount::Amount, Invalid};
+    let mut Known = std::collections::BTreeMap::new();
+    if Bounds.len() > 64 {
+        return Err(Invalid("Too many adapter quota bounds"));
     }
-    for bound in bounds {
-        let amount = bound.quantity.parse::<Amount>()?;
-        if known
-            .insert((&bound.metric, &bound.unit, &bound.currency), amount)
+    for Bound in Bounds {
+        let Amount = Bound.Quantity.parse::<Amount>()?;
+        if Known
+            .insert((&Bound.Metric, &Bound.Unit, &Bound.Currency), Amount)
             .is_some()
         {
-            return Err(invalid("Duplicate adapter quota bound"));
+            return Err(Invalid("Duplicate adapter quota bound"));
         }
     }
-    let mut result = vec![];
-    for group in groups {
-        for limit in &group.limits {
-            if super::CostQuotas::isCostLimit(limit) {
+    let mut Result = vec![];
+    for Group in Groups {
+        for Limit in &Group.Limits {
+            if super::CostQuotas::IsCostLimit(Limit) {
                 continue;
             }
-            let quantity = known
-                .get(&(&limit.metric, &limit.unit, &limit.currency))
+            let Quantity = Known
+                .get(&(&Limit.Metric, &Limit.Unit, &Limit.Currency))
                 .ok_or_else(|| {
-                    crate::Fault::new(
-                        "gateway.quotaEstimateUnavailable",
+                    crate::Fault::New(
+                        "Gateway.QuotaEstimateUnavailable",
                         "Native adapter has no conservative bound for a required quota metric",
                     )
-                    .param("metric", limit.metric.clone())
-                    .param("unit", limit.unit.clone())
+                    .Param("Metric", Limit.Metric.clone())
+                    .Param("Unit", Limit.Unit.clone())
                 })?;
-            result.push(QuotaEstimate {
-                group: VersionRef {
-                    id: group.id.clone(),
-                    revision: group.revision,
+            Result.push(QuotaEstimate {
+                Group: VersionRef {
+                    Id: Group.Id.clone(),
+                    Revision: Group.Revision,
                 },
-                limitId: limit.id.clone(),
-                quantity: quantity.to_string(),
+                LimitId: Limit.Id.clone(),
+                Quantity: Quantity.to_string(),
             });
         }
     }
-    Ok(result)
+    Ok(Result)
 }

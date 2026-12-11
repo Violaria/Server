@@ -12,22 +12,22 @@ pub enum ModelToolMode {
 }
 
 /// A scope that states no native tool permissions grants none.
-fn granted(permissions: Option<&[NativeToolPermission]>) -> &[NativeToolPermission] {
-    permissions.unwrap_or_default()
+fn Granted(Permissions: Option<&[NativeToolPermission]>) -> &[NativeToolPermission] {
+    Permissions.unwrap_or_default()
 }
 
-pub fn requireSubset(
-    child: Option<&[NativeToolPermission]>,
-    parent: Option<&[NativeToolPermission]>,
+pub fn RequireSubset(
+    Child: Option<&[NativeToolPermission]>,
+    Parent: Option<&[NativeToolPermission]>,
 ) -> Result<()> {
-    let parent = granted(parent);
-    for permission in granted(child) {
-        if !parent
+    let Parent = Granted(Parent);
+    for Permission in Granted(Child) {
+        if !Parent
             .iter()
-            .any(|allowed| allowed.tool == permission.tool && allowed.driver == permission.driver)
+            .any(|Allowed| Allowed.Tool == Permission.Tool && Allowed.Driver == Permission.Driver)
         {
-            return Err(Fault::new(
-                "model.toolAuthority",
+            return Err(Fault::New(
+                "Model.ToolAuthority",
                 "Native tool permission exceeds the parent scope",
             ));
         }

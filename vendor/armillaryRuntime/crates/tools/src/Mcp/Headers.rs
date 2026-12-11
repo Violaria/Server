@@ -1,122 +1,122 @@
-use super::Config::fault;
+use super::Config::Fault;
 use ArmillaryCore::Result;
 use base64::Engine;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-pub(super) fn fields(schema: &Value) -> Result<Vec<(Vec<String>, HeaderName, String)>> {
-    fn walk(
-        value: &Value,
-        path: &[String],
-        reachable: bool,
-        out: &mut Vec<(Vec<String>, HeaderName, String)>,
-        seen: &mut BTreeSet<String>,
+pub(super) fn Fields(Schema: &Value) -> Result<Vec<(Vec<String>, HeaderName, String)>> {
+    fn Walk(
+        Value: &Value,
+        Path: &[String],
+        Reachable: bool,
+        Out: &mut Vec<(Vec<String>, HeaderName, String)>,
+        Seen: &mut BTreeSet<String>,
     ) -> Result<()> {
-        if let Some(header) = value.get("x-mcp-header") {
-            let name = header
+        if let Some(Header) = Value.get("x-mcp-header") {
+            let Name = Header
                 .as_str()
-                .filter(|text| !text.is_empty() && text.len() <= 128)
-                .ok_or_else(|| fault("mcp.protocol", "Invalid MCP parameter header"))?;
-            HeaderName::from_bytes(name.as_bytes())
-                .map_err(|_| fault("mcp.protocol", "Invalid MCP parameter header"))?;
-            let kind = value["type"]
+                .filter(|Text| !Text.is_empty() && Text.len() <= 128)
+                .ok_or_else(|| Fault("Mcp.Protocol", "Invalid MCP parameter header"))?;
+            HeaderName::from_bytes(Name.as_bytes())
+                .map_err(|_| Fault("Mcp.Protocol", "Invalid MCP parameter header"))?;
+            let Kind = Value["type"]
                 .as_str()
-                .ok_or_else(|| fault("mcp.protocol", "Invalid MCP parameter header annotation"))?;
-            if !reachable
-                || path.is_empty()
-                || !["string", "integer", "boolean"].contains(&kind)
-                || !seen.insert(name.to_ascii_lowercase())
+                .ok_or_else(|| Fault("Mcp.Protocol", "Invalid MCP parameter header annotation"))?;
+            if !Reachable
+                || Path.is_empty()
+                || !["string", "integer", "boolean"].contains(&Kind)
+                || !Seen.insert(Name.to_ascii_lowercase())
             {
-                return Err(fault(
-                    "mcp.protocol",
+                return Err(Fault(
+                    "Mcp.Protocol",
                     "Invalid MCP parameter header annotation",
                 ));
             }
-            let name = HeaderName::from_bytes(format!("mcp-param-{name}").as_bytes())
-                .map_err(|_| fault("mcp.protocol", "Invalid MCP parameter header"))?;
-            out.push((path.to_vec(), name, kind.into()));
+            let Name = HeaderName::from_bytes(format!("mcp-param-{Name}").as_bytes())
+                .map_err(|_| Fault("Mcp.Protocol", "Invalid MCP parameter header"))?;
+            Out.push((Path.to_vec(), Name, Kind.into()));
         }
-        match value {
-            Value::Object(map) => {
-                for (key, value) in map {
-                    if key == "properties" {
-                        if let Some(props) = value.as_object() {
-                            for (name, child) in props {
-                                let mut path = path.to_vec();
-                                path.push(name.clone());
-                                walk(child, &path, reachable, out, seen)?;
+        match Value {
+            Value::Object(Map) => {
+                for (Key, Value) in Map {
+                    if Key == "properties" {
+                        if let Some(Props) = Value.as_object() {
+                            for (Name, Child) in Props {
+                                let mut Path = Path.to_vec();
+                                Path.push(Name.clone());
+                                Walk(Child, &Path, Reachable, Out, Seen)?;
                             }
                         }
                     } else {
-                        walk(value, path, false, out, seen)?;
+                        Walk(Value, Path, false, Out, Seen)?;
                     }
                 }
             }
-            Value::Array(items) => {
-                for item in items {
-                    walk(item, path, false, out, seen)?;
+            Value::Array(Items) => {
+                for Item in Items {
+                    Walk(Item, Path, false, Out, Seen)?;
                 }
             }
             _ => {}
         }
         Ok(())
     }
-    let mut out = vec![];
-    walk(schema, &[], true, &mut out, &mut BTreeSet::new())?;
-    Ok(out)
+    let mut Out = vec![];
+    Walk(Schema, &[], true, &mut Out, &mut BTreeSet::new())?;
+    Ok(Out)
 }
-pub(super) fn encoded(value: &str) -> Result<HeaderValue> {
-    let plain = value.trim() == value
-        && value.bytes().all(|byte| (32..=126).contains(&byte))
-        && !(value.starts_with("=?base64?") && value.ends_with("?="));
-    let value = if plain {
-        value.into()
+pub(super) fn Encoded(Value: &str) -> Result<HeaderValue> {
+    let Plain = Value.trim() == Value
+        && Value.bytes().all(|Byte| (32..=126).contains(&Byte))
+        && !(Value.starts_with("=?base64?") && Value.ends_with("?="));
+    let Value = if Plain {
+        Value.into()
     } else {
         format!(
             "=?base64?{}?=",
-            base64::engine::general_purpose::STANDARD.encode(value)
+            base64::engine::general_purpose::STANDARD.encode(Value)
         )
     };
-    if value.len() > 16384 {
-        return Err(fault("mcp.limit", "MCP header exceeds its limit"));
+    if Value.len() > 16384 {
+        return Err(Fault("Mcp.Limit", "MCP header exceeds its limit"));
     }
-    HeaderValue::from_str(&value).map_err(|_| fault("mcp.protocol", "Cannot encode MCP header"))
+    HeaderValue::from_str(&Value).map_err(|_| Fault("Mcp.Protocol", "Cannot encode MCP header"))
 }
-pub(super) fn arguments(schema: &Value, args: &Value) -> Result<HeaderMap> {
-    let mut headers = HeaderMap::new();
-    let mut size = 0;
-    for (path, name, kind) in fields(schema)? {
-        let mut value = Some(args);
-        for path in path {
-            value = value.and_then(|value| value.get(&path));
+pub(super) fn Arguments(Schema: &Value, Args: &Value) -> Result<HeaderMap> {
+    let mut Headers = HeaderMap::new();
+    let mut Size = 0;
+    for (Path, Name, Kind) in Fields(Schema)? {
+        let mut Value = Some(Args);
+        for Path in Path {
+            Value = Value.and_then(|Value| Value.get(&Path));
         }
-        let Some(value) = value.filter(|value| !value.is_null()) else {
+        let Some(Value) = Value.filter(|Value| !Value.is_null()) else {
             continue;
         };
-        let text = match kind.as_str() {
-            "string" => value.as_str().map(str::to_owned),
-            "boolean" => value.as_bool().map(|flag| flag.to_string()),
-            "integer" => value
+        let Text = match Kind.as_str() {
+            "string" => Value.as_str().map(str::to_owned),
+            "boolean" => Value.as_bool().map(|Flag| Flag.to_string()),
+            "integer" => Value
                 .as_i64()
-                .filter(|number| number.unsigned_abs() <= ArmillaryCore::Limits::EXACT_INTEGER)
-                .map(|number| number.to_string()),
+                .filter(|Number| Number.unsigned_abs() <= ArmillaryCore::Limits::ExactInteger)
+                .map(|Number| Number.to_string()),
             _ => None,
         }
         .ok_or_else(|| {
-            fault(
-                "mcp.protocol",
+            Fault(
+                "Mcp.Protocol",
                 "MCP header argument has an invalid type or range",
             )
         })?;
-        let value = encoded(&text)?;
-        size += value.len() + name.as_str().len();
-        if size > 32768 {
-            return Err(fault("mcp.limit", "MCP headers exceed their total limit"));
+        let Value = Encoded(&Text)?;
+        Size += Value.len() + Name.as_str().len();
+        if Size > 32768 {
+            return Err(Fault("Mcp.Limit", "MCP headers exceed their total limit"));
         }
-        headers.insert(name, value);
+        Headers.insert(Name, Value);
     }
-    Ok(headers)
+    Ok(Headers)
 }
 
 #[cfg(test)]
@@ -124,31 +124,31 @@ mod Tests {
     use super::*;
     use serde_json::json;
     #[test]
-    fn nestedHeadersPreserveValuesAndRejectAmbiguousPaths() {
-        let schema = json!({"type":"object","properties":{"nested":{"type":"object","properties":{"text":{"type":"string","x-mcp-header":"text"},"count":{"type":"integer","x-mcp-header":"count"},"flag":{"type":"boolean","x-mcp-header":"flag"}}}}});
-        let result = arguments(
-            &schema,
+    fn NestedHeadersPreserveValuesAndRejectAmbiguousPaths() {
+        let Schema = json!({"type":"object","properties":{"nested":{"type":"object","properties":{"text":{"type":"string","x-mcp-header":"text"},"count":{"type":"integer","x-mcp-header":"count"},"flag":{"type":"boolean","x-mcp-header":"flag"}}}}});
+        let Result = Arguments(
+            &Schema,
             &json!({"nested":{"text":"\t星月\n","count":-9007199254740991_i64,"flag":false}}),
         )
         .unwrap();
-        assert_eq!(result["mcp-param-text"], "=?base64?CeaYn+aciAo=?=");
-        assert_eq!(result["mcp-param-count"], "-9007199254740991");
-        assert_eq!(result["mcp-param-flag"], "false");
-        assert!(arguments(&schema, &json!({"nested":{"count":9007199254740992_i64}})).is_err());
-        assert!(arguments(&schema, &json!({})).unwrap().is_empty());
-        assert!(fields(&json!({"properties":{"x":{"type":"string","x-mcp-header":"X"},"y":{"type":"string","x-mcp-header":"x"}}})).is_err());
-        assert!(fields(&json!({"properties":{"x":{"type":"array","items":{"type":"string","x-mcp-header":"bad"}}}})).is_err());
+        assert_eq!(Result["mcp-param-text"], "=?base64?CeaYn+aciAo=?=");
+        assert_eq!(Result["mcp-param-count"], "-9007199254740991");
+        assert_eq!(Result["mcp-param-flag"], "false");
+        assert!(Arguments(&Schema, &json!({"nested":{"count":9007199254740992_i64}})).is_err());
+        assert!(Arguments(&Schema, &json!({})).unwrap().is_empty());
+        assert!(Fields(&json!({"properties":{"x":{"type":"string","x-mcp-header":"X"},"y":{"type":"string","x-mcp-header":"x"}}})).is_err());
+        assert!(Fields(&json!({"properties":{"x":{"type":"array","items":{"type":"string","x-mcp-header":"bad"}}}})).is_err());
         assert!(
-            fields(&json!({"allOf":[{"properties":{"x":{"type":"string","x-mcp-header":"bad"}}}]}))
+            Fields(&json!({"allOf":[{"properties":{"x":{"type":"string","x-mcp-header":"bad"}}}]}))
                 .is_err()
         );
         assert!(
-            encoded("a\tb")
+            Encoded("a\tb")
                 .unwrap()
                 .to_str()
                 .unwrap()
                 .starts_with("=?base64?")
         );
-        assert_ne!(encoded("=?base64?YQ==?=").unwrap(), "=?base64?YQ==?=");
+        assert_ne!(Encoded("=?base64?YQ==?=").unwrap(), "=?base64?YQ==?=");
     }
 }

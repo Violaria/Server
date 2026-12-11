@@ -2,61 +2,61 @@
 use super::*;
 
 pub struct OpenAiEmbeddings {
-    pub transport: Arc<HttpTransport>,
+    pub Transport: Arc<HttpTransport>,
 }
 impl Provider for OpenAiEmbeddings {
-    const ID: &'static str = "OpenAI-Embeddings";
-    const CAPABILITY: &'static str = "text.embedding";
-    const REFUSALS: &'static [u16] = crate::Transport::OPENAI_REFUSALS;
-    const BINDING_PARAMETERS: &'static [&'static str] = &["dimensions"];
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Id: &'static str = "OpenAI-Embeddings";
+    const Capability: &'static str = "Text.Embedding";
+    const Refusals: &'static [u16] = crate::Transport::OpenaiRefusals;
+    const BindingParameters: &'static [&'static str] = &["Dimensions"];
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn request(
+    fn Request(
         &self,
-        resolved: &ResolvedCapability,
-        model: &str,
-        input: &Value,
+        Resolved: &ResolvedCapability,
+        Model: &str,
+        Input: &Value,
     ) -> Result<(String, Value)> {
-        let mut body =
-            json!({"model":model,"input":embeddingTexts(input)?,"encoding_format":"float"});
-        if let Some(dimensions) = resolved.binding.parameters.get("dimensions") {
-            body["dimensions"] = dimensions.clone();
+        let mut Body =
+            json!({"model":Model,"input":EmbeddingTexts(Input)?,"encoding_format":"float"});
+        if let Some(Dimensions) = Resolved.Binding.Parameters.get("Dimensions") {
+            Body["dimensions"] = Dimensions.clone();
         }
         Ok((
-            crate::apiUrl(&resolved.instance.endpoint, "embeddings"),
-            body,
+            crate::ApiUrl(&Resolved.Instance.Endpoint, "embeddings"),
+            Body,
         ))
     }
-    fn usage(&self, body: &Value) -> Value {
+    fn Usage(&self, Body: &Value) -> Value {
         // A response without a usage object reports no counters.
-        body.get("usage").cloned().unwrap_or_else(|| json!({}))
+        Body.get("usage").cloned().unwrap_or_else(|| json!({}))
     }
     /// Rows carry their own input index and may arrive in any order.
-    fn output(
+    fn Output(
         &self,
-        resolved: &ResolvedCapability,
-        input: &Value,
-        body: &Value,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
+        Body: &Value,
     ) -> Result<(Value, Value)> {
-        let count = embeddingTexts(input)?.len();
-        let rows = body["data"]
+        let Count = EmbeddingTexts(Input)?.len();
+        let Rows = Body["data"]
             .as_array()
-            .filter(|items| items.len() == count)
-            .ok_or_else(|| invalidOutput("Embedding count differs from input"))?;
-        let mut vectors = vec![Value::Null; count];
-        for row in rows {
-            let index = row["index"]
+            .filter(|Items| Items.len() == Count)
+            .ok_or_else(|| InvalidOutput("Embedding count differs from input"))?;
+        let mut Vectors = vec![Value::Null; Count];
+        for Row in Rows {
+            let Index = Row["index"]
                 .as_u64()
-                .filter(|index| *index < count as u64)
-                .ok_or_else(|| invalidOutput("Embedding index is out of bounds"))?
+                .filter(|Index| *Index < Count as u64)
+                .ok_or_else(|| InvalidOutput("Embedding index is out of bounds"))?
                 as usize;
-            if !vectors[index].is_null() {
-                return Err(invalidOutput("Duplicate embedding index"));
+            if !Vectors[Index].is_null() {
+                return Err(InvalidOutput("Duplicate embedding index"));
             }
-            vectors[index] = row["embedding"].clone();
+            Vectors[Index] = Row["embedding"].clone();
         }
-        embeddingOutput(resolved, vectors)
+        EmbeddingOutput(Resolved, Vectors)
     }
 }
-capabilityDriver!(OpenAiEmbeddings, crate::Usage::embedding);
+ImplementCapabilityDriver!(OpenAiEmbeddings, crate::Usage::Embedding);

@@ -5,360 +5,362 @@ use ArmillaryProtocol::{
 use std::collections::BTreeSet;
 #[derive(Default)]
 pub(super) struct Gemini {
-    parts: Vec<Value>,
-    finish: Option<String>,
-    usage: Value,
-    raw: Option<String>,
-    events: Vec<NativeStreamEvent>,
+    Parts: Vec<Value>,
+    Finish: Option<String>,
+    Usage: Value,
+    Raw: Option<String>,
+    Events: Vec<NativeStreamEvent>,
     /// The candidate's grounding and URL context metadata, as last reported.
-    grounding: Value,
-    urlContext: Value,
+    Grounding: Value,
+    UrlContext: Value,
+    /// Tokens of a cached content created or extended for this request, and
+    /// its lifetime in seconds, metered as storage.
+    pub CacheStorage: Option<(u64, u64)>,
 }
 impl Gemini {
-    async fn accept(&mut self, value: &Value, sink: &dyn EventSink) -> Result<()> {
-        if value.get("error").is_some() || value["promptFeedback"].get("blockReason").is_some() {
-            return Err(error("GenerateContent request was blocked or failed"));
+    async fn Accept(&mut self, Value: &Value, Sink: &dyn EventSink) -> Result<()> {
+        if Value.get("error").is_some() || Value["promptFeedback"].get("blockReason").is_some() {
+            return Err(Error("GenerateContent request was blocked or failed"));
         }
-        let mut observed = false;
+        let mut Observed = false;
         // Frames repeat cumulative counts but may omit some of them: a later frame
         // without thoughtsTokenCount has not unspent the thinking reported earlier.
-        if let Some(usage) = value.get("usageMetadata").and_then(Value::as_object) {
-            if !self.usage.is_object() {
-                self.usage = json!({});
+        if let Some(Usage) = Value.get("usageMetadata").and_then(Value::as_object) {
+            if !self.Usage.is_object() {
+                self.Usage = json!({});
             }
-            let merged = self.usage.as_object_mut().expect("usage object");
-            for (key, count) in usage {
-                merged.insert(key.clone(), count.clone());
+            let Merged = self.Usage.as_object_mut().expect("usage object");
+            for (Key, Count) in Usage {
+                Merged.insert(Key.clone(), Count.clone());
             }
-            observed = true;
+            Observed = true;
         }
-        for candidate in value["candidates"].as_array().into_iter().flatten() {
-            if let Some(grounding) = candidate.get("groundingMetadata") {
-                self.grounding = grounding.clone();
-                observed = true;
+        for Candidate in Value["candidates"].as_array().into_iter().flatten() {
+            if let Some(Grounding) = Candidate.get("groundingMetadata") {
+                self.Grounding = Grounding.clone();
+                Observed = true;
             }
-            if let Some(urls) = candidate.get("urlContextMetadata") {
-                self.urlContext = urls.clone();
+            if let Some(Urls) = Candidate.get("urlContextMetadata") {
+                self.UrlContext = Urls.clone();
             }
         }
-        if observed && !self.usage.is_null() {
+        if Observed && !self.Usage.is_null() {
             // Each search query the model runs is billed, cited or not.
-            let mut usage = crate::Usage::gemini(&self.usage);
-            let searches = self.grounding["webSearchQueries"]
+            let mut Usage = crate::Usage::Gemini(&self.Usage);
+            let Searches = self.Grounding["webSearchQueries"]
                 .as_array()
                 .map_or(0, Vec::len) as u64;
-            super::HostedTools::meter(&mut usage, "webSearch", "request", searches);
-            sink.usage(&usage).await?;
+            super::HostedTools::Meter(&mut Usage, "WebSearch", "Request", Searches);
+            if let Some((Tokens, Seconds)) = self.CacheStorage {
+                crate::Usage::CacheStorage(&mut Usage, Tokens, Seconds);
+            }
+            Sink.Usage(&Usage).await?;
         }
-        let candidates = value["candidates"]
+        let Candidates = Value["candidates"]
             .as_array()
-            .ok_or_else(|| error("GenerateContent candidates are missing"))?;
-        if candidates.len() > 1 {
-            return Err(error(
+            .ok_or_else(|| Error("GenerateContent candidates are missing"))?;
+        if Candidates.len() > 1 {
+            return Err(Error(
                 "Multiple GenerateContent candidates require another profile",
             ));
         }
-        if let Some(candidate) = candidates.first() {
-            if candidate.get("index").is_some_and(|index| index != 0) {
-                return Err(error("Unexpected GenerateContent candidate index"));
+        if let Some(Candidate) = Candidates.first() {
+            if Candidate.get("index").is_some_and(|Index| Index != 0) {
+                return Err(Error("Unexpected GenerateContent candidate index"));
             }
-            if let Some(parts) = candidate["content"].get("parts") {
-                let parts = parts
+            if let Some(Parts) = Candidate["content"].get("parts") {
+                let Parts = Parts
                     .as_array()
-                    .ok_or_else(|| error("Invalid GenerateContent parts"))?;
-                if self.finish.is_some() && !parts.is_empty() {
-                    return Err(error("GenerateContent content followed finishReason"));
+                    .ok_or_else(|| Error("Invalid GenerateContent parts"))?;
+                if self.Finish.is_some() && !Parts.is_empty() {
+                    return Err(Error("GenerateContent content followed finishReason"));
                 }
-                if candidate["content"]
+                if Candidate["content"]
                     .get("role")
-                    .is_some_and(|role| role != "model")
+                    .is_some_and(|Role| Role != "model")
                 {
-                    return Err(error("GenerateContent response role is not model"));
+                    return Err(Error("GenerateContent response role is not model"));
                 }
-                for part in parts {
-                    if let Some(text) = part.get("text") {
-                        sink.emit(if part["thought"]==true{"model.reasoning"}else{"model.text"},json!({"text":text.as_str().ok_or_else(||error("Invalid GenerateContent text"))?})).await?;
+                for Part in Parts {
+                    if let Some(Text) = Part.get("text") {
+                        Sink.Emit(if Part["thought"]==true{"Model.Reasoning"}else{"Model.Text"},json!({"Text":Text.as_str().ok_or_else(||Error("Invalid GenerateContent text"))?})).await?;
                     }
-                    self.parts.push(part.clone());
+                    self.Parts.push(Part.clone());
                 }
             }
-            if let Some(reason) = candidate.get("finishReason") {
-                if self.finish.is_some() {
-                    return Err(error("Duplicate GenerateContent finish reason"));
+            if let Some(Reason) = Candidate.get("finishReason") {
+                if self.Finish.is_some() {
+                    return Err(Error("Duplicate GenerateContent finish reason"));
                 }
-                self.finish = Some(
-                    reason
+                self.Finish = Some(
+                    Reason
                         .as_str()
-                        .ok_or_else(|| error("Invalid GenerateContent finish reason"))?
+                        .ok_or_else(|| Error("Invalid GenerateContent finish reason"))?
                         .into(),
                 );
             }
         }
         Ok(())
     }
-    pub async fn response(&mut self, raw: String, sink: &dyn EventSink) -> Result<()> {
-        let value =
-            serde_json::from_str(&raw).map_err(|_| error("Invalid GenerateContent JSON"))?;
-        self.accept(&value, sink).await?;
-        self.raw = Some(raw);
+    pub async fn Response(&mut self, Raw: String, Sink: &dyn EventSink) -> Result<()> {
+        let Value =
+            serde_json::from_str(&Raw).map_err(|_| Error("Invalid GenerateContent JSON"))?;
+        self.Accept(&Value, Sink).await?;
+        self.Raw = Some(Raw);
         Ok(())
     }
-    pub async fn event(&mut self, event: NativeStreamEvent, sink: &dyn EventSink) -> Result<()> {
-        if self.events.len() >= ArmillaryCore::Limits::NATIVE_STREAM_EVENTS {
-            return Err(error("GenerateContent event limit exceeded"));
+    pub async fn Event(&mut self, Event: NativeStreamEvent, Sink: &dyn EventSink) -> Result<()> {
+        if self.Events.len() >= ArmillaryCore::Limits::NativeStreamEvents {
+            return Err(Error("GenerateContent event limit exceeded"));
         }
-        let value = serde_json::from_str(&event.data)
-            .map_err(|_| error("Invalid GenerateContent stream JSON"))?;
-        self.accept(&value, sink).await?;
-        self.events.push(event);
+        let Value = serde_json::from_str(&Event.Data)
+            .map_err(|_| Error("Invalid GenerateContent stream JSON"))?;
+        self.Accept(&Value, Sink).await?;
+        self.Events.push(Event);
         Ok(())
     }
     /// Search and URL context the candidate reports: sources go to the search
     /// the model made, or to a search block of their own before the answer.
-    fn attachGrounding(&self, message: &mut Message) {
-        let queries: Vec<&str> = self.grounding["webSearchQueries"]
+    fn AttachGrounding(&self, Message: &mut Message) {
+        let Queries: Vec<&str> = self.Grounding["webSearchQueries"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
             .collect();
-        let sources: Vec<(String, String)> = self.grounding["groundingChunks"]
+        let Sources: Vec<(String, String)> = self.Grounding["groundingChunks"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|chunk| {
-                let web = &chunk["web"];
+            .filter_map(|Chunk| {
+                let Web = &Chunk["web"];
                 Some((
-                    web["uri"].as_str()?.to_owned(),
-                    web["title"].as_str().unwrap_or_default().to_owned(),
+                    Web["uri"].as_str()?.to_owned(),
+                    Web["title"].as_str().unwrap_or_default().to_owned(),
                 ))
             })
             .collect();
-        let suggestions = self.grounding["searchEntryPoint"]["renderedContent"]
+        let Suggestions = self.Grounding["searchEntryPoint"]["renderedContent"]
             .as_str()
-            .filter(|html| html.len() <= 65536)
+            .filter(|Html| Html.len() <= 65536)
             .map(str::to_owned);
-        if !queries.is_empty() || !sources.is_empty() {
-            let existing = message.blocks.iter_mut().find_map(|block| {
-                block
-                    .nativeTool
+        if !Queries.is_empty() || !Sources.is_empty() {
+            let Existing = Message.Blocks.iter_mut().find_map(|Block| {
+                Block
+                    .NativeTool
                     .as_mut()
-                    .filter(|activity| activity.tool == "googleSearch")
+                    .filter(|Activity| Activity.Tool == "googleSearch")
             });
-            match existing {
-                Some(activity) => {
-                    let fresh = super::HostedTools::activity(
+            match Existing {
+                Some(Activity) => {
+                    let Fresh = super::HostedTools::Activity(
                         "googleSearch",
                         "search",
                         "",
                         false,
-                        sources,
+                        Sources,
                         "",
                     );
-                    activity.sources = fresh.nativeTool.and_then(|fresh| fresh.sources);
-                    activity.suggestions = suggestions;
+                    Activity.Sources = Fresh.NativeTool.and_then(|Fresh| Fresh.Sources);
+                    Activity.Suggestions = Suggestions;
                 }
                 None => {
-                    let mut block = super::HostedTools::activity(
+                    let mut Block = super::HostedTools::Activity(
                         "googleSearch",
                         "search",
-                        &queries.join("; "),
+                        &Queries.join("; "),
                         false,
-                        sources,
+                        Sources,
                         "",
                     );
-                    if let Some(activity) = block.nativeTool.as_mut() {
-                        activity.suggestions = suggestions;
+                    if let Some(Activity) = Block.NativeTool.as_mut() {
+                        Activity.Suggestions = Suggestions;
                     }
-                    message.blocks.insert(0, block);
+                    Message.Blocks.insert(0, Block);
                 }
             }
         }
-        let urls: Vec<&Value> = self.urlContext["urlMetadata"]
+        let Urls: Vec<&Value> = self.UrlContext["urlMetadata"]
             .as_array()
             .into_iter()
             .flatten()
             .collect();
-        if !urls.is_empty()
-            && !message.blocks.iter().any(|block| {
-                block
-                    .nativeTool
+        if !Urls.is_empty()
+            && !Message.Blocks.iter().any(|Block| {
+                Block
+                    .NativeTool
                     .as_ref()
-                    .is_some_and(|activity| activity.tool == "urlContext")
+                    .is_some_and(|Activity| Activity.Tool == "urlContext")
             })
         {
-            let failed = urls
+            let Failed = Urls
                 .iter()
-                .all(|url| url["urlRetrievalStatus"] != "URL_RETRIEVAL_STATUS_SUCCESS");
-            let sources = urls
+                .all(|Url| Url["urlRetrievalStatus"] != "URL_RETRIEVAL_STATUS_SUCCESS");
+            let Sources = Urls
                 .iter()
-                .filter_map(|url| Some((url["retrievedUrl"].as_str()?.to_owned(), String::new())));
-            message.blocks.insert(
+                .filter_map(|Url| Some((Url["retrievedUrl"].as_str()?.to_owned(), String::new())));
+            Message.Blocks.insert(
                 0,
-                super::HostedTools::activity("urlContext", "urls", "", failed, sources, ""),
+                super::HostedTools::Activity("urlContext", "urls", "", Failed, Sources, ""),
             );
         }
     }
-    pub fn finish(self) -> Result<(Message, u64, NativeResponsePayload)> {
-        if !matches!(self.finish.as_deref(), Some("STOP" | "MAX_TOKENS")) {
-            return Err(error(
+    pub fn Finish(self) -> Result<(Message, u64, NativeResponsePayload)> {
+        if !matches!(self.Finish.as_deref(), Some("STOP" | "MAX_TOKENS")) {
+            return Err(Error(
                 "GenerateContent response has no successful terminal outcome",
             ));
         }
-        let mut message = ArmillaryCore::textMessage("assistant", "");
-        message.blocks.clear();
-        let mut calls = vec![];
-        let mut ids = BTreeSet::new();
-        let mut pendingCode = String::new();
-        let mut serverCalls = std::collections::BTreeMap::<String, Value>::new();
-        for part in &self.parts {
-            if let Some(text) = part.get("text") {
-                let text = text
+        let mut Message = ArmillaryCore::TextMessage("Assistant", "");
+        Message.Blocks.clear();
+        let mut Calls = vec![];
+        let mut Ids = BTreeSet::new();
+        let mut PendingCode = String::new();
+        let mut ServerCalls = std::collections::BTreeMap::<String, Value>::new();
+        for Part in &self.Parts {
+            if let Some(Text) = Part.get("text") {
+                let Text = Text
                     .as_str()
-                    .ok_or_else(|| error("Invalid GenerateContent text"))?;
-                if !text.is_empty() {
-                    message.blocks.push(ContentBlock {
-                        kind: if part["thought"] == true {
-                            "reasoning"
-                        } else {
-                            "text"
-                        }
+                    .ok_or_else(|| Error("Invalid GenerateContent text"))?;
+                if !Text.is_empty() {
+                    Message.Blocks.push(ContentBlock {
+                        Kind: if Part["thought"] == true { "Reasoning" } else { "Text" }
                         .into(),
-                        text: Some(text.into()),
-                        toolCall: None,
-                        toolResult: None,
-                        artifact: None,
-                        nativeTool: None,
+                        Text: Some(Text.into()),
+                        ToolCall: None,
+                        ToolResult: None,
+                        Artifact: None,
+                        NativeTool: None,
                     });
                 }
-            } else if let Some(call) = part.get("functionCall") {
-                if self.finish.as_deref() != Some("STOP") {
-                    return Err(error(
+            } else if let Some(Call) = Part.get("functionCall") {
+                if self.Finish.as_deref() != Some("STOP") {
+                    return Err(Error(
                         "Incomplete GenerateContent function call cannot execute",
                     ));
                 }
-                let name = call["name"]
+                let Name = Call["name"]
                     .as_str()
-                    .filter(|name| !name.is_empty() && name.len() <= 256)
-                    .ok_or_else(|| error("Invalid GenerateContent function name"))?;
-                let nativeId = call
+                    .filter(|Name| !Name.is_empty() && Name.len() <= 256)
+                    .ok_or_else(|| Error("Invalid GenerateContent function name"))?;
+                let NativeId = Call
                     .get("id")
-                    .map(|value| {
-                        value
+                    .map(|Value| {
+                        Value
                             .as_str()
-                            .filter(|text| !text.is_empty() && text.len() <= 256)
-                            .ok_or_else(|| error("Invalid GenerateContent function ID"))
+                            .filter(|Text| !Text.is_empty() && Text.len() <= 256)
+                            .ok_or_else(|| Error("Invalid GenerateContent function ID"))
                     })
                     .transpose()?;
-                let id = nativeId
+                let Id = NativeId
                     .map(str::to_owned)
                     // Gemini may omit the function call ID; the call then gets a local one.
-                    .unwrap_or_else(ArmillaryCore::id);
-                if !call["args"].is_object()
-                    || call.get("partialArgs").is_some()
-                    || call.get("willContinue").is_some_and(|value| value != false)
-                    || !ids.insert(id.clone())
-                    || ids.len() > 32
+                    .unwrap_or_else(ArmillaryCore::Id);
+                if !Call["args"].is_object()
+                    || Call.get("partialArgs").is_some()
+                    || Call.get("willContinue").is_some_and(|Value| Value != false)
+                    || !Ids.insert(Id.clone())
+                    || Ids.len() > 32
                 {
-                    return Err(error(
+                    return Err(Error(
                         "Invalid or incomplete GenerateContent function arguments",
                     ));
                 }
-                calls.push(json!({"callId":id,"nativeId":nativeId,"name":name}));
-                message.blocks.push(ContentBlock {
-                    kind: "toolCall".into(),
-                    text: None,
-                    toolCall: Some(ToolCall {
-                        id,
-                        name: name.into(),
-                        arguments: call["args"].clone(),
+                Calls.push(json!({"callId":Id,"nativeId":NativeId,"name":Name}));
+                Message.Blocks.push(ContentBlock {
+                    Kind: "ToolCall".into(),
+                    Text: None,
+                    ToolCall: Some(ToolCall {
+                        Id,
+                        Name: Name.into(),
+                        Arguments: Call["args"].clone(),
                     }),
-                    toolResult: None,
-                    artifact: None,
-                    nativeTool: None,
+                    ToolResult: None,
+                    Artifact: None,
+                    NativeTool: None,
                 });
-            } else if let Some(code) = part.get("executableCode") {
-                pendingCode = code["code"].as_str().unwrap_or_default().to_owned();
-            } else if let Some(result) = part.get("codeExecutionResult") {
-                let failed = result["outcome"] != "OUTCOME_OK";
-                message.blocks.push(super::HostedTools::activity(
+            } else if let Some(Code) = Part.get("executableCode") {
+                PendingCode = Code["code"].as_str().unwrap_or_default().to_owned();
+            } else if let Some(Result) = Part.get("codeExecutionResult") {
+                let Failed = Result["outcome"] != "OUTCOME_OK";
+                Message.Blocks.push(super::HostedTools::Activity(
                     "codeExecution",
-                    part["id"].as_str().unwrap_or("code"),
-                    &std::mem::take(&mut pendingCode),
-                    failed,
+                    Part["id"].as_str().unwrap_or("code"),
+                    &std::mem::take(&mut PendingCode),
+                    Failed,
                     [],
-                    result["output"].as_str().unwrap_or_default(),
+                    Result["output"].as_str().unwrap_or_default(),
                 ));
-            } else if let Some(call) = part.get("toolCall") {
-                let id = call["id"].as_str().unwrap_or_default().to_owned();
-                serverCalls.insert(id, call.clone());
-            } else if let Some(response) = part.get("toolResponse") {
-                let id = response["id"].as_str().unwrap_or_default();
-                let call = serverCalls.get(id).cloned().unwrap_or(Value::Null);
-                let tool = toolName(response["toolType"].as_str().or(call["toolType"].as_str()));
-                let input = ["queries", "urls"]
+            } else if let Some(Call) = Part.get("toolCall") {
+                let Id = Call["id"].as_str().unwrap_or_default().to_owned();
+                ServerCalls.insert(Id, Call.clone());
+            } else if let Some(Response) = Part.get("toolResponse") {
+                let Id = Response["id"].as_str().unwrap_or_default();
+                let Call = ServerCalls.get(Id).cloned().unwrap_or(Value::Null);
+                let Tool = ToolName(Response["toolType"].as_str().or(Call["toolType"].as_str()));
+                let Input = ["queries", "urls"]
                     .iter()
-                    .find_map(|key| call["args"][*key].as_array())
-                    .map(|items| {
-                        items
+                    .find_map(|Key| Call["args"][*Key].as_array())
+                    .map(|Items| {
+                        Items
                             .iter()
                             .filter_map(Value::as_str)
                             .collect::<Vec<_>>()
                             .join("; ")
                     })
                     .unwrap_or_default();
-                let failed = response["response"].get("error").is_some();
-                message.blocks.push(super::HostedTools::activity(
-                    &tool,
-                    if id.is_empty() { "tool" } else { id },
-                    &input,
-                    failed,
+                let Failed = Response["response"].get("error").is_some();
+                Message.Blocks.push(super::HostedTools::Activity(
+                    &Tool,
+                    if Id.is_empty() { "tool" } else { Id },
+                    &Input,
+                    Failed,
                     [],
                     "",
                 ));
-            } else if part.get("thoughtSignature").is_none() {
-                return Err(error(
+            } else if Part.get("thoughtSignature").is_none() {
+                return Err(Error(
                     "GenerateContent part requires an implemented media or native-tool profile",
                 ));
             }
             // Mixed content cannot hide an unhandled media/tool operation next to text.
             if ["inlineData", "fileData", "functionResponse"]
                 .iter()
-                .any(|key| part.get(*key).is_some())
-                || (part.get("text").is_some() && part.get("functionCall").is_some())
+                .any(|Key| Part.get(*Key).is_some())
+                || (Part.get("text").is_some() && Part.get("functionCall").is_some())
             {
-                return Err(error("GenerateContent part has unsupported mixed content"));
+                return Err(Error("GenerateContent part has unsupported mixed content"));
             }
         }
-        self.attachGrounding(&mut message);
-        let output = crate::Usage::geminiOutput(&self.usage)
+        self.AttachGrounding(&mut Message);
+        let Output = crate::Usage::GeminiOutput(&self.Usage)
             // A response that reports no output count is charged the size estimate of what it returned.
             .unwrap_or_else(|| {
-                ArmillaryCore::StableJson::toVec(&self.parts)
+                ArmillaryCore::StableJson::ToVec(&self.Parts)
                     .expect("JSON")
                     .len()
                     .div_ceil(4)
                     .max(1) as u64
             });
         Ok((
-            message,
-            output,
+            Message,
+            Output,
             NativeResponsePayload {
-                version: "1".into(),
-                response: self.raw,
-                events: self.events,
-                continuation: json!({"content":{"role":"model","parts":self.parts},"toolCalls":calls}),
+                Version: "1".into(),
+                Response: self.Raw,
+                Events: self.Events,
+                Continuation: json!({"content":{"role":"model","parts":self.Parts},"toolCalls":Calls}),
             },
         ))
     }
 }
 
 /// The grant name of a server-side tool type Gemini reports.
-fn toolName(kind: Option<&str>) -> String {
-    match kind.unwrap_or_default() {
-        kind if kind.starts_with("GOOGLE_SEARCH") => "googleSearch".into(),
+fn ToolName(Kind: Option<&str>) -> String {
+    match Kind.unwrap_or_default() {
+        Kind if Kind.starts_with("GOOGLE_SEARCH") => "googleSearch".into(),
         "URL_CONTEXT" => "urlContext".into(),
         "CODE_EXECUTION" => "codeExecution".into(),
-        other => other.to_owned(),
+        Other => Other.to_owned(),
     }
 }

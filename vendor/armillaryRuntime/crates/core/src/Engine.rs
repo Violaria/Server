@@ -2,69 +2,69 @@ use crate::*;
 use std::collections::HashSet;
 
 /// Tool calls a Run may issue in one turn, and a node in its whole transcript.
-const TOOL_CALL_LIMIT: usize = 32;
+const ToolCallLimit: usize = 32;
 /// Time the tool calls of an ending execution get to stop and record what they
 /// did.
-pub const TOOL_SETTLEMENT: std::time::Duration = std::time::Duration::from_secs(5);
+pub const ToolSettlement: std::time::Duration = std::time::Duration::from_secs(5);
 /// The call id of a Run's direct workflow submission. A retried Run finds the
 /// receipt its ancestor accepted under this id.
-pub const WORKFLOW_SUBMISSION: &str = "workflowSubmission";
+pub const WorkflowSubmission: &str = "WorkflowSubmission";
 
 /// Accepts one sampled assistant turn before it is committed: the output obeys
 /// the driver contract and its reservation, and each tool call ID is new in
 /// `seen`. `issued` counts earlier calls that share this turn's call limit.
-pub(crate) fn acceptTurn(
-    context: &SessionContext,
-    output: &ModelOutput,
-    reservedTokens: u64,
-    issued: usize,
-    seen: &mut HashSet<String>,
+pub(crate) fn AcceptTurn(
+    Context: &SessionContext,
+    Output: &ModelOutput,
+    ReservedTokens: u64,
+    Issued: usize,
+    Seen: &mut HashSet<String>,
 ) -> Result<Vec<ToolCall>> {
-    crate::Native::validateOutput(&context.inference(), &output.message)?;
-    if output.outputTokens > reservedTokens {
-        return Err(Fault::new(
-            "budget.output",
+    crate::Native::ValidateOutput(&Context.Inference(), &Output.Message)?;
+    if Output.OutputTokens > ReservedTokens {
+        return Err(Fault::New(
+            "Budget.Output",
             "Model exceeded its reserved output budget",
         ));
     }
-    let calls: Vec<ToolCall> = output
-        .message
-        .blocks
+    let Calls: Vec<ToolCall> = Output
+        .Message
+        .Blocks
         .iter()
-        .filter_map(|block| block.toolCall.clone())
+        .filter_map(|Block| Block.ToolCall.clone())
         .collect();
-    if issued + calls.len() > TOOL_CALL_LIMIT {
-        return Err(Fault::new(
-            "tool.limit",
+    if Issued + Calls.len() > ToolCallLimit {
+        return Err(Fault::New(
+            "Tool.Limit",
             "Model exceeded the tool call limit of this execution",
         ));
     }
-    if calls
+    if Calls
         .iter()
-        .any(|call| call.id.is_empty() || !seen.insert(call.id.clone()))
+        .any(|Call| Call.Id.is_empty() || !Seen.insert(Call.Id.clone()))
     {
-        return Err(Fault::new(
-            "model.invalidCalls",
+        return Err(Fault::New(
+            "Model.InvalidCalls",
             "Tool call IDs must be nonempty and unique within the execution",
         ));
     }
-    Ok(calls)
+    Ok(Calls)
 }
 
 /// A turn that spent its whole output allowance and left nothing to show for it.
-pub(crate) fn checkAnswered(
-    context: &SessionContext,
-    output: &ModelOutput,
-    reservedTokens: u64,
+pub(crate) fn CheckAnswered(
+    Context: &SessionContext,
+    Output: &ModelOutput,
+    ReservedTokens: u64,
 ) -> Result<()> {
-    let allowance = reservedTokens.min(context.snapshot.binding.maxOutputTokens);
-    let silent = output.message.blocks.iter().all(|block| {
-        block.kind == "reasoning"
-            || (block.kind == "text" && block.text.as_deref().unwrap_or_default().trim().is_empty())
+    let Allowance = ReservedTokens.min(Context.Snapshot.Binding.MaxOutputTokens);
+    let Silent = Output.Message.Blocks.iter().all(|Block| {
+        Block.Kind == "Reasoning"
+            || (Block.Kind == "Text" && Block.Text.as_deref().unwrap_or_default().trim().is_empty())
     });
-    if silent && output.outputTokens >= allowance {
-        return Err(Fault::new(
-            "model.outputLimit",
+    if Silent && Output.OutputTokens >= Allowance {
+        return Err(Fault::New(
+            "Model.OutputLimit",
             "The model spent its output allowance without an answer",
         ));
     }
@@ -72,588 +72,588 @@ pub(crate) fn checkAnswered(
 }
 
 pub struct Runtime {
-    pub model: Arc<dyn LanguageModel>,
-    pub tools: Arc<dyn ToolHost>,
-    pub hooks: Arc<dyn Hooks::HookHost>,
+    pub Model: Arc<dyn LanguageModel>,
+    pub Tools: Arc<dyn ToolHost>,
+    pub Hooks: Arc<dyn Hooks::HookHost>,
 }
 impl Runtime {
-    pub async fn run(&self, context: SessionContext, journal: Arc<dyn Journal>) -> Result<()> {
-        self.runSelected(context, journal, None, None).await
+    pub async fn Run(&self, Context: SessionContext, Journal: Arc<dyn Journal>) -> Result<()> {
+        self.RunSelected(Context, Journal, None, None).await
     }
     /// An operator-selected workflow uses the same admitted tool path as a model call.
-    pub async fn runWorkflow(
+    pub async fn RunWorkflow(
         &self,
-        context: SessionContext,
-        journal: Arc<dyn Journal>,
-        workflow: &WorkflowRunInput,
+        Context: SessionContext,
+        Journal: Arc<dyn Journal>,
+        Workflow: &WorkflowRunInput,
     ) -> Result<()> {
-        self.runSelected(context, journal, Some(workflow), None)
+        self.RunSelected(Context, Journal, Some(Workflow), None)
             .await
     }
-    pub async fn runCompaction(
+    pub async fn RunCompaction(
         &self,
-        context: SessionContext,
-        journal: Arc<dyn Journal>,
-        request: &CompactionRequest,
+        Context: SessionContext,
+        Journal: Arc<dyn Journal>,
+        Request: &CompactionRequest,
     ) -> Result<()> {
-        self.runSelected(context, journal, None, Some(request))
+        self.RunSelected(Context, Journal, None, Some(Request))
             .await
     }
-    async fn runSelected(
+    async fn RunSelected(
         &self,
-        mut context: SessionContext,
-        journal: Arc<dyn Journal>,
-        workflow: Option<&WorkflowRunInput>,
-        compaction: Option<&CompactionRequest>,
+        mut Context: SessionContext,
+        Journal: Arc<dyn Journal>,
+        Workflow: Option<&WorkflowRunInput>,
+        Compaction: Option<&CompactionRequest>,
     ) -> Result<()> {
-        journal.transition(RunState::Running, None).await?;
-        let deadline = match journal
-            .budgetState()
+        Journal.Transition(RunState::Running, None).await?;
+        let Deadline = match Journal
+            .BudgetState()
             .await
-            .and_then(|budget| budget.deadline())
+            .and_then(|Budget| Budget.Deadline())
         {
-            Ok(deadline) => deadline.min(
+            Ok(Deadline) => Deadline.min(
                 tokio::time::Instant::now()
-                    + std::time::Duration::from_secs(context.snapshot.recipe.budget.timeoutSeconds),
+                    + std::time::Duration::from_secs(Context.Snapshot.Recipe.Budget.TimeoutSeconds),
             ),
-            Err(error) => {
-                journal.transition(RunState::Failed, Some(&error)).await?;
-                return Err(error);
+            Err(Error) => {
+                Journal.Transition(RunState::Failed, Some(&Error)).await?;
+                return Err(Error);
             }
         };
-        if let Some(reuse) = compaction.and_then(|request| request.reuse.as_ref()) {
-            let result = self
-                .reuseSummary(&context, journal.as_ref(), reuse, deadline)
+        if let Some(Reuse) = Compaction.and_then(|Request| Request.Reuse.as_ref()) {
+            let Result = self
+                .ReuseSummary(&Context, Journal.as_ref(), Reuse, Deadline)
                 .await;
-            return match result {
+            return match Result {
                 Ok(()) => Ok(()),
-                Err(error) => {
-                    let state = if context.control.stopping.load(Ordering::SeqCst) {
+                Err(Error) => {
+                    let State = if Context.Control.Stopping.load(Ordering::SeqCst) {
                         RunState::Interrupted
-                    } else if error.code == "run.cancelled" {
+                    } else if Error.Code == "Run.Cancelled" {
                         RunState::Cancelled
                     } else {
                         RunState::Failed
                     };
-                    journal.transition(state, Some(&error)).await?;
-                    Err(error)
+                    Journal.Transition(State, Some(&Error)).await?;
+                    Err(Error)
                 }
             };
         }
-        let parked = match journal.parkedToolTurn().await {
-            Ok(parked) => parked,
-            Err(error) => {
-                journal.transition(RunState::Failed, Some(&error)).await?;
-                return Err(error);
+        let Parked = match Journal.ParkedToolTurn().await {
+            Ok(Parked) => Parked,
+            Err(Error) => {
+                Journal.Transition(RunState::Failed, Some(&Error)).await?;
+                return Err(Error);
             }
         };
-        if let Some(turn) = &parked {
-            context
-                .snapshot
-                .memoryContext
-                .clone_from(&turn.snapshot.memoryContext);
-            context
-                .snapshot
-                .sourceMemoryContext
-                .clone_from(&turn.snapshot.sourceMemoryContext);
+        if let Some(Turn) = &Parked {
+            Context
+                .Snapshot
+                .MemoryContext
+                .clone_from(&Turn.Snapshot.MemoryContext);
+            Context
+                .Snapshot
+                .SourceMemoryContext
+                .clone_from(&Turn.Snapshot.SourceMemoryContext);
         }
-        let preparation =
-            if parked.is_none() && workflow.is_none() && context.snapshot.recipe.memory.is_some() {
-                self.prepareMemory(&mut context, journal.as_ref(), deadline)
+        let Preparation =
+            if Parked.is_none() && Workflow.is_none() && Context.Snapshot.Recipe.Memory.is_some() {
+                self.PrepareMemory(&mut Context, Journal.as_ref(), Deadline)
                     .await
             } else {
                 Ok(())
             };
-        let preparation = match preparation {
+        let Preparation = match Preparation {
             Ok(())
-                if parked.is_none()
-                    && workflow.is_none()
-                    && compaction.is_none()
-                    && SourceContext::enabled(&context.snapshot) =>
+                if Parked.is_none()
+                    && Workflow.is_none()
+                    && Compaction.is_none()
+                    && SourceContext::Enabled(&Context.Snapshot) =>
             {
-                self.prepareSourceMemory(&mut context, journal.as_ref(), deadline)
+                self.PrepareSourceMemory(&mut Context, Journal.as_ref(), Deadline)
                     .await
             }
-            other => other,
+            Other => Other,
         };
-        let preparation = if preparation.is_ok() && compaction.is_some() {
-            let selection = async {
-                if let Some(program) = journal.pendingSummaryProgram().await? {
-                    return Ok(program.original.context(context.control.clone()));
+        let Preparation = if Preparation.is_ok() && Compaction.is_some() {
+            let Selection = async {
+                if let Some(Program) = Journal.PendingSummaryProgram().await? {
+                    return Ok(Program.Original.Context(Context.Control.clone()));
                 }
-                let messages = journal.messages().await?;
-                let remaining = journal.budgetState().await?.remainingTokens();
-                self.model
-                    .selectOwned(
+                let Messages = Journal.Messages().await?;
+                let Remaining = Journal.BudgetState().await?.RemainingTokens();
+                self.Model
+                    .SelectOwned(
                         crate::Inference::ModelRequest {
-                            context: &context,
-                            messages: &messages,
-                            tools: &context.snapshot.toolDefinitions,
-                            remainingTokens: remaining,
+                            Context: &Context,
+                            Messages: &Messages,
+                            Tools: &Context.Snapshot.ToolDefinitions,
+                            RemainingTokens: Remaining,
                         },
-                        journal.as_ref(),
+                        Journal.as_ref(),
                         "compaction",
                     )
                     .await
             };
-            match self.within(&context, deadline, selection).await {
-                Ok(selected) => {
-                    context = selected;
+            match self.Within(&Context, Deadline, Selection).await {
+                Ok(Selected) => {
+                    Context = Selected;
                     Ok(())
                 }
-                Err(error) => Err(error),
+                Err(Error) => Err(Error),
             }
         } else {
-            preparation
+            Preparation
         };
-        let result = if let Err(error) = preparation {
-            Err(error)
-        } else if let Some(request) = compaction {
-            self.within(
-                &context,
-                deadline,
-                self.prepareCompaction(&context, journal.as_ref(), request),
+        let Result = if let Err(Error) = Preparation {
+            Err(Error)
+        } else if let Some(Request) = Compaction {
+            self.Within(
+                &Context,
+                Deadline,
+                self.PrepareCompaction(&Context, Journal.as_ref(), Request),
             )
             .await
             .map(Some)
-        } else if let Some(workflow) = workflow {
-            self.within(
-                &context,
-                deadline,
-                self.submitWorkflow(
-                    &context,
-                    journal.as_ref(),
-                    workflow,
-                    parked.as_ref().map(|turn| turn.waitingCall.as_str()),
+        } else if let Some(Workflow) = Workflow {
+            self.Within(
+                &Context,
+                Deadline,
+                self.SubmitWorkflow(
+                    &Context,
+                    Journal.as_ref(),
+                    Workflow,
+                    Parked.as_ref().map(|Turn| Turn.WaitingCall.as_str()),
                 ),
             )
             .await
             .map(|()| None)
         } else {
-            self.execute(&context, journal.as_ref(), deadline, parked)
+            self.Execute(&Context, Journal.as_ref(), Deadline, Parked)
                 .await
                 .map(|()| None)
         };
         // Never race/drop an in-flight database commit against the timeout future.
         // The Store serializes persistent cancellation and commit under its write lock.
-        let result = match result {
-            Ok(Some(checkpoint)) => match self
-                .commitSummary(&context, journal.as_ref(), &checkpoint, None, deadline)
+        let Result = match Result {
+            Ok(Some(Checkpoint)) => match self
+                .CommitSummary(&Context, Journal.as_ref(), &Checkpoint, None, Deadline)
                 .await
             {
                 Ok(()) => return Ok(()),
-                Err(error) => Err(error),
+                Err(Error) => Err(Error),
             },
             Ok(None) => Ok(()),
-            Err(error) => Err(error),
+            Err(Error) => Err(Error),
         };
-        let state = match &result {
+        let State = match &Result {
             Ok(()) => RunState::Completed,
-            Err(_) if context.control.stopping.load(Ordering::SeqCst) => RunState::Interrupted,
-            Err(error) if error.code == "run.cancelled" => RunState::Cancelled,
+            Err(_) if Context.Control.Stopping.load(Ordering::SeqCst) => RunState::Interrupted,
+            Err(Error) if Error.Code == "Run.Cancelled" => RunState::Cancelled,
             Err(_) => RunState::Failed,
         };
-        journal.transition(state, result.as_ref().err()).await?;
-        result
+        Journal.Transition(State, Result.as_ref().err()).await?;
+        Result
     }
-    async fn reuseSummary(
+    async fn ReuseSummary(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        request: &CompactionReuse,
-        deadline: tokio::time::Instant,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Request: &CompactionReuse,
+        Deadline: tokio::time::Instant,
     ) -> Result<()> {
         loop {
-            self.within(context, deadline, context.control.safePoint(journal))
+            self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
                 .await?;
-            match journal.reuseCompaction(request).await {
-                Err(error) if error.code == "compaction.paused" => continue,
-                result => return result,
+            match Journal.ReuseCompaction(Request).await {
+                Err(Error) if Error.Code == "Compaction.Paused" => continue,
+                Result => return Result,
             }
         }
     }
-    async fn prepareMemory(
+    async fn PrepareMemory(
         &self,
-        context: &mut SessionContext,
-        journal: &dyn Journal,
-        deadline: tokio::time::Instant,
+        Context: &mut SessionContext,
+        Journal: &dyn Journal,
+        Deadline: tokio::time::Instant,
     ) -> Result<()> {
-        self.within(context, deadline, context.control.safePoint(journal))
+        self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
             .await?;
-        let loaded = self
-            .within(context, deadline, self.tools.loadMemory(context))
+        let Loaded = self
+            .Within(Context, Deadline, self.Tools.LoadMemory(Context))
             .await?
-            .ok_or_else(|| Fault::new("memory.unsupported", "Host has no memory provider"))?;
-        Memory::validateContext(
-            &loaded,
-            &context.snapshot,
-            &context.sessionId,
-            &context.runId,
+            .ok_or_else(|| Fault::New("Memory.Unsupported", "Host has no memory provider"))?;
+        Memory::ValidateContext(
+            &Loaded,
+            &Context.Snapshot,
+            &Context.SessionId,
+            &Context.RunId,
         )?;
         loop {
-            self.within(context, deadline, context.control.safePoint(journal))
+            self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
                 .await?;
-            match journal.freezeMemory(&loaded).await {
-                Err(error) if error.code == "memory.paused" => continue,
-                result => {
-                    let frozen = result?;
-                    Memory::validateContext(
-                        &frozen,
-                        &context.snapshot,
-                        &context.sessionId,
-                        &context.runId,
+            match Journal.FreezeMemory(&Loaded).await {
+                Err(Error) if Error.Code == "Memory.Paused" => continue,
+                Result => {
+                    let Frozen = Result?;
+                    Memory::ValidateContext(
+                        &Frozen,
+                        &Context.Snapshot,
+                        &Context.SessionId,
+                        &Context.RunId,
                     )?;
-                    context.snapshot.memoryContext = Some(frozen);
+                    Context.Snapshot.MemoryContext = Some(Frozen);
                     return Ok(());
                 }
             }
         }
     }
-    async fn submitWorkflow(
+    async fn SubmitWorkflow(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        workflow: &WorkflowRunInput,
-        parkedCall: Option<&str>,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Workflow: &WorkflowRunInput,
+        ParkedCall: Option<&str>,
     ) -> Result<()> {
-        context.control.safePoint(journal).await?;
-        let call = self
-            .tools
-            .workflowSubmission(WORKFLOW_SUBMISSION, workflow)?;
-        self.executeWorkflowCall(context, journal, &call, workflow, parkedCall)
+        Context.Control.SafePoint(Journal).await?;
+        let Call = self
+            .Tools
+            .WorkflowSubmission(WorkflowSubmission, Workflow)?;
+        self.ExecuteWorkflowCall(Context, Journal, &Call, Workflow, ParkedCall)
             .await?;
-        let result = journal.savedCall(&call).await?.ok_or_else(|| {
-            Fault::new(
-                "workflow.submission",
+        let Result = Journal.SavedCall(&Call).await?.ok_or_else(|| {
+            Fault::New(
+                "Workflow.Submission",
                 "Workflow submission has no durable result",
             )
         })?;
-        if result.isError {
-            return Err(Fault::new(
-                "workflow.submissionRejected",
+        if Result.IsError {
+            return Err(Fault::New(
+                "Workflow.SubmissionRejected",
                 "Workflow submission failed or was denied",
             ));
         }
-        journal.checkpoint("workflowSubmitted").await
+        Journal.Checkpoint("WorkflowSubmitted").await
     }
-    pub(crate) async fn commitSummary(
+    pub(crate) async fn CommitSummary(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        checkpoint: &ContextCompaction,
-        attempt: Option<&str>,
-        deadline: tokio::time::Instant,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Checkpoint: &ContextCompaction,
+        Attempt: Option<&str>,
+        Deadline: tokio::time::Instant,
     ) -> Result<()> {
         loop {
-            self.within(context, deadline, context.control.safePoint(journal))
+            self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
                 .await?;
-            let result = if let Some(id) = attempt {
-                journal.commitAutomaticCompaction(id, checkpoint).await
+            let Result = if let Some(Id) = Attempt {
+                Journal.CommitAutomaticCompaction(Id, Checkpoint).await
             } else {
-                journal.commitCompaction(checkpoint).await
+                Journal.CommitCompaction(Checkpoint).await
             };
-            match result {
-                Err(error) if error.code == "compaction.paused" => continue,
-                result => return result,
+            match Result {
+                Err(Error) if Error.Code == "Compaction.Paused" => continue,
+                Result => return Result,
             }
         }
     }
-    pub(crate) async fn within<T>(
+    pub(crate) async fn Within<T>(
         &self,
-        context: &SessionContext,
-        deadline: tokio::time::Instant,
-        future: impl std::future::Future<Output = Result<T>>,
+        Context: &SessionContext,
+        Deadline: tokio::time::Instant,
+        Future: impl std::future::Future<Output = Result<T>>,
     ) -> Result<T> {
         tokio::select! {
             biased;
-            _ = tokio::time::sleep_until(deadline) => {
-                context.control.cancel.cancel();
-                Err(Fault::new("budget.timeout", "Run exceeded its time budget"))
+            _ = tokio::time::sleep_until(Deadline) => {
+                Context.Control.Cancel.cancel();
+                Err(Fault::New("Budget.Timeout", "Run exceeded its time budget"))
             },
-            result = future => result,
+            Result = Future => Result,
         }
     }
     /// `within` for tool calls: at the deadline the execution is cancelled and
     /// its calls get time to stop and record what they did, so that an effect is
     /// left unknown only when its tool cannot say.
-    async fn settled<T>(
+    async fn Settled<T>(
         &self,
-        context: &SessionContext,
-        deadline: tokio::time::Instant,
-        future: impl std::future::Future<Output = Result<T>>,
+        Context: &SessionContext,
+        Deadline: tokio::time::Instant,
+        Future: impl std::future::Future<Output = Result<T>>,
     ) -> Result<T> {
-        tokio::pin!(future);
-        if let Ok(result) = tokio::time::timeout_at(deadline, &mut future).await {
-            return result;
+        tokio::pin!(Future);
+        if let Ok(Result) = tokio::time::timeout_at(Deadline, &mut Future).await {
+            return Result;
         }
-        context.control.cancel.cancel();
+        Context.Control.Cancel.cancel();
         // The deadline is the outcome; the calls record their own results.
-        let _ = tokio::time::timeout(TOOL_SETTLEMENT, future).await;
-        Err(Fault::new("budget.timeout", "Run exceeded its time budget"))
+        let _ = tokio::time::timeout(ToolSettlement, Future).await;
+        Err(Fault::New("Budget.Timeout", "Run exceeded its time budget"))
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        deadline: tokio::time::Instant,
-        parked: Option<ParkedToolTurn>,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Deadline: tokio::time::Instant,
+        Parked: Option<ParkedToolTurn>,
     ) -> Result<()> {
-        let recipe = &context.snapshot.recipe;
+        let Recipe = &Context.Snapshot.Recipe;
         if let Some(ParkedToolTurn {
-            snapshot,
-            calls,
-            waitingCall,
-        }) = parked
+            Snapshot,
+            Calls,
+            WaitingCall,
+        }) = Parked
         {
-            let mut frozen = context.clone();
-            frozen.snapshot = snapshot;
-            self.settled(
-                &frozen,
-                deadline,
-                self.executeBatch(&frozen, journal, &calls, None, Some(&waitingCall)),
+            let mut Frozen = Context.clone();
+            Frozen.Snapshot = Snapshot;
+            self.Settled(
+                &Frozen,
+                Deadline,
+                self.ExecuteBatch(&Frozen, Journal, &Calls, None, Some(&WaitingCall)),
             )
             .await?;
-            let woke = self.completedTools(journal, &calls).await?;
-            let budget = journal.budgetState().await?;
-            if budget.turns < budget.maxTurns && budget.remainingTokens() > 0 {
-                self.within(context, deadline, journal.consumeInputs(woke))
+            let Woke = self.CompletedTools(Journal, &Calls).await?;
+            let Budget = Journal.BudgetState().await?;
+            if Budget.Turns < Budget.MaxTurns && Budget.RemainingTokens() > 0 {
+                self.Within(Context, Deadline, Journal.ConsumeInputs(Woke))
                     .await?;
             }
         }
-        let mut seen = journal.toolCallIds().await?.into_iter().collect();
-        let mut continuations = 0;
-        for turn in 0..recipe.budget.maxTurns {
-            self.within(context, deadline, context.control.safePoint(journal))
+        let mut Seen = Journal.ToolCallIds().await?.into_iter().collect();
+        let mut Continuations = 0;
+        for Turn in 0..Recipe.Budget.MaxTurns {
+            self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
                 .await?;
-            if let Some(program) = journal.pendingSummaryProgram().await? {
-                if !program.automatic {
-                    return Err(Fault::new(
-                        "compaction.program",
+            if let Some(Program) = Journal.PendingSummaryProgram().await? {
+                if !Program.Automatic {
+                    return Err(Fault::New(
+                        "Compaction.Program",
                         "Manual summary cannot resume as a normal turn",
                     ));
                 }
-                let automaticId = program.automaticId.clone().ok_or_else(|| {
-                    Fault::new(
-                        "compaction.program",
+                let AutomaticId = Program.AutomaticId.clone().ok_or_else(|| {
+                    Fault::New(
+                        "Compaction.Program",
                         "Automatic summary has no original reservation",
                     )
                 })?;
-                let original = program.original.context(context.control.clone());
-                let checkpoint = self
-                    .within(
-                        &original,
-                        deadline,
-                        Box::pin(self.resumeSummaryProgram(&original, journal, program)),
+                let Original = Program.Original.Context(Context.Control.clone());
+                let Checkpoint = self
+                    .Within(
+                        &Original,
+                        Deadline,
+                        Box::pin(self.ResumeSummaryProgram(&Original, Journal, Program)),
                     )
                     .await?;
-                self.commitSummary(
-                    &original,
-                    journal,
-                    &checkpoint,
-                    Some(&automaticId),
-                    deadline,
+                self.CommitSummary(
+                    &Original,
+                    Journal,
+                    &Checkpoint,
+                    Some(&AutomaticId),
+                    Deadline,
                 )
                 .await?;
             }
-            let budget = journal.budgetState().await?;
-            let pending = journal.pendingSampling().await?;
-            if pending.is_none() && budget.turns >= budget.maxTurns {
-                return Err(Fault::new(
-                    "budget.turns",
+            let Budget = Journal.BudgetState().await?;
+            let Pending = Journal.PendingSampling().await?;
+            if Pending.is_none() && Budget.Turns >= Budget.MaxTurns {
+                return Err(Fault::New(
+                    "Budget.Turns",
                     "Run exhausted its persisted model turn budget",
                 ));
             }
-            let mut remaining = pending
+            let mut Remaining = Pending
                 .as_ref()
-                .map_or_else(|| budget.remainingTokens(), |pending| pending.tokens);
-            if remaining == 0 {
-                return Err(Fault::new(
-                    "budget.output",
+                .map_or_else(|| Budget.RemainingTokens(), |Pending| Pending.Tokens);
+            if Remaining == 0 {
+                return Err(Fault::New(
+                    "Budget.Output",
                     "Run exhausted its output token budget",
                 ));
             }
-            let source = journal.messages().await?;
-            let selected = self
-                .within(
-                    context,
-                    deadline,
-                    self.model.selectOwned(
+            let Source = Journal.Messages().await?;
+            let Selected = self
+                .Within(
+                    Context,
+                    Deadline,
+                    self.Model.SelectOwned(
                         crate::Inference::ModelRequest {
-                            context,
-                            messages: &source,
-                            tools: &DeferredTools::visible(&context.snapshot, &source),
-                            remainingTokens: remaining,
+                            Context,
+                            Messages: &Source,
+                            Tools: &DeferredTools::Visible(&Context.Snapshot, &Source),
+                            RemainingTokens: Remaining,
                         },
-                        journal,
+                        Journal,
                         &format!(
                             "turn:{}",
-                            budget.turns.saturating_sub(u64::from(pending.is_some()))
+                            Budget.Turns.saturating_sub(u64::from(Pending.is_some()))
                         ),
                     ),
                 )
                 .await?;
-            let context = &selected;
-            if pending.is_none() {
-                self.maybeCompact(context, journal, &mut remaining, deadline)
+            let Context = &Selected;
+            if Pending.is_none() {
+                self.MaybeCompact(Context, Journal, &mut Remaining, Deadline)
                     .await?;
                 // Child settlement and summary scopes may have changed the available envelope.
-                remaining = journal.budgetState().await?.remainingTokens();
+                Remaining = Journal.BudgetState().await?.RemainingTokens();
             }
-            let woke = match self
-                .executeTurn(context, journal, remaining, &mut seen, deadline)
+            let Woke = match self
+                .ExecuteTurn(Context, Journal, Remaining, &mut Seen, Deadline)
                 .await?
             {
-                Some(woke) => woke,
+                Some(Woke) => Woke,
                 None => {
-                    let budget = journal.budgetState().await?;
-                    if turn + 1 >= recipe.budget.maxTurns
-                        || budget.turns >= budget.maxTurns
-                        || budget.remainingTokens() == 0
+                    let Budget = Journal.BudgetState().await?;
+                    if Turn + 1 >= Recipe.Budget.MaxTurns
+                        || Budget.Turns >= Budget.MaxTurns
+                        || Budget.RemainingTokens() == 0
                         || !self
-                            .within(
-                                context,
-                                deadline,
-                                self.continuesAfterStop(context, journal, continuations),
+                            .Within(
+                                Context,
+                                Deadline,
+                                self.ContinuesAfterStop(Context, Journal, Continuations),
                             )
                             .await?
                     {
                         return Ok(());
                     }
-                    continuations += 1;
+                    Continuations += 1;
                     false
                 }
             };
-            self.within(context, deadline, context.control.safePoint(journal))
+            self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
                 .await?;
-            if turn + 1 < recipe.budget.maxTurns
-                && journal.budgetState().await?.remainingTokens() > 0
+            if Turn + 1 < Recipe.Budget.MaxTurns
+                && Journal.BudgetState().await?.RemainingTokens() > 0
             {
-                self.within(context, deadline, journal.consumeInputs(woke))
+                self.Within(Context, Deadline, Journal.ConsumeInputs(Woke))
                     .await?;
             }
         }
-        Err(Fault::new(
-            "budget.turns",
+        Err(Fault::New(
+            "Budget.Turns",
             "Run exhausted its model turn budget",
         ))
     }
-    async fn executeTurn(
+    async fn ExecuteTurn(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        remaining: u64,
-        seen: &mut HashSet<String>,
-        deadline: tokio::time::Instant,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Remaining: u64,
+        Seen: &mut HashSet<String>,
+        Deadline: tokio::time::Instant,
     ) -> Result<Option<bool>> {
-        let pending = journal.pendingSampling().await?;
-        let allowance = match &pending {
-            Some(pending) => pending.tokens,
-            None => crate::ModelResults::Selectors::generationAllowance(
-                &context.snapshot,
-                remaining,
-                context.snapshot.binding.maxOutputTokens,
+        let Pending = Journal.PendingSampling().await?;
+        let Allowance = match &Pending {
+            Some(Pending) => Pending.Tokens,
+            None => crate::ModelResults::Selectors::GenerationAllowance(
+                &Context.Snapshot,
+                Remaining,
+                Context.Snapshot.Binding.MaxOutputTokens,
             )?,
         };
-        let source = journal.messages().await?;
-        let mut messages = self
-            .within(
-                context,
-                deadline,
-                self.requestMessages(context, journal, &source, allowance, true),
+        let Source = Journal.Messages().await?;
+        let mut Messages = self
+            .Within(
+                Context,
+                Deadline,
+                self.RequestMessages(Context, Journal, &Source, Allowance, true),
             )
             .await?;
-        let budget = journal.budgetState().await?;
-        let turns = budget.turns.saturating_sub(u64::from(pending.is_some()));
-        crate::LastTurn::announce(context, &mut messages, turns, budget.maxTurns);
-        let reservation = if let Some(pending) = pending {
-            pending
+        let Budget = Journal.BudgetState().await?;
+        let Turns = Budget.Turns.saturating_sub(u64::from(Pending.is_some()));
+        crate::LastTurn::Announce(Context, &mut Messages, Turns, Budget.MaxTurns);
+        let Reservation = if let Some(Pending) = Pending {
+            Pending
         } else {
             loop {
-                self.within(context, deadline, context.control.safePoint(journal))
+                self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
                     .await?;
-                match journal
-                    .reserveSelectedSampling(
+                match Journal
+                    .ReserveSelectedSampling(
                         SamplingKind::Main,
-                        allowance,
-                        context
-                            .gatewaySelection
+                        Allowance,
+                        Context
+                            .GatewaySelection
                             .as_ref()
-                            .map(|selection| selection.intent.id.as_str()),
+                            .map(|Selection| Selection.Intent.Id.as_str()),
                     )
                     .await
                 {
-                    Err(error) if error.code == "budget.paused" => continue,
-                    result => break result?,
+                    Err(Error) if Error.Code == "Budget.Paused" => continue,
+                    Result => break Result?,
                 }
             }
         };
-        let output = self
-            .within(
-                context,
-                deadline,
-                self.model.generateOwned(
+        let Output = self
+            .Within(
+                Context,
+                Deadline,
+                self.Model.GenerateOwned(
                     crate::Inference::ModelRequest {
-                        context,
-                        messages: &messages,
-                        tools: &DeferredTools::visible(&context.snapshot, &source),
-                        remainingTokens: reservation.tokens,
+                        Context,
+                        Messages: &Messages,
+                        Tools: &DeferredTools::Visible(&Context.Snapshot, &Source),
+                        RemainingTokens: Reservation.Tokens,
                     },
-                    journal,
-                    &reservation,
+                    Journal,
+                    &Reservation,
                     SamplingKind::Main,
-                    journal,
+                    Journal,
                 ),
             )
             .await?;
-        let calls = acceptTurn(context, &output, reservation.tokens, 0, seen)?;
-        journal.commitSampling(&reservation, &output).await?;
-        if calls.is_empty() {
-            checkAnswered(context, &output, reservation.tokens)?;
+        let Calls = AcceptTurn(Context, &Output, Reservation.Tokens, 0, Seen)?;
+        Journal.CommitSampling(&Reservation, &Output).await?;
+        if Calls.is_empty() {
+            CheckAnswered(Context, &Output, Reservation.Tokens)?;
             return Ok(None);
         }
-        self.settled(
-            context,
-            deadline,
-            self.executeCalls(context, journal, &calls),
+        self.Settled(
+            Context,
+            Deadline,
+            self.ExecuteCalls(Context, Journal, &Calls),
         )
         .await?;
-        Ok(Some(self.completedTools(journal, &calls).await?))
+        Ok(Some(self.CompletedTools(Journal, &Calls).await?))
     }
-    async fn completedTools(&self, journal: &dyn Journal, calls: &[ToolCall]) -> Result<bool> {
-        journal.checkpoint("toolsCompleted").await?;
-        let mut woke = false;
-        for call in calls
+    async fn CompletedTools(&self, Journal: &dyn Journal, Calls: &[ToolCall]) -> Result<bool> {
+        Journal.Checkpoint("ToolsCompleted").await?;
+        let mut Woke = false;
+        for Call in Calls
             .iter()
-            .filter(|call| call.name == crate::Inputs::SLEEP)
+            .filter(|Call| Call.Name == crate::Inputs::Sleep)
         {
-            if journal
-                .savedCall(call)
+            if Journal
+                .SavedCall(Call)
                 .await?
-                .is_some_and(|result| !result.isError)
+                .is_some_and(|Result| !Result.IsError)
             {
-                woke = true;
+                Woke = true;
                 break;
             }
         }
-        Ok(woke)
+        Ok(Woke)
     }
 }
 
 /// Confirmation identifies the plan in the exact Session and workspace reviewed.
-pub fn workflowConfirmation(
-    session: &str,
-    workspace: &str,
-    fingerprint: Option<&str>,
-    plan: &JobToolPreview,
+pub fn WorkflowConfirmation(
+    Session: &str,
+    Workspace: &str,
+    Fingerprint: Option<&str>,
+    Plan: &JobToolPreview,
 ) -> String {
-    crate::StableJson::digest(&(session, workspace, fingerprint, &plan.digest))
+    crate::StableJson::Digest(&(Session, Workspace, Fingerprint, &Plan.Digest))
 }
-pub fn checkWorkflowConfirmation(expected: &str, current: &str) -> Result<()> {
-    if expected == current {
+pub fn CheckWorkflowConfirmation(Expected: &str, Current: &str) -> Result<()> {
+    if Expected == Current {
         Ok(())
     } else {
-        Err(Fault::new(
-            "workflow.confirmationChanged",
+        Err(Fault::New(
+            "Workflow.ConfirmationChanged",
             "The reviewed workflow plan or workspace changed",
         ))
     }

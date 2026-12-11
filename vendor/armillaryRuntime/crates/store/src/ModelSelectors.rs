@@ -3,115 +3,117 @@ use ArmillaryCore::ModelResults::Selectors;
 pub(crate) mod Sampling;
 
 /// Child and workflow sampling must use the same frozen route choice as dispatch.
-pub(crate) async fn selected(
-    transaction: &mut Transaction<'_, Sqlite>,
-    original: &SessionSnapshot,
-    owner: &GatewayCallOwner,
-    selectionId: Option<&str>,
+pub(crate) async fn Selected(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Original: &SessionSnapshot,
+    Owner: &GatewayCallOwner,
+    SelectionId: Option<&str>,
 ) -> Result<SessionSnapshot> {
-    let mut snapshot = original.clone();
-    let invalid = || {
-        Fault::new(
-            "model.selector",
+    let mut Snapshot = Original.clone();
+    let Invalid = || {
+        Fault::New(
+            "Model.Selector",
             "Sampling does not own its frozen model selection",
         )
     };
-    if let Some(route) = ArmillaryCore::Gateway::Selection::routeFor(original) {
-        let selection =
-            crate::GatewayAccounting::Selection::load(transaction, selectionId.ok_or_else(invalid)?)
-                .await?;
-        if selection.intent.owner != *owner || selection.intent.route != *route {
-            return Err(invalid());
+    if let Some(Route) = ArmillaryCore::Gateway::Selection::RouteFor(Original) {
+        let Selection = crate::GatewayAccounting::Selection::Load(
+            Transaction,
+            SelectionId.ok_or_else(Invalid)?,
+        )
+        .await?;
+        if Selection.Intent.Owner != *Owner || Selection.Intent.Route != *Route {
+            return Err(Invalid());
         }
-        let choice = selection.choice.as_ref().ok_or_else(invalid)?;
-        let target = route
-            .targets
+        let Choice = Selection.Choice.as_ref().ok_or_else(Invalid)?;
+        let Target = Route
+            .Targets
             .iter()
-            .find(|target| {
-                ArmillaryCore::Gateway::Snapshot::targetIdentity(target) == choice.target
+            .find(|Target| {
+                ArmillaryCore::Gateway::Snapshot::TargetIdentity(Target) == Choice.Target
             })
-            .ok_or_else(invalid)?;
-        let GatewayFrozenTarget::Model(target) = target else {
-            return Err(invalid());
+            .ok_or_else(Invalid)?;
+        let GatewayFrozenTarget::Model(Target) = Target else {
+            return Err(Invalid());
         };
-        snapshot.binding = target.model.binding.clone();
-        snapshot.instance = target.model.instance.clone();
-    } else if selectionId.is_some() {
-        return Err(invalid());
+        Snapshot.Binding = Target.Model.Binding.clone();
+        Snapshot.Instance = Target.Model.Instance.clone();
+    } else if SelectionId.is_some() {
+        return Err(Invalid());
     }
-    Ok(snapshot)
+    Ok(Snapshot)
 }
 /// The snapshot a summary sampling runs on: the frozen summary Route's chosen target when
 /// the selection was made on that Route, otherwise the ordinary selection.
-pub(crate) async fn selectedSummary(
-    transaction: &mut Transaction<'_, Sqlite>,
-    original: &SessionSnapshot,
-    owner: &GatewayCallOwner,
-    selectionId: Option<&str>,
+pub(crate) async fn SelectedSummary(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Original: &SessionSnapshot,
+    Owner: &GatewayCallOwner,
+    SelectionId: Option<&str>,
 ) -> Result<SessionSnapshot> {
-    if let (Some(route), Some(id)) = (&original.summaryRoute, selectionId) {
-        let selection = crate::GatewayAccounting::Selection::load(transaction, id).await?;
-        if selection.intent.route == *route {
-            let invalid = || {
-                Fault::new(
-                    "compaction.selection",
+    if let (Some(Route), Some(Id)) = (&Original.SummaryRoute, SelectionId) {
+        let Selection = crate::GatewayAccounting::Selection::Load(Transaction, Id).await?;
+        if Selection.Intent.Route == *Route {
+            let Invalid = || {
+                Fault::New(
+                    "Compaction.Selection",
                     "Summary does not own its frozen model selection",
                 )
             };
-            if selection.intent.owner != *owner {
-                return Err(invalid());
+            if Selection.Intent.Owner != *Owner {
+                return Err(Invalid());
             }
-            let choice = selection.choice.as_ref().ok_or_else(invalid)?;
-            let Some(GatewayFrozenTarget::Model(target)) = route.targets.iter().find(|target| {
-                ArmillaryCore::Gateway::Snapshot::targetIdentity(target) == choice.target
+            let Choice = Selection.Choice.as_ref().ok_or_else(Invalid)?;
+            let Some(GatewayFrozenTarget::Model(Target)) = Route.Targets.iter().find(|Target| {
+                ArmillaryCore::Gateway::Snapshot::TargetIdentity(Target) == Choice.Target
             }) else {
-                return Err(invalid());
+                return Err(Invalid());
             };
-            let mut snapshot = original.clone();
-            snapshot.binding = target.model.binding.clone();
-            snapshot.instance = target.model.instance.clone();
-            return Ok(snapshot);
+            let mut Snapshot = Original.clone();
+            Snapshot.Binding = Target.Model.Binding.clone();
+            Snapshot.Instance = Target.Model.Instance.clone();
+            return Ok(Snapshot);
         }
     }
-    selected(transaction, original, owner, selectionId).await
+    Selected(Transaction, Original, Owner, SelectionId).await
 }
 impl Store {
     /// Pin after route closure resolution, before the Session is persisted. Every
     /// dependency is an exact immutable revision; this performs no inference.
-    pub async fn pinModelSelectors(
+    pub async fn PinModelSelectors(
         &self,
-        snapshot: &mut SessionSnapshot,
-        values: &BTreeMap<String, String>,
+        Snapshot: &mut SessionSnapshot,
+        Values: &BTreeMap<String, String>,
     ) -> Result<()> {
-        let mut frozen = BTreeMap::new();
-        for (key, source) in Selectors::sources(snapshot)? {
-            let Some(ModelCandidateSelection::Model(policy)) = source
-                .recipe
+        let mut Frozen = BTreeMap::new();
+        for (Key, Source) in Selectors::Sources(Snapshot)? {
+            let Some(ModelCandidateSelection::Model(Policy)) = Source
+                .Recipe
                 .as_ref()
-                .and_then(|recipe| recipe.candidateSelection.as_ref())
+                .and_then(|Recipe| Recipe.CandidateSelection.as_ref())
             else {
                 continue;
             };
-            let binding: ModelBinding = self.typedConfig("bindings", &policy.binding).await?;
-            let instance: BackendInstance = ArmillaryCore::Configuration::bindingInstance(
-                self.typedConfig("instances", &binding.instance).await?,
-                binding.driver.as_ref(),
+            let Binding: ModelBinding = self.TypedConfig("Bindings", &Policy.Binding).await?;
+            let Instance: BackendInstance = ArmillaryCore::Configuration::BindingInstance(
+                self.TypedConfig("Instances", &Binding.Instance).await?,
+                Binding.Driver.as_ref(),
             );
-            frozen.insert(
-                key,
+            Frozen.insert(
+                Key,
                 ModelSelectorSnapshot {
-                    sourceBinding: VersionRef {
-                        id: source.id.clone(),
-                        revision: source.revision,
+                    SourceBinding: VersionRef {
+                        Id: Source.Id.clone(),
+                        Revision: Source.Revision,
                     },
-                    model: ResolvedModel { binding, instance },
-                    prompt: self
-                        .resolvePrompt(&policy.prompt, values, "candidateSelection")
+                    Model: ResolvedModel { Binding, Instance },
+                    Prompt: self
+                        .ResolvePrompt(&Policy.Prompt, Values, "CandidateSelection")
                         .await?,
                 },
             );
         }
-        snapshot.modelSelectors = (!frozen.is_empty()).then_some(frozen);
-        Selectors::validate(snapshot)
+        Snapshot.ModelSelectors = (!Frozen.is_empty()).then_some(Frozen);
+        Selectors::Validate(Snapshot)
     }
 }

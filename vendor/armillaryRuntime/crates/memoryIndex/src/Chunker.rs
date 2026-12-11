@@ -2,8 +2,9 @@
 //! that stand together under one heading, or a whole tool result, up to the
 //! chunk size, and always address the original bytes.
 use ArmillaryCore::{
-    Fault, Result, MemoryArchiveAccess,
+    Fault, MemoryArchiveAccess,
     MemoryChunks::{ChunkPlan, ChunkerIdentity, Chunking, SourceChunk, SourceChunker},
+    Result,
 };
 use ArmillaryProtocol::*;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
@@ -11,522 +12,522 @@ use serde_json::json;
 use std::ops::Range;
 
 /// The span algorithm of this chunker.
-pub const CHUNKER: &str = "sourceSections";
+pub const Chunker: &str = "sourceSections";
 /// The CommonMark parser this crate is built against.
-pub const PARSER: &str = "pulldown-cmark@0.13.6";
+pub const Parser: &str = "pulldown-cmark@0.13.6";
 
 /// Chunk identities digest this chunker's identity, so two builds agree on a
 /// chunk only when both the span algorithm and the parser are the same.
 pub struct StructureChunker;
 impl SourceChunker for StructureChunker {
-    fn identity(&self) -> ChunkerIdentity {
+    fn Identity(&self) -> ChunkerIdentity {
         ChunkerIdentity {
-            chunker: CHUNKER.into(),
-            parser: PARSER.into(),
+            Chunker: Chunker.into(),
+            Parser: Parser.into(),
         }
     }
-    fn chunk(&self, document: &MemorySourceDocument, config: &Chunking) -> Result<ChunkPlan> {
-        chunkSource(document, config, &config.fingerprint(&self.identity()))
+    fn Chunk(&self, Document: &MemorySourceDocument, Config: &Chunking) -> Result<ChunkPlan> {
+        ChunkSource(Document, Config, &Config.Fingerprint(&self.Identity()))
     }
 }
 
 #[derive(Clone)]
 struct Unit {
-    range: Range<usize>,
-    headings: Vec<String>,
+    Range: Range<usize>,
+    Headings: Vec<String>,
 }
 
-fn markdownUnits(text: &str, limit: usize) -> Result<Vec<Unit>> {
-    let mut units = Vec::new();
-    let mut depth = 0_usize;
-    let mut path: Vec<(u8, String)> = Vec::new();
-    let mut heading: Option<(u8, Range<usize>, String)> = None;
-    let options = Options::ENABLE_TABLES
+fn MarkdownUnits(Text: &str, Limit: usize) -> Result<Vec<Unit>> {
+    let mut Units = Vec::new();
+    let mut Depth = 0_usize;
+    let mut Path: Vec<(u8, String)> = Vec::new();
+    let mut Heading: Option<(u8, Range<usize>, String)> = None;
+    let Options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES;
-    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
-        match event {
-            Event::Start(tag) => {
-                if depth == 0 {
-                    if let Tag::Heading { level, .. } = tag {
-                        heading = Some((level as u8, range, String::new()));
+    for (Event, Range) in Parser::new_ext(Text, Options).into_offset_iter() {
+        match Event {
+            Event::Start(Tag) => {
+                if Depth == 0 {
+                    if let Tag::Heading { level: Level, .. } = Tag {
+                        Heading = Some((Level as u8, Range, String::new()));
                     } else {
-                        units.push(Unit {
-                            range,
-                            headings: path.iter().map(|(_, name)| name.clone()).collect(),
+                        Units.push(Unit {
+                            Range,
+                            Headings: Path.iter().map(|(_, Name)| Name.clone()).collect(),
                         });
                     }
                 }
-                depth += 1;
+                Depth += 1;
             }
-            Event::End(tag) => {
-                if depth == 1
-                    && matches!(tag, TagEnd::Heading(_))
-                    && let Some((level, range, title)) = heading.take()
+            Event::End(Tag) => {
+                if Depth == 1
+                    && matches!(Tag, TagEnd::Heading(_))
+                    && let Some((Level, Range, Title)) = Heading.take()
                 {
-                    while path.last().is_some_and(|(prior, _)| *prior >= level) {
-                        path.pop();
+                    while Path.last().is_some_and(|(Prior, _)| *Prior >= Level) {
+                        Path.pop();
                     }
-                    let label = ArmillaryCore::Memory::boundedIndex(&title, 1, 4096);
-                    path.push((level, label));
-                    units.push(Unit {
-                        range,
-                        headings: path.iter().map(|(_, name)| name.clone()).collect(),
+                    let Label = ArmillaryCore::Memory::BoundedIndex(&Title, 1, 4096);
+                    Path.push((Level, Label));
+                    Units.push(Unit {
+                        Range,
+                        Headings: Path.iter().map(|(_, Name)| Name.clone()).collect(),
                     });
                 }
-                depth = depth.saturating_sub(1);
+                Depth = Depth.saturating_sub(1);
             }
-            Event::Text(value) | Event::Code(value) => {
-                if let Some((_, _, title)) = &mut heading {
-                    title.push_str(&value);
-                } else if depth == 0 {
-                    units.push(Unit {
-                        range,
-                        headings: path.iter().map(|(_, name)| name.clone()).collect(),
+            Event::Text(Value) | Event::Code(Value) => {
+                if let Some((_, _, Title)) = &mut Heading {
+                    Title.push_str(&Value);
+                } else if Depth == 0 {
+                    Units.push(Unit {
+                        Range,
+                        Headings: Path.iter().map(|(_, Name)| Name.clone()).collect(),
                     });
                 }
             }
             Event::SoftBreak | Event::HardBreak => {
-                if let Some((_, _, title)) = &mut heading {
-                    title.push(' ');
+                if let Some((_, _, Title)) = &mut Heading {
+                    Title.push(' ');
                 }
             }
-            _ if depth == 0 && !range.is_empty() => units.push(Unit {
-                range,
-                headings: path.iter().map(|(_, name)| name.clone()).collect(),
+            _ if Depth == 0 && !Range.is_empty() => Units.push(Unit {
+                Range,
+                Headings: Path.iter().map(|(_, Name)| Name.clone()).collect(),
             }),
             _ => {}
         }
-        checkCount(units.len(), limit)?;
+        CheckCount(Units.len(), Limit)?;
     }
-    Ok(units)
+    Ok(Units)
 }
 
-fn plainUnits(text: &str, limit: usize) -> Result<Vec<Unit>> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut offset = 0;
-    for line in text.split_inclusive('\n') {
-        offset += line.len();
-        if line.trim().is_empty() {
-            out.push(Unit {
-                range: start..offset,
-                headings: vec![],
+fn PlainUnits(Text: &str, Limit: usize) -> Result<Vec<Unit>> {
+    let mut Out = Vec::new();
+    let mut Start = 0;
+    let mut Offset = 0;
+    for Line in Text.split_inclusive('\n') {
+        Offset += Line.len();
+        if Line.trim().is_empty() {
+            Out.push(Unit {
+                Range: Start..Offset,
+                Headings: vec![],
             });
-            start = offset;
-            checkCount(out.len(), limit)?;
+            Start = Offset;
+            CheckCount(Out.len(), Limit)?;
         }
     }
-    if start < text.len() {
-        out.push(Unit {
-            range: start..text.len(),
-            headings: vec![],
+    if Start < Text.len() {
+        Out.push(Unit {
+            Range: Start..Text.len(),
+            Headings: vec![],
         });
     }
-    checkCount(out.len(), limit)?;
-    Ok(out)
+    CheckCount(Out.len(), Limit)?;
+    Ok(Out)
 }
 
 /// Gathers neighbors under the same heading while they fit one chunk together,
 /// so that a short line is found with what it belongs to.
-fn sections(units: Vec<Unit>, limit: usize) -> Vec<Unit> {
-    let mut out: Vec<Unit> = Vec::new();
-    for unit in units {
-        match out.last_mut() {
-            Some(last)
-                if last.headings == unit.headings && unit.range.end - last.range.start <= limit =>
+fn Sections(Units: Vec<Unit>, Limit: usize) -> Vec<Unit> {
+    let mut Out: Vec<Unit> = Vec::new();
+    for Unit in Units {
+        match Out.last_mut() {
+            Some(Last)
+                if Last.Headings == Unit.Headings && Unit.Range.end - Last.Range.start <= Limit =>
             {
-                last.range.end = unit.range.end;
+                Last.Range.end = Unit.Range.end;
             }
-            _ => out.push(unit),
+            _ => Out.push(Unit),
         }
     }
-    out
+    Out
 }
 
-fn checkCount(count: usize, limit: usize) -> Result<()> {
-    if count > limit {
-        return Err(Fault::new(
-            "memory.chunkLimit",
+fn CheckCount(Count: usize, Limit: usize) -> Result<()> {
+    if Count > Limit {
+        return Err(Fault::New(
+            "Memory.ChunkLimit",
             "Source exceeds configured chunk count; original remains archived",
         ));
     }
     Ok(())
 }
 
-fn reference(
-    source: &MemorySourceRef,
-    fingerprint: &str,
-    range: Range<usize>,
-    kind: &str,
-    parent: Option<&str>,
-    headings: Vec<String>,
-    group: Option<&str>,
+fn Reference(
+    Source: &MemorySourceRef,
+    Fingerprint: &str,
+    Range: Range<usize>,
+    Kind: &str,
+    Parent: Option<&str>,
+    Headings: Vec<String>,
+    Group: Option<&str>,
 ) -> MemoryChunkRef {
-    let id = ArmillaryCore::StableJson::digest(&json!([
-        source,
-        fingerprint,
-        kind,
-        range.start,
-        range.end
+    let Id = ArmillaryCore::StableJson::Digest(&json!([
+        Source,
+        Fingerprint,
+        Kind,
+        Range.start,
+        Range.end
     ]));
     MemoryChunkRef {
-        id,
-        source: source.clone(),
-        range: MemorySourceRange {
-            start: range.start as u64,
-            end: range.end as u64,
+        Id,
+        Source: Source.clone(),
+        Range: MemorySourceRange {
+            Start: Range.start as u64,
+            End: Range.end as u64,
         },
-        parentId: parent.map(str::to_owned),
-        groupId: group.map(str::to_owned),
-        headingPath: headings,
+        ParentId: Parent.map(str::to_owned),
+        GroupId: Group.map(str::to_owned),
+        HeadingPath: Headings,
     }
 }
 
-fn chunkSource(
-    document: &MemorySourceDocument,
-    config: &Chunking,
-    fingerprint: &str,
+fn ChunkSource(
+    Document: &MemorySourceDocument,
+    Config: &Chunking,
+    Fingerprint: &str,
 ) -> Result<ChunkPlan> {
-    config.validate()?;
-    MemoryArchiveAccess::verifyDocument(document)?;
-    let text = &document.content;
-    let source = &document.version.source;
-    let mut plan = ChunkPlan {
-        parents: vec![],
-        chunks: vec![],
+    Config.Validate()?;
+    MemoryArchiveAccess::VerifyDocument(Document)?;
+    let Text = &Document.Content;
+    let Source = &Document.Version.Source;
+    let mut Plan = ChunkPlan {
+        Parents: vec![],
+        Chunks: vec![],
     };
-    if text.is_empty() {
-        return Ok(plan);
+    if Text.is_empty() {
+        return Ok(Plan);
     }
-    let provenance = &document.version.provenance;
-    let group = provenance.sessionId.as_ref().map(|session| {
-        ArmillaryCore::StableJson::digest(&json!([
-            session,
-            provenance.runId,
+    let Provenance = &Document.Version.Provenance;
+    let Group = Provenance.SessionId.as_ref().map(|Session| {
+        ArmillaryCore::StableJson::Digest(&json!([
+            Session,
+            Provenance.RunId,
             // Results of one tool call group by that call; any other record groups by itself.
-            provenance.callId.as_ref().unwrap_or(&provenance.recordId)
+            Provenance.CallId.as_ref().unwrap_or(&Provenance.RecordId)
         ]))
     });
-    let root = reference(
-        source,
-        fingerprint,
-        0..text.len(),
+    let Root = Reference(
+        Source,
+        Fingerprint,
+        0..Text.len(),
         "root",
         None,
         vec![],
-        group.as_deref(),
+        Group.as_deref(),
     );
-    let rootId = root.id.clone();
-    plan.parents.push(root);
+    let RootId = Root.Id.clone();
+    Plan.Parents.push(Root);
     // Blocks are counted before they are gathered into sections.
-    let blocks = config.maxChunks.saturating_mul(16);
-    let units = if provenance.kind == MemorySourceKind::ToolResult {
+    let Blocks = Config.MaxChunks.saturating_mul(16);
+    let Units = if Provenance.Kind == MemorySourceKind::ToolResult {
         vec![Unit {
-            range: 0..text.len(),
-            headings: vec![],
+            Range: 0..Text.len(),
+            Headings: vec![],
         }]
-    } else if document.version.mediaType == "text/markdown" {
-        markdownUnits(text, blocks)?
+    } else if Document.Version.MediaType == "text/markdown" {
+        MarkdownUnits(Text, Blocks)?
     } else {
-        plainUnits(text, blocks)?
+        PlainUnits(Text, Blocks)?
     };
     // Include un-emitted raw spans such as link reference definitions and blank
     // separators. Parsing helps boundaries; it cannot silently discard evidence.
-    let mut covered = Vec::new();
-    let mut cursor = 0;
-    let mut lastHeadings = Vec::new();
-    for unit in units {
-        if unit.range.start < cursor
-            || unit.range.end > text.len()
-            || unit.range.start > unit.range.end
+    let mut Covered = Vec::new();
+    let mut Cursor = 0;
+    let mut LastHeadings = Vec::new();
+    for Unit in Units {
+        if Unit.Range.start < Cursor
+            || Unit.Range.end > Text.len()
+            || Unit.Range.start > Unit.Range.end
         {
-            return Err(Fault::new(
-                "memory.chunkRanges",
+            return Err(Fault::New(
+                "Memory.ChunkRanges",
                 "Parser returned overlapping or invalid source spans",
             ));
         }
-        if cursor < unit.range.start {
-            covered.push(Unit {
-                range: cursor..unit.range.start,
-                headings: lastHeadings.clone(),
+        if Cursor < Unit.Range.start {
+            Covered.push(Unit {
+                Range: Cursor..Unit.Range.start,
+                Headings: LastHeadings.clone(),
             });
         }
-        cursor = unit.range.end;
-        lastHeadings = unit.headings.clone();
-        if !unit.range.is_empty() {
-            covered.push(unit);
+        Cursor = Unit.Range.end;
+        LastHeadings = Unit.Headings.clone();
+        if !Unit.Range.is_empty() {
+            Covered.push(Unit);
         }
     }
-    if cursor < text.len() {
-        covered.push(Unit {
-            range: cursor..text.len(),
-            headings: lastHeadings,
+    if Cursor < Text.len() {
+        Covered.push(Unit {
+            Range: Cursor..Text.len(),
+            Headings: LastHeadings,
         });
     }
-    for unit in sections(covered, config.maxBytes) {
-        let parent = reference(
-            source,
-            fingerprint,
-            unit.range.clone(),
+    for Unit in Sections(Covered, Config.MaxBytes) {
+        let Parent = Reference(
+            Source,
+            Fingerprint,
+            Unit.Range.clone(),
             "unit",
-            Some(&rootId),
-            unit.headings.clone(),
-            group.as_deref(),
+            Some(&RootId),
+            Unit.Headings.clone(),
+            Group.as_deref(),
         );
-        let parentId = parent.id.clone();
-        plan.parents.push(parent);
-        let mut start = unit.range.start;
-        while start < unit.range.end {
-            if plan.chunks.len() >= config.maxChunks {
-                return Err(Fault::new(
-                    "memory.chunkLimit",
+        let ParentId = Parent.Id.clone();
+        Plan.Parents.push(Parent);
+        let mut Start = Unit.Range.start;
+        while Start < Unit.Range.end {
+            if Plan.Chunks.len() >= Config.MaxChunks {
+                return Err(Fault::New(
+                    "Memory.ChunkLimit",
                     "Source exceeds configured chunk count; original remains archived",
                 ));
             }
-            let mut end = (start + config.maxBytes).min(unit.range.end);
-            while !text.is_char_boundary(end) {
-                end -= 1;
+            let mut End = (Start + Config.MaxBytes).min(Unit.Range.end);
+            while !Text.is_char_boundary(End) {
+                End -= 1;
             }
-            if end < unit.range.end
-                && let Some((offset, character)) =
-                    text[start..end]
+            if End < Unit.Range.end
+                && let Some((Offset, Character)) =
+                    Text[Start..End]
                         .char_indices()
                         .rev()
-                        .find(|(offset, character)| {
-                            *offset >= config.maxBytes / 2
-                                && (character.is_whitespace()
-                                    || matches!(character, '。' | '！' | '？' | ';'))
+                        .find(|(Offset, Character)| {
+                            *Offset >= Config.MaxBytes / 2
+                                && (Character.is_whitespace()
+                                    || matches!(Character, '。' | '！' | '？' | ';'))
                         })
             {
-                end = start + offset + character.len_utf8();
+                End = Start + Offset + Character.len_utf8();
             }
-            let chunk = reference(
-                source,
-                fingerprint,
-                start..end,
+            let Chunk = Reference(
+                Source,
+                Fingerprint,
+                Start..End,
                 "chunk",
-                Some(&parentId),
-                unit.headings.clone(),
-                group.as_deref(),
+                Some(&ParentId),
+                Unit.Headings.clone(),
+                Group.as_deref(),
             );
-            plan.chunks.push(SourceChunk {
-                reference: chunk,
-                text: text[start..end].to_string(),
+            Plan.Chunks.push(SourceChunk {
+                Reference: Chunk,
+                Text: Text[Start..End].to_string(),
             });
-            if end == unit.range.end {
+            if End == Unit.Range.end {
                 break;
             }
-            let mut next = end.saturating_sub(config.overlapBytes).max(start + 1);
-            while !text.is_char_boundary(next) {
-                next += 1;
+            let mut Next = End.saturating_sub(Config.OverlapBytes).max(Start + 1);
+            while !Text.is_char_boundary(Next) {
+                Next += 1;
             }
-            start = next;
+            Start = Next;
         }
     }
-    Ok(plan)
+    Ok(Plan)
 }
 
 #[cfg(test)]
 mod Tests {
     use super::*;
-    fn document(text: &str, markdown: bool) -> MemorySourceDocument {
-        serde_json::from_value(json!({"version":{"source":{"space":{"authority":"host","spaceId":"space"},"sourceId":"doc","revision":1,"epoch":1,"digest":ArmillaryCore::digest(text.as_bytes())},"state":"active","actor":"user","provenance":{"kind":"document","recordId":"original"},"mediaType":if markdown{"text/markdown"}else{"text/plain"},"bytes":text.len()},"content":text})).unwrap()
+    fn Document(Text: &str, Markdown: bool) -> MemorySourceDocument {
+        serde_json::from_value(json!({"version":{"source":{"space":{"authority":"host","spaceId":"space"},"sourceId":"doc","revision":1,"epoch":1,"digest":ArmillaryCore::Digest(Text.as_bytes())},"state":"active","actor":"user","provenance":{"kind":"document","recordId":"original"},"mediaType":if Markdown{"text/markdown"}else{"text/plain"},"bytes":Text.len()},"content":Text})).unwrap()
     }
-    fn checkCoverage(document: &MemorySourceDocument, plan: &ChunkPlan, config: &Chunking) {
-        let mut covered = vec![false; document.content.len()];
-        for chunk in &plan.chunks {
-            let span = &chunk.reference.range;
-            let range = span.start as usize..span.end as usize;
-            assert_eq!(&document.content[range.clone()], chunk.text);
-            assert!(chunk.text.len() <= config.maxBytes);
-            for byte in range {
-                covered[byte] = true;
+    fn CheckCoverage(Document: &MemorySourceDocument, Plan: &ChunkPlan, Config: &Chunking) {
+        let mut Covered = vec![false; Document.Content.len()];
+        for Chunk in &Plan.Chunks {
+            let Span = &Chunk.Reference.Range;
+            let Range = Span.Start as usize..Span.End as usize;
+            assert_eq!(&Document.Content[Range.clone()], Chunk.Text);
+            assert!(Chunk.Text.len() <= Config.MaxBytes);
+            for Byte in Range {
+                Covered[Byte] = true;
             }
             assert!(
-                plan.parents
+                Plan.Parents
                     .iter()
-                    .any(|parent| Some(&parent.id) == chunk.reference.parentId.as_ref())
+                    .any(|Parent| Some(&Parent.Id) == Chunk.Reference.ParentId.as_ref())
             );
         }
-        assert!(covered.into_iter().all(|flag| flag));
+        assert!(Covered.into_iter().all(|Flag| Flag));
     }
     #[test]
-    fn theChunkerDeclaresTheIdentityChunkIdentitiesAreDerivedFrom() {
+    fn TheChunkerDeclaresTheIdentityChunkIdentitiesAreDerivedFrom() {
         // Chunk identities digest this fingerprint: a silent change would make
         // every prepared row differ from its deterministic source plan.
         assert_eq!(
-            Chunking::default().fingerprint(&StructureChunker.identity()),
+            Chunking::default().Fingerprint(&StructureChunker.Identity()),
             "1199c96e7dc68832f8b8e7b05c6db826d7a56b64b2f7a99cf48bc6f1898c733a"
         );
     }
     #[test]
-    fn markdownHeadingsCodeListsTablesAndReferenceDefinitionsKeepOriginalOffsets() {
-        let text = "# 星环 **Armillary**\n\nPort 8642; Latin: memoria integra.\n\n## Code\n\n```rust\nlet 星 = 7341;\n```\n\n- first\n- second\n\n| key | value |\n| --- | --- |\n| port | 8642 |\n\n[link]: /original/path\n";
-        let doc = document(text, true);
-        let config = Chunking {
-            maxBytes: 64,
-            overlapBytes: 8,
-            maxChunks: 100,
+    fn MarkdownHeadingsCodeListsTablesAndReferenceDefinitionsKeepOriginalOffsets() {
+        let Text = "# 星环 **Armillary**\n\nPort 8642; Latin: memoria integra.\n\n## Code\n\n```rust\nlet 星 = 7341;\n```\n\n- first\n- second\n\n| key | value |\n| --- | --- |\n| port | 8642 |\n\n[link]: /original/path\n";
+        let Doc = Document(Text, true);
+        let Config = Chunking {
+            MaxBytes: 64,
+            OverlapBytes: 8,
+            MaxChunks: 100,
         };
-        let plan = StructureChunker.chunk(&doc, &config).unwrap();
-        checkCoverage(&doc, &plan, &config);
-        assert!(plan.chunks.iter().any(|chunk| chunk.text.contains("let 星")
-            && chunk.reference.headingPath == ["星环 Armillary", "Code"]));
-        let again = StructureChunker.chunk(&doc, &config).unwrap();
+        let Plan = StructureChunker.Chunk(&Doc, &Config).unwrap();
+        CheckCoverage(&Doc, &Plan, &Config);
+        assert!(Plan.Chunks.iter().any(|Chunk| Chunk.Text.contains("let 星")
+            && Chunk.Reference.HeadingPath == ["星环 Armillary", "Code"]));
+        let Again = StructureChunker.Chunk(&Doc, &Config).unwrap();
         assert_eq!(
-            plan.chunks
+            Plan.Chunks
                 .iter()
-                .map(|chunk| &chunk.reference.id)
+                .map(|Chunk| &Chunk.Reference.Id)
                 .collect::<Vec<_>>(),
-            again
-                .chunks
+            Again
+                .Chunks
                 .iter()
-                .map(|chunk| &chunk.reference.id)
+                .map(|Chunk| &Chunk.Reference.Id)
                 .collect::<Vec<_>>()
         );
     }
     #[test]
-    fn shortParagraphsUnderOneHeadingShareAChunk() {
-        let text = "# A\n\none\n\ntwo\n\n# B\n\nthree\n";
-        let plan = StructureChunker
-            .chunk(&document(text, true), &Chunking::default())
+    fn ShortParagraphsUnderOneHeadingShareAChunk() {
+        let Text = "# A\n\none\n\ntwo\n\n# B\n\nthree\n";
+        let Plan = StructureChunker
+            .Chunk(&Document(Text, true), &Chunking::default())
             .unwrap();
-        let chunks: Vec<_> = plan
-            .chunks
+        let Chunks: Vec<_> = Plan
+            .Chunks
             .iter()
-            .map(|chunk| (chunk.text.as_str(), chunk.reference.headingPath.clone()))
+            .map(|Chunk| (Chunk.Text.as_str(), Chunk.Reference.HeadingPath.clone()))
             .collect();
         assert_eq!(
-            chunks,
+            Chunks,
             [
                 ("# A\n\none\n\ntwo\n\n", vec!["A".to_string()]),
                 ("# B\n\nthree\n", vec!["B".to_string()]),
             ]
         );
-        let plain = StructureChunker
-            .chunk(
-                &document("one\n\ntwo\n\nthree", false),
+        let Plain = StructureChunker
+            .Chunk(
+                &Document("one\n\ntwo\n\nthree", false),
                 &Chunking::default(),
             )
             .unwrap();
-        assert_eq!(plain.chunks.len(), 1);
+        assert_eq!(Plain.Chunks.len(), 1);
     }
     #[test]
-    fn unicodeWindowsNeverSplitScalarsAndConfigurationChangesIdentity() {
-        let doc = document(&"星月🌙 memoria 8642 ".repeat(80), false);
-        let config = Chunking {
-            maxBytes: 37,
-            overlapBytes: 12,
-            maxChunks: 300,
+    fn UnicodeWindowsNeverSplitScalarsAndConfigurationChangesIdentity() {
+        let Doc = Document(&"星月🌙 memoria 8642 ".repeat(80), false);
+        let Config = Chunking {
+            MaxBytes: 37,
+            OverlapBytes: 12,
+            MaxChunks: 300,
         };
-        let plan = StructureChunker.chunk(&doc, &config).unwrap();
-        checkCoverage(&doc, &plan, &config);
-        let changed = StructureChunker
-            .chunk(
-                &doc,
+        let Plan = StructureChunker.Chunk(&Doc, &Config).unwrap();
+        CheckCoverage(&Doc, &Plan, &Config);
+        let Changed = StructureChunker
+            .Chunk(
+                &Doc,
                 &Chunking {
-                    overlapBytes: 0,
-                    ..config.clone()
+                    OverlapBytes: 0,
+                    ..Config.clone()
                 },
             )
             .unwrap();
-        assert_ne!(plan.chunks[0].reference.id, changed.chunks[0].reference.id);
-        let mut other = doc.clone();
-        other.version.source.sourceId = "another-source".into();
+        assert_ne!(Plan.Chunks[0].Reference.Id, Changed.Chunks[0].Reference.Id);
+        let mut Other = Doc.clone();
+        Other.Version.Source.SourceId = "another-source".into();
         assert_ne!(
-            plan.chunks[0].reference.id,
-            StructureChunker.chunk(&other, &config).unwrap().chunks[0]
-                .reference
-                .id
+            Plan.Chunks[0].Reference.Id,
+            StructureChunker.Chunk(&Other, &Config).unwrap().Chunks[0]
+                .Reference
+                .Id
         );
     }
     #[test]
-    fn oversizedToolGroupAndCodeRetainCompleteParentEnvelopes() {
-        let mut tool = document(
+    fn OversizedToolGroupAndCodeRetainCompleteParentEnvelopes() {
+        let mut Tool = Document(
             &json!({"call":{"id":"c","arguments":{"path":"a"}},"result":{"text":"星".repeat(80)}})
                 .to_string(),
             false,
         );
-        tool.version.provenance.kind = MemorySourceKind::ToolResult;
-        tool.version.provenance.sessionId = Some("s".into());
-        tool.version.provenance.runId = Some("r".into());
-        tool.version.provenance.callId = Some("c".into());
-        let config = Chunking {
-            maxBytes: 64,
-            overlapBytes: 8,
-            maxChunks: 100,
+        Tool.Version.Provenance.Kind = MemorySourceKind::ToolResult;
+        Tool.Version.Provenance.SessionId = Some("s".into());
+        Tool.Version.Provenance.RunId = Some("r".into());
+        Tool.Version.Provenance.CallId = Some("c".into());
+        let Config = Chunking {
+            MaxBytes: 64,
+            OverlapBytes: 8,
+            MaxChunks: 100,
         };
-        let plan = StructureChunker.chunk(&tool, &config).unwrap();
-        checkCoverage(&tool, &plan, &config);
-        assert_eq!(plan.parents.len(), 2);
-        assert!(plan.chunks.len() > 1);
+        let Plan = StructureChunker.Chunk(&Tool, &Config).unwrap();
+        CheckCoverage(&Tool, &Plan, &Config);
+        assert_eq!(Plan.Parents.len(), 2);
+        assert!(Plan.Chunks.len() > 1);
         assert!(
-            plan.chunks
+            Plan.Chunks
                 .iter()
-                .all(|chunk| chunk.reference.groupId.is_some())
+                .all(|Chunk| Chunk.Reference.GroupId.is_some())
         );
-        let code = document(
+        let Code = Document(
             &format!("```rust\n{}\n```\n", "let x = 1;\n".repeat(100)),
             true,
         );
-        let plan = StructureChunker.chunk(&code, &config).unwrap();
-        checkCoverage(&code, &plan, &config);
-        assert!(plan.parents.iter().any(|parent| parent.parentId.is_some()
-            && parent.range.start == 0
-            && parent.range.end as usize >= code.content.rfind("```").unwrap() + 3));
+        let Plan = StructureChunker.Chunk(&Code, &Config).unwrap();
+        CheckCoverage(&Code, &Plan, &Config);
+        assert!(Plan.Parents.iter().any(|Parent| Parent.ParentId.is_some()
+            && Parent.Range.Start == 0
+            && Parent.Range.End as usize >= Code.Content.rfind("```").unwrap() + 3));
     }
     #[test]
-    fn badConfigAndChunkExhaustionFailWithoutSilentTruncation() {
-        for markdown in [false, true] {
-            let adversarial = document(&"# H\n\n".repeat(10000), markdown);
+    fn BadConfigAndChunkExhaustionFailWithoutSilentTruncation() {
+        for Markdown in [false, true] {
+            let Adversarial = Document(&"# H\n\n".repeat(10000), Markdown);
             assert_eq!(
                 StructureChunker
-                    .chunk(
-                        &adversarial,
+                    .Chunk(
+                        &Adversarial,
                         &Chunking {
-                            maxChunks: 4,
+                            MaxChunks: 4,
                             ..Chunking::default()
                         }
                     )
                     .unwrap_err()
-                    .code,
-                "memory.chunkLimit"
+                    .Code,
+                "Memory.ChunkLimit"
             );
         }
-        let doc = document(&"x".repeat(1000), false);
+        let Doc = Document(&"x".repeat(1000), false);
         assert!(
             StructureChunker
-                .chunk(
-                    &doc,
+                .Chunk(
+                    &Doc,
                     &Chunking {
-                        maxBytes: 32,
-                        overlapBytes: 32,
-                        maxChunks: 10
+                        MaxBytes: 32,
+                        OverlapBytes: 32,
+                        MaxChunks: 10
                     }
                 )
                 .is_err()
         );
         assert_eq!(
             StructureChunker
-                .chunk(
-                    &doc,
+                .Chunk(
+                    &Doc,
                     &Chunking {
-                        maxBytes: 32,
-                        overlapBytes: 0,
-                        maxChunks: 1
+                        MaxBytes: 32,
+                        OverlapBytes: 0,
+                        MaxChunks: 1
                     }
                 )
                 .unwrap_err()
-                .code,
-            "memory.chunkLimit"
+                .Code,
+            "Memory.ChunkLimit"
         );
         assert!(
             StructureChunker
-                .chunk(&document("", true), &Chunking::default())
+                .Chunk(&Document("", true), &Chunking::default())
                 .unwrap()
-                .chunks
+                .Chunks
                 .is_empty()
         );
     }

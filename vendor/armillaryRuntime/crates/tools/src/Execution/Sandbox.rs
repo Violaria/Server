@@ -3,14 +3,14 @@ use super::*;
 use std::os::fd::AsRawFd;
 
 impl Execution {
-    pub(crate) fn sandboxCommand(
+    pub(crate) fn SandboxCommand(
         &self,
-        workspace: &Workspace,
-        spec: &CommandPreview,
-        terminal: Option<(File, &Executable)>,
+        Workspace: &Workspace,
+        Spec: &CommandPreview,
+        Terminal: Option<(File, &Executable)>,
     ) -> Result<crate::Worktree::Sandboxed> {
-        let mut command = Command::new(&self.config.launcher.path);
-        command.args([
+        let mut Command = Command::new(&self.Config.Launcher.Path);
+        Command.args([
             "--unshare-all",
             "--die-with-parent",
             "--new-session",
@@ -18,91 +18,91 @@ impl Execution {
             "ALL",
             "--clearenv",
         ]);
-        for directory in crate::SANDBOX_SYSTEM {
-            if Path::new(directory).exists() {
-                command.args(["--ro-bind", directory, directory]);
+        for Directory in crate::SandboxSystem {
+            if Path::new(Directory).exists() {
+                Command.args(["--ro-bind", Directory, Directory]);
             }
         }
-        command.args(["--bind-fd", "0", "/workspace"]);
-        command.args([
+        Command.args(["--bind-fd", "0", "/workspace"]);
+        Command.args([
             "--proc",
             "/proc",
             "--dev",
             "/dev",
             "--size",
-            &SANDBOX_TEMPORARY_BYTES.to_string(),
+            &SandboxTemporaryBytes.to_string(),
             "--tmpfs",
             "/tmp",
         ]);
-        let mut sandboxed = crate::Worktree::Sandboxed {
-            command,
-            passed: vec![],
+        let mut Sandboxed = crate::Worktree::Sandboxed {
+            Command,
+            Passed: vec![],
         };
-        if let Some(git) = &workspace.git {
-            crate::Worktree::bindGitDirectory(&mut sandboxed, git)?;
+        if let Some(Git) = &Workspace.Git {
+            crate::Worktree::BindGitDirectory(&mut Sandboxed, Git)?;
         }
-        let executable = &self.config.programs[&spec.programId];
-        let (canonical, descriptor) = verifiedExecutable(executable, &self.digests, false)?;
-        let program = if inSystemMount(&executable.path) && inSystemMount(&canonical) {
-            spec.program.clone()
+        let Executable = &self.Config.Programs[&Spec.ProgramId];
+        let (Canonical, Descriptor) = VerifiedExecutable(Executable, &self.Digests, false)?;
+        let Program = if InSystemMount(&Executable.Path) && InSystemMount(&Canonical) {
+            Spec.Program.clone()
         } else {
-            if canonical.starts_with(&workspace.path) {
-                return Err(Fault::new(
-                    "exec.config",
+            if Canonical.starts_with(&Workspace.Path) {
+                return Err(Fault::New(
+                    "Exec.Config",
                     "Standalone executable must be outside the writable workspace",
                 ));
             }
-            let mounted = format!("/run/armillary/{}", spec.programId);
-            sandboxed
-                .command
+            let Mounted = format!("/run/armillary/{}", Spec.ProgramId);
+            Sandboxed
+                .Command
                 .arg("--ro-bind-fd")
-                .arg(descriptor.as_raw_fd().to_string())
-                .arg(&mounted);
-            sandboxed.passed.push(descriptor.into());
-            mounted
+                .arg(Descriptor.as_raw_fd().to_string())
+                .arg(&Mounted);
+            Sandboxed.Passed.push(Descriptor.into());
+            Mounted
         };
-        let mut command = sandboxed.command;
-        command.args(["--chdir", &format!("/workspace/{}", spec.cwd)]);
-        for (key, value) in &spec.environment {
-            command.args(["--setenv", key, value]);
+        let mut Command = Sandboxed.Command;
+        Command.args(["--chdir", &format!("/workspace/{}", Spec.Cwd)]);
+        for (Key, Value) in &Spec.Environment {
+            Command.args(["--setenv", Key, Value]);
         }
-        command.arg("--");
-        command.stdin(Stdio::from(
-            workspace.directory.try_clone().map_err(terminalIo)?,
+        Command.arg("--");
+        Command.stdin(Stdio::from(
+            Workspace.Directory.try_clone().map_err(TerminalIo)?,
         ));
-        if let Some((slave, helper)) = terminal {
-            verify(helper, &self.digests)?;
+        if let Some((Slave, Helper)) = Terminal {
+            Verify(Helper, &self.Digests)?;
             // Bubblewrap consumes FD 0 for the pinned workspace. The shell
             // duplicates the read/write terminal on FD 1 back to stdin before
             // setsid acquires it as the sandbox command's controlling terminal.
-            command.args([SHELL, "-c", r#"exec "$@" <&1"#, SHELL]);
-            command.arg(&helper.path).args(["--wait", "--ctty"]);
-            command.stdout(Stdio::from(slave.try_clone().map_err(terminalIo)?));
-            command.stderr(Stdio::from(slave));
+            Command.args([Shell, "-c", r#"exec "$@" <&1"#, Shell]);
+            Command.arg(&Helper.Path).args(["--wait", "--ctty"]);
+            Command.stdout(Stdio::from(Slave.try_clone().map_err(TerminalIo)?));
+            Command.stderr(Stdio::from(Slave));
         } else {
-            command.args([SHELL, "-c", r#"exec "$@" </dev/null"#, SHELL]);
-            command.stdout(Stdio::piped()).stderr(Stdio::piped());
+            Command.args([Shell, "-c", r#"exec "$@" </dev/null"#, Shell]);
+            Command.stdout(Stdio::piped()).stderr(Stdio::piped());
         }
-        command
-            .arg(LIMITER)
-            .arg(format!("--nproc={SANDBOX_PROCESSES}"))
-            .arg(format!("--as={SANDBOX_ADDRESS_SPACE_BYTES}"))
+        Command
+            .arg(Limiter)
+            .arg(format!("--nproc={SandboxProcesses}"))
+            .arg(format!("--as={SandboxAddressSpaceBytes}"))
             .arg("--")
-            .arg(program)
-            .args(&spec.arguments)
+            .arg(Program)
+            .args(&Spec.Arguments)
             .env_clear()
             .process_group(0)
             .kill_on_drop(true);
         Ok(crate::Worktree::Sandboxed {
-            command,
-            passed: sandboxed.passed,
+            Command,
+            Passed: Sandboxed.Passed,
         })
     }
 }
 
-fn terminalIo(_: std::io::Error) -> Fault {
-    Fault::new(
-        "exec.workspace",
+fn TerminalIo(_: std::io::Error) -> Fault {
+    Fault::New(
+        "Exec.Workspace",
         "Workspace or terminal descriptor is unavailable",
     )
 }

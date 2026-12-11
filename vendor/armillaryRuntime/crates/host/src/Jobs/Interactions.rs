@@ -6,289 +6,281 @@ enum Origin<'a> {
     Tool(&'a SessionContext, &'a ToolCall),
 }
 
-async fn bounded<T>(future: impl std::future::Future<Output = Result<T>>) -> Result<T> {
-    tokio::time::timeout(
-        Duration::from_millis(LimitJobControlMilliseconds),
-        future,
-    )
-    .await
-    .map_err(|_| {
-        Fault::new(
-            "job.interactionUnknown",
-            "Executor control did not reply within its deadline",
-        )
-    })?
+async fn Bounded<T>(Future: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(Duration::from_millis(LimitJobControlMilliseconds), Future)
+        .await
+        .map_err(|_| {
+            Fault::New(
+                "Job.InteractionUnknown",
+                "Executor control did not reply within its deadline",
+            )
+        })?
 }
 
-pub(super) fn arguments(call: &ToolCall) -> Result<(String, JobInteractionRequest)> {
-    let id = call.arguments["jobId"]
+pub(super) fn Arguments(Call: &ToolCall) -> Result<(String, JobInteractionRequest)> {
+    let Id = Call.Arguments["JobId"]
         .as_str()
-        .ok_or_else(|| Fault::new("job.input", "Expected Job ID"))?;
-    let request = serde_json::from_value(call.arguments["request"].clone())
-        .map_err(|error| Fault::new("job.input", error.to_string()))?;
-    Ok((id.into(), request))
+        .ok_or_else(|| Fault::New("Job.Input", "Expected Job ID"))?;
+    let Request = serde_json::from_value(Call.Arguments["Request"].clone())
+        .map_err(|Error| Fault::New("Job.Input", Error.to_string()))?;
+    Ok((Id.into(), Request))
 }
 
 impl JobManager {
-    pub(super) async fn stopBound(&self, session: &str, id: &str) -> Result<()> {
-        let (job, context) = self.boundContext(session, id).await?;
-        bounded(
-            self.RegisteredForJob(&job).await?
-                .executor
-                .stop(&context),
-        )
-        .await
+    pub(super) async fn StopBound(&self, Session: &str, Id: &str) -> Result<()> {
+        let (Job, Context) = self.BoundContext(Session, Id).await?;
+        Bounded(self.RegisteredForJob(&Job).await?.Executor.Stop(&Context)).await
     }
-    async fn boundContext(&self, session: &str, id: &str) -> Result<(JobView, JobContext)> {
-        let job = self.store.job(session, id).await?;
-        let owner = self.store.session(session).await?;
-        let context = JobContext {
-            session: SessionContext {
-                worktreeId: owner.worktree.as_ref().map(|worktree| worktree.id.clone()),
-                sessionId: session.into(),
-                runId: job.summary.runId.clone(),
-                workspaceId: owner.workspaceId,
-                snapshot: self.store.runSnapshot(&job.summary.runId).await?,
-                control: Arc::new(Control::default()),
-                modelTools: Default::default(),
-                gatewaySelection: None,
-                modelControls: None,
+    async fn BoundContext(&self, Session: &str, Id: &str) -> Result<(JobView, JobContext)> {
+        let Job = self.Store.Job(Session, Id).await?;
+        let Owner = self.Store.Session(Session).await?;
+        let Context = JobContext {
+            Session: SessionContext {
+                WorktreeId: Owner.Worktree.as_ref().map(|Worktree| Worktree.Id.clone()),
+                SessionId: Session.into(),
+                RunId: Job.Summary.RunId.clone(),
+                WorkspaceId: Owner.WorkspaceId,
+                Snapshot: self.Store.RunSnapshot(&Job.Summary.RunId).await?,
+                Control: Arc::new(Control::default()),
+                ModelTools: Default::default(),
+                GatewaySelection: None,
+                ModelControls: None,
             },
-            jobId: id.into(),
-            callId: job.summary.callId.clone(),
-            binding: self.store.jobBinding(session, id).await?,
-            recovering: true,
+            JobId: Id.into(),
+            CallId: Job.Summary.CallId.clone(),
+            Binding: self.Store.JobBinding(Session, Id).await?,
+            Recovering: true,
         };
-        Ok((job, context))
+        Ok((Job, Context))
     }
 
-    pub async fn recoverBindings(self: &Arc<Self>) -> Result<()> {
+    pub async fn RecoverBindings(self: &Arc<Self>) -> Result<()> {
         // Rebuild every claim before probing any external owner or scheduling new work.
-        for (session, id, group, capacity) in self.store.jobPermitOwners().await? {
-            let (job, context) = self.boundContext(&session, &id).await?;
-            let entry = self.RegisteredForJob(&job).await?;
-            let request = JobAdmissionPolicy::Request {
-                Job: id.clone(),
-                Session: session.clone(),
-                Principal: self.store.sessionPrincipal(&session).await?,
-                Workspace: entry.executor.workspaceGate(&context.session)?,
+        for (Session, Id, Group, Capacity) in self.Store.JobPermitOwners().await? {
+            let (Job, Context) = self.BoundContext(&Session, &Id).await?;
+            let Entry = self.RegisteredForJob(&Job).await?;
+            let Request = JobAdmissionPolicy::Request {
+                Job: Id.clone(),
+                Session: Session.clone(),
+                Principal: self.Store.SessionPrincipal(&Session).await?,
+                Workspace: Entry.Executor.WorkspaceGate(&Context.Session)?,
             };
-            let grant = self
-                .recoverGrant(
-                    &request,
-                    executionSeconds(&job.preview.job, context.binding.as_ref())
-                        + EXECUTOR_SETTLEMENT_SECONDS,
+            let Grant = self
+                .RecoverGrant(
+                    &Request,
+                    ExecutionSeconds(&Job.Preview.Job, Context.Binding.as_ref())
+                        + ExecutorSettlementSeconds,
                 )
                 .await?;
-            let hold = if let Some(group) = group {
-                let resource = entry.executor.resource(&job.preview.job)?.ok_or_else(|| {
-                    Fault::new("job.adoption", "Job resource declaration is missing")
+            let Hold = if let Some(Group) = Group {
+                let Resource = Entry.Executor.Resource(&Job.Preview.Job)?.ok_or_else(|| {
+                    Fault::New("Job.Adoption", "Job resource declaration is missing")
                 })?;
-                if resource.group != group || capacity != Some(resource.capacity as i64) {
-                    return Err(Fault::new(
-                        "job.adoption",
+                if Resource.Group != Group || Capacity != Some(Resource.Capacity as i64) {
+                    return Err(Fault::New(
+                        "Job.Adoption",
                         "Persisted resource differs from the approved Job",
                     ));
                 }
-                Some(resource.tryHold(&id).await?.ok_or_else(|| {
-                    Fault::new("job.adoption", "Restored resource claims exceed capacity")
+                Some(Resource.TryHold(&Id).await?.ok_or_else(|| {
+                    Fault::New("Job.Adoption", "Restored resource claims exceed capacity")
                 })?)
             } else {
                 None
             };
-            self.permits.lock().await.insert(id, (grant, hold));
+            self.Permits.lock().await.insert(Id, (Grant, Hold));
         }
-        for summary in self.store.boundJobs().await? {
-            let (job, context) = self.boundContext(&summary.sessionId, &summary.id).await?;
-            let checked = async {
-                let entry = self.RegisteredForJob(&job).await?;
-                if !entry.executor.recoverable()
-                    || entry.executor.specification().implementationDigest
-                        != job.preview.job.executorDigest
+        for Summary in self.Store.BoundJobs().await? {
+            let (Job, Context) = self.BoundContext(&Summary.SessionId, &Summary.Id).await?;
+            let Checked = async {
+                let Entry = self.RegisteredForJob(&Job).await?;
+                if !Entry.Executor.Recoverable()
+                    || Entry.Executor.Specification().ImplementationDigest
+                        != Job.Preview.Job.ExecutorDigest
                 {
-                    return Err(Fault::new(
-                        "job.adoption",
+                    return Err(Fault::New(
+                        "Job.Adoption",
                         "Recorded executor cannot adopt this execution",
                     ));
                 }
-                bounded(entry.executor.observe(&context, "0")).await?;
+                Bounded(Entry.Executor.Observe(&Context, "0")).await?;
                 Ok(())
             }
             .await;
-            if let Err(error) = checked {
+            if let Err(Error) = Checked {
                 eprintln!(
                     "Job {} remains unresolved during adoption: {}",
-                    summary.id, error.code
+                    Summary.Id, Error.Code
                 );
                 continue;
             }
-            let job = self.store.adoptJob(&summary.sessionId, &summary.id).await?;
-            let Class = self.store.JobClass(&summary.sessionId, &summary.id).await?;
-            self.schedule(context.session, job, Class).await;
+            let Job = self.Store.AdoptJob(&Summary.SessionId, &Summary.Id).await?;
+            let Class = self.Store.JobClass(&Summary.SessionId, &Summary.Id).await?;
+            self.Schedule(Context.Session, Job, Class).await;
         }
         Ok(())
     }
 
-    pub async fn observe(&self, session: &str, id: &str, after: &str) -> Result<JobObservation> {
-        let (job, context) = self.boundContext(session, id).await?;
-        let entry = self.RegisteredForJob(&job).await?;
-        let observation = bounded(entry.executor.observe(&context, after)).await?;
-        ValidateDocument("JobObservation", &json!(observation))
-            .map_err(|error| Fault::new("job.observation", error))?;
-        if serde_json::to_vec(&observation)
-            .map_err(|error| Fault::new("job.observation", error.to_string()))?
+    pub async fn Observe(&self, Session: &str, Id: &str, After: &str) -> Result<JobObservation> {
+        let (Job, Context) = self.BoundContext(Session, Id).await?;
+        let Entry = self.RegisteredForJob(&Job).await?;
+        let Observation = Bounded(Entry.Executor.Observe(&Context, After)).await?;
+        ValidateDocument("JobObservation", &json!(Observation))
+            .map_err(|Error| Fault::New("Job.Observation", Error))?;
+        if serde_json::to_vec(&Observation)
+            .map_err(|Error| Fault::New("Job.Observation", Error.to_string()))?
             .len()
             > LimitJobObservationBytes as usize
         {
-            return Err(Fault::new(
-                "job.observation",
+            return Err(Fault::New(
+                "Job.Observation",
                 "Observation exceeds its limit",
             ));
         }
-        Ok(observation)
+        Ok(Observation)
     }
 
-    pub async fn prepareInteraction(
+    pub async fn PrepareInteraction(
         &self,
-        session: &str,
-        id: &str,
-        request: &JobInteractionRequest,
+        Session: &str,
+        Id: &str,
+        Request: &JobInteractionRequest,
     ) -> Result<ToolPreview> {
-        ValidateDocument("JobInteractionRequest", &json!(request))
-            .map_err(|error| Fault::new("job.input", error))?;
-        if serde_json::to_vec(request)
-            .map_err(|error| Fault::new("job.input", error.to_string()))?
+        ValidateDocument("JobInteractionRequest", &json!(Request))
+            .map_err(|Error| Fault::New("Job.Input", Error))?;
+        if serde_json::to_vec(Request)
+            .map_err(|Error| Fault::New("Job.Input", Error.to_string()))?
             .len()
             > LimitJobInteractionBytes as usize
         {
-            return Err(Fault::new("job.input", "Interaction exceeds its limit"));
+            return Err(Fault::New("Job.Input", "Interaction exceeds its limit"));
         }
-        let (job, context) = self.boundContext(session, id).await?;
-        let entry = self.RegisteredForJob(&job).await?;
-        entry.executor.validateInteraction(&request.operation)?;
-        let binding = context
-            .binding
-            .ok_or_else(|| Fault::new("job.bindingMissing", "Job has no execution binding"))?;
-        let plan = JobInteractionPlan {
-            jobId: id.into(),
-            bindingDigest: digest(
-                &ArmillaryCore::StableJson::toVec(&json!(binding)).expect("JSON"),
+        let (Job, Context) = self.BoundContext(Session, Id).await?;
+        let Entry = self.RegisteredForJob(&Job).await?;
+        Entry.Executor.ValidateInteraction(&Request.Operation)?;
+        let Binding = Context
+            .Binding
+            .ok_or_else(|| Fault::New("Job.BindingMissing", "Job has no execution binding"))?;
+        let Plan = JobInteractionPlan {
+            JobId: Id.into(),
+            BindingDigest: Digest(
+                &ArmillaryCore::StableJson::ToVec(&json!(Binding)).expect("JSON"),
             ),
-            request: request.clone(),
+            Request: Request.clone(),
         };
         Ok(ToolPreview::JobInteraction(JobInteractionToolPreview {
-            kind: "jobInteraction".into(),
-            digest: digest(&ArmillaryCore::StableJson::toVec(&json!(plan)).expect("JSON")),
-            jobInteraction: plan,
+            Kind: "JobInteraction".into(),
+            Digest: Digest(&ArmillaryCore::StableJson::ToVec(&json!(Plan)).expect("JSON")),
+            JobInteraction: Plan,
         }))
     }
 
-    pub async fn interactPrepared(
+    pub async fn InteractPrepared(
         &self,
-        session: &str,
-        id: &str,
-        actor: &str,
-        request: &JobInteractionRequest,
-        preview: &ToolPreview,
+        Session: &str,
+        Id: &str,
+        Actor: &str,
+        Request: &JobInteractionRequest,
+        Preview: &ToolPreview,
     ) -> Result<JobInteractionReceipt> {
-        self.interactOrigin(session, id, request, preview, Origin::Operator(actor))
+        self.InteractOrigin(Session, Id, Request, Preview, Origin::Operator(Actor))
             .await
     }
 
-    pub(super) async fn interactTool(
+    pub(super) async fn InteractTool(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: &ToolPreview,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: &ToolPreview,
     ) -> Result<ToolResult> {
-        if context.control.cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+        if Context.Control.Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        let (id, request) = arguments(call)?;
-        let direct = ExecutionActor::Run(RunActor {
-            kind: "run".into(),
-            runId: context.runId.clone(),
-            callId: call.id.clone(),
+        let (Id, Request) = Arguments(Call)?;
+        let Direct = ExecutionActor::Run(RunActor {
+            Kind: "Run".into(),
+            RunId: Context.RunId.clone(),
+            CallId: Call.Id.clone(),
         });
-        let receipt = ArmillaryStore::withCommandActor(
-            direct,
-            self.interactOrigin(
-                &context.sessionId,
-                &id,
-                &request,
-                preview,
-                Origin::Tool(context, call),
+        let Receipt = ArmillaryStore::WithCommandActor(
+            Direct,
+            self.InteractOrigin(
+                &Context.SessionId,
+                &Id,
+                &Request,
+                Preview,
+                Origin::Tool(Context, Call),
             ),
         )
         .await?;
-        Ok(ArmillaryCore::jobInteractionResult(call, receipt))
+        Ok(ArmillaryCore::JobInteractionResult(Call, Receipt))
     }
 
-    async fn interactOrigin(
+    async fn InteractOrigin(
         &self,
-        session: &str,
-        id: &str,
-        request: &JobInteractionRequest,
-        preview: &ToolPreview,
-        origin: Origin<'_>,
+        Session: &str,
+        Id: &str,
+        Request: &JobInteractionRequest,
+        Preview: &ToolPreview,
+        Origin: Origin<'_>,
     ) -> Result<JobInteractionReceipt> {
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("job.stopping", "Job owner is stopping"));
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Job.Stopping", "Job owner is stopping"));
         }
-        let (actor, tool) = match origin {
-            Origin::Operator(actor) => (actor.to_owned(), None),
-            Origin::Tool(context, call) => (
-                format!("run:{}:{}", context.runId, call.id),
-                Some((context, call)),
+        let (Actor, Tool) = match Origin {
+            Origin::Operator(Actor) => (Actor.to_owned(), None),
+            Origin::Tool(Context, Call) => (
+                format!("run:{}:{}", Context.RunId, Call.Id),
+                Some((Context, Call)),
             ),
         };
-        ArmillaryCore::validatePreview(preview)?;
-        if &self.prepareInteraction(session, id, request).await? != preview {
-            return Err(Fault::new(
-                "job.previewChanged",
+        ArmillaryCore::ValidatePreview(Preview)?;
+        if &self.PrepareInteraction(Session, Id, Request).await? != Preview {
+            return Err(Fault::New(
+                "Job.PreviewChanged",
                 "Interaction differs from approved intent",
             ));
         }
-        let ToolPreview::JobInteraction(prepared) = preview else {
-            return Err(Fault::new("job.preview", "Expected interaction preview"));
+        let ToolPreview::JobInteraction(Prepared) = Preview else {
+            return Err(Fault::New("Job.Preview", "Expected interaction preview"));
         };
-        if let Some(receipt) = self
-            .store
-            .beginJobInteraction(session, &actor, prepared)
+        if let Some(Receipt) = self
+            .Store
+            .BeginJobInteraction(Session, &Actor, Prepared)
             .await?
         {
-            return Ok(receipt);
+            return Ok(Receipt);
         }
-        let (job, context) = self.boundContext(session, id).await?;
-        let entry = self.RegisteredForJob(&job).await?;
-        let value = bounded(entry.executor.interact(&context, request)).await?;
-        let receipt = JobInteractionReceipt {
-            preview: preview.clone(),
-            value,
+        let (Job, Context) = self.BoundContext(Session, Id).await?;
+        let Entry = self.RegisteredForJob(&Job).await?;
+        let Value = Bounded(Entry.Executor.Interact(&Context, Request)).await?;
+        let Receipt = JobInteractionReceipt {
+            Preview: Preview.clone(),
+            Value,
         };
-        self.store
-            .finishJobInteraction(&actor, &receipt, tool)
+        self.Store
+            .FinishJobInteraction(&Actor, &Receipt, Tool)
             .await?;
-        Ok(receipt)
+        Ok(Receipt)
     }
 
-    pub(super) fn interactionSpec(
+    pub(super) fn InteractionSpec(
         &self,
-        description: &str,
-        implementationDigest: &str,
+        Description: &str,
+        ImplementationDigest: &str,
     ) -> ToolSpec {
-        let schema: Value =
+        let Schema: Value =
             serde_json::from_str(ArmillaryProtocol::ProtocolSchema).expect("Protocol schema");
         ToolSpec {
-            name: "InteractJob".into(),
-            description: description.into(),
-            inputSchema: json!({"type":"object","properties":{"jobId":{"type":"string","minLength":1,"maxLength":128},"request":schema["$defs"]["JobInteractionRequest"]},"required":["jobId","request"],"additionalProperties":false}),
-            outputSchema: json!({"type":"object"}),
-            sideEffect: SideEffect::Reconcile,
-            implementationDigest: implementationDigest.into(),
-            attributes: ArmillaryCore::ToolAttributePolicy::alwaysApproved(
-                "job.interact",
-                "permission.jobApproval",
+            Name: "InteractJob".into(),
+            Description: Description.into(),
+            InputSchema: json!({"type":"object","properties":{"JobId":{"type":"string","minLength":1,"maxLength":128},"Request":Schema["$defs"]["JobInteractionRequest"]},"required":["JobId","Request"],"additionalProperties":false}),
+            OutputSchema: json!({"type":"object"}),
+            SideEffect: SideEffect::Reconcile,
+            ImplementationDigest: ImplementationDigest.into(),
+            Attributes: ArmillaryCore::ToolAttributePolicy::AlwaysApproved(
+                "Job.Interact",
+                "Permission.JobApproval",
                 ToolScope::Main,
             ),
         }

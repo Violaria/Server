@@ -4,79 +4,79 @@ use super::*;
 struct Stubborn;
 #[async_trait]
 impl NodeExecutor for Stubborn {
-    fn journalsEffects(&self) -> bool {
+    fn JournalsEffects(&self) -> bool {
         true
     }
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "stubborn".into(),
-            implementationDigest: digest(b"stubborn"),
-            configSchema: json!({"type":"object","additionalProperties":false}),
-            inputSchema: json!({}),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::Reconcile,
+            Kind: "stubborn".into(),
+            ImplementationDigest: Digest(b"stubborn"),
+            ConfigSchema: json!({"type":"object","additionalProperties":false}),
+            InputSchema: json!({}),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::Reconcile,
         }
     }
-    async fn execute(&self, _: &NodeContext, _: &Value, input: &Value) -> Result<Value> {
+    async fn Execute(&self, _: &NodeContext, _: &Value, Input: &Value) -> Result<Value> {
         tokio::time::sleep(Duration::from_secs(12)).await;
-        Ok(input.clone())
+        Ok(Input.clone())
     }
 }
 
 #[tokio::test]
-async fn aJobDeadlineThatDropsTheExecutionLeavesNoStepRunning() {
-    let mut flow = definition(
+async fn AJobDeadlineThatDropsTheExecutionLeavesNoStepRunning() {
+    let mut Flow = Definition(
         vec![
-            json!({"id":"held","kind":"stubborn","config":{},"input":1,"dependsOn":[],"timeoutSeconds":1,"maxAttempts":2}),
+            json!({"Id":"Held","Kind":"stubborn","Config":{},"Input":1,"DependsOn":[],"TimeoutSeconds":1,"MaxAttempts":2}),
         ],
-        json!({"$step":"held","pointer":""}),
+        json!({"$Step":"Held","Pointer":""}),
     );
     // Whole seconds are compared: the smallest deadline a fresh workflow can keep.
-    flow["timeoutSeconds"] = json!(3);
-    let fixture = Fixture::withNodes(flow, vec![], vec![Arc::new(Stubborn)]).await;
-    let (sessionId, jobId) = fixture.launch().await;
-    let job = fixture
-        .wait(&sessionId, &jobId, JobState::Interrupted)
+    Flow["TimeoutSeconds"] = json!(3);
+    let Fixture = Fixture::WithNodes(Flow, vec![], vec![Arc::new(Stubborn)]).await;
+    let (SessionId, JobId) = Fixture.Launch().await;
+    let Job = Fixture
+        .Wait(&SessionId, &JobId, JobState::Interrupted)
         .await;
-    assert_eq!(job.error.as_ref().unwrap().code, "job.timeout");
+    assert_eq!(Job.Error.as_ref().unwrap().Code, "Job.Timeout");
     // Without a Host restart, no reservation remains that would refuse a resume.
-    let steps = job.workflowSteps.unwrap();
-    assert_eq!(steps.len(), 1);
-    assert_eq!(steps[0].state, WorkflowStepState::Interrupted);
-    fixture.finish().await;
+    let Steps = Job.WorkflowSteps.unwrap();
+    assert_eq!(Steps.len(), 1);
+    assert_eq!(Steps[0].State, WorkflowStepState::Interrupted);
+    Fixture.Finish().await;
 }
 
 #[tokio::test]
-async fn anUnreadableWaitingWorkflowDoesNotKeepOthersAsleep() {
-    let fixture = Fixture::new(definition(
+async fn AnUnreadableWaitingWorkflowDoesNotKeepOthersAsleep() {
+    let Fixture = Fixture::New(Definition(
         vec![
-            json!({"id":"gate","kind":"wait","config":{"seconds":4},"input":{"$input":""},"dependsOn":[],"timeoutSeconds":60,"maxAttempts":1}),
+            json!({"Id":"gate","Kind":"Wait","Config":{"Seconds":4},"Input":{"$Input":""},"DependsOn":[],"TimeoutSeconds":60,"MaxAttempts":1}),
         ],
-        json!({"$step":"gate","pointer":""}),
+        json!({"$Step":"gate","Pointer":""}),
     ))
     .await;
     // The timers outlast both launches, so both workflows are parked before either is due.
-    let (firstSession, first) = fixture.launch().await;
-    let (secondSession, second) = fixture.launch().await;
-    fixture.wait(&firstSession, &first, JobState::Waiting).await;
-    fixture
-        .wait(&secondSession, &second, JobState::Waiting)
+    let (FirstSession, First) = Fixture.Launch().await;
+    let (SecondSession, Second) = Fixture.Launch().await;
+    Fixture.Wait(&FirstSession, &First, JobState::Waiting).await;
+    Fixture
+        .Wait(&SecondSession, &Second, JobState::Waiting)
         .await;
     // The earlier workflow is scanned first and cannot be read.
-    let database = sqlx::SqlitePool::connect_with(
+    let Database = sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(fixture.host.config.dataDir.join("armillarium.sqlite3")),
+            .filename(Fixture.Host.Config.DataDir.join("armillarium.sqlite3")),
     )
     .await
     .unwrap();
     sqlx::query("UPDATE Jobs SET Preview='{' WHERE Id=?")
-        .bind(&first)
-        .execute(&database)
+        .bind(&First)
+        .execute(&Database)
         .await
         .unwrap();
-    database.close().await;
-    fixture
-        .wait(&secondSession, &second, JobState::Completed)
+    Database.close().await;
+    Fixture
+        .Wait(&SecondSession, &Second, JobState::Completed)
         .await;
-    fixture.finish().await;
+    Fixture.Finish().await;
 }

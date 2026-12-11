@@ -1,159 +1,159 @@
 use super::*;
 use ArmillaryCore::Gateway::{Selection::*, Snapshot::*};
-use ArmillaryGateway::{DecisionContext, RouteAdmission::admitModelRoute, selectTarget};
+use ArmillaryGateway::{DecisionContext, RouteAdmission::AdmitModelRoute, SelectTarget};
 
 impl GovernedModel {
-    pub(super) async fn select(
+    pub(super) async fn Select(
         &self,
-        request: ModelRequest<'_>,
-        journal: &dyn Journal,
-        slot: &str,
+        Request: ModelRequest<'_>,
+        Journal: &dyn Journal,
+        Slot: &str,
     ) -> Result<SessionContext> {
-        let context = request.context;
-        let route = routeFor(&context.snapshot).ok_or_else(|| {
-            Fault::new("gateway.modelRoute", "This model has no configured route")
+        let Context = Request.Context;
+        let Route = RouteFor(&Context.Snapshot).ok_or_else(|| {
+            Fault::New("Gateway.ModelRoute", "This model has no configured route")
         })?;
-        let authority = journal.inferenceAuthority()?;
-        let anchor = version(
-            &context.snapshot.binding.id,
-            context.snapshot.binding.revision,
+        let Authority = Journal.InferenceAuthority()?;
+        let Anchor = Version(
+            &Context.Snapshot.Binding.Id,
+            Context.Snapshot.Binding.Revision,
         );
-        let id = format!(
+        let Id = format!(
             "selection:{}",
-            ArmillaryCore::StableJson::digest(&json!([authority.owner, slot, anchor]))
+            ArmillaryCore::StableJson::Digest(&json!([Authority.Owner, Slot, Anchor]))
         );
-        let prior = match self.store.modelSelection(&id).await {
-            Ok(value) => Some(value),
-            Err(error) if error.code == "gateway.selectionMissing" => None,
-            Err(error) => return Err(error),
+        let Prior = match self.Store.ModelSelection(&Id).await {
+            Ok(Value) => Some(Value),
+            Err(Error) if Error.Code == "Gateway.SelectionMissing" => None,
+            Err(Error) => return Err(Error),
         };
         // Transcript projection and compaction can change between recovery points.
         // The immutable identity is the execution slot and its frozen configuration.
-        let intent = SelectionIntent {
-            id: id.clone(),
-            owner: authority.owner.clone(),
-            slot: slot.into(),
-            requestDigest: ArmillaryCore::StableJson::digest(&json!([
-                anchor,
-                route,
-                context.modelControls
+        let Intent = SelectionIntent {
+            Id: Id.clone(),
+            Owner: Authority.Owner.clone(),
+            Slot: Slot.into(),
+            RequestDigest: ArmillaryCore::StableJson::Digest(&json!([
+                Anchor,
+                Route,
+                Context.ModelControls
             ])),
-            route: route.clone(),
-            createdAtUnixMs: prior
+            Route: Route.clone(),
+            CreatedAtUnixMs: Prior
                 .as_ref()
-                .map_or_else(now, |value| value.intent.createdAtUnixMs),
+                .map_or_else(Now, |Value| Value.Intent.CreatedAtUnixMs),
         };
-        let mut selected = self.store.acceptModelSelection(&intent, &authority).await?;
-        if selected.choice.is_none() {
-            let mut pool = admitModelRoute(
-                self.drivers.clone(),
-                route,
+        let mut Selected = self.Store.AcceptModelSelection(&Intent, &Authority).await?;
+        if Selected.Choice.is_none() {
+            let mut Pool = AdmitModelRoute(
+                self.Drivers.clone(),
+                Route,
                 ModelInput {
-                    owner: ArmillaryCore::InferenceOwner::Session(context),
-                    messages: request.messages,
-                    tools: request.tools,
-                    remaining: request.remainingTokens,
+                    Owner: ArmillaryCore::InferenceOwner::Session(Context),
+                    Messages: Request.Messages,
+                    Tools: Request.Tools,
+                    Remaining: Request.RemainingTokens,
                 },
             )?;
-            let timestamp = now();
-            self.screenCandidates(route, &mut pool.admissions, timestamp)
+            let Timestamp = Now();
+            self.ScreenCandidates(Route, &mut Pool.Admissions, Timestamp)
                 .await?;
-            let decision = selectTarget(
-                route,
-                &pool.admissions,
+            let Decision = SelectTarget(
+                Route,
+                &Pool.Admissions,
                 DecisionContext {
-                    callId: &id,
-                    attemptId: &id,
-                    consumer: "modelSelection",
-                    ordinal: selected.ordinal,
-                    nowUnixMs: timestamp,
+                    CallId: &Id,
+                    AttemptId: &Id,
+                    Consumer: "ModelSelection",
+                    Ordinal: Selected.Ordinal,
+                    NowUnixMs: Timestamp,
                 },
             )?;
-            selected = self
-                .store
-                .freezeModelSelection(
-                    &id,
+            Selected = self
+                .Store
+                .FreezeModelSelection(
+                    &Id,
                     &ModelChoice {
-                        target: decision.target,
-                        candidates: decision.candidates,
-                        decidedAtUnixMs: timestamp,
+                        Target: Decision.Target,
+                        Candidates: Decision.Candidates,
+                        DecidedAtUnixMs: Timestamp,
                     },
-                    &authority,
+                    &Authority,
                 )
                 .await?;
         }
-        let choice = selected.choice.as_ref().expect("frozen choice");
-        let target = route
-            .targets
+        let Choice = Selected.Choice.as_ref().expect("frozen choice");
+        let Target = Route
+            .Targets
             .iter()
-            .find(|target| targetIdentity(target) == choice.target)
+            .find(|Target| TargetIdentity(Target) == Choice.Target)
             .ok_or_else(|| {
-                Fault::new(
-                    "gateway.selectionTarget",
+                Fault::New(
+                    "Gateway.SelectionTarget",
                     "Selected model is outside the frozen route",
                 )
             })?;
-        let GatewayFrozenTarget::Model(target) = target else {
-            return Err(Fault::new(
-                "gateway.selectionTarget",
+        let GatewayFrozenTarget::Model(Target) = Target else {
+            return Err(Fault::New(
+                "Gateway.SelectionTarget",
                 "Session route must select a model",
             ));
         };
-        let mut result = context.clone();
-        result.snapshot.binding = target.model.binding.clone();
-        result.snapshot.instance = target.model.instance.clone();
-        result.gatewaySelection = Some(Arc::new(selected));
+        let mut Result = Context.clone();
+        Result.Snapshot.Binding = Target.Model.Binding.clone();
+        Result.Snapshot.Instance = Target.Model.Instance.clone();
+        Result.GatewaySelection = Some(Arc::new(Selected));
         // Recovery checks only the accepted target; native continuation is never
         // silently stripped or transferred to another provider.
-        self.prepare(ModelRequest {
-            context: &result,
-            ..request
+        self.Prepare(ModelRequest {
+            Context: &Result,
+            ..Request
         })
         .await?;
-        Ok(result)
+        Ok(Result)
     }
 
     /// Refuses admitted candidates whose instance policy is disabled, or whose
     /// instance is cooling down or behind an open circuit.
-    pub(crate) async fn screenCandidates(
+    pub(crate) async fn ScreenCandidates(
         &self,
-        route: &GatewayRouteSnapshot,
-        admissions: &mut [ArmillaryGateway::CandidateAdmission],
-        timestamp: u64,
+        Route: &GatewayRouteSnapshot,
+        Admissions: &mut [ArmillaryGateway::CandidateAdmission],
+        Timestamp: u64,
     ) -> Result<()> {
-        for candidate in admissions.iter_mut() {
-            if candidate.rejection.is_some() {
+        for Candidate in Admissions.iter_mut() {
+            if Candidate.Rejection.is_some() {
                 continue;
             }
-            let target = route
-                .targets
+            let Target = Route
+                .Targets
                 .iter()
-                .find(|target| targetId(target) == candidate.id)
+                .find(|Target| TargetId(Target) == Candidate.Id)
                 .expect("closed pool");
-            let instance = targetIdentity(target).instance;
+            let Instance = TargetIdentity(Target).Instance;
             if self
-                .store
-                .gatewayInstancePolicy(&instance)
+                .Store
+                .GatewayInstancePolicy(&Instance)
                 .await?
-                .is_some_and(|policy| !policy.enabled)
+                .is_some_and(|Policy| !Policy.Enabled)
             {
-                candidate.rejection = Some(GatewayRejection::Disabled);
+                Candidate.Rejection = Some(GatewayRejection::Disabled);
                 continue;
             }
-            let health = self.store.gatewayHealth(&instance, timestamp).await?;
-            if health
-                .cooldownUntilMs
-                .is_some_and(|until| until > timestamp)
+            let Health = self.Store.GatewayHealth(&Instance, Timestamp).await?;
+            if Health
+                .CooldownUntilMs
+                .is_some_and(|Until| Until > Timestamp)
             {
-                candidate.rejection = Some(GatewayRejection::Cooldown);
-            } else if health.circuitEnabled
-                && (health.state.trial.is_some()
-                    || health
-                        .state
-                        .openUntilMs
-                        .is_some_and(|until| until > timestamp))
+                Candidate.Rejection = Some(GatewayRejection::Cooldown);
+            } else if Health.CircuitEnabled
+                && (Health.State.Trial.is_some()
+                    || Health
+                        .State
+                        .OpenUntilMs
+                        .is_some_and(|Until| Until > Timestamp))
             {
-                candidate.rejection = Some(GatewayRejection::Circuit);
+                Candidate.Rejection = Some(GatewayRejection::Circuit);
             }
         }
         Ok(())

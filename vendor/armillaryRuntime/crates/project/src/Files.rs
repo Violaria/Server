@@ -3,166 +3,166 @@ use cap_std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Component;
 
-pub(crate) const FILE_LIMIT: usize = 128 * 1024;
+pub(crate) const FileLimit: usize = 128 * 1024;
 
 pub struct Change {
-    pub path: PathBuf,
-    pub before: Option<String>,
-    pub after: String,
+    pub Path: PathBuf,
+    pub Before: Option<String>,
+    pub After: String,
 }
 
-pub(super) fn projectPath(text: &str) -> io::Result<PathBuf> {
-    let path = Path::new(text);
-    if text.is_empty()
-        || path
+pub(super) fn ProjectPath(Text: &str) -> io::Result<PathBuf> {
+    let Path = Path::new(Text);
+    if Text.is_empty()
+        || Path
             .components()
-            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+            .any(|C| !matches!(C, Component::Normal(_) | Component::CurDir))
     {
-        return Err(invalid("Expected a relative project file path"));
+        return Err(Invalid("Expected a relative project file path"));
     }
     #[cfg(windows)]
-    for part in text.split(['/', '\\']) {
-        let device = part
+    for Part in Text.split(['/', '\\']) {
+        let Device = Part
             .split('.')
             .next()
             .expect("split always yields the first segment")
             .trim_end()
             .to_uppercase();
-        if part.contains(':')
-            || (part != "." && part.ends_with([' ', '.']))
+        if Part.contains(':')
+            || (Part != "." && Part.ends_with([' ', '.']))
             || matches!(
-                device.as_str(),
+                Device.as_str(),
                 "NUL" | "CON" | "AUX" | "PRN" | "CONIN$" | "CONOUT$"
             )
-            || (device.starts_with("COM") || device.starts_with("LPT"))
-                && device.chars().count() == 4
+            || (Device.starts_with("COM") || Device.starts_with("LPT"))
+                && Device.chars().count() == 4
         {
-            return Err(invalid("Invalid Windows project file name"));
+            return Err(Invalid("Invalid Windows project file name"));
         }
     }
-    Ok(path.to_owned())
+    Ok(Path.to_owned())
 }
 
-pub(crate) fn readText(file: File) -> io::Result<String> {
-    if !file.metadata()?.is_file() {
-        return Err(invalid("Expected a regular file"));
+pub(crate) fn ReadText(File: File) -> io::Result<String> {
+    if !File.metadata()?.is_file() {
+        return Err(Invalid("Expected a regular file"));
     }
-    let mut bytes = Vec::new();
-    file.take(FILE_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > FILE_LIMIT {
-        return Err(invalid("File exceeds the text limit"));
+    let mut Bytes = Vec::new();
+    File.take(FileLimit as u64 + 1).read_to_end(&mut Bytes)?;
+    if Bytes.len() > FileLimit {
+        return Err(Invalid("File exceeds the text limit"));
     }
-    String::from_utf8(bytes).map_err(|_| invalid("Expected a UTF-8 file"))
+    String::from_utf8(Bytes).map_err(|_| Invalid("Expected a UTF-8 file"))
 }
 
 impl Project {
-    pub(super) fn readFile(&mut self, text: &str) -> io::Result<Value> {
-        let path = projectPath(text)?;
-        let content = readText(self.directory.open(&path)?)?;
-        self.observed.insert(path, hash(content.as_bytes()));
-        Ok(json!({"path":text,"content":content}))
+    pub(super) fn ReadFile(&mut self, Text: &str) -> io::Result<Value> {
+        let Path = ProjectPath(Text)?;
+        let Content = ReadText(self.Directory.open(&Path)?)?;
+        self.Observed.insert(Path, Hash(Content.as_bytes()));
+        Ok(json!({"Path":Text,"Content":Content}))
     }
 
-    pub(super) fn prepareChange(&self, name: &str, args: &Value) -> io::Result<Change> {
-        let path = projectPath(arg(args, "path")?)?;
-        let before = match self.directory.open(&path) {
-            Ok(file) => Some(readText(file)?),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
+    pub(super) fn PrepareChange(&self, Name: &str, Args: &Value) -> io::Result<Change> {
+        let Path = ProjectPath(Arg(Args, "Path")?)?;
+        let Before = match self.Directory.open(&Path) {
+            Ok(File) => Some(ReadText(File)?),
+            Err(E) if E.kind() == io::ErrorKind::NotFound => None,
+            Err(E) => return Err(E),
         };
-        if let Some(old) = &before
-            && self.observed.get(&path) != Some(&hash(old.as_bytes()))
+        if let Some(Old) = &Before
+            && self.Observed.get(&Path) != Some(&Hash(Old.as_bytes()))
         {
-            return Err(invalid("Read the current file before changing it"));
+            return Err(Invalid("Read the current file before changing it"));
         }
-        let after = if name == "Write" {
-            arg(args, "content")?.to_owned()
-        } else if name == "NotebookEdit" {
-            let original = before
+        let After = if Name == "Write" {
+            Arg(Args, "Content")?.to_owned()
+        } else if Name == "NotebookEdit" {
+            let Original = Before
                 .as_deref()
-                .ok_or_else(|| invalid("Notebook does not exist"))?;
-            super::Notebook::edit(&path, original, args)?
+                .ok_or_else(|| Invalid("Notebook does not exist"))?;
+            super::Notebook::Edit(&Path, Original, Args)?
         } else {
-            let old = arg(args, "oldText")?;
-            let text = before
+            let Old = Arg(Args, "OldText")?;
+            let Text = Before
                 .as_ref()
-                .ok_or_else(|| invalid("Edit requires an existing file"))?;
-            if old.is_empty() || text.matches(old).count() != 1 {
-                return Err(invalid("Edit requires exactly one match"));
+                .ok_or_else(|| Invalid("Edit requires an existing file"))?;
+            if Old.is_empty() || Text.matches(Old).count() != 1 {
+                return Err(Invalid("Edit requires exactly one match"));
             }
-            text.replacen(old, arg(args, "newText")?, 1)
+            Text.replacen(Old, Arg(Args, "NewText")?, 1)
         };
-        if after.len() > FILE_LIMIT {
-            return Err(invalid("Change exceeds the text limit"));
+        if After.len() > FileLimit {
+            return Err(Invalid("Change exceeds the text limit"));
         }
         Ok(Change {
-            path,
-            before,
-            after,
+            Path,
+            Before,
+            After,
         })
     }
 
-    pub(super) fn writeChange(&mut self, change: Change) -> io::Result<Value> {
-        self.replaceFile(&change)?;
-        Ok(json!({"path":change.path,"written":change.after.len()}))
+    pub(super) fn WriteChange(&mut self, Change: Change) -> io::Result<Value> {
+        self.ReplaceFile(&Change)?;
+        Ok(json!({"Path":Change.Path,"Written":Change.After.len()}))
     }
 
-    fn replaceFile(&mut self, change: &Change) -> io::Result<()> {
-        let root = &self.directory;
-        let name = change
-            .path
+    fn ReplaceFile(&mut self, Change: &Change) -> io::Result<()> {
+        let Root = &self.Directory;
+        let Name = Change
+            .Path
             .file_name()
-            .ok_or_else(|| invalid("Missing file name"))?;
-        let parent = change
-            .path
+            .ok_or_else(|| Invalid("Missing file name"))?;
+        let Parent = Change
+            .Path
             .parent()
-            .ok_or_else(|| invalid("Missing parent"))?;
-        let parent = if parent.as_os_str().is_empty() {
+            .ok_or_else(|| Invalid("Missing parent"))?;
+        let Parent = if Parent.as_os_str().is_empty() {
             Path::new(".")
         } else {
-            parent
+            Parent
         };
-        if change.before.is_none() {
-            root.create_dir_all(parent)?;
+        if Change.Before.is_none() {
+            Root.create_dir_all(Parent)?;
         }
-        let directory = root.open_dir(parent)?;
-        let stage = format!(".armillary-{}.tmp", uuid::Uuid::new_v4());
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
+        let Directory = Root.open_dir(Parent)?;
+        let Stage = format!(".armillary-{}.tmp", uuid::Uuid::new_v4());
+        let mut Options = OpenOptions::new();
+        Options.write(true).create_new(true);
         #[cfg(unix)]
         {
             use cap_std::fs::OpenOptionsExt;
-            options.mode(0o600);
+            Options.mode(0o600);
         }
-        let mut file = directory.open_with(&stage, &options)?;
-        let result = (|| {
-            file.write_all(change.after.as_bytes())?;
-            if let Some(expected) = &change.before {
-                let old = directory.open(name)?;
-                file.set_permissions(old.metadata()?.permissions())?;
-                if readText(old)? != *expected {
-                    return Err(invalid("The file changed after the preview"));
+        let mut File = Directory.open_with(&Stage, &Options)?;
+        let Result = (|| {
+            File.write_all(Change.After.as_bytes())?;
+            if let Some(Expected) = &Change.Before {
+                let Old = Directory.open(Name)?;
+                File.set_permissions(Old.metadata()?.permissions())?;
+                if ReadText(Old)? != *Expected {
+                    return Err(Invalid("The file changed after the preview"));
                 }
-                file.sync_all()?;
-                drop(file);
-                directory.rename(&stage, &directory, name)?;
+                File.sync_all()?;
+                drop(File);
+                Directory.rename(&Stage, &Directory, Name)?;
             } else {
-                file.sync_all()?;
-                drop(file);
+                File.sync_all()?;
+                drop(File);
                 // Linking a staged file fails if another writer created the destination.
-                directory.hard_link(&stage, &directory, name)?;
+                Directory.hard_link(&Stage, &Directory, Name)?;
             }
             Ok(())
         })();
-        let cleanup = directory.remove_file(&stage);
-        result?;
-        if let Err(e) = cleanup
-            && e.kind() != io::ErrorKind::NotFound
+        let Cleanup = Directory.remove_file(&Stage);
+        Result?;
+        if let Err(E) = Cleanup
+            && E.kind() != io::ErrorKind::NotFound
         {
-            return Err(e);
+            return Err(E);
         }
-        self.observed
-            .insert(change.path.clone(), hash(change.after.as_bytes()));
+        self.Observed
+            .insert(Change.Path.clone(), Hash(Change.After.as_bytes()));
         Ok(())
     }
 }

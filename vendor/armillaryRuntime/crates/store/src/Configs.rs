@@ -3,40 +3,40 @@ use super::*;
 
 /// The model candidate a route serves first: the lowest priority value, then
 /// the candidate ID.
-pub(super) fn firstModel(route: &GatewayRoute) -> Option<VersionRef> {
-    route
-        .candidates
+pub(super) fn FirstModel(Route: &GatewayRoute) -> Option<VersionRef> {
+    Route
+        .Candidates
         .iter()
-        .filter_map(|candidate| match &candidate.target {
-            GatewayTargetRef::Model(target) => {
-                Some((candidate.priority, &candidate.id, &target.reference))
+        .filter_map(|Candidate| match &Candidate.Target {
+            GatewayTargetRef::Model(Target) => {
+                Some((Candidate.Priority, &Candidate.Id, &Target.Reference))
             }
             _ => None,
         })
-        .min_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)))
-        .map(|(_, _, reference)| reference.clone())
+        .min_by(|A, B| (A.0, A.1).cmp(&(B.0, B.1)))
+        .map(|(_, _, Reference)| Reference.clone())
 }
 
 /// Maps an agent's binding to its route in the recipe. A binding the recipe
 /// already maps to the same route is mapped once; to another route, it is
 /// refused, as a Session calls each binding through one route.
-fn mapAgentRoute(recipe: &mut AgentRecipe, binding: &VersionRef, route: &VersionRef) -> Result<()> {
-    let routes = recipe.modelRoutes.get_or_insert_with(Vec::new);
-    match routes
+fn MapAgentRoute(Recipe: &mut AgentRecipe, Binding: &VersionRef, Route: &VersionRef) -> Result<()> {
+    let Routes = Recipe.ModelRoutes.get_or_insert_with(Vec::new);
+    match Routes
         .iter()
-        .find(|mapping| &mapping.modelBinding == binding)
+        .find(|Mapping| &Mapping.ModelBinding == Binding)
     {
-        Some(mapping) if &mapping.route == route => Ok(()),
-        Some(_) => Err(Fault::new(
-            "gateway.modelRoute",
+        Some(Mapping) if &Mapping.Route == Route => Ok(()),
+        Some(_) => Err(Fault::New(
+            "Gateway.ModelRoute",
             "A model binding can have only one route",
         )
-        .param("binding", binding.id.clone())
-        .param("route", route.id.clone())),
+        .Param("Binding", Binding.Id.clone())
+        .Param("Route", Route.Id.clone())),
         None => {
-            routes.push(GatewayModelRouteBinding {
-                modelBinding: binding.clone(),
-                route: route.clone(),
+            Routes.push(GatewayModelRouteBinding {
+                ModelBinding: Binding.clone(),
+                Route: Route.clone(),
             });
             Ok(())
         }
@@ -45,477 +45,491 @@ fn mapAgentRoute(recipe: &mut AgentRecipe, binding: &VersionRef, route: &Version
 
 impl Store {
     /// The model a route serves first.
-    async fn routeFirstModel(&self, route: &VersionRef) -> Result<VersionRef> {
+    async fn RouteFirstModel(&self, Route: &VersionRef) -> Result<VersionRef> {
         use ArmillaryCore::Gateway::{GatewayConfigurationStore, Kinds};
-        let GatewayConfiguration::Routes(entry) =
-            self.gatewayConfiguration(Kinds::ROUTES, route).await?
+        let GatewayConfiguration::Routes(Entry) =
+            self.GatewayConfiguration(Kinds::Routes, Route).await?
         else {
-            return Err(Fault::new("gateway.invalid", "Expected a route"));
+            return Err(Fault::New("Gateway.Invalid", "Expected a route"));
         };
-        firstModel(&entry.value).ok_or_else(|| {
-            Fault::new("gateway.modelRoute", "The route serves no model")
-                .param("route", route.id.clone())
+        FirstModel(&Entry.Value).ok_or_else(|| {
+            Fault::New("Gateway.ModelRoute", "The route serves no model")
+                .Param("Route", Route.Id.clone())
         })
     }
 
     /// The primary binding of `recipe`. A recipe that names its route takes the
     /// route's first model, and every call of that binding goes through the
     /// route.
-    pub(super) async fn primaryBinding(&self, recipe: &mut AgentRecipe) -> Result<VersionRef> {
-        let Some(route) = recipe.modelRoute.clone() else {
-            return recipe
-                .modelBinding
+    pub(super) async fn PrimaryBinding(&self, Recipe: &mut AgentRecipe) -> Result<VersionRef> {
+        let Some(Route) = Recipe.ModelRoute.clone() else {
+            return Recipe
+                .ModelBinding
                 .clone()
-                .ok_or_else(|| Fault::new("config.invalid", "Recipe names no primary model"));
+                .ok_or_else(|| Fault::New("Config.Invalid", "Recipe names no primary model"));
         };
-        let primary = self.routeFirstModel(&route).await?;
-        let mut routes: Vec<_> = recipe.modelRoutes.take().into_iter().flatten().collect();
-        routes.retain(|mapping| mapping.modelBinding != primary);
-        routes.push(GatewayModelRouteBinding {
-            modelBinding: primary.clone(),
-            route,
+        let Primary = self.RouteFirstModel(&Route).await?;
+        let mut Routes: Vec<_> = Recipe.ModelRoutes.take().into_iter().flatten().collect();
+        Routes.retain(|Mapping| Mapping.ModelBinding != Primary);
+        Routes.push(GatewayModelRouteBinding {
+            ModelBinding: Primary.clone(),
+            Route,
         });
-        recipe.modelRoutes = Some(routes);
-        recipe.modelBinding = Some(primary.clone());
-        Ok(primary)
+        Recipe.ModelRoutes = Some(Routes);
+        Recipe.ModelBinding = Some(Primary.clone());
+        Ok(Primary)
     }
 
-    pub async fn publishConfig(&self, kind: &str, expected: u64, mut body: Value) -> Result<Value> {
-        let schema = ArmillaryCore::Configuration::wireType(kind)?;
-        ValidateDocument(schema, &body).map_err(|error| Fault::new("config.invalid", error))?;
-        if kind == "prompts" {
-            let mut prompt: PromptDefinition =
-                serde_json::from_value(body.clone()).map_err(database)?;
-            ArmillaryCore::Prompts::normalizeDefinition(&mut prompt)?;
-            if let Some(variants) = prompt.variants {
-                body["variants"] = serde_json::to_value(variants).map_err(database)?;
+    pub async fn PublishConfig(&self, Kind: &str, Expected: u64, mut Body: Value) -> Result<Value> {
+        let Schema = ArmillaryCore::Configuration::WireType(Kind)?;
+        ValidateDocument(Schema, &Body).map_err(|Error| Fault::New("Config.Invalid", Error))?;
+        self.NormalizeReferences(Kind, &mut Body).await?;
+        if Kind == "Prompts" {
+            let mut Prompt: PromptDefinition =
+                serde_json::from_value(Body.clone()).map_err(Database)?;
+            ArmillaryCore::Prompts::NormalizeDefinition(&mut Prompt)?;
+            if let Some(Variants) = Prompt.Variants {
+                Body["Variants"] = serde_json::to_value(Variants).map_err(Database)?;
             }
         }
-        self.validatePromptSelections(kind, &mut body).await?;
-        if kind == "agents" {
-            ArmillaryCore::Agents::validateDefinition(
-                &serde_json::from_value(body.clone()).map_err(database)?,
+        self.ValidatePromptSelections(Kind, &mut Body).await?;
+        if Kind == "Agents" {
+            ArmillaryCore::Agents::ValidateDefinition(
+                &serde_json::from_value(Body.clone()).map_err(Database)?,
             )?;
         }
-        if kind == "skills" {
-            ArmillaryCore::Skills::validateDefinition(
-                &serde_json::from_value(body.clone())
-                    .map_err(|error| database(error.to_string()))?,
+        if Kind == "Skills" {
+            ArmillaryCore::Skills::ValidateDefinition(
+                &serde_json::from_value(Body.clone())
+                    .map_err(|Error| Database(Error.to_string()))?,
             )?;
         }
-        let key = body["id"]
+        let Key = Body["Id"]
             .as_str()
-            .ok_or_else(|| Fault::new("config.invalid", "Missing configuration ID"))?;
-        if key.is_empty() || key.len() > crate::Limits::CONFIGURATION_ID_BYTES {
-            return Err(Fault::new("config.invalid", "Invalid configuration ID"));
+            .ok_or_else(|| Fault::New("Config.Invalid", "Missing configuration ID"))?;
+        if Key.is_empty() || Key.len() > crate::Limits::ConfigurationIdBytes {
+            return Err(Fault::New("Config.Invalid", "Invalid configuration ID"));
         }
-        let revision = body["revision"]
+        let Revision = Body["Revision"]
             .as_u64()
-            .ok_or_else(|| Fault::new("config.invalid", "Revision is required"))?;
-        if revision
-            != expected
+            .ok_or_else(|| Fault::New("Config.Invalid", "Revision is required"))?;
+        if Revision
+            != Expected
                 .checked_add(1)
-                .ok_or_else(|| database("Revision overflow"))?
-            || revision > i64::MAX as u64
+                .ok_or_else(|| Database("Revision overflow"))?
+            || Revision > i64::MAX as u64
         {
-            return Err(Fault::new(
-                "config.revisionConflict",
+            return Err(Fault::New(
+                "Config.RevisionConflict",
                 "Revision must follow the expected revision",
             ));
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let current: i64 = sqlx::query_scalar(
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Current: i64 = sqlx::query_scalar(
             "SELECT COALESCE(MAX(Revision),0) FROM Configs WHERE Kind=? AND Id=?",
         )
-        .bind(kind)
-        .bind(key)
-        .fetch_one(&mut **transaction)
+        .bind(Kind)
+        .bind(Key)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if current as u64 != expected {
+        .map_err(Database)?;
+        if Current as u64 != Expected {
             return Err(
-                Fault::new("config.revisionConflict", "Configuration has changed")
-                    .param("currentRevision", current),
+                Fault::New("Config.RevisionConflict", "Configuration has changed")
+                    .Param("CurrentRevision", Current),
             );
         }
-        if kind == "recipeFamilies" {
-            RecipeFamilies::publish(&mut transaction, &body, expected).await?;
+        if Kind == "RecipeFamilies" {
+            RecipeFamilies::Publish(&mut Transaction, &Body, Expected).await?;
         }
-        if kind == "recipes" {
-            if expected == 0 && key.ends_with("@root") {
-                return Err(Fault::new(
-                    "config.invalid",
+        if Kind == "Recipes" {
+            if Expected == 0 && Key.ends_with("@root") {
+                return Err(Fault::New(
+                    "Config.Invalid",
                     "The explicit root name is reserved",
                 ));
             }
-            let managed: bool =
+            let Managed: bool =
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM RecipeMembers WHERE Id=?)")
-                    .bind(key)
-                    .fetch_one(&mut **transaction)
+                    .bind(Key)
+                    .fetch_one(&mut **Transaction)
                     .await
-                    .map_err(database)?;
-            if managed {
-                return Err(Fault::new(
-                    "config.invalid",
+                    .map_err(Database)?;
+            if Managed {
+                return Err(Fault::New(
+                    "Config.Invalid",
                     "Edit the owning recipe family",
                 ));
             }
         }
-        if kind == "memoryArchives" {
-            MemoryArchive::checkPublication(
-                &mut transaction,
-                &serde_json::from_value(body.clone()).map_err(database)?,
+        if Kind == "MemoryArchives" {
+            MemoryArchive::CheckPublication(
+                &mut Transaction,
+                &serde_json::from_value(Body.clone()).map_err(Database)?,
             )
             .await?;
         }
         sqlx::query("INSERT INTO Configs(Kind,Id,Revision,Body) VALUES(?,?,?,?)")
-            .bind(kind)
-            .bind(key)
-            .bind(revision as i64)
-            .bind(encode(&body)?)
-            .execute(&mut **transaction)
+            .bind(Kind)
+            .bind(Key)
+            .bind(Revision as i64)
+            .bind(Encode(&Body)?)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(body)
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Body)
     }
-    pub async fn config(&self, kind: &str, key: &str, revision: u64) -> Result<Value> {
-        self.storedConfig(kind, key, revision).await
+    pub async fn Config(&self, Kind: &str, Key: &str, Revision: u64) -> Result<Value> {
+        self.StoredConfig(Kind, Key, Revision).await
     }
     /// Recreate frozen dependencies from the exact published revision.
-    pub async fn storedConfig(&self, kind: &str, key: &str, revision: u64) -> Result<Value> {
-        let key = self.configStorageId(kind, key).await?;
-        let body: Option<String> =
+    /// Revision 0 names the revision the ID resolves to.
+    pub async fn StoredConfig(&self, Kind: &str, Key: &str, Revision: u64) -> Result<Value> {
+        let Revision = match Revision {
+            0 => self.ResolvedRevision(Kind, Key).await?,
+            Revision => Revision,
+        };
+        let Key = self.ConfigStorageId(Kind, Key).await?;
+        let Body: Option<String> =
             sqlx::query_scalar("SELECT Body FROM Configs WHERE Kind=? AND Id=? AND Revision=?")
-                .bind(kind)
-                .bind(key)
-                .bind(i64::try_from(revision).map_err(database)?)
-                .fetch_optional(&self.pool)
+                .bind(Kind)
+                .bind(Key)
+                .bind(i64::try_from(Revision).map_err(Database)?)
+                .fetch_optional(&self.Pool)
                 .await
-                .map_err(database)?;
-        decode(&body.ok_or_else(|| {
-            Fault::new("config.missing", "Configuration revision does not exist")
-                .param("kind", kind)
-                .param("id", key)
-                .param("revision", revision)
+                .map_err(Database)?;
+        Decode(&Body.ok_or_else(|| {
+            Fault::New("Config.Missing", "Configuration revision does not exist")
+                .Param("Kind", Kind)
+                .Param("Id", Key)
+                .Param("Revision", Revision)
         })?)
     }
-    async fn configStorageId<'a>(&self, kind: &str, key: &'a str) -> Result<&'a str> {
-        if kind == "recipes" && key.ends_with("@root") {
-            return Ok(self.recipeNames(key).await?.0);
+    async fn ConfigStorageId<'a>(&self, Kind: &str, Key: &'a str) -> Result<&'a str> {
+        if Kind == "Recipes" && Key.ends_with("@root") {
+            return Ok(self.RecipeNames(Key).await?.0);
         }
-        Ok(key)
+        Ok(Key)
     }
     /// The newest published revision of a configuration.
-    pub async fn latestConfig(&self, kind: &str, key: &str) -> Result<VersionRef> {
-        let key = self.configStorageId(kind, key).await?;
-        let revision: Option<i64> =
+    pub async fn LatestConfig(&self, Kind: &str, Key: &str) -> Result<VersionRef> {
+        let Key = self.ConfigStorageId(Kind, Key).await?;
+        let Revision: Option<i64> =
             sqlx::query_scalar("SELECT MAX(Revision) FROM Configs WHERE Kind=? AND Id=?")
-                .bind(kind)
-                .bind(key)
-                .fetch_one(&self.pool)
+                .bind(Kind)
+                .bind(Key)
+                .fetch_one(&self.Pool)
                 .await
-                .map_err(database)?;
-        let mut connection = self.pool.acquire().await.map_err(database)?;
-        let revision = match revision {
-            Some(revision) if !ConfigurationRemoval::deleted(&mut connection, kind, key).await? => {
-                revision
+                .map_err(Database)?;
+        let mut Connection = self.Pool.acquire().await.map_err(Database)?;
+        let Revision = match Revision {
+            Some(Revision)
+                if !ConfigurationRemoval::Deleted(&mut Connection, Kind, Key).await? =>
+            {
+                Revision
             }
             _ => {
-                return Err(Fault::new("config.missing", "Configuration does not exist")
-                    .param("kind", kind)
-                    .param("id", key));
+                return Err(Fault::New("Config.Missing", "Configuration does not exist")
+                    .Param("Kind", Kind)
+                    .Param("Id", Key));
             }
         };
         Ok(VersionRef {
-            id: key.into(),
-            revision: u64::try_from(revision).map_err(database)?,
+            Id: Key.into(),
+            Revision: u64::try_from(Revision).map_err(Database)?,
         })
     }
-    pub async fn configs(&self, kind: &str) -> Result<Vec<Value>> {
+    pub async fn Configs(&self, Kind: &str) -> Result<Vec<Value>> {
         // A deleted name is left out with its earlier revisions.
-        let query = format!(
+        let Query = format!(
             "SELECT c.Body FROM Configs c WHERE c.Kind=? AND NOT {} ORDER BY c.Id,c.Revision",
-            ConfigurationRemoval::DELETED
+            ConfigurationRemoval::DeletedCondition
         );
-        let rows: Vec<String> = sqlx::query_scalar(&query)
-            .bind(kind)
-            .fetch_all(&self.pool)
+        let Rows: Vec<String> = sqlx::query_scalar(&Query)
+            .bind(Kind)
+            .fetch_all(&self.Pool)
             .await
-            .map_err(database)?;
-        rows.iter().map(|encoded| decode(encoded)).collect()
+            .map_err(Database)?;
+        Rows.iter().map(|Encoded| Decode(Encoded)).collect()
     }
-    pub(crate) async fn typedConfig<T: DeserializeOwned>(
+    pub(crate) async fn TypedConfig<T: DeserializeOwned>(
         &self,
-        kind: &str,
-        reference: &VersionRef,
+        Kind: &str,
+        Reference: &VersionRef,
     ) -> Result<T> {
+        let Reference = self.Exact(Kind, Reference).await?;
+        let mut Body = self
+            .StoredConfig(Kind, &Reference.Id, Reference.Revision)
+            .await?;
+        self.PinReferences(Kind, &mut Body).await?;
+        serde_json::from_value(Body).map_err(Database)
+    }
+    pub(super) async fn PromptDefinition(&self, Reference: &PromptRef) -> Result<PromptDefinition> {
+        let Revision = match Reference.Revision {
+            0 => self.ResolvedRevision("Prompts", &Reference.Id).await?,
+            Revision => Revision,
+        };
         serde_json::from_value(
-            self.storedConfig(kind, &reference.id, reference.revision)
+            self.StoredConfig("Prompts", &Reference.Id, Revision)
                 .await?,
         )
-        .map_err(database)
+        .map_err(Database)
     }
-    pub(super) async fn promptDefinition(&self, reference: &PromptRef) -> Result<PromptDefinition> {
-        serde_json::from_value(
-            self.storedConfig("prompts", &reference.id, reference.revision)
-                .await?,
-        )
-        .map_err(database)
-    }
-    pub(super) async fn resolvePrompt(
+    pub(super) async fn ResolvePrompt(
         &self,
-        reference: &PromptRef,
-        values: &BTreeMap<String, String>,
-        purpose: &str,
+        Reference: &PromptRef,
+        Values: &BTreeMap<String, String>,
+        Purpose: &str,
     ) -> Result<PromptSnapshot> {
-        let prompt = self.promptDefinition(reference).await?;
-        ArmillaryCore::Prompts::render(&prompt, reference.language.as_deref(), values)
-            .map_err(|e| e.param("purpose", purpose))
+        let Prompt = self.PromptDefinition(Reference).await?;
+        ArmillaryCore::Prompts::Render(&Prompt, Reference.Language.as_deref(), Values)
+            .map_err(|E| E.Param("Purpose", Purpose))
     }
-    pub async fn resolve(
+    pub async fn Resolve(
         &self,
-        reference: &VersionRef,
-        values: &BTreeMap<String, String>,
+        Reference: &VersionRef,
+        Values: &BTreeMap<String, String>,
     ) -> Result<SessionSnapshot> {
-        let mut recipe: AgentRecipe = self.typedConfig("recipes", reference).await?;
-        let primary = self.primaryBinding(&mut recipe).await?;
-        let binding: ModelBinding = self.typedConfig("bindings", &primary).await?;
-        let instance: BackendInstance = ArmillaryCore::Configuration::bindingInstance(
-            self.typedConfig("instances", &binding.instance).await?,
-            binding.driver.as_ref(),
+        let mut Recipe: AgentRecipe = self.TypedConfig("Recipes", Reference).await?;
+        let Primary = self.PrimaryBinding(&mut Recipe).await?;
+        let Binding: ModelBinding = self.TypedConfig("Bindings", &Primary).await?;
+        let Instance: BackendInstance = ArmillaryCore::Configuration::BindingInstance(
+            self.TypedConfig("Instances", &Binding.Instance).await?,
+            Binding.Driver.as_ref(),
         );
-        if !recipe.prompts.contains_key("system") {
-            return Err(Fault::new(
-                "prompt.required",
+        if !Recipe.Prompts.contains_key("System") {
+            return Err(Fault::New(
+                "Prompt.Required",
                 "Recipe must explicitly bind or omit the system prompt",
             ));
         }
-        let mut prompts = BTreeMap::new();
-        for (purpose, binding) in &recipe.prompts {
-            if binding.mode == PromptMode::Reference {
-                let reference = binding
-                    .reference
+        let mut Prompts = BTreeMap::new();
+        for (Purpose, Binding) in &Recipe.Prompts {
+            if Binding.Mode == PromptMode::Reference {
+                let Reference = Binding
+                    .Reference
                     .as_ref()
-                    .ok_or_else(|| Fault::new("prompt.required", "Prompt reference is missing"))?;
-                prompts.insert(
-                    purpose.clone(),
-                    self.resolvePrompt(reference, values, purpose).await?,
+                    .ok_or_else(|| Fault::New("Prompt.Required", "Prompt reference is missing"))?;
+                Prompts.insert(
+                    Purpose.clone(),
+                    self.ResolvePrompt(Reference, Values, Purpose).await?,
                 );
             }
         }
-        let mut capabilities = BTreeMap::new();
-        for (alias, reference) in recipe.capabilityBindings.as_ref().into_iter().flatten() {
-            let binding: CapabilityBinding =
-                self.typedConfig("capabilityBindings", reference).await?;
-            let capability: CapabilityDefinition = self
-                .typedConfig("capabilities", &binding.capability)
+        let mut Capabilities = BTreeMap::new();
+        for (Alias, Reference) in Recipe.CapabilityBindings.as_ref().into_iter().flatten() {
+            let Binding: CapabilityBinding =
+                self.TypedConfig("CapabilityBindings", Reference).await?;
+            let Capability: CapabilityDefinition = self
+                .TypedConfig("Capabilities", &Binding.Capability)
                 .await?;
-            let instance: BackendInstance = ArmillaryCore::Configuration::bindingInstance(
-                self.typedConfig("instances", &binding.instance).await?,
-                binding.driver.as_ref(),
+            let Instance: BackendInstance = ArmillaryCore::Configuration::BindingInstance(
+                self.TypedConfig("Instances", &Binding.Instance).await?,
+                Binding.Driver.as_ref(),
             );
-            capabilities.insert(
-                alias.clone(),
+            Capabilities.insert(
+                Alias.clone(),
                 ResolvedCapability {
-                    binding,
-                    capability,
-                    instance,
-                    driverDigest: String::new(),
+                    Binding,
+                    Capability,
+                    Instance,
+                    DriverDigest: String::new(),
                 },
             );
         }
-        let mut workflows = BTreeMap::new();
-        for (alias, reference) in recipe.workflowBindings.as_ref().into_iter().flatten() {
-            workflows.insert(
-                alias.clone(),
-                self.typedConfig::<WorkflowDefinition>("workflows", reference)
+        let mut Workflows = BTreeMap::new();
+        for (Alias, Reference) in Recipe.WorkflowBindings.as_ref().into_iter().flatten() {
+            Workflows.insert(
+                Alias.clone(),
+                self.TypedConfig::<WorkflowDefinition>("Workflows", Reference)
                     .await?,
             );
         }
-        let mut models = BTreeMap::new();
-        for (alias, reference) in recipe.modelBindings.as_ref().into_iter().flatten() {
-            let binding: ModelBinding = self.typedConfig("bindings", reference).await?;
-            let instance = ArmillaryCore::Configuration::bindingInstance(
-                self.typedConfig("instances", &binding.instance).await?,
-                binding.driver.as_ref(),
+        let mut Models = BTreeMap::new();
+        for (Alias, Reference) in Recipe.ModelBindings.as_ref().into_iter().flatten() {
+            let Binding: ModelBinding = self.TypedConfig("Bindings", Reference).await?;
+            let Instance = ArmillaryCore::Configuration::BindingInstance(
+                self.TypedConfig("Instances", &Binding.Instance).await?,
+                Binding.Driver.as_ref(),
             );
-            models.insert(alias.clone(), ResolvedModel { binding, instance });
+            Models.insert(Alias.clone(), ResolvedModel { Binding, Instance });
         }
-        let mut skills = BTreeMap::new();
-        for (alias, reference) in recipe.skillBindings.as_ref().into_iter().flatten() {
-            let skill: SkillDefinition = self.typedConfig("skills", reference).await?;
-            ArmillaryCore::Skills::validateDefinition(&skill)?;
-            skills.insert(alias.clone(), skill);
+        let mut Skills = BTreeMap::new();
+        for (Alias, Reference) in Recipe.SkillBindings.as_ref().into_iter().flatten() {
+            let Skill: SkillDefinition = self.TypedConfig("Skills", Reference).await?;
+            ArmillaryCore::Skills::ValidateDefinition(&Skill)?;
+            Skills.insert(Alias.clone(), Skill);
         }
-        if ArmillaryCore::StableJson::toVec(&skills)
+        if ArmillaryCore::StableJson::ToVec(&Skills)
             .expect("JSON")
             .len()
-            > crate::Limits::SKILL_SNAPSHOT_BYTES
+            > crate::Limits::SkillSnapshotBytes
         {
-            return Err(Fault::new(
-                "skill.snapshotLimit",
+            return Err(Fault::New(
+                "Skill.SnapshotLimit",
                 format!(
                     "Skill snapshot exceeds {}",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::SKILL_SNAPSHOT_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::SkillSnapshotBytes)
                 ),
             ));
         }
-        let mut memorySpaces = BTreeMap::new();
-        if let Some(policy) = &recipe.memory {
-            for (alias, binding) in &policy.bindings {
-                memorySpaces.insert(
-                    alias.clone(),
-                    self.typedConfig::<MemorySpaceDefinition>("memorySpaces", &binding.space)
+        let mut MemorySpaces = BTreeMap::new();
+        if let Some(Policy) = &Recipe.Memory {
+            for (Alias, Binding) in &Policy.Bindings {
+                MemorySpaces.insert(
+                    Alias.clone(),
+                    self.TypedConfig::<MemorySpaceDefinition>("MemorySpaces", &Binding.Space)
                         .await?,
                 );
             }
         }
-        let mut memoryArchives = BTreeMap::new();
-        if let Some(policy) = &recipe.sourceMemory {
-            for (alias, binding) in &policy.bindings {
-                memoryArchives.insert(
-                    alias.clone(),
-                    self.typedConfig::<MemoryArchiveDefinition>("memoryArchives", &binding.archive)
+        let mut MemoryArchives = BTreeMap::new();
+        if let Some(Policy) = &Recipe.SourceMemory {
+            for (Alias, Binding) in &Policy.Bindings {
+                MemoryArchives.insert(
+                    Alias.clone(),
+                    self.TypedConfig::<MemoryArchiveDefinition>("MemoryArchives", &Binding.Archive)
                         .await?,
                 );
             }
         }
-        let agentDefinitions = self.resolveAgentDefinitions(&mut recipe, values).await?;
-        let research = match &recipe.research {
-            Some(binding) => Some(self.resolveResearch(binding).await?),
+        let AgentDefinitions = self.ResolveAgentDefinitions(&mut Recipe, Values).await?;
+        let Research = match &Recipe.Research {
+            Some(Binding) => Some(self.ResolveResearch(Binding).await?),
             None => None,
         };
         Ok(SessionSnapshot {
-            folder: None,
-            summaryRoute: None,
-            compactionWindow: None,
-            lineage: None,
-            modelSelectors: None,
-            research,
-            gatewayRoutes: None,
-            memoryArchives: if recipe.sourceMemory.is_some() {
-                Some(memoryArchives)
+            ConfigurationRevisions: None,
+            Folder: None,
+            SummaryRoute: None,
+            CompactionWindow: None,
+            Lineage: None,
+            ModelSelectors: None,
+            Research,
+            GatewayRoutes: None,
+            MemoryArchives: if Recipe.SourceMemory.is_some() {
+                Some(MemoryArchives)
             } else {
                 None
             },
-            agentDefinitions: if recipe.agents.is_some() {
-                Some(agentDefinitions)
+            AgentDefinitions: if Recipe.Agents.is_some() {
+                Some(AgentDefinitions)
             } else {
                 None
             },
-            memorySpaces: if memorySpaces.is_empty() {
+            MemorySpaces: if MemorySpaces.is_empty() {
                 None
             } else {
-                Some(memorySpaces)
+                Some(MemorySpaces)
             },
-            memoryContext: None,
-            sourceMemoryContext: None,
-            sourceMemoryExecution: None,
-            sourceMemoryContributions: None,
-            skillDefinitions: if skills.is_empty() {
+            MemoryContext: None,
+            SourceMemoryContext: None,
+            SourceMemoryExecution: None,
+            SourceMemoryContributions: None,
+            SkillDefinitions: if Skills.is_empty() {
                 None
             } else {
-                Some(skills)
+                Some(Skills)
             },
-            modelBindings: if models.is_empty() {
+            ModelBindings: if Models.is_empty() {
                 None
             } else {
-                Some(models)
+                Some(Models)
             },
-            workflowDefinitions: if workflows.is_empty() {
+            WorkflowDefinitions: if Workflows.is_empty() {
                 None
             } else {
-                Some(workflows)
+                Some(Workflows)
             },
-            capabilityBindings: if capabilities.is_empty() {
+            CapabilityBindings: if Capabilities.is_empty() {
                 None
             } else {
-                Some(capabilities)
+                Some(Capabilities)
             },
-            recipe,
-            binding,
-            instance,
-            prompts,
-            toolDefinitions: vec![],
-            workspaceFingerprint: None,
+            Recipe,
+            Binding,
+            Instance,
+            Prompts,
+            ToolDefinitions: vec![],
+            WorkspaceFingerprint: None,
         })
     }
     /// Resolves each Agent role of a recipe with its model, prompts and role archives.
     /// Resolves each Agent role of a recipe. A role that names its route calls
     /// the route's first model, which the recipe maps to the route.
-    async fn resolveAgentDefinitions(
+    async fn ResolveAgentDefinitions(
         &self,
-        recipe: &mut AgentRecipe,
-        values: &BTreeMap<String, String>,
+        Recipe: &mut AgentRecipe,
+        Values: &BTreeMap<String, String>,
     ) -> Result<BTreeMap<String, ResolvedAgentDefinition>> {
-        let mut agentDefinitions = BTreeMap::new();
-        if let Some(bindings) = recipe.agents.as_ref().map(|policy| policy.bindings.clone()) {
-            for (alias, reference) in &bindings {
-                let mut definition: AgentDefinition = self.typedConfig("agents", reference).await?;
-                if let Some(route) = definition.modelRoute.clone() {
-                    let first = self.routeFirstModel(&route).await?;
-                    mapAgentRoute(recipe, &first, &route)?;
-                    definition.modelBinding = Some(first);
+        let mut AgentDefinitions = BTreeMap::new();
+        if let Some(Bindings) = Recipe.Agents.as_ref().map(|Policy| Policy.Bindings.clone()) {
+            for (Alias, Reference) in &Bindings {
+                let mut Definition: AgentDefinition = self.TypedConfig("Agents", Reference).await?;
+                if let Some(Route) = Definition.ModelRoute.clone() {
+                    let First = self.RouteFirstModel(&Route).await?;
+                    MapAgentRoute(Recipe, &First, &Route)?;
+                    Definition.ModelBinding = Some(First);
                 }
-                let model = definition.modelBinding.clone().ok_or_else(|| {
-                    Fault::new("agent.binding", "Agent definition names no model")
-                        .param("agent", definition.id.clone())
+                let Model = Definition.ModelBinding.clone().ok_or_else(|| {
+                    Fault::New("Agent.Binding", "Agent definition names no model")
+                        .Param("Agent", Definition.Id.clone())
                 })?;
-                let binding: ModelBinding = self.typedConfig("bindings", &model).await?;
-                let instance: BackendInstance = ArmillaryCore::Configuration::bindingInstance(
-                    self.typedConfig("instances", &binding.instance).await?,
-                    binding.driver.as_ref(),
+                let Binding: ModelBinding = self.TypedConfig("Bindings", &Model).await?;
+                let Instance: BackendInstance = ArmillaryCore::Configuration::BindingInstance(
+                    self.TypedConfig("Instances", &Binding.Instance).await?,
+                    Binding.Driver.as_ref(),
                 );
-                let prompt = if definition.prompt.mode == PromptMode::Reference {
-                    let reference = definition.prompt.reference.as_ref().ok_or_else(|| {
-                        Fault::new("agent.binding", "Agent prompt reference is missing")
+                let Prompt = if Definition.Prompt.Mode == PromptMode::Reference {
+                    let Reference = Definition.Prompt.Reference.as_ref().ok_or_else(|| {
+                        Fault::New("Agent.Binding", "Agent prompt reference is missing")
                     })?;
-                    Some(self.resolvePrompt(reference, values, "agent").await?)
+                    Some(self.ResolvePrompt(Reference, Values, "Agent").await?)
                 } else {
                     None
                 };
-                let mut roleArchives = BTreeMap::new();
-                if let Some(policy) = &definition.sourceMemory {
-                    for (alias, binding) in &policy.bindings {
-                        roleArchives.insert(
-                            alias.clone(),
-                            self.typedConfig::<MemoryArchiveDefinition>(
-                                "memoryArchives",
-                                &binding.archive,
+                let mut RoleArchives = BTreeMap::new();
+                if let Some(Policy) = &Definition.SourceMemory {
+                    for (Alias, Binding) in &Policy.Bindings {
+                        RoleArchives.insert(
+                            Alias.clone(),
+                            self.TypedConfig::<MemoryArchiveDefinition>(
+                                "MemoryArchives",
+                                &Binding.Archive,
                             )
                             .await?,
                         );
                     }
                 }
-                let sourceMemoryPrompt = match &definition.sourceMemoryPrompt {
-                    Some(binding) if binding.mode == PromptMode::Reference => {
-                        let reference = binding.reference.as_ref().ok_or_else(|| {
-                            Fault::new(
-                                "memory.rolePrompt",
+                let SourceMemoryPrompt = match &Definition.SourceMemoryPrompt {
+                    Some(Binding) if Binding.Mode == PromptMode::Reference => {
+                        let Reference = Binding.Reference.as_ref().ok_or_else(|| {
+                            Fault::New(
+                                "Memory.RolePrompt",
                                 "Role memory prompt reference is missing",
                             )
                         })?;
                         Some(
-                            self.resolvePrompt(reference, values, "sourceMemoryPrompt")
+                            self.ResolvePrompt(Reference, Values, "SourceMemoryPrompt")
                                 .await?,
                         )
                     }
                     _ => None,
                 };
-                let roleArchives = definition.sourceMemory.as_ref().map(|_| roleArchives);
-                agentDefinitions.insert(
-                    alias.clone(),
+                let RoleArchives = Definition.SourceMemory.as_ref().map(|_| RoleArchives);
+                AgentDefinitions.insert(
+                    Alias.clone(),
                     ResolvedAgentDefinition {
-                        definition,
-                        model: ResolvedModel { binding, instance },
-                        prompt,
-                        memoryArchives: roleArchives,
-                        sourceMemoryPrompt,
+                        Definition,
+                        Model: ResolvedModel { Binding, Instance },
+                        Prompt,
+                        MemoryArchives: RoleArchives,
+                        SourceMemoryPrompt,
                     },
                 );
             }
         }
-        Ok(agentDefinitions)
+        Ok(AgentDefinitions)
     }
 }

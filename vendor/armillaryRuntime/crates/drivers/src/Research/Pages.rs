@@ -1,7 +1,8 @@
-use super::Network::{Egress, MIN_BODY_BYTES, Network, Scope, documentUrl, parseUrl};
+use super::Network::{DocumentUrl, Egress, MinBodyBytes, Network, ParseUrl, Scope};
 use ArmillaryCore::{
-    Fault, Result,
+    Fault,
     Research::{DispatchGuard, PageOutput, WebDocumentReader},
+    Result,
 };
 use ArmillaryProtocol::{ResearchRedirect, ResearchScope};
 use async_trait::async_trait;
@@ -14,403 +15,402 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 pub struct PageReader {
-    networks: BTreeMap<String, Network>,
+    Networks: BTreeMap<String, Network>,
 }
 impl PageReader {
-    pub fn new(
-        egress: &BTreeMap<String, Egress>,
-        secrets: BTreeMap<String, PathBuf>,
+    pub fn New(
+        Egress: &BTreeMap<String, Egress>,
+        Secrets: BTreeMap<String, PathBuf>,
     ) -> Result<Self> {
         Ok(Self {
-            networks: egress
+            Networks: Egress
                 .iter()
-                .map(|(key, value)| {
-                    Ok((key.clone(), Network::new(value.clone(), secrets.clone())?))
+                .map(|(Key, Value)| {
+                    Ok((Key.clone(), Network::New(Value.clone(), Secrets.clone())?))
                 })
                 .collect::<Result<_>>()?,
         })
     }
-    async fn fetch(
+    async fn Fetch(
         &self,
-        policy: &ResearchScope,
-        url: &str,
-        cancel: &CancellationToken,
-        dispatch: &dyn DispatchGuard,
-        deadline: Instant,
+        Policy: &ResearchScope,
+        Url: &str,
+        Cancel: &CancellationToken,
+        Dispatch: &dyn DispatchGuard,
+        Deadline: Instant,
     ) -> Result<PageOutput> {
-        let (originalUrl, mut current) = documentUrl(url)?;
-        let network = self.networks.get(&policy.egressRef).ok_or_else(|| {
-            Fault::new(
-                "research.egressMissing",
+        let (OriginalUrl, mut Current) = DocumentUrl(Url)?;
+        let Network = self.Networks.get(&Policy.EgressRef).ok_or_else(|| {
+            Fault::New(
+                "Research.EgressMissing",
                 "Page network policy is not installed",
             )
         })?;
-        let mut hops = Vec::new();
-        let mut totalWire = 0;
-        let mut totalDecoded = 0;
+        let mut Hops = Vec::new();
+        let mut TotalWire = 0;
+        let mut TotalDecoded = 0;
         loop {
             // Scope and all DNS answers are checked anew for every redirect.
-            let mut remaining = Scope::from(policy);
-            remaining.maxWireBytes -= totalWire;
-            remaining.maxDecodedBytes -= totalDecoded;
+            let mut Remaining = Scope::from(Policy);
+            Remaining.MaxWireBytes -= TotalWire;
+            Remaining.MaxDecodedBytes -= TotalDecoded;
             // Earlier hops consumed the allowance; what is left cannot carry a request.
-            if remaining.maxWireBytes < MIN_BODY_BYTES || remaining.maxDecodedBytes < MIN_BODY_BYTES
-            {
-                return Err(Fault::new(
-                    "research.redirectLimit",
+            if Remaining.MaxWireBytes < MinBodyBytes || Remaining.MaxDecodedBytes < MinBodyBytes {
+                return Err(Fault::New(
+                    "Research.RedirectLimit",
                     "Redirect exhausted the aggregate byte allowance",
                 ));
             }
-            let response = network
-                .getWithDispatch(&current, &remaining, HeaderMap::new(), cancel, dispatch)
+            let Response = Network
+                .GetWithDispatch(&Current, &Remaining, HeaderMap::new(), Cancel, Dispatch)
                 .await?;
-            totalWire += response.wire.len();
-            totalDecoded += response.decoded.len();
-            if totalWire > policy.maxWireBytes as usize
-                || totalDecoded > policy.maxDecodedBytes as usize
+            TotalWire += Response.Wire.len();
+            TotalDecoded += Response.Decoded.len();
+            if TotalWire > Policy.MaxWireBytes as usize
+                || TotalDecoded > Policy.MaxDecodedBytes as usize
             {
-                return Err(Fault::new(
-                    "research.redirectLimit",
+                return Err(Fault::New(
+                    "Research.RedirectLimit",
                     "Redirect bodies exceed the aggregate byte limit",
                 ));
             }
-            let header = |name: &str| -> Result<Option<String>> {
-                response
-                    .headers
-                    .get(name)
-                    .map(|value| {
-                        value.to_str().map(str::to_owned).map_err(|_| {
-                            Fault::new(
-                                "research.headers",
+            let Header = |Name: &str| -> Result<Option<String>> {
+                Response
+                    .Headers
+                    .get(Name)
+                    .map(|Value| {
+                        Value.to_str().map(str::to_owned).map_err(|_| {
+                            Fault::New(
+                                "Research.Headers",
                                 "Page contains an invalid response header",
                             )
                         })
                     })
                     .transpose()
             };
-            let location = header("location")?;
-            let redirect = matches!(response.status, 301 | 302 | 303 | 307 | 308);
-            let destination = if redirect {
-                let value = location
+            let Location = Header("location")?;
+            let Redirect = matches!(Response.Status, 301 | 302 | 303 | 307 | 308);
+            let Destination = if Redirect {
+                let Value = Location
                     .as_deref()
-                    .ok_or_else(|| Fault::new("research.redirect", "Redirect lacks a location"))?;
+                    .ok_or_else(|| Fault::New("Research.Redirect", "Redirect lacks a location"))?;
                 Some(
-                    current
-                        .join(value)
-                        .map_err(|_| Fault::new("research.redirect", "Redirect URL is invalid"))?,
+                    Current
+                        .join(Value)
+                        .map_err(|_| Fault::New("Research.Redirect", "Redirect URL is invalid"))?,
                 )
             } else {
                 None
             };
-            hops.push(ResearchRedirect {
-                url: current.to_string(),
-                status: response.status as u64,
-                location: destination.as_ref().map(ToString::to_string),
-                addresses: response.addresses.iter().map(ToString::to_string).collect(),
+            Hops.push(ResearchRedirect {
+                Url: Current.to_string(),
+                Status: Response.Status as u64,
+                Location: Destination.as_ref().map(ToString::to_string),
+                Addresses: Response.Addresses.iter().map(ToString::to_string).collect(),
             });
-            if let Some(next) = destination {
-                if hops.len() > policy.maxRedirects as usize {
-                    return Err(Fault::new(
-                        "research.redirectLimit",
+            if let Some(Next) = Destination {
+                if Hops.len() > Policy.MaxRedirects as usize {
+                    return Err(Fault::New(
+                        "Research.RedirectLimit",
                         "Page exceeded the redirect limit",
                     ));
                 }
                 // No HTTPS downgrade or credential-bearing redirect. A fragment
                 // is local navigation and is removed before validating its URL.
-                if current.scheme() == "https" && next.scheme() != "https" {
-                    return Err(Fault::new(
-                        "research.redirect",
+                if Current.scheme() == "https" && Next.scheme() != "https" {
+                    return Err(Fault::New(
+                        "Research.Redirect",
                         "HTTPS downgrade is not authorized",
                     ));
                 }
-                let mut next = next;
-                next.set_fragment(None);
-                current = parseUrl(next.as_str())?;
+                let mut Next = Next;
+                Next.set_fragment(None);
+                Current = ParseUrl(Next.as_str())?;
                 continue;
             }
-            let contentType =
+            let ContentType =
                 // RFC 9110: a response without Content-Type is treated as opaque bytes.
-                header("content-type")?.unwrap_or_else(|| "application/octet-stream".into());
-            if contentType.len() > 256 {
-                return Err(Fault::new(
-                    "research.headers",
+                Header("content-type")?.unwrap_or_else(|| "application/octet-stream".into());
+            if ContentType.len() > 256 {
+                return Err(Fault::New(
+                    "Research.Headers",
                     "Page media type exceeds its limit",
                 ));
             }
-            let etag = header("etag")?;
-            let lastModified = header("last-modified")?;
-            if etag.as_ref().is_some_and(|value| value.len() > 2048)
-                || lastModified.as_ref().is_some_and(|value| value.len() > 256)
+            let Etag = Header("etag")?;
+            let LastModified = Header("last-modified")?;
+            if Etag.as_ref().is_some_and(|Value| Value.len() > 2048)
+                || LastModified.as_ref().is_some_and(|Value| Value.len() > 256)
             {
-                return Err(Fault::new(
-                    "research.headers",
+                return Err(Fault::New(
+                    "Research.Headers",
                     "Page provenance header exceeds its limit",
                 ));
             }
             // Parsing is CPU-bound over attacker-chosen bytes: it runs on the
             // blocking pool and ends itself at the request deadline.
-            let limit = policy.maxTextBytes as usize;
-            let mediaType = contentType.clone();
-            let decoded = response.decoded;
-            let (text, parser, truncated, unsupported) =
-                tokio::task::spawn_blocking(move || extract(&decoded, &mediaType, limit, deadline))
+            let Limit = Policy.MaxTextBytes as usize;
+            let MediaType = ContentType.clone();
+            let Decoded = Response.Decoded;
+            let (Text, Parser, Truncated, Unsupported) =
+                tokio::task::spawn_blocking(move || Extract(&Decoded, &MediaType, Limit, Deadline))
                     .await
-                    .map_err(|_| Fault::new("research.extract", "Page text extraction failed"))??;
+                    .map_err(|_| Fault::New("Research.Extract", "Page text extraction failed"))??;
             return Ok(PageOutput {
-                originalUrl,
-                finalUrl: current.to_string(),
-                hops,
-                status: response.status,
-                mediaType: contentType,
-                contentEncoding: header("content-encoding")?,
-                etag,
-                lastModified,
-                raw: response.wire,
-                wireBytes: totalWire as u64,
-                decodedBytes: totalDecoded as u64,
-                text,
-                parser,
-                truncated,
-                unsupportedReason: unsupported,
+                OriginalUrl,
+                FinalUrl: Current.to_string(),
+                Hops,
+                Status: Response.Status,
+                MediaType: ContentType,
+                ContentEncoding: Header("content-encoding")?,
+                Etag,
+                LastModified,
+                Raw: Response.Wire,
+                WireBytes: TotalWire as u64,
+                DecodedBytes: TotalDecoded as u64,
+                Text,
+                Parser,
+                Truncated,
+                UnsupportedReason: Unsupported,
             });
         }
     }
 }
 #[async_trait]
 impl WebDocumentReader for PageReader {
-    async fn readWithDispatch(
+    async fn ReadWithDispatch(
         &self,
-        scope: &ResearchScope,
-        url: &str,
-        cancel: &CancellationToken,
-        dispatch: &dyn DispatchGuard,
+        Scope: &ResearchScope,
+        Url: &str,
+        Cancel: &CancellationToken,
+        Dispatch: &dyn DispatchGuard,
     ) -> Result<PageOutput> {
         ArmillaryProtocol::ValidateDocument(
             "ResearchScope",
-            &serde_json::to_value(scope).expect("scope"),
+            &serde_json::to_value(Scope).expect("scope"),
         )
-        .map_err(|error| Fault::new("research.scope", error))?;
-        let limit = Duration::from_millis(scope.timeoutMs);
+        .map_err(|Error| Fault::New("Research.Scope", Error))?;
+        let Limit = Duration::from_millis(Scope.TimeoutMs);
         tokio::select! {
             biased;
-            _=cancel.cancelled()=>Err(Fault::new("research.cancelled","Page request was cancelled")),
-            result=tokio::time::timeout(limit,self.fetch(scope,url,cancel,dispatch,Instant::now()+limit))=>result.map_err(|_|Fault::new("research.timeout","Page retrieval exceeded its total deadline"))?,
+            _=Cancel.cancelled()=>Err(Fault::New("Research.Cancelled","Page request was cancelled")),
+            Result=tokio::time::timeout(Limit,self.Fetch(Scope,Url,Cancel,Dispatch,Instant::now()+Limit))=>Result.map_err(|_|Fault::New("Research.Timeout","Page retrieval exceeded its total deadline"))?,
         }
     }
 }
 type Extraction = (String, String, bool, Option<String>);
 /// Elements whose text is never page content.
-const HIDDEN: &[&str] = &[
+const HiddenElements: &[&str] = &[
     "script", "style", "head", "template", "noscript", "iframe", "object", "svg", "canvas",
 ];
 /// Nodes visited between two deadline checks.
-const DEADLINE_STRIDE: usize = 4096;
+const DeadlineStride: usize = 4096;
 
 /// Markup handed to the tree builder between two deadline checks. Building
 /// costs up to one walk of the open-element stack per tag, so the work done
 /// after the deadline has passed is at most this many bytes of tags.
-const PARSE_STRIDE_BYTES: usize = 1024;
-fn expired() -> Fault {
-    Fault::new(
-        "research.limits",
+const ParseStrideBytes: usize = 1024;
+fn Expired() -> Fault {
+    Fault::New(
+        "Research.Limits",
         "Page text extraction exceeded the request deadline",
     )
 }
 /// The same HTML5 tree `Html::parse_document` builds, fed in pieces so that
 /// tree construction, which is not linear in nesting depth, ends at the deadline.
-fn parse(markup: &str, deadline: Instant) -> Result<scraper::Html> {
+fn Parse(Markup: &str, Deadline: Instant) -> Result<scraper::Html> {
     use html5ever::tendril::TendrilSink;
-    let mut parser = html5ever::driver::parse_document(
+    let mut Parser = html5ever::driver::parse_document(
         scraper::HtmlTreeSink::new(scraper::Html::new_document()),
         Default::default(),
     );
-    let mut rest = markup;
-    while !rest.is_empty() {
-        if Instant::now() >= deadline {
-            return Err(expired());
+    let mut Rest = Markup;
+    while !Rest.is_empty() {
+        if Instant::now() >= Deadline {
+            return Err(Expired());
         }
-        let mut end = rest.len().min(PARSE_STRIDE_BYTES);
-        while !rest.is_char_boundary(end) {
-            end += 1;
+        let mut End = Rest.len().min(ParseStrideBytes);
+        while !Rest.is_char_boundary(End) {
+            End += 1;
         }
-        let (piece, tail) = rest.split_at(end);
-        parser.process(piece.into());
-        rest = tail;
+        let (Piece, Tail) = Rest.split_at(End);
+        Parser.process(Piece.into());
+        Rest = Tail;
     }
-    Ok(parser.finish())
+    Ok(Parser.finish())
 }
 
-fn extract(bytes: &[u8], contentType: &str, limit: usize, deadline: Instant) -> Result<Extraction> {
-    let unsupported = |reason: &str| {
+fn Extract(Bytes: &[u8], ContentType: &str, Limit: usize, Deadline: Instant) -> Result<Extraction> {
+    let Unsupported = |Reason: &str| {
         Ok((
             String::new(),
-            "unsupported".into(),
+            "Unsupported".into(),
             false,
-            Some(reason.into()),
+            Some(Reason.into()),
         ))
     };
-    let mut parts = contentType.split(';');
+    let mut Parts = ContentType.split(';');
     // `split` always yields a first piece; the fallback is unreachable.
-    let media = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+    let Media = Parts.next().unwrap_or("").trim().to_ascii_lowercase();
     if !matches!(
-        media.as_str(),
+        Media.as_str(),
         "text/html" | "text/plain" | "text/markdown" | "application/json"
     ) {
-        return unsupported("Unsupported page media type; no text extractor was applied");
+        return Unsupported("Unsupported page media type; no text extractor was applied");
     }
-    let label = parts
-        .find_map(|part| {
-            part.trim()
+    let Label = Parts
+        .find_map(|Part| {
+            Part.trim()
                 .split_once('=')
-                .filter(|(key, _)| key.eq_ignore_ascii_case("charset"))
-                .map(|(_, value)| value.trim().trim_matches(['\'', '"']))
+                .filter(|(Key, _)| Key.eq_ignore_ascii_case("charset"))
+                .map(|(_, Value)| Value.trim().trim_matches(['\'', '"']))
         })
         // A media type without a charset parameter is decoded as UTF-8.
         .unwrap_or("utf-8");
-    let Some(encoding) = encoding_rs::Encoding::for_label(label.as_bytes()) else {
-        return unsupported("Unsupported page character encoding");
+    let Some(Encoding) = encoding_rs::Encoding::for_label(Label.as_bytes()) else {
+        return Unsupported("Unsupported page character encoding");
     };
-    let (decoded, _, replaced) = encoding.decode(bytes);
-    if replaced {
-        return unsupported("Page character encoding is invalid; original bytes are preserved");
+    let (Decoded, _, Replaced) = Encoding.decode(Bytes);
+    if Replaced {
+        return Unsupported("Page character encoding is invalid; original bytes are preserved");
     }
-    let (mut text, parser) = if media == "text/html" {
-        let document = parse(&decoded, deadline)?;
-        let mut text = String::new();
+    let (mut Text, Parser) = if Media == "text/html" {
+        let Document = Parse(&Decoded, Deadline)?;
+        let mut Text = String::new();
         // One pass in document order. A hidden element is skipped with its whole
         // subtree, so no node ever walks back up to look for a hidden ancestor.
-        let mut next = Some(document.tree.root());
-        let mut visited = 0_usize;
-        while let Some(node) = next {
-            if visited.is_multiple_of(DEADLINE_STRIDE) && Instant::now() >= deadline {
-                return Err(expired());
+        let mut Next = Some(Document.tree.root());
+        let mut Visited = 0_usize;
+        while let Some(Node) = Next {
+            if Visited.is_multiple_of(DeadlineStride) && Instant::now() >= Deadline {
+                return Err(Expired());
             }
-            visited += 1;
-            let hidden = node
+            Visited += 1;
+            let Hidden = Node
                 .value()
                 .as_element()
-                .is_some_and(|element| HIDDEN.contains(&element.name()));
+                .is_some_and(|Element| HiddenElements.contains(&Element.name()));
             // HTML5 parsing resolves entities and malformed nesting. Returned
             // text is inert; no resource, script or linked image is fetched.
-            if let Some(value) = node.value().as_text().map(|text| text.trim())
-                && !value.is_empty()
+            if let Some(Value) = Node.value().as_text().map(|Text| Text.trim())
+                && !Value.is_empty()
             {
-                if !text.is_empty() {
-                    text.push('\n');
+                if !Text.is_empty() {
+                    Text.push('\n');
                 }
-                text.push_str(value);
-                if text.len() > limit {
+                Text.push_str(Value);
+                if Text.len() > Limit {
                     break;
                 }
             }
-            next = match node.first_child().filter(|_| !hidden) {
-                Some(child) => Some(child),
+            Next = match Node.first_child().filter(|_| !Hidden) {
+                Some(Child) => Some(Child),
                 None => {
-                    let mut current = node;
+                    let mut Current = Node;
                     loop {
-                        if let Some(sibling) = current.next_sibling() {
-                            break Some(sibling);
+                        if let Some(Sibling) = Current.next_sibling() {
+                            break Some(Sibling);
                         }
-                        match current.parent() {
-                            Some(parent) => current = parent,
+                        match Current.parent() {
+                            Some(Parent) => Current = Parent,
                             None => break None,
                         }
                     }
                 }
             };
         }
-        (text, "html5-text@scraper-0.24.0/1".into())
+        (Text, "html5-text@scraper-0.24.0/1".into())
     } else {
         (
-            decoded.into_owned(),
-            format!("text@encoding-rs-0.8/1:{label}"),
+            Decoded.into_owned(),
+            format!("text@encoding-rs-0.8/1:{Label}"),
         )
     };
-    let truncated = text.len() > limit;
-    if truncated {
-        let mut end = limit;
-        while !text.is_char_boundary(end) {
-            end -= 1;
+    let Truncated = Text.len() > Limit;
+    if Truncated {
+        let mut End = Limit;
+        while !Text.is_char_boundary(End) {
+            End -= 1;
         }
-        text.truncate(end);
+        Text.truncate(End);
     }
-    Ok((text, parser, truncated, None))
+    Ok((Text, Parser, Truncated, None))
 }
 
 #[cfg(test)]
 mod Tests {
     use super::*;
-    fn far() -> Instant {
+    fn Far() -> Instant {
         Instant::now() + Duration::from_secs(60)
     }
     #[test]
-    fn nestedHiddenSubtreesAreSkippedAndExtractionStopsAtItsDeadline() {
-        let depth = 2_000;
-        let mut page = String::from("<html><body>");
-        for _ in 0..depth {
-            page.push_str("<div>a<script>var hidden</script><svg><text>drawn</text></svg>");
+    fn NestedHiddenSubtreesAreSkippedAndExtractionStopsAtItsDeadline() {
+        let Depth = 2_000;
+        let mut Page = String::from("<html><body>");
+        for _ in 0..Depth {
+            Page.push_str("<div>a<script>var hidden</script><svg><text>drawn</text></svg>");
         }
-        page.push_str("<div>tail</div>");
-        let (text, _, truncated, _) =
-            extract(page.as_bytes(), "text/html", 1 << 20, far()).unwrap();
-        assert_eq!(text.lines().count(), depth + 1);
-        assert!(text.ends_with("a\ntail") && !text.contains("hidden") && !text.contains("drawn"));
-        assert!(!truncated);
+        Page.push_str("<div>tail</div>");
+        let (Text, _, Truncated, _) =
+            Extract(Page.as_bytes(), "text/html", 1 << 20, Far()).unwrap();
+        assert_eq!(Text.lines().count(), Depth + 1);
+        assert!(Text.ends_with("a\ntail") && !Text.contains("hidden") && !Text.contains("drawn"));
+        assert!(!Truncated);
         assert_eq!(
-            extract(page.as_bytes(), "text/html", 1 << 20, Instant::now())
+            Extract(Page.as_bytes(), "text/html", 1 << 20, Instant::now())
                 .unwrap_err()
-                .code,
-            "research.limits"
+                .Code,
+            "Research.Limits"
         );
     }
     #[test]
-    fn piecewiseParsingBuildsTheSameTreeAsOnePass() {
-        let page = "<!doctype html><title>t</title><p>星月 &amp; <b>bold<i>both</b>tail</i><table><td>cell".repeat(200);
+    fn PiecewiseParsingBuildsTheSameTreeAsOnePass() {
+        let Page = "<!doctype html><title>t</title><p>星月 &amp; <b>bold<i>both</b>tail</i><table><td>cell".repeat(200);
         assert_eq!(
-            parse(&page, far()).unwrap().html(),
-            scraper::Html::parse_document(&page).html()
+            Parse(&Page, Far()).unwrap().html(),
+            scraper::Html::parse_document(&Page).html()
         );
     }
     #[test]
-    fn deeplyNestedPageEndsWithResearchLimitsNearAShortDeadline() {
+    fn DeeplyNestedPageEndsWithResearchLimitsNearAShortDeadline() {
         // Tree construction walks the open-element stack for every tag: this
         // page needs hours in one pass and must instead stop at its deadline.
-        let page = "<div>a".repeat(1_000_000);
-        let limit = Duration::from_millis(200);
-        let started = Instant::now();
-        let fault = extract(page.as_bytes(), "text/html", 1 << 20, started + limit).unwrap_err();
-        assert_eq!(fault.code, "research.limits");
+        let Page = "<div>a".repeat(1_000_000);
+        let Limit = Duration::from_millis(200);
+        let Started = Instant::now();
+        let Fault = Extract(Page.as_bytes(), "text/html", 1 << 20, Started + Limit).unwrap_err();
+        assert_eq!(Fault.Code, "Research.Limits");
         assert!(
-            started.elapsed() < limit * 10,
+            Started.elapsed() < Limit * 10,
             "returned after {:?}",
-            started.elapsed()
+            Started.elapsed()
         );
     }
     #[test]
-    fn htmlExtractsInertTextPreservingEntitiesAndUtf8Boundaries() {
-        let (text,parser,truncated,unsupported)=extract(b"<html><head><title>private</title></head><body><p>Hello &amp; world<script>steal()</script><style>secret</style><img src='http://private/'><p>Next</body>","text/html",1000,far()).unwrap();
-        assert_eq!(text, "Hello & world\nNext");
-        assert!(parser.contains("scraper"));
-        assert!(!truncated);
-        assert!(unsupported.is_none());
-        let (text, _, truncated, _) =
-            extract("中文abc".as_bytes(), "text/plain", 4, far()).unwrap();
-        assert_eq!(text, "中");
-        assert!(truncated);
+    fn HtmlExtractsInertTextPreservingEntitiesAndUtf8Boundaries() {
+        let (Text,Parser,Truncated,Unsupported)=Extract(b"<html><head><title>private</title></head><body><p>Hello &amp; world<script>steal()</script><style>secret</style><img src='http://private/'><p>Next</body>","text/html",1000,Far()).unwrap();
+        assert_eq!(Text, "Hello & world\nNext");
+        assert!(Parser.contains("scraper"));
+        assert!(!Truncated);
+        assert!(Unsupported.is_none());
+        let (Text, _, Truncated, _) =
+            Extract("中文abc".as_bytes(), "text/plain", 4, Far()).unwrap();
+        assert_eq!(Text, "中");
+        assert!(Truncated);
         assert!(
-            extract(b"%PDF", "application/pdf", 1024, far())
+            Extract(b"%PDF", "application/pdf", 1024, Far())
                 .unwrap()
                 .3
                 .is_some()
         );
         assert!(
-            extract(&[0xff], "text/plain; charset=utf-8", 1024, far())
+            Extract(&[0xff], "text/plain; charset=utf-8", 1024, Far())
                 .unwrap()
                 .3
                 .is_some()
         );
         assert_eq!(
-            extract(&[0xe9], "text/plain; charset=windows-1252", 1024, far())
+            Extract(&[0xe9], "text/plain; charset=windows-1252", 1024, Far())
                 .unwrap()
                 .0,
             "é"

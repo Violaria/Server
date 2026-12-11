@@ -1,67 +1,67 @@
 use super::*;
 
 impl GovernedModel {
-    pub(super) async fn resolveCandidates(
+    pub(super) async fn ResolveCandidates(
         &self,
-        request: ModelRequest<'_>,
-        journal: &dyn Journal,
-        reservation: &SamplingReservation,
-        outcome: ModelOutcome,
+        Request: ModelRequest<'_>,
+        Journal: &dyn Journal,
+        Reservation: &SamplingReservation,
+        Outcome: ModelOutcome,
     ) -> Result<ModelOutput> {
-        let context = request.context;
-        let ModelInferenceResult::Candidates(result) = &outcome.result else {
-            return outcome.intoMessage();
+        let Context = Request.Context;
+        let ModelInferenceResult::Candidates(Result) = &Outcome.Result else {
+            return Outcome.IntoMessage();
         };
-        let authority = journal.inferenceAuthority()?;
-        let attempt = format!(
+        let Authority = Journal.InferenceAuthority()?;
+        let Attempt = format!(
             "sampling:{}:1",
-            ArmillaryCore::StableJson::digest(&json!([authority.owner, reservation.id]))
+            ArmillaryCore::StableJson::Digest(&json!([Authority.Owner, Reservation.Id]))
         );
-        let mut saved = self
-            .store
-            .acceptCandidateSelection(&attempt, &authority)
+        let mut Saved = self
+            .Store
+            .AcceptCandidateSelection(&Attempt, &Authority)
             .await?;
-        if context
-            .snapshot
-            .binding
-            .recipe
+        if Context
+            .Snapshot
+            .Binding
+            .Recipe
             .as_ref()
-            .and_then(|recipe| recipe.candidateSelection.as_ref())
-            != Some(&saved.policy)
+            .and_then(|Recipe| Recipe.CandidateSelection.as_ref())
+            != Some(&Saved.Policy)
         {
-            return Err(ArmillaryCore::ModelResults::Selection::conflict());
+            return Err(ArmillaryCore::ModelResults::Selection::Conflict());
         }
-        if saved.candidateId.is_none() {
-            if let ModelCandidateSelection::Index(policy) = &saved.policy {
-                let candidate = result
-                    .candidates
+        if Saved.CandidateId.is_none() {
+            if let ModelCandidateSelection::Index(Policy) = &Saved.Policy {
+                let Candidate = Result
+                    .Candidates
                     .iter()
-                    .find(|candidate| candidate.index == policy.index)
+                    .find(|Candidate| Candidate.Index == Policy.Index)
                     .ok_or_else(|| {
-                        Fault::new(
-                            "model.selectionIndex",
+                        Fault::New(
+                            "Model.SelectionIndex",
                             "Configured candidate index was not returned",
                         )
                     })?;
-                saved = self
-                    .store
-                    .chooseCandidate(&attempt, &saved.resultDigest, &candidate.id, &authority)
+                Saved = self
+                    .Store
+                    .ChooseCandidate(&Attempt, &Saved.ResultDigest, &Candidate.Id, &Authority)
                     .await?;
             } else {
-                if matches!(saved.policy, ModelCandidateSelection::Model(_))
-                    && let Err(error) = self
-                        .runSelector(request, journal, reservation, &saved, result)
+                if matches!(Saved.Policy, ModelCandidateSelection::Model(_))
+                    && let Err(Error) = self
+                        .RunSelector(Request, Journal, Reservation, &Saved, Result)
                         .await
                 {
-                    if error.code == "run.cancelled" || error.code == "budget.timeout" {
-                        return Err(error);
+                    if Error.Code == "Run.Cancelled" || Error.Code == "Budget.Timeout" {
+                        return Err(Error);
                     }
                     // Keep captured candidates and their original hold. No retry,
                     // fallback branch or ordinary assistant text is created.
-                    journal
-                        .emit(
-                            "extension.model.selectorWaiting",
-                            json!({"attemptId":attempt,"errorCode":error.code}),
+                    Journal
+                        .Emit(
+                            "Extension.Model.SelectorWaiting",
+                            json!({"AttemptId":Attempt,"ErrorCode":Error.Code}),
                         )
                         .await?;
                 }
@@ -69,21 +69,21 @@ impl GovernedModel {
                 // child/workflow journals whose streaming sinks are intentionally empty.
                 // Subscribed before the first read: a choice recorded in between
                 // completes the wait.
-                let mut selections = self.store.subscribe(Topic::CandidateSelections).await?;
+                let mut Selections = self.Store.Subscribe(Topic::CandidateSelections).await?;
                 loop {
-                    context.control.safePoint(journal).await?;
-                    saved = self.store.candidateSelection(&attempt, &authority).await?;
-                    if saved.candidateId.is_some() {
+                    Context.Control.SafePoint(Journal).await?;
+                    Saved = self.Store.CandidateSelection(&Attempt, &Authority).await?;
+                    if Saved.CandidateId.is_some() {
                         break;
                     }
                     tokio::select! {
                         biased;
-                        _ = context.control.cancel.cancelled() => return Err(Fault::cancelled()),
-                        _ = selections.changed() => {}
+                        _ = Context.Control.Cancel.cancelled() => return Err(Fault::Cancelled()),
+                        _ = Selections.Changed() => {}
                     }
                 }
             }
         }
-        saved.output(&outcome)
+        Saved.Output(&Outcome)
     }
 }

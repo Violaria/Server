@@ -2,92 +2,92 @@ use super::*;
 use ArmillaryCore::Gateway::Operations::RemoteModelRequest;
 
 /// Every remote operation froze its request before creation was dispatched.
-pub(super) async fn load(store: &Store, id: &str) -> Result<RemoteModelRequest> {
-    let body: Option<String> =
+pub(super) async fn Load(Store: &Store, Id: &str) -> Result<RemoteModelRequest> {
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayOperationRequests WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&store.pool)
+            .bind(Id)
+            .fetch_optional(&Store.Pool)
             .await
-            .map_err(database)?;
-    decode(&body.ok_or_else(|| {
-        Fault::new(
-            "model.operationContext",
+            .map_err(Database)?;
+    Decode(&Body.ok_or_else(|| {
+        Fault::New(
+            "Model.OperationContext",
             "Remote operation has no frozen original request",
         )
     })?)
 }
-pub(super) async fn bind(store: &Store, id: &str, request: &RemoteModelRequest) -> Result<()> {
-    let body = bounded(request, crate::Limits::GATEWAY_RECORD_BYTES)?;
-    if request.remainingTokens == 0 {
-        return Err(invalid(
+pub(super) async fn Bind(Store: &Store, Id: &str, Request: &RemoteModelRequest) -> Result<()> {
+    let Body = Bounded(Request, crate::Limits::GatewayRecordBytes)?;
+    if Request.RemainingTokens == 0 {
+        return Err(Invalid(
             "Remote request must retain its original output allowance",
         ));
     }
-    ValidateDocument("SessionSnapshot", &json!(request.snapshot)).map_err(invalid)?;
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+    ValidateDocument("SessionSnapshot", &json!(Request.Snapshot)).map_err(Invalid)?;
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    let attempt = attemptTransaction(&mut transaction, id).await?;
-    let call = callTransaction(&mut transaction, &attempt.callId).await?;
-    if attempt.decision.target.profile.as_deref() != Some("background")
-        || request.inputDigest() != call.spec.intent.requestDigest
-        || call.workspaceId.as_deref() != Some(request.workspaceId.as_str())
-        || call.spec.selectionId.as_deref()
-            != request
-                .gatewaySelection
+        .map_err(Database)?;
+    let Attempt = AttemptTransaction(&mut Transaction, Id).await?;
+    let Call = CallTransaction(&mut Transaction, &Attempt.CallId).await?;
+    if Attempt.Decision.Target.Profile.as_deref() != Some("Background")
+        || Request.InputDigest() != Call.Spec.Intent.RequestDigest
+        || Call.WorkspaceId.as_deref() != Some(Request.WorkspaceId.as_str())
+        || Call.Spec.SelectionId.as_deref()
+            != Request
+                .GatewaySelection
                 .as_ref()
-                .map(|selection| selection.intent.id.as_str())
+                .map(|Selection| Selection.Intent.Id.as_str())
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Remote request differs from its admitted inference input",
         ));
     }
-    if let Some(selected) = &request.gatewaySelection
-        && Selection::load(&mut transaction, &selected.intent.id).await? != *selected
+    if let Some(Selected) = &Request.GatewaySelection
+        && Selection::Load(&mut Transaction, &Selected.Intent.Id).await? != *Selected
     {
-        return Err(invalid("Remote request changed its frozen model selection"));
+        return Err(Invalid("Remote request changed its frozen model selection"));
     }
-    let owned = match &call.spec.intent.owner {
-        GatewayCallOwner::Run(owner) => {
-            owner.sessionId == request.sessionId && owner.runId == request.runId
+    let Owned = match &Call.Spec.Intent.Owner {
+        GatewayCallOwner::Run(Owner) => {
+            Owner.SessionId == Request.SessionId && Owner.RunId == Request.RunId
         }
-        GatewayCallOwner::Agent(owner) => owner.sessionId == request.sessionId,
-        GatewayCallOwner::Workflow(owner) => owner.sessionId == request.sessionId,
+        GatewayCallOwner::Agent(Owner) => Owner.SessionId == Request.SessionId,
+        GatewayCallOwner::Workflow(Owner) => Owner.SessionId == Request.SessionId,
         _ => false,
     };
-    if !owned {
-        return Err(invalid("Remote request belongs to another execution"));
+    if !Owned {
+        return Err(Invalid("Remote request belongs to another execution"));
     }
-    if let Some(saved) = sqlx::query_scalar::<_, String>(
+    if let Some(Saved) = sqlx::query_scalar::<_, String>(
         "SELECT Body FROM GatewayOperationRequests WHERE AttemptId=?",
     )
-    .bind(id)
-    .fetch_optional(&mut **transaction)
+    .bind(Id)
+    .fetch_optional(&mut **Transaction)
     .await
-    .map_err(database)?
+    .map_err(Database)?
     {
-        if saved != body {
-            return Err(invalid("A frozen remote request cannot be replaced"));
+        if Saved != Body {
+            return Err(Invalid("A frozen remote request cannot be replaced"));
         }
-        transaction.rollback().await.map_err(database)?;
+        Transaction.Rollback().await.map_err(Database)?;
         return Ok(());
     }
-    if attempt.state != GatewayAttemptState::Prepared {
-        return Err(invalid(
+    if Attempt.State != GatewayAttemptState::Prepared {
+        return Err(Invalid(
             "Remote input must be frozen before creation is dispatched",
         ));
     }
-    Execution::authorizeCall(&mut transaction, &call.spec).await?;
-    Execution::checkWorkspace(&mut transaction, &call).await?;
-    OperationContext::check(&mut transaction, &call, &attempt).await?;
+    Execution::AuthorizeCall(&mut Transaction, &Call.Spec).await?;
+    Execution::CheckWorkspace(&mut Transaction, &Call).await?;
+    OperationContext::Check(&mut Transaction, &Call, &Attempt).await?;
     sqlx::query("INSERT INTO GatewayOperationRequests(AttemptId,Body) VALUES(?,?)")
-        .bind(id)
-        .bind(body)
-        .execute(&mut **transaction)
+        .bind(Id)
+        .bind(Body)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    transaction.commit().await.map_err(database)?;
+        .map_err(Database)?;
+    Transaction.Commit().await.map_err(Database)?;
     Ok(())
 }

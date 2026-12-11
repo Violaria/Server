@@ -1,92 +1,147 @@
-use ArmillaryCore::{Fault, Result, SessionContext, ToolSpec, ToolAttributePolicy};
+use ArmillaryCore::{Fault, Result, SessionContext, ToolAttributePolicy, ToolSpec};
 use ArmillaryProtocol::{SideEffect, ToolApprovalKind, ToolCall, ToolResult, ToolScope};
 use serde_json::json;
 
-pub(crate) const NAME: &str = "ListTools";
+pub(crate) const Name: &str = "ListTools";
 
-pub(crate) use ArmillaryCore::DeferredTools::SEARCH;
+pub(crate) use ArmillaryCore::DeferredTools::SearchTool;
 
-pub(crate) fn specification() -> ToolSpec {
+pub(crate) fn Specification() -> ToolSpec {
     ToolSpec {
-        name: NAME.into(),
-        description: "List the tools authorized for this execution.".into(),
-        inputSchema: json!({"type":"object","additionalProperties":false}),
-        outputSchema: json!({
-            "type":"object","required":["tools"],"additionalProperties":false,
-            "properties":{"tools":{"type":"array","items":{
-                "type":"object","required":["name","description"],"additionalProperties":false,
-                "properties":{"name":{"type":"string"},"description":{"type":"string"}}
+        Name: Name.into(),
+        Description: "List the tools authorized for this execution.".into(),
+        InputSchema: json!({"type":"object","additionalProperties":false}),
+        OutputSchema: json!({
+            "type":"object","required":["Tools"],"additionalProperties":false,
+            "properties":{"Tools":{"type":"array","items":{
+                "type":"object","required":["Name","Description"],"additionalProperties":false,
+                "properties":{"Name":{"type":"string"},"Description":{"type":"string"}}
             }}}
         }),
-        sideEffect: SideEffect::None,
-        implementationDigest: "armillaryListTools".into(),
-        attributes: ToolAttributePolicy::declared("tool.list", ToolApprovalKind::Never, ToolScope::Both),
+        SideEffect: SideEffect::None,
+        ImplementationDigest: "armillaryListTools".into(),
+        Attributes: ToolAttributePolicy::Declared(
+            "Tool.List",
+            ToolApprovalKind::Never,
+            ToolScope::Both,
+        ),
     }
 }
 
-pub(crate) fn searchSpecification() -> ToolSpec {
+pub(crate) fn SearchSpecification() -> ToolSpec {
     ToolSpec {
-        name: SEARCH.into(),
-        description: "Find deferred tools. A deferred tool is known by its name alone until this tool returns its definition; from then on it can be called. The query is `select:` followed by tool names separated by commas, or words to look for in names and descriptions.".into(),
-        inputSchema: json!({"type":"object","additionalProperties":false,"required":["query"],
-            "properties":{"query":{"type":"string","minLength":1,"maxLength":1024}}}),
-        outputSchema: json!({
-            "type":"object","required":["tools"],"additionalProperties":false,
-            "properties":{"tools":{"type":"array","items":{
-                "type":"object","required":["name","description","inputSchema"],"additionalProperties":false,
-                "properties":{"name":{"type":"string"},"description":{"type":"string"},"inputSchema":{}}
+        Name: SearchTool.into(),
+        Description: "Find deferred tools. A deferred tool is known by its name alone until this tool returns its definition; from then on it can be called. The query is `select:` followed by tool names separated by commas, or words to look for in names and descriptions.".into(),
+        InputSchema: json!({"type":"object","additionalProperties":false,"required":["Query"],
+            "properties":{"Query":{"type":"string","minLength":1,"maxLength":1024}}}),
+        OutputSchema: json!({
+            "type":"object","required":["Tools"],"additionalProperties":false,
+            "properties":{"Tools":{"type":"array","items":{
+                "type":"object","required":["Name","Description"],"additionalProperties":false,
+                "properties":{"Name":{"type":"string"},"Description":{"type":"string"}}
             }}}
         }),
-        sideEffect: SideEffect::None,
-        implementationDigest: "armillaryToolSearch".into(),
-        attributes: ToolAttributePolicy::declared("tool.search", ToolApprovalKind::Never, ToolScope::Both),
+        SideEffect: SideEffect::None,
+        ImplementationDigest: "armillaryToolSearch".into(),
+        Attributes: ToolAttributePolicy::Declared("Tool.Search", ToolApprovalKind::Never, ToolScope::Both),
     }
 }
 
-pub(crate) fn validateSearch(call: &ToolCall) -> Result<ToolSpec> {
-    if call.arguments.as_object().is_some_and(|arguments| {
-        arguments.len() == 1
-            && arguments
-                .get("query")
-                .and_then(|query| query.as_str())
-                .is_some_and(|query| !query.trim().is_empty() && query.len() <= 4096)
+pub(crate) fn ValidateSearch(Call: &ToolCall) -> Result<ToolSpec> {
+    if Call.Arguments.as_object().is_some_and(|Arguments| {
+        Arguments.len() == 1
+            && Arguments
+                .get("Query")
+                .and_then(|Query| Query.as_str())
+                .is_some_and(|Query| !Query.trim().is_empty() && Query.len() <= 4096)
     }) {
-        return Ok(searchSpecification());
+        return Ok(SearchSpecification());
     }
-    Err(Fault::new(
-        "tool.invalidArguments",
+    Err(Fault::New(
+        "Tool.InvalidArguments",
         "ToolSearch takes a query",
     ))
 }
 
-pub(crate) fn validate(call: &ToolCall) -> Result<ToolSpec> {
-    if call
-        .arguments
+pub(crate) fn Validate(Call: &ToolCall) -> Result<ToolSpec> {
+    if Call
+        .Arguments
         .as_object()
-        .is_some_and(|arguments| arguments.is_empty())
+        .is_some_and(|Arguments| Arguments.is_empty())
     {
-        return Ok(specification());
+        return Ok(Specification());
     }
-    Err(Fault::new(
-        "tool.invalidArguments",
+    Err(Fault::New(
+        "Tool.InvalidArguments",
         "ListTools takes no arguments",
     ))
 }
 
-pub(crate) fn list(context: &SessionContext, call: &ToolCall) -> ToolResult {
-    let tools: Vec<_> = context
-        .snapshot
-        .toolDefinitions
+pub(crate) fn List(Context: &SessionContext, Call: &ToolCall) -> ToolResult {
+    let Tools: Vec<_> = Context
+        .Snapshot
+        .ToolDefinitions
         .iter()
-        .map(|tool| json!({"name":tool.name,"description":tool.description}))
+        .map(|Tool| json!({"Name":Tool.Name,"Description":Tool.Description}))
         .collect();
     ToolResult {
-        skill: None,
-        callId: call.id.clone(),
-        name: call.name.clone(),
-        content: json!({"tools":tools}),
-        isError: false,
-        artifacts: vec![],
-        receipt: None,
+        Skill: None,
+        CallId: Call.Id.clone(),
+        Name: Call.Name.clone(),
+        Content: json!({"Tools":Tools}),
+        IsError: false,
+        Artifacts: vec![],
+        Receipt: None,
+    }
+}
+
+#[cfg(test)]
+mod SearchTests {
+    use super::*;
+    use ArmillaryCore::DeferredTools;
+    use ArmillaryProtocol::{NativeToolPermission, SessionSnapshot};
+
+    #[test]
+    fn ToolSearchNamesGrantedProviderToolsAndDescribesItsResult() {
+        let mut Snapshot: SessionSnapshot =
+            serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
+        let Search = SearchSpecification();
+        let mut Start = Snapshot.ToolDefinitions[0].clone();
+        Start.Name = "StartJob".into();
+        Start.Description = "Start a background Job.".into();
+        Snapshot.ToolDefinitions.extend([Search.clone(), Start]);
+        let Permissions = &mut Snapshot.Recipe.Permissions;
+        Permissions.DeferredTools = Some(vec!["StartJob".into()]);
+        Permissions.NativeTools = Some(vec![
+            NativeToolPermission {
+                Driver: Snapshot.Instance.Driver.clone(),
+                Tool: "web_search".into(),
+            },
+            NativeToolPermission {
+                Driver: "AnotherDriver".into(),
+                Tool: "image_generation".into(),
+            },
+        ]);
+        let Visible = DeferredTools::Visible(&Snapshot, &[]);
+        let Description = &Visible
+            .iter()
+            .find(|Tool| Tool.Name == SearchTool)
+            .unwrap()
+            .Description;
+        assert!(Description.contains("Deferred tools: StartJob"));
+        assert!(Description.contains("available without searching: web_search"));
+        assert!(!Description.contains("image_generation"));
+        assert!(Visible.iter().all(|Tool| Tool.Name != "StartJob"));
+        let Validator = jsonschema::validator_for(&Search.OutputSchema).unwrap();
+        for Query in ["select:StartJob", "background job"] {
+            let Call = ToolCall {
+                Id: "Search".into(),
+                Name: SearchTool.into(),
+                Arguments: json!({"Query":Query}),
+            };
+            let Result = DeferredTools::Search(&Snapshot, &Call).unwrap();
+            assert!(Validator.is_valid(&Result.Content), "{Query}");
+            assert_eq!(Result.Content["Tools"][0]["Name"], "StartJob");
+        }
     }
 }

@@ -6,55 +6,55 @@ use crate::*;
 use ArmillaryProtocol::{ApprovalMode, ApprovalModeUpdate, Scope, SessionApprovalMode};
 
 /// Refuses a caller without `approvals:auto`.
-pub(crate) fn requireAutomaticApproval(caller: &Caller) -> Result<()> {
-    if caller.hasScope(&Scope::ApprovalsAuto) {
+pub(crate) fn RequireAutomaticApproval(Caller: &Caller) -> Result<()> {
+    if Caller.HasScope(&Scope::ApprovalsAuto) {
         Ok(())
     } else {
-        Err(Fault::new(
-            "auth.scopeMissing",
+        Err(Fault::New(
+            "Auth.ScopeMissing",
             "The caller lacks the scope this operation requires",
         )
-        .param("scope", json!("approvals:auto")))
+        .Param("Scope", json!("Approvals:Auto")))
     }
 }
 
 impl Host {
-    pub async fn approvalMode(
+    pub async fn ApprovalMode(
         &self,
-        caller: &Caller,
-        session: &str,
+        Caller: &Caller,
+        Session: &str,
     ) -> Result<SessionApprovalMode> {
-        self.reach(caller, session).await?;
-        self.store.approvalMode(session).await
+        self.Reach(Caller, Session).await?;
+        self.Store.ApprovalMode(Session).await
     }
     /// Sets the mode; switching to `approveAll` approves the Session's
     /// waiting requests.
-    pub async fn setApprovalMode(
+    pub async fn SetApprovalMode(
         &self,
-        caller: &Caller,
-        session: &str,
-        update: ApprovalModeUpdate,
+        Caller: &Caller,
+        Session: &str,
+        Update: ApprovalModeUpdate,
     ) -> Result<SessionApprovalMode> {
-        self.reach(caller, session).await?;
-        if update.mode == ApprovalMode::Plan {
-            if !caller.hasScope(&Scope::ApprovalsWrite) {
-                return Err(Fault::new(
-                    "auth.scopeMissing",
+        self.Reach(Caller, Session).await?;
+        if Update.Mode == ApprovalMode::Plan {
+            if !Caller.HasScope(&Scope::ApprovalsWrite) {
+                return Err(Fault::New(
+                    "Auth.ScopeMissing",
                     "The caller lacks the scope this operation requires",
                 )
-                .param("scope", json!("approvals:write")));
+                .Param("Scope", json!("Approvals:Write")));
             }
         } else {
-            requireAutomaticApproval(caller)?;
+            RequireAutomaticApproval(Caller)?;
         }
-        let mode = match update.mode {
-            ApprovalMode::Ask => "ask",
-            ApprovalMode::ApproveAll => "approveAll",
-            ApprovalMode::Plan => "plan",
-            ApprovalMode::Auto => "auto",
+        let Mode = match Update.Mode {
+            ApprovalMode::Ask => "Ask",
+            ApprovalMode::ApproveAll => "ApproveAll",
+            ApprovalMode::Plan => "Plan",
+            ApprovalMode::Auto => "Auto",
         };
-        self.store
-            .setApprovalMode(session, mode, caller.owner())
+        self.Store
+            .SetApprovalMode(Session, Mode, Caller.Owner())
             .await
     }
 }

@@ -1,50 +1,50 @@
-use super::Candidates::{assertSelected, pending, setup, setupBudget};
+use super::Candidates::{AssertSelected, Pending, Setup, SetupBudget};
 use super::*;
 use ArmillaryCore::Journal;
 
-fn choice(event: &Event) -> ModelCandidateDecision {
+fn Choice(Event: &Event) -> ModelCandidateDecision {
     ModelCandidateDecision {
-        resultDigest: event.payload["resultDigest"].as_str().unwrap().into(),
-        candidateId: "chosen".into(),
+        ResultDigest: Event.Payload["ResultDigest"].as_str().unwrap().into(),
+        CandidateId: "chosen".into(),
     }
 }
-fn recovery(event: &Event) -> RunCandidateRecoveryRequest {
+fn Recovery(Event: &Event) -> RunCandidateRecoveryRequest {
     RunCandidateRecoveryRequest {
-        resultDigest: choice(event).resultDigest,
-        attemptId: event.payload["attemptId"].as_str().unwrap().into(),
+        ResultDigest: Choice(Event).ResultDigest,
+        AttemptId: Event.Payload["AttemptId"].as_str().unwrap().into(),
     }
 }
-async fn choose(host: &Host, session: &str, event: &Event) -> ModelSelectionSummary {
-    host.decideModelCandidate(
+async fn Choose(Host: &Host, Session: &str, Event: &Event) -> ModelSelectionSummary {
+    Host.DecideModelCandidate(
         &ArmillaryHost::Caller::LocalOwner,
-        session,
-        event.payload["attemptId"].as_str().unwrap(),
-        &choice(event),
+        Session,
+        Event.Payload["AttemptId"].as_str().unwrap(),
+        &Choice(Event),
     )
     .await
     .unwrap()
 }
-async fn reopened(host: Arc<Host>, evidence: &Arc<Evidence>) -> Arc<Host> {
-    let config = host.config.clone();
-    host.stop().await;
-    drop(host);
-    let host = Host::open(config, extensions(evidence)).await.unwrap();
-    *evidence.responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::new(
-        Arc::new(host.store.clone()),
+async fn Reopened(Host: Arc<Host>, Evidence: &Arc<Evidence>) -> Arc<Host> {
+    let Config = Host.Config.clone();
+    Host.Stop().await;
+    drop(Host);
+    let Host = Host::Open(Config, Extensions(Evidence)).await.unwrap();
+    *Evidence.Responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::New(
+        Arc::new(Host.Store.clone()),
     )));
-    host
+    Host
 }
-async fn running(host: &Host, run: &str) {
+async fn Running(Host: &Host, Run: &str) {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let run = host
-                .run(&ArmillaryHost::Caller::LocalOwner, run)
+            let Run = Host
+                .Run(&ArmillaryHost::Caller::LocalOwner, Run)
                 .await
                 .unwrap();
-            if run.state == RunState::Running {
+            if Run.State == RunState::Running {
                 break;
             }
-            assert_eq!(run.state, RunState::Queued, "{run:?}");
+            assert_eq!(Run.State, RunState::Queued, "{Run:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -53,313 +53,313 @@ async fn running(host: &Host, run: &str) {
 }
 
 #[tokio::test]
-async fn publicCandidateApiIsScopedNeutralAndReplaysAfterCompletion() {
-    let (_dir, host, evidence, session) = setup(json!({"kind":"manual"})).await;
-    let run = host
-        .startRun(
+async fn PublicCandidateApiIsScopedNeutralAndReplaysAfterCompletion() {
+    let (_Dir, Host, Evidence, Session) = Setup(json!({"Kind":"Manual"})).await;
+    let Run = Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
+            &Session,
             "api",
-            serde_json::from_value(json!({"input":"Read."})).unwrap(),
+            serde_json::from_value(json!({"Input":"Read."})).unwrap(),
         )
         .await
         .unwrap();
-    let first = pending(&host, &session, 0).await;
-    let attempt = first.payload["attemptId"].as_str().unwrap();
-    let list = host
-        .modelCandidateSelections(&ArmillaryHost::Caller::LocalOwner, &session, 0)
+    let First = Pending(&Host, &Session, 0).await;
+    let Attempt = First.Payload["AttemptId"].as_str().unwrap();
+    let List = Host
+        .ModelCandidateSelections(&ArmillaryHost::Caller::LocalOwner, &Session, 0)
         .await
         .unwrap();
-    assert_eq!(list.items.len(), 1);
-    assert!(list.nextSequence.is_none());
+    assert_eq!(List.Items.len(), 1);
+    assert!(List.NextSequence.is_none());
     assert!(
-        host.modelCandidateSelections(
+        Host.ModelCandidateSelections(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            list.items[0].sequence
+            &Session,
+            List.Items[0].Sequence
         )
         .await
         .unwrap()
-        .items
+        .Items
         .is_empty()
     );
-    let detail = host
-        .modelCandidateDetail(&ArmillaryHost::Caller::LocalOwner, &session, attempt)
+    let Detail = Host
+        .ModelCandidateDetail(&ArmillaryHost::Caller::LocalOwner, &Session, Attempt)
         .await
         .unwrap();
-    assert_eq!(detail.candidates.len(), 2);
-    assert_eq!(detail.outputTokens, 8);
-    assert!(!json!(detail).to_string().contains("opaque-test-signature"));
-    assert!(!json!(detail).to_string().contains("native"));
-    let foreign = host
-        .createSession(
+    assert_eq!(Detail.Candidates.len(), 2);
+    assert_eq!(Detail.OutputTokens, 8);
+    assert!(!json!(Detail).to_string().contains("opaque-test-signature"));
+    assert!(!json!(Detail).to_string().contains("native"));
+    let Foreign = Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
-            serde_json::from_value(json!({"recipe":{"id":"r","revision":1},"workspaceId":"w"}))
+            serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w"}))
                 .unwrap(),
         )
         .await
         .unwrap();
     assert!(
-        host.modelCandidateSelections(&ArmillaryHost::Caller::LocalOwner, &foreign.id, 0)
+        Host.ModelCandidateSelections(&ArmillaryHost::Caller::LocalOwner, &Foreign.Id, 0)
             .await
             .unwrap()
-            .items
+            .Items
             .is_empty()
     );
     assert_eq!(
-        host.modelCandidateDetail(&ArmillaryHost::Caller::LocalOwner, &foreign.id, attempt)
+        Host.ModelCandidateDetail(&ArmillaryHost::Caller::LocalOwner, &Foreign.Id, Attempt)
             .await
             .unwrap_err()
-            .code,
-        "model.selectionNotFound"
+            .Code,
+        "Model.SelectionNotFound"
     );
     assert_eq!(
-        host.decideModelCandidate(
+        Host.DecideModelCandidate(
             &ArmillaryHost::Caller::LocalOwner,
-            &foreign.id,
-            attempt,
-            &choice(&first)
+            &Foreign.Id,
+            Attempt,
+            &Choice(&First)
         )
         .await
         .unwrap_err()
-        .code,
-        "model.selectionNotFound"
+        .Code,
+        "Model.SelectionNotFound"
     );
-    let mut wrong = choice(&first);
-    wrong.resultDigest = "f".repeat(64);
+    let mut Wrong = Choice(&First);
+    Wrong.ResultDigest = "f".repeat(64);
     assert_eq!(
-        host.decideModelCandidate(
+        Host.DecideModelCandidate(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            attempt,
-            &wrong
+            &Session,
+            Attempt,
+            &Wrong
         )
         .await
         .unwrap_err()
-        .code,
-        "model.selectionConflict"
+        .Code,
+        "Model.SelectionConflict"
     );
-    let accepted = choose(&host, &session, &first).await;
-    let second = pending(&host, &session, first.sequence.parse().unwrap()).await;
-    choose(&host, &session, &second).await;
-    wait(&host, &session, &run.id, false).await;
-    assert_eq!(choose(&host, &session, &first).await, accepted);
-    let host = reopened(host, &evidence).await;
-    assert_eq!(choose(&host, &session, &first).await, accepted);
-    wrong = choice(&first);
-    wrong.candidateId = "reject".into();
+    let Accepted = Choose(&Host, &Session, &First).await;
+    let Second = Pending(&Host, &Session, First.Sequence.parse().unwrap()).await;
+    Choose(&Host, &Session, &Second).await;
+    Wait(&Host, &Session, &Run.Id, false).await;
+    assert_eq!(Choose(&Host, &Session, &First).await, Accepted);
+    let Host = Reopened(Host, &Evidence).await;
+    assert_eq!(Choose(&Host, &Session, &First).await, Accepted);
+    Wrong = Choice(&First);
+    Wrong.CandidateId = "reject".into();
     assert_eq!(
-        host.decideModelCandidate(
+        Host.DecideModelCandidate(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            attempt,
-            &wrong
+            &Session,
+            Attempt,
+            &Wrong
         )
         .await
         .unwrap_err()
-        .code,
-        "model.selectionConflict"
+        .Code,
+        "Model.SelectionConflict"
     );
-    assertSelected(&host, &session, &run.id, &evidence).await;
-    host.stop().await;
+    AssertSelected(&Host, &Session, &Run.Id, &Evidence).await;
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn mainRecoveryReusesFinalReservedTurnWithoutRepeatingPreviousToolsOrRefillingBudget() {
-    let (_dir, host, evidence, session) = setupBudget(json!({"kind":"manual"}), 2, 128).await;
-    let run = host
-        .startRun(
+async fn MainRecoveryReusesFinalReservedTurnWithoutRepeatingPreviousToolsOrRefillingBudget() {
+    let (_Dir, Host, Evidence, Session) = SetupBudget(json!({"Kind":"Manual"}), 2, 128).await;
+    let Run = Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
+            &Session,
             "bounded",
-            serde_json::from_value(json!({"input":"Read."})).unwrap(),
+            serde_json::from_value(json!({"Input":"Read."})).unwrap(),
         )
         .await
         .unwrap();
-    let first = pending(&host, &session, 0).await;
-    choose(&host, &session, &first).await;
-    let second = pending(&host, &session, first.sequence.parse().unwrap()).await;
-    let budget = host
-        .store
-        .journal(&session, &run.id)
-        .budgetState()
+    let First = Pending(&Host, &Session, 0).await;
+    Choose(&Host, &Session, &First).await;
+    let Second = Pending(&Host, &Session, First.Sequence.parse().unwrap()).await;
+    let Budget = Host
+        .Store
+        .Journal(&Session, &Run.Id)
+        .BudgetState()
         .await
         .unwrap();
-    assert_eq!(budget.turns, 2);
-    assert_eq!(budget.remainingTokens(), 0);
-    let before = host
-        .store
-        .journal(&session, &run.id)
-        .messages()
+    assert_eq!(Budget.Turns, 2);
+    assert_eq!(Budget.RemainingTokens(), 0);
+    let Before = Host
+        .Store
+        .Journal(&Session, &Run.Id)
+        .Messages()
         .await
         .unwrap();
-    let host = reopened(host, &evidence).await;
-    let request = recovery(&second);
+    let Host = Reopened(Host, &Evidence).await;
+    let Request = Recovery(&Second);
     assert_eq!(
-        host.run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+        Host.Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::Interrupted
     );
     assert!(
-        host.decideModelCandidate(
+        Host.DecideModelCandidate(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            &request.attemptId,
-            &choice(&second)
+            &Session,
+            &Request.AttemptId,
+            &Choice(&Second)
         )
         .await
         .is_err()
     );
-    let accepted = host
-        .recoverRunCandidates(
+    let Accepted = Host
+        .RecoverRunCandidates(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            &run.id,
+            &Session,
+            &Run.Id,
             "recover-final",
-            &request,
+            &Request,
         )
         .await
         .unwrap();
-    assert_eq!(accepted.id, run.id);
+    assert_eq!(Accepted.Id, Run.Id);
     assert_eq!(
-        host.recoverRunCandidates(
+        Host.RecoverRunCandidates(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            &run.id,
+            &Session,
+            &Run.Id,
             "recover-final",
-            &request
-        )
-        .await
-        .unwrap(),
-        accepted
-    );
-    running(&host, &run.id).await;
-    let resumed = host
-        .store
-        .journal(&session, &run.id)
-        .budgetState()
-        .await
-        .unwrap();
-    assert_eq!(resumed.turns, budget.turns);
-    assert_eq!(resumed.deadlineAt, budget.deadlineAt);
-    assert_eq!(resumed.chargedTokens(), budget.chargedTokens());
-    choose(&host, &session, &second).await;
-    wait(&host, &session, &run.id, false).await;
-    assertSelected(&host, &session, &run.id, &evidence).await;
-    let after = host
-        .store
-        .journal(&session, &run.id)
-        .messages()
-        .await
-        .unwrap();
-    assert_eq!(&after[..before.len()], before.as_slice());
-    assert_eq!(after.len(), before.len() + 1);
-    assert_eq!(
-        host.recoverRunCandidates(
-            &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            &run.id,
-            "recover-final",
-            &request
+            &Request
         )
         .await
         .unwrap(),
-        accepted
+        Accepted
     );
-    let mut changed = request.clone();
-    changed.resultDigest = "f".repeat(64);
+    Running(&Host, &Run.Id).await;
+    let Resumed = Host
+        .Store
+        .Journal(&Session, &Run.Id)
+        .BudgetState()
+        .await
+        .unwrap();
+    assert_eq!(Resumed.Turns, Budget.Turns);
+    assert_eq!(Resumed.DeadlineAt, Budget.DeadlineAt);
+    assert_eq!(Resumed.ChargedTokens(), Budget.ChargedTokens());
+    Choose(&Host, &Session, &Second).await;
+    Wait(&Host, &Session, &Run.Id, false).await;
+    AssertSelected(&Host, &Session, &Run.Id, &Evidence).await;
+    let After = Host
+        .Store
+        .Journal(&Session, &Run.Id)
+        .Messages()
+        .await
+        .unwrap();
+    assert_eq!(&After[..Before.len()], Before.as_slice());
+    assert_eq!(After.len(), Before.len() + 1);
     assert_eq!(
-        host.recoverRunCandidates(
+        Host.RecoverRunCandidates(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            &run.id,
+            &Session,
+            &Run.Id,
             "recover-final",
-            &changed
+            &Request
+        )
+        .await
+        .unwrap(),
+        Accepted
+    );
+    let mut Changed = Request.clone();
+    Changed.ResultDigest = "f".repeat(64);
+    assert_eq!(
+        Host.RecoverRunCandidates(
+            &ArmillaryHost::Caller::LocalOwner,
+            &Session,
+            &Run.Id,
+            "recover-final",
+            &Changed
         )
         .await
         .unwrap_err()
-        .code,
-        "idempotency.conflict"
+        .Code,
+        "Idempotency.Conflict"
     );
-    host.stop().await;
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn mainRecoveryRejectsContextDriftLaterRunsExpiryAndForeignReceipts() {
-    for condition in ["context", "later", "expired", "digest", "cancelled"] {
-        let (dir, host, evidence, session) = setup(json!({"kind":"manual"})).await;
-        let run = host
-            .startRun(
+async fn MainRecoveryRejectsContextDriftLaterRunsExpiryAndForeignReceipts() {
+    for Condition in ["Context", "Later", "Expired", "digest", "Cancelled"] {
+        let (Dir, Host, Evidence, Session) = Setup(json!({"Kind":"Manual"})).await;
+        let Run = Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
-                "pending",
-                serde_json::from_value(json!({"input":"Read."})).unwrap(),
+                &Session,
+                "Pending",
+                serde_json::from_value(json!({"Input":"Read."})).unwrap(),
             )
             .await
             .unwrap();
-        let first = pending(&host, &session, 0).await;
-        let host = reopened(host, &evidence).await;
-        let mut request = recovery(&first);
-        match condition {
-            "context" => host
-                .store
-                .journal(&session, &run.id)
-                .appendMessage(&textMessage("user", "new input"))
+        let First = Pending(&Host, &Session, 0).await;
+        let Host = Reopened(Host, &Evidence).await;
+        let mut Request = Recovery(&First);
+        match Condition {
+            "Context" => Host
+                .Store
+                .Journal(&Session, &Run.Id)
+                .AppendMessage(&TextMessage("User", "new input"))
                 .await
                 .unwrap(),
-            "later" => {
-                host.store
-                    .acceptRun(
-                        &session,
-                        "later",
-                        &serde_json::from_value(json!({"input":"new turn","attemptOf":run.id}))
+            "Later" => {
+                Host.Store
+                    .AcceptRun(
+                        &Session,
+                        "Later",
+                        &serde_json::from_value(json!({"Input":"new turn","AttemptOf":Run.Id}))
                             .unwrap(),
                     )
                     .await
                     .unwrap();
             }
-            "expired" => {
-                let pool = sqlx::SqlitePool::connect_with(
+            "Expired" => {
+                let Pool = sqlx::SqlitePool::connect_with(
                     sqlx::sqlite::SqliteConnectOptions::new()
-                        .filename(dir.path().join("data/armillarium.sqlite3")),
+                        .filename(Dir.path().join("data/armillarium.sqlite3")),
                 )
                 .await
                 .unwrap();
                 sqlx::query("UPDATE AgentBudgetAccounts SET DeadlineAt='2000-01-01T00:00:00Z'")
-                    .execute(&pool)
+                    .execute(&Pool)
                     .await
                     .unwrap();
-                pool.close().await;
+                Pool.close().await;
             }
-            "cancelled" => {
-                host.store.requestSessionRunCancel(&session).await.unwrap();
+            "Cancelled" => {
+                Host.Store.RequestSessionRunCancel(&Session).await.unwrap();
             }
-            _ => request.resultDigest = "f".repeat(64),
+            _ => Request.ResultDigest = "f".repeat(64),
         }
         assert!(
-            host.recoverRunCandidates(
+            Host.RecoverRunCandidates(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
-                &run.id,
+                &Session,
+                &Run.Id,
                 "invalid-recovery",
-                &request
+                &Request
             )
             .await
             .is_err(),
-            "{condition}"
+            "{Condition}"
         );
         assert_eq!(
-            evidence
-                .calls
+            Evidence
+                .Calls
                 .lock()
                 .await
                 .iter()
-                .filter(|call| call["kind"] == "infer")
+                .filter(|Call| Call["Kind"] == "infer")
                 .count(),
             1
         );
-        host.stop().await;
+        Host.Stop().await;
     }
 }

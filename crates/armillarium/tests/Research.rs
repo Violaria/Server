@@ -2,86 +2,86 @@ use Armillarium::{Config, Service};
 use serde_json::{Value, json};
 
 /// Issues a key of an owner principal holding every scope and grant.
-async fn ownerKey(service: &Armillarium::Service) -> String {
-    let access = serde_json::json!({"scopes": ArmillaryProtocol::Scopes,
-        "grants": {"models": {"kind": "all"}, "recipes": {"kind": "all"}, "workspaces": {"kind": "all"}}});
-    let owner = ArmillaryHost::Caller::LocalOwner;
-    if service.principal("owner").await.is_err() {
-        service
-            .createPrincipal(
-                &owner,
+async fn OwnerKey(Service: &Armillarium::Service) -> String {
+    let Access = serde_json::json!({"Scopes": ArmillaryProtocol::Scopes,
+        "Grants": {"Models": {"Kind": "All"}, "Recipes": {"Kind": "All"}, "Workspaces": {"Kind": "All"}}});
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    if Service.Principal("owner").await.is_err() {
+        Service
+            .CreatePrincipal(
+                &Owner,
                 serde_json::from_value(
-                    serde_json::json!({"id": "owner", "name": "Owner", "access": access}),
+                    serde_json::json!({"Id": "owner", "Name": "Owner", "Access": Access}),
                 )
                 .unwrap(),
             )
             .await
             .unwrap();
     }
-    service
-        .createKey(
-            &owner,
+    Service
+        .CreateKey(
+            &Owner,
             "owner",
-            serde_json::from_value(serde_json::json!({"name": "test", "access": access})).unwrap(),
+            serde_json::from_value(serde_json::json!({"Name": "test", "Access": Access})).unwrap(),
         )
         .await
         .unwrap()
-        .secret
+        .Secret
 }
 
 #[tokio::test]
-async fn researchCatalogAndPublicationRequireAuthenticationAndHideMachineEgress() {
-    let root = tempfile::tempdir().unwrap();
-    let mut config = Config::initial().unwrap();
-    config.host.dataDir = root.path().join("data");
-    config.browserKeyFile = root.path().join("browser.key");
-    config.host.researchEgress = serde_json::from_value(json!({"proxy":{"mode":"requiredProxy","proxyEndpoint":"http://127.0.0.1:9999","resolver":{"kind":"tcp","endpoint":"127.0.0.1:6053"}}})).unwrap();
-    let service = Service::new(config).await.unwrap();
-    let token = ownerKey(&service).await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let router = service.router().unwrap();
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let path = format!("{url}/api/v2/research/capabilities");
-    assert_eq!(client.get(&path).send().await.unwrap().status(), 401);
-    let response = client
-        .get(&path)
-        .bearer_auth(token.trim())
+async fn ResearchCatalogAndPublicationRequireAuthenticationAndHideMachineEgress() {
+    let Root = tempfile::tempdir().unwrap();
+    let mut Config = Config::Initial().unwrap();
+    Config.Host.DataDir = Root.path().join("data");
+    Config.BrowserKeyFile = Root.path().join("browser.key");
+    Config.Host.ResearchEgress = serde_json::from_value(json!({"proxy":{"Mode":"requiredProxy","ProxyEndpoint":"http://127.0.0.1:9999","Resolver":{"Kind":"tcp","Endpoint":"127.0.0.1:6053"}}})).unwrap();
+    let Service = Service::New(Config).await.unwrap();
+    let Token = OwnerKey(&Service).await;
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Url = format!("http://{}", Listener.local_addr().unwrap());
+    let Router = Service.Router().unwrap();
+    let Server = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
+    let Client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let Path = format!("{Url}/Api/V3/Research/Capabilities");
+    assert_eq!(Client.get(&Path).send().await.unwrap().status(), 401);
+    let Response = Client
+        .get(&Path)
+        .bearer_auth(Token.trim())
         .header("Armillary-Protocol", "2.0")
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let value: Value = response.json().await.unwrap();
-    ArmillaryProtocol::ValidateDocument("ResearchCapabilities", &value).unwrap();
-    assert_eq!(value, json!(service.host.researchCapabilities()));
-    assert_eq!(value["egressRefs"], json!(["proxy"]));
-    assert!(!value.to_string().contains("127.0.0.1"));
-    let scope = json!({"id":"web","revision":1,"publicWeb":true,"allowedOrigins":[],"allowedPorts":[443],"egressRef":"proxy","maxRedirects":3,"timeoutMs":1000,"maxWireBytes":4096,"maxDecodedBytes":8192,"maxTextBytes":1024});
-    let path = format!("{url}/api/v2/config/researchScopes");
+    let Value: Value = Response.json().await.unwrap();
+    ArmillaryProtocol::ValidateDocument("ResearchCapabilities", &Value).unwrap();
+    assert_eq!(Value, json!(Service.Host.ResearchCapabilities()));
+    assert_eq!(Value["EgressRefs"], json!(["proxy"]));
+    assert!(!Value.to_string().contains("127.0.0.1"));
+    let Scope = json!({"Id":"web","Revision":1,"PublicWeb":true,"AllowedOrigins":[],"AllowedPorts":[443],"EgressRef":"proxy","MaxRedirects":3,"TimeoutMs":1000,"MaxWireBytes":4096,"MaxDecodedBytes":8192,"MaxTextBytes":1024});
+    let Path = format!("{Url}/Api/V3/Config/ResearchScopes");
     assert_eq!(
-        client
-            .post(&path)
-            .json(&scope)
+        Client
+            .post(&Path)
+            .json(&Scope)
             .send()
             .await
             .unwrap()
             .status(),
         401
     );
-    let response = client
-        .post(&path)
-        .bearer_auth(token.trim())
+    let Response = Client
+        .post(&Path)
+        .bearer_auth(Token.trim())
         .header("Armillary-Protocol", "2.0")
         .header("If-Match", "0")
-        .json(&scope)
+        .json(&Scope)
         .send()
         .await
         .unwrap();
-    assert!(response.status().is_success(), "{:?}", response.status());
-    assert_eq!(response.json::<Value>().await.unwrap(), scope);
-    service.host.stop().await;
-    server.abort();
+    assert!(Response.status().is_success(), "{:?}", Response.status());
+    assert_eq!(Response.json::<Value>().await.unwrap(), Scope);
+    Service.Host.Stop().await;
+    Server.abort();
 }

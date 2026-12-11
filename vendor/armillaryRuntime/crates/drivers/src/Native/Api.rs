@@ -5,9 +5,10 @@ use super::*;
 use crate::ModelDriver;
 use ArmillaryCore::ModelControls::ControlValues;
 use ArmillaryCore::{
-    ModelOutcome, ModelOutput, ToolSpec,
     Gateway::{Dispatch::ModelRequestCheck, Operations::RemoteOperationResult},
+    ModelOutcome, ModelOutput,
     Native::NativeResponses,
+    ToolSpec,
 };
 use ArmillaryProtocol::{
     ContextMeasurement, GatewayUsage, Message, ModelBinding, ModelOperationResult,
@@ -16,435 +17,446 @@ use ArmillaryProtocol::{
 use async_trait::async_trait;
 
 /// What one provider decides about its own API. Native parameters stay in
-/// `prepare`; nothing here is an intersection of protocols.
+/// `Prepare`; nothing here is an intersection of protocols.
 #[async_trait]
 pub trait NativeApi: Send + Sync + 'static {
-    const ID: &'static str;
+    const Id: &'static str;
     /// Server family: drivers of one family share the instance's endpoint and credential.
-    const FAMILY: &'static str;
+    const Family: &'static str;
     /// A provider advances this identity when its request semantics change.
-    const IMPLEMENTATION_DIGEST: &'static str;
-    const VERSION: &'static str = "1.0.0";
+    const ImplementationDigest: &'static str;
+    const Version: &'static str = "1.0.0";
     /// Continuation format this API writes and can replay exactly.
-    const FORMAT: &'static str;
-    const PROTOCOL: &'static str;
+    const Format: &'static str;
+    const Protocol: &'static str;
     /// Statuses with which this provider documents that it did not run the request.
-    const REFUSALS: &'static [u16];
+    const Refusals: &'static [u16];
     /// Context meters an instance of this API may select.
-    const METERS: &'static [&'static str] = &["utf8Estimate"];
+    const Meters: &'static [&'static str] = &["Utf8Estimate"];
     /// Execution profiles implemented beyond `agent`.
-    const PROFILES: &'static [&'static str] = &[];
+    const Profiles: &'static [&'static str] = &[];
     /// Media this API sends to a model whose binding declares them.
-    const MEDIA: &'static [&'static str] = &[];
+    const Media: &'static [&'static str] = &[];
     /// How long the provider keeps an unused prompt cache, when it publishes one.
-    const PROMPT_CACHE_SECONDS: Option<u64> = None;
+    const PromptCacheSeconds: Option<u64> = None;
+    /// Instance parameters of this API that select one of fixed values.
+    const Choices: &'static [Choice] = &[];
+    /// Whether the API accepts the Responses `prompt_cache_key` and
+    /// `prompt_cache_retention` fields.
+    const PromptCacheKey: bool = true;
 
-    fn transport(&self) -> &HttpTransport;
-    fn responses(&self) -> &NativeResponses;
+    fn Transport(&self) -> &HttpTransport;
+    fn Responses(&self) -> &NativeResponses;
 
-    fn manifest(&self) -> DriverManifest {
-        let mut manifest = manifest(
-            Self::ID,
-            Self::FAMILY,
-            Self::PROTOCOL,
-            Self::VERSION,
-            Self::METERS,
-            Self::PROFILES,
-            Self::MEDIA,
+    fn Manifest(&self) -> DriverManifest {
+        let mut Manifest = Manifest(
+            Self::Id,
+            Self::Family,
+            Self::Protocol,
+            Self::Version,
+            Self::Meters,
+            Self::Profiles,
+            Self::Media,
         );
-        manifest.promptCacheSeconds = Self::PROMPT_CACHE_SECONDS;
-        manifest
+        Manifest.PromptCacheSeconds = Self::PromptCacheSeconds;
+        DeclareChoices(&mut Manifest, Self::Choices);
+        Manifest
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        validateInstance(self.transport(), instance, Self::ID, Self::METERS)
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        ValidateInstance(
+            self.Transport(),
+            &WithoutChoices(Instance, Self::Choices)?,
+            Self::Id,
+            Self::Meters,
+        )
     }
     /// The native fields that require output to satisfy `schema`, written as
     /// Runtime constraints; nothing when this API has no structured output.
-    fn outputSchema(&self, _schema: &Value) -> Option<Vec<(&'static str, Value)>> {
+    fn OutputSchema(&self, _Schema: &Value) -> Option<Vec<(&'static str, Value)>> {
         None
     }
     /// Tools a binding's own tool choice names; they must exist for it to be valid.
-    fn namedTools(
+    fn NamedTools(
         &self,
-        _instance: &BackendInstance,
-        _binding: &ModelBinding,
+        _Instance: &BackendInstance,
+        _Binding: &ModelBinding,
     ) -> Result<Vec<String>> {
         Ok(vec![])
     }
     /// Compile the native request without history. `context` is absent when a
     /// binding is validated outside any Session.
-    fn prepare(
+    fn Prepare(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
-        controls: Option<&ControlValues>,
-        tools: &[ToolSpec],
-        remaining: u64,
-        context: Option<&InferenceContext<'_>>,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
+        Controls: Option<&ControlValues>,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Context: Option<&InferenceContext<'_>>,
     ) -> Result<EffectiveRequest>;
     /// Pure check that every message can be written in this API's history form.
-    fn validateHistory(&self, context: &InferenceContext<'_>, messages: &[Message]) -> Result<()>;
+    fn ValidateHistory(&self, Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()>;
     /// Write validated history into the prepared request.
-    async fn encode(
+    async fn Encode(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        request: &mut EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Request: &mut EffectiveRequest,
     ) -> Result<()>;
-    async fn measure(
+    async fn Measure(
         &self,
-        context: &InferenceContext<'_>,
-        request: &EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Request: &EffectiveRequest,
     ) -> Result<ContextMeasurement> {
-        estimate(context, request, output(request))
+        Estimate(Context, Request, Output(Request))
     }
     /// Whether this request can end in the single-message result.
-    fn singleMessage(&self, _context: &InferenceContext<'_>) -> Result<()> {
+    fn SingleMessage(&self, _Context: &InferenceContext<'_>) -> Result<()> {
         Ok(())
     }
-    async fn send(
+    async fn Send(
         &self,
-        context: &InferenceContext<'_>,
-        request: EffectiveRequest,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Request: EffectiveRequest,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutcome>;
-    async fn responseError(&self, response: reqwest::Response) -> Fault {
-        crate::Transport::responseFailure(
-            &response,
-            Self::REFUSALS,
-            "model.http",
+    async fn ResponseError(&self, Response: reqwest::Response) -> Fault {
+        crate::Transport::ResponseFailure(
+            &Response,
+            Self::Refusals,
+            "Model.Http",
             "Responses endpoint rejected the request",
         )
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value>;
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value>;
     /// Retrieve or cancel a remote operation this API created.
-    async fn operation(
+    async fn Operation(
         &self,
-        _context: &InferenceContext<'_>,
-        _operation: &ModelOperationResult,
-        _tools: &[ToolSpec],
-        _remaining: u64,
-        _events: &dyn EventSink,
-        _cancel: bool,
+        _Context: &InferenceContext<'_>,
+        _Operation: &ModelOperationResult,
+        _Tools: &[ToolSpec],
+        _Remaining: u64,
+        _Events: &dyn EventSink,
+        _Cancel: bool,
     ) -> Result<RemoteOperationResult> {
-        Err(Fault::new(
-            "model.operationUnsupported",
+        Err(Fault::New(
+            "Model.OperationUnsupported",
             "Driver has no remote inference operations",
         ))
     }
 }
 
 /// Output tokens the prepared request may produce in total.
-pub(super) fn output(request: &EffectiveRequest) -> u64 {
-    request.evidence["outputBudget"]["effective"]
+pub(super) fn Output(Request: &EffectiveRequest) -> u64 {
+    Request.Evidence["OutputBudget"]["Effective"]
         .as_u64()
         .expect("resolved output budget")
 }
 
-fn namedTool(name: String) -> ToolSpec {
+fn NamedTool(Name: String) -> ToolSpec {
     ToolSpec {
-        attributes: ArmillaryCore::ToolAttributePolicy::plain(&name),
-        name,
-        description: String::new(),
-        inputSchema: json!({}),
-        outputSchema: json!({}),
-        sideEffect: ArmillaryProtocol::SideEffect::None,
-        implementationDigest: String::new(),
+        Attributes: ArmillaryCore::ToolAttributePolicy::Plain(&Name),
+        Name,
+        Description: String::new(),
+        InputSchema: json!({}),
+        OutputSchema: json!({}),
+        SideEffect: ArmillaryProtocol::SideEffect::None,
+        ImplementationDigest: String::new(),
     }
 }
 
-async fn encoded<T: NativeApi>(
-    api: &T,
-    context: &InferenceContext<'_>,
-    messages: &[Message],
-    tools: &[ToolSpec],
-    remaining: u64,
+async fn Encoded<T: NativeApi>(
+    Api: &T,
+    Context: &InferenceContext<'_>,
+    Messages: &[Message],
+    Tools: &[ToolSpec],
+    Remaining: u64,
 ) -> Result<EffectiveRequest> {
-    api.validateHistory(context, messages)?;
-    schemaConstraints(api, Some(context))?;
-    let mut request = api.prepare(
-        context.instance,
-        context.binding,
-        context.controls,
-        tools,
-        remaining,
-        Some(context),
+    Api.ValidateHistory(Context, Messages)?;
+    SchemaConstraints(Api, Some(Context))?;
+    let mut Request = Api.Prepare(
+        Context.Instance,
+        Context.Binding,
+        Context.Controls,
+        Tools,
+        Remaining,
+        Some(Context),
     )?;
-    api.encode(context, messages, &mut request).await?;
-    Ok(request)
+    Api.Encode(Context, Messages, &mut Request).await?;
+    Ok(Request)
 }
 
 #[async_trait]
 impl<T: NativeApi> ModelDriver for T {
-    fn acceptsOutputSchema(&self) -> bool {
-        NativeApi::outputSchema(self, &json!({})).is_some()
+    fn AcceptsOutputSchema(&self) -> bool {
+        NativeApi::OutputSchema(self, &json!({})).is_some()
     }
-    fn manifest(&self) -> DriverManifest {
-        NativeApi::manifest(self)
+    fn Manifest(&self) -> DriverManifest {
+        NativeApi::Manifest(self)
     }
-    fn implementationDigest(&self) -> String {
-        T::IMPLEMENTATION_DIGEST.to_owned()
+    fn ImplementationDigest(&self) -> String {
+        T::ImplementationDigest.to_owned()
     }
-    fn nativeFormats(&self) -> &'static [&'static str] {
-        std::slice::from_ref(&T::FORMAT)
+    fn NativeFormats(&self) -> &'static [&'static str] {
+        std::slice::from_ref(&T::Format)
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        NativeApi::validateInstance(self, instance)
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        NativeApi::ValidateInstance(self, Instance)
     }
-    fn validateBinding(&self, instance: &BackendInstance, binding: &ModelBinding) -> Result<()> {
-        super::Media::validateBinding(binding, T::MEDIA)?;
-        let tools: Vec<_> = self
-            .namedTools(instance, binding)?
+    fn ValidateBinding(&self, Instance: &BackendInstance, Binding: &ModelBinding) -> Result<()> {
+        super::Media::ValidateBinding(Binding, T::Media)?;
+        let Tools: Vec<_> = self
+            .NamedTools(Instance, Binding)?
             .into_iter()
-            .map(namedTool)
+            .map(NamedTool)
             .collect();
         // Every value a control can take must compile into a request the
         // driver accepts; the defaults are the first value set.
-        let declarations = binding
-            .recipe
+        let Declarations = Binding
+            .Recipe
             .as_ref()
-            .and_then(|recipe| recipe.controls.as_ref());
-        let variants = match declarations {
-            Some(declarations) => ArmillaryCore::ModelControls::variants(declarations),
+            .and_then(|Recipe| Recipe.Controls.as_ref());
+        let Variants = match Declarations {
+            Some(Declarations) => ArmillaryCore::ModelControls::Variants(Declarations),
             None => vec![ControlValues::new()],
         };
-        for values in &variants {
-            self.prepare(
-                instance,
-                binding,
-                Some(values),
-                &tools,
-                binding.maxOutputTokens,
+        for Values in &Variants {
+            self.Prepare(
+                Instance,
+                Binding,
+                Some(Values),
+                &Tools,
+                Binding.MaxOutputTokens,
                 None,
             )
-            .map_err(|fault| fault.param("controls", serde_json::json!(values)))?;
+            .map_err(|Fault| Fault.Param("Controls", serde_json::json!(Values)))?;
         }
         Ok(())
     }
-    fn previewRequest(
+    fn PreviewRequest(
         &self,
-        context: &InferenceContext<'_>,
-        tools: &[ToolSpec],
-        remaining: u64,
+        Context: &InferenceContext<'_>,
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<EffectiveRequest> {
-        schemaConstraints(self, Some(context))?;
-        self.prepare(
-            context.instance,
-            context.binding,
-            context.controls,
-            tools,
-            remaining,
-            Some(context),
+        SchemaConstraints(self, Some(Context))?;
+        self.Prepare(
+            Context.Instance,
+            Context.Binding,
+            Context.Controls,
+            Tools,
+            Remaining,
+            Some(Context),
         )
     }
-    fn preflight(
+    fn Preflight(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<ModelRequestCheck> {
-        self.validateHistory(context, messages)?;
-        schemaConstraints(self, Some(context))?;
-        let request = self.prepare(
-            context.instance,
-            context.binding,
-            context.controls,
-            tools,
-            remaining,
-            Some(context),
+        self.ValidateHistory(Context, Messages)?;
+        SchemaConstraints(self, Some(Context))?;
+        let Request = self.Prepare(
+            Context.Instance,
+            Context.Binding,
+            Context.Controls,
+            Tools,
+            Remaining,
+            Some(Context),
         )?;
         // Exact envelopes are content-addressed; their verified hashes form part of
         // the preparation identity without performing storage I/O under admission.
         Ok(ModelRequestCheck {
-            sequenceOutputTokens: request.evidence["outputBudget"]["sequence"].as_u64(),
-            digest: ArmillaryCore::StableJson::digest(
-                &json!({"body":request.body,"history":messages,"prefix":History::prefix(context)?,"options":{"headers":request.headers,"query":request.query}}),
+            SequenceOutputTokens: Request.Evidence["OutputBudget"]["Sequence"].as_u64(),
+            Digest: ArmillaryCore::StableJson::Digest(
+                &json!({"body":Request.Body,"history":Messages,"prefix":History::Prefix(Context, Messages)?,"options":{"headers":Request.Headers,"query":Request.Query}}),
             ),
-            outputTokens: output(&request),
+            OutputTokens: Output(&Request),
         })
     }
     /// A measurement is not an inference request and consumes no tokens.
-    fn measurementUsage(&self) -> GatewayUsage {
-        serde_json::from_value(json!({"quantities":[{"metric":"input","unit":"token","quantity":"0","provenance":"reported"},{"metric":"output","unit":"token","quantity":"0","provenance":"reported"}],"raw":{"source":"driver","operation":"contextMeasurement","inferenceRequests":0}})).expect("measurement usage")
+    fn MeasurementUsage(&self) -> GatewayUsage {
+        serde_json::from_value(json!({"Quantities":[{"Metric":"Input","Unit":"Token","Quantity":"0","Provenance":"Reported"},{"Metric":"Output","Unit":"Token","Quantity":"0","Provenance":"Reported"}],"Raw":{"Source":"Driver","Operation":"ContextMeasurement","InferenceRequests":0}})).expect("measurement usage")
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        NativeApi::validateInstance(self, instance)?;
-        NativeApi::probe(self, instance).await
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        NativeApi::ValidateInstance(self, Instance)?;
+        NativeApi::Probe(self, Instance).await
     }
-    async fn measure(
+    async fn Measure(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<ContextMeasurement> {
-        let request = encoded(self, context, messages, tools, remaining).await?;
-        NativeApi::measure(self, context, &request).await
+        let Request = Encoded(self, Context, Messages, Tools, Remaining).await?;
+        NativeApi::Measure(self, Context, &Request).await
     }
-    async fn inferResult(
+    async fn InferResult(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        let request = encoded(self, context, messages, tools, remaining).await?;
-        let measured = NativeApi::measure(self, context, &request).await?;
-        sink.emit("extension.context.measured", json!(measured))
+        let Request = Encoded(self, Context, Messages, Tools, Remaining).await?;
+        let Measured = NativeApi::Measure(self, Context, &Request).await?;
+        Sink.Emit("Extension.Context.Measured", json!(Measured))
             .await?;
-        ArmillaryCore::Context::requireFit(&measured)?;
-        self.send(context, request, sink).await
+        ArmillaryCore::Context::RequireFit(&Measured)?;
+        self.Send(Context, Request, Sink).await
     }
-    async fn inferResultMeasured(
+    async fn InferResultMeasured(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        let request = encoded(self, context, messages, tools, remaining).await?;
-        self.send(context, request, sink).await
+        let Request = Encoded(self, Context, Messages, Tools, Remaining).await?;
+        self.Send(Context, Request, Sink).await
     }
-    async fn infer(
+    async fn Infer(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        self.singleMessage(context)?;
-        self.inferResult(context, messages, tools, remaining, sink)
+        self.SingleMessage(Context)?;
+        self.InferResult(Context, Messages, Tools, Remaining, Sink)
             .await?
-            .intoMessage()
+            .IntoMessage()
     }
-    async fn inferMeasured(
+    async fn InferMeasured(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        self.singleMessage(context)?;
-        self.inferResultMeasured(context, messages, tools, remaining, sink)
+        self.SingleMessage(Context)?;
+        self.InferResultMeasured(Context, Messages, Tools, Remaining, Sink)
             .await?
-            .intoMessage()
+            .IntoMessage()
     }
-    async fn retrieveOperation(
+    async fn RetrieveOperation(
         &self,
-        context: &InferenceContext<'_>,
-        operation: &ModelOperationResult,
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Operation: &ModelOperationResult,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<RemoteOperationResult> {
-        self.operation(context, operation, tools, remaining, events, false)
+        self.Operation(Context, Operation, Tools, Remaining, Events, false)
             .await
     }
-    async fn cancelOperation(
+    async fn CancelOperation(
         &self,
-        context: &InferenceContext<'_>,
-        operation: &ModelOperationResult,
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Operation: &ModelOperationResult,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<RemoteOperationResult> {
-        self.operation(context, operation, tools, remaining, events, true)
+        self.Operation(Context, Operation, Tools, Remaining, Events, true)
             .await
     }
 }
 
 /// The body of one response as it arrives. Every wait is cancellable and
-/// bounded by the idle limit, the total is bounded by `MAX_BYTES`, and a
+/// bounded by the idle limit, the total is bounded by `MaxBytes`, and a
 /// broken connection is always `model.transport`.
 pub(super) struct Wire<'a> {
-    context: &'a InferenceContext<'a>,
-    response: reqwest::Response,
-    read: usize,
+    Context: &'a InferenceContext<'a>,
+    Response: reqwest::Response,
+    Read: usize,
 }
 impl<'a> Wire<'a> {
-    pub fn new(context: &'a InferenceContext<'a>, response: reqwest::Response) -> Self {
+    pub fn New(Context: &'a InferenceContext<'a>, Response: reqwest::Response) -> Self {
         Self {
-            context,
-            response,
-            read: 0,
+            Context,
+            Response,
+            Read: 0,
         }
     }
     /// The next piece, or `None` when the peer has ended the body.
-    pub async fn next(&mut self) -> Result<Option<impl AsRef<[u8]> + use<>>> {
-        let idle = idle(self.context)?;
-        let piece = tokio::select! {
+    pub async fn Next(&mut self) -> Result<Option<impl AsRef<[u8]> + use<>>> {
+        let Idle = Idle(self.Context)?;
+        let Piece = tokio::select! {
             biased;
-            _ = self.context.control.cancel.cancelled() => return Err(Fault::cancelled()),
-            next = tokio::time::timeout(idle, self.response.chunk()) => next
-                .map_err(|_| Fault::new("model.idleTimeout", "Native response stopped producing data"))?
-                .map_err(|_| Fault::new("model.transport", "Native response was interrupted"))?,
+            _ = self.Context.Control.Cancel.cancelled() => return Err(Fault::Cancelled()),
+            Next = tokio::time::timeout(Idle, self.Response.chunk()) => Next
+                .map_err(|_| Fault::New("Model.IdleTimeout", "Native response stopped producing data"))?
+                .map_err(|_| Fault::New("Model.Transport", "Native response was interrupted"))?,
         };
-        if let Some(piece) = &piece {
-            self.read += piece.len();
-            if self.read > MAX_BYTES {
-                return Err(error("Native response exceeds its byte limit"));
+        if let Some(Piece) = &Piece {
+            self.Read += Piece.len();
+            if self.Read > MaxBytes {
+                return Err(Error("Native response exceeds its byte limit"));
             }
         }
-        Ok(piece)
+        Ok(Piece)
     }
     /// A complete body that is not a stream.
-    pub async fn text(mut self) -> Result<String> {
-        let mut bytes = Vec::new();
-        while let Some(piece) = self.next().await? {
-            bytes.extend_from_slice(piece.as_ref());
+    pub async fn Text(mut self) -> Result<String> {
+        let mut Bytes = Vec::new();
+        while let Some(Piece) = self.Next().await? {
+            Bytes.extend_from_slice(Piece.as_ref());
         }
-        String::from_utf8(bytes).map_err(|_| error("Native response is not UTF-8"))
+        String::from_utf8(Bytes).map_err(|_| Error("Native response is not UTF-8"))
     }
 }
 
 /// Server-sent events of one response, read through `Wire`.
 pub(super) struct Frames<'a> {
-    wire: Wire<'a>,
-    framing: Stream::Sse,
+    Wire: Wire<'a>,
+    Framing: Stream::Sse,
 }
 impl<'a> Frames<'a> {
-    pub fn new(
-        context: &'a InferenceContext<'a>,
-        response: reqwest::Response,
-        frameLimit: usize,
+    pub fn New(
+        Context: &'a InferenceContext<'a>,
+        Response: reqwest::Response,
+        FrameLimit: usize,
     ) -> Self {
         Self {
-            wire: Wire::new(context, response),
-            framing: Stream::Sse::withLimit(frameLimit),
+            Wire: Wire::New(Context, Response),
+            Framing: Stream::Sse::WithLimit(FrameLimit),
         }
     }
     /// Complete events of the next piece, or `None` at the end of the body.
-    pub async fn next(&mut self) -> Result<Option<Vec<NativeStreamEvent>>> {
-        match self.wire.next().await? {
-            Some(piece) => self.framing.push(piece.as_ref()).map(Some),
+    pub async fn Next(&mut self) -> Result<Option<Vec<NativeStreamEvent>>> {
+        match self.Wire.Next().await? {
+            Some(Piece) => self.Framing.Push(Piece.as_ref()).map(Some),
             None => Ok(None),
         }
     }
     /// The body ended between events, not inside one.
-    pub fn finish(&self) -> Result<()> {
-        self.framing.finish()
+    pub fn Finish(&self) -> Result<()> {
+        self.Framing.Finish()
     }
 }
 
 /// The output-schema constraints of an inference, or a refusal when the
 /// inference states a schema this API cannot express.
-pub(super) fn schemaConstraints<T: NativeApi + ?Sized>(
-    api: &T,
-    context: Option<&InferenceContext<'_>>,
+pub(super) fn SchemaConstraints<T: NativeApi + ?Sized>(
+    Api: &T,
+    Context: Option<&InferenceContext<'_>>,
 ) -> Result<Vec<(&'static str, Value)>> {
-    let Some(schema) = context.and_then(|context| context.outputSchema()) else {
+    let Some(Schema) = Context.and_then(|Context| Context.OutputSchema()) else {
         return Ok(Vec::new());
     };
-    api.outputSchema(schema).ok_or_else(|| {
-        Fault::new(
-            "call.inputUnsupported",
+    Api.OutputSchema(Schema).ok_or_else(|| {
+        Fault::New(
+            "Call.InputUnsupported",
             "The model does not accept an output schema",
         )
-        .param("input", "outputSchema")
+        .Param("Input", "OutputSchema")
     })
 }

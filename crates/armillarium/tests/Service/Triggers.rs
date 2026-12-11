@@ -2,23 +2,23 @@ use super::*;
 use reqwest::Method;
 
 #[tokio::test]
-async fn serviceTriggerRoutesRequireAuthAndPreserveDeliveryReceipts() {
-    let fixture = Fixture::withTriggers(false, false, true).await;
-    for (method, path) in [
-        (Method::GET, "/api/v2/triggers"),
-        (Method::POST, "/api/v2/triggers"),
-        (Method::POST, "/api/v2/triggers/preview"),
-        (Method::GET, "/api/v2/triggers/event"),
-        (Method::POST, "/api/v2/triggers/event/state"),
-        (Method::POST, "/api/v2/triggers/event/events"),
-        (Method::GET, "/api/v2/triggers/event/history"),
-        (Method::GET, "/api/v2/triggers/event/fires/absent"),
-        (Method::POST, "/api/v2/triggers/event/fires/absent/decision"),
+async fn ServiceTriggerRoutesRequireAuthAndPreserveDeliveryReceipts() {
+    let Fixture = Fixture::WithTriggers(false, false, true).await;
+    for (Method, Path) in [
+        (Method::GET, "/Api/V3/Triggers"),
+        (Method::POST, "/Api/V3/Triggers"),
+        (Method::POST, "/Api/V3/Triggers/Preview"),
+        (Method::GET, "/Api/V3/Triggers/Event"),
+        (Method::POST, "/Api/V3/Triggers/Event/State"),
+        (Method::POST, "/Api/V3/Triggers/Event/Events"),
+        (Method::GET, "/Api/V3/Triggers/Event/History"),
+        (Method::GET, "/Api/V3/Triggers/Event/Fires/Absent"),
+        (Method::POST, "/Api/V3/Triggers/Event/Fires/Absent/Decision"),
     ] {
         assert_eq!(
-            fixture
-                .client
-                .request(method, format!("{}{path}", fixture.url))
+            Fixture
+                .Client
+                .request(Method, format!("{}{Path}", Fixture.Url))
                 .send()
                 .await
                 .unwrap()
@@ -27,152 +27,152 @@ async fn serviceTriggerRoutesRequireAuthAndPreserveDeliveryReceipts() {
         );
     }
     assert!(
-        fixture
-            .service
-            .host
-            .meta()
-            .features
+        Fixture
+            .Service
+            .Host
+            .Meta()
+            .Features
             .contains(&"serviceTriggers".into())
     );
-    let definition = json!({"id":"event","revision":1,"recipe":{"id":"agent","revision":1},"workspaceId":"a","schedule":{"kind":"event","name":"ready","payloadSchema":{"type":"object","required":["value"]}},"action":{"kind":"prompt","input":"no-tool","eventPayload":false},"overlap":"defer","expiresAtUnixMs":0});
-    let response = fixture
-        .request(Method::POST, "/api/v2/triggers")
-        .json(&json!({"expectedVersion":0,"definition":definition}))
+    let Definition = json!({"Id":"Event","Revision":1,"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a","Schedule":{"Kind":"Event","Name":"Ready","PayloadSchema":{"type":"object","required":["Value"]}},"Action":{"Kind":"Prompt","Input":"no-tool","EventPayload":false},"Overlap":"Defer","ExpiresAtUnixMs":0});
+    let Response = Fixture
+        .Request(Method::POST, "/Api/V3/Triggers")
+        .json(&json!({"ExpectedVersion":0,"Definition":Definition}))
         .send()
         .await
         .unwrap();
-    assert!(response.status().is_success());
-    let view: Value = response.json().await.unwrap();
-    ValidateDocument("TriggerView", &view).unwrap();
-    assert_eq!(view["state"], "paused");
-    let event =
-        json!({"revision":1,"name":"ready","idempotencyKey":"original","payload":{"value":"星"}});
+    assert!(Response.status().is_success());
+    let View: Value = Response.json().await.unwrap();
+    ValidateDocument("TriggerView", &View).unwrap();
+    assert_eq!(View["State"], "Paused");
+    let Event =
+        json!({"Revision":1,"Name":"Ready","IdempotencyKey":"original","Payload":{"Value":"星"}});
     assert_eq!(
-        fixture
-            .request(Method::POST, "/api/v2/triggers/event/events")
-            .json(&event)
+        Fixture
+            .Request(Method::POST, "/Api/V3/Triggers/Event/Events")
+            .json(&Event)
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::CONFLICT
     );
-    let enabled = fixture
-        .request(Method::POST, "/api/v2/triggers/event/state")
-        .json(&json!({"expectedVersion":view["version"],"state":"enabled"}))
+    let Enabled = Fixture
+        .Request(Method::POST, "/Api/V3/Triggers/Event/State")
+        .json(&json!({"ExpectedVersion":View["Version"],"State":"Enabled"}))
         .send()
         .await
         .unwrap();
-    assert!(enabled.status().is_success());
-    let enabled: Value = enabled.json().await.unwrap();
-    let invalid = fixture
-        .request(Method::POST, "/api/v2/triggers/event/events")
-        .json(&json!({"revision":1,"name":"ready","idempotencyKey":"invalid","payload":{}}))
+    assert!(Enabled.status().is_success());
+    let Enabled: Value = Enabled.json().await.unwrap();
+    let Invalid = Fixture
+        .Request(Method::POST, "/Api/V3/Triggers/Event/Events")
+        .json(&json!({"Revision":1,"Name":"Ready","IdempotencyKey":"Invalid","Payload":{}}))
         .send()
         .await
         .unwrap();
-    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
-    let delivered = fixture
-        .request(Method::POST, "/api/v2/triggers/event/events")
-        .json(&event)
+    assert_eq!(Invalid.status(), StatusCode::BAD_REQUEST);
+    let Delivered = Fixture
+        .Request(Method::POST, "/Api/V3/Triggers/Event/Events")
+        .json(&Event)
         .send()
         .await
         .unwrap();
-    assert!(delivered.status().is_success());
-    let receipt: Value = delivered.json().await.unwrap();
-    ValidateDocument("TriggerFireView", &receipt).unwrap();
-    let firePath = format!(
-        "/api/v2/triggers/event/fires/{}",
-        receipt["id"].as_str().unwrap()
+    assert!(Delivered.status().is_success());
+    let Receipt: Value = Delivered.json().await.unwrap();
+    ValidateDocument("TriggerFireView", &Receipt).unwrap();
+    let FirePath = format!(
+        "/Api/V3/Triggers/Event/Fires/{}",
+        Receipt["Id"].as_str().unwrap()
     );
-    let completed = tokio::time::timeout(Duration::from_secs(10), async {
+    let Completed = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let reply: Value = fixture
-                .request(Method::GET, &firePath)
+            let Reply: Value = Fixture
+                .Request(Method::GET, &FirePath)
                 .send()
                 .await
                 .unwrap()
                 .json()
                 .await
                 .unwrap();
-            if reply["run"]["state"] == "completed" {
-                break reply;
+            if Reply["Run"]["State"] == "Completed" {
+                break Reply;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(completed["state"], "submitted");
+    assert_eq!(Completed["State"], "Submitted");
     assert_eq!(
-        fixture
-            .service
-            .host
-            .sessions(&ArmillaryHost::Caller::LocalOwner,)
+        Fixture
+            .Service
+            .Host
+            .Sessions(&ArmillaryHost::Caller::LocalOwner,)
             .await
             .unwrap()
             .len(),
         1
     );
     assert!(
-        fixture
-            .request(Method::POST, "/api/v2/triggers/event/state")
-            .json(&json!({"expectedVersion":enabled["version"],"state":"paused"}))
+        Fixture
+            .Request(Method::POST, "/Api/V3/Triggers/Event/State")
+            .json(&json!({"ExpectedVersion":Enabled["Version"],"State":"Paused"}))
             .send()
             .await
             .unwrap()
             .status()
             .is_success()
     );
-    let repeat: Value = fixture
-        .request(Method::POST, "/api/v2/triggers/event/events")
-        .json(&event)
+    let Repeat: Value = Fixture
+        .Request(Method::POST, "/Api/V3/Triggers/Event/Events")
+        .json(&Event)
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(repeat["id"], receipt["id"]);
-    assert_eq!(repeat["sessionId"], completed["sessionId"]);
-    let mut changed = event.clone();
-    changed["payload"] = json!({"value":"changed"});
-    let conflict = fixture
-        .request(Method::POST, "/api/v2/triggers/event/events")
-        .json(&changed)
+    assert_eq!(Repeat["Id"], Receipt["Id"]);
+    assert_eq!(Repeat["SessionId"], Completed["SessionId"]);
+    let mut Changed = Event.clone();
+    Changed["Payload"] = json!({"Value":"changed"});
+    let Conflict = Fixture
+        .Request(Method::POST, "/Api/V3/Triggers/Event/Events")
+        .json(&Changed)
         .send()
         .await
         .unwrap();
-    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+    assert_eq!(Conflict.status(), StatusCode::CONFLICT);
     assert_eq!(
-        fixture
-            .request(Method::GET, "/api/v2/triggers/event/history?before=wrong")
+        Fixture
+            .Request(Method::GET, "/Api/V3/Triggers/Event/History?before=wrong")
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::BAD_REQUEST
     );
-    let history: Value = fixture
-        .request(Method::GET, "/api/v2/triggers/event/history")
+    let History: Value = Fixture
+        .Request(Method::GET, "/Api/V3/Triggers/Event/History")
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    ValidateDocument("TriggerHistory", &history).unwrap();
-    assert_eq!(history["items"].as_array().unwrap().len(), 1);
-    fixture.stop().await;
-    let noScheduler = Fixture::new(false).await;
+    ValidateDocument("TriggerHistory", &History).unwrap();
+    assert_eq!(History["Items"].as_array().unwrap().len(), 1);
+    Fixture.Stop().await;
+    let NoScheduler = Fixture::New(false).await;
     assert_eq!(
-        noScheduler
-            .request(Method::GET, "/api/v2/triggers")
+        NoScheduler
+            .Request(Method::GET, "/Api/V3/Triggers")
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::NOT_IMPLEMENTED
     );
-    noScheduler.stop().await;
+    NoScheduler.Stop().await;
 }

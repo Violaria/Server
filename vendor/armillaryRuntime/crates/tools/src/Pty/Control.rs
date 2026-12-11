@@ -3,109 +3,109 @@ use ArmillaryProtocol::{PtyOperation, PtyRequest, PtyState, PtyView};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{fs::File, sync::Arc, time::Duration};
 
-pub(super) async fn dispatch(
-    shared: &Arc<Shared>,
-    master: &Arc<File>,
-    request: PtyRequest,
+pub(super) async fn Dispatch(
+    Shared: &Arc<Shared>,
+    Master: &Arc<File>,
+    Request: PtyRequest,
 ) -> Result<PtyView> {
-    if request.identity != shared.state.lock().await.identity {
-        return Err(fault("pty.identity"));
+    if Request.Identity != Shared.State.lock().await.Identity {
+        return Err(Fault("Pty.Identity"));
     }
-    if let PtyOperation::Read(read) = request.operation {
-        let after = read.after.parse().map_err(|_| fault("pty.cursor"))?;
-        let changed = shared.changed.notified();
-        tokio::pin!(changed);
-        changed.as_mut().enable();
-        let view = shared.state.lock().await.view(after)?;
-        if view.state != PtyState::Running
-            || after.to_string() != view.nextCursor
-            || read.waitMilliseconds == 0
+    if let PtyOperation::Read(Read) = Request.Operation {
+        let After = Read.After.parse().map_err(|_| Fault("Pty.Cursor"))?;
+        let Changed = Shared.Changed.notified();
+        tokio::pin!(Changed);
+        Changed.as_mut().enable();
+        let View = Shared.State.lock().await.View(After)?;
+        if View.State != PtyState::Running
+            || After.to_string() != View.NextCursor
+            || Read.WaitMilliseconds == 0
         {
-            return Ok(view);
+            return Ok(View);
         }
         tokio::select! {
-            _ = changed => {},
-            _ = tokio::time::sleep(Duration::from_millis(read.waitMilliseconds)) => {},
+            _ = Changed => {},
+            _ = tokio::time::sleep(Duration::from_millis(Read.WaitMilliseconds)) => {},
         }
-        return shared.state.lock().await.view(after);
+        return Shared.State.lock().await.View(After);
     }
-    let _mutation = shared.mutations.lock().await;
-    let operation = request.operation;
-    if matches!(operation, PtyOperation::Stop(_)) {
-        let mut state = shared.state.lock().await;
-        if state.terminal == PtyState::Running {
-            state.cancelRequested = true;
-            shared.cancel.cancel();
+    let _Mutation = Shared.Mutations.lock().await;
+    let Operation = Request.Operation;
+    if matches!(Operation, PtyOperation::Stop(_)) {
+        let mut State = Shared.State.lock().await;
+        if State.Terminal == PtyState::Running {
+            State.CancelRequested = true;
+            Shared.Cancel.cancel();
         }
-        return state.view(state.end);
+        return State.View(State.End);
     }
-    let sequence = match &operation {
-        PtyOperation::Input(input) => &input.sequence,
-        PtyOperation::Resize(resize) => &resize.sequence,
-        PtyOperation::Cancel(cancel) => &cancel.sequence,
+    let Sequence = match &Operation {
+        PtyOperation::Input(Input) => &Input.Sequence,
+        PtyOperation::Resize(Resize) => &Resize.Sequence,
+        PtyOperation::Cancel(Cancel) => &Cancel.Sequence,
         PtyOperation::Read(_) | PtyOperation::Stop(_) => {
             unreachable!("Unsequenced operations handled above")
         }
     }
     .parse::<u64>()
-    .map_err(|_| fault("pty.sequence"))?;
-    let digest = digest(
-        &ArmillaryCore::StableJson::toVec(&serde_json::json!(operation))
-            .map_err(|_| fault("pty.request"))?,
+    .map_err(|_| Fault("Pty.Sequence"))?;
+    let Digest = Digest(
+        &ArmillaryCore::StableJson::ToVec(&serde_json::json!(Operation))
+            .map_err(|_| Fault("Pty.Request"))?,
     );
     {
-        let state = shared.state.lock().await;
-        if sequence == state.applied
-            && let Some((previous, reply)) = &state.last
+        let State = Shared.State.lock().await;
+        if Sequence == State.Applied
+            && let Some((Previous, Reply)) = &State.Last
         {
-            return if previous == &digest {
-                reply.clone()
+            return if Previous == &Digest {
+                Reply.clone()
             } else {
-                Err(fault("pty.sequence"))
+                Err(Fault("Pty.Sequence"))
             };
         }
-        if Some(sequence) != state.applied.checked_add(1) {
-            return Err(fault("pty.sequence"));
+        if Some(Sequence) != State.Applied.checked_add(1) {
+            return Err(Fault("Pty.Sequence"));
         }
-        if state.terminal != PtyState::Running || state.cancelRequested || state.faultCode.is_some()
+        if State.Terminal != PtyState::Running || State.CancelRequested || State.FaultCode.is_some()
         {
-            return Err(fault("pty.ended"));
+            return Err(Fault("Pty.Ended"));
         }
     }
-    let outcome = apply(shared, master, operation).await;
-    let mut state = shared.state.lock().await;
-    state.applied = sequence;
-    if let Err(error) = &outcome
-        && error.code == "pty.inputUnknown"
+    let Outcome = Apply(Shared, Master, Operation).await;
+    let mut State = Shared.State.lock().await;
+    State.Applied = Sequence;
+    if let Err(Error) = &Outcome
+        && Error.Code == "Pty.InputUnknown"
     {
-        state.faultCode = Some(error.code.clone());
-        shared.cancel.cancel();
+        State.FaultCode = Some(Error.Code.clone());
+        Shared.Cancel.cancel();
     }
-    let reply = outcome.and_then(|()| state.view(state.end));
-    state.last = Some((digest, reply.clone()));
-    shared.changed.notify_waiters();
-    reply
+    let Reply = Outcome.and_then(|()| State.View(State.End));
+    State.Last = Some((Digest, Reply.clone()));
+    Shared.Changed.notify_waiters();
+    Reply
 }
 
-async fn apply(shared: &Shared, master: &Arc<File>, operation: PtyOperation) -> Result<()> {
-    match operation {
-        PtyOperation::Input(input) => {
-            let bytes = STANDARD
-                .decode(input.data)
-                .map_err(|_| fault("pty.request"))?;
-            if bytes.is_empty() || bytes.len() > ArmillaryProtocol::LimitPtyInputBytes as usize {
-                return Err(fault("pty.inputLimit"));
+async fn Apply(Shared: &Shared, Master: &Arc<File>, Operation: PtyOperation) -> Result<()> {
+    match Operation {
+        PtyOperation::Input(Input) => {
+            let Bytes = STANDARD
+                .decode(Input.Data)
+                .map_err(|_| Fault("Pty.Request"))?;
+            if Bytes.is_empty() || Bytes.len() > ArmillaryProtocol::LimitPtyInputBytes as usize {
+                return Err(Fault("Pty.InputLimit"));
             }
-            Native::write(master.clone(), bytes).await
+            Native::Write(Master.clone(), Bytes).await
         }
-        PtyOperation::Resize(resize) => {
-            Native::resize(master, &resize.size)?;
-            shared.state.lock().await.size = resize.size;
+        PtyOperation::Resize(Resize) => {
+            Native::Resize(Master, &Resize.Size)?;
+            Shared.State.lock().await.Size = Resize.Size;
             Ok(())
         }
         PtyOperation::Cancel(_) => {
-            shared.state.lock().await.cancelRequested = true;
-            shared.cancel.cancel();
+            Shared.State.lock().await.CancelRequested = true;
+            Shared.Cancel.cancel();
             Ok(())
         }
         PtyOperation::Read(_) | PtyOperation::Stop(_) => {

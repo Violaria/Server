@@ -3,191 +3,190 @@ use serde::{Deserialize, Serialize};
 
 /// Explicit machine-local configuration. No network listener or UI state.
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct HostConfig {
-    pub dataDir: PathBuf,
+    pub DataDir: PathBuf,
     /// Public name shown by clients when identifying this Host.
-    #[serde(default = "HostConfig::defaultDisplayName")]
-    pub displayName: String,
+    #[serde(default = "HostConfig::DefaultDisplayName")]
+    pub DisplayName: String,
     #[serde(default)]
-    pub secrets: BTreeMap<String, PathBuf>,
+    pub Secrets: BTreeMap<String, PathBuf>,
     #[serde(default)]
-    pub workspaces: BTreeMap<String, PathBuf>,
+    pub Workspaces: BTreeMap<String, PathBuf>,
     #[serde(default)]
-    pub workers: Vec<WorkerConfig>,
+    pub Workers: Vec<WorkerConfig>,
     #[serde(default)]
-    pub localPlugins: Vec<crate::LocalPlugins::LocalPlugin>,
+    pub LocalPlugins: Vec<crate::LocalPlugins::LocalPlugin>,
     #[serde(default)]
-    pub mcpServers: Vec<ArmillaryTools::Mcp::McpConfig>,
+    pub McpServers: Vec<ArmillaryTools::Mcp::McpConfig>,
     #[serde(default)]
-    pub researchEgress: BTreeMap<String, crate::ResearchEgress>,
+    pub ResearchEgress: BTreeMap<String, crate::ResearchEgress>,
     #[serde(default)]
-    pub readDescription: String,
+    pub ReadDescription: String,
     #[serde(default)]
-    pub toolDescriptions: BTreeMap<String, String>,
+    pub ToolDescriptions: BTreeMap<String, String>,
     #[serde(default)]
-    pub execution: Option<ArmillaryTools::ExecutionConfig>,
+    pub Execution: Option<ArmillaryTools::ExecutionConfig>,
     #[serde(default)]
-    pub executionNode: Option<crate::ExecutionNodeConfig>,
+    pub ExecutionNode: Option<crate::ExecutionNodeConfig>,
     #[serde(default)]
-    pub executionTargets: BTreeMap<String, crate::ExecutionTargetConfig>,
+    pub ExecutionTargets: BTreeMap<String, crate::ExecutionTargetConfig>,
     #[serde(default)]
-    pub jobs: Option<crate::JobConfig>,
+    pub Jobs: Option<crate::JobConfig>,
     /// Git worktrees as Session directories; they need `execution`.
     #[serde(default)]
-    pub worktrees: Option<WorktreesConfig>,
+    pub Worktrees: Option<WorktreesConfig>,
     #[serde(default)]
-    pub capabilityDescription: Option<String>,
+    pub CapabilityDescription: Option<String>,
     #[serde(default)]
-    pub sessionCron: Option<crate::SessionCronConfig>,
+    pub SessionCron: Option<crate::SessionCronConfig>,
     /// Periods of the timed loops; omitted entries keep their defaults.
     #[serde(default)]
-    pub intervals: crate::Intervals,
+    pub Intervals: crate::Intervals,
 }
 impl HostConfig {
-    fn defaultDisplayName() -> String {
+    fn DefaultDisplayName() -> String {
         "Armillarium".into()
     }
     /// What sandboxed workers get: the pinned launcher of `execution`, and the
     /// Host's own data, secrets, workspaces and worktree root as paths no worker
     /// may see. Absent without `execution`.
-    pub fn workerSandbox(&self) -> Option<ArmillaryTools::WorkerSandbox> {
-        let execution = self.execution.as_ref()?;
-        let protected = std::iter::once(self.dataDir.clone())
-            .chain(self.secrets.values().cloned())
-            .chain(self.workspaces.values().cloned())
+    pub fn WorkerSandbox(&self) -> Option<ArmillaryTools::WorkerSandbox> {
+        let Execution = self.Execution.as_ref()?;
+        let Protected = std::iter::once(self.DataDir.clone())
+            .chain(self.Secrets.values().cloned())
+            .chain(self.Workspaces.values().cloned())
             .chain(
-                self.worktrees
+                self.Worktrees
                     .as_ref()
-                    .and_then(|worktrees| worktrees.root.clone()),
+                    .and_then(|Worktrees| Worktrees.Root.clone()),
             )
             .collect();
         Some(ArmillaryTools::WorkerSandbox {
-            launcher: execution.launcher.clone(),
-            protected,
+            Launcher: Execution.Launcher.clone(),
+            Protected,
         })
     }
-    pub async fn read(path: &Path) -> Result<Self> {
-        let bytes = tokio::fs::read(path)
+    pub async fn Read(Path: &Path) -> Result<Self> {
+        let Bytes = tokio::fs::read(Path)
             .await
-            .map_err(|error| Fault::new("config.host", error.to_string()))?;
-        serde_json::from_slice(&bytes).map_err(|error| Fault::new("config.host", error.to_string()))
+            .map_err(|Error| Fault::New("Config.Host", Error.to_string()))?;
+        serde_json::from_slice(&Bytes).map_err(|Error| Fault::New("Config.Host", Error.to_string()))
     }
-    pub fn validate(&self) -> Result<()> {
-        let name = &self.displayName;
-        if name.is_empty()
-            || name.trim() != name
-            || name.chars().count() > 64
-            || name
+    pub fn Validate(&self) -> Result<()> {
+        let Name = &self.DisplayName;
+        if Name.is_empty()
+            || Name.trim() != Name
+            || Name.chars().count() > 64
+            || Name
                 .chars()
-                .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+                .any(|C| C.is_control() || matches!(C, '\u{2028}' | '\u{2029}'))
         {
-            return Err(Fault::new(
-                "config.host",
-                "displayName must be a single line of 1 to 64 characters without surrounding whitespace",
+            return Err(Fault::New(
+                "Config.Host",
+                "DisplayName must be a single line of 1 to 64 characters without surrounding whitespace",
             ));
         }
-        if let Some(node) = &self.executionNode {
-            node.validate(self)?;
+        if let Some(Node) = &self.ExecutionNode {
+            Node.Validate(self)?;
         }
-        if !self.executionTargets.is_empty()
-            && (self.jobs.is_none()
-                || self.executionTargets.len() > 32
-                || self.executionTargets.iter().any(|(name, target)| {
-                    !crate::ExecutionNode::identifier(name) || !target.validate(self)
+        if !self.ExecutionTargets.is_empty()
+            && (self.Jobs.is_none()
+                || self.ExecutionTargets.len() > 32
+                || self.ExecutionTargets.iter().any(|(Name, Target)| {
+                    !crate::ExecutionNode::Identifier(Name) || !Target.Validate(self)
                 }))
         {
-            return Err(Fault::new(
-                "execution.config",
+            return Err(Fault::New(
+                "Execution.Config",
                 "Execution target configuration is invalid",
             ));
         }
-        Research::validateEgress(&self.researchEgress, &self.secrets)?;
-        if self.mcpServers.len() > 64 {
-            return Err(Fault::new("mcp.config", "Too many MCP servers"));
+        Research::ValidateEgress(&self.ResearchEgress, &self.Secrets)?;
+        if self.McpServers.len() > 64 {
+            return Err(Fault::New("Mcp.Config", "Too many MCP servers"));
         }
-        for server in &self.mcpServers {
+        for Server in &self.McpServers {
             // Validation compiles each schema once and keeps nothing: the registry
             // that serves these servers owns the cache of their compiled schemas.
-            server.validate(
-                &self.secrets,
+            Server.Validate(
+                &self.Secrets,
                 &ArmillaryCore::Schemas::SchemaCache::default(),
             )?;
-            if server
-                .workspaces
+            if Server
+                .Workspaces
                 .iter()
-                .any(|id| !self.workspaces.contains_key(id))
+                .any(|Id| !self.Workspaces.contains_key(Id))
             {
-                return Err(Fault::new(
-                    "mcp.config",
+                return Err(Fault::New(
+                    "Mcp.Config",
                     "MCP workspace is not configured in this Host",
                 ));
             }
         }
-        if self.secrets.keys().any(|key| key.starts_with("managed:")) {
-            return Err(Fault::new(
-                "secret.namespace",
+        if self.Secrets.keys().any(|Key| Key.starts_with("managed:")) {
+            return Err(Fault::New(
+                "Secret.Namespace",
                 "Managed credential references cannot be mapped to external files",
             ));
         }
-        if let Some(config) = &self.sessionCron {
-            config.validate()?;
+        if let Some(Config) = &self.SessionCron {
+            Config.Validate()?;
         }
-        self.intervals.validate()?;
+        self.Intervals.Validate()?;
         // Each tool host bounds the descriptions configured for its own tools.
         type Owns = fn(&str) -> bool;
-        let owners = [
+        let Owners = [
             (
-                crate::Skills::owns as Owns,
-                "skill.config",
+                crate::Skills::Owns as Owns,
+                "Skill.Config",
                 "Skill description must be nonempty and bounded",
             ),
             (
-                crate::ResearchTools::owns,
-                "research.config",
+                crate::ResearchTools::Owns,
+                "Research.Config",
                 "Research tool descriptions must be nonempty and bounded",
             ),
             (
-                crate::RetrievalTools::owns,
-                "memory.config",
+                crate::RetrievalTools::Owns,
+                "Memory.Config",
                 "History search description must be nonempty and bounded",
             ),
             (
-                Agents::owns,
-                "agent.config",
+                Agents::Owns,
+                "Agent.Config",
                 "Agent tool descriptions must be nonempty and bounded",
             ),
         ];
-        for (owns, code, message) in owners {
-            if self.toolDescriptions.iter().any(|(name, description)| {
-                owns(name)
-                    && (description.trim().is_empty()
-                        || description.len() > crate::Limits::DESCRIPTION_BYTES)
+        for (Owns, Code, Message) in Owners {
+            if self.ToolDescriptions.iter().any(|(Name, Description)| {
+                Owns(Name)
+                    && (Description.trim().is_empty()
+                        || Description.len() > crate::Limits::DescriptionBytes)
             }) {
-                return Err(Fault::new(code, message));
+                return Err(Fault::New(Code, Message));
             }
         }
-        if let Some(worktrees) = &self.worktrees {
-            worktrees.validate(self.execution.is_some())?;
+        if let Some(Worktrees) = &self.Worktrees {
+            Worktrees.Validate(self.Execution.is_some())?;
         }
-        for path in std::iter::once(&self.dataDir)
-            .chain(self.workspaces.values())
-            .chain(self.secrets.values())
+        for Path in std::iter::once(&self.DataDir)
+            .chain(self.Workspaces.values())
+            .chain(self.Secrets.values())
         {
-            if !path.is_absolute() {
-                return Err(Fault::new("server.path", "Host paths must be absolute"));
+            if !Path.is_absolute() {
+                return Err(Fault::New("Server.Path", "Host paths must be absolute"));
             }
         }
         if self
-            .capabilityDescription
+            .CapabilityDescription
             .as_ref()
-            .is_some_and(|description| {
-                description.trim().is_empty()
-                    || description.len() > crate::Limits::DESCRIPTION_BYTES
+            .is_some_and(|Description| {
+                Description.trim().is_empty() || Description.len() > crate::Limits::DescriptionBytes
             })
         {
-            return Err(Fault::new(
-                "capability.config",
+            return Err(Fault::New(
+                "Capability.Config",
                 "Capability description must be nonempty and bounded",
             ));
         }
@@ -197,32 +196,32 @@ impl HostConfig {
 
 /// Where the Host keeps worktrees and the git program it runs for them.
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct WorktreesConfig {
     /// The pinned git program, run inside the command sandbox.
-    pub git: ArmillaryTools::Executable,
+    pub Git: ArmillaryTools::Executable,
     /// Absolute directory of the worktrees; `<dataDir>/worktrees` by default.
     #[serde(default)]
-    pub root: Option<PathBuf>,
+    pub Root: Option<PathBuf>,
     /// Live worktrees one workspace may have.
-    #[serde(default = "WorktreesConfig::defaultLimit")]
-    pub maxPerWorkspace: u32,
+    #[serde(default = "WorktreesConfig::DefaultLimit")]
+    pub MaxPerWorkspace: u32,
 }
 impl WorktreesConfig {
-    pub const MAX_PER_WORKSPACE: u32 = 256;
-    fn defaultLimit() -> u32 {
+    pub const MaxPerWorkspace: u32 = 256;
+    fn DefaultLimit() -> u32 {
         16
     }
-    fn validate(&self, execution: bool) -> Result<()> {
-        let invalid = |message: &str| Fault::new("worktree.config", message);
-        if !execution {
-            return Err(invalid("Worktrees require execution configuration"));
+    fn Validate(&self, Execution: bool) -> Result<()> {
+        let Invalid = |Message: &str| Fault::New("Worktree.Config", Message);
+        if !Execution {
+            return Err(Invalid("Worktrees require execution configuration"));
         }
-        if self.root.as_ref().is_some_and(|root| !root.is_absolute()) {
-            return Err(invalid("The worktree root must be absolute"));
+        if self.Root.as_ref().is_some_and(|Root| !Root.is_absolute()) {
+            return Err(Invalid("The worktree root must be absolute"));
         }
-        if !(1..=Self::MAX_PER_WORKSPACE).contains(&self.maxPerWorkspace) {
-            return Err(invalid("maxPerWorkspace must be between 1 and 256"));
+        if !(1..=Self::MaxPerWorkspace).contains(&self.MaxPerWorkspace) {
+            return Err(Invalid("MaxPerWorkspace must be between 1 and 256"));
         }
         Ok(())
     }
@@ -234,32 +233,32 @@ mod Tests {
     use serde_json::json;
 
     #[test]
-    fn hostDisplayNameDefaultsAndRejectsInvalidNames() {
-        let mut config: HostConfig = serde_json::from_value(json!({"dataDir":"/tmp"})).unwrap();
-        assert_eq!(config.displayName, "Armillarium");
-        for name in ["", "  ", " main", "multi\nline", &"星".repeat(65)] {
-            config.displayName = name.into();
-            assert!(config.validate().is_err(), "{name:?}");
+    fn HostDisplayNameDefaultsAndRejectsInvalidNames() {
+        let mut Config: HostConfig = serde_json::from_value(json!({"DataDir":"/tmp"})).unwrap();
+        assert_eq!(Config.DisplayName, "Armillarium");
+        for Name in ["", "  ", " main", "multi\nline", &"星".repeat(65)] {
+            Config.DisplayName = Name.into();
+            assert!(Config.Validate().is_err(), "{Name:?}");
         }
-        config.displayName = "星".repeat(64);
-        config.validate().unwrap();
+        Config.DisplayName = "星".repeat(64);
+        Config.Validate().unwrap();
     }
 
     #[test]
-    fn workerSandboxesKeepTheHostsOwnPathsOut() {
-        let pinned = json!({"path":"/usr/bin/bwrap","sha256":"0".repeat(64)});
-        let mut value = json!({
-            "dataDir":"/srv/armillary/data",
-            "secrets":{"token":"/srv/armillary/secrets/token"},
-            "workspaces":{"work":"/srv/work"},
-            "execution":{"driver":"bubblewrap","launcher":pinned,"programs":{},"description":"Exec","timeoutSeconds":60,"outputLimitBytes":65536},
-            "worktrees":{"git":{"path":"/usr/bin/git","sha256":"0".repeat(64)},"root":"/srv/worktrees"}
+    fn WorkerSandboxesKeepTheHostsOwnPathsOut() {
+        let Pinned = json!({"Path":"/usr/bin/bwrap","Sha256":"0".repeat(64)});
+        let mut Value = json!({
+            "DataDir":"/srv/armillary/data",
+            "Secrets":{"token":"/srv/armillary/secrets/token"},
+            "Workspaces":{"work":"/srv/work"},
+            "Execution":{"Driver":"Bubblewrap","Launcher":Pinned,"Programs":{},"Description":"Exec","TimeoutSeconds":60,"OutputLimitBytes":65536},
+            "worktrees":{"Git":{"Path":"/usr/bin/git","Sha256":"0".repeat(64)},"Root":"/srv/worktrees"}
         });
-        let config: HostConfig = serde_json::from_value(value.clone()).unwrap();
-        let sandbox = config.workerSandbox().unwrap();
-        assert_eq!(sandbox.launcher.path, Path::new("/usr/bin/bwrap"));
+        let Config: HostConfig = serde_json::from_value(Value.clone()).unwrap();
+        let Sandbox = Config.WorkerSandbox().unwrap();
+        assert_eq!(Sandbox.Launcher.Path, Path::new("/usr/bin/bwrap"));
         assert_eq!(
-            sandbox.protected,
+            Sandbox.Protected,
             [
                 "/srv/armillary/data",
                 "/srv/armillary/secrets/token",
@@ -269,8 +268,8 @@ mod Tests {
             .map(PathBuf::from)
         );
         // Without execution there is no launcher for sandboxes.
-        value.as_object_mut().unwrap().remove("execution");
-        let config: HostConfig = serde_json::from_value(value).unwrap();
-        assert!(config.workerSandbox().is_none());
+        Value.as_object_mut().unwrap().remove("Execution");
+        let Config: HostConfig = serde_json::from_value(Value).unwrap();
+        assert!(Config.WorkerSandbox().is_none());
     }
 }

@@ -5,8 +5,8 @@ use ArmillaryCore::{
     SessionContext, ToolSpec,
 };
 use ArmillaryCore::{
-    ResourcePermit,
     Gateway::Dispatch::{DriverInfo, ModelDispatch, ModelRequestCheck},
+    ResourcePermit,
 };
 use ArmillaryProtocol::{
     BackendInstance, ContextMeasurement, DriverManifest, GatewayUsage, Message, ModelBinding,
@@ -17,412 +17,412 @@ use std::{collections::BTreeMap, sync::Arc};
 
 #[async_trait]
 pub trait ModelDriver: Send + Sync {
-    async fn retrieveOperation(
+    async fn RetrieveOperation(
         &self,
-        _context: &InferenceContext<'_>,
-        _operation: &ArmillaryProtocol::ModelOperationResult,
-        _tools: &[ToolSpec],
-        _remaining: u64,
-        _events: &dyn EventSink,
+        _Context: &InferenceContext<'_>,
+        _Operation: &ArmillaryProtocol::ModelOperationResult,
+        _Tools: &[ToolSpec],
+        _Remaining: u64,
+        _Events: &dyn EventSink,
     ) -> Result<ArmillaryCore::Gateway::Operations::RemoteOperationResult> {
-        Err(Fault::new(
-            "model.operationUnsupported",
+        Err(Fault::New(
+            "Model.OperationUnsupported",
             "Driver cannot retrieve remote inference",
         ))
     }
-    async fn cancelOperation(
+    async fn CancelOperation(
         &self,
-        _context: &InferenceContext<'_>,
-        _operation: &ArmillaryProtocol::ModelOperationResult,
-        _tools: &[ToolSpec],
-        _remaining: u64,
-        _events: &dyn EventSink,
+        _Context: &InferenceContext<'_>,
+        _Operation: &ArmillaryProtocol::ModelOperationResult,
+        _Tools: &[ToolSpec],
+        _Remaining: u64,
+        _Events: &dyn EventSink,
     ) -> Result<ArmillaryCore::Gateway::Operations::RemoteOperationResult> {
-        Err(Fault::new(
-            "model.operationUnsupported",
+        Err(Fault::New(
+            "Model.OperationUnsupported",
             "Driver cannot cancel remote inference",
         ))
     }
     /// Extended result path; existing drivers keep their single-message contract.
-    async fn inferResult(
+    async fn InferResult(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        self.infer(context, messages, tools, remaining, events)
+        self.Infer(Context, Messages, Tools, Remaining, Events)
             .await
             .map(Into::into)
     }
-    async fn inferResultMeasured(
+    async fn InferResultMeasured(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        self.inferMeasured(context, messages, tools, remaining, events)
+        self.InferMeasured(Context, Messages, Tools, Remaining, Events)
             .await
             .map(Into::into)
     }
 
-    fn measurementUsage(&self) -> ArmillaryProtocol::GatewayUsage {
+    fn MeasurementUsage(&self) -> ArmillaryProtocol::GatewayUsage {
         ArmillaryProtocol::GatewayUsage {
-            quantities: vec![],
-            raw: None,
+            Quantities: vec![],
+            Raw: None,
         }
     }
     /// Called only after the gateway has measured this exact prepared request.
-    async fn inferMeasured(
+    async fn InferMeasured(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        self.infer(context, messages, tools, remaining, events)
+        self.Infer(Context, Messages, Tools, Remaining, Events)
             .await
     }
 
     /// Render/check the complete native request without I/O. Use the same Recipe
     /// compiler and rendering path as measure/infer; unknown native fields survive.
-    fn preflight(
+    fn Preflight(
         &self,
-        _context: &InferenceContext<'_>,
-        _messages: &[Message],
-        _tools: &[ToolSpec],
-        _remaining: u64,
+        _Context: &InferenceContext<'_>,
+        _Messages: &[Message],
+        _Tools: &[ToolSpec],
+        _Remaining: u64,
     ) -> Result<ModelRequestCheck> {
-        Err(Fault::new(
-            "model.preflightUnsupported",
+        Err(Fault::New(
+            "Model.PreflightUnsupported",
             "Driver has not implemented native request preflight",
         ))
     }
     /// Whether this driver can require output to satisfy a JSON Schema.
-    fn acceptsOutputSchema(&self) -> bool {
+    fn AcceptsOutputSchema(&self) -> bool {
         false
     }
     /// The native request this driver would send for `context`, compiled
     /// without I/O and with the source of each field. Messages are rendered
     /// at send time and are not part of it.
-    fn previewRequest(
+    fn PreviewRequest(
         &self,
-        _context: &InferenceContext<'_>,
-        _tools: &[ToolSpec],
-        _remaining: u64,
+        _Context: &InferenceContext<'_>,
+        _Tools: &[ToolSpec],
+        _Remaining: u64,
     ) -> Result<crate::Recipes::EffectiveRequest> {
-        Err(Fault::new(
-            "model.preflightUnsupported",
+        Err(Fault::New(
+            "Model.PreflightUnsupported",
             "Driver has not implemented native request preflight",
         ))
     }
     /// Formats explicitly decoded by this adapter; absent support cannot degrade to text.
-    fn nativeFormats(&self) -> &'static [&'static str] {
+    fn NativeFormats(&self) -> &'static [&'static str] {
         &[]
     }
-    fn manifest(&self) -> DriverManifest;
-    fn implementationDigest(&self) -> String;
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()>;
-    fn validateBinding(&self, instance: &BackendInstance, binding: &ModelBinding) -> Result<()>;
-    fn probeQuotaBounds(
+    fn Manifest(&self) -> DriverManifest;
+    fn ImplementationDigest(&self) -> String;
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()>;
+    fn ValidateBinding(&self, Instance: &BackendInstance, Binding: &ModelBinding) -> Result<()>;
+    fn ProbeQuotaBounds(
         &self,
-        _instance: &BackendInstance,
+        _Instance: &BackendInstance,
     ) -> Result<Vec<ArmillaryCore::Gateway::Ledger::QuotaBound>> {
         Ok(vec![])
     }
-    fn probeUsage(&self, _instance: &BackendInstance) -> GatewayUsage {
+    fn ProbeUsage(&self, _Instance: &BackendInstance) -> GatewayUsage {
         GatewayUsage {
-            quantities: vec![],
-            raw: None,
+            Quantities: vec![],
+            Raw: None,
         }
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value>;
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value>;
     // The registry owns the shared resource permit and cancellation. Adapters
     // must not acquire that permit again or retain detached inference work.
-    async fn measure(
+    async fn Measure(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<ContextMeasurement>;
-    async fn infer(
+    async fn Infer(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput>;
 }
 
 struct Registered {
-    nativeFormats: &'static [&'static str],
-    driver: Arc<dyn ModelDriver>,
-    manifest: DriverManifest,
-    digest: String,
+    NativeFormats: &'static [&'static str],
+    Driver: Arc<dyn ModelDriver>,
+    Manifest: DriverManifest,
+    Digest: String,
 }
 
 pub struct ModelDrivers {
-    entries: BTreeMap<String, Registered>,
-    pub transport: Arc<HttpTransport>,
+    Entries: BTreeMap<String, Registered>,
+    pub Transport: Arc<HttpTransport>,
 }
 
 mod Operations;
 
 impl ModelDrivers {
-    pub fn withNativeResponses(
-        transport: Arc<HttpTransport>,
-        mut additional: Vec<Arc<dyn ModelDriver>>,
-        responses: Arc<ArmillaryCore::Native::NativeResponses>,
+    pub fn WithNativeResponses(
+        Transport: Arc<HttpTransport>,
+        mut Additional: Vec<Arc<dyn ModelDriver>>,
+        Responses: Arc<ArmillaryCore::Native::NativeResponses>,
     ) -> Result<Self> {
-        additional.extend(crate::Native::builtIn(&transport, &responses));
-        Self::new(transport, additional)
+        Additional.extend(crate::Native::BuiltIn(&Transport, &Responses));
+        Self::New(Transport, Additional)
     }
-    pub fn new(transport: Arc<HttpTransport>, drivers: Vec<Arc<dyn ModelDriver>>) -> Result<Self> {
-        let mut entries = BTreeMap::new();
-        for driver in drivers {
-            let manifest = driver.manifest();
-            ArmillaryProtocol::ValidateDocument("DriverManifest", &json!(manifest))
-                .map_err(|error| Fault::new("driver.manifest", error))?;
-            if !manifest
-                .capabilities
+    pub fn New(Transport: Arc<HttpTransport>, Drivers: Vec<Arc<dyn ModelDriver>>) -> Result<Self> {
+        let mut Entries = BTreeMap::new();
+        for Driver in Drivers {
+            let Manifest = Driver.Manifest();
+            ArmillaryProtocol::ValidateDocument("DriverManifest", &json!(Manifest))
+                .map_err(|Error| Fault::New("Driver.Manifest", Error))?;
+            if !Manifest
+                .Capabilities
                 .iter()
-                .any(|capability| capability == "chat")
+                .any(|Capability| Capability == "Chat")
             {
-                return Err(Fault::new(
-                    "driver.capability",
+                return Err(Fault::New(
+                    "Driver.Capability",
                     "Model driver must declare chat capability",
                 ));
             }
-            let digest = driver.implementationDigest();
-            if digest.is_empty() || digest.len() > 256 {
-                return Err(Fault::new(
-                    "driver.digest",
+            let Digest = Driver.ImplementationDigest();
+            if Digest.is_empty() || Digest.len() > 256 {
+                return Err(Fault::New(
+                    "Driver.Digest",
                     "Model driver requires a bounded implementation identity",
                 ));
             }
-            let key = manifest.id.clone();
-            if entries
+            let Key = Manifest.Id.clone();
+            if Entries
                 .insert(
-                    key,
+                    Key,
                     Registered {
-                        nativeFormats: driver.nativeFormats(),
-                        driver,
-                        manifest,
-                        digest,
+                        NativeFormats: Driver.NativeFormats(),
+                        Driver,
+                        Manifest,
+                        Digest,
                     },
                 )
                 .is_some()
             {
-                return Err(Fault::new(
-                    "driver.duplicate",
+                return Err(Fault::New(
+                    "Driver.Duplicate",
                     "Model driver IDs must be unique",
                 ));
             }
         }
-        Ok(Self { entries, transport })
+        Ok(Self { Entries, Transport })
     }
-    fn entry(&self, id: &str) -> Result<&Registered> {
-        self.entries.get(id).ok_or_else(|| {
-            Fault::new("driver.missing", "Model driver is not registered").param("driver", id)
+    fn Entry(&self, Id: &str) -> Result<&Registered> {
+        self.Entries.get(Id).ok_or_else(|| {
+            Fault::New("Driver.Missing", "Model driver is not registered").Param("Driver", Id)
         })
     }
-    pub fn contains(&self, id: &str) -> bool {
-        self.entries.contains_key(id)
+    pub fn Contains(&self, Id: &str) -> bool {
+        self.Entries.contains_key(Id)
     }
-    fn validateHistory(&self, context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> {
-        let entry = self.entry(&context.instance.driver)?;
-        for message in messages {
-            ArmillaryCore::Native::validateHistory(context, message)?;
-            if let Some(native) = &message.native
-                && native.replay == "exact"
+    fn ValidateHistory(&self, Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()> {
+        let Entry = self.Entry(&Context.Instance.Driver)?;
+        for Message in Messages {
+            ArmillaryCore::Native::ValidateHistory(Context, Message)?;
+            if let Some(Native) = &Message.Native
+                && Native.Replay == "Exact"
             {
-                if !entry.nativeFormats.contains(&native.origin.format.as_str()) {
-                    return Err(Fault::new(
-                        "model.nativeUnsupported",
+                if !Entry.NativeFormats.contains(&Native.Origin.Format.as_str()) {
+                    return Err(Fault::New(
+                        "Model.NativeUnsupported",
                         "Driver cannot decode this native continuation format",
                     ));
                 }
-                ArmillaryCore::Native::validateReplay(context, message, &native.origin.format)?;
+                ArmillaryCore::Native::ValidateReplay(Context, Message, &Native.Origin.Format)?;
             }
         }
         Ok(())
     }
-    pub fn manifests(&self) -> Vec<DriverManifest> {
-        self.entries
+    pub fn Manifests(&self) -> Vec<DriverManifest> {
+        self.Entries
             .values()
-            .map(|entry| entry.manifest.clone())
+            .map(|Entry| Entry.Manifest.clone())
             .collect()
     }
-    pub fn implementationDigest(&self, id: &str) -> Result<&str> {
-        Ok(&self.entry(id)?.digest)
+    pub fn ImplementationDigest(&self, Id: &str) -> Result<&str> {
+        Ok(&self.Entry(Id)?.Digest)
     }
-    pub fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        if instance.resourceGroup.is_empty()
-            || instance.resourceGroup.len() > ArmillaryCore::Limits::RESOURCE_GROUP_NAME_BYTES
-            || !(1..=ArmillaryCore::Limits::RESOURCE_GROUP_CAPACITY)
-                .contains(&instance.maxConcurrency)
+    pub fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        if Instance.ResourceGroup.is_empty()
+            || Instance.ResourceGroup.len() > ArmillaryCore::Limits::ResourceGroupNameBytes
+            || !(1..=ArmillaryCore::Limits::ResourceGroupCapacity)
+                .contains(&Instance.MaxConcurrency)
         {
-            return Err(Fault::new(
-                "instance.capacity",
+            return Err(Fault::New(
+                "Instance.Capacity",
                 format!(
                     "Model resource group requires capacity 1..{}",
-                    ArmillaryCore::Limits::RESOURCE_GROUP_CAPACITY
+                    ArmillaryCore::Limits::ResourceGroupCapacity
                 ),
             ));
         }
-        let entry = self.entry(&instance.driver)?;
-        crate::Recipes::validateInstance(&entry.manifest, instance)?;
-        entry.driver.validateInstance(instance)
+        let Entry = self.Entry(&Instance.Driver)?;
+        crate::Recipes::ValidateInstance(&Entry.Manifest, Instance)?;
+        Entry.Driver.ValidateInstance(Instance)
     }
-    pub fn validateBinding(
+    pub fn ValidateBinding(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
     ) -> Result<()> {
-        self.validateInstance(instance)?;
-        if binding.instance.id != instance.id || binding.instance.revision != instance.revision {
-            return Err(Fault::new(
-                "binding.instance",
+        self.ValidateInstance(Instance)?;
+        if Binding.Instance.Id != Instance.Id || Binding.Instance.Revision != Instance.Revision {
+            return Err(Fault::New(
+                "Binding.Instance",
                 "Model binding does not match the resolved instance revision",
             ));
         }
-        if !binding
-            .capabilities
+        if !Binding
+            .Capabilities
             .iter()
-            .any(|capability| capability == "chat")
+            .any(|Capability| Capability == "Chat")
         {
-            return Err(Fault::new(
-                "binding.capability",
+            return Err(Fault::New(
+                "Binding.Capability",
                 "Model binding must declare chat capability",
             ));
         }
-        let entry = self.entry(&instance.driver)?;
-        crate::Recipes::validateBinding(&entry.manifest, instance, binding)?;
-        entry.driver.validateBinding(instance, binding)
+        let Entry = self.Entry(&Instance.Driver)?;
+        crate::Recipes::ValidateBinding(&Entry.Manifest, Instance, Binding)?;
+        Entry.Driver.ValidateBinding(Instance, Binding)
     }
-    pub fn validateControls(
+    pub fn ValidateControls(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
-        controls: Option<&ArmillaryCore::ModelControls::ControlValues>,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
+        Controls: Option<&ArmillaryCore::ModelControls::ControlValues>,
     ) -> Result<()> {
-        self.validateBinding(instance, binding)?;
-        crate::Recipes::validateControls(binding, controls)
+        self.ValidateBinding(Instance, Binding)?;
+        crate::Recipes::ValidateControls(Binding, Controls)
     }
     /// Whether a driver can require output to satisfy a JSON Schema.
-    pub fn acceptsOutputSchema(&self, driver: &str) -> Result<bool> {
-        Ok(self.entry(driver)?.driver.acceptsOutputSchema())
+    pub fn AcceptsOutputSchema(&self, Driver: &str) -> Result<bool> {
+        Ok(self.Entry(Driver)?.Driver.AcceptsOutputSchema())
     }
     /// The native request a driver would send, compiled without dispatch.
-    pub fn previewRequest(
+    pub fn PreviewRequest(
         &self,
-        context: &InferenceContext<'_>,
-        tools: &[ToolSpec],
-        remaining: u64,
+        Context: &InferenceContext<'_>,
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<crate::Recipes::EffectiveRequest> {
-        self.validateControls(context.instance, context.binding, context.controls)?;
-        self.entry(&context.instance.driver)?
-            .driver
-            .previewRequest(context, tools, remaining)
+        self.ValidateControls(Context.Instance, Context.Binding, Context.Controls)?;
+        self.Entry(&Context.Instance.Driver)?
+            .Driver
+            .PreviewRequest(Context, Tools, Remaining)
     }
-    pub fn probeQuotaBounds(
+    pub fn ProbeQuotaBounds(
         &self,
-        instance: &BackendInstance,
+        Instance: &BackendInstance,
     ) -> Result<Vec<ArmillaryCore::Gateway::Ledger::QuotaBound>> {
-        self.entry(&instance.driver)?
-            .driver
-            .probeQuotaBounds(instance)
+        self.Entry(&Instance.Driver)?
+            .Driver
+            .ProbeQuotaBounds(Instance)
     }
-    pub fn probeUsage(&self, instance: &BackendInstance) -> Result<GatewayUsage> {
-        Ok(self.entry(&instance.driver)?.driver.probeUsage(instance))
+    pub fn ProbeUsage(&self, Instance: &BackendInstance) -> Result<GatewayUsage> {
+        Ok(self.Entry(&Instance.Driver)?.Driver.ProbeUsage(Instance))
     }
-    pub async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.validateInstance(instance)?;
-        self.entry(&instance.driver)?.driver.probe(instance).await
+    pub async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.ValidateInstance(Instance)?;
+        self.Entry(&Instance.Driver)?.Driver.Probe(Instance).await
     }
-    async fn inferWithPermit(
+    async fn InferWithPermit(
         &self,
-        permit: &ResourcePermit,
-        request: Inference<'_>,
-        events: &dyn EventSink,
-        measured: bool,
+        Permit: &ResourcePermit,
+        Request: Inference<'_>,
+        Events: &dyn EventSink,
+        Measured: bool,
     ) -> Result<ModelOutput> {
-        self.inferResultWithPermit(permit, request, events, measured)
+        self.InferResultWithPermit(Permit, Request, Events, Measured)
             .await?
-            .intoMessage()
+            .IntoMessage()
     }
-    async fn inferResultWithPermit(
+    async fn InferResultWithPermit(
         &self,
-        permit: &ResourcePermit,
-        request: Inference<'_>,
-        events: &dyn EventSink,
-        measured: bool,
+        Permit: &ResourcePermit,
+        Request: Inference<'_>,
+        Events: &dyn EventSink,
+        Measured: bool,
     ) -> Result<ModelOutcome> {
         let Inference {
-            context,
-            messages,
-            tools,
-            remaining,
-        } = request;
+            Context,
+            Messages,
+            Tools,
+            Remaining,
+        } = Request;
 
-        self.validateHistory(context, messages)?;
-        self.validateControls(context.instance, context.binding, context.controls)?;
-        self.transport
-            .scheduler
-            .validatePermit(
-                permit,
-                &context.instance.resourceGroup,
-                context.instance.maxConcurrency,
+        self.ValidateHistory(Context, Messages)?;
+        self.ValidateControls(Context.Instance, Context.Binding, Context.Controls)?;
+        self.Transport
+            .Scheduler
+            .ValidatePermit(
+                Permit,
+                &Context.Instance.ResourceGroup,
+                Context.Instance.MaxConcurrency,
             )
             .await?;
-        let output = tokio::select! {
+        let Output = tokio::select! {
             biased;
-            _ = context.control.cancel.cancelled() => Err(Fault::cancelled()),
-            value = async {
-                let driver=&self.entry(&context.instance.driver)?.driver;
-                if measured { driver.inferResultMeasured(context,messages,tools,remaining,events).await }
-                else { driver.inferResult(context,messages,tools,remaining,events).await }
-            } => value,
+            _ = Context.Control.Cancel.cancelled() => Err(Fault::Cancelled()),
+            Value = async {
+                let Driver=&self.Entry(&Context.Instance.Driver)?.Driver;
+                if Measured { Driver.InferResultMeasured(Context,Messages,Tools,Remaining,Events).await }
+                else { Driver.InferResult(Context,Messages,Tools,Remaining,Events).await }
+            } => Value,
         }?;
-        output.validate(context, remaining)?;
-        let formats = self.entry(&context.instance.driver)?.nativeFormats;
-        for message in output.messages() {
-            if message
-                .native
+        Output.Validate(Context, Remaining)?;
+        let Formats = self.Entry(&Context.Instance.Driver)?.NativeFormats;
+        for Message in Output.Messages() {
+            if Message
+                .Native
                 .as_ref()
-                .is_some_and(|native| !formats.contains(&native.origin.format.as_str()))
+                .is_some_and(|Native| !Formats.contains(&Native.Origin.Format.as_str()))
             {
-                return Err(Fault::new(
-                    "model.nativeUnsupported",
+                return Err(Fault::New(
+                    "Model.NativeUnsupported",
                     "Driver returned an undeclared native response format",
                 ));
             }
         }
-        if let ArmillaryProtocol::ModelInferenceResult::Operation(result) = &output.result
-            && !formats.contains(&result.origin.format.as_str())
+        if let ArmillaryProtocol::ModelInferenceResult::Operation(Result) = &Output.Result
+            && !Formats.contains(&Result.Origin.Format.as_str())
         {
-            return Err(Fault::new(
-                "model.nativeUnsupported",
+            return Err(Fault::New(
+                "Model.NativeUnsupported",
                 "Driver returned an undeclared operation format",
             ));
         }
-        Ok(output)
+        Ok(Output)
     }
-    async fn permit(&self, context: &InferenceContext<'_>) -> Result<ResourcePermit> {
-        self.validateControls(context.instance, context.binding, context.controls)?;
-        let instance = context.instance;
-        self.transport
-            .scheduler
-            .acquire(
-                &instance.resourceGroup,
-                instance.maxConcurrency,
-                &context.control.cancel,
+    async fn Permit(&self, Context: &InferenceContext<'_>) -> Result<ResourcePermit> {
+        self.ValidateControls(Context.Instance, Context.Binding, Context.Controls)?;
+        let Instance = Context.Instance;
+        self.Transport
+            .Scheduler
+            .Acquire(
+                &Instance.ResourceGroup,
+                Instance.MaxConcurrency,
+                &Context.Control.Cancel,
             )
             .await
     }
@@ -430,182 +430,182 @@ impl ModelDrivers {
 
 #[async_trait]
 impl LanguageModel for ModelDrivers {
-    async fn measureContext(
+    async fn MeasureContext(
         &self,
-        context: &SessionContext,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
+        Context: &SessionContext,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<ContextMeasurement> {
-        let context = &context.inference();
-        self.validateHistory(context, messages)?;
-        let permit = self.permit(context).await?;
-        self.measureGranted(&permit, context, messages, tools, remaining)
+        let Context = &Context.Inference();
+        self.ValidateHistory(Context, Messages)?;
+        let Permit = self.Permit(Context).await?;
+        self.MeasureGranted(&Permit, Context, Messages, Tools, Remaining)
             .await
     }
-    async fn generate(
+    async fn Generate(
         &self,
-        context: &SessionContext,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        let context = &context.inference();
-        self.validateHistory(context, messages)?;
-        let permit = self.permit(context).await?;
-        self.generateGranted(&permit, context, messages, tools, remaining, events)
+        let Context = &Context.Inference();
+        self.ValidateHistory(Context, Messages)?;
+        let Permit = self.Permit(Context).await?;
+        self.GenerateGranted(&Permit, Context, Messages, Tools, Remaining, Events)
             .await
     }
 }
 
 #[async_trait]
 impl ModelDispatch for ModelDrivers {
-    async fn retrieveOperationGranted(
+    async fn RetrieveOperationGranted(
         &self,
-        permit: &ResourcePermit,
-        request: ArmillaryCore::Gateway::Operations::RemoteOperationRequest<'_>,
-        events: &dyn EventSink,
+        Permit: &ResourcePermit,
+        Request: ArmillaryCore::Gateway::Operations::RemoteOperationRequest<'_>,
+        Events: &dyn EventSink,
     ) -> Result<ArmillaryCore::Gateway::Operations::RemoteOperationResult> {
-        self.remoteWithPermit(permit, request, events, false).await
+        self.RemoteWithPermit(Permit, Request, Events, false).await
     }
-    async fn cancelOperationGranted(
+    async fn CancelOperationGranted(
         &self,
-        permit: &ResourcePermit,
-        request: ArmillaryCore::Gateway::Operations::RemoteOperationRequest<'_>,
-        events: &dyn EventSink,
+        Permit: &ResourcePermit,
+        Request: ArmillaryCore::Gateway::Operations::RemoteOperationRequest<'_>,
+        Events: &dyn EventSink,
     ) -> Result<ArmillaryCore::Gateway::Operations::RemoteOperationResult> {
-        self.remoteWithPermit(permit, request, events, true).await
+        self.RemoteWithPermit(Permit, Request, Events, true).await
     }
 
-    async fn generateResultMeasuredGranted(
+    async fn GenerateResultMeasuredGranted(
         &self,
-        permit: &ResourcePermit,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Permit: &ResourcePermit,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        self.inferResultWithPermit(
-            permit,
+        self.InferResultWithPermit(
+            Permit,
             Inference {
-                context,
-                messages,
-                tools,
-                remaining,
+                Context,
+                Messages,
+                Tools,
+                Remaining,
             },
-            events,
+            Events,
             true,
         )
         .await
     }
 
-    fn measurementUsage(
+    fn MeasurementUsage(
         &self,
-        context: &InferenceContext<'_>,
+        Context: &InferenceContext<'_>,
     ) -> Result<ArmillaryProtocol::GatewayUsage> {
         Ok(self
-            .entry(&context.instance.driver)?
-            .driver
-            .measurementUsage())
+            .Entry(&Context.Instance.Driver)?
+            .Driver
+            .MeasurementUsage())
     }
-    async fn generateMeasuredGranted(
+    async fn GenerateMeasuredGranted(
         &self,
-        permit: &ResourcePermit,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Permit: &ResourcePermit,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        self.inferWithPermit(
-            permit,
+        self.InferWithPermit(
+            Permit,
             Inference {
-                context,
-                messages,
-                tools,
-                remaining,
+                Context,
+                Messages,
+                Tools,
+                Remaining,
             },
-            events,
+            Events,
             true,
         )
         .await
     }
 
-    fn scheduler(&self) -> Arc<ArmillaryCore::ResourceScheduler> {
-        self.transport.scheduler.clone()
+    fn Scheduler(&self) -> Arc<ArmillaryCore::ResourceScheduler> {
+        self.Transport.Scheduler.clone()
     }
-    fn driverInfo(&self, id: &str) -> Result<DriverInfo> {
-        let entry = self.entry(id)?;
+    fn DriverInfo(&self, Id: &str) -> Result<DriverInfo> {
+        let Entry = self.Entry(Id)?;
         Ok(DriverInfo {
-            manifest: entry.manifest.clone(),
-            digest: entry.digest.clone(),
-            nativeFormats: entry
-                .nativeFormats
+            Manifest: Entry.Manifest.clone(),
+            Digest: Entry.Digest.clone(),
+            NativeFormats: Entry
+                .NativeFormats
                 .iter()
-                .map(|format| (*format).into())
+                .map(|Format| (*Format).into())
                 .collect(),
         })
     }
-    fn checkRequest(
+    fn CheckRequest(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<ModelRequestCheck> {
-        self.validateControls(context.instance, context.binding, context.controls)?;
-        self.validateHistory(context, messages)?;
-        let check = self
-            .entry(&context.instance.driver)?
-            .driver
-            .preflight(context, messages, tools, remaining)?;
-        check.validate(remaining.min(context.binding.maxOutputTokens))?;
-        Ok(check)
+        self.ValidateControls(Context.Instance, Context.Binding, Context.Controls)?;
+        self.ValidateHistory(Context, Messages)?;
+        let Check = self
+            .Entry(&Context.Instance.Driver)?
+            .Driver
+            .Preflight(Context, Messages, Tools, Remaining)?;
+        Check.Validate(Remaining.min(Context.Binding.MaxOutputTokens))?;
+        Ok(Check)
     }
-    async fn measureGranted(
+    async fn MeasureGranted(
         &self,
-        permit: &ResourcePermit,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
+        Permit: &ResourcePermit,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
     ) -> Result<ContextMeasurement> {
-        self.validateHistory(context, messages)?;
-        self.validateControls(context.instance, context.binding, context.controls)?;
-        self.transport
-            .scheduler
-            .validatePermit(
-                permit,
-                &context.instance.resourceGroup,
-                context.instance.maxConcurrency,
+        self.ValidateHistory(Context, Messages)?;
+        self.ValidateControls(Context.Instance, Context.Binding, Context.Controls)?;
+        self.Transport
+            .Scheduler
+            .ValidatePermit(
+                Permit,
+                &Context.Instance.ResourceGroup,
+                Context.Instance.MaxConcurrency,
             )
             .await?;
         tokio::select! {
             biased;
-            _ = context.control.cancel.cancelled() => Err(Fault::cancelled()),
-            value = self.entry(&context.instance.driver)?.driver.measure(context, messages, tools, remaining) => value,
+            _ = Context.Control.Cancel.cancelled() => Err(Fault::Cancelled()),
+            Value = self.Entry(&Context.Instance.Driver)?.Driver.Measure(Context, Messages, Tools, Remaining) => Value,
         }
     }
-    async fn generateGranted(
+    async fn GenerateGranted(
         &self,
-        permit: &ResourcePermit,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        remaining: u64,
-        events: &dyn EventSink,
+        Permit: &ResourcePermit,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        self.inferWithPermit(
-            permit,
+        self.InferWithPermit(
+            Permit,
             Inference {
-                context,
-                messages,
-                tools,
-                remaining,
+                Context,
+                Messages,
+                Tools,
+                Remaining,
             },
-            events,
+            Events,
             false,
         )
         .await
@@ -614,8 +614,8 @@ impl ModelDispatch for ModelDrivers {
 
 /// One inference the registry runs under an acquired permit.
 struct Inference<'a> {
-    context: &'a InferenceContext<'a>,
-    messages: &'a [Message],
-    tools: &'a [ToolSpec],
-    remaining: u64,
+    Context: &'a InferenceContext<'a>,
+    Messages: &'a [Message],
+    Tools: &'a [ToolSpec],
+    Remaining: u64,
 }

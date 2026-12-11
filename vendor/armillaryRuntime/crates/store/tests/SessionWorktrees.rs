@@ -1,80 +1,57 @@
-//! Schema 8 adds worktrees and the worktree of a Session without changing
-//! existing Sessions.
+//! Worktrees and the Sessions that hold them.
 use ArmillaryProtocol::WorktreeState;
 use ArmillaryStore::{NewWorktree, Store};
 
 #[tokio::test]
-async fn schemaSevenDatabaseGainsWorktreesAndOneOpenSessionHoldsEach() {
-    let root = tempfile::tempdir().unwrap();
-    let store = Store::open(root.path()).await.unwrap();
-    store.close().await;
-    let url = format!(
-        "sqlite:{}",
-        root.path().join("armillarium.sqlite3").display()
-    );
-    let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
-    sqlx::raw_sql(concat!(
-        include_str!("Support/laterSchema.sql"),
-        "ALTER TABLE Sessions DROP COLUMN Archived; DROP TABLE RemoteExecutions; DROP INDEX WorktreeHolder; ALTER TABLE Sessions DROP COLUMN WorktreeId; DROP TABLE Worktrees; PRAGMA user_version=7;"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
-    pool.close().await;
-    let store = Store::open(root.path()).await.unwrap();
-    let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
-    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(version, ArmillaryStore::SCHEMA_VERSION as i64);
-    pool.close().await;
-    let new = |id: &str, name: &str| NewWorktree {
-        id: id.into(),
-        workspaceId: "work".into(),
-        name: name.into(),
-        path: format!("/w/{name}"),
-        branch: format!("armillary/{name}"),
-        baseCommit: "0".repeat(40),
-        gitDir: "/repo/.git".into(),
-        gitDevice: 1,
-        gitInode: 2,
+async fn OneOpenSessionHoldsEachWorktree() {
+    let Root = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Root.path()).await.unwrap();
+    let New = |Id: &str, Name: &str| NewWorktree {
+        Id: Id.into(),
+        WorkspaceId: "work".into(),
+        Name: Name.into(),
+        Path: format!("/w/{Name}"),
+        Branch: format!("armillary/{Name}"),
+        BaseCommit: "0".repeat(40),
+        GitDir: "/repo/.git".into(),
+        GitDevice: 1,
+        GitInode: 2,
     };
-    let record = store.beginWorktree(&new("a", "one"), 2).await.unwrap();
-    assert_eq!(record.state, WorktreeState::Creating);
-    assert_eq!(record.identity, None);
+    let Record = Store.BeginWorktree(&New("a", "one"), 2).await.unwrap();
+    assert_eq!(Record.State, WorktreeState::Creating);
+    assert_eq!(Record.Identity, None);
     // A live name is taken once; the limit counts live worktrees.
     assert_eq!(
-        store
-            .beginWorktree(&new("b", "one"), 2)
+        Store
+            .BeginWorktree(&New("b", "one"), 2)
             .await
             .unwrap_err()
-            .code,
-        "worktree.busy"
+            .Code,
+        "Worktree.Busy"
     );
-    store.beginWorktree(&new("c", "two"), 2).await.unwrap();
+    Store.BeginWorktree(&New("c", "two"), 2).await.unwrap();
     assert_eq!(
-        store
-            .beginWorktree(&new("d", "three"), 2)
+        Store
+            .BeginWorktree(&New("d", "three"), 2)
             .await
             .unwrap_err()
-            .code,
-        "worktree.limit"
+            .Code,
+        "Worktree.Limit"
     );
     // Removal needs a ready worktree.
     assert_eq!(
-        store.beginWorktreeRemoval("a").await.unwrap_err().code,
-        "worktree.state"
+        Store.BeginWorktreeRemoval("a").await.unwrap_err().Code,
+        "Worktree.State"
     );
-    store
-        .recordWorktreeDirectory("a", "/repo/.git/worktrees/one", (3, 4))
+    Store
+        .RecordWorktreeDirectory("a", "/repo/.git/worktrees/one", (3, 4))
         .await
         .unwrap();
-    let record = store.worktree("a").await.unwrap();
-    assert_eq!(record.identity, Some((3, 4)));
-    assert_eq!(record.adminDir.as_deref(), Some("/repo/.git/worktrees/one"));
-    store
-        .setWorktreeState(
+    let Record = Store.Worktree("a").await.unwrap();
+    assert_eq!(Record.Identity, Some((3, 4)));
+    assert_eq!(Record.AdminDir.as_deref(), Some("/repo/.git/worktrees/one"));
+    Store
+        .SetWorktreeState(
             "c",
             &[WorktreeState::Creating],
             WorktreeState::Failed,
@@ -83,24 +60,24 @@ async fn schemaSevenDatabaseGainsWorktreesAndOneOpenSessionHoldsEach() {
         .await
         .unwrap();
     assert_eq!(
-        store
-            .setWorktreeState("c", &[WorktreeState::Creating], WorktreeState::Ready, None)
+        Store
+            .SetWorktreeState("c", &[WorktreeState::Creating], WorktreeState::Ready, None)
             .await
             .unwrap_err()
-            .code,
-        "worktree.state"
+            .Code,
+        "Worktree.State"
     );
     // A failed name is free again.
-    store.beginWorktree(&new("e", "two"), 2).await.unwrap();
-    let listed = store.worktrees("work", 10).await.unwrap();
-    assert_eq!(listed.len(), 3);
+    Store.BeginWorktree(&New("e", "two"), 2).await.unwrap();
+    let Listed = Store.Worktrees("work", 10).await.unwrap();
+    assert_eq!(Listed.len(), 3);
     assert_eq!(
-        store.liveWorktree("work", "two").await.unwrap().unwrap().id,
+        Store.LiveWorktree("work", "two").await.unwrap().unwrap().Id,
         "e"
     );
     assert_eq!(
-        store.worktree("zzz").await.unwrap_err().code,
-        "worktree.notFound"
+        Store.Worktree("zzz").await.unwrap_err().Code,
+        "Worktree.NotFound"
     );
-    store.close().await;
+    Store.Close().await;
 }

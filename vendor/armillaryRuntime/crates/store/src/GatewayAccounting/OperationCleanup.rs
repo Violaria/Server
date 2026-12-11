@@ -1,48 +1,48 @@
 //! Cleanup keeps cancelled execution closed and reconciles immutable evidence.
 use super::*;
-use ArmillaryCore::Gateway::Operations::{DEADLINE_ELAPSED, OWNER_CANCELLED, RemoteOperation};
-pub(super) async fn authorize(
-    store: &Store,
-    id: &str,
-    timestamp: u64,
+use ArmillaryCore::Gateway::Operations::{DeadlineElapsed, OwnerCancelledReason, RemoteOperation};
+pub(super) async fn Authorize(
+    Store: &Store,
+    Id: &str,
+    Timestamp: u64,
 ) -> Result<Option<RemoteOperation>> {
-    if timestamp > ArmillaryCore::Limits::EXACT_INTEGER {
-        return Err(invalid("Invalid cleanup time"));
+    if Timestamp > ArmillaryCore::Limits::ExactInteger {
+        return Err(Invalid("Invalid cleanup time"));
     }
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    let attempt = attemptTransaction(&mut transaction, id).await?;
-    let accepted: Option<String> =
+        .map_err(Database)?;
+    let Attempt = AttemptTransaction(&mut Transaction, Id).await?;
+    let Accepted: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayResponses WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let accepted: Option<AcceptedResponse> = accepted.as_deref().map(decode).transpose()?;
-    let accountingPending: bool =
+            .map_err(Database)?;
+    let Accepted: Option<AcceptedResponse> = Accepted.as_deref().map(Decode).transpose()?;
+    let AccountingPending: bool =
         sqlx::query_scalar("SELECT AccountingError IS NOT NULL FROM GatewayAttempts WHERE Id=?")
-            .bind(id)
-            .fetch_one(&mut **transaction)
+            .bind(Id)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-    if let Some(response) = &accepted
-        && (response.payload.get("remoteTermination").is_some() || accountingPending)
+            .map_err(Database)?;
+    if let Some(Response) = &Accepted
+        && (Response.Payload.get("RemoteTermination").is_some() || AccountingPending)
     {
-        OperationTerminal::reconcile(&mut transaction, &attempt, response).await?;
-        let pending: bool = sqlx::query_scalar(
+        OperationTerminal::Reconcile(&mut Transaction, &Attempt, Response).await?;
+        let Pending: bool = sqlx::query_scalar(
             "SELECT AccountingError IS NOT NULL FROM GatewayAttempts WHERE Id=?",
         )
-        .bind(id)
-        .fetch_one(&mut **transaction)
+        .bind(Id)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        return if pending {
-            Err(Fault::new(
-                "gateway.accountingPending",
+        .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        return if Pending {
+            Err(Fault::New(
+                "Gateway.AccountingPending",
                 "Remote receipt still requires cost reconciliation",
             ))
         } else {
@@ -50,145 +50,145 @@ pub(super) async fn authorize(
         };
     }
     if matches!(
-        attempt.state,
+        Attempt.State,
         GatewayAttemptState::Settled | GatewayAttemptState::Cancelled
     ) {
-        transaction.rollback().await.map_err(database)?;
+        Transaction.Rollback().await.map_err(Database)?;
         return Ok(None);
     }
-    let row = sqlx::query("SELECT o.Body,c.DeadlineMs FROM GatewayRemoteOperations o JOIN GatewayOperationContexts c ON c.AttemptId=o.AttemptId JOIN GatewayOperationRequests q ON q.AttemptId=o.AttemptId WHERE o.AttemptId=?")
-        .bind(id).fetch_optional(&mut **transaction).await.map_err(database)?;
-    let Some(row) = row else {
-        transaction.rollback().await.map_err(database)?;
+    let Row = sqlx::query("SELECT o.Body,c.DeadlineMs FROM GatewayRemoteOperations o JOIN GatewayOperationContexts c ON c.AttemptId=o.AttemptId JOIN GatewayOperationRequests q ON q.AttemptId=o.AttemptId WHERE o.AttemptId=?")
+        .bind(Id).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+    let Some(Row) = Row else {
+        Transaction.Rollback().await.map_err(Database)?;
         return Ok(None);
     };
-    let mut remote: RemoteOperation = decode(row.get("Body"))?;
-    if remote.cancelReason.is_none() {
-        let call = callTransaction(&mut transaction, &attempt.callId).await?;
-        let reason =
-            if Operations::ownerCancelled(&mut transaction, &call.spec.intent.owner).await? {
-                OWNER_CANCELLED
-            } else if row.get::<i64, _>("DeadlineMs") as u64 <= timestamp {
-                DEADLINE_ELAPSED
+    let mut Remote: RemoteOperation = Decode(Row.get("Body"))?;
+    if Remote.CancelReason.is_none() {
+        let Call = CallTransaction(&mut Transaction, &Attempt.CallId).await?;
+        let Reason =
+            if Operations::OwnerCancelled(&mut Transaction, &Call.Spec.Intent.Owner).await? {
+                OwnerCancelledReason
+            } else if Row.get::<i64, _>("DeadlineMs") as u64 <= Timestamp {
+                DeadlineElapsed
             } else {
-                transaction.rollback().await.map_err(database)?;
+                Transaction.Rollback().await.map_err(Database)?;
                 return Ok(None);
             };
-        remote.cancelReason = Some(reason.into());
-        remote.updatedAtUnixMs = remote.updatedAtUnixMs.max(timestamp);
+        Remote.CancelReason = Some(Reason.into());
+        Remote.UpdatedAtUnixMs = Remote.UpdatedAtUnixMs.max(Timestamp);
         sqlx::query("UPDATE GatewayRemoteOperations SET Body=? WHERE AttemptId=?")
-            .bind(bounded(
-                &remote,
-                crate::Limits::GATEWAY_REMOTE_OPERATION_BYTES,
+            .bind(Bounded(
+                &Remote,
+                crate::Limits::GatewayRemoteOperationBytes,
             )?)
-            .bind(id)
-            .execute(&mut **transaction)
+            .bind(Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
     }
     // A successful response may have won the race before cancellation but not
     // reached its journal. Keep that receipt immutable; reconcile only its cost.
-    if let Some(response) = accepted {
-        OperationTerminal::reconcile(&mut transaction, &attempt, &response).await?;
-        let pending: bool = sqlx::query_scalar(
+    if let Some(Response) = Accepted {
+        OperationTerminal::Reconcile(&mut Transaction, &Attempt, &Response).await?;
+        let Pending: bool = sqlx::query_scalar(
             "SELECT AccountingError IS NOT NULL FROM GatewayAttempts WHERE Id=?",
         )
-        .bind(id)
-        .fetch_one(&mut **transaction)
+        .bind(Id)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        return if pending {
-            Err(Fault::new(
-                "gateway.accountingPending",
+        .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        return if Pending {
+            Err(Fault::New(
+                "Gateway.AccountingPending",
                 "Remote receipt still requires cost reconciliation",
             ))
         } else {
             Ok(None)
         };
     }
-    transaction.commit().await.map_err(database)?;
-    Ok(Some(remote))
+    Transaction.Commit().await.map_err(Database)?;
+    Ok(Some(Remote))
 }
 impl Store {
     /// Scan only unsettled remote liabilities; retry timing survives Host restart.
-    pub async fn remoteCleanupPage(
+    pub async fn RemoteCleanupPage(
         &self,
-        after: u64,
-        limit: u64,
-        timestamp: u64,
+        After: u64,
+        Limit: u64,
+        Timestamp: u64,
     ) -> Result<Vec<(u64, String)>> {
-        if after > ArmillaryCore::Limits::EXACT_INTEGER
-            || timestamp > ArmillaryCore::Limits::EXACT_INTEGER
-            || !(1..=100).contains(&limit)
+        if After > ArmillaryCore::Limits::ExactInteger
+            || Timestamp > ArmillaryCore::Limits::ExactInteger
+            || !(1..=100).contains(&Limit)
         {
-            return Err(invalid("Invalid cleanup page"));
+            return Err(Invalid("Invalid cleanup page"));
         }
-        let rows: Vec<(i64, String)> = sqlx::query_as("SELECT a.Sequence,a.Id FROM GatewayRemoteOperations o JOIN GatewayAttempts a ON a.Id=o.AttemptId JOIN GatewayOperationContexts c ON c.AttemptId=a.Id JOIN GatewayOperationRequests q ON q.AttemptId=a.Id LEFT JOIN GatewayOperationCleanup r ON r.AttemptId=a.Id WHERE a.Sequence>? AND (a.State IN ('dispatched','streaming','uncertain') OR a.AccountingError IS NOT NULL) AND (r.NextMs IS NULL OR r.NextMs<=?) ORDER BY a.Sequence LIMIT ?")
-            .bind(after as i64).bind(timestamp as i64).bind(limit as i64).fetch_all(&self.pool).await.map_err(database)?;
-        Ok(rows
+        let Rows: Vec<(i64, String)> = sqlx::query_as("SELECT a.Sequence,a.Id FROM GatewayRemoteOperations o JOIN GatewayAttempts a ON a.Id=o.AttemptId JOIN GatewayOperationContexts c ON c.AttemptId=a.Id JOIN GatewayOperationRequests q ON q.AttemptId=a.Id LEFT JOIN GatewayOperationCleanup r ON r.AttemptId=a.Id WHERE a.Sequence>? AND (a.State IN ('Dispatched','Streaming','Uncertain') OR a.AccountingError IS NOT NULL) AND (r.NextMs IS NULL OR r.NextMs<=?) ORDER BY a.Sequence LIMIT ?")
+            .bind(After as i64).bind(Timestamp as i64).bind(Limit as i64).fetch_all(&self.Pool).await.map_err(Database)?;
+        Ok(Rows
             .into_iter()
-            .map(|(sequence, id)| (sequence as u64, id))
+            .map(|(Sequence, Id)| (Sequence as u64, Id))
             .collect())
     }
-    pub async fn recordRemoteCleanup(
+    pub async fn RecordRemoteCleanup(
         &self,
-        id: &str,
-        code: Option<&str>,
-        retryAfter: Option<u64>,
-        timestamp: u64,
+        Id: &str,
+        Code: Option<&str>,
+        RetryAfter: Option<u64>,
+        Timestamp: u64,
     ) -> Result<()> {
-        if timestamp > ArmillaryCore::Limits::EXACT_INTEGER
-            || code.is_some_and(|text| {
-                text.is_empty()
-                    || text.len() > 128
-                    || !text.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'_' || byte == b'-'
+        if Timestamp > ArmillaryCore::Limits::ExactInteger
+            || Code.is_some_and(|Text| {
+                Text.is_empty()
+                    || Text.len() > 128
+                    || !Text.bytes().all(|Byte| {
+                        Byte.is_ascii_alphanumeric() || Byte == b'.' || Byte == b'_' || Byte == b'-'
                     })
             })
         {
-            return Err(invalid("Invalid cleanup retry evidence"));
+            return Err(Invalid("Invalid cleanup retry evidence"));
         }
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let mut attempt = attemptTransaction(&mut transaction, id).await?;
+            .map_err(Database)?;
+        let mut Attempt = AttemptTransaction(&mut Transaction, Id).await?;
         if matches!(
-            attempt.state,
+            Attempt.State,
             GatewayAttemptState::Settled | GatewayAttemptState::Cancelled
-        ) && attempt.errorCode.as_deref() != Some("gateway.accountingPending")
+        ) && Attempt.ErrorCode.as_deref() != Some("Gateway.AccountingPending")
         {
-            transaction.rollback().await.map_err(database)?;
+            Transaction.Rollback().await.map_err(Database)?;
             return Ok(());
         }
-        let prior: Option<i64> =
+        let Prior: Option<i64> =
             sqlx::query_scalar("SELECT Failures FROM GatewayOperationCleanup WHERE AttemptId=?")
-                .bind(id)
-                .fetch_optional(&mut **transaction)
+                .bind(Id)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        let failures = if code.is_some() {
+                .map_err(Database)?;
+        let Failures = if Code.is_some() {
             // The first failed cleanup finds no row and counts from zero.
-            prior.unwrap_or(0).saturating_add(1).min(30)
+            Prior.unwrap_or(0).saturating_add(1).min(30)
         } else {
             0
         };
-        let delay = (1000_u64 << failures.min(6))
+        let Delay = (1000_u64 << Failures.min(6))
             .min(60_000)
             // A provider that gives no retry hint is retried after the local backoff alone.
-            .max(retryAfter.unwrap_or(0));
-        let next = timestamp
-            .saturating_add(delay)
-            .min(ArmillaryCore::Limits::EXACT_INTEGER);
+            .max(RetryAfter.unwrap_or(0));
+        let Next = Timestamp
+            .saturating_add(Delay)
+            .min(ArmillaryCore::Limits::ExactInteger);
         sqlx::query("INSERT INTO GatewayOperationCleanup(AttemptId,NextMs,Failures,LastCode) VALUES(?,?,?,?) ON CONFLICT(AttemptId) DO UPDATE SET NextMs=excluded.NextMs,Failures=excluded.Failures,LastCode=excluded.LastCode")
-            .bind(id).bind(next as i64).bind(failures).bind(code).execute(&mut **transaction).await.map_err(database)?;
-        if code.is_some() && attempt.errorCode.as_deref() != Some("gateway.accountingPending") {
-            attempt.errorCode = Some("model.cleanupPending".into());
-            saveAttempt(&mut transaction, &attempt).await?;
+            .bind(Id).bind(Next as i64).bind(Failures).bind(Code).execute(&mut **Transaction).await.map_err(Database)?;
+        if Code.is_some() && Attempt.ErrorCode.as_deref() != Some("Gateway.AccountingPending") {
+            Attempt.ErrorCode = Some("Model.CleanupPending".into());
+            SaveAttempt(&mut Transaction, &Attempt).await?;
         }
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }

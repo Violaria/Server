@@ -1,203 +1,203 @@
 use ArmillaryCore::{
-    digest,
-    MemoryArchiveAccess::{MemoryArchive, citationText},
+    Digest,
+    MemoryArchiveAccess::{CitationText, MemoryArchive},
 };
 use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
 use serde_json::json;
 
-fn space() -> MemoryArchiveDefinition {
+fn Space() -> MemoryArchiveDefinition {
     serde_json::from_value(json!({
-        "id":"archive-a","identity":{"authority":"host-a","spaceId":"project-a"},"revision":1,
-        "scope":{"kind":"project","key":"a"},"workspaceIds":["a"],
-        "maxSourceBytes":4096,"maxTotalBytes":16384,"maxVersions":20,
+        "Id":"archive-a","Identity":{"Authority":"host-a","SpaceId":"project-a"},"Revision":1,
+        "Scope":{"Kind":"Project","Key":"a"},"WorkspaceIds":["a"],
+        "MaxSourceBytes":4096,"MaxTotalBytes":16384,"MaxVersions":20,
     }))
     .unwrap()
 }
-fn write(id: &str, expected: u64, text: &str) -> MemorySourceWrite {
+fn Write(Id: &str, Expected: u64, Text: &str) -> MemorySourceWrite {
     serde_json::from_value(json!({
-        "operationId":id,"sourceId":"source-a","expectedRevision":expected,
-        "actor":"user","provenance":{"kind":"document","recordId":"original-file"},
-        "mediaType":"text/markdown","content":text,
+        "OperationId":Id,"SourceId":"source-a","ExpectedRevision":Expected,
+        "Actor":"User","Provenance":{"Kind":"Document","RecordId":"original-file"},
+        "MediaType":"text/markdown","Content":Text,
     }))
     .unwrap()
 }
-fn delete(expected: u64) -> MemorySourceDelete {
+fn Delete(Expected: u64) -> MemorySourceDelete {
     MemorySourceDelete {
-        operationId: "delete-a".into(),
-        sourceId: "source-a".into(),
-        expectedRevision: expected,
+        OperationId: "delete-a".into(),
+        SourceId: "source-a".into(),
+        ExpectedRevision: Expected,
     }
 }
 
 #[tokio::test]
-async fn originalsVersionsAndIdempotentReceiptsSurviveRestart() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let space = space();
-    let first = write("first", 0, "# 原文\n端口 8642\n");
-    let firstVersion = store.writeSource(&space, "a", &first).await.unwrap();
-    let second = write("correct", 1, "# Correction\nPort 8643\n");
-    let secondVersion = store.writeSource(&space, "a", &second).await.unwrap();
-    assert_eq!(secondVersion.source.revision, 2);
-    assert_eq!(firstVersion.source.epoch, secondVersion.source.epoch);
-    drop(store);
-    let store = Store::open(dir.path()).await.unwrap();
+async fn OriginalsVersionsAndIdempotentReceiptsSurviveRestart() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Space = Space();
+    let First = Write("First", 0, "# 原文\n端口 8642\n");
+    let FirstVersion = Store.WriteSource(&Space, "a", &First).await.unwrap();
+    let Second = Write("correct", 1, "# Correction\nPort 8643\n");
+    let SecondVersion = Store.WriteSource(&Space, "a", &Second).await.unwrap();
+    assert_eq!(SecondVersion.Source.Revision, 2);
+    assert_eq!(FirstVersion.Source.Epoch, SecondVersion.Source.Epoch);
+    drop(Store);
+    let Store = Store::Open(Dir.path()).await.unwrap();
     assert_eq!(
-        store.writeSource(&space, "a", &first).await.unwrap(),
-        firstVersion
+        Store.WriteSource(&Space, "a", &First).await.unwrap(),
+        FirstVersion
     );
     assert_eq!(
-        store
-            .readSource(&space, "a", &firstVersion.source)
+        Store
+            .ReadSource(&Space, "a", &FirstVersion.Source)
             .await
             .unwrap()
             .unwrap()
-            .content,
-        first.content
+            .Content,
+        First.Content
     );
     assert_eq!(
-        store
-            .readSource(&space, "a", &secondVersion.source)
+        Store
+            .ReadSource(&Space, "a", &SecondVersion.Source)
             .await
             .unwrap()
             .unwrap()
-            .content,
-        second.content
+            .Content,
+        Second.Content
     );
     assert_eq!(
-        store.sourceHead(&space, "a", "source-a").await.unwrap(),
-        Some(secondVersion.clone())
+        Store.SourceHead(&Space, "a", "source-a").await.unwrap(),
+        Some(SecondVersion.clone())
     );
-    let backup = dir.path().join("backup");
-    store.backup(&backup).await.unwrap();
-    let restoredPath = dir.path().join("restored");
-    Store::restore(&backup, &restoredPath).await.unwrap();
-    let restored = Store::open(&restoredPath).await.unwrap();
+    let Backup = Dir.path().join("backup");
+    Store.Backup(&Backup).await.unwrap();
+    let RestoredPath = Dir.path().join("restored");
+    Store::Restore(&Backup, &RestoredPath).await.unwrap();
+    let Restored = Store::Open(&RestoredPath).await.unwrap();
     assert_eq!(
-        restored.writeSource(&space, "a", &first).await.unwrap(),
-        firstVersion
+        Restored.WriteSource(&Space, "a", &First).await.unwrap(),
+        FirstVersion
     );
     assert_eq!(
-        restored
-            .readSource(&space, "a", &secondVersion.source)
+        Restored
+            .ReadSource(&Space, "a", &SecondVersion.Source)
             .await
             .unwrap()
             .unwrap()
-            .content,
-        second.content
+            .Content,
+        Second.Content
     );
 }
 
 #[tokio::test]
-async fn reusedOperationKeyChecksContentProvenanceAndMutationKind() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let space = space();
-    let input = write("op", 0, "same");
-    store.writeSource(&space, "a", &input).await.unwrap();
-    for changed in [
-        write("op", 0, "different"),
+async fn ReusedOperationKeyChecksContentProvenanceAndMutationKind() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Space = Space();
+    let Input = Write("op", 0, "same");
+    Store.WriteSource(&Space, "a", &Input).await.unwrap();
+    for Changed in [
+        Write("op", 0, "different"),
         MemorySourceWrite {
-            actor: MemorySourceActor::Assistant,
-            ..input.clone()
+            Actor: MemorySourceActor::Assistant,
+            ..Input.clone()
         },
         MemorySourceWrite {
-            provenance: MemorySourceProvenance {
-                web: None,
-                execution: None,
-                recordId: "other-file".into(),
-                ..input.provenance.clone()
+            Provenance: MemorySourceProvenance {
+                Web: None,
+                Execution: None,
+                RecordId: "other-file".into(),
+                ..Input.Provenance.clone()
             },
-            ..input.clone()
+            ..Input.clone()
         },
     ] {
         assert_eq!(
-            store
-                .writeSource(&space, "a", &changed)
+            Store
+                .WriteSource(&Space, "a", &Changed)
                 .await
                 .unwrap_err()
-                .code,
-            "memory.receiptConflict"
+                .Code,
+            "Memory.ReceiptConflict"
         );
     }
-    let mut delete = delete(1);
-    delete.operationId = "op".into();
+    let mut Delete = Delete(1);
+    Delete.OperationId = "op".into();
     assert_eq!(
-        store
-            .deleteSource(&space, "a", &delete)
+        Store
+            .DeleteSource(&Space, "a", &Delete)
             .await
             .unwrap_err()
-            .code,
-        "memory.receiptConflict"
+            .Code,
+        "Memory.ReceiptConflict"
     );
     assert_eq!(
-        store
-            .writeSource(&space, "a", &write("new", 0, "stale"))
+        Store
+            .WriteSource(&Space, "a", &Write("new", 0, "stale"))
             .await
             .unwrap_err()
-            .code,
-        "memory.revisionConflict"
+            .Code,
+        "Memory.RevisionConflict"
     );
 }
 
 #[tokio::test]
-async fn deletionFencesAllOldVersionsEvenAfterRecreationAndReceiptRetry() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let space = space();
-    let input = write("first", 0, "private original");
-    let first = store.writeSource(&space, "a", &input).await.unwrap();
-    let second = store
-        .writeSource(&space, "a", &write("second", 1, "corrected"))
+async fn DeletionFencesAllOldVersionsEvenAfterRecreationAndReceiptRetry() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Space = Space();
+    let Input = Write("First", 0, "private original");
+    let First = Store.WriteSource(&Space, "a", &Input).await.unwrap();
+    let Second = Store
+        .WriteSource(&Space, "a", &Write("Second", 1, "corrected"))
         .await
         .unwrap();
-    let deleted = store.deleteSource(&space, "a", &delete(2)).await.unwrap();
-    assert_eq!(deleted.source.revision, 3);
-    assert_eq!(deleted.source.epoch, 2);
-    assert_eq!(deleted.state, MemorySourceState::Deleted);
+    let Deleted = Store.DeleteSource(&Space, "a", &Delete(2)).await.unwrap();
+    assert_eq!(Deleted.Source.Revision, 3);
+    assert_eq!(Deleted.Source.Epoch, 2);
+    assert_eq!(Deleted.State, MemorySourceState::Deleted);
     assert_eq!(
-        store.deleteSource(&space, "a", &delete(2)).await.unwrap(),
-        deleted
+        Store.DeleteSource(&Space, "a", &Delete(2)).await.unwrap(),
+        Deleted
     );
-    assert_eq!(store.writeSource(&space, "a", &input).await.unwrap(), first);
+    assert_eq!(Store.WriteSource(&Space, "a", &Input).await.unwrap(), First);
     assert!(
-        store
-            .readSource(&space, "a", &first.source)
+        Store
+            .ReadSource(&Space, "a", &First.Source)
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        store
-            .readSource(&space, "a", &second.source)
+        Store
+            .ReadSource(&Space, "a", &Second.Source)
             .await
             .unwrap()
             .is_none()
     );
-    let recreated = store
-        .writeSource(&space, "a", &write("third", 3, "new original"))
+    let Recreated = Store
+        .WriteSource(&Space, "a", &Write("third", 3, "new original"))
         .await
         .unwrap();
-    assert_eq!(recreated.source.revision, 4);
-    assert_eq!(recreated.source.epoch, 2);
+    assert_eq!(Recreated.Source.Revision, 4);
+    assert_eq!(Recreated.Source.Epoch, 2);
     assert!(
-        store
-            .readSource(&space, "a", &first.source)
+        Store
+            .ReadSource(&Space, "a", &First.Source)
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        store
-            .readSource(&space, "a", &deleted.source)
+        Store
+            .ReadSource(&Space, "a", &Deleted.Source)
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        store
-            .readSource(&space, "a", &recreated.source)
+        Store
+            .ReadSource(&Space, "a", &Recreated.Source)
             .await
             .unwrap()
             .is_some()
@@ -205,68 +205,68 @@ async fn deletionFencesAllOldVersionsEvenAfterRecreationAndReceiptRetry() {
 }
 
 #[tokio::test]
-async fn authoritativeIdentityAndWorkspaceIsolateEqualNamesAndOperationIds() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let space = space();
-    let firstVersion = store
-        .writeSource(&space, "a", &write("op", 0, "host A"))
+async fn AuthoritativeIdentityAndWorkspaceIsolateEqualNamesAndOperationIds() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Space = Space();
+    let FirstVersion = Store
+        .WriteSource(&Space, "a", &Write("op", 0, "host A"))
         .await
         .unwrap();
-    let mut other = space.clone();
-    other.identity.authority = "host-b".into();
-    let secondVersion = store
-        .writeSource(&other, "a", &write("op", 0, "host B"))
+    let mut Other = Space.clone();
+    Other.Identity.Authority = "host-b".into();
+    let SecondVersion = Store
+        .WriteSource(&Other, "a", &Write("op", 0, "host B"))
         .await
         .unwrap();
-    assert_eq!(secondVersion.source.revision, 1);
+    assert_eq!(SecondVersion.Source.Revision, 1);
     assert_eq!(
-        store
-            .readSource(&other, "a", &firstVersion.source)
+        Store
+            .ReadSource(&Other, "a", &FirstVersion.Source)
             .await
             .unwrap_err()
-            .code,
-        "memory.workspace"
+            .Code,
+        "Memory.Workspace"
     );
     assert_eq!(
-        store
-            .readSource(&space, "b", &firstVersion.source)
+        Store
+            .ReadSource(&Space, "b", &FirstVersion.Source)
             .await
             .unwrap_err()
-            .code,
-        "memory.workspace"
+            .Code,
+        "Memory.Workspace"
     );
     assert_eq!(
-        store
-            .writeSource(&space, "b", &write("bad", 1, "no"))
+        Store
+            .WriteSource(&Space, "b", &Write("bad", 1, "no"))
             .await
             .unwrap_err()
-            .code,
-        "memory.workspace"
+            .Code,
+        "Memory.Workspace"
     );
     assert_eq!(
-        store
-            .deleteSource(&space, "b", &delete(1))
+        Store
+            .DeleteSource(&Space, "b", &Delete(1))
             .await
             .unwrap_err()
-            .code,
-        "memory.workspace"
+            .Code,
+        "Memory.Workspace"
     );
     assert_eq!(
-        store
-            .sourceHead(&space, "b", "source-a")
+        Store
+            .SourceHead(&Space, "b", "source-a")
             .await
             .unwrap_err()
-            .code,
-        "memory.workspace"
+            .Code,
+        "Memory.Workspace"
     );
-    other.identity = MemorySpaceIdentity {
-        authority: "host-a".into(),
-        spaceId: "project-b".into(),
+    Other.Identity = MemorySpaceIdentity {
+        Authority: "host-a".into(),
+        SpaceId: "project-b".into(),
     };
     assert!(
-        store
-            .sourceHead(&other, "a", "source-a")
+        Store
+            .SourceHead(&Other, "a", "source-a")
             .await
             .unwrap()
             .is_none()
@@ -274,128 +274,128 @@ async fn authoritativeIdentityAndWorkspaceIsolateEqualNamesAndOperationIds() {
 }
 
 #[tokio::test]
-async fn quotasCountUtf8AndRetainedVersionsWithoutPreventingDeletion() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let mut space = space();
-    space.maxSourceBytes = 3;
-    space.maxTotalBytes = 6;
-    let first = store
-        .writeSource(&space, "a", &write("first", 0, "星"))
+async fn QuotasCountUtf8AndRetainedVersionsWithoutPreventingDeletion() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let mut Space = Space();
+    Space.MaxSourceBytes = 3;
+    Space.MaxTotalBytes = 6;
+    let First = Store
+        .WriteSource(&Space, "a", &Write("First", 0, "星"))
         .await
         .unwrap();
-    assert_eq!(first.bytes, 3);
+    assert_eq!(First.Bytes, 3);
     assert_eq!(
-        store
-            .writeSource(&space, "a", &write("too-big", 1, "星月"))
+        Store
+            .WriteSource(&Space, "a", &Write("too-big", 1, "星月"))
             .await
             .unwrap_err()
-            .code,
-        "memory.quota"
+            .Code,
+        "Memory.Quota"
     );
-    store
-        .writeSource(&space, "a", &write("second", 1, "月"))
+    Store
+        .WriteSource(&Space, "a", &Write("Second", 1, "月"))
         .await
         .unwrap();
     assert_eq!(
-        store
-            .writeSource(&space, "a", &write("full", 2, "a"))
+        Store
+            .WriteSource(&Space, "a", &Write("Full", 2, "a"))
             .await
             .unwrap_err()
-            .code,
-        "memory.quota"
+            .Code,
+        "Memory.Quota"
     );
-    store.deleteSource(&space, "a", &delete(2)).await.unwrap();
+    Store.DeleteSource(&Space, "a", &Delete(2)).await.unwrap();
     assert!(
-        store
-            .readSource(&space, "a", &first.source)
+        Store
+            .ReadSource(&Space, "a", &First.Source)
             .await
             .unwrap()
             .is_none()
     );
-    space.maxVersions = 1;
+    Space.MaxVersions = 1;
     assert_eq!(
-        store
-            .writeSource(&space, "a", &write("full-count", 3, ""))
+        Store
+            .WriteSource(&Space, "a", &Write("full-count", 3, ""))
             .await
             .unwrap_err()
-            .code,
-        "memory.quota"
+            .Code,
+        "Memory.Quota"
     );
 }
 
 #[tokio::test]
-async fn onlyOneConcurrentExpectedRevisionCanCommit() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let space = space();
-    let firstWrite = write("a", 0, "A");
-    let secondWrite = write("b", 0, "B");
-    let (firstResult, secondResult) = tokio::join!(
-        store.writeSource(&space, "a", &firstWrite),
-        store.writeSource(&space, "a", &secondWrite)
+async fn OnlyOneConcurrentExpectedRevisionCanCommit() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Space = Space();
+    let FirstWrite = Write("a", 0, "A");
+    let SecondWrite = Write("b", 0, "B");
+    let (FirstResult, SecondResult) = tokio::join!(
+        Store.WriteSource(&Space, "a", &FirstWrite),
+        Store.WriteSource(&Space, "a", &SecondWrite)
     );
-    assert_ne!(firstResult.is_ok(), secondResult.is_ok());
+    assert_ne!(FirstResult.is_ok(), SecondResult.is_ok());
     assert_eq!(
-        firstResult.err().or(secondResult.err()).unwrap().code,
-        "memory.revisionConflict"
+        FirstResult.err().or(SecondResult.err()).unwrap().Code,
+        "Memory.RevisionConflict"
     );
     assert_eq!(
-        store
-            .sourceHead(&space, "a", "source-a")
+        Store
+            .SourceHead(&Space, "a", "source-a")
             .await
             .unwrap()
             .unwrap()
-            .source
-            .revision,
+            .Source
+            .Revision,
         1
     );
 }
 
 #[tokio::test]
-async fn citationChecksDigestExactIdentityUtf8AndOrderedRanges() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let space = space();
-    let version = store
-        .writeSource(&space, "a", &write("first", 0, "星月abc"))
+async fn CitationChecksDigestExactIdentityUtf8AndOrderedRanges() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Space = Space();
+    let Version = Store
+        .WriteSource(&Space, "a", &Write("First", 0, "星月abc"))
         .await
         .unwrap();
-    let doc = store
-        .readSource(&space, "a", &version.source)
+    let Doc = Store
+        .ReadSource(&Space, "a", &Version.Source)
         .await
         .unwrap()
         .unwrap();
-    let citation = MemorySourceCitation {
-        source: version.source.clone(),
-        range: MemorySourceRange { start: 0, end: 6 },
-        chunkId: None,
+    let Citation = MemorySourceCitation {
+        Source: Version.Source.clone(),
+        Range: MemorySourceRange { Start: 0, End: 6 },
+        ChunkId: None,
     };
-    assert_eq!(citationText(&doc, &citation).unwrap(), "星月");
-    for (start, end) in [(1, 6), (0, 4), (6, 3), (0, 99), (3, 3)] {
+    assert_eq!(CitationText(&Doc, &Citation).unwrap(), "星月");
+    for (Start, End) in [(1, 6), (0, 4), (6, 3), (0, 99), (3, 3)] {
         assert!(
-            citationText(
-                &doc,
+            CitationText(
+                &Doc,
                 &MemorySourceCitation {
-                    range: MemorySourceRange { start, end },
-                    ..citation.clone()
+                    Range: MemorySourceRange { Start, End },
+                    ..Citation.clone()
                 }
             )
             .is_err()
         );
     }
-    let mut forged = citation.clone();
-    forged.source.digest = digest(b"fake");
-    assert!(citationText(&doc, &forged).is_err());
+    let mut Forged = Citation.clone();
+    Forged.Source.Digest = Digest(b"fake");
+    assert!(CitationText(&Doc, &Forged).is_err());
     assert_eq!(
-        store
-            .readSource(&space, "a", &forged.source)
+        Store
+            .ReadSource(&Space, "a", &Forged.Source)
             .await
             .unwrap_err()
-            .code,
-        "memory.sourceInvalid"
+            .Code,
+        "Memory.SourceInvalid"
     );
-    let mut corrupt = doc.clone();
-    corrupt.content = "changed".into();
-    assert!(citationText(&corrupt, &citation).is_err());
+    let mut Corrupt = Doc.clone();
+    Corrupt.Content = "changed".into();
+    assert!(CitationText(&Corrupt, &Citation).is_err());
 }

@@ -1,8 +1,8 @@
 //! Retrieval borrows the original sampling liability; it never issues a send marker.
 use super::*;
 use ArmillaryCore::Gateway::Operations::{
-    DEADLINE_ELAPSED, OWNER_CANCELLED, RemoteOperationRequest, RemoteOperationResult,
-    RemoteTermination, remoteTerminalCode,
+    DeadlineElapsed, OwnerCancelledReason, RemoteOperationRequest, RemoteOperationResult,
+    RemoteTerminalCode, RemoteTermination,
 };
 use std::sync::{Mutex, atomic::Ordering};
 
@@ -10,34 +10,34 @@ use std::sync::{Mutex, atomic::Ordering};
 struct DeferredEvents(Mutex<(usize, Vec<(String, Value)>)>);
 #[async_trait]
 impl EventSink for DeferredEvents {
-    async fn emit(&self, kind: &str, value: Value) -> Result<()> {
-        let size = kind.len()
-            + serde_json::to_vec(&value)
-                .map_err(|_| invalid("Invalid native event"))?
+    async fn Emit(&self, Kind: &str, Value: Value) -> Result<()> {
+        let Size = Kind.len()
+            + serde_json::to_vec(&Value)
+                .map_err(|_| Invalid("Invalid native event"))?
                 .len();
-        let mut events = self
+        let mut Events = self
             .0
             .lock()
-            .map_err(|_| invalid("Native event buffer unavailable"))?;
-        if size > ArmillaryCore::Limits::NATIVE_STREAM_BYTES - events.0 {
-            return Err(Fault::new(
-                "model.nativeLimit",
+            .map_err(|_| Invalid("Native event buffer unavailable"))?;
+        if Size > ArmillaryCore::Limits::NativeStreamBytes - Events.0 {
+            return Err(Fault::New(
+                "Model.NativeLimit",
                 "Remote result events exceed their byte bound",
             ));
         }
-        events.0 += size;
-        events.1.push((kind.into(), value));
+        Events.0 += Size;
+        Events.1.push((Kind.into(), Value));
         Ok(())
     }
 }
 impl DeferredEvents {
-    async fn publish(self, downstream: &dyn EventSink) -> Result<()> {
-        let (_, events) = self
+    async fn Publish(self, Downstream: &dyn EventSink) -> Result<()> {
+        let (_, Events) = self
             .0
             .into_inner()
-            .map_err(|_| invalid("Native event buffer unavailable"))?;
-        for (kind, value) in events {
-            downstream.emit(&kind, value).await?;
+            .map_err(|_| Invalid("Native event buffer unavailable"))?;
+        for (Kind, Value) in Events {
+            Downstream.Emit(&Kind, Value).await?;
         }
         Ok(())
     }
@@ -46,168 +46,168 @@ impl PreparedModel {
     /// One bounded lookup of the existing operation. None means it is still pending.
     /// The caller retains its journal lease and schedules the next lookup; no retry
     /// path here can measure, reserve another sample, or create a provider response.
-    pub async fn retrieveOperation(
+    pub async fn RetrieveOperation(
         &self,
-        ledger: Arc<dyn GatewayLedger>,
-        id: &str,
-        authority: &DispatchAuthority,
-        events: &dyn EventSink,
+        Ledger: Arc<dyn GatewayLedger>,
+        Id: &str,
+        Authority: &DispatchAuthority,
+        Events: &dyn EventSink,
     ) -> Result<Option<ModelOutcome>> {
-        self.recheck()?;
-        let attempt = ledger.gatewayAttempt(id).await?;
-        let call = ledger.gatewayCall(&attempt.callId).await?;
-        if self.target.profile.as_deref() != Some("background")
-            || attempt.decision.target != self.target
-            || attempt.effectiveRequestDigest.as_deref() != Some(&self.check.digest)
-            || call.spec.intent.requestDigest != self.inputDigest
+        self.Recheck()?;
+        let Attempt = Ledger.GatewayAttempt(Id).await?;
+        let Call = Ledger.GatewayCall(&Attempt.CallId).await?;
+        if self.Target.Profile.as_deref() != Some("Background")
+            || Attempt.Decision.Target != self.Target
+            || Attempt.EffectiveRequestDigest.as_deref() != Some(&self.Check.Digest)
+            || Call.Spec.Intent.RequestDigest != self.InputDigest
             || !matches!(
-                call.spec.intent.purpose,
+                Call.Spec.Intent.Purpose,
                 GatewayPurpose::Generate | GatewayPurpose::Summarize
             )
-            || self.originalRequest.as_ref() != Some(&ledger.gatewayOperationRequest(id).await?)
+            || self.OriginalRequest.as_ref() != Some(&Ledger.GatewayOperationRequest(Id).await?)
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Remote lookup differs from the original frozen request",
             ));
         }
-        let access = ledger.authorizeGatewayOperation(id, authority).await?;
-        let deadline = access.deadlineUnixMs;
-        let operation = async {
-            let permit = self
-                .backend
-                .scheduler()
-                .acquireBounded(
-                    &self.scope.inference().instance.resourceGroup,
-                    self.scope.inference().instance.maxConcurrency,
-                    self.policy.maxQueued,
-                    self.policy.maxQueueMs,
-                    &self.scope.inference().control.cancel,
+        let Access = Ledger.AuthorizeGatewayOperation(Id, Authority).await?;
+        let Deadline = Access.DeadlineUnixMs;
+        let Operation = async {
+            let Permit = self
+                .Backend
+                .Scheduler()
+                .AcquireBounded(
+                    &self.Scope.Inference().Instance.ResourceGroup,
+                    self.Scope.Inference().Instance.MaxConcurrency,
+                    self.Policy.MaxQueued,
+                    self.Policy.MaxQueueMs,
+                    &self.Scope.Inference().Control.Cancel,
                 )
                 .await?;
             // Recheck after a possibly long resource wait. Authorization never uses
             // the historical worker epoch stored at original request creation.
-            let access = ledger.authorizeGatewayOperation(id, authority).await?;
-            self.recheck()?;
-            let grant = DispatchGrant {
-                ledger: ledger.clone(),
-                attempt,
-                permit,
-                digest: self.check.digest.clone(),
-                inputDigest: self.inputDigest.clone(),
-                scope: scope(Some(self.scope.owner())),
-                purpose: call.spec.intent.purpose,
+            let Access = Ledger.AuthorizeGatewayOperation(Id, Authority).await?;
+            self.Recheck()?;
+            let Grant = DispatchGrant {
+                Ledger: Ledger.clone(),
+                Attempt,
+                Permit,
+                Digest: self.Check.Digest.clone(),
+                InputDigest: self.InputDigest.clone(),
+                Scope: Scope(Some(self.Scope.Owner())),
+                Purpose: Call.Spec.Intent.Purpose,
             };
-            let buffered = DeferredEvents::default();
-            let sink = StreamEvents {
-                grant: &grant,
-                downstream: &buffered,
-                started: tokio::sync::OnceCell::new(),
-                usage: Mutex::new(None),
+            let Buffered = DeferredEvents::default();
+            let Sink = StreamEvents {
+                Grant: &Grant,
+                Downstream: &Buffered,
+                Started: tokio::sync::OnceCell::new(),
+                Usage: Mutex::new(None),
             };
-            let result = self
-                .backend
-                .retrieveOperationGranted(
-                    &grant.permit,
+            let Result = self
+                .Backend
+                .RetrieveOperationGranted(
+                    &Grant.Permit,
                     RemoteOperationRequest {
-                        context: self.remoteSession()?,
-                        operation: &access.operation.operation,
-                        tools: &self.tools,
-                        remainingTokens: self.check.outputTokens,
+                        Context: self.RemoteSession()?,
+                        Operation: &Access.Operation.Operation,
+                        Tools: &self.Tools,
+                        RemainingTokens: self.Check.OutputTokens,
                     },
-                    &sink,
+                    &Sink,
                 )
                 .await?;
-            match result {
-                RemoteOperationResult::Pending { operation, .. } => {
-                    ledger
-                        .checkpointGatewayOperation(id, &operation, now())
+            match Result {
+                RemoteOperationResult::Pending { Operation, .. } => {
+                    Ledger
+                        .CheckpointGatewayOperation(Id, &Operation, Now())
                         .await?;
-                    ledger.authorizeGatewayOperation(id, authority).await?;
+                    Ledger.AuthorizeGatewayOperation(Id, Authority).await?;
                     Ok(None)
                 }
                 RemoteOperationResult::Terminated {
-                    origin,
-                    remoteId,
-                    state,
-                    response,
-                    usage,
+                    Origin,
+                    RemoteId,
+                    State,
+                    Response,
+                    Usage,
                 } => {
-                    ledger
-                        .terminateGatewayOperation(
-                            id,
+                    Ledger
+                        .TerminateGatewayOperation(
+                            Id,
                             &RemoteTermination {
-                                origin,
-                                remoteId,
-                                state: state.clone(),
-                                response,
-                                usage,
+                                Origin,
+                                RemoteId,
+                                State: State.clone(),
+                                Response,
+                                Usage,
                             },
-                            now(),
+                            Now(),
                         )
                         .await?;
-                    Err(Fault::new(
-                        remoteTerminalCode(&state)?,
+                    Err(Fault::New(
+                        RemoteTerminalCode(&State)?,
                         "Remote inference terminated without an executable result",
                     ))
                 }
-                RemoteOperationResult::Completed(completion) => {
-                    let output: ModelOutcome = completion.output.into();
-                    output.validate(&self.scope.inference(), self.check.outputTokens)?;
-                    let response =
-                        grant.response(output.receipt(), completion.receipt.usage.clone())?;
-                    if let Err(error) = ledger.acceptGatewayOperation(&response, authority).await {
+                RemoteOperationResult::Completed(Completion) => {
+                    let Output: ModelOutcome = Completion.Output.into();
+                    Output.Validate(&self.Scope.Inference(), self.Check.OutputTokens)?;
+                    let Response =
+                        Grant.Response(Output.Receipt(), Completion.Receipt.Usage.clone())?;
+                    if let Err(Error) = Ledger.AcceptGatewayOperation(&Response, Authority).await {
                         // Only a real cancellation/deadline permits cost-only use;
                         // an expired worker lease leaves the result for its successor.
-                        if matches!(error.code.as_str(), "run.cancelled" | "budget.timeout") {
-                            ledger
-                                .cancelGatewayOperation(
-                                    id,
-                                    if error.code == "budget.timeout" {
-                                        DEADLINE_ELAPSED
+                        if matches!(Error.Code.as_str(), "Run.Cancelled" | "Budget.Timeout") {
+                            Ledger
+                                .CancelGatewayOperation(
+                                    Id,
+                                    if Error.Code == "Budget.Timeout" {
+                                        DeadlineElapsed
                                     } else {
-                                        OWNER_CANCELLED
+                                        OwnerCancelledReason
                                     },
-                                    now(),
+                                    Now(),
                                 )
                                 .await?;
-                            ledger
-                                .terminateGatewayOperation(id, &completion.receipt, now())
+                            Ledger
+                                .TerminateGatewayOperation(Id, &Completion.Receipt, Now())
                                 .await?;
                         }
-                        return Err(error);
+                        return Err(Error);
                     }
-                    buffered.publish(events).await?;
-                    Ok(Some(output))
+                    Buffered.Publish(Events).await?;
+                    Ok(Some(Output))
                 }
             }
         };
-        let result = tokio::time::timeout(
-            std::time::Duration::from_millis(deadline.saturating_sub(now())),
-            operation,
+        let Result = tokio::time::timeout(
+            std::time::Duration::from_millis(Deadline.saturating_sub(Now())),
+            Operation,
         )
         .await;
-        match result {
-            Ok(Err(error))
-                if error.code == "run.cancelled"
+        match Result {
+            Ok(Err(Error))
+                if Error.Code == "Run.Cancelled"
                     && !self
-                        .scope
-                        .inference()
-                        .control
-                        .stopping
+                        .Scope
+                        .Inference()
+                        .Control
+                        .Stopping
                         .load(Ordering::SeqCst) =>
             {
-                ledger
-                    .cancelGatewayOperation(id, OWNER_CANCELLED, now())
+                Ledger
+                    .CancelGatewayOperation(Id, OwnerCancelledReason, Now())
                     .await?;
-                Err(error)
+                Err(Error)
             }
-            Ok(value) => value,
+            Ok(Value) => Value,
             Err(_) => {
-                ledger
-                    .cancelGatewayOperation(id, DEADLINE_ELAPSED, now())
+                Ledger
+                    .CancelGatewayOperation(Id, DeadlineElapsed, Now())
                     .await?;
-                Err(Fault::new(
-                    "budget.timeout",
+                Err(Fault::New(
+                    "Budget.Timeout",
                     "Original remote inference deadline expired",
                 ))
             }

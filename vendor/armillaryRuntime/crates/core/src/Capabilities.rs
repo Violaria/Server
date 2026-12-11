@@ -2,211 +2,206 @@
 use crate::*;
 
 pub struct CapabilityOutput {
-    pub data: Value,
-    pub summary: Value,
-    pub usage: Value,
-    pub artifacts: Vec<ArtifactRef>,
+    pub Data: Value,
+    pub Summary: Value,
+    pub Usage: Value,
+    pub Artifacts: Vec<ArtifactRef>,
 }
 
 /// Preserves provider-reported usage before fetching an expiring media object.
 #[async_trait]
 pub trait CapabilityUsageSink: Send + Sync {
-    async fn observe(&self, usage: &GatewayUsage) -> Result<()>;
+    async fn Observe(&self, Usage: &GatewayUsage) -> Result<()>;
 }
 
 /// Provider-created media tasks. Only submit may start a billable operation.
 #[async_trait]
 pub trait RemoteCapabilityDriver: Send + Sync {
-    async fn submit(
+    async fn Submit(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        input: &Value,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        Input: &Value,
     ) -> Result<String>;
-    async fn retrieve(
+    async fn Retrieve(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
-        remoteId: &str,
-        usage: &dyn CapabilityUsageSink,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
+        RemoteId: &str,
+        Usage: &dyn CapabilityUsageSink,
     ) -> Result<CapabilityOutput>;
-    async fn cancel(&self, binding: &ResolvedCapability, remoteId: &str) -> Result<()>;
+    async fn Cancel(&self, Binding: &ResolvedCapability, RemoteId: &str) -> Result<()>;
 }
 
 #[async_trait]
 pub trait CapabilityDriver: Send + Sync {
-    fn manifest(&self) -> DriverManifest;
-    fn implementationDigest(&self) -> String;
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()>;
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value>;
-    fn validate(&self, binding: &ResolvedCapability) -> Result<()>;
+    fn Manifest(&self) -> DriverManifest;
+    fn ImplementationDigest(&self) -> String;
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()>;
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value>;
+    fn Validate(&self, Binding: &ResolvedCapability) -> Result<()>;
     /// Pure native request validation. Existing extensions opt into governed
     /// dispatch explicitly instead of silently skipping request admission.
-    fn preflight(&self, _binding: &ResolvedCapability, _input: &Value) -> Result<String> {
-        Err(Fault::new(
-            "capability.preflightUnsupported",
+    fn Preflight(&self, _Binding: &ResolvedCapability, _Input: &Value) -> Result<String> {
+        Err(Fault::New(
+            "Capability.PreflightUnsupported",
             "Driver has not implemented native request preflight",
         ))
     }
     /// Resolves scoped input references before accepting a native call.
-    async fn validateSessionInput(
+    async fn ValidateSessionInput(
         &self,
-        _context: Option<&SessionContext>,
-        _input: &Value,
+        _Context: Option<&SessionContext>,
+        _Input: &Value,
     ) -> Result<()> {
         Ok(())
     }
     /// Adapter-owned normalization; unknown provider fields remain raw evidence.
-    fn nativeUsage(&self, usage: &Value) -> GatewayUsage {
-        Gateway::Accounting::opaqueUsage(usage)
+    fn NativeUsage(&self, Usage: &Value) -> GatewayUsage {
+        Gateway::Accounting::OpaqueUsage(Usage)
     }
     /// Conservative bounds for this native request; absence is never zero.
-    fn quotaBounds(
+    fn QuotaBounds(
         &self,
-        _binding: &ResolvedCapability,
-        _input: &Value,
+        _Binding: &ResolvedCapability,
+        _Input: &Value,
     ) -> Result<Vec<Gateway::Ledger::QuotaBound>> {
         Ok(vec![])
     }
     /// The largest token and request use of this native request, for cost quotas;
     /// absence refuses a call on an instance with a cost quota.
-    fn costBound(
+    fn CostBound(
         &self,
-        _binding: &ResolvedCapability,
-        _input: &Value,
+        _Binding: &ResolvedCapability,
+        _Input: &Value,
     ) -> Result<Option<Gateway::Ledger::CostBound>> {
         Ok(None)
     }
-    fn probeQuotaBounds(
+    fn ProbeQuotaBounds(
         &self,
-        _instance: &BackendInstance,
+        _Instance: &BackendInstance,
     ) -> Result<Vec<Gateway::Ledger::QuotaBound>> {
         Ok(vec![])
     }
-    fn probeUsage(&self, _instance: &BackendInstance) -> GatewayUsage {
+    fn ProbeUsage(&self, _Instance: &BackendInstance) -> GatewayUsage {
         GatewayUsage {
-            quantities: vec![],
-            raw: None,
+            Quantities: vec![],
+            Raw: None,
         }
     }
-    fn remote(&self) -> Option<&dyn RemoteCapabilityDriver> {
+    fn Remote(&self) -> Option<&dyn RemoteCapabilityDriver> {
         None
     }
-    fn jobOnly(&self) -> bool {
+    fn JobOnly(&self) -> bool {
         false
     }
-    fn supportsService(&self) -> bool {
+    fn SupportsService(&self) -> bool {
         false
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput>;
     /// Host-owned maintenance uses the same driver without manufacturing a
     /// Session. Extensions opt in explicitly; session-only drivers remain valid.
-    async fn invokeService(
+    async fn InvokeService(
         &self,
-        _cancel: &CancellationToken,
-        _binding: &ResolvedCapability,
-        _workId: &str,
-        _input: &Value,
+        _Cancel: &CancellationToken,
+        _Binding: &ResolvedCapability,
+        _WorkId: &str,
+        _Input: &Value,
     ) -> Result<CapabilityOutput> {
-        Err(Fault::new(
-            "capability.serviceUnsupported",
+        Err(Fault::New(
+            "Capability.ServiceUnsupported",
             "Driver does not support Host-owned capability work",
         ))
     }
 }
 
-/// Expose concrete root properties for tool parsers while validating each pair.
-pub fn taggedInputSchema(tag: &str, payload: &str, entries: &BTreeMap<String, Value>) -> Value {
-    let schemas: Vec<_> = entries.values().cloned().collect();
-    let input = if schemas.len() == 1 {
-        schemas[0].clone()
-    } else {
-        let mut union = json!({"anyOf":schemas});
-        if !schemas.is_empty() && schemas.iter().all(|schema| schema["type"] == "object") {
-            let mut properties = serde_json::Map::new();
-            for schema in &schemas {
-                if let Some(fields) = schema["properties"].as_object() {
-                    for (name, value) in fields {
-                        properties
-                            .entry(name.clone())
-                            .or_insert_with(|| value.clone());
-                    }
-                }
-            }
-            union["type"] = json!("object");
-            union["properties"] = json!(properties);
-        }
-        union
-    };
-    json!({"type":"object","properties":{tag:{"type":"string","enum":entries.keys().collect::<Vec<_>>()},payload:input},"required":[tag,payload],"additionalProperties":false,"oneOf":entries.iter().map(|(name,schema)|json!({"type":"object","properties":{tag:{"const":name},payload:schema},"required":[tag,payload],"additionalProperties":false})).collect::<Vec<_>>()})
-}
-
-/// A tagged union whose display properties admit every branch: a property the
-/// branches type differently is shown as the alternatives, never as the first.
-pub fn unionTaggedInputSchema(
-    tag: &str,
-    payload: &str,
-    entries: &BTreeMap<String, Value>,
-) -> Value {
-    let mut union = taggedInputSchema(tag, payload, entries);
-    if let Some(properties) = union["properties"][payload]["properties"].as_object_mut()
-        && entries.len() > 1
-    {
-        for (name, value) in properties {
-            let alternatives: Vec<Value> = entries
-                .values()
-                .map(|schema| {
-                    schema["properties"]
-                        .get(name)
-                        .cloned()
-                        // A capability whose schema omits this property accepts any value for it.
-                        .unwrap_or_else(|| json!({}))
-                })
-                .collect();
-            if alternatives.iter().any(|alternative| alternative != value) {
-                *value = json!({"anyOf": alternatives});
-            }
+/// A tool schema that selects an entry by `tag` and takes the entry's input as
+/// `payload`. Each distinct input schema appears once, as a branch of
+/// `payload` that names the entries using it; the root stays a plain object,
+/// as providers require. The schema does not tie a payload to its tag: the
+/// caller checks the payload against the selected entry's own schema.
+pub fn TaggedInputSchema(Tag: &str, Payload: &str, Entries: &BTreeMap<String, Value>) -> Value {
+    let mut Groups: Vec<(&Value, Vec<&str>)> = Vec::new();
+    for (Name, Schema) in Entries {
+        match Groups.iter_mut().find(|(Known, _)| *Known == Schema) {
+            Some((_, Names)) => Names.push(Name),
+            None => Groups.push((Schema, vec![Name])),
         }
     }
-    union
+    let Input = match Groups.as_slice() {
+        [(Schema, _)] => (*Schema).clone(),
+        _ => json!({"anyOf":Groups
+            .iter()
+            .map(|(Schema, Names)| Described(Schema, &format!("For {Tag} {}.", Names.join(", "))))
+            .collect::<Vec<_>>()}),
+    };
+    json!({"type":"object","properties":{Tag:{"type":"string","enum":Entries.keys().collect::<Vec<_>>()},Payload:Input},"required":[Tag,Payload],"additionalProperties":false})
+}
+
+/// `schema` with `label` before its own description.
+fn Described(Schema: &Value, Label: &str) -> Value {
+    match Schema {
+        Value::Object(Object) => {
+            let mut Object = Object.clone();
+            let Text = match Object.get("description").and_then(Value::as_str) {
+                Some(Own) => format!("{Label} {Own}"),
+                None => Label.to_owned(),
+            };
+            Object.insert("description".into(), json!(Text));
+            Value::Object(Object)
+        }
+        Other => json!({"allOf":[Other],"description":Label}),
+    }
 }
 
 #[cfg(test)]
 mod Tests {
     use super::*;
     #[test]
-    fn overlappingPayloadPropertiesAcceptEveryTaggedBranchAndPreserveOldPins() {
-        let entries = BTreeMap::from([
-            (
-                "capability".into(),
-                json!({"type":"object","properties":{"input":{"type":"object"},"binding":{"type":"string"}},"required":["input","binding"],"additionalProperties":false}),
-            ),
-            (
-                "escapement".into(),
-                json!({"type":"object","properties":{"input":{},"workflow":{"type":"string"}},"required":["input","workflow"],"additionalProperties":false}),
-            ),
+    fn EachDistinctSchemaIsOneBranchNamingItsEntries() {
+        let Image = json!({"type":"object","properties":{"Prompt":{"type":"string"}},"required":["Prompt"],"additionalProperties":false,"description":"An image request."});
+        let Speech = json!({"type":"object","properties":{"Text":{"type":"string"}},"required":["Text"],"additionalProperties":false});
+        let Entries = BTreeMap::from([
+            ("draw".to_owned(), Image.clone()),
+            ("drawGemini".to_owned(), Image.clone()),
+            ("speak".to_owned(), Speech.clone()),
         ]);
-        let new = unionTaggedInputSchema("kind", "input", &entries);
-        let validator = jsonschema::validator_for(&new).unwrap();
-        for input in [json!([1, 2]), json!(3), json!("text"), json!({"items":[]})] {
-            assert!(validator.is_valid(
-                &json!({"kind":"escapement","input":{"workflow":"batch","input":input}})
-            ));
+        let Schema = TaggedInputSchema("Binding", "Input", &Entries);
+        for Key in ["oneOf", "anyOf", "allOf"] {
+            assert!(Schema.get(Key).is_none());
         }
-        assert!(
-            !validator.is_valid(&json!({"kind":"capability","input":{"binding":"x","input":[1]}}))
+        let Branches = Schema["properties"]["Input"]["anyOf"].as_array().unwrap();
+        assert_eq!(Branches.len(), 2);
+        assert_eq!(
+            Branches[0]["description"],
+            "For binding draw, drawGemini. An image request."
         );
-        assert!(
-            !validator.is_valid(&json!({"kind":"escapement","input":{"binding":"x","input":{}}}))
+        assert_eq!(Branches[1]["description"], "For binding speak.");
+        assert_eq!(
+            serde_json::to_string(&Schema)
+                .unwrap()
+                .matches("\"prompt\"")
+                .count(),
+            2,
+            "the property and its required entry, once"
         );
-        assert_ne!(new, taggedInputSchema("kind", "input", &entries));
+        let Validator = jsonschema::validator_for(&Schema).unwrap();
+        assert!(Validator.is_valid(&json!({"Binding":"draw","Input":{"Prompt":"a"}})));
+        assert!(Validator.is_valid(&json!({"Binding":"speak","Input":{"Prompt":"a"}})));
+        assert!(!Validator.is_valid(&json!({"Binding":"sing","Input":{"Text":"a"}})));
+        assert!(!Validator.is_valid(&json!({"Binding":"draw","Input":{"other":1}})));
+        let Single = BTreeMap::from([("speak".to_owned(), Speech.clone())]);
+        assert_eq!(
+            TaggedInputSchema("Binding", "Input", &Single)["properties"]["Input"],
+            Speech
+        );
     }
 }

@@ -4,123 +4,131 @@ use super::*;
 /// the status and whether the request may be repeated.
 pub struct ApiError(pub(crate) Fault);
 impl From<Fault> for ApiError {
-    fn from(value: Fault) -> Self {
-        Self(value)
+    fn from(Value: Fault) -> Self {
+        Self(Value)
     }
 }
 /// Faults of the internal class describe the server's own state. Their text
 /// and parameters go to the server log under `requestId`; the client receives
 /// the code alone.
-pub(crate) fn withholdInternal(mut fault: Fault, requestId: &str) -> Fault {
-    if ClassifyFault(&fault.code) == FaultClass::Internal {
+pub(crate) fn WithholdInternal(mut Fault: Fault, RequestId: &str) -> Fault {
+    if ClassifyFault(&Fault.Code) == FaultClass::Internal {
         eprintln!(
-            "{requestId} {}: {} {}",
-            fault.code, fault.message, fault.params
+            "{RequestId} {}: {} {}",
+            Fault.Code, Fault.Message, Fault.Params
         );
-        fault.message = "The server could not complete the operation".into();
-        *fault.params = json!({});
+        Fault.Message = "The server could not complete the operation".into();
+        *Fault.Params = json!({});
     }
-    fault
+    Fault
 }
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let requestId = id();
-        let fault = withholdInternal(self.0, &requestId);
-        let error = fault.errorInfo(requestId);
-        let status = StatusCode::from_u16(FaultHttpStatus(&error.class))
+        let RequestId = Id();
+        let Fault = WithholdInternal(self.0, &RequestId);
+        let Error = Fault.ErrorInfo(RequestId);
+        let Status = StatusCode::from_u16(FaultHttpStatus(&Error.Class))
             .expect("Protocol fault registry has valid HTTP statuses");
-        (status, Json(json!({"error":error}))).into_response()
+        (Status, Json(json!({"Error":Error}))).into_response()
     }
 }
 
 #[cfg(test)]
 mod Tests {
     use super::*;
-    async fn answer(fault: Fault) -> (u16, Value) {
-        let response = ApiError(fault).into_response();
-        let status = response.status().as_u16();
-        let body = axum::body::to_bytes(response.into_body(), 4096)
+    async fn Answer(Fault: Fault) -> (u16, Value) {
+        let Response = ApiError(Fault).into_response();
+        let Status = Response.status().as_u16();
+        let Body = axum::body::to_bytes(Response.into_body(), 4096)
             .await
             .unwrap();
-        (status, serde_json::from_slice(&body).unwrap())
+        (Status, serde_json::from_slice(&Body).unwrap())
     }
     #[tokio::test]
-    async fn nativeRecipeRejectionsAreDistinctFromUnknownModelTransportResults() {
-        for code in [
-            "model.profileUnsupported",
-            "model.catalogRevision",
-            "model.requestHeader",
-            "model.parameterType",
+    async fn NativeRecipeRejectionsAreDistinctFromUnknownModelTransportResults() {
+        for Code in [
+            "Model.ProfileUnsupported",
+            "Model.CatalogRevision",
+            "Model.RequestHeader",
+            "Model.ParameterType",
         ] {
-            let (status, _) = answer(Fault::new(code, "Invalid local configuration")).await;
-            assert_eq!(status, 400);
+            let (Status, _) = Answer(Fault::New(Code, "Invalid local configuration")).await;
+            assert_eq!(Status, 400);
         }
-        for code in [
-            "model.http",
-            "model.transport",
-            "model.remoteError",
-            "model.idleTimeout",
+        for Code in [
+            "Model.Http",
+            "Model.Transport",
+            "Model.RemoteError",
+            "Model.IdleTimeout",
         ] {
-            let (status, _) = answer(Fault::new(code, "Upstream outcome is uncertain")).await;
-            assert_eq!(status, 502);
+            let (Status, _) = Answer(Fault::New(Code, "Upstream outcome is uncertain")).await;
+            assert_eq!(Status, 502);
         }
-        let (status, _) = answer(Fault::new("storage.db", "Write could not be confirmed")).await;
-        assert_eq!(status, 500);
+        let (Status, _) = Answer(Fault::New("storage.db", "Write could not be confirmed")).await;
+        assert_eq!(Status, 500);
     }
     #[tokio::test]
-    async fn statusClassAndRetryabilityFollowTheRegistryForEveryCode() {
-        for code in [
-            "auth.required",
-            "auth.csrf",
-            "session.notFound",
-            "run.active",
-            "request.tooLarge",
-            "protocol.unsupportedVersion",
-            "server.stopping",
-            "trigger.busy",
-            "request.timeout",
-            "model.http",
-            "request.invalid",
+    async fn StatusClassAndRetryabilityFollowTheRegistryForEveryCode() {
+        for Code in [
+            "Auth.Required",
+            "Auth.Csrf",
+            "Session.NotFound",
+            "Run.Active",
+            "Request.TooLarge",
+            "Protocol.UnsupportedVersion",
+            "Server.Stopping",
+            "Trigger.Busy",
+            "Request.Timeout",
+            "Model.Http",
+            "Request.Invalid",
         ] {
-            let (status, value) = answer(Fault::new(code, "fixture")).await;
-            assert_eq!(status, FaultHttpStatus(&ClassifyFault(code)), "{code}");
-            assert_eq!(value["error"]["class"], json!(ClassifyFault(code)), "{code}");
-            assert_eq!(value["error"]["retryable"], IsFaultRetryable(code), "{code}");
+            let (Status, Value) = Answer(Fault::New(Code, "Fixture")).await;
+            assert_eq!(Status, FaultHttpStatus(&ClassifyFault(Code)), "{Code}");
+            assert_eq!(
+                Value["Error"]["Class"],
+                json!(ClassifyFault(Code)),
+                "{Code}"
+            );
+            assert_eq!(
+                Value["Error"]["Retryable"],
+                IsFaultRetryable(Code),
+                "{Code}"
+            );
         }
-        let (status, value) = answer(Fault::new("server.stopping", "fixture")).await;
-        assert_eq!(status, 503);
-        assert_eq!(value["error"]["retryable"], true);
+        let (Status, Value) = Answer(Fault::New("Server.Stopping", "Fixture")).await;
+        assert_eq!(Status, 503);
+        assert_eq!(Value["Error"]["Retryable"], true);
     }
     #[tokio::test]
-    async fn storageFaultTextStaysOnTheServer() {
-        let fault = Fault::new("storage.db", "unable to open /srv/private/armillary.db")
-            .param("path", json!("/srv/private"));
-        let (status, value) = answer(fault).await;
-        assert_eq!(status, 500);
-        assert_eq!(value["error"]["code"], "storage.db");
-        assert!(!value.to_string().contains("/srv/private"));
-        assert_eq!(value["error"]["params"], json!({}));
+    async fn StorageFaultTextStaysOnTheServer() {
+        let Fault = Fault::New("storage.db", "unable to open /srv/private/armillary.db")
+            .Param("Path", json!("/srv/private"));
+        let (Status, Value) = Answer(Fault).await;
+        assert_eq!(Status, 500);
+        assert_eq!(Value["Error"]["Code"], "storage.db");
+        assert!(!Value.to_string().contains("/srv/private"));
+        assert_eq!(Value["Error"]["Params"], json!({}));
         // The class decides, whatever the code's prefix.
-        for code in [
-            "secret.storage",
-            "server.panic",
-            "artifact.corrupt",
-            "task.join",
+        for Code in [
+            "Secret.Storage",
+            "Server.Panic",
+            "Artifact.Corrupt",
+            "Task.Join",
         ] {
-            assert_eq!(ClassifyFault(code), FaultClass::Internal, "{code}");
-            let (_, value) = answer(Fault::new(code, "private detail")).await;
-            assert_eq!(value["error"]["code"], code);
-            assert!(!value.to_string().contains("private detail"), "{code}");
+            assert_eq!(ClassifyFault(Code), FaultClass::Internal, "{Code}");
+            let (_, Value) = Answer(Fault::New(Code, "private detail")).await;
+            assert_eq!(Value["Error"]["Code"], Code);
+            assert!(!Value.to_string().contains("private detail"), "{Code}");
         }
         // Other faults keep the text their producer wrote.
-        let (_, value) = answer(Fault::new("request.invalid", "field x")).await;
-        assert!(value.to_string().contains("field x"));
+        let (_, Value) = Answer(Fault::New("Request.Invalid", "field x")).await;
+        assert!(Value.to_string().contains("field x"));
     }
     #[tokio::test]
-    async fn privateStorageFailureCannotBeReportedAsADefiniteWriteRejection() {
-        let unavailable = Fault::new("secret.storage", "Credential storage is unavailable");
-        assert_eq!(answer(unavailable).await.0, 500);
-        let changed = Fault::new("secret.revisionConflict", "Changed revision");
-        assert_eq!(answer(changed).await.0, 409);
+    async fn PrivateStorageFailureCannotBeReportedAsADefiniteWriteRejection() {
+        let Unavailable = Fault::New("Secret.Storage", "Credential storage is unavailable");
+        assert_eq!(Answer(Unavailable).await.0, 500);
+        let Changed = Fault::New("Secret.RevisionConflict", "Changed revision");
+        assert_eq!(Answer(Changed).await.0, 409);
     }
 }

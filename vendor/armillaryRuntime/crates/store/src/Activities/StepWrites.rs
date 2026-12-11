@@ -1,331 +1,331 @@
 use super::*;
 #[async_trait]
 impl EventSink for StepJournal {
-    fn executionAuthority(&self) -> Option<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
-        self.inferenceAuthority().ok()
+    fn ExecutionAuthority(&self) -> Option<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
+        self.InferenceAuthority().ok()
     }
-    async fn emit(&self, _kind: &str, _payload: Value) -> Result<()> {
+    async fn Emit(&self, _Kind: &str, _Payload: Value) -> Result<()> {
         Ok(())
     }
 }
 #[async_trait]
 impl Journal for StepJournal {
-    async fn selectorSampling(
+    async fn SelectorSampling(
         &self,
-        parent: &ArmillaryCore::SamplingReservation,
+        Parent: &ArmillaryCore::SamplingReservation,
     ) -> Result<ArmillaryCore::ModelResults::Selectors::SelectorSampling> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        self.guard(&mut transaction).await?;
-        crate::ModelSelectors::Sampling::load(
-            &mut transaction,
-            &self.gatewayAuthority().owner,
-            parent,
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        crate::ModelSelectors::Sampling::Load(
+            &mut Transaction,
+            &self.GatewayAuthority().Owner,
+            Parent,
         )
         .await
     }
-    fn inferenceAuthority(&self) -> Result<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
-        Ok(self.gatewayAuthority())
+    fn InferenceAuthority(&self) -> Result<ArmillaryCore::Gateway::Ledger::DispatchAuthority> {
+        Ok(self.GatewayAuthority())
     }
-    async fn inferenceReservation(
+    async fn InferenceReservation(
         &self,
-        reservation: &ArmillaryCore::SamplingReservation,
+        Reservation: &ArmillaryCore::SamplingReservation,
     ) -> Result<ArmillaryCore::Gateway::Ledger::ExecutionReservation> {
         Ok(
             ArmillaryCore::Gateway::Ledger::ExecutionReservation::Workflow(
                 GatewayWorkflowBudgetRef {
-                    sessionId: self.context.session.sessionId.clone(),
-                    jobId: self.context.workflowId.clone(),
-                    stepId: self.context.stepPath.clone(),
-                    reservationId: reservation.id.clone(),
-                    reservedOutputTokens: reservation.tokens,
+                    SessionId: self.Context.Session.SessionId.clone(),
+                    JobId: self.Context.WorkflowId.clone(),
+                    StepId: self.Context.StepPath.clone(),
+                    ReservationId: Reservation.Id.clone(),
+                    ReservedOutputTokens: Reservation.Tokens,
                 },
             ),
         )
     }
 
-    async fn sourceMemoryContext(&self) -> Result<Option<SourceMemoryContext>> {
-        let session = &self.context.session;
-        if session.snapshot.recipe.sourceMemory.is_none() {
+    async fn SourceMemoryContext(&self) -> Result<Option<SourceMemoryContext>> {
+        let Session = &self.Context.Session;
+        if Session.Snapshot.Recipe.SourceMemory.is_none() {
             return Ok(None);
         }
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
         // Reading the already frozen reference does not dispatch work. Preserve
         // attempt fencing, while a concurrent pause is handled at the next safe point.
-        self.guard(&mut transaction).await.or_else(|error| {
-            if error.code == "workflow.paused" {
+        self.Guard(&mut Transaction).await.or_else(|Error| {
+            if Error.Code == "Workflow.Paused" {
                 Ok(())
             } else {
-                Err(error)
+                Err(Error)
             }
         })?;
-        crate::PrivateMemory::loadContext(
-            &mut transaction,
-            &session.snapshot,
-            &session.sessionId,
-            &session.runId,
+        crate::PrivateMemory::LoadContext(
+            &mut Transaction,
+            &Session.Snapshot,
+            &Session.SessionId,
+            &Session.RunId,
         )
         .await
     }
-    async fn freezeSourceMemory(
+    async fn FreezeSourceMemory(
         &self,
-        context: &SourceMemoryContext,
+        Context: &SourceMemoryContext,
     ) -> Result<SourceMemoryContext> {
-        let session = &self.context.session;
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let Session = &self.Context.Session;
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guard(&mut transaction).await.map_err(|error| {
-            if error.code == "workflow.paused" {
-                Fault::new("memory.paused", "Session is paused")
+            .map_err(Database)?;
+        self.Guard(&mut Transaction).await.map_err(|Error| {
+            if Error.Code == "Workflow.Paused" {
+                Fault::New("Memory.Paused", "Session is paused")
             } else {
-                error
+                Error
             }
         })?;
-        ArmillaryCore::SourceContext::validateContext(
-            context,
-            &session.snapshot,
-            &session.sessionId,
-            &session.runId,
+        ArmillaryCore::SourceContext::ValidateContext(
+            Context,
+            &Session.Snapshot,
+            &Session.SessionId,
+            &Session.RunId,
         )?;
-        let body: Option<String> = sqlx::query_scalar(
+        let Body: Option<String> = sqlx::query_scalar(
             "SELECT Body FROM WorkflowMessages WHERE JobId=? AND StepPath=? AND Id=?",
         )
-        .bind(&self.context.workflowId)
-        .bind(&self.context.stepPath)
-        .bind(&context.queryMessageId)
-        .fetch_optional(&mut **transaction)
+        .bind(&self.Context.WorkflowId)
+        .bind(&self.Context.StepPath)
+        .bind(&Context.QueryMessageId)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?;
-        let message = decode(body.as_deref().ok_or_else(|| {
-            Fault::new(
-                "memory.contextQuery",
+        .map_err(Database)?;
+        let Message = Decode(Body.as_deref().ok_or_else(|| {
+            Fault::New(
+                "Memory.ContextQuery",
                 "Query input is outside this workflow step",
             )
         })?)?;
-        let saved = crate::PrivateMemory::freezeContext(
-            &mut transaction,
-            &session.snapshot,
-            &session.workspaceId,
-            context,
-            message,
+        let Saved = crate::PrivateMemory::FreezeContext(
+            &mut Transaction,
+            &Session.Snapshot,
+            &Session.WorkspaceId,
+            Context,
+            Message,
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(saved)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Saved)
     }
-    fn requiresEffectReconciliation(&self, effect: &SideEffect) -> bool {
-        *effect != SideEffect::None
+    fn RequiresEffectReconciliation(&self, Effect: &SideEffect) -> bool {
+        *Effect != SideEffect::None
     }
-    async fn messages(&self) -> Result<Vec<Message>> {
-        transcript(
-            &self.store.pool,
-            &self.context.workflowId,
-            &self.context.stepPath,
+    async fn Messages(&self) -> Result<Vec<Message>> {
+        Transcript(
+            &self.Store.Pool,
+            &self.Context.WorkflowId,
+            &self.Context.StepPath,
         )
         .await
     }
-    async fn appendMessage(&self, message: &Message) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn AppendMessage(&self, Message: &Message) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.recordMessage(&mut transaction, message).await?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        self.RecordMessage(&mut Transaction, Message).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn transition(&self, _state: RunState, _error: Option<&Fault>) -> Result<()> {
-        Err(Fault::new(
-            "workflow.parentState",
+    async fn Transition(&self, _State: RunState, _Error: Option<&Fault>) -> Result<()> {
+        Err(Fault::New(
+            "Workflow.ParentState",
             "A node cannot transition its parent Run",
         ))
     }
-    async fn savedCall(&self, call: &ToolCall) -> Result<Option<ToolResult>> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        let scope = self.scope();
-        let row = scope.row(&mut transaction, "tool", &call.id).await?;
-        row.as_ref()
-            .map(|row| scope.knownResult(row, call))
+    async fn SavedCall(&self, Call: &ToolCall) -> Result<Option<ToolResult>> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        let Scope = self.Scope();
+        let Row = Scope.Row(&mut Transaction, "Tool", &Call.Id).await?;
+        Row.as_ref()
+            .map(|Row| Scope.KnownResult(Row, Call))
             .transpose()
             .map(Option::flatten)
     }
-    async fn beginCall(
+    async fn BeginCall(
         &self,
-        call: &ToolCall,
-        effect: &SideEffect,
-        attributes: &ToolAttributes,
+        Call: &ToolCall,
+        Effect: &SideEffect,
+        Attributes: &ToolAttributes,
     ) -> Result<Option<ToolResult>> {
-        self.beginPreparedCall(call, effect, None, attributes).await
+        self.BeginPreparedCall(Call, Effect, None, Attributes).await
     }
-    async fn beginPreparedCall(
+    async fn BeginPreparedCall(
         &self,
-        call: &ToolCall,
-        effect: &SideEffect,
-        preview: Option<&ToolPreview>,
-        attributes: &ToolAttributes,
+        Call: &ToolCall,
+        Effect: &SideEffect,
+        Preview: Option<&ToolPreview>,
+        Attributes: &ToolAttributes,
     ) -> Result<Option<ToolResult>> {
-        let body = preparedBody(call, preview)?;
-        ArmillaryCore::Workflow::bounded(&body)?;
-        if *effect != SideEffect::None && preview.is_none() {
-            return Err(Fault::new(
-                "workflow.preview",
+        let Body = PreparedBody(Call, Preview)?;
+        ArmillaryCore::Workflow::Bounded(&Body)?;
+        if *Effect != SideEffect::None && Preview.is_none() {
+            return Err(Fault::New(
+                "Workflow.Preview",
                 "Effect tool requires a preview",
             ));
         }
         loop {
-            self.ready().await?;
-            let mut transaction = self
-                .store
-                .write
-                .begin(&self.store.pool)
+            self.Ready().await?;
+            let mut Transaction = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
                 .await
-                .map_err(database)?;
-            if let Err(error) = self.guard(&mut transaction).await {
-                if error.code == "workflow.paused" {
+                .map_err(Database)?;
+            if let Err(Error) = self.Guard(&mut Transaction).await {
+                if Error.Code == "Workflow.Paused" {
                     continue;
                 }
-                return Err(error);
+                return Err(Error);
             }
-            if let Some(result) = self
-                .ensureCall(&mut transaction, call, attributes.capture)
+            if let Some(Result) = self
+                .EnsureCall(&mut Transaction, Call, Attributes.Capture)
                 .await?
             {
-                return Ok(Some(result));
+                return Ok(Some(Result));
             }
-            crate::RunEffects::runCaller(&mut transaction, &self.context.session.runId).await?;
-            let row=sqlx::query("SELECT Dispatched,State,ApprovalId FROM WorkflowActivities WHERE JobId=? AND StepPath=? AND Kind='tool' AND Id=?").bind(&self.context.workflowId).bind(&self.context.stepPath).bind(&call.id).fetch_one(&mut **transaction).await.map_err(database)?;
-            if row.get::<i64, _>("Dispatched") != 0 && row.get::<String, _>("State") == "running" {
-                return Err(Fault::new("workflow.busy", "Tool call is already running"));
+            crate::RunEffects::RunCaller(&mut Transaction, &self.Context.Session.RunId).await?;
+            let Row=sqlx::query("SELECT Dispatched,State,ApprovalId FROM WorkflowActivities WHERE JobId=? AND StepPath=? AND Kind='Tool' AND Id=?").bind(&self.Context.WorkflowId).bind(&self.Context.StepPath).bind(&Call.Id).fetch_one(&mut **Transaction).await.map_err(Database)?;
+            if Row.get::<i64, _>("Dispatched") != 0 && Row.get::<String, _>("State") == "Running" {
+                return Err(Fault::New("Workflow.Busy", "Tool call is already running"));
             }
-            if attributes.gatesDelegatedEffect(effect)
+            if Attributes.GatesDelegatedEffect(Effect)
                 || self
-                    .context
-                    .session
-                    .snapshot
-                    .recipe
-                    .permissions
-                    .requireApproval
-                    .contains(&call.name)
+                    .Context
+                    .Session
+                    .Snapshot
+                    .Recipe
+                    .Permissions
+                    .RequireApproval
+                    .contains(&Call.Name)
             {
-                let key = row.get::<Option<String>, _>("ApprovalId").ok_or_else(|| {
-                    Fault::new("approval.required", "Workflow call requires approval")
+                let Key = Row.get::<Option<String>, _>("ApprovalId").ok_or_else(|| {
+                    Fault::New("Approval.Required", "Workflow call requires approval")
                 })?;
-                let changed=sqlx::query("UPDATE ExecutionApprovals SET Consumed=1 WHERE OwnerKind='workflow' AND Id=? AND JobId=? AND StepPath=? AND Attempt=? AND CallId=? AND Body=? AND State='approved' AND Consumed=0").bind(key).bind(&self.context.workflowId).bind(&self.context.stepPath).bind(self.context.attempt as i64).bind(&call.id).bind(encode(&body)?).execute(&mut **transaction).await.map_err(database)?.rows_affected();
-                if changed != 1 {
-                    return Err(Fault::new(
-                        "approval.expired",
+                let Changed=sqlx::query("UPDATE ExecutionApprovals SET Consumed=1 WHERE OwnerKind='Workflow' AND Id=? AND JobId=? AND StepPath=? AND Attempt=? AND CallId=? AND Body=? AND State='Approved' AND Consumed=0").bind(Key).bind(&self.Context.WorkflowId).bind(&self.Context.StepPath).bind(self.Context.Attempt as i64).bind(&Call.Id).bind(Encode(&Body)?).execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+                if Changed != 1 {
+                    return Err(Fault::New(
+                        "Approval.Expired",
                         "Matching live approval is required before dispatch",
                     ));
                 }
             }
-            sqlx::query("UPDATE WorkflowActivities SET SideEffect=?,Preview=?,Dispatched=1,State='running',Attempt=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND Kind='tool' AND Id=?").bind(wire(effect)?).bind(preview.map(encode).transpose()?).bind(self.context.attempt as i64).bind(&self.context.workflowId).bind(&self.context.stepPath).bind(&call.id).execute(&mut **transaction).await.map_err(database)?;
-            self.notice(&mut transaction, "tool", &call.id).await?;
-            transaction.commit().await.map_err(database)?;
+            sqlx::query("UPDATE WorkflowActivities SET SideEffect=?,Preview=?,Dispatched=1,State='Running',Attempt=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE JobId=? AND StepPath=? AND Kind='Tool' AND Id=?").bind(Wire(Effect)?).bind(Preview.map(Encode).transpose()?).bind(self.Context.Attempt as i64).bind(&self.Context.WorkflowId).bind(&self.Context.StepPath).bind(&Call.Id).execute(&mut **Transaction).await.map_err(Database)?;
+            self.Notice(&mut Transaction, "Tool", &Call.Id).await?;
+            Transaction.Commit().await.map_err(Database)?;
             return Ok(None);
         }
     }
-    async fn recordCallResult(&self, result: &ToolResult) -> Result<()> {
-        ArmillaryCore::Workflow::bounded(&json!(result))?;
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn RecordCallResult(&self, Result: &ToolResult) -> Result<()> {
+        ArmillaryCore::Workflow::Bounded(&json!(Result))?;
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.saveResult(&mut transaction, result).await?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        self.SaveResult(&mut Transaction, Result).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn recordRejection(
+    async fn RecordRejection(
         &self,
-        call: &ToolCall,
-        result: &ToolResult,
-        attributes: &ToolAttributes,
+        Call: &ToolCall,
+        Result: &ToolResult,
+        Attributes: &ToolAttributes,
     ) -> Result<()> {
-        if !result.isError {
-            return Err(Fault::new(
-                "tool.invalidRejection",
+        if !Result.IsError {
+            return Err(Fault::New(
+                "Tool.InvalidRejection",
                 "Rejected call requires an error result",
             ));
         }
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.guard(&mut transaction).await?;
-        self.ensureCall(&mut transaction, call, attributes.capture)
+            .map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        self.EnsureCall(&mut Transaction, Call, Attributes.Capture)
             .await?;
-        self.saveResult(&mut transaction, result).await?;
-        transaction.commit().await.map_err(database)?;
+        self.SaveResult(&mut Transaction, Result).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn finishCall(&self, result: &ToolResult) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+    async fn FinishCall(&self, Result: &ToolResult) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        self.saveResult(&mut transaction, result).await?;
-        let message = Message {
-            native: None,
-            skill: None,
-            source: None,
-            id: format!("tool:{}", digest(result.callId.as_bytes())),
-            role: "tool".into(),
-            blocks: vec![ContentBlock {
-                kind: "toolResult".into(),
-                text: None,
-                toolCall: None,
-                toolResult: Some(result.clone()),
-                artifact: None,
-                nativeTool: None,
+            .map_err(Database)?;
+        self.SaveResult(&mut Transaction, Result).await?;
+        let Message = Message {
+            Native: None,
+            Skill: None,
+            Source: None,
+            Id: format!("tool:{}", Digest(Result.CallId.as_bytes())),
+            Role: "Tool".into(),
+            Blocks: vec![ContentBlock {
+                Kind: "ToolResult".into(),
+                Text: None,
+                ToolCall: None,
+                ToolResult: Some(Result.clone()),
+                Artifact: None,
+                NativeTool: None,
             }],
         };
-        self.recordMessage(&mut transaction, &message).await?;
-        transaction.commit().await.map_err(database)?;
+        self.RecordMessage(&mut Transaction, &Message).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn approval(
+    async fn Approval(
         &self,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        attributes: &ToolAttributes,
-        hook: Option<&HookNotice>,
-        cancel: &CancellationToken,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Attributes: &ToolAttributes,
+        Hook: Option<&HookNotice>,
+        Cancel: &CancellationToken,
     ) -> Result<bool> {
-        self.requestApproval(call, preview, attributes, hook, cancel)
+        self.RequestApproval(Call, Preview, Attributes, Hook, Cancel)
             .await
     }
-    async fn checkpoint(&self, _label: &str) -> Result<()> {
-        self.ready().await
+    async fn Checkpoint(&self, _Label: &str) -> Result<()> {
+        self.Ready().await
     }
 }
 impl StepJournal {
-    async fn saveResult(
+    async fn SaveResult(
         &self,
-        transaction: &mut Transaction<'_, Sqlite>,
-        result: &ToolResult,
+        Transaction: &mut Transaction<'_, Sqlite>,
+        Result: &ToolResult,
     ) -> Result<()> {
-        if self.scope().saveResult(transaction, result).await? {
-            self.notice(transaction, "tool", &result.callId).await?;
+        if self.Scope().SaveResult(Transaction, Result).await? {
+            self.Notice(Transaction, "Tool", &Result.CallId).await?;
         }
         Ok(())
     }
-    pub(super) async fn ensureCall(
+    pub(super) async fn EnsureCall(
         &self,
-        transaction: &mut Transaction<'_, Sqlite>,
-        call: &ToolCall,
-        capture: bool,
+        Transaction: &mut Transaction<'_, Sqlite>,
+        Call: &ToolCall,
+        Capture: bool,
     ) -> Result<Option<ToolResult>> {
-        self.scope()
-            .ensureCall(transaction, call, self.context.attempt, capture)
+        self.Scope()
+            .EnsureCall(Transaction, Call, self.Context.Attempt, Capture)
             .await
     }
 }

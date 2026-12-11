@@ -8,375 +8,375 @@ use ArmillaryCore::{
 };
 use ArmillaryMemoryIndex::{EmbeddedIndex, StructureChunker};
 
-pub(crate) fn now() -> u64 {
+pub(crate) fn Now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         // A clock before the epoch reads as zero; index timestamps only order events.
         .unwrap_or_default()
         .as_millis()
-        .min(crate::Limits::EXACT_TIMESTAMP_MS) as u64
+        .min(crate::Limits::ExactTimestampMs) as u64
 }
 /// The wire form of chunk settings as the Runtime applies it.
-pub(crate) fn chunking(chunking: &MemoryChunking) -> Chunking {
+pub(crate) fn Chunking(Chunking: &MemoryChunking) -> Chunking {
     Chunking {
-        maxBytes: chunking.maxBytes as usize,
-        overlapBytes: chunking.overlapBytes as usize,
-        maxChunks: chunking.maxChunks as usize,
+        MaxBytes: Chunking.MaxBytes as usize,
+        OverlapBytes: Chunking.OverlapBytes as usize,
+        MaxChunks: Chunking.MaxChunks as usize,
     }
 }
 impl Host {
-    pub(crate) async fn memoryIndexEngine(&self) -> Result<&Arc<dyn MemoryIndexEngine>> {
-        self.memoryIndex
+    pub(crate) async fn MemoryIndexEngine(&self) -> Result<&Arc<dyn MemoryIndexEngine>> {
+        self.MemoryIndex
             .get_or_try_init(|| async {
-                Ok(match &self.providedMemoryIndex {
-                    Some(engine) => engine.clone(),
+                Ok(match &self.ProvidedMemoryIndex {
+                    Some(Engine) => Engine.clone(),
                     None => Arc::new(
-                        EmbeddedIndex::open(&self.config.dataDir.join("memory-index")).await?,
+                        EmbeddedIndex::Open(&self.Config.DataDir.join("memory-index")).await?,
                     ),
                 })
             })
             .await
     }
-    pub async fn rebuildMemoryIndex(
+    pub async fn RebuildMemoryIndex(
         &self,
-        archive: &VersionRef,
-        workspace: &str,
-        operation: &str,
-        chunking: Option<Chunking>,
-        embedding: Option<(&VersionRef, usize)>,
+        Archive: &VersionRef,
+        Workspace: &str,
+        Operation: &str,
+        Chunking: Option<Chunking>,
+        Embedding: Option<(&VersionRef, usize)>,
     ) -> Result<GenerationBuild> {
-        if operation.starts_with("follow:") {
-            return Err(Fault::new(
-                "memory.operationReserved",
+        if Operation.starts_with("follow:") {
+            return Err(Fault::New(
+                "Memory.OperationReserved",
                 "Operation identity belongs to automatic index maintenance",
             ));
         }
-        let archive = self.memoryArchiveConfig(archive, workspace).await?;
-        let (spec, embedding) = match (chunking, embedding) {
+        let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
+        let (Spec, Embedding) = match (Chunking, Embedding) {
             (None, None) => {
-                let (current, _) = self.configuredArchive(&archive).await?;
-                self.configuredIndex(&current).await?
+                let (Current, _) = self.ConfiguredArchive(&Archive).await?;
+                self.ConfiguredIndex(&Current).await?
             }
-            (chunking, embedding) => {
-                self.indexSpec(chunking.unwrap_or_default(), embedding)
+            (Chunking, Embedding) => {
+                self.IndexSpec(Chunking.unwrap_or_default(), Embedding)
                     .await?
             }
         };
-        self.store
-            .requestMemoryGeneration(&archive, workspace, operation, &spec, embedding.as_ref())
+        self.Store
+            .RequestMemoryGeneration(&Archive, Workspace, Operation, &Spec, Embedding.as_ref())
             .await
     }
     /// The newest revision of an archive, and the Workspace its Host-owned work
     /// runs for: the first one it names that this Host serves.
-    async fn configuredArchive(
+    async fn ConfiguredArchive(
         &self,
-        archive: &MemoryArchiveDefinition,
+        Archive: &MemoryArchiveDefinition,
     ) -> Result<(MemoryArchiveDefinition, Option<String>)> {
         Ok(self
-            .configuredArchives()
+            .ConfiguredArchives()
             .await?
             .into_iter()
-            .find(|(newest, _)| newest.id == archive.id)
-            .unwrap_or_else(|| (archive.clone(), None)))
+            .find(|(Newest, _)| Newest.Id == Archive.Id)
+            .unwrap_or_else(|| (Archive.clone(), None)))
     }
-    async fn configuredArchives(&self) -> Result<Vec<(MemoryArchiveDefinition, Option<String>)>> {
-        let mut newest: BTreeMap<String, MemoryArchiveDefinition> = BTreeMap::new();
-        for body in self.store.configs("memoryArchives").await? {
-            let archive: MemoryArchiveDefinition = serde_json::from_value(body).map_err(invalid)?;
-            if archive.identity.authority != self.hostId {
+    async fn ConfiguredArchives(&self) -> Result<Vec<(MemoryArchiveDefinition, Option<String>)>> {
+        let mut Newest: BTreeMap<String, MemoryArchiveDefinition> = BTreeMap::new();
+        for Body in self.Store.Configs("MemoryArchives").await? {
+            let Archive: MemoryArchiveDefinition = serde_json::from_value(Body).map_err(Invalid)?;
+            if Archive.Identity.Authority != self.HostId {
                 continue;
             }
-            match newest.get(&archive.id) {
-                Some(held) if held.revision >= archive.revision => {}
+            match Newest.get(&Archive.Id) {
+                Some(Held) if Held.Revision >= Archive.Revision => {}
                 _ => {
-                    newest.insert(archive.id.clone(), archive);
+                    Newest.insert(Archive.Id.clone(), Archive);
                 }
             }
         }
-        Ok(newest
+        Ok(Newest
             .into_values()
-            .map(|archive| {
-                let workspace = archive
-                    .workspaceIds
+            .map(|Archive| {
+                let Workspace = Archive
+                    .WorkspaceIds
                     .iter()
-                    .find(|workspace| self.config.workspaces.contains_key(*workspace))
+                    .find(|Workspace| self.Config.Workspaces.contains_key(*Workspace))
                     .cloned();
-                (archive, workspace)
+                (Archive, Workspace)
             })
             .collect())
     }
-    async fn indexSpec(
+    async fn IndexSpec(
         &self,
-        chunking: Chunking,
-        embedding: Option<(&VersionRef, usize)>,
+        Chunking: Chunking,
+        Embedding: Option<(&VersionRef, usize)>,
     ) -> Result<(IndexSpec, Option<ResolvedCapability>)> {
-        let (resolved, embedding) = match embedding {
-            Some((binding, dimensions)) => {
-                let (resolved, spec) = self.memoryEmbeddingBinding(binding, dimensions).await?;
-                (Some(resolved), Some(spec))
+        let (Resolved, Embedding) = match Embedding {
+            Some((Binding, Dimensions)) => {
+                let (Resolved, Spec) = self.MemoryEmbeddingBinding(Binding, Dimensions).await?;
+                (Some(Resolved), Some(Spec))
             }
             None => (None, None),
         };
         Ok((
             IndexSpec {
-                chunking,
-                embedding,
+                Chunking,
+                Embedding,
             },
-            resolved,
+            Resolved,
         ))
     }
     /// The index an archive's configuration asks for.
-    pub(crate) async fn configuredIndex(
+    pub(crate) async fn ConfiguredIndex(
         &self,
-        archive: &MemoryArchiveDefinition,
+        Archive: &MemoryArchiveDefinition,
     ) -> Result<(IndexSpec, Option<ResolvedCapability>)> {
-        let index = archive.index.as_ref();
-        let chunking = index
-            .and_then(|index| index.chunking.as_ref())
-            .map(chunking)
+        let Index = Archive.Index.as_ref();
+        let Chunking = Index
+            .and_then(|Index| Index.Chunking.as_ref())
+            .map(Chunking)
             .unwrap_or_default();
-        let embedding = index.and_then(|index| index.embedding.as_ref());
-        self.indexSpec(
-            chunking,
-            embedding.map(|embedding| (&embedding.binding, embedding.dimensions as usize)),
+        let Embedding = Index.and_then(|Index| Index.Embedding.as_ref());
+        self.IndexSpec(
+            Chunking,
+            Embedding.map(|Embedding| (&Embedding.Binding, Embedding.Dimensions as usize)),
         )
         .await
     }
     /// Keeps the index of every archive built as configured and following its
     /// sources. One archive that cannot be indexed does not hold up the others.
-    async fn upkeepMemoryIndexes(&self) -> Result<()> {
-        let mut failure = None;
-        for (archive, workspace) in self.configuredArchives().await? {
-            let Some(workspace) = workspace else {
+    async fn UpkeepMemoryIndexes(&self) -> Result<()> {
+        let mut Failure = None;
+        for (Archive, Workspace) in self.ConfiguredArchives().await? {
+            let Some(Workspace) = Workspace else {
                 continue;
             };
-            let ensured = async {
-                let (spec, embedding) = self.configuredIndex(&archive).await?;
-                self.store
-                    .ensureMemoryIndex(&archive, &workspace, &spec, embedding.as_ref())
+            let Ensured = async {
+                let (Spec, Embedding) = self.ConfiguredIndex(&Archive).await?;
+                self.Store
+                    .EnsureMemoryIndex(&Archive, &Workspace, &Spec, Embedding.as_ref())
                     .await
             }
             .await;
-            if let Err(error) = ensured {
-                failure = Some(error);
+            if let Err(Error) = Ensured {
+                Failure = Some(Error);
             }
         }
-        self.store.followMemorySourceChanges().await?;
-        match failure {
-            Some(error) => Err(error),
+        self.Store.FollowMemorySourceChanges().await?;
+        match Failure {
+            Some(Error) => Err(Error),
             None => Ok(()),
         }
     }
-    pub async fn memoryIndexBuilds(
+    pub async fn MemoryIndexBuilds(
         &self,
-        archive: &VersionRef,
-        workspace: &str,
+        Archive: &VersionRef,
+        Workspace: &str,
     ) -> Result<Vec<GenerationBuild>> {
-        let archive = self.memoryArchiveConfig(archive, workspace).await?;
-        self.store.memoryGenerations(&archive, workspace).await
+        let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
+        self.Store.MemoryGenerations(&Archive, Workspace).await
     }
-    pub(crate) fn startMemoryIndex(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        let intervals = self.config.intervals;
-        let store = self.store.clone();
-        self.tasks.spawn(async move {
+    pub(crate) fn StartMemoryIndex(self: &Arc<Self>) {
+        let Weak = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        let Intervals = self.Config.Intervals;
+        let Store = self.Store.clone();
+        self.Tasks.spawn(async move {
             // New work arrives as a change; an expired lease or a due retry of
             // other work arrives only with the clock.
-            let mut work = match store.subscribe(Topic::MemoryWork).await {
-                Ok(work) => work,
-                Err(error) => {
-                    eprintln!("Memory index dispatcher: {}", error.code);
+            let mut Work = match Store.Subscribe(Topic::MemoryWork).await {
+                Ok(Work) => Work,
+                Err(Error) => {
+                    eprintln!("Memory index dispatcher: {}", Error.Code);
                     return;
                 }
             };
-            let mut timer =
-                tokio::time::interval(crate::WakeTimers::period(intervals.memoryLeaseScanMs));
-            timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut Timer =
+                tokio::time::interval(crate::WakeTimers::Period(Intervals.MemoryLeaseScanMs));
+            Timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             // Changes arrive many at a time: one generation takes in all of
             // them that a while has brought.
-            let upkeep = crate::WakeTimers::period(intervals.memoryIndexUpkeepMs);
-            let mut maintained: Option<tokio::time::Instant> = None;
-            let mut reported = String::new();
-            let mut idle = true;
+            let Upkeep = crate::WakeTimers::Period(Intervals.MemoryIndexUpkeepMs);
+            let mut Maintained: Option<tokio::time::Instant> = None;
+            let mut Reported = String::new();
+            let mut Idle = true;
             loop {
-                if idle {
-                    tokio::select! {biased; _=shutdown.cancelled()=>break, _=timer.tick()=>{}, _=work.changed()=>{}}
+                if Idle {
+                    tokio::select! {biased; _=Shutdown.cancelled()=>break, _=Timer.tick()=>{}, _=Work.Changed()=>{}}
                 }
-                let Some(host) = weak.upgrade() else { break };
-                idle = false;
-                let lease = match host.store.claimMemoryGeneration(now(), crate::Limits::MEMORY_LEASE_MS).await {
-                    Ok(Some(lease)) => lease,
+                let Some(Host) = Weak.upgrade() else { break };
+                Idle = false;
+                let Lease = match Host.Store.ClaimMemoryGeneration(Now(), crate::Limits::MemoryLeaseMs).await {
+                    Ok(Some(Lease)) => Lease,
                     Ok(None) => {
-                        idle = true;
-                        if maintained.is_none_or(|at| at.elapsed() >= upkeep) {
-                            maintained = Some(tokio::time::Instant::now());
-                            let code = match host.upkeepMemoryIndexes().await {
+                        Idle = true;
+                        if Maintained.is_none_or(|At| At.elapsed() >= Upkeep) {
+                            Maintained = Some(tokio::time::Instant::now());
+                            let Code = match Host.UpkeepMemoryIndexes().await {
                                 Ok(()) => String::new(),
-                                Err(error) => error.code,
+                                Err(Error) => Error.Code,
                             };
-                            if code != reported && !code.is_empty() {
-                                eprintln!("Memory index upkeep: {code}");
+                            if Code != Reported && !Code.is_empty() {
+                                eprintln!("Memory index upkeep: {Code}");
                             }
-                            reported = code;
+                            Reported = Code;
                         }
                         continue;
                     }
-                    Err(error) => {
-                        idle = true;
-                        eprintln!("Memory index dispatcher: {}", error.code);
+                    Err(Error) => {
+                        Idle = true;
+                        eprintln!("Memory index dispatcher: {}", Error.Code);
                         continue;
                     }
                 };
-                let result = {
-                    let task = host.buildMemoryGeneration(&lease);
-                    tokio::pin!(task);
-                    let mut heartbeat =
-                        tokio::time::interval(crate::WakeTimers::period(intervals.leaseRenewalMs));
-                    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                let Result = {
+                    let Task = Host.BuildMemoryGeneration(&Lease);
+                    tokio::pin!(Task);
+                    let mut Heartbeat =
+                        tokio::time::interval(crate::WakeTimers::Period(Intervals.LeaseRenewalMs));
+                    Heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                     // Renewal must be polled concurrently with the work itself.
                     // Awaiting renewal inside a selected tick can deadlock if the
                     // suspended worker currently owns the Store write mutex.
-                    let renew = async {
+                    let Renew = async {
                         loop {
-                            heartbeat.tick().await;
-                            if let Err(error) = host
-                                .store
-                                .renewMemoryGeneration(&lease, now(), crate::Limits::MEMORY_LEASE_MS)
+                            Heartbeat.tick().await;
+                            if let Err(Error) = Host
+                                .Store
+                                .RenewMemoryGeneration(&Lease, Now(), crate::Limits::MemoryLeaseMs)
                                 .await
                             {
-                                break Err(error);
+                                break Err(Error);
                             }
                         }
                     };
                     tokio::select! {
                         biased;
                         // Leave accepted work durable when the Host exits.
-                        _=shutdown.cancelled()=>return,
-                        result=renew=>result,
-                        result=&mut task=>result,
+                        _=Shutdown.cancelled()=>return,
+                        Result=Renew=>Result,
+                        Result=&mut Task=>Result,
                     }
                 };
-                if let Err(error) = result {
-                    if let Err(mark) = host
-                        .store
-                        .failMemoryGeneration(&lease, &error.code, now())
+                if let Err(Error) = Result {
+                    if let Err(Mark) = Host
+                        .Store
+                        .FailMemoryGeneration(&Lease, &Error.Code, Now())
                         .await
                     {
-                        eprintln!("Memory index failure receipt: {}", mark.code);
+                        eprintln!("Memory index failure receipt: {}", Mark.Code);
                     }
-                    eprintln!("Memory index {}: {}", lease.id, error.code);
+                    eprintln!("Memory index {}: {}", Lease.Id, Error.Code);
                 }
             }
         });
     }
-    async fn buildMemoryGeneration(&self, lease: &GenerationLease) -> Result<()> {
-        let build = self
-            .store
-            .renewMemoryGeneration(lease, now(), crate::Limits::MEMORY_LEASE_MS)
+    async fn BuildMemoryGeneration(&self, Lease: &GenerationLease) -> Result<()> {
+        let Build = self
+            .Store
+            .RenewMemoryGeneration(Lease, Now(), crate::Limits::MemoryLeaseMs)
             .await?;
-        let authority = DispatchAuthority {
-            owner: GatewayCallOwner::SpaceJob(GatewaySpaceJobOwner {
-                kind: "spaceJob".into(),
-                authority: build.target.space.authority.clone(),
-                spaceId: build.target.space.spaceId.clone(),
-                jobId: lease.id.clone(),
+        let Authority = DispatchAuthority {
+            Owner: GatewayCallOwner::SpaceJob(GatewaySpaceJobOwner {
+                Kind: "SpaceJob".into(),
+                Authority: Build.Target.Space.Authority.clone(),
+                SpaceId: Build.Target.Space.SpaceId.clone(),
+                JobId: Lease.Id.clone(),
             }),
-            fence: Some(GatewayExecutionFence {
-                kind: "memoryGeneration".into(),
-                epoch: lease.epoch,
+            Fence: Some(GatewayExecutionFence {
+                Kind: "MemoryGeneration".into(),
+                Epoch: Lease.Epoch,
             }),
         };
-        let engine = self.memoryIndexEngine().await?;
-        let chunker = StructureChunker;
-        engine.create(&build.target).await?;
-        while let Some(document) = self.store.nextGenerationSource(lease, now()).await? {
-            let plan = chunker.chunk(&document, &build.target.spec.chunking)?;
-            if let Some(spec) = &build.target.spec.embedding
-                && plan
-                    .chunks
+        let Engine = self.MemoryIndexEngine().await?;
+        let Chunker = StructureChunker;
+        Engine.Create(&Build.Target).await?;
+        while let Some(Document) = self.Store.NextGenerationSource(Lease, Now()).await? {
+            let Plan = Chunker.Chunk(&Document, &Build.Target.Spec.Chunking)?;
+            if let Some(Spec) = &Build.Target.Spec.Embedding
+                && Plan
+                    .Chunks
                     .len()
-                    .saturating_mul(spec.dimensions)
+                    .saturating_mul(Spec.Dimensions)
                     .saturating_mul(4)
                     > 64 * 1024 * 1024
             {
-                return Err(Fault::new(
-                    "memory.indexQuota",
+                return Err(Fault::New(
+                    "Memory.IndexQuota",
                     "Source vectors exceed preparation memory limit",
                 ));
             }
-            let mut rows: Vec<_> = plan
-                .chunks
+            let mut Rows: Vec<_> = Plan
+                .Chunks
                 .into_iter()
-                .map(|chunk| IndexRow {
-                    chunk: chunk.reference,
-                    text: chunk.text,
-                    actor: document.version.actor.clone(),
-                    kind: document.version.provenance.kind.clone(),
-                    vector: None,
+                .map(|Chunk| IndexRow {
+                    Chunk: Chunk.Reference,
+                    Text: Chunk.Text,
+                    Actor: Document.Version.Actor.clone(),
+                    Kind: Document.Version.Provenance.Kind.clone(),
+                    Vector: None,
                 })
                 .collect();
-            if let (Some(spec), Some(binding)) = (&build.target.spec.embedding, &build.embedding) {
-                let texts: Vec<_> = rows.iter().map(IndexRow::searchText).collect();
-                let mut start = 0;
-                while start < rows.len() {
-                    let end = start
-                        + crate::MemoryEmbedding::embeddingBatch(binding, spec, &texts[start..]);
+            if let (Some(Spec), Some(Binding)) = (&Build.Target.Spec.Embedding, &Build.Embedding) {
+                let Texts: Vec<_> = Rows.iter().map(IndexRow::SearchText).collect();
+                let mut Start = 0;
+                while Start < Rows.len() {
+                    let End = Start
+                        + crate::MemoryEmbedding::EmbeddingBatch(Binding, Spec, &Texts[Start..]);
                     // An embedding has no effect to repeat, so each claim of the
                     // build asks anew: an earlier one that failed, or whose
                     // answer was lost, does not stand in the way.
-                    let work = ArmillaryCore::StableJson::digest(&json!([
-                        lease.id,
-                        lease.epoch,
-                        document.version.source,
-                        start,
-                        end
+                    let Work = ArmillaryCore::StableJson::Digest(&json!([
+                        Lease.Id,
+                        Lease.Epoch,
+                        Document.Version.Source,
+                        Start,
+                        End
                     ]));
-                    let vectors = self
-                        .embedMemoryOwned(
-                            binding,
-                            spec,
+                    let Vectors = self
+                        .EmbedMemoryOwned(
+                            Binding,
+                            Spec,
                             CapabilityInvocation {
-                                context: None,
-                                authority: &authority,
-                                consumer: "memory.index.embedding",
-                                operation: &work,
-                                fingerprint: Some(&spec.fingerprint),
+                                Context: None,
+                                Authority: &Authority,
+                                Consumer: "Memory.Index.Embedding",
+                                Operation: &Work,
+                                Fingerprint: Some(&Spec.Fingerprint),
                             },
-                            &texts[start..end],
-                            &self.shutdown,
+                            &Texts[Start..End],
+                            &self.Shutdown,
                         )
                         .await?;
-                    for (row, vector) in rows[start..end].iter_mut().zip(vectors) {
-                        row.vector = Some(vector);
+                    for (Row, Vector) in Rows[Start..End].iter_mut().zip(Vectors) {
+                        Row.Vector = Some(Vector);
                     }
-                    start = end;
+                    Start = End;
                 }
             }
-            self.store
-                .prepareGenerationSource(lease, now(), &document, &rows, &chunker)
+            self.Store
+                .PrepareGenerationSource(Lease, Now(), &Document, &Rows, &Chunker)
                 .await?;
         }
         // Rows earlier generations of the lineage wrote stay as they are.
-        let planned = self.store.plannedManifest(lease, now()).await?;
-        let stored = engine.reconcile(&build.target, &planned).await?;
-        self.store
-            .markGenerationStored(lease, now(), &stored)
+        let Planned = self.Store.PlannedManifest(Lease, Now()).await?;
+        let Stored = Engine.Reconcile(&Build.Target, &Planned).await?;
+        self.Store
+            .MarkGenerationStored(Lease, Now(), &Stored)
             .await?;
         loop {
-            let rows = self.store.generationBatch(lease, now()).await?;
-            if rows.is_empty() {
+            let Rows = self.Store.GenerationBatch(Lease, Now()).await?;
+            if Rows.is_empty() {
                 break;
             }
-            engine.upsert(&build.target, &rows).await?;
-            self.store
-                .acknowledgeGenerationBatch(lease, now(), &rows)
+            Engine.Upsert(&Build.Target, &Rows).await?;
+            self.Store
+                .AcknowledgeGenerationBatch(Lease, Now(), &Rows)
                 .await?;
         }
-        let manifest = self.store.generationManifest(lease, now()).await?;
-        let snapshot = engine.snapshot(&build.target, &manifest).await?;
-        self.store
-            .publishMemoryGeneration(lease, now(), &snapshot)
+        let Manifest = self.Store.GenerationManifest(Lease, Now()).await?;
+        let Snapshot = Engine.Snapshot(&Build.Target, &Manifest).await?;
+        self.Store
+            .PublishMemoryGeneration(Lease, Now(), &Snapshot)
             .await
     }
 }

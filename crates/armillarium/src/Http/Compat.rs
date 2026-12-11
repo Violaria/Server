@@ -8,627 +8,628 @@ use ArmillaryHost::Caller;
 use axum::routing::{get, post};
 
 type Frame = std::result::Result<sse::Event, Infallible>;
-const KEEP_ALIVE: Duration =
+const KeepAlive: Duration =
     Duration::from_millis(ArmillaryProtocol::LimitEventKeepAliveMilliseconds);
-const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+const FrameTimeout: Duration = Duration::from_secs(5);
 
 /// The routes of the compatible subset, each behind bearer authentication.
-pub(crate) fn compatRouter(service: Arc<Service>) -> Router {
+pub(crate) fn CompatRouter(Service: Arc<Service>) -> Router {
     Router::new()
-        .route("/v1/models", get(listModels))
-        .route("/v1/chat/completions", post(chatCompletion))
-        .layer(middleware::from_fn_with_state(service.clone(), bearer))
-        .with_state(service)
+        .route("/v1/models", get(ListModels))
+        .route("/v1/chat/completions", post(ChatCompletion))
+        .layer(middleware::from_fn_with_state(Service.clone(), Bearer))
+        .with_state(Service)
 }
 
 /// A fault in OpenAI's error shape, with the Armillary code in `code`.
 struct CompatError(Fault);
 impl From<Fault> for CompatError {
-    fn from(value: Fault) -> Self {
-        Self(value)
+    fn from(Value: Fault) -> Self {
+        Self(Value)
     }
 }
 impl IntoResponse for CompatError {
     fn into_response(self) -> Response {
-        let requestId = id();
-        let fault = withholdInternal(self.0, &requestId);
-        let error = fault.errorInfo(requestId);
-        let status = StatusCode::from_u16(FaultHttpStatus(&error.class))
+        let RequestId = Id();
+        let Fault = WithholdInternal(self.0, &RequestId);
+        let Error = Fault.ErrorInfo(RequestId);
+        let Status = StatusCode::from_u16(FaultHttpStatus(&Error.Class))
             .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        (status, Json(errorBody(&error))).into_response()
+        (Status, Json(ErrorBody(&Error))).into_response()
     }
 }
-fn errorBody(error: &ErrorInfo) -> Value {
+fn ErrorBody(Error: &ErrorInfo) -> Value {
     json!({"error":{
-        "message": error.message,
-        "type": serde_json::to_value(&error.class).unwrap_or(Value::Null),
-        "code": error.code,
-        "param": error.params.get("pointer").cloned().unwrap_or(Value::Null),
-        "armillary": {"requestId": error.requestId, "params": error.params},
+        "message": Error.Message,
+        "type": serde_json::to_value(&Error.Class).unwrap_or(Value::Null),
+        "code": Error.Code,
+        "param": Error.Params.get("Pointer").cloned().unwrap_or(Value::Null),
+        "armillary": {"RequestId": Error.RequestId, "Params": Error.Params},
     }})
 }
 type Compat<T> = std::result::Result<T, CompatError>;
 
 /// Admits a bearer key alone: no browser session, no Protocol header.
-async fn bearer(State(service): State<Arc<Service>>, mut request: Request, next: Next) -> Response {
-    if let Some(origin) = request.headers().get(header::ORIGIN)
-        && !origin
+async fn Bearer(State(Service): State<Arc<Service>>, mut Request: Request, Next: Next) -> Response {
+    if let Some(Origin) = Request.headers().get(header::ORIGIN)
+        && !Origin
             .to_str()
-            .is_ok_and(|origin| originAllowed(&service, origin))
+            .is_ok_and(|Origin| OriginAllowed(&Service, Origin))
     {
-        return CompatError(Fault::new("auth.origin", "Browser origin is not allowed"))
+        return CompatError(Fault::New("Auth.Origin", "Browser origin is not allowed"))
             .into_response();
     }
-    let Some(key) = request
+    let Some(Key) = Request
         .headers()
         .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
+        .and_then(|Value| Value.to_str().ok())
+        .and_then(|Value| Value.strip_prefix("Bearer "))
         .map(str::to_owned)
     else {
-        return CompatError(Fault::new("auth.required", "A bearer key is required"))
+        return CompatError(Fault::New("Auth.Required", "A bearer key is required"))
             .into_response();
     };
-    let (caller, identity) = match service.authenticate(&key).await {
-        Ok(found) => found,
-        Err(fault) => return CompatError(fault).into_response(),
+    let (Caller, Identity) = match Service.Authenticate(&Key).await {
+        Ok(Found) => Found,
+        Err(Fault) => return CompatError(Fault).into_response(),
     };
-    request.extensions_mut().insert(caller);
-    request.extensions_mut().insert(identity);
-    let mut response = next.run(request).await;
-    response.headers_mut().insert(
+    Request.extensions_mut().insert(Caller);
+    Request.extensions_mut().insert(Identity);
+    let mut Response = Next.run(Request).await;
+    Response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
     );
-    response
+    Response
 }
-fn require(caller: &Caller, scope: &str) -> Compat<()> {
-    let scope: Scope = serde_json::from_value(json!(scope))
-        .map_err(|_| Fault::new("auth.scopeMissing", "Unknown scope"))?;
-    if caller.hasScope(&scope) {
+fn Require(Caller: &Caller, Scope: &str) -> Compat<()> {
+    let Scope: Scope = serde_json::from_value(json!(Scope))
+        .map_err(|_| Fault::New("Auth.ScopeMissing", "Unknown scope"))?;
+    if Caller.HasScope(&Scope) {
         return Ok(());
     }
-    Err(Fault::new(
-        "auth.scopeMissing",
+    Err(Fault::New(
+        "Auth.ScopeMissing",
         "The caller lacks the scope this operation requires",
     )
-    .param("scope", json!(scope))
+    .Param("Scope", json!(Scope))
     .into())
 }
-fn unixSeconds() -> u64 {
+fn UnixSeconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
+        .map_or(0, |Elapsed| Elapsed.as_secs())
 }
 
-async fn listModels(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
+async fn ListModels(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
 ) -> Compat<Json<Value>> {
-    require(&caller, "models:read")?;
-    let mut data = Vec::new();
-    let mut after: Option<String> = None;
+    Require(&Caller, "Models:Read")?;
+    let mut Data = Vec::new();
+    let mut After: Option<String> = None;
     loop {
-        let page = service.models(&caller, after.as_deref()).await?;
-        for model in page.items.iter().filter(|model| model.enabled) {
-            data.push(json!({
-                "id": model.model,
+        let Page = Service.Models(&Caller, After.as_deref()).await?;
+        for Model in Page.Items.iter().filter(|Model| Model.Enabled) {
+            Data.push(json!({
+                "id": Model.Model,
                 "object": "model",
                 "created": 0,
                 "owned_by": "armillary",
                 "armillary": {
-                    "revision": model.revision,
-                    "aliases": model.aliases,
-                    "capabilities": model.capabilities,
-                    "contextTokens": model.contextTokens,
-                    "maxOutputTokens": model.maxOutputTokens,
-                    "inputs": model.inputs,
-                    "controls": model.controls,
+                    "Revision": Model.Revision,
+                    "Aliases": Model.Aliases,
+                    "Capabilities": Model.Capabilities,
+                    "ContextTokens": Model.ContextTokens,
+                    "MaxOutputTokens": Model.MaxOutputTokens,
+                    "Inputs": Model.Inputs,
+                    "Controls": Model.Controls,
                 },
             }));
         }
-        match page.next {
-            Some(next) => after = Some(next),
+        match Page.Next {
+            Some(Next) => After = Some(Next),
             None => break,
         }
     }
-    Ok(Json(json!({"object":"list","data":data})))
+    Ok(Json(json!({"object":"list","data":Data})))
 }
 
-fn invalid(pointer: &str, message: impl Into<String>) -> Fault {
-    Fault::new("request.invalid", message).param("pointer", json!(pointer))
+fn Invalid(Pointer: &str, Message: impl Into<String>) -> Fault {
+    Fault::New("Request.Invalid", Message).Param("Pointer", json!(Pointer))
 }
 /// The text of an OpenAI content value: a string, or text parts. Image,
 /// audio and file parts are refused until model calls carry media.
-fn contentText(content: &Value, pointer: &str) -> Result<Option<String>> {
-    match content {
+fn ContentText(Content: &Value, Pointer: &str) -> Result<Option<String>> {
+    match Content {
         Value::Null => Ok(None),
-        Value::String(text) => Ok(Some(text.clone())),
-        Value::Array(parts) => {
-            let mut text = String::new();
-            for (index, part) in parts.iter().enumerate() {
-                match part["type"].as_str() {
-                    Some("text") => text.push_str(part["text"].as_str().unwrap_or_default()),
-                    Some(other) => {
-                        return Err(invalid(
-                            &format!("{pointer}/{index}"),
-                            format!("Content part {other} is not supported by this entry"),
+        Value::String(Text) => Ok(Some(Text.clone())),
+        Value::Array(Parts) => {
+            let mut Text = String::new();
+            for (Index, Part) in Parts.iter().enumerate() {
+                match Part["type"].as_str() {
+                    Some("text") => Text.push_str(Part["text"].as_str().unwrap_or_default()),
+                    Some(Other) => {
+                        return Err(Invalid(
+                            &format!("{Pointer}/{Index}"),
+                            format!("Content part {Other} is not supported by this entry"),
                         ));
                     }
                     None => {
-                        return Err(invalid(
-                            &format!("{pointer}/{index}"),
+                        return Err(Invalid(
+                            &format!("{Pointer}/{Index}"),
                             "Content part needs a type",
                         ));
                     }
                 }
             }
-            Ok(Some(text))
+            Ok(Some(Text))
         }
-        _ => Err(invalid(
-            pointer,
+        _ => Err(Invalid(
+            Pointer,
             "Content must be a string or an array of parts",
         )),
     }
 }
-fn textBlock(kind: &str, text: String) -> ContentBlock {
+fn TextBlock(Kind: &str, Text: String) -> ContentBlock {
     ContentBlock {
-        kind: kind.into(),
-        text: Some(text),
-        toolCall: None,
-        toolResult: None,
-        artifact: None,
-        nativeTool: None,
+        Kind: Kind.into(),
+        Text: Some(Text),
+        ToolCall: None,
+        ToolResult: None,
+        Artifact: None,
+        NativeTool: None,
     }
 }
 /// A chat completion request as a native model call and the model it names.
-fn nativeRequest(body: &Value) -> Result<(String, ModelCallRequest)> {
-    let model = body["model"]
+fn NativeRequest(Body: &Value) -> Result<(String, ModelCallRequest)> {
+    let Model = Body["model"]
         .as_str()
-        .filter(|model| !model.is_empty())
-        .ok_or_else(|| invalid("/model", "model is required"))?
+        .filter(|Model| !Model.is_empty())
+        .ok_or_else(|| Invalid("/model", "model is required"))?
         .to_owned();
-    let mut system: Vec<String> = Vec::new();
-    let mut messages: Vec<ModelCallMessage> = Vec::new();
-    let mut toolNames: BTreeMap<String, String> = BTreeMap::new();
-    let list = body["messages"]
+    let mut System: Vec<String> = Vec::new();
+    let mut Messages: Vec<ModelCallMessage> = Vec::new();
+    let mut ToolNames: BTreeMap<String, String> = BTreeMap::new();
+    let List = Body["messages"]
         .as_array()
-        .ok_or_else(|| invalid("/messages", "messages must be an array"))?;
-    for (index, message) in list.iter().enumerate() {
-        let pointer = format!("/messages/{index}");
-        let content = contentText(&message["content"], &format!("{pointer}/content"))?;
-        match message["role"].as_str() {
-            Some("system" | "developer") => system.extend(content),
+        .ok_or_else(|| Invalid("/messages", "messages must be an array"))?;
+    for (Index, Message) in List.iter().enumerate() {
+        let Pointer = format!("/messages/{Index}");
+        let Content = ContentText(&Message["content"], &format!("{Pointer}/content"))?;
+        match Message["role"].as_str() {
+            Some("system" | "developer") => System.extend(Content),
             Some("user") => {
-                if let Some(text) = content.filter(|text| !text.is_empty()) {
-                    messages.push(ModelCallMessage {
-                        role: "user".into(),
-                        blocks: vec![textBlock("text", text)],
+                if let Some(Text) = Content.filter(|Text| !Text.is_empty()) {
+                    Messages.push(ModelCallMessage {
+                        Role: "User".into(),
+                        Blocks: vec![TextBlock("Text", Text)],
                     });
                 }
             }
             Some("assistant") => {
-                let mut blocks = Vec::new();
-                if let Some(reasoning) = message["reasoning_content"]
+                let mut Blocks = Vec::new();
+                if let Some(Reasoning) = Message["reasoning_content"]
                     .as_str()
-                    .filter(|text| !text.is_empty())
+                    .filter(|Text| !Text.is_empty())
                 {
-                    blocks.push(textBlock("reasoning", reasoning.into()));
+                    Blocks.push(TextBlock("Reasoning", Reasoning.into()));
                 }
-                if let Some(text) = content.filter(|text| !text.is_empty()) {
-                    blocks.push(textBlock("text", text));
+                if let Some(Text) = Content.filter(|Text| !Text.is_empty()) {
+                    Blocks.push(TextBlock("Text", Text));
                 }
-                for (number, call) in message["tool_calls"]
+                for (Number, Call) in Message["tool_calls"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .enumerate()
                 {
-                    let at = format!("{pointer}/tool_calls/{number}");
-                    let id = call["id"]
+                    let At = format!("{Pointer}/tool_calls/{Number}");
+                    let Id = Call["id"]
                         .as_str()
-                        .ok_or_else(|| invalid(&format!("{at}/id"), "Tool call needs an id"))?;
-                    let name = call["function"]["name"].as_str().ok_or_else(|| {
-                        invalid(&format!("{at}/function/name"), "Tool call needs a name")
+                        .ok_or_else(|| Invalid(&format!("{At}/id"), "Tool call needs an id"))?;
+                    let Name = Call["function"]["name"].as_str().ok_or_else(|| {
+                        Invalid(&format!("{At}/function/name"), "Tool call needs a name")
                     })?;
-                    let arguments = match &call["function"]["arguments"] {
-                        Value::String(text) => {
-                            serde_json::from_str(text).unwrap_or_else(|_| json!(text))
+                    let Arguments = match &Call["function"]["arguments"] {
+                        Value::String(Text) => {
+                            serde_json::from_str(Text).unwrap_or_else(|_| json!(Text))
                         }
                         Value::Null => json!({}),
-                        other => other.clone(),
+                        Other => Other.clone(),
                     };
-                    toolNames.insert(id.into(), name.into());
-                    blocks.push(ContentBlock {
-                        kind: "toolCall".into(),
-                        text: None,
-                        toolCall: Some(ToolCall {
-                            id: id.into(),
-                            name: name.into(),
-                            arguments,
+                    ToolNames.insert(Id.into(), Name.into());
+                    Blocks.push(ContentBlock {
+                        Kind: "ToolCall".into(),
+                        Text: None,
+                        ToolCall: Some(ToolCall {
+                            Id: Id.into(),
+                            Name: Name.into(),
+                            Arguments,
                         }),
-                        toolResult: None,
-                        artifact: None,
-                        nativeTool: None,
+                        ToolResult: None,
+                        Artifact: None,
+                        NativeTool: None,
                     });
                 }
-                if !blocks.is_empty() {
-                    messages.push(ModelCallMessage {
-                        role: "assistant".into(),
-                        blocks,
+                if !Blocks.is_empty() {
+                    Messages.push(ModelCallMessage {
+                        Role: "Assistant".into(),
+                        Blocks,
                     });
                 }
             }
             Some("tool") => {
-                let callId = message["tool_call_id"].as_str().ok_or_else(|| {
-                    invalid(
-                        &format!("{pointer}/tool_call_id"),
+                let CallId = Message["tool_call_id"].as_str().ok_or_else(|| {
+                    Invalid(
+                        &format!("{Pointer}/tool_call_id"),
                         "Tool message needs tool_call_id",
                     )
                 })?;
-                let name = toolNames
-                    .get(callId)
+                let Name = ToolNames
+                    .get(CallId)
                     .cloned()
-                    .or_else(|| message["name"].as_str().map(str::to_owned))
+                    .or_else(|| Message["name"].as_str().map(str::to_owned))
                     .unwrap_or_default();
-                let block = ContentBlock {
-                    kind: "toolResult".into(),
-                    text: None,
-                    toolCall: None,
-                    toolResult: Some(ToolResult {
-                        callId: callId.into(),
-                        name,
-                        content: json!(content.unwrap_or_default()),
-                        isError: false,
-                        artifacts: Vec::new(),
-                        receipt: None,
-                        skill: None,
+                let Block = ContentBlock {
+                    Kind: "ToolResult".into(),
+                    Text: None,
+                    ToolCall: None,
+                    ToolResult: Some(ToolResult {
+                        CallId: CallId.into(),
+                        Name,
+                        Content: json!(Content.unwrap_or_default()),
+                        IsError: false,
+                        Artifacts: Vec::new(),
+                        Receipt: None,
+                        Skill: None,
                     }),
-                    artifact: None,
-                    nativeTool: None,
+                    Artifact: None,
+                    NativeTool: None,
                 };
                 // Results answering one assistant turn travel together.
-                match messages.last_mut() {
-                    Some(last) if last.role == "tool" => last.blocks.push(block),
-                    _ => messages.push(ModelCallMessage {
-                        role: "tool".into(),
-                        blocks: vec![block],
+                match Messages.last_mut() {
+                    Some(Last) if Last.Role == "Tool" => Last.Blocks.push(Block),
+                    _ => Messages.push(ModelCallMessage {
+                        Role: "Tool".into(),
+                        Blocks: vec![Block],
                     }),
                 }
             }
-            _ => return Err(invalid(&format!("{pointer}/role"), "Unknown message role")),
+            _ => return Err(Invalid(&format!("{Pointer}/role"), "Unknown message role")),
         }
     }
-    let tools: Vec<ModelCallTool> = body["tools"]
+    let Tools: Vec<ModelCallTool> = Body["tools"]
         .as_array()
         .into_iter()
         .flatten()
         .enumerate()
-        .map(|(index, tool)| {
-            let function = &tool["function"];
-            let name = function["name"].as_str().ok_or_else(|| {
-                invalid(
-                    &format!("/tools/{index}/function/name"),
+        .map(|(Index, Tool)| {
+            let Function = &Tool["function"];
+            let Name = Function["name"].as_str().ok_or_else(|| {
+                Invalid(
+                    &format!("/tools/{Index}/function/name"),
                     "Tool needs a name",
                 )
             })?;
             Ok(ModelCallTool {
-                name: name.into(),
-                description: function["description"].as_str().unwrap_or_default().into(),
-                inputSchema: match &function["parameters"] {
+                Name: Name.into(),
+                Description: Function["description"].as_str().unwrap_or_default().into(),
+                InputSchema: match &Function["parameters"] {
                     Value::Null => json!({"type":"object","properties":{}}),
-                    schema => schema.clone(),
+                    Schema => Schema.clone(),
                 },
             })
         })
         .collect::<Result<_>>()?;
-    let outputSchema = match body["response_format"]["type"].as_str() {
-        Some("json_schema") => Some(body["response_format"]["json_schema"]["schema"].clone())
-            .filter(|schema| !schema.is_null()),
+    let OutputSchema = match Body["response_format"]["type"].as_str() {
+        Some("json_schema") => Some(Body["response_format"]["json_schema"]["schema"].clone())
+            .filter(|Schema| !Schema.is_null()),
         Some("json_object") => Some(json!({"type":"object"})),
         _ => None,
     };
-    let maxOutputTokens = body["max_completion_tokens"]
+    let MaxOutputTokens = Body["max_completion_tokens"]
         .as_u64()
-        .or_else(|| body["max_tokens"].as_u64());
-    let controls = body["armillary"]["controls"]
+        .or_else(|| Body["max_tokens"].as_u64());
+    let Controls = Body["armillary"]["Controls"]
         .as_object()
-        .map(|controls| controls.clone().into_iter().collect::<BTreeMap<_, _>>());
-    let request = json!(ModelCallRequest {
-        system: (!system.is_empty()).then(|| system.join("\n\n")),
-        messages,
-        after: None,
-        tools: (!tools.is_empty()).then_some(tools),
-        outputSchema,
-        maxOutputTokens,
-        controls,
+        .map(|Controls| Controls.clone().into_iter().collect::<BTreeMap<_, _>>());
+    let Request = json!(ModelCallRequest {
+        System: (!System.is_empty()).then(|| System.join("\n\n")),
+        Messages,
+        After: None,
+        Tools: (!Tools.is_empty()).then_some(Tools),
+        OutputSchema,
+        MaxOutputTokens,
+        Controls,
     });
-    ValidateDocument("ModelCallRequest", &request).map_err(|error| Fault::new("request.invalid", error))?;
-    let request = serde_json::from_value(request)
-        .map_err(|error| Fault::new("request.invalid", error.to_string()))?;
-    Ok((model, request))
+    ValidateDocument("ModelCallRequest", &Request)
+        .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+    let Request = serde_json::from_value(Request)
+        .map_err(|Error| Fault::New("Request.Invalid", Error.to_string()))?;
+    Ok((Model, Request))
 }
 
-fn terminalStatus(status: &ModelCallStatus) -> bool {
-    !matches!(status, ModelCallStatus::Queued | ModelCallStatus::Running)
+fn TerminalStatus(Status: &ModelCallStatus) -> bool {
+    !matches!(Status, ModelCallStatus::Queued | ModelCallStatus::Running)
 }
-fn quantity(call: &ModelCall, metric: &str) -> Option<u64> {
-    call.usage.as_ref()?.quantities.iter().find_map(|quantity| {
-        (quantity.metric == metric && quantity.unit == "token")
-            .then(|| quantity.quantity.as_deref()?.parse().ok())
+fn Quantity(Call: &ModelCall, Metric: &str) -> Option<u64> {
+    Call.Usage.as_ref()?.Quantities.iter().find_map(|Quantity| {
+        (Quantity.Metric == Metric && Quantity.Unit == "Token")
+            .then(|| Quantity.Quantity.as_deref()?.parse().ok())
             .flatten()
     })
 }
-fn usage(call: &ModelCall) -> Value {
-    let prompt = ["input", "cacheRead", "cacheWrite"]
+fn Usage(Call: &ModelCall) -> Value {
+    let Prompt = ["Input", "CacheRead", "CacheWrite"]
         .iter()
-        .filter_map(|metric| quantity(call, metric))
+        .filter_map(|Metric| Quantity(Call, Metric))
         .sum::<u64>();
-    let completion = quantity(call, "output").unwrap_or(0);
-    let reasoning = quantity(call, "reasoning").unwrap_or(0);
+    let Completion = Quantity(Call, "Output").unwrap_or(0);
+    let Reasoning = Quantity(Call, "Reasoning").unwrap_or(0);
     // Reasoning is part of the completion unless the provider counted it inside output.
-    let reasoningSeparate = call.usage.as_ref().is_some_and(|usage| {
-        usage
-            .quantities
+    let ReasoningSeparate = Call.Usage.as_ref().is_some_and(|Usage| {
+        Usage
+            .Quantities
             .iter()
-            .any(|quantity| quantity.metric == "reasoning" && quantity.includedIn.is_none())
+            .any(|Quantity| Quantity.Metric == "Reasoning" && Quantity.IncludedIn.is_none())
     });
-    let completion = completion + if reasoningSeparate { reasoning } else { 0 };
+    let Completion = Completion + if ReasoningSeparate { Reasoning } else { 0 };
     json!({
-        "prompt_tokens": prompt,
-        "completion_tokens": completion,
-        "total_tokens": prompt + completion,
-        "prompt_tokens_details": {"cached_tokens": quantity(call, "cacheRead").unwrap_or(0)},
-        "completion_tokens_details": {"reasoning_tokens": reasoning},
+        "prompt_tokens": Prompt,
+        "completion_tokens": Completion,
+        "total_tokens": Prompt + Completion,
+        "prompt_tokens_details": {"cached_tokens": Quantity(Call, "CacheRead").unwrap_or(0)},
+        "completion_tokens_details": {"reasoning_tokens": Reasoning},
     })
 }
-fn extension(call: &ModelCall) -> Value {
+fn ArmillaryExtension(Call: &ModelCall) -> Value {
     json!({
-        "callId": call.id,
-        "route": call.model.route,
-        "candidate": call.model.candidate,
-        "providerModel": call.model.providerModel,
-        "stopReason": call.stopReason,
-        "cost": call.cost,
+        "CallId": Call.Id,
+        "Route": Call.Model.Route,
+        "Candidate": Call.Model.Candidate,
+        "ProviderModel": Call.Model.ProviderModel,
+        "StopReason": Call.StopReason,
+        "Cost": Call.Cost,
     })
 }
 /// The joined text and reasoning of a call's output, and its tool calls.
-fn output(call: &ModelCall) -> (String, String, Vec<Value>) {
-    let (mut text, mut reasoning, mut tools) = (String::new(), String::new(), Vec::new());
-    for block in call.output.iter().flat_map(|output| &output.blocks) {
-        match block.kind.as_str() {
-            "text" => text.push_str(block.text.as_deref().unwrap_or_default()),
-            "reasoning" => reasoning.push_str(block.text.as_deref().unwrap_or_default()),
-            "toolCall" => {
-                if let Some(call) = &block.toolCall {
-                    let arguments = match &call.arguments {
-                        Value::String(text) => text.clone(),
-                        other => other.to_string(),
+fn Output(Call: &ModelCall) -> (String, String, Vec<Value>) {
+    let (mut Text, mut Reasoning, mut Tools) = (String::new(), String::new(), Vec::new());
+    for Block in Call.Output.iter().flat_map(|Output| &Output.Blocks) {
+        match Block.Kind.as_str() {
+            "Text" => Text.push_str(Block.Text.as_deref().unwrap_or_default()),
+            "Reasoning" => Reasoning.push_str(Block.Text.as_deref().unwrap_or_default()),
+            "ToolCall" => {
+                if let Some(Call) = &Block.ToolCall {
+                    let Arguments = match &Call.Arguments {
+                        Value::String(Text) => Text.clone(),
+                        Other => Other.to_string(),
                     };
-                    tools.push(json!({
-                        "id": call.id,
+                    Tools.push(json!({
+                        "id": Call.Id,
                         "type": "function",
-                        "function": {"name": call.name, "arguments": arguments},
+                        "function": {"name": Call.Name, "arguments": Arguments},
                     }));
                 }
             }
             _ => {}
         }
     }
-    (text, reasoning, tools)
+    (Text, Reasoning, Tools)
 }
-fn finishReason(call: &ModelCall, hasTools: bool) -> &'static str {
-    if hasTools {
+fn FinishReason(Call: &ModelCall, HasTools: bool) -> &'static str {
+    if HasTools {
         return "tool_calls";
     }
-    let reason = call
-        .stopReason
+    let Reason = Call
+        .StopReason
         .as_deref()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if reason.contains("max") || reason.contains("length") {
+    if Reason.contains("max") || Reason.contains("length") {
         "length"
-    } else if reason.contains("refus") || reason.contains("safety") || reason.contains("filter") {
+    } else if Reason.contains("refus") || Reason.contains("safety") || Reason.contains("filter") {
         "content_filter"
     } else {
         "stop"
     }
 }
-fn callError(call: &ModelCall) -> CompatError {
-    let fault = match &call.error {
-        Some(error) => {
-            let mut fault = Fault::new(&error.code, error.message.clone());
-            *fault.params = error.params.clone();
-            fault
+fn CallError(Call: &ModelCall) -> CompatError {
+    let Fault = match &Call.Error {
+        Some(Error) => {
+            let mut Fault = Fault::New(&Error.Code, Error.Message.clone());
+            *Fault.Params = Error.Params.clone();
+            Fault
         }
-        None => Fault::new(
-            "call.invalidTransition",
-            format!("Call ended {:?}", call.status),
+        None => Fault::New(
+            "Call.InvalidTransition",
+            format!("Call ended {:?}", Call.Status),
         ),
     };
-    CompatError(fault)
+    CompatError(Fault)
 }
 
-async fn chatCompletion(
-    Extension(caller): Extension<Caller>,
-    Extension(identity): Extension<AuthIdentity>,
-    State(service): State<Arc<Service>>,
-    headers: HeaderMap,
-    body: Body,
+async fn ChatCompletion(
+    Extension(Caller): Extension<Caller>,
+    Extension(Identity): Extension<AuthIdentity>,
+    State(Service): State<Arc<Service>>,
+    Headers: HeaderMap,
+    Body: Body,
 ) -> Compat<Response> {
-    require(&caller, "calls:write")?;
-    let body = document(body)?;
-    let (model, request) = nativeRequest(&body)?;
-    let key = headers
+    Require(&Caller, "Calls:Write")?;
+    let Body = Document(Body)?;
+    let (Model, Request) = NativeRequest(&Body)?;
+    let Key = Headers
         .get(HeaderIdempotencyKey)
-        .and_then(|value| value.to_str().ok())
+        .and_then(|Value| Value.to_str().ok())
         .map(str::to_owned)
-        .unwrap_or_else(id);
-    let call = service
-        .createModelCall(&caller, &model, &key, request)
+        .unwrap_or_else(Id);
+    let Call = Service
+        .CreateModelCall(&Caller, &Model, &Key, Request)
         .await?;
-    if body["stream"].as_bool() == Some(true) {
-        let usage = body["stream_options"]["include_usage"].as_bool() == Some(true);
-        return Ok(stream(service, caller, identity, call.id, model, usage)
+    if Body["stream"].as_bool() == Some(true) {
+        let Usage = Body["stream_options"]["include_usage"].as_bool() == Some(true);
+        return Ok(Stream(Service, Caller, Identity, Call.Id, Model, Usage)
             .await?
             .into_response());
     }
-    let mut changed = service.subscribeModelCall(&call.id).await?;
-    let call = loop {
-        let current = service.modelCall(&caller, &call.id).await?;
-        if terminalStatus(&current.status) {
-            break current;
+    let mut Changed = Service.SubscribeModelCall(&Call.Id).await?;
+    let Call = loop {
+        let Current = Service.ModelCall(&Caller, &Call.Id).await?;
+        if TerminalStatus(&Current.Status) {
+            break Current;
         }
         tokio::select! {
-            _ = changed.changed() => {}
-            _ = service.shutdown.cancelled() => {
-                return Err(Fault::new("server.shuttingDown", "The server is stopping").into());
+            _ = Changed.Changed() => {}
+            _ = Service.Shutdown.cancelled() => {
+                return Err(Fault::New("Server.ShuttingDown", "The server is stopping").into());
             }
         }
     };
-    if call.status != ModelCallStatus::Completed {
-        return Err(callError(&call));
+    if Call.Status != ModelCallStatus::Completed {
+        return Err(CallError(&Call));
     }
-    let (text, reasoning, tools) = output(&call);
-    let mut message = json!({"role":"assistant","content": (!text.is_empty()).then_some(&text)});
-    if !reasoning.is_empty() {
-        message["reasoning_content"] = json!(reasoning);
+    let (Text, Reasoning, Tools) = Output(&Call);
+    let mut Message = json!({"role":"assistant","content": (!Text.is_empty()).then_some(&Text)});
+    if !Reasoning.is_empty() {
+        Message["reasoning_content"] = json!(Reasoning);
     }
-    if !tools.is_empty() {
-        message["tool_calls"] = json!(tools);
+    if !Tools.is_empty() {
+        Message["tool_calls"] = json!(Tools);
     }
     Ok(Json(json!({
-        "id": call.id,
+        "id": Call.Id,
         "object": "chat.completion",
-        "created": unixSeconds(),
-        "model": model,
-        "choices": [{"index":0,"message":message,"finish_reason":finishReason(&call, !tools.is_empty())}],
-        "usage": usage(&call),
-        "armillary": extension(&call),
+        "created": UnixSeconds(),
+        "model": Model,
+        "choices": [{"index":0,"message":Message,"finish_reason":FinishReason(&Call, !Tools.is_empty())}],
+        "usage": Usage(&Call),
+        "armillary": ArmillaryExtension(&Call),
     }))
     .into_response())
 }
 
 /// One chunk of the stream.
-fn chunk(call: &str, model: &str, created: u64, choices: Value) -> Value {
-    json!({"id":call,"object":"chat.completion.chunk","created":created,"model":model,"choices":choices})
+fn Chunk(Call: &str, Model: &str, Created: u64, Choices: Value) -> Value {
+    json!({"id":Call,"object":"chat.completion.chunk","created":Created,"model":Model,"choices":Choices})
 }
-fn data(value: &Value) -> sse::Event {
-    sse::Event::default().data(value.to_string())
+fn Data(Value: &Value) -> sse::Event {
+    sse::Event::default().data(Value.to_string())
 }
-async fn deliver(sender: &mpsc::Sender<Frame>, frame: sse::Event) -> bool {
+async fn Deliver(Sender: &mpsc::Sender<Frame>, Frame: sse::Event) -> bool {
     matches!(
-        tokio::time::timeout(FRAME_TIMEOUT, sender.send(Ok(frame))).await,
+        tokio::time::timeout(FrameTimeout, Sender.send(Ok(Frame))).await,
         Ok(Ok(()))
     )
 }
 /// The rest of `full` after what was already streamed, when the stream was a prefix.
-fn remainder<'a>(full: &'a str, streamed: &str) -> &'a str {
-    full.strip_prefix(streamed).unwrap_or_default()
+fn Remainder<'a>(Full: &'a str, Streamed: &str) -> &'a str {
+    Full.strip_prefix(Streamed).unwrap_or_default()
 }
 
-async fn stream(
-    service: Arc<Service>,
-    caller: Caller,
-    identity: AuthIdentity,
-    call: String,
-    model: String,
-    includeUsage: bool,
+async fn Stream(
+    Service: Arc<Service>,
+    Caller: Caller,
+    Identity: AuthIdentity,
+    Call: String,
+    Model: String,
+    IncludeUsage: bool,
 ) -> Result<impl IntoResponse> {
-    let mut changed = service.subscribeModelCall(&call).await?;
-    let mut deltas = service.modelCallDeltas(&caller, &call).await?;
-    let mut revocations = service.revocationWatch();
-    let created = unixSeconds();
-    let (sender, receiver) = mpsc::channel::<Frame>(64);
+    let mut Changed = Service.SubscribeModelCall(&Call).await?;
+    let mut Deltas = Service.ModelCallDeltas(&Caller, &Call).await?;
+    let mut Revocations = Service.RevocationWatch();
+    let Created = UnixSeconds();
+    let (Sender, Receiver) = mpsc::channel::<Frame>(64);
     tokio::spawn(async move {
-        let first = chunk(
-            &call,
-            &model,
-            created,
+        let First = Chunk(
+            &Call,
+            &Model,
+            Created,
             json!([{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]),
         );
-        if !deliver(&sender, data(&first)).await {
+        if !Deliver(&Sender, Data(&First)).await {
             return;
         }
-        let (mut text, mut reasoning) = (String::new(), String::new());
+        let (mut Text, mut Reasoning) = (String::new(), String::new());
         loop {
-            let current = match service.modelCall(&caller, &call).await {
-                Ok(current) => current,
-                Err(fault) => {
-                    let error = withholdInternal(fault, &call).errorInfo(id());
-                    deliver(&sender, data(&errorBody(&error))).await;
+            let Current = match Service.ModelCall(&Caller, &Call).await {
+                Ok(Current) => Current,
+                Err(Fault) => {
+                    let Error = WithholdInternal(Fault, &Call).ErrorInfo(Id());
+                    Deliver(&Sender, Data(&ErrorBody(&Error))).await;
                     return;
                 }
             };
-            if terminalStatus(&current.status) {
+            if TerminalStatus(&Current.Status) {
                 // Drain the deltas the worker sent before it finished.
-                if let Some(receiver) = deltas.as_mut() {
-                    while let Ok(event) = receiver.try_recv() {
-                        if let Some(delta) = &event.delta {
-                            let piece = delta.text.clone().unwrap_or_default();
-                            match delta.kind.as_str() {
-                                "reasoning" => reasoning.push_str(&piece),
-                                _ => text.push_str(&piece),
+                if let Some(Receiver) = Deltas.as_mut() {
+                    while let Ok(Event) = Receiver.try_recv() {
+                        if let Some(Delta) = &Event.Delta {
+                            let Piece = Delta.Text.clone().unwrap_or_default();
+                            match Delta.Kind.as_str() {
+                                "Reasoning" => Reasoning.push_str(&Piece),
+                                _ => Text.push_str(&Piece),
                             }
-                            let field = if delta.kind == "reasoning" {
+                            let Field = if Delta.Kind == "Reasoning" {
                                 "reasoning_content"
                             } else {
                                 "content"
                             };
-                            let value = chunk(
-                                &call,
-                                &model,
-                                created,
-                                json!([{"index":0,"delta":{field:piece},"finish_reason":null}]),
+                            let Value = Chunk(
+                                &Call,
+                                &Model,
+                                Created,
+                                json!([{"index":0,"delta":{Field:Piece},"finish_reason":null}]),
                             );
-                            if !deliver(&sender, data(&value)).await {
+                            if !Deliver(&Sender, Data(&Value)).await {
                                 return;
                             }
                         }
                     }
                 }
-                finish(
-                    &sender,
-                    &current,
-                    &model,
-                    created,
-                    &text,
-                    &reasoning,
-                    includeUsage,
+                Finish(
+                    &Sender,
+                    &Current,
+                    &Model,
+                    Created,
+                    &Text,
+                    &Reasoning,
+                    IncludeUsage,
                 )
                 .await;
                 return;
             }
-            let delta = async {
-                match deltas.as_mut() {
-                    Some(receiver) => receiver.recv().await.ok(),
+            let Delta = async {
+                match Deltas.as_mut() {
+                    Some(Receiver) => Receiver.recv().await.ok(),
                     None => std::future::pending().await,
                 }
             };
             tokio::select! {
-                _ = sender.closed() => return,
-                _ = service.shutdown.cancelled() => return,
-                _ = changed.changed() => {}
-                received = delta => match received {
-                    Some(event) => {
-                        let Some(delta) = &event.delta else { continue };
-                        let piece = delta.text.clone().unwrap_or_default();
-                        let field = match delta.kind.as_str() {
-                            "reasoning" => { reasoning.push_str(&piece); "reasoning_content" }
-                            "text" => { text.push_str(&piece); "content" }
+                _ = Sender.closed() => return,
+                _ = Service.Shutdown.cancelled() => return,
+                _ = Changed.Changed() => {}
+                Received = Delta => match Received {
+                    Some(Event) => {
+                        let Some(Delta) = &Event.Delta else { continue };
+                        let Piece = Delta.Text.clone().unwrap_or_default();
+                        let Field = match Delta.Kind.as_str() {
+                            "Reasoning" => { Reasoning.push_str(&Piece); "reasoning_content" }
+                            "Text" => { Text.push_str(&Piece); "content" }
                             _ => continue,
                         };
-                        let value = chunk(&call, &model, created, json!([{"index":0,"delta":{field:piece},"finish_reason":null}]));
-                        if !deliver(&sender, data(&value)).await {
+                        let Value = Chunk(&Call, &Model, Created, json!([{"index":0,"delta":{Field:Piece},"finish_reason":null}]));
+                        if !Deliver(&Sender, Data(&Value)).await {
                             return;
                         }
                     }
-                    None => deltas = None,
+                    None => Deltas = None,
                 },
-                _ = revocations.changed() => {
-                    if let Err(fault) = stillAuthenticated(&service, &identity).await {
-                        let error = fault.errorInfo(id());
-                        deliver(&sender, data(&errorBody(&error))).await;
+                _ = Revocations.changed() => {
+                    if let Err(Fault) = StillAuthenticated(&Service, &Identity).await {
+                        let Error = Fault.ErrorInfo(Id());
+                        Deliver(&Sender, Data(&ErrorBody(&Error))).await;
                         return;
                     }
                 }
@@ -636,78 +637,78 @@ async fn stream(
         }
     });
     Ok(
-        Sse::new(tokio_stream::wrappers::ReceiverStream::new(receiver))
-            .keep_alive(sse::KeepAlive::new().interval(KEEP_ALIVE)),
+        Sse::new(tokio_stream::wrappers::ReceiverStream::new(Receiver))
+            .keep_alive(sse::KeepAlive::new().interval(KeepAlive)),
     )
 }
 
 /// The end of a stream: what the live deltas missed, the tool calls, the
 /// finish reason, the usage and the `armillary` object, then `[DONE]`.
-async fn finish(
-    sender: &mpsc::Sender<Frame>,
-    call: &ModelCall,
-    model: &str,
-    created: u64,
-    text: &str,
-    reasoning: &str,
-    includeUsage: bool,
+async fn Finish(
+    Sender: &mpsc::Sender<Frame>,
+    Call: &ModelCall,
+    Model: &str,
+    Created: u64,
+    Text: &str,
+    Reasoning: &str,
+    IncludeUsage: bool,
 ) {
-    if call.status != ModelCallStatus::Completed {
-        let CompatError(fault) = callError(call);
-        let error = withholdInternal(fault, &call.id).errorInfo(call.id.clone());
-        deliver(sender, data(&errorBody(&error))).await;
-        deliver(sender, sse::Event::default().data("[DONE]")).await;
+    if Call.Status != ModelCallStatus::Completed {
+        let CompatError(Fault) = CallError(Call);
+        let Error = WithholdInternal(Fault, &Call.Id).ErrorInfo(Call.Id.clone());
+        Deliver(Sender, Data(&ErrorBody(&Error))).await;
+        Deliver(Sender, sse::Event::default().data("[DONE]")).await;
         return;
     }
-    let (fullText, fullReasoning, tools) = output(call);
-    let mut delta = serde_json::Map::new();
-    let missedReasoning = remainder(&fullReasoning, reasoning);
-    if !missedReasoning.is_empty() {
-        delta.insert("reasoning_content".into(), json!(missedReasoning));
+    let (FullText, FullReasoning, Tools) = Output(Call);
+    let mut Delta = serde_json::Map::new();
+    let MissedReasoning = Remainder(&FullReasoning, Reasoning);
+    if !MissedReasoning.is_empty() {
+        Delta.insert("reasoning_content".into(), json!(MissedReasoning));
     }
-    let missedText = remainder(&fullText, text);
-    if !missedText.is_empty() {
-        delta.insert("content".into(), json!(missedText));
+    let MissedText = Remainder(&FullText, Text);
+    if !MissedText.is_empty() {
+        Delta.insert("content".into(), json!(MissedText));
     }
-    if !tools.is_empty() {
-        let indexed: Vec<Value> = tools
+    if !Tools.is_empty() {
+        let Indexed: Vec<Value> = Tools
             .iter()
             .enumerate()
-            .map(|(index, tool)| {
-                let mut tool = tool.clone();
-                tool["index"] = json!(index);
-                tool
+            .map(|(Index, Tool)| {
+                let mut Tool = Tool.clone();
+                Tool["index"] = json!(Index);
+                Tool
             })
             .collect();
-        delta.insert("tool_calls".into(), json!(indexed));
+        Delta.insert("tool_calls".into(), json!(Indexed));
     }
-    if !delta.is_empty() {
-        let value = chunk(
-            &call.id,
-            model,
-            created,
-            json!([{"index":0,"delta":delta,"finish_reason":null}]),
+    if !Delta.is_empty() {
+        let Value = Chunk(
+            &Call.Id,
+            Model,
+            Created,
+            json!([{"index":0,"delta":Delta,"finish_reason":null}]),
         );
-        if !deliver(sender, data(&value)).await {
+        if !Deliver(Sender, Data(&Value)).await {
             return;
         }
     }
-    let mut last = chunk(
-        &call.id,
-        model,
-        created,
-        json!([{"index":0,"delta":{},"finish_reason":finishReason(call, !tools.is_empty())}]),
+    let mut Last = Chunk(
+        &Call.Id,
+        Model,
+        Created,
+        json!([{"index":0,"delta":{},"finish_reason":FinishReason(Call, !Tools.is_empty())}]),
     );
-    last["armillary"] = extension(call);
-    if !deliver(sender, data(&last)).await {
+    Last["armillary"] = ArmillaryExtension(Call);
+    if !Deliver(Sender, Data(&Last)).await {
         return;
     }
-    if includeUsage {
-        let mut value = chunk(&call.id, model, created, json!([]));
-        value["usage"] = usage(call);
-        if !deliver(sender, data(&value)).await {
+    if IncludeUsage {
+        let mut Value = Chunk(&Call.Id, Model, Created, json!([]));
+        Value["usage"] = Usage(Call);
+        if !Deliver(Sender, Data(&Value)).await {
             return;
         }
     }
-    deliver(sender, sse::Event::default().data("[DONE]")).await;
+    Deliver(Sender, sse::Event::default().data("[DONE]")).await;
 }

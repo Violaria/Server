@@ -1,146 +1,146 @@
 //! Node-local execution identities survive lost replies and process restarts.
 use super::*;
 
-fn missing() -> Fault {
-    Fault::new("execution.notFound", "The execution ticket is absent")
+fn Missing() -> Fault {
+    Fault::New("Execution.NotFound", "The execution ticket is absent")
 }
 
-fn receipt(view: &ExecutionView) -> Result<String> {
-    let raw = encode(view)?;
-    if raw.len() > LimitExecutionReceiptBytes as usize {
-        return Err(Fault::new(
-            "execution.limit",
+fn Receipt(View: &ExecutionView) -> Result<String> {
+    let Raw = Encode(View)?;
+    if Raw.len() > LimitExecutionReceiptBytes as usize {
+        return Err(Fault::New(
+            "Execution.Limit",
             "Execution receipt exceeds its limit",
         ));
     }
-    Ok(raw)
+    Ok(Raw)
 }
 
 impl Store {
-    pub async fn repeatedExecution(
+    pub async fn RepeatedExecution(
         &self,
-        owner: &str,
-        id: &str,
-        fingerprint: &str,
+        Owner: &str,
+        Id: &str,
+        Fingerprint: &str,
     ) -> Result<Option<ExecutionView>> {
-        let row = sqlx::query(
+        let Row = sqlx::query(
             "SELECT RequestDigest,Body FROM RemoteExecutions WHERE PrincipalId=? AND Id=?",
         )
-        .bind(owner)
-        .bind(id)
-        .fetch_optional(&self.pool)
+        .bind(Owner)
+        .bind(Id)
+        .fetch_optional(&self.Pool)
         .await
-        .map_err(database)?;
-        row.map(|row| {
-            if row.get::<String, _>("RequestDigest") != fingerprint {
-                return Err(Fault::new(
-                    "execution.conflict",
+        .map_err(Database)?;
+        Row.map(|Row| {
+            if Row.get::<String, _>("RequestDigest") != Fingerprint {
+                return Err(Fault::New(
+                    "Execution.Conflict",
                     "Execution identity already has a different request",
                 ));
             }
-            decode(row.get("Body"))
+            Decode(Row.get("Body"))
         })
         .transpose()
     }
 
-    pub async fn recordExecution(
+    pub async fn RecordExecution(
         &self,
-        owner: &str,
-        fingerprint: &str,
-        view: &ExecutionView,
+        Owner: &str,
+        Fingerprint: &str,
+        View: &ExecutionView,
     ) -> Result<(ExecutionView, bool)> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let previous =
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Previous =
             sqlx::query("SELECT PrincipalId,RequestDigest,Body FROM RemoteExecutions WHERE Id=?")
-                .bind(&view.id)
-                .fetch_optional(&mut **transaction)
+                .bind(&View.Id)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        if let Some(row) = previous {
-            if row.get::<String, _>("PrincipalId") != owner {
-                return Err(missing());
+                .map_err(Database)?;
+        if let Some(Row) = Previous {
+            if Row.get::<String, _>("PrincipalId") != Owner {
+                return Err(Missing());
             }
-            if row.get::<String, _>("RequestDigest") != fingerprint {
-                return Err(Fault::new(
-                    "execution.conflict",
+            if Row.get::<String, _>("RequestDigest") != Fingerprint {
+                return Err(Fault::New(
+                    "Execution.Conflict",
                     "Execution identity already has a different request",
                 ));
             }
-            return Ok((decode(row.get("Body"))?, false));
+            return Ok((Decode(Row.get("Body"))?, false));
         }
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM RemoteExecutions")
-            .fetch_one(&mut **transaction)
+        let Count: i64 = sqlx::query_scalar("SELECT count(*) FROM RemoteExecutions")
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if count >= LimitExecutionTickets as i64 {
-            return Err(Fault::new(
-                "execution.capacity",
+            .map_err(Database)?;
+        if Count >= LimitExecutionTickets as i64 {
+            return Err(Fault::New(
+                "Execution.Capacity",
                 "The node execution receipt limit was reached",
             ));
         }
         sqlx::query(
             "INSERT INTO RemoteExecutions(Id,PrincipalId,RequestDigest,Body) VALUES(?,?,?,?)",
         )
-        .bind(&view.id)
-        .bind(owner)
-        .bind(fingerprint)
-        .bind(receipt(view)?)
-        .execute(&mut **transaction)
+        .bind(&View.Id)
+        .bind(Owner)
+        .bind(Fingerprint)
+        .bind(Receipt(View)?)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok((view.clone(), true))
+        .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok((View.clone(), true))
     }
 
-    pub async fn executionReceipt(&self, owner: &str, id: &str) -> Result<ExecutionView> {
-        let raw: String =
+    pub async fn ExecutionReceipt(&self, Owner: &str, Id: &str) -> Result<ExecutionView> {
+        let Raw: String =
             sqlx::query_scalar("SELECT Body FROM RemoteExecutions WHERE PrincipalId=? AND Id=?")
-                .bind(owner)
-                .bind(id)
-                .fetch_optional(&self.pool)
+                .bind(Owner)
+                .bind(Id)
+                .fetch_optional(&self.Pool)
                 .await
-                .map_err(database)?
-                .ok_or_else(missing)?;
-        decode(&raw)
+                .map_err(Database)?
+                .ok_or_else(Missing)?;
+        Decode(&Raw)
     }
 
-    pub async fn updateExecution(
+    pub async fn UpdateExecution(
         &self,
-        owner: &str,
-        id: &str,
-        update: impl FnOnce(&mut ExecutionView) -> Result<()>,
+        Owner: &str,
+        Id: &str,
+        Update: impl FnOnce(&mut ExecutionView) -> Result<()>,
     ) -> Result<ExecutionView> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let raw: String =
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Raw: String =
             sqlx::query_scalar("SELECT Body FROM RemoteExecutions WHERE PrincipalId=? AND Id=?")
-                .bind(owner)
-                .bind(id)
-                .fetch_optional(&mut **transaction)
+                .bind(Owner)
+                .bind(Id)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?
-                .ok_or_else(missing)?;
-        let mut view = decode(&raw)?;
-        update(&mut view)?;
+                .map_err(Database)?
+                .ok_or_else(Missing)?;
+        let mut View = Decode(&Raw)?;
+        Update(&mut View)?;
         sqlx::query("UPDATE RemoteExecutions SET Body=? WHERE PrincipalId=? AND Id=?")
-            .bind(receipt(&view)?)
-            .bind(owner)
-            .bind(id)
-            .execute(&mut **transaction)
+            .bind(Receipt(&View)?)
+            .bind(Owner)
+            .bind(Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(view)
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(View)
     }
 
-    pub async fn recoverExecutions(&self) -> Result<()> {
-        let _lock = self.write.lock().await;
+    pub async fn RecoverExecutions(&self) -> Result<()> {
+        let _Lock = self.Write.Lock().await;
         sqlx::query(
-            "UPDATE RemoteExecutions SET Body=json_set(Body,'$.state','unresolved','$.faultCode','execution.interrupted')
-             WHERE json_extract(Body,'$.state') IN ('accepted','running')",
+            "UPDATE RemoteExecutions SET Body=json_set(Body,'$.State','Unresolved','$.FaultCode','Execution.Interrupted')
+             WHERE json_extract(Body,'$.State') IN ('Accepted','Running')",
         )
-        .execute(&self.pool)
+        .execute(&self.Pool)
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
         Ok(())
     }
 }

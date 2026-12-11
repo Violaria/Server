@@ -2,29 +2,29 @@
 use super::*;
 
 /// Words the Brave API accepts in one query.
-const QUERY_WORDS: usize = 75;
+const QueryWords: usize = 75;
 pub struct BraveSearch {
-    engine: Engine,
+    Engine: Engine,
 }
 impl Service for BraveSearch {
-    const ID: &'static str = "braveWeb";
-    const SNIPPET: &'static str = "description";
-    fn engine(&self) -> &Engine {
-        &self.engine
+    const Id: &'static str = "BraveWeb";
+    const Snippet: &'static str = "description";
+    fn Engine(&self) -> &Engine {
+        &self.Engine
     }
-    fn parameters(query: &mut Map<String, Value>, headers: &mut Map<String, Value>) {
-        let string = json!({"type":"string","maxLength":16384});
-        let boolean = json!({"type":"boolean"});
-        for name in [
+    fn Parameters(Query: &mut Map<String, Value>, Headers: &mut Map<String, Value>) {
+        let String = json!({"type":"string","maxLength":16384});
+        let Boolean = json!({"type":"boolean"});
+        for Name in [
             "country",
             "search_lang",
             "ui_lang",
             "freshness",
             "goggles_id",
         ] {
-            query.insert(name.into(), string.clone());
+            Query.insert(Name.into(), String.clone());
         }
-        for name in [
+        for Name in [
             "spellcheck",
             "text_decorations",
             "extra_snippets",
@@ -34,37 +34,37 @@ impl Service for BraveSearch {
             "operators",
             "operators_fallback",
         ] {
-            query.insert(name.into(), boolean.clone());
+            Query.insert(Name.into(), Boolean.clone());
         }
-        query.insert(
+        Query.insert(
             "q".into(),
             json!({"type":"string","minLength":1,"maxLength":600}),
         );
-        query.insert(
+        Query.insert(
             "count".into(),
             json!({"type":"integer","minimum":1,"maximum":20}),
         );
-        query.insert(
+        Query.insert(
             "offset".into(),
             json!({"type":"integer","minimum":0,"maximum":9}),
         );
-        query.insert(
+        Query.insert(
             "safesearch".into(),
             json!({"type":"string","enum":["off","moderate","strict"]}),
         );
-        query.insert(
+        Query.insert(
             "units".into(),
             json!({"type":"string","enum":["metric","imperial"]}),
         );
-        query.insert(
+        Query.insert(
             "goggles".into(),
             json!({"type":["string","array"],"items":{"type":"string"},"maxItems":3}),
         );
-        query.insert(
+        Query.insert(
             "result_filter".into(),
             json!({"type":["string","array"],"items":{"type":"string"},"maxItems":16}),
         );
-        for name in [
+        for Name in [
             "x-loc-timezone",
             "x-loc-city",
             "x-loc-state",
@@ -74,67 +74,67 @@ impl Service for BraveSearch {
             "api-version",
             "user-agent",
         ] {
-            headers.insert(name.into(), string.clone());
+            Headers.insert(Name.into(), String.clone());
         }
-        headers.insert(
+        Headers.insert(
             "x-loc-lat".into(),
             json!({"type":"number","minimum":-90,"maximum":90}),
         );
-        headers.insert(
+        Headers.insert(
             "x-loc-long".into(),
             json!({"type":"number","minimum":-180,"maximum":180}),
         );
-        headers.insert(
+        Headers.insert(
             "accept".into(),
             json!({"type":"string","enum":["application/json","*/*"]}),
         );
-        headers.insert(
+        Headers.insert(
             "cache-control".into(),
             json!({"type":"string","enum":["no-cache"]}),
         );
     }
-    fn checkInstance(url: &reqwest::Url, instance: &WebSearchInstance) -> Result<()> {
-        if url.scheme() != "https" || instance.secretRef.is_none() {
-            return Err(Fault::new(
-                "research.credential",
+    fn CheckInstance(Url: &reqwest::Url, Instance: &WebSearchInstance) -> Result<()> {
+        if Url.scheme() != "https" || Instance.SecretRef.is_none() {
+            return Err(Fault::New(
+                "Research.Credential",
                 "Brave Web Search requires HTTPS and a credential reference",
             ));
         }
         Ok(())
     }
-    fn checkQuery(query: &Map<String, Value>) -> Result<()> {
-        if query
+    fn CheckQuery(Query: &Map<String, Value>) -> Result<()> {
+        if Query
             .get("q")
             .and_then(Value::as_str)
-            .is_some_and(|query| query.split_whitespace().count() > QUERY_WORDS)
+            .is_some_and(|Query| Query.split_whitespace().count() > QueryWords)
         {
-            return Err(Fault::new(
-                "research.parameters",
-                format!("Brave query exceeds {QUERY_WORDS} words"),
+            return Err(Fault::New(
+                "Research.Parameters",
+                format!("Brave query exceeds {QueryWords} words"),
             ));
         }
         Ok(())
     }
     /// `result_filter` is one comma-separated value; other lists repeat the key.
-    fn appendQuery(url: &mut reqwest::Url, key: &str, value: &Value) -> Result<()> {
-        let values = scalarValues(value)?;
-        if key == "result_filter" && value.is_array() {
-            url.query_pairs_mut().append_pair(key, &values.join(","));
+    fn AppendQuery(Url: &mut reqwest::Url, Key: &str, Value: &Value) -> Result<()> {
+        let Values = ScalarValues(Value)?;
+        if Key == "result_filter" && Value.is_array() {
+            Url.query_pairs_mut().append_pair(Key, &Values.join(","));
         } else {
-            for value in values {
-                url.query_pairs_mut().append_pair(key, &value);
+            for Value in Values {
+                Url.query_pairs_mut().append_pair(Key, &Value);
             }
         }
         Ok(())
     }
-    fn credential(token: &str) -> (&'static str, String) {
-        ("x-subscription-token", token.to_owned())
+    fn Credential(Token: &str) -> (&'static str, String) {
+        ("x-subscription-token", Token.to_owned())
     }
-    fn results(native: &Value) -> Option<&Value> {
-        native.pointer("/web/results")
+    fn Results(Native: &Value) -> Option<&Value> {
+        Native.pointer("/web/results")
     }
-    fn conforms(native: &Value) -> bool {
-        native["type"] == "search"
+    fn Conforms(Native: &Value) -> bool {
+        Native["type"] == "search"
     }
 }
-webSearchProvider!(BraveSearch);
+ImplementWebSearchProvider!(BraveSearch);

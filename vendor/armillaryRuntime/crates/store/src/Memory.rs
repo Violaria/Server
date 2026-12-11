@@ -1,294 +1,294 @@
 use super::*;
 use ArmillaryCore::{
-    SessionContext,
     Memory::{self, MemoryStore},
+    SessionContext,
 };
 
 #[async_trait]
 impl MemoryStore for Store {
-    fn id(&self) -> &str {
-        "sqliteMemory"
+    fn Id(&self) -> &str {
+        "SqliteMemory"
     }
-    fn validate(&self, space: &MemorySpaceDefinition) -> Result<()> {
-        Memory::validateSpace(space)?;
-        if space.store != MemoryStore::id(self)
-            || space
-                .storeParameters
+    fn Validate(&self, Space: &MemorySpaceDefinition) -> Result<()> {
+        Memory::ValidateSpace(Space)?;
+        if Space.Store != MemoryStore::Id(self)
+            || Space
+                .StoreParameters
                 .as_ref()
-                .is_some_and(|parameters| !parameters.is_empty())
+                .is_some_and(|Parameters| !Parameters.is_empty())
         {
-            return Err(Memory::invalid(
+            return Err(Memory::Invalid(
                 "Unsupported SQLite memory parameters or store",
             ));
         }
         Ok(())
     }
-    async fn read(
+    async fn Read(
         &self,
-        space: &MemorySpaceDefinition,
-        path: &str,
+        Space: &MemorySpaceDefinition,
+        Path: &str,
     ) -> Result<Option<MemoryDocument>> {
-        MemoryStore::validate(self, space)?;
-        Memory::validatePath(path)?;
-        let body: Option<String> =
+        MemoryStore::Validate(self, Space)?;
+        Memory::ValidatePath(Path)?;
+        let Body: Option<String> =
             sqlx::query_scalar("SELECT Body FROM MemoryDocuments WHERE Namespace=? AND Path=?")
-                .bind(&space.namespace)
-                .bind(path)
-                .fetch_optional(&self.pool)
+                .bind(&Space.Namespace)
+                .bind(Path)
+                .fetch_optional(&self.Pool)
                 .await
-                .map_err(database)?;
-        body.map(|encoded| decode(&encoded)).transpose()
+                .map_err(Database)?;
+        Body.map(|Encoded| Decode(&Encoded)).transpose()
     }
-    async fn scan(&self, space: &MemorySpaceDefinition) -> Result<Vec<MemoryDocument>> {
-        MemoryStore::validate(self, space)?;
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let (count, bytes): (i64, i64) = sqlx::query_as(
+    async fn Scan(&self, Space: &MemorySpaceDefinition) -> Result<Vec<MemoryDocument>> {
+        MemoryStore::Validate(self, Space)?;
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let (Count, Bytes): (i64, i64) = sqlx::query_as(
             "SELECT COUNT(*),COALESCE(SUM(Bytes),0) FROM MemoryDocuments WHERE Namespace=?",
         )
-        .bind(&space.namespace)
-        .fetch_one(&mut *transaction)
+        .bind(&Space.Namespace)
+        .fetch_one(&mut *Transaction)
         .await
-        .map_err(database)?;
-        if count > space.maxDocuments as i64 || bytes > space.maxTotalBytes as i64 {
-            return Err(Fault::new(
-                "memory.quota",
+        .map_err(Database)?;
+        if Count > Space.MaxDocuments as i64 || Bytes > Space.MaxTotalBytes as i64 {
+            return Err(Fault::New(
+                "Memory.Quota",
                 "Existing namespace exceeds configured scan limits",
             ));
         }
-        let rows: Vec<String> = sqlx::query_scalar(
+        let Rows: Vec<String> = sqlx::query_scalar(
             "SELECT Body FROM MemoryDocuments WHERE Namespace=? ORDER BY Path LIMIT ?",
         )
-        .bind(&space.namespace)
-        .bind(space.maxDocuments as i64)
-        .fetch_all(&mut *transaction)
+        .bind(&Space.Namespace)
+        .bind(Space.MaxDocuments as i64)
+        .fetch_all(&mut *Transaction)
         .await
-        .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        rows.iter().map(|encoded| decode(encoded)).collect()
+        .map_err(Database)?;
+        Transaction.commit().await.map_err(Database)?;
+        Rows.iter().map(|Encoded| Decode(Encoded)).collect()
     }
-    async fn mutate(
+    async fn Mutate(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        alias: &str,
-        path: &str,
-        expected: u64,
-        content: Option<&str>,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Alias: &str,
+        Path: &str,
+        Expected: u64,
+        Content: Option<&str>,
     ) -> Result<MemoryDocument> {
-        Memory::validatePath(path)?;
-        let (schema, arguments) = match content {
-            Some(text) => (
+        Memory::ValidatePath(Path)?;
+        let (Schema, Arguments) = match Content {
+            Some(Text) => (
                 "MemoryWriteInput",
-                json!({"memory":alias,"path":path,"expectedRevision":expected,"content":text}),
+                json!({"Memory":Alias,"Path":Path,"ExpectedRevision":Expected,"Content":Text}),
             ),
             None => (
                 "MemoryForgetInput",
-                json!({"memory":alias,"path":path,"expectedRevision":expected}),
+                json!({"Memory":Alias,"Path":Path,"ExpectedRevision":Expected}),
             ),
         };
-        ValidateDocument(schema, &arguments).map_err(Memory::invalid)?;
+        ValidateDocument(Schema, &Arguments).map_err(Memory::Invalid)?;
         // The two mutations take different arguments, so equal arguments also
         // bind the kind of mutation to the durable call.
-        if call.arguments != arguments {
-            return Err(Memory::invalid("Mutation differs from durable tool call"));
+        if Call.Arguments != Arguments {
+            return Err(Memory::Invalid("Mutation differs from durable tool call"));
         }
-        let supplied = Memory::space(&context.snapshot, &context.workspaceId, alias, true)?;
-        MemoryStore::validate(self, supplied)?;
-        let hash = digest(
-            encode(&json!({"call":call,"space":supplied,"sessionId":context.sessionId} ))?
+        let Supplied = Memory::Space(&Context.Snapshot, &Context.WorkspaceId, Alias, true)?;
+        MemoryStore::Validate(self, Supplied)?;
+        let Hash = Digest(
+            Encode(&json!({"Call":Call,"Space":Supplied,"SessionId":Context.SessionId} ))?
                 .as_bytes(),
         );
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        if let Some(row) =
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        if let Some(Row) =
             sqlx::query("SELECT RequestHash,Body FROM MemoryReceipts WHERE RunId=? AND CallId=?")
-                .bind(&context.runId)
-                .bind(&call.id)
-                .fetch_optional(&mut **transaction)
+                .bind(&Context.RunId)
+                .bind(&Call.Id)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?
+                .map_err(Database)?
         {
-            if row.get::<String, _>("RequestHash") != hash {
-                return Err(Fault::new(
-                    "memory.receiptConflict",
+            if Row.get::<String, _>("RequestHash") != Hash {
+                return Err(Fault::New(
+                    "Memory.ReceiptConflict",
                     "Operation key was used with different arguments",
                 ));
             }
-            return decode(row.get("Body"));
+            return Decode(Row.get("Body"));
         }
-        let row = sqlx::query("SELECT r.State,r.Snapshot,s.WorkspaceId,s.State AS SessionState,s.Anonymous,EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=r.Id) AS Cancelled FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.SessionId=?").bind(&context.runId).bind(&context.sessionId).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(|| Memory::invalid("Mutation does not own Run"))?;
-        if context.control.cancel.is_cancelled()
-            || row.get::<i64, _>("Cancelled") != 0
-            || row.get::<String, _>("SessionState") != "active"
+        let Row = sqlx::query("SELECT r.State,r.Snapshot,s.WorkspaceId,s.State AS SessionState,s.Anonymous,EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=r.Id) AS Cancelled FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.SessionId=?").bind(&Context.RunId).bind(&Context.SessionId).fetch_optional(&mut **Transaction).await.map_err(Database)?.ok_or_else(|| Memory::Invalid("Mutation does not own Run"))?;
+        if Context.Control.Cancel.is_cancelled()
+            || Row.get::<i64, _>("Cancelled") != 0
+            || Row.get::<String, _>("SessionState") != "Active"
         {
-            return Err(Fault::cancelled());
+            return Err(Fault::Cancelled());
         }
-        if row.get::<bool, _>("Anonymous") {
-            return Err(crate::SessionRemoval::anonymousRefusal());
+        if Row.get::<bool, _>("Anonymous") {
+            return Err(crate::SessionRemoval::AnonymousRefusal());
         }
-        if row.get::<String, _>("State") != "running"
-            || row.get::<String, _>("WorkspaceId") != context.workspaceId
+        if Row.get::<String, _>("State") != "Running"
+            || Row.get::<String, _>("WorkspaceId") != Context.WorkspaceId
         {
-            return Err(Memory::invalid(
+            return Err(Memory::Invalid(
                 "Mutation does not own active workspace Run",
             ));
         }
-        let snapshot: SessionSnapshot = decode(row.get("Snapshot"))?;
-        let space = Memory::space(&snapshot, &context.workspaceId, alias, true)?;
-        if space != supplied
-            || !snapshot
-                .recipe
-                .permissions
-                .allowedTools
-                .contains(&call.name)
+        let Snapshot: SessionSnapshot = Decode(Row.get("Snapshot"))?;
+        let Space = Memory::Space(&Snapshot, &Context.WorkspaceId, Alias, true)?;
+        if Space != Supplied
+            || !Snapshot
+                .Recipe
+                .Permissions
+                .AllowedTools
+                .contains(&Call.Name)
         {
-            return Err(Fault::new(
-                "memory.permission",
+            return Err(Fault::New(
+                "Memory.Permission",
                 "Mutation differs from pinned authorization",
             ));
         }
-        let intent: Option<String> = sqlx::query_scalar(
-            "SELECT Intent FROM Calls WHERE RunId=? AND CallId=? AND Effect='idempotent'",
+        let Intent: Option<String> = sqlx::query_scalar(
+            "SELECT Intent FROM Calls WHERE RunId=? AND CallId=? AND Effect='Idempotent'",
         )
-        .bind(&context.runId)
-        .bind(&call.id)
-        .fetch_optional(&mut **transaction)
+        .bind(&Context.RunId)
+        .bind(&Call.Id)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if intent
+        .map_err(Database)?;
+        if Intent
             .as_deref()
-            .map(decode::<ToolCall>)
+            .map(Decode::<ToolCall>)
             .transpose()?
             .as_ref()
-            != Some(call)
+            != Some(Call)
         {
-            return Err(Memory::invalid(
+            return Err(Memory::Invalid(
                 "Mutation requires matching durable tool intent",
             ));
         }
-        let prior: Option<String> =
+        let Prior: Option<String> =
             sqlx::query_scalar("SELECT Body FROM MemoryDocuments WHERE Namespace=? AND Path=?")
-                .bind(&space.namespace)
-                .bind(path)
-                .fetch_optional(&mut **transaction)
+                .bind(&Space.Namespace)
+                .bind(Path)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        let prior: Option<MemoryDocument> = prior.as_deref().map(decode).transpose()?;
-        let revision = prior.as_ref().map_or(0, |document| document.revision);
-        if expected != revision {
-            return Err(Fault::new(
-                "memory.revisionConflict",
+                .map_err(Database)?;
+        let Prior: Option<MemoryDocument> = Prior.as_deref().map(Decode).transpose()?;
+        let Revision = Prior.as_ref().map_or(0, |Document| Document.Revision);
+        if Expected != Revision {
+            return Err(Fault::New(
+                "Memory.RevisionConflict",
                 "Document changed; read its current revision before editing",
             )
-            .param("currentRevision", revision));
+            .Param("CurrentRevision", Revision));
         }
         // A forget carries no content: its tombstone stores empty text.
-        let text = content.unwrap_or("");
-        if text.len() as u64 > space.maxDocumentBytes {
-            return Err(Fault::new("memory.quota", "Document exceeds byte limit"));
+        let Text = Content.unwrap_or("");
+        if Text.len() as u64 > Space.MaxDocumentBytes {
+            return Err(Fault::New("Memory.Quota", "Document exceeds byte limit"));
         }
-        let (count, bytes): (i64, i64) = sqlx::query_as(
+        let (Count, Bytes): (i64, i64) = sqlx::query_as(
             "SELECT COUNT(*),COALESCE(SUM(Bytes),0) FROM MemoryDocuments WHERE Namespace=?",
         )
-        .bind(&space.namespace)
-        .fetch_one(&mut **transaction)
+        .bind(&Space.Namespace)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        let total = bytes as u64
-            - prior
+        .map_err(Database)?;
+        let Total = Bytes as u64
+            - Prior
                 .as_ref()
-                .map_or(0, |document| document.content.len() as u64)
-            + text.len() as u64;
-        if content.is_some()
-            && (total > space.maxTotalBytes
-                || count as u64 + u64::from(prior.is_none()) > space.maxDocuments)
+                .map_or(0, |Document| Document.Content.len() as u64)
+            + Text.len() as u64;
+        if Content.is_some()
+            && (Total > Space.MaxTotalBytes
+                || Count as u64 + u64::from(Prior.is_none()) > Space.MaxDocuments)
         {
-            return Err(Fault::new(
-                "memory.quota",
+            return Err(Fault::New(
+                "Memory.Quota",
                 "Space exceeds total byte or tracked document limit",
             ));
         }
-        let now: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-            .fetch_one(&mut **transaction)
+        let Now: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let doc = MemoryDocument {
-            path: path.into(),
-            revision: revision + 1,
-            content: text.into(),
-            sha256: digest(text.as_bytes()),
-            deleted: content.is_none(),
-            updatedAt: now,
-            source: MemoryProvenance {
-                sessionId: context.sessionId.clone(),
-                runId: context.runId.clone(),
-                callId: call.id.clone(),
+            .map_err(Database)?;
+        let Doc = MemoryDocument {
+            Path: Path.into(),
+            Revision: Revision + 1,
+            Content: Text.into(),
+            Sha256: Digest(Text.as_bytes()),
+            Deleted: Content.is_none(),
+            UpdatedAt: Now,
+            Source: MemoryProvenance {
+                SessionId: Context.SessionId.clone(),
+                RunId: Context.RunId.clone(),
+                CallId: Call.Id.clone(),
             },
         };
-        ValidateDocument("MemoryDocument", &json!(doc)).map_err(Memory::invalid)?;
-        sqlx::query("INSERT INTO MemoryDocuments(Namespace,Path,Revision,Bytes,Body) VALUES(?,?,?,?,?) ON CONFLICT(Namespace,Path) DO UPDATE SET Revision=excluded.Revision,Bytes=excluded.Bytes,Body=excluded.Body").bind(&space.namespace).bind(path).bind(doc.revision as i64).bind(text.len() as i64).bind(encode(&doc)?).execute(&mut **transaction).await.map_err(database)?;
+        ValidateDocument("MemoryDocument", &json!(Doc)).map_err(Memory::Invalid)?;
+        sqlx::query("INSERT INTO MemoryDocuments(Namespace,Path,Revision,Bytes,Body) VALUES(?,?,?,?,?) ON CONFLICT(Namespace,Path) DO UPDATE SET Revision=excluded.Revision,Bytes=excluded.Bytes,Body=excluded.Body").bind(&Space.Namespace).bind(Path).bind(Doc.Revision as i64).bind(Text.len() as i64).bind(Encode(&Doc)?).execute(&mut **Transaction).await.map_err(Database)?;
         sqlx::query("INSERT INTO MemoryReceipts(RunId,CallId,RequestHash,Body) VALUES(?,?,?,?)")
-            .bind(&context.runId)
-            .bind(&call.id)
-            .bind(&hash)
-            .bind(encode(&doc)?)
-            .execute(&mut **transaction)
+            .bind(&Context.RunId)
+            .bind(&Call.Id)
+            .bind(&Hash)
+            .bind(Encode(&Doc)?)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if context.control.cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+            .map_err(Database)?;
+        if Context.Control.Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        transaction.commit().await.map_err(database)?;
-        Ok(doc)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Doc)
     }
 }
 impl StoreJournal {
-    pub(crate) async fn freezeMemoryContext(
+    pub(crate) async fn FreezeMemoryContext(
         &self,
-        context: &MemoryContext,
+        Context: &MemoryContext,
     ) -> Result<MemoryContext> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        let row = sqlx::query("SELECT r.State,r.Snapshot,s.State AS SessionState,EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=r.Id) AS Cancelled FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.SessionId=?").bind(&self.runId).bind(&self.sessionId).fetch_one(&mut **transaction).await.map_err(database)?;
-        let mut snapshot: SessionSnapshot = decode(row.get("Snapshot"))?;
-        Memory::validateContext(context, &snapshot, &self.sessionId, &self.runId)?;
-        if let Some(frozen) = snapshot.memoryContext {
-            return Ok(frozen);
+            .map_err(Database)?;
+        let Row = sqlx::query("SELECT r.State,r.Snapshot,s.State AS SessionState,EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=r.Id) AS Cancelled FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.SessionId=?").bind(&self.RunId).bind(&self.SessionId).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        let mut Snapshot: SessionSnapshot = Decode(Row.get("Snapshot"))?;
+        Memory::ValidateContext(Context, &Snapshot, &self.SessionId, &self.RunId)?;
+        if let Some(Frozen) = Snapshot.MemoryContext {
+            return Ok(Frozen);
         }
-        if row.get::<i64, _>("Cancelled") != 0 {
-            return Err(Fault::cancelled());
+        if Row.get::<i64, _>("Cancelled") != 0 {
+            return Err(Fault::Cancelled());
         }
-        if matches!(row.get::<&str, _>("SessionState"), "paused" | "pausing") {
-            return Err(Fault::new(
-                "memory.paused",
+        if matches!(Row.get::<&str, _>("SessionState"), "Paused" | "Pausing") {
+            return Err(Fault::New(
+                "Memory.Paused",
                 "Session paused before recall commit",
             ));
         }
-        if row.get::<String, _>("State") != "running"
-            || row.get::<String, _>("SessionState") != "active"
+        if Row.get::<String, _>("State") != "Running"
+            || Row.get::<String, _>("SessionState") != "Active"
         {
-            return Err(Fault::new("memory.state", "Recall does not own active Run"));
+            return Err(Fault::New("Memory.State", "Recall does not own active Run"));
         }
-        snapshot.memoryContext = Some(context.clone());
+        Snapshot.MemoryContext = Some(Context.clone());
         sqlx::query("UPDATE Runs SET Snapshot=? WHERE Id=?")
-            .bind(encode(&snapshot)?)
-            .bind(&self.runId)
-            .execute(&mut **transaction)
+            .bind(Encode(&Snapshot)?)
+            .bind(&self.RunId)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            &self.sessionId,
-            Some(&self.runId),
+            .map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            &self.SessionId,
+            Some(&self.RunId),
             None,
-            "extension.memory.loaded",
-            json!(context),
+            "Extension.Memory.Loaded",
+            json!(Context),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(context.clone())
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Context.clone())
     }
 }

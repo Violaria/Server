@@ -5,51 +5,51 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CandidateSelection {
-    pub attemptId: String,
-    pub resultId: String,
-    pub resultDigest: String,
-    pub policy: ModelCandidateSelection,
-    pub candidateId: Option<String>,
+    pub AttemptId: String,
+    pub ResultId: String,
+    pub ResultDigest: String,
+    pub Policy: ModelCandidateSelection,
+    pub CandidateId: Option<String>,
 }
 
 impl CandidateSelection {
     /// Verify the entire accepted receipt, not just the selected display text.
-    pub fn output(&self, outcome: &ModelOutcome) -> Result<ModelOutput> {
-        let ModelInferenceResult::Candidates(result) = &outcome.result else {
-            return Err(conflict());
+    pub fn Output(&self, Outcome: &ModelOutcome) -> Result<ModelOutput> {
+        let ModelInferenceResult::Candidates(Result) = &Outcome.Result else {
+            return Err(Conflict());
         };
-        if result.id != self.resultId
-            || crate::Gateway::Ledger::responseDigest(&outcome.receipt())? != self.resultDigest
+        if Result.Id != self.ResultId
+            || crate::Gateway::Ledger::ResponseDigest(&Outcome.Receipt())? != self.ResultDigest
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        let id = self.candidateId.as_ref().ok_or_else(|| {
-            Fault::new(
-                "model.selectionRequired",
+        let Id = self.CandidateId.as_ref().ok_or_else(|| {
+            Fault::New(
+                "Model.SelectionRequired",
                 "Candidate result is awaiting selection",
             )
         })?;
-        let candidate = result
-            .candidates
+        let Candidate = Result
+            .Candidates
             .iter()
-            .find(|candidate| &candidate.id == id)
-            .ok_or_else(conflict)?;
-        if let ModelCandidateSelection::Index(policy) = &self.policy
-            && candidate.index != policy.index
+            .find(|Candidate| &Candidate.Id == Id)
+            .ok_or_else(Conflict)?;
+        if let ModelCandidateSelection::Index(Policy) = &self.Policy
+            && Candidate.Index != Policy.Index
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
         Ok(ModelOutput {
-            message: candidate.message.clone(),
+            Message: Candidate.Message.clone(),
             // All candidates consumed output, including discarded branches.
-            outputTokens: outcome.outputTokens,
+            OutputTokens: Outcome.OutputTokens,
         })
     }
 }
 
-pub fn conflict() -> Fault {
-    Fault::new(
-        "model.selectionConflict",
+pub fn Conflict() -> Fault {
+    Fault::New(
+        "Model.SelectionConflict",
         "Candidate selection differs from the accepted result or policy",
     )
 }

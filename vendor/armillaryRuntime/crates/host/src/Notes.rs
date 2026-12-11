@@ -2,17 +2,17 @@
 //! one. It reads the folders, keeps an index of each base as its notes change,
 //! and answers searches from it.
 use crate::CapabilityRouting::CapabilityInvocation;
-use crate::MemoryEmbedding::embeddingBatch;
+use crate::MemoryEmbedding::EmbeddingBatch;
 use crate::*;
 use ArmillaryCore::{
-    Gateway::Ledger::{DispatchAuthority, capabilityCallId},
+    Gateway::Ledger::{CapabilityCallId, DispatchAuthority},
     MemoryChunks::{Chunking, SourceChunker},
     MemoryIndexContracts::*,
-    MemoryQuery::rerank,
-    MemoryRetrieval::{FusedCandidate, FusionPlan, fuse},
+    MemoryQuery::Rerank,
+    MemoryRetrieval::{Fuse, FusedCandidate, FusionPlan},
 };
 use ArmillaryDrivers::Capabilities::{
-    Markdown, NoteFolders, NotePassage, NoteSelection, NoteSource, Notion, noteRoot,
+    Markdown, NoteFolders, NotePassage, NoteRoot, NoteSelection, NoteSource, Notion,
 };
 use ArmillaryMemoryIndex::{EmbeddedIndex, StructureChunker};
 use std::collections::{BTreeSet, HashMap};
@@ -21,142 +21,142 @@ use std::time::SystemTime;
 use tokio::time::Instant;
 
 /// Bytes of the largest note an index takes.
-const NOTE_BYTES: u64 = 2_097_152;
+const NoteBytes: u64 = 2_097_152;
 /// Rows written to an index at a time.
-const ROWS: usize = 64;
+const RowCount: usize = 64;
 /// Candidates each search of an index contributes, and how many are ranked.
-const CANDIDATES: usize = 50;
-const RANKED: usize = 30;
+const CandidateCount: usize = 50;
+const RankedCount: usize = 30;
 /// How long a base whose upkeep failed waits before it is tried again.
-const RETRY: Duration = Duration::from_secs(30);
+const RetryInterval: Duration = Duration::from_secs(30);
 
-fn readNote(path: &Path) -> std::io::Result<String> {
-    Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
+fn ReadNote(Path: &Path) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&std::fs::read(Path)?).into_owned())
 }
-fn isNote(name: &str) -> bool {
-    Path::new(name)
+fn IsNote(Name: &str) -> bool {
+    Path::new(Name)
         .extension()
-        .is_some_and(|extension| extension == "md" || extension == "markdown")
+        .is_some_and(|Extension| Extension == "md" || Extension == "markdown")
 }
 type Stamp = (SystemTime, u64);
 /// The notes below a root, by their path, with when each last changed. Links
 /// and hidden names are passed over.
-fn walk(root: &Path, selection: &NoteSelection) -> std::io::Result<BTreeMap<String, Stamp>> {
-    let mut found = BTreeMap::new();
-    let mut pending: Vec<String> = if selection.folders.is_empty() {
+fn Walk(Root: &Path, Selection: &NoteSelection) -> std::io::Result<BTreeMap<String, Stamp>> {
+    let mut Found = BTreeMap::new();
+    let mut Pending: Vec<String> = if Selection.Folders.is_empty() {
         vec![String::new()]
     } else {
-        selection.folders.clone()
+        Selection.Folders.clone()
     };
     // A root that is gone leaves the index as it is.
-    std::fs::read_dir(root)?;
-    while let Some(folder) = pending.pop() {
-        let entries = match std::fs::read_dir(root.join(&folder)) {
-            Ok(entries) => entries,
-            Err(error)
+    std::fs::read_dir(Root)?;
+    while let Some(Folder) = Pending.pop() {
+        let Entries = match std::fs::read_dir(Root.join(&Folder)) {
+            Ok(Entries) => Entries,
+            Err(Error)
                 if matches!(
-                    error.kind(),
+                    Error.kind(),
                     std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
                 ) =>
             {
                 continue;
             }
-            Err(error) => return Err(error),
+            Err(Error) => return Err(Error),
         };
-        for entry in entries {
-            let entry = entry?;
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+        for Entry in Entries {
+            let Entry = Entry?;
+            let Some(Name) = Entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
-            if name.starts_with('.') {
+            if Name.starts_with('.') {
                 continue;
             }
-            let path = if folder.is_empty() {
-                name.clone()
+            let Path = if Folder.is_empty() {
+                Name.clone()
             } else {
-                format!("{folder}/{name}")
+                format!("{Folder}/{Name}")
             };
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                pending.push(path);
-            } else if kind.is_file() && isNote(&name) {
+            let Kind = Entry.file_type()?;
+            if Kind.is_dir() {
+                Pending.push(Path);
+            } else if Kind.is_file() && IsNote(&Name) {
                 // A file removed since it was listed is no longer a note.
-                let Ok(metadata) = entry.metadata() else {
+                let Ok(Metadata) = Entry.metadata() else {
                     continue;
                 };
-                let changed = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-                found.insert(path, (changed, metadata.len()));
+                let Changed = Metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                Found.insert(Path, (Changed, Metadata.len()));
             }
         }
     }
-    Ok(found)
+    Ok(Found)
 }
-fn unreadable(error: impl std::fmt::Display) -> Fault {
-    Fault::new("notes.unreadable", error.to_string())
+fn Unreadable(Error: impl std::fmt::Display) -> Fault {
+    Fault::New("Notes.Unreadable", Error.to_string())
 }
-pub(crate) async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
+pub(crate) async fn Blocking<T: Send + 'static>(
+    Work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(unreadable)
+    tokio::task::spawn_blocking(Work).await.map_err(Unreadable)
 }
 
 /// What a note is found under: its path without the extension, one name after
 /// another, or the title of a copied page.
-fn names(path: &str, copied: bool) -> Vec<String> {
-    if copied {
-        let (_, title) = Pages::named(path);
-        return (!title.is_empty())
-            .then(|| title.to_owned())
+fn Names(Path: &str, Copied: bool) -> Vec<String> {
+    if Copied {
+        let (_, Title) = Pages::Named(Path);
+        return (!Title.is_empty())
+            .then(|| Title.to_owned())
             .into_iter()
             .collect();
     }
-    let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem);
-    stem.split('/').map(str::to_owned).collect()
+    let Stem = Path.rsplit_once('.').map_or(Path, |(Stem, _)| Stem);
+    Stem.split('/').map(str::to_owned).collect()
 }
-fn sourceId(path: &str) -> String {
-    ArmillaryCore::digest(path.as_bytes())
+fn SourceId(Path: &str) -> String {
+    ArmillaryCore::Digest(Path.as_bytes())
 }
 /// The index rows of one note, found under its path and its headings.
-fn rows(
-    target: &IndexTarget,
-    path: &str,
-    folders: &[String],
-    content: String,
+fn Rows(
+    Target: &IndexTarget,
+    Path: &str,
+    Folders: &[String],
+    Content: String,
 ) -> Result<Vec<IndexRow>> {
-    if content.trim().is_empty() {
+    if Content.trim().is_empty() {
         return Ok(vec![]);
     }
-    let id = sourceId(path);
-    let document: MemorySourceDocument = serde_json::from_value(json!({
-        "version": {
-            "source": {"space":target.space,"sourceId":id,"revision":1,"epoch":1,"digest":ArmillaryCore::digest(content.as_bytes())},
-            "state": "active",
-            "actor": "external",
-            "provenance": {"kind":"document","recordId":id},
-            "mediaType": "text/markdown",
-            "bytes": content.len()
+    let Id = SourceId(Path);
+    let Document: MemorySourceDocument = serde_json::from_value(json!({
+        "Version": {
+            "Source": {"Space":Target.Space,"SourceId":Id,"Revision":1,"Epoch":1,"Digest":ArmillaryCore::Digest(Content.as_bytes())},
+            "State": "Active",
+            "Actor": "External",
+            "Provenance": {"Kind":"Document","RecordId":Id},
+            "MediaType": "text/markdown",
+            "Bytes": Content.len()
         },
-        "content": content
+        "Content": Content
     }))
-    .map_err(invalid)?;
-    let plan = StructureChunker.chunk(&document, &target.spec.chunking)?;
-    Ok(plan
-        .chunks
+    .map_err(Invalid)?;
+    let Plan = StructureChunker.Chunk(&Document, &Target.Spec.Chunking)?;
+    Ok(Plan
+        .Chunks
         .into_iter()
-        .filter(|chunk| !chunk.text.trim().is_empty())
-        .map(|mut chunk| {
-            chunk.reference.headingPath = folders
+        .filter(|Chunk| !Chunk.Text.trim().is_empty())
+        .map(|mut Chunk| {
+            Chunk.Reference.HeadingPath = Folders
                 .iter()
                 .cloned()
-                .chain(chunk.reference.headingPath)
+                .chain(Chunk.Reference.HeadingPath)
                 .take(16)
                 .collect();
             IndexRow {
-                chunk: chunk.reference,
-                text: chunk.text,
-                actor: document.version.actor.clone(),
-                kind: document.version.provenance.kind.clone(),
-                vector: None,
+                Chunk: Chunk.Reference,
+                Text: Chunk.Text,
+                Actor: Document.Version.Actor.clone(),
+                Kind: Document.Version.Provenance.Kind.clone(),
+                Vector: None,
             }
         })
         .collect())
@@ -165,621 +165,621 @@ fn rows(
 /// What an index is built from.
 #[derive(Clone)]
 struct Plan {
-    instance: String,
-    root: PathBuf,
+    Instance: String,
+    Root: PathBuf,
     /// Whether the root holds copied pages.
-    copied: bool,
-    selection: NoteSelection,
-    target: IndexTarget,
-    embedding: Option<(ResolvedCapability, EmbeddingSpec)>,
+    Copied: bool,
+    Selection: NoteSelection,
+    Target: IndexTarget,
+    Embedding: Option<(ResolvedCapability, EmbeddingSpec)>,
 }
 /// The index a base answers from.
 struct Published {
-    snapshot: IndexSnapshot,
+    Snapshot: IndexSnapshot,
     /// Note paths by source ID.
-    paths: HashMap<String, String>,
+    Paths: HashMap<String, String>,
 }
 /// What a base's upkeep knows of its folder and its index.
 #[derive(Default)]
 struct Upkeep {
     /// The rows the index holds, once they have been read.
-    stored: Option<HashMap<String, String>>,
-    notes: BTreeMap<String, Note>,
+    Stored: Option<HashMap<String, String>>,
+    Notes: BTreeMap<String, Note>,
     /// Rows of current notes the index does not hold yet.
-    pending: BTreeMap<String, IndexRow>,
+    Pending: BTreeMap<String, IndexRow>,
     /// Whether the published index lacks a change already read.
-    unpublished: bool,
-    retry: Option<Instant>,
+    Unpublished: bool,
+    Retry: Option<Instant>,
 }
 struct Note {
-    stamp: Stamp,
-    rows: Vec<String>,
+    Stamp: Stamp,
+    Rows: Vec<String>,
 }
 #[derive(Clone, Default)]
 struct Progress {
-    waiting: usize,
-    total: usize,
-    error: Option<String>,
+    Waiting: usize,
+    Total: usize,
+    Error: Option<String>,
 }
 struct Base {
-    plan: Plan,
-    upkeep: Mutex<Upkeep>,
-    published: RwLock<Option<Arc<Published>>>,
-    progress: RwLock<Progress>,
+    Plan: Plan,
+    Upkeep: Mutex<Upkeep>,
+    Published: RwLock<Option<Arc<Published>>>,
+    Progress: RwLock<Progress>,
 }
 impl Base {
-    fn published(&self) -> Option<Arc<Published>> {
-        self.published.read().expect("never poisoned").clone()
+    fn Published(&self) -> Option<Arc<Published>> {
+        self.Published.read().expect("never poisoned").clone()
     }
-    fn report(&self, progress: Progress) {
-        *self.progress.write().expect("never poisoned") = progress;
+    fn Report(&self, Progress: Progress) {
+        *self.Progress.write().expect("never poisoned") = Progress;
     }
 }
 
 /// Why a revision of a base cannot be set up, and when it is tried again.
 struct Refusal {
-    instance: String,
-    revision: u64,
-    code: String,
-    retry: Instant,
+    Instance: String,
+    Revision: u64,
+    Code: String,
+    Retry: Instant,
 }
 
 pub(crate) struct Notes {
-    directory: PathBuf,
-    pub pages: Pages::Pages,
-    pub host: OnceLock<Weak<Host>>,
-    index: tokio::sync::OnceCell<EmbeddedIndex>,
-    bases: RwLock<BTreeMap<String, Arc<Base>>>,
+    Directory: PathBuf,
+    pub Pages: Pages::Pages,
+    pub Host: OnceLock<Weak<Host>>,
+    Index: tokio::sync::OnceCell<EmbeddedIndex>,
+    Bases: RwLock<BTreeMap<String, Arc<Base>>>,
     /// Bases that cannot be set up.
-    refused: RwLock<BTreeMap<String, Refusal>>,
+    Refused: RwLock<BTreeMap<String, Refusal>>,
     /// Dimensions of the embedding capabilities in use, by fingerprint.
-    dimensions: Mutex<BTreeMap<String, usize>>,
+    Dimensions: Mutex<BTreeMap<String, usize>>,
 }
 impl Notes {
-    pub fn new(dataDir: &Path) -> Arc<Self> {
+    pub fn New(DataDir: &Path) -> Arc<Self> {
         Arc::new(Self {
-            directory: dataDir.join("knowledge-index"),
-            pages: Pages::Pages::new(dataDir),
-            host: OnceLock::new(),
-            index: tokio::sync::OnceCell::new(),
-            bases: RwLock::default(),
-            refused: RwLock::default(),
-            dimensions: Mutex::default(),
+            Directory: DataDir.join("knowledge-index"),
+            Pages: Pages::Pages::New(DataDir),
+            Host: OnceLock::new(),
+            Index: tokio::sync::OnceCell::new(),
+            Bases: RwLock::default(),
+            Refused: RwLock::default(),
+            Dimensions: Mutex::default(),
         })
     }
-    async fn index(&self) -> Result<&EmbeddedIndex> {
-        self.index
-            .get_or_try_init(|| EmbeddedIndex::open(&self.directory))
+    async fn Index(&self) -> Result<&EmbeddedIndex> {
+        self.Index
+            .get_or_try_init(|| EmbeddedIndex::Open(&self.Directory))
             .await
     }
-    fn host(&self) -> Result<Arc<Host>> {
-        self.host
+    fn Host(&self) -> Result<Arc<Host>> {
+        self.Host
             .get()
             .and_then(Weak::upgrade)
-            .ok_or_else(|| Fault::new("server.stopping", "The Host is stopping"))
+            .ok_or_else(|| Fault::New("Server.Stopping", "The Host is stopping"))
     }
     /// The folder an instance's notes lie in.
-    fn root(&self, instance: &BackendInstance) -> Result<PathBuf> {
-        if instance.driver == Notion::ID {
-            Ok(self.pages.root(instance))
+    fn Root(&self, Instance: &BackendInstance) -> Result<PathBuf> {
+        if Instance.Driver == Notion::Id {
+            Ok(self.Pages.Root(Instance))
         } else {
-            noteRoot(&instance.endpoint)
+            NoteRoot(&Instance.Endpoint)
         }
     }
-    fn base(&self, id: &str) -> Option<Arc<Base>> {
-        self.bases.read().expect("never poisoned").get(id).cloned()
+    fn Base(&self, Id: &str) -> Option<Arc<Base>> {
+        self.Bases.read().expect("never poisoned").get(Id).cloned()
     }
 }
 
 /// The authority and identity of one call the Host makes for a base.
-fn owned() -> (DispatchAuthority, String) {
-    let operation = ArmillaryCore::id();
+fn Owned() -> (DispatchAuthority, String) {
+    let Operation = ArmillaryCore::Id();
     (
         DispatchAuthority {
-            owner: GatewayCallOwner::Host(GatewayHostOwner {
-                kind: "host".into(),
-                operationId: operation.clone(),
+            Owner: GatewayCallOwner::Host(GatewayHostOwner {
+                Kind: "Host".into(),
+                OperationId: Operation.clone(),
             }),
-            fence: None,
+            Fence: None,
         },
-        operation,
+        Operation,
     )
 }
 
 impl Host {
-    pub(crate) fn startNotes(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        let mut timer =
-            tokio::time::interval(crate::WakeTimers::period(self.config.intervals.noteScanMs));
-        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        self.tasks.spawn(async move {
-            let mut reported = String::new();
+    pub(crate) fn StartNotes(self: &Arc<Self>) {
+        let Weak = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        let mut Timer =
+            tokio::time::interval(crate::WakeTimers::Period(self.Config.Intervals.NoteScanMs));
+        Timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        self.Tasks.spawn(async move {
+            let mut Reported = String::new();
             loop {
-                tokio::select! {biased; _=shutdown.cancelled()=>return, _=timer.tick()=>{}}
-                let Some(host) = weak.upgrade() else { return };
-                let result = tokio::select! {
+                tokio::select! {biased; _=Shutdown.cancelled()=>return, _=Timer.tick()=>{}}
+                let Some(Host) = Weak.upgrade() else { return };
+                let Result = tokio::select! {
                     biased;
-                    _=shutdown.cancelled()=>return,
-                    result=host.upkeepNotes()=>result,
+                    _=Shutdown.cancelled()=>return,
+                    Result=Host.UpkeepNotes()=>Result,
                 };
-                let code = result.err().map(|error| error.code).unwrap_or_default();
-                if code != reported && !code.is_empty() {
-                    eprintln!("Note index upkeep: {code}");
+                let Code = Result.err().map(|Error| Error.Code).unwrap_or_default();
+                if Code != Reported && !Code.is_empty() {
+                    eprintln!("Note index upkeep: {Code}");
                 }
-                reported = code;
+                Reported = Code;
             }
         });
     }
     /// Follows the configured bases and the notes of each. One base that fails
     /// does not hold up the others.
-    async fn upkeepNotes(&self) -> Result<()> {
-        let changed = self.planNotes().await?;
-        let bases: Vec<Arc<Base>> = {
-            let held = self.notes.bases.read().expect("never poisoned");
-            held.values().cloned().collect()
+    async fn UpkeepNotes(&self) -> Result<()> {
+        let Changed = self.PlanNotes().await?;
+        let Bases: Vec<Arc<Base>> = {
+            let Held = self.Notes.Bases.read().expect("never poisoned");
+            Held.values().cloned().collect()
         };
-        let complete = self
-            .notes
-            .refused
+        let Complete = self
+            .Notes
+            .Refused
             .read()
             .expect("never poisoned")
             .is_empty();
-        if changed && complete && self.notes.directory.exists() {
-            let targets: Vec<_> = bases.iter().map(|base| base.plan.target.clone()).collect();
-            self.notes.index().await?.retain(&targets).await?;
+        if Changed && Complete && self.Notes.Directory.exists() {
+            let Targets: Vec<_> = Bases.iter().map(|Base| Base.Plan.Target.clone()).collect();
+            self.Notes.Index().await?.Retain(&Targets).await?;
         }
-        let mut failure = None;
-        for base in bases {
-            if let Err(error) = self.followNotes(&base).await {
-                failure = Some(error);
+        let mut Failure = None;
+        for Base in Bases {
+            if let Err(Error) = self.FollowNotes(&Base).await {
+                Failure = Some(Error);
             }
         }
-        match failure {
-            Some(error) => Err(error),
+        match Failure {
+            Some(Error) => Err(Error),
             None => Ok(()),
         }
     }
     /// Brings the bases in step with the newest configuration, and tells
     /// whether any changed.
-    async fn planNotes(&self) -> Result<bool> {
-        let mut newest: BTreeMap<String, CapabilityBinding> = BTreeMap::new();
-        for body in self.store.configs("capabilityBindings").await? {
-            let binding: CapabilityBinding = serde_json::from_value(body).map_err(invalid)?;
-            if binding.capability.id == CapabilityRouting::RETRIEVAL
-                && newest
-                    .get(&binding.id)
-                    .is_none_or(|held| held.revision < binding.revision)
+    async fn PlanNotes(&self) -> Result<bool> {
+        let mut Newest: BTreeMap<String, CapabilityBinding> = BTreeMap::new();
+        for Body in self.Store.Configs("CapabilityBindings").await? {
+            let Binding: CapabilityBinding = serde_json::from_value(Body).map_err(Invalid)?;
+            if Binding.Capability.Id == CapabilityRouting::Retrieval
+                && Newest
+                    .get(&Binding.Id)
+                    .is_none_or(|Held| Held.Revision < Binding.Revision)
             {
-                newest.insert(binding.id.clone(), binding);
+                Newest.insert(Binding.Id.clone(), Binding);
             }
         }
-        let mut bases = BTreeMap::new();
-        let mut refused = std::mem::take(&mut *self.notes.refused.write().expect("never poisoned"));
-        refused.retain(|id, refusal| {
-            refusal.retry > Instant::now()
-                && newest
-                    .get(id)
-                    .is_some_and(|binding| binding.revision == refusal.revision)
+        let mut Bases = BTreeMap::new();
+        let mut Refused = std::mem::take(&mut *self.Notes.Refused.write().expect("never poisoned"));
+        Refused.retain(|Id, Refusal| {
+            Refusal.Retry > Instant::now()
+                && Newest
+                    .get(Id)
+                    .is_some_and(|Binding| Binding.Revision == Refusal.Revision)
         });
-        for (id, binding) in newest {
-            if refused.contains_key(&id) {
-                if let Some(held) = self.notes.base(&id) {
-                    bases.insert(id, held);
+        for (Id, Binding) in Newest {
+            if Refused.contains_key(&Id) {
+                if let Some(Held) = self.Notes.Base(&Id) {
+                    Bases.insert(Id, Held);
                 }
                 continue;
             }
-            match self.planBase(&binding).await {
+            match self.PlanBase(&Binding).await {
                 Ok(None) => {}
-                Ok(Some(plan)) => {
-                    let base = match self.notes.base(&id) {
-                        Some(held)
-                            if held.plan.target == plan.target
-                                && held.plan.root == plan.root
-                                && held.plan.selection == plan.selection =>
+                Ok(Some(Plan)) => {
+                    let Base = match self.Notes.Base(&Id) {
+                        Some(Held)
+                            if Held.Plan.Target == Plan.Target
+                                && Held.Plan.Root == Plan.Root
+                                && Held.Plan.Selection == Plan.Selection =>
                         {
-                            held
+                            Held
                         }
                         _ => Arc::new(Base {
-                            plan,
-                            upkeep: Mutex::default(),
-                            published: RwLock::default(),
-                            progress: RwLock::default(),
+                            Plan,
+                            Upkeep: Mutex::default(),
+                            Published: RwLock::default(),
+                            Progress: RwLock::default(),
                         }),
                     };
-                    bases.insert(id, base);
+                    Bases.insert(Id, Base);
                 }
-                Err(error) => {
+                Err(Error) => {
                     // What a base already answers from stays while its setup fails.
-                    if let Some(held) = self.notes.base(&id) {
-                        bases.insert(id.clone(), held);
+                    if let Some(Held) = self.Notes.Base(&Id) {
+                        Bases.insert(Id.clone(), Held);
                     }
-                    refused.insert(
-                        id,
+                    Refused.insert(
+                        Id,
                         Refusal {
-                            instance: binding.instance.id.clone(),
-                            revision: binding.revision,
-                            code: error.code,
-                            retry: Instant::now() + RETRY,
+                            Instance: Binding.Instance.Id.clone(),
+                            Revision: Binding.Revision,
+                            Code: Error.Code,
+                            Retry: Instant::now() + RetryInterval,
                         },
                     );
                 }
             }
         }
-        *self.notes.refused.write().expect("never poisoned") = refused;
-        let mut held = self.notes.bases.write().expect("never poisoned");
-        let changed = held.len() != bases.len()
-            || bases
+        *self.Notes.Refused.write().expect("never poisoned") = Refused;
+        let mut Held = self.Notes.Bases.write().expect("never poisoned");
+        let Changed = Held.len() != Bases.len()
+            || Bases
                 .iter()
-                .any(|(id, base)| held.get(id).is_none_or(|prior| !Arc::ptr_eq(prior, base)));
-        *held = bases;
-        Ok(changed)
+                .any(|(Id, Base)| Held.get(Id).is_none_or(|Prior| !Arc::ptr_eq(Prior, Base)));
+        *Held = Bases;
+        Ok(Changed)
     }
     /// The plan of a base whose notes lie in a folder; none for any other base.
-    async fn planBase(&self, binding: &CapabilityBinding) -> Result<Option<Plan>> {
-        let instance: BackendInstance = serde_json::from_value(
-            self.config("instances", &binding.instance.id, binding.instance.revision)
+    async fn PlanBase(&self, Binding: &CapabilityBinding) -> Result<Option<Plan>> {
+        let Instance: BackendInstance = serde_json::from_value(
+            self.Config("Instances", &Binding.Instance.Id, Binding.Instance.Revision)
                 .await?,
         )
-        .map_err(invalid)?;
-        let copied = instance.driver == Notion::ID;
-        if !copied && instance.driver != Markdown::ID {
+        .map_err(Invalid)?;
+        let Copied = Instance.Driver == Notion::Id;
+        if !Copied && Instance.Driver != Markdown::Id {
             return Ok(None);
         }
         // Pages are indexed once all of them were copied.
-        if copied && !self.notes.pages.ready(&instance)? {
+        if Copied && !self.Notes.Pages.Ready(&Instance)? {
             return Ok(None);
         }
-        let root = self.notes.root(&instance)?;
-        let selection = NoteSelection::parse(&binding.parameters)?;
-        let embedding = match &selection.embedding {
-            Some(reference) => {
-                let resolved = self.memoryCapabilityBinding(reference).await?;
-                let dimensions = self.embeddingDimensions(&resolved).await?;
-                let spec = EmbeddingSpec::fromResolved(&resolved, dimensions)?;
-                Some((resolved, spec))
+        let Root = self.Notes.Root(&Instance)?;
+        let Selection = NoteSelection::Parse(&Binding.Parameters)?;
+        let Embedding = match &Selection.Embedding {
+            Some(Reference) => {
+                let Resolved = self.MemoryCapabilityBinding(Reference).await?;
+                let Dimensions = self.EmbeddingDimensions(&Resolved).await?;
+                let Spec = EmbeddingSpec::FromResolved(&Resolved, Dimensions)?;
+                Some((Resolved, Spec))
             }
             None => None,
         };
-        let target = IndexTarget {
-            space: MemorySpaceIdentity {
-                authority: self.hostId.clone(),
-                spaceId: format!("notes:{}", ArmillaryCore::digest(binding.id.as_bytes())),
+        let Target = IndexTarget {
+            Space: MemorySpaceIdentity {
+                Authority: self.HostId.clone(),
+                SpaceId: format!("notes:{}", ArmillaryCore::Digest(Binding.Id.as_bytes())),
             },
-            generation: ArmillaryCore::digest(root.to_string_lossy().as_bytes()),
-            lineage: None,
-            spec: IndexSpec {
-                chunking: Chunking::default(),
-                embedding: embedding.as_ref().map(|(_, spec)| spec.clone()),
+            Generation: ArmillaryCore::Digest(Root.to_string_lossy().as_bytes()),
+            Lineage: None,
+            Spec: IndexSpec {
+                Chunking: Chunking::default(),
+                Embedding: Embedding.as_ref().map(|(_, Spec)| Spec.clone()),
             },
         };
-        target.validate()?;
+        Target.Validate()?;
         Ok(Some(Plan {
-            instance: instance.id,
-            root,
-            copied,
-            selection,
-            target,
-            embedding,
+            Instance: Instance.Id,
+            Root,
+            Copied,
+            Selection,
+            Target,
+            Embedding,
         }))
     }
     /// How long the vectors of an embedding capability are, which it tells with
     /// the first text it embeds.
-    async fn embeddingDimensions(&self, resolved: &ResolvedCapability) -> Result<usize> {
-        let fingerprint =
-            ArmillaryCore::digest(&ArmillaryCore::StableJson::toVec(resolved).map_err(invalid)?);
-        let mut known = self.notes.dimensions.lock().await;
-        if let Some(dimensions) = known.get(&fingerprint) {
-            return Ok(*dimensions);
+    async fn EmbeddingDimensions(&self, Resolved: &ResolvedCapability) -> Result<usize> {
+        let Fingerprint =
+            ArmillaryCore::Digest(&ArmillaryCore::StableJson::ToVec(Resolved).map_err(Invalid)?);
+        let mut Known = self.Notes.Dimensions.lock().await;
+        if let Some(Dimensions) = Known.get(&Fingerprint) {
+            return Ok(*Dimensions);
         }
-        let (authority, operation) = owned();
-        let output = self
-            .capabilities
-            .callGoverned(
+        let (Authority, Operation) = Owned();
+        let Output = self
+            .Capabilities
+            .CallGoverned(
                 CapabilityInvocation {
-                    context: None,
-                    authority: &authority,
-                    consumer: "knowledge.embedding",
-                    operation: &operation,
-                    fingerprint: None,
+                    Context: None,
+                    Authority: &Authority,
+                    Consumer: "Knowledge.Embedding",
+                    Operation: &Operation,
+                    Fingerprint: None,
                 },
-                resolved,
-                &json!({"texts":["Armillary"]}),
-                &self.shutdown,
+                Resolved,
+                &json!({"Texts":["Armillary"]}),
+                &self.Shutdown,
             )
             .await?;
-        let dimensions = output.data["dimensions"]
+        let Dimensions = Output.Data["Dimensions"]
             .as_u64()
-            .ok_or_else(|| invalid("Embedding result states no dimensions"))?
+            .ok_or_else(|| Invalid("Embedding result states no dimensions"))?
             as usize;
-        known.insert(fingerprint, dimensions);
-        Ok(dimensions)
+        Known.insert(Fingerprint, Dimensions);
+        Ok(Dimensions)
     }
-    async fn followNotes(&self, base: &Base) -> Result<()> {
-        let mut upkeep = base.upkeep.lock().await;
-        if upkeep.retry.is_some_and(|retry| retry > Instant::now()) {
+    async fn FollowNotes(&self, Base: &Base) -> Result<()> {
+        let mut Upkeep = Base.Upkeep.lock().await;
+        if Upkeep.Retry.is_some_and(|Retry| Retry > Instant::now()) {
             return Ok(());
         }
-        upkeep.retry = None;
-        let result = self.syncNotes(base, &mut upkeep).await;
-        if let Err(error) = &result {
+        Upkeep.Retry = None;
+        let Result = self.SyncNotes(Base, &mut Upkeep).await;
+        if let Err(Error) = &Result {
             if matches!(
-                error.code.as_str(),
-                "memory.indexStorage" | "memory.indexInvalid"
+                Error.Code.as_str(),
+                "Memory.IndexStorage" | "Memory.IndexInvalid"
             ) {
                 // The index is derived: it is built again from the notes.
-                *upkeep = Upkeep::default();
-                *base.published.write().expect("never poisoned") = None;
-                self.notes.index().await?.remove(&base.plan.target).await?;
+                *Upkeep = Upkeep::default();
+                *Base.Published.write().expect("never poisoned") = None;
+                self.Notes.Index().await?.Remove(&Base.Plan.Target).await?;
             }
-            upkeep.retry = Some(Instant::now() + RETRY);
-            let mut progress = base.progress.read().expect("never poisoned").clone();
-            progress.error = Some(error.code.clone());
-            base.report(progress);
+            Upkeep.Retry = Some(Instant::now() + RetryInterval);
+            let mut Progress = Base.Progress.read().expect("never poisoned").clone();
+            Progress.Error = Some(Error.Code.clone());
+            Base.Report(Progress);
         }
-        result
+        Result
     }
     /// Reads the notes that changed and brings the index in step with them.
-    async fn syncNotes(&self, base: &Base, upkeep: &mut Upkeep) -> Result<()> {
-        let plan = &base.plan;
-        let index = self.notes.index().await?;
-        if upkeep.stored.is_none() {
-            index.create(&plan.target).await?;
-            upkeep.stored = Some(index.stored(&plan.target).await?.into_iter().collect());
-            upkeep.unpublished = true;
+    async fn SyncNotes(&self, Base: &Base, Upkeep: &mut Upkeep) -> Result<()> {
+        let Plan = &Base.Plan;
+        let Index = self.Notes.Index().await?;
+        if Upkeep.Stored.is_none() {
+            Index.Create(&Plan.Target).await?;
+            Upkeep.Stored = Some(Index.Stored(&Plan.Target).await?.into_iter().collect());
+            Upkeep.Unpublished = true;
         }
-        let found = {
-            let (root, selection) = (plan.root.clone(), plan.selection.clone());
-            blocking(move || walk(&root, &selection))
+        let Found = {
+            let (Root, Selection) = (Plan.Root.clone(), Plan.Selection.clone());
+            Blocking(move || Walk(&Root, &Selection))
                 .await?
-                .map_err(unreadable)?
+                .map_err(Unreadable)?
         };
-        let before = upkeep.notes.len();
-        upkeep.notes.retain(|path, _| found.contains_key(path));
-        upkeep.unpublished |= upkeep.notes.len() != before;
-        let changed: Vec<(String, Stamp)> = found
+        let Before = Upkeep.Notes.len();
+        Upkeep.Notes.retain(|Path, _| Found.contains_key(Path));
+        Upkeep.Unpublished |= Upkeep.Notes.len() != Before;
+        let Changed: Vec<(String, Stamp)> = Found
             .into_iter()
-            .filter(|(path, stamp)| {
-                upkeep
-                    .notes
-                    .get(path)
-                    .is_none_or(|note| note.stamp != *stamp)
+            .filter(|(Path, Stamp)| {
+                Upkeep
+                    .Notes
+                    .get(Path)
+                    .is_none_or(|Note| Note.Stamp != *Stamp)
             })
             .collect();
-        if !changed.is_empty() {
-            let (root, target, copied) = (plan.root.clone(), plan.target.clone(), plan.copied);
-            let read = blocking(move || {
-                changed
+        if !Changed.is_empty() {
+            let (Root, Target, Copied) = (Plan.Root.clone(), Plan.Target.clone(), Plan.Copied);
+            let Read = Blocking(move || {
+                Changed
                     .into_iter()
-                    .map(|(path, stamp)| {
+                    .map(|(Path, Stamp)| {
                         // A note that cannot be read or taken has no rows until it changes.
-                        let rows = (stamp.1 <= NOTE_BYTES)
-                            .then(|| readNote(&root.join(&path)).ok())
+                        let Rows = (Stamp.1 <= NoteBytes)
+                            .then(|| ReadNote(&Root.join(&Path)).ok())
                             .flatten()
-                            .and_then(|content| {
-                                rows(&target, &path, &names(&path, copied), content).ok()
+                            .and_then(|Content| {
+                                Rows(&Target, &Path, &Names(&Path, Copied), Content).ok()
                             })
                             .unwrap_or_default();
-                        (path, stamp, rows)
+                        (Path, Stamp, Rows)
                     })
                     .collect::<Vec<_>>()
             })
             .await?;
-            let stored = upkeep.stored.as_ref().expect("read above");
-            upkeep.unpublished = true;
-            for (path, stamp, rows) in read {
-                let ids = rows.iter().map(|row| row.chunk.id.clone()).collect();
-                upkeep.pending.extend(
-                    rows.into_iter()
-                        .filter(|row| !stored.contains_key(&row.chunk.id))
-                        .map(|row| (row.chunk.id.clone(), row)),
+            let Stored = Upkeep.Stored.as_ref().expect("read above");
+            Upkeep.Unpublished = true;
+            for (Path, Stamp, Rows) in Read {
+                let Ids = Rows.iter().map(|Row| Row.Chunk.Id.clone()).collect();
+                Upkeep.Pending.extend(
+                    Rows.into_iter()
+                        .filter(|Row| !Stored.contains_key(&Row.Chunk.Id))
+                        .map(|Row| (Row.Chunk.Id.clone(), Row)),
                 );
-                upkeep.notes.insert(path, Note { stamp, rows: ids });
+                Upkeep.Notes.insert(Path, Note { Stamp, Rows: Ids });
             }
         }
-        if !upkeep.unpublished {
+        if !Upkeep.Unpublished {
             return Ok(());
         }
-        let wanted: BTreeSet<&String> = upkeep.notes.values().flat_map(|note| &note.rows).collect();
-        let total = wanted.len();
-        if total > ArmillaryCore::Limits::MEMORY_INDEX_ROWS {
-            return Err(Fault::new(
-                "memory.indexQuota",
+        let Wanted: BTreeSet<&String> = Upkeep.Notes.values().flat_map(|Note| &Note.Rows).collect();
+        let Total = Wanted.len();
+        if Total > ArmillaryCore::Limits::MemoryIndexRows {
+            return Err(Fault::New(
+                "Memory.IndexQuota",
                 "The notes of this base exceed the rows of one index",
             ));
         }
-        upkeep.pending.retain(|id, _| wanted.contains(id));
-        let stored = upkeep.stored.as_mut().expect("read above");
-        stored.retain(|id, _| wanted.contains(id));
-        let kept: Vec<_> = stored.clone().into_iter().collect();
-        let held: BTreeSet<String> = index
-            .reconcile(&plan.target, &kept)
+        Upkeep.Pending.retain(|Id, _| Wanted.contains(Id));
+        let Stored = Upkeep.Stored.as_mut().expect("read above");
+        Stored.retain(|Id, _| Wanted.contains(Id));
+        let Kept: Vec<_> = Stored.clone().into_iter().collect();
+        let Held: BTreeSet<String> = Index
+            .Reconcile(&Plan.Target, &Kept)
             .await?
             .into_iter()
             .collect();
-        if held.len() != stored.len() {
-            return Err(invalid("The index lost rows it held"));
+        if Held.len() != Stored.len() {
+            return Err(Invalid("The index lost rows it held"));
         }
-        while !upkeep.pending.is_empty() {
-            base.report(Progress {
-                waiting: upkeep.pending.len(),
-                total,
-                error: None,
+        while !Upkeep.Pending.is_empty() {
+            Base.Report(Progress {
+                Waiting: Upkeep.Pending.len(),
+                Total,
+                Error: None,
             });
-            let mut batch: Vec<_> = upkeep.pending.values().take(ROWS).cloned().collect();
-            if let Some((binding, spec)) = &plan.embedding {
-                let mut texts: Vec<_> = batch.iter().map(IndexRow::searchText).collect();
-                texts.truncate(embeddingBatch(binding, spec, &texts));
-                batch.truncate(texts.len());
-                let vectors = self
-                    .embedNotes(
-                        binding,
-                        spec,
-                        "knowledge.index.embedding",
-                        &texts,
-                        &self.shutdown,
+            let mut Batch: Vec<_> = Upkeep.Pending.values().take(RowCount).cloned().collect();
+            if let Some((Binding, Spec)) = &Plan.Embedding {
+                let mut Texts: Vec<_> = Batch.iter().map(IndexRow::SearchText).collect();
+                Texts.truncate(EmbeddingBatch(Binding, Spec, &Texts));
+                Batch.truncate(Texts.len());
+                let Vectors = self
+                    .EmbedNotes(
+                        Binding,
+                        Spec,
+                        "Knowledge.Index.Embedding",
+                        &Texts,
+                        &self.Shutdown,
                     )
                     .await?;
-                for (row, vector) in batch.iter_mut().zip(vectors) {
-                    row.vector = Some(vector);
+                for (Row, Vector) in Batch.iter_mut().zip(Vectors) {
+                    Row.Vector = Some(Vector);
                 }
             }
-            index.upsert(&plan.target, &batch).await?;
-            for row in batch {
-                upkeep.pending.remove(&row.chunk.id);
-                stored.insert(row.chunk.id.clone(), row.digest());
+            Index.Upsert(&Plan.Target, &Batch).await?;
+            for Row in Batch {
+                Upkeep.Pending.remove(&Row.Chunk.Id);
+                Stored.insert(Row.Chunk.Id.clone(), Row.Digest());
             }
         }
-        let manifest: Vec<_> = stored.clone().into_iter().collect();
-        let snapshot = index.snapshot(&plan.target, &manifest).await?;
-        *base.published.write().expect("never poisoned") = Some(Arc::new(Published {
-            snapshot,
-            paths: upkeep
-                .notes
+        let Manifest: Vec<_> = Stored.clone().into_iter().collect();
+        let Snapshot = Index.Snapshot(&Plan.Target, &Manifest).await?;
+        *Base.Published.write().expect("never poisoned") = Some(Arc::new(Published {
+            Snapshot,
+            Paths: Upkeep
+                .Notes
                 .keys()
-                .map(|path| (sourceId(path), path.clone()))
+                .map(|Path| (SourceId(Path), Path.clone()))
                 .collect(),
         }));
-        upkeep.unpublished = false;
-        base.report(Progress {
-            waiting: 0,
-            total,
-            error: None,
+        Upkeep.Unpublished = false;
+        Base.Report(Progress {
+            Waiting: 0,
+            Total,
+            Error: None,
         });
         Ok(())
     }
     /// Embeds texts of a base. The vectors stay in its index, not with the call.
-    async fn embedNotes(
+    async fn EmbedNotes(
         &self,
-        binding: &ResolvedCapability,
-        spec: &EmbeddingSpec,
-        consumer: &str,
-        texts: &[String],
-        cancel: &CancellationToken,
+        Binding: &ResolvedCapability,
+        Spec: &EmbeddingSpec,
+        Consumer: &str,
+        Texts: &[String],
+        Cancel: &CancellationToken,
     ) -> Result<Vec<Vec<f32>>> {
-        let (authority, operation) = owned();
-        let vectors = self
-            .embedMemoryOwned(
-                binding,
-                spec,
+        let (Authority, Operation) = Owned();
+        let Vectors = self
+            .EmbedMemoryOwned(
+                Binding,
+                Spec,
                 CapabilityInvocation {
-                    context: None,
-                    authority: &authority,
-                    consumer,
-                    operation: &operation,
-                    fingerprint: Some(&spec.fingerprint),
+                    Context: None,
+                    Authority: &Authority,
+                    Consumer,
+                    Operation: &Operation,
+                    Fingerprint: Some(&Spec.Fingerprint),
                 },
-                texts,
-                cancel,
+                Texts,
+                Cancel,
             )
             .await?;
-        let attempt = format!("{}:1", capabilityCallId(&authority.owner, &operation));
-        self.store.discardGatewayResult(&attempt).await?;
-        Ok(vectors)
+        let Attempt = format!("{}:1", CapabilityCallId(&Authority.Owner, &Operation));
+        self.Store.DiscardGatewayResult(&Attempt).await?;
+        Ok(Vectors)
     }
     /// The candidates of both searches, best first.
-    async fn findNotes(
+    async fn FindNotes(
         &self,
-        base: &Base,
-        published: &Published,
-        query: &str,
-        cancel: &CancellationToken,
+        Base: &Base,
+        Published: &Published,
+        Query: &str,
+        Cancel: &CancellationToken,
     ) -> Result<Vec<FusedCandidate>> {
-        let index = self.notes.index().await?;
-        let filter = CandidateFilter::default();
-        let lexical = index
-            .candidates(
-                &published.snapshot,
-                &CandidateQuery::Lexical(query.into()),
-                &filter,
-                CANDIDATES,
+        let Index = self.Notes.Index().await?;
+        let Filter = CandidateFilter::default();
+        let Lexical = Index
+            .Candidates(
+                &Published.Snapshot,
+                &CandidateQuery::Lexical(Query.into()),
+                &Filter,
+                CandidateCount,
             )
             .await?;
-        let mut dense = vec![];
-        if let Some((binding, spec)) = &base.plan.embedding {
-            let texts = [query.to_owned()];
-            let embedded = self
-                .embedNotes(binding, spec, "knowledge.query.embedding", &texts, cancel)
+        let mut Dense = vec![];
+        if let Some((Binding, Spec)) = &Base.Plan.Embedding {
+            let Texts = [Query.to_owned()];
+            let Embedded = self
+                .EmbedNotes(Binding, Spec, "Knowledge.Query.Embedding", &Texts, Cancel)
                 .await;
-            match embedded {
-                Ok(mut vectors) => {
-                    let query = CandidateQuery::Dense {
-                        vector: vectors.remove(0),
-                        fingerprint: spec.fingerprint.clone(),
+            match Embedded {
+                Ok(mut Vectors) => {
+                    let Query = CandidateQuery::Dense {
+                        Vector: Vectors.remove(0),
+                        Fingerprint: Spec.Fingerprint.clone(),
                     };
-                    dense = index
-                        .candidates(&published.snapshot, &query, &filter, CANDIDATES)
+                    Dense = Index
+                        .Candidates(&Published.Snapshot, &Query, &Filter, CandidateCount)
                         .await?;
                 }
-                Err(error) if cancel.is_cancelled() => return Err(error),
+                Err(Error) if Cancel.is_cancelled() => return Err(Error),
                 // Words alone still find what they name.
-                Err(error) => eprintln!("Note search embedding: {}", error.code),
+                Err(Error) => eprintln!("Note search embedding: {}", Error.Code),
             }
         }
-        fuse(
+        Fuse(
             &FusionPlan {
-                lexicalCandidates: CANDIDATES,
-                denseCandidates: CANDIDATES,
-                resultLimit: CANDIDATES,
-                rankConstant: 60,
-                lexicalWeight: 1.0,
-                denseWeight: 1.0,
+                LexicalCandidates: CandidateCount,
+                DenseCandidates: CandidateCount,
+                ResultLimit: CandidateCount,
+                RankConstant: 60,
+                LexicalWeight: 1.0,
+                DenseWeight: 1.0,
             },
-            lexical,
-            dense,
+            Lexical,
+            Dense,
         )
     }
     /// The order a reranker gives passages, or the order they have when it does
     /// not answer.
-    async fn rankNotes(
+    async fn RankNotes(
         &self,
-        reference: &VersionRef,
-        query: &str,
-        found: &mut Vec<(FusedCandidate, NotePassage)>,
-        cancel: &CancellationToken,
+        Reference: &VersionRef,
+        Query: &str,
+        Found: &mut Vec<(FusedCandidate, NotePassage)>,
+        Cancel: &CancellationToken,
     ) -> Result<()> {
-        let documents: Vec<_> = found
+        let Documents: Vec<_> = Found
             .iter()
-            .map(|(candidate, passage)| {
-                searchText(
-                    &candidate.chunk.headingPath,
+            .map(|(Candidate, Passage)| {
+                SearchText(
+                    &Candidate.Chunk.HeadingPath,
                     &MemorySourceKind::Document,
-                    &passage.text,
+                    &Passage.Text,
                 )
             })
             .collect();
-        let binding = self.memoryCapabilityBinding(reference).await?;
-        let (authority, operation) = owned();
-        let output = self
-            .capabilities
-            .callGoverned(
+        let Binding = self.MemoryCapabilityBinding(Reference).await?;
+        let (Authority, Operation) = Owned();
+        let Output = self
+            .Capabilities
+            .CallGoverned(
                 CapabilityInvocation {
-                    context: None,
-                    authority: &authority,
-                    consumer: "knowledge.query.rerank",
-                    operation: &operation,
-                    fingerprint: None,
+                    Context: None,
+                    Authority: &Authority,
+                    Consumer: "Knowledge.Query.Rerank",
+                    Operation: &Operation,
+                    Fingerprint: None,
                 },
-                &binding,
-                &json!({"query":query,"documents":documents,"topN":documents.len()}),
-                cancel,
+                &Binding,
+                &json!({"Query":Query,"Documents":Documents,"TopN":Documents.len()}),
+                Cancel,
             )
             .await?;
-        let ranked = rerank(
-            found
+        let Ranked = Rerank(
+            Found
                 .iter()
-                .map(|(candidate, _)| candidate.clone())
+                .map(|(Candidate, _)| Candidate.clone())
                 .collect(),
-            &output.data,
+            &Output.Data,
         )?;
-        let mut passages: HashMap<String, NotePassage> = found
+        let mut Passages: HashMap<String, NotePassage> = Found
             .drain(..)
-            .map(|(candidate, passage)| (candidate.chunk.id, passage))
+            .map(|(Candidate, Passage)| (Candidate.Chunk.Id, Passage))
             .collect();
-        for candidate in ranked {
-            if let Some(mut passage) = passages.remove(&candidate.chunk.id) {
-                passage.score = candidate.score;
-                found.push((candidate, passage));
+        for Candidate in Ranked {
+            if let Some(mut Passage) = Passages.remove(&Candidate.Chunk.Id) {
+                Passage.Score = Candidate.Score;
+                Found.push((Candidate, Passage));
             }
         }
         Ok(())
@@ -788,175 +788,175 @@ impl Host {
 
 /// The passages of candidates, read from their notes. A note that changed
 /// since it was indexed yields none until it is indexed again.
-fn passages(
-    root: &Path,
-    copied: bool,
-    paths: &HashMap<String, String>,
-    selection: &NoteSelection,
-    candidates: Vec<FusedCandidate>,
+fn Passages(
+    Root: &Path,
+    Copied: bool,
+    Paths: &HashMap<String, String>,
+    Selection: &NoteSelection,
+    Candidates: Vec<FusedCandidate>,
 ) -> Vec<(FusedCandidate, NotePassage)> {
-    let mut notes: HashMap<String, Option<String>> = HashMap::new();
-    let mut seen = BTreeSet::new();
-    let mut found = Vec::new();
-    for candidate in candidates {
-        let source = &candidate.chunk.source;
-        let Some(path) = paths
-            .get(&source.sourceId)
-            .filter(|path| selection.holds(path))
+    let mut Notes: HashMap<String, Option<String>> = HashMap::new();
+    let mut Seen = BTreeSet::new();
+    let mut Found = Vec::new();
+    for Candidate in Candidates {
+        let Source = &Candidate.Chunk.Source;
+        let Some(Path) = Paths
+            .get(&Source.SourceId)
+            .filter(|Path| Selection.Holds(Path))
         else {
             continue;
         };
-        let file = root.join(path);
-        let content = notes
-            .entry(source.sourceId.clone())
-            .or_insert_with(|| readNote(&file).ok());
-        let Some(text) = content
+        let File = Root.join(Path);
+        let Content = Notes
+            .entry(Source.SourceId.clone())
+            .or_insert_with(|| ReadNote(&File).ok());
+        let Some(Text) = Content
             .as_ref()
-            .filter(|content| ArmillaryCore::digest(content.as_bytes()) == source.digest)
-            .and_then(|content| {
-                let range = &candidate.chunk.range;
-                content.get(range.start as usize..range.end as usize)
+            .filter(|Content| ArmillaryCore::Digest(Content.as_bytes()) == Source.Digest)
+            .and_then(|Content| {
+                let Range = &Candidate.Chunk.Range;
+                Content.get(Range.Start as usize..Range.End as usize)
             })
         else {
             continue;
         };
-        if !seen.insert(text.trim().to_owned()) {
+        if !Seen.insert(Text.trim().to_owned()) {
             continue;
         }
-        let names = names(path, copied);
-        let place = (!copied).then(|| file.to_string_lossy().into_owned());
-        let headings = candidate
-            .chunk
-            .headingPath
+        let Names = Names(Path, Copied);
+        let Place = (!Copied).then(|| File.to_string_lossy().into_owned());
+        let Headings = Candidate
+            .Chunk
+            .HeadingPath
             .iter()
-            .skip(names.len())
+            .skip(Names.len())
             .cloned();
-        let location: Vec<String> = place.into_iter().chain(headings).collect();
-        found.push((
-            candidate.clone(),
+        let Location: Vec<String> = Place.into_iter().chain(Headings).collect();
+        Found.push((
+            Candidate.clone(),
             NotePassage {
-                text: text.to_owned(),
-                title: names.last().cloned().unwrap_or_default(),
-                location: location.join(" > "),
-                url: copied.then(|| Pages::address(Pages::named(path).0)),
-                score: candidate.score,
+                Text: Text.to_owned(),
+                Title: Names.last().cloned().unwrap_or_default(),
+                Location: Location.join(" > "),
+                Url: Copied.then(|| Pages::Address(Pages::Named(Path).0)),
+                Score: Candidate.Score,
             },
         ));
-        if found.len() >= RANKED {
+        if Found.len() >= RankedCount {
             break;
         }
     }
-    found
+    Found
 }
 
 #[async_trait::async_trait]
 impl NoteFolders for Notes {
-    async fn search(
+    async fn Search(
         &self,
-        resolved: &ResolvedCapability,
-        query: &str,
-        limit: usize,
-        cancel: &CancellationToken,
+        Resolved: &ResolvedCapability,
+        Query: &str,
+        Limit: usize,
+        Cancel: &CancellationToken,
     ) -> Result<Vec<NotePassage>> {
-        let host = self.host()?;
-        let selection = NoteSelection::parse(&resolved.binding.parameters)?;
-        let base = self.base(&resolved.binding.id).filter(|base| {
-            self.root(&resolved.instance)
-                .is_ok_and(|root| root == base.plan.root)
+        let Host = self.Host()?;
+        let Selection = NoteSelection::Parse(&Resolved.Binding.Parameters)?;
+        let Base = self.Base(&Resolved.Binding.Id).filter(|Base| {
+            self.Root(&Resolved.Instance)
+                .is_ok_and(|Root| Root == Base.Plan.Root)
         });
-        let Some((base, published)) =
-            base.and_then(|base| base.published().map(|published| (base, published)))
+        let Some((Base, Published)) =
+            Base.and_then(|Base| Base.Published().map(|Published| (Base, Published)))
         else {
-            return Err(Fault::new(
-                "capability.unavailable",
+            return Err(Fault::New(
+                "Capability.Unavailable",
                 "The index of this knowledge base is not built yet",
             ));
         };
-        let candidates = host.findNotes(&base, &published, query, cancel).await?;
-        let (root, copied) = (base.plan.root.clone(), base.plan.copied);
-        let folders = selection.clone();
-        let mut found =
-            blocking(move || passages(&root, copied, &published.paths, &folders, candidates))
+        let Candidates = Host.FindNotes(&Base, &Published, Query, Cancel).await?;
+        let (Root, Copied) = (Base.Plan.Root.clone(), Base.Plan.Copied);
+        let Folders = Selection.clone();
+        let mut Found =
+            Blocking(move || Passages(&Root, Copied, &Published.Paths, &Folders, Candidates))
                 .await?;
-        if let Some(reference) = &selection.rerank
-            && found.len() > 1
+        if let Some(Reference) = &Selection.Rerank
+            && Found.len() > 1
         {
-            let ranked = host.rankNotes(reference, query, &mut found, cancel).await;
-            if let Err(error) = ranked {
-                if cancel.is_cancelled() {
-                    return Err(error);
+            let Ranked = Host.RankNotes(Reference, Query, &mut Found, Cancel).await;
+            if let Err(Error) = Ranked {
+                if Cancel.is_cancelled() {
+                    return Err(Error);
                 }
-                eprintln!("Note search rerank: {}", error.code);
+                eprintln!("Note search rerank: {}", Error.Code);
             }
         }
-        Ok(found
+        Ok(Found
             .into_iter()
-            .take(limit)
-            .map(|(_, passage)| passage)
+            .take(Limit)
+            .map(|(_, Passage)| Passage)
             .collect())
     }
-    async fn observe(&self, instance: &BackendInstance) -> Result<Value> {
-        let copied = instance.driver == Notion::ID;
-        let root = self.root(instance)?;
-        let (found, titles) = blocking(move || {
-            if copied {
+    async fn Observe(&self, Instance: &BackendInstance) -> Result<Value> {
+        let Copied = Instance.Driver == Notion::Id;
+        let Root = self.Root(Instance)?;
+        let (Found, Titles) = Blocking(move || {
+            if Copied {
                 // Pages not copied yet are none.
-                let found = walk(&root, &NoteSelection::default()).unwrap_or_default();
-                return Ok((found, Pages::Pages::tops(&root)));
+                let Found = Walk(&Root, &NoteSelection::default()).unwrap_or_default();
+                return Ok((Found, Pages::Pages::Tops(&Root)));
             }
-            walk(&root, &NoteSelection::default()).map(|found| (found, BTreeMap::new()))
+            Walk(&Root, &NoteSelection::default()).map(|Found| (Found, BTreeMap::new()))
         })
         .await?
-        .map_err(unreadable)?;
-        let mut folders: BTreeMap<&str, u64> = BTreeMap::new();
-        for path in found.keys() {
-            if let Some((folder, _)) = path.split_once('/') {
-                *folders.entry(folder).or_default() += 1;
+        .map_err(Unreadable)?;
+        let mut Folders: BTreeMap<&str, u64> = BTreeMap::new();
+        for Path in Found.keys() {
+            if let Some((Folder, _)) = Path.split_once('/') {
+                *Folders.entry(Folder).or_default() += 1;
             }
         }
-        let collections: Vec<_> = folders
+        let Collections: Vec<_> = Folders
             .iter()
-            .map(|(id, notes)| {
-                let name = titles.get(*id).map_or(*id, String::as_str);
-                json!({"id":id,"name":name,"documents":notes})
+            .map(|(Id, Notes)| {
+                let Name = Titles.get(*Id).map_or(*Id, String::as_str);
+                json!({"Id":Id,"Name":Name,"Documents":Notes})
             })
             .collect();
-        let failure = self.pages.error(&instance.id);
-        let bases = self.bases.read().expect("never poisoned");
-        let refused = self.refused.read().expect("never poisoned");
-        let mut indexes: Vec<_> = bases
+        let Failure = self.Pages.Error(&Instance.Id);
+        let Bases = self.Bases.read().expect("never poisoned");
+        let Refused = self.Refused.read().expect("never poisoned");
+        let mut Indexes: Vec<_> = Bases
             .iter()
-            .filter(|(_, base)| base.plan.instance == instance.id)
-            .map(|(id, base)| {
-                let progress = base.progress.read().expect("never poisoned");
-                let mut index =
-                    json!({"base":id,"passages":progress.total,"waiting":progress.waiting});
-                if let Some(published) = base.published() {
-                    index["notes"] = json!(published.paths.len());
+            .filter(|(_, Base)| Base.Plan.Instance == Instance.Id)
+            .map(|(Id, Base)| {
+                let Progress = Base.Progress.read().expect("never poisoned");
+                let mut Index =
+                    json!({"Base":Id,"Passages":Progress.Total,"Waiting":Progress.Waiting});
+                if let Some(Published) = Base.Published() {
+                    Index["Notes"] = json!(Published.Paths.len());
                 }
-                if let Some(error) = progress
-                    .error
+                if let Some(Error) = Progress
+                    .Error
                     .as_ref()
-                    .or(refused.get(id).map(|refusal| &refusal.code))
-                    .or(failure.as_ref())
+                    .or(Refused.get(Id).map(|Refusal| &Refusal.Code))
+                    .or(Failure.as_ref())
                 {
-                    index["error"] = json!(error);
+                    Index["Error"] = json!(Error);
                 }
-                index
+                Index
             })
             .collect();
         // A base that cannot be set up has no index to tell of.
-        indexes.extend(
-            refused
+        Indexes.extend(
+            Refused
                 .iter()
-                .filter(|(id, refusal)| {
-                    refusal.instance == instance.id && !bases.contains_key(*id)
+                .filter(|(Id, Refusal)| {
+                    Refusal.Instance == Instance.Id && !Bases.contains_key(*Id)
                 })
-                .map(|(id, refusal)| {
-                    json!({"base":id,"passages":0,"waiting":0,"error":refusal.code})
+                .map(|(Id, Refusal)| {
+                    json!({"Base":Id,"Passages":0,"Waiting":0,"Error":Refusal.Code})
                 }),
         );
-        Ok(json!({"documents":found.len(),"collections":collections,"indexes":indexes}))
+        Ok(json!({"Documents":Found.len(),"Collections":Collections,"Indexes":Indexes}))
     }
 }
 
@@ -965,27 +965,27 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn theNotesOfAFolderAreFoundWithoutHiddenNamesOrLinks() {
-        let root = tempfile::tempdir().unwrap();
-        for path in ["a.md", "b/c.markdown", "b/d.txt", ".git/e.md", "f/g.md"] {
-            let path = root.path().join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "text").unwrap();
+    fn TheNotesOfAFolderAreFoundWithoutHiddenNamesOrLinks() {
+        let Root = tempfile::tempdir().unwrap();
+        for Path in ["a.md", "b/c.markdown", "b/d.txt", ".git/e.md", "f/g.md"] {
+            let Path = Root.path().join(Path);
+            std::fs::create_dir_all(Path.parent().unwrap()).unwrap();
+            std::fs::write(Path, "Text").unwrap();
         }
-        std::os::unix::fs::symlink(root.path().join("f"), root.path().join("link")).unwrap();
-        let all = walk(root.path(), &NoteSelection::default()).unwrap();
+        std::os::unix::fs::symlink(Root.path().join("f"), Root.path().join("link")).unwrap();
+        let All = Walk(Root.path(), &NoteSelection::default()).unwrap();
         assert_eq!(
-            all.keys().map(String::as_str).collect::<Vec<_>>(),
+            All.keys().map(String::as_str).collect::<Vec<_>>(),
             ["a.md", "b/c.markdown", "f/g.md"]
         );
-        let selection = NoteSelection::parse(&json!({"folders":["b","gone"]})).unwrap();
+        let Selection = NoteSelection::Parse(&json!({"Folders":["b","gone"]})).unwrap();
         assert_eq!(
-            walk(root.path(), &selection)
+            Walk(Root.path(), &Selection)
                 .unwrap()
                 .into_keys()
                 .collect::<Vec<_>>(),
             ["b/c.markdown"]
         );
-        assert!(walk(&root.path().join("gone"), &selection).is_err());
+        assert!(Walk(&Root.path().join("gone"), &Selection).is_err());
     }
 }

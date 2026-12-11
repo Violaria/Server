@@ -1,471 +1,471 @@
 //! MiniMax-H3 video on a local ComfyUI. The driver builds the H3 graph, uploads the frames,
 //! submits the graph under the call's own identity, follows the Job and keeps the saved MP4.
-use super::GeminiMedia::{IMAGES, checkImages, checkVersion, checkVideoParameters, publish};
+use super::GeminiMedia::{CheckImages, CheckVersion, CheckVideoParameters, ImageTypes, Publish};
 use super::*;
 use crate::ComfyUi::ComfyUi;
 use ArmillaryCore::{SessionContext, SessionMediaPort};
 use ArmillaryProtocol::{ArtifactRef, LimitArtifactBytes, LimitMediaAttachmentBytes};
 use std::time::Duration;
 
-const VIDEO: &str = "video.generate";
-const POLL: Duration = Duration::from_secs(2);
-const TRANSFER: Duration = Duration::from_secs(120);
-const FPS: u64 = 24;
+const VideoCapability: &str = "Video.Generate";
+const Poll: Duration = Duration::from_secs(2);
+const Transfer: Duration = Duration::from_secs(120);
+const Fps: u64 = 24;
 /// The shortest length H3 was trained on: 124 frames, about 5 seconds.
-const MIN_FRAMES: u64 = 124;
-const OUTPUT_NODE: &str = "15";
-const SUBFOLDER: &str = "armillary";
+const MinFrames: u64 = 124;
+const OutputNode: &str = "15";
+const Subfolder: &str = "armillary";
 
 pub struct ComfyUiVideo {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
 /// The weight files a model name selects, and the steps its accelerating LoRA needs.
 pub struct Weights {
-    pub unet: &'static str,
-    pub clip: &'static str,
-    pub videoVae: &'static str,
-    pub audioVae: &'static str,
-    pub lora: Option<&'static str>,
-    pub steps: u64,
+    pub Unet: &'static str,
+    pub Clip: &'static str,
+    pub VideoVae: &'static str,
+    pub AudioVae: &'static str,
+    pub Lora: Option<&'static str>,
+    pub Steps: u64,
 }
 
-pub fn weights(model: &str) -> Result<Weights> {
-    match model {
+pub fn Weights(Model: &str) -> Result<Weights> {
+    match Model {
         // FP8 diffusion model, NVFP4 text encoder and the 8-step LoRA: they run beside vLLM.
         "MiniMax-H3" => Ok(Weights {
-            unet: "minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
-            clip: "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-            videoVae: "minimax_h3_video_vae_fp16.safetensors",
-            audioVae: "minimax_h3_audio_vae_fp32.safetensors",
-            lora: Some("minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"),
-            steps: 8,
+            Unet: "minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
+            Clip: "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+            VideoVae: "minimax_h3_video_vae_fp16.safetensors",
+            AudioVae: "minimax_h3_audio_vae_fp32.safetensors",
+            Lora: Some("minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"),
+            Steps: 8,
         }),
-        _ => Err(Fault::new(
-            "binding.model",
+        _ => Err(Fault::New(
+            "Binding.Model",
             "ComfyUI video generation supports the model MiniMax-H3",
         )),
     }
 }
 
 /// Frames for a duration at 24 fps, on the model's 17k+5 grid and at least 124.
-pub fn frames(seconds: u64) -> u64 {
-    let frames = (seconds * FPS).max(MIN_FRAMES);
-    frames + (22 - frames % 17) % 17
+pub fn Frames(Seconds: u64) -> u64 {
+    let Frames = (Seconds * Fps).max(MinFrames);
+    Frames + (22 - Frames % 17) % 17
 }
 
 /// Width and height: about one megapixel at 720p, a quarter of it at 360p.
-pub fn size(resolution: &str, ratio: &str) -> Result<(u64, u64)> {
-    let (long, short) = match resolution {
+pub fn Size(Resolution: &str, Ratio: &str) -> Result<(u64, u64)> {
+    let (Long, Short) = match Resolution {
         "720p" => (1344, 768),
         "360p" => (672, 384),
         _ => {
             return Err(
-                invalidInput("MiniMax-H3 renders 360p or 720p").param("field", "resolution")
+                InvalidInput("MiniMax-H3 renders 360p or 720p").Param("Field", "Resolution")
             );
         }
     };
-    Ok(if ratio == "9:16" {
-        (short, long)
+    Ok(if Ratio == "9:16" {
+        (Short, Long)
     } else {
-        (long, short)
+        (Long, Short)
     })
 }
 
 /// The prompt in H3's format. A prompt already written in it is kept as given.
-pub fn prompt(text: &str, frames: usize, seconds: f64) -> String {
-    if text.contains("integrated_multimodal_description:") {
-        return text.to_owned();
+pub fn Prompt(Text: &str, Frames: usize, Seconds: f64) -> String {
+    if Text.contains("integrated_multimodal_description:") {
+        return Text.to_owned();
     }
-    let mut alignment = String::new();
-    if frames >= 1 {
-        alignment.push_str(
+    let mut Alignment = String::new();
+    if Frames >= 1 {
+        Alignment.push_str(
             "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
         );
     }
-    if frames == 2 {
-        alignment.push_str(&format!(
-            " At {seconds:.2} seconds into the target video, <Picture 2> (from [Shot 1]) is fully referenced."
+    if Frames == 2 {
+        Alignment.push_str(&format!(
+            " At {Seconds:.2} seconds into the target video, <Picture 2> (from [Shot 1]) is fully referenced."
         ));
     }
-    if !alignment.is_empty() {
-        alignment.push_str("\n\n");
+    if !Alignment.is_empty() {
+        Alignment.push_str("\n\n");
     }
     format!(
-        "{alignment}integrated_multimodal_description: [Shot 1] {text}\n\noverall_soundscape: Natural ambient sound that matches the scene.\n\nnon_diegetic_music: N/A"
+        "{Alignment}integrated_multimodal_description: [Shot 1] {Text}\n\noverall_soundscape: Natural ambient sound that matches the scene.\n\nnon_diegetic_music: N/A"
     )
 }
 
 /// The H3 graph in ComfyUI's API form, saving to `armillary/<id>`.
 #[allow(clippy::too_many_arguments)]
-pub fn graph(
-    weights: &Weights,
-    prompt: &str,
-    (width, height): (u64, u64),
-    length: u64,
-    images: &[String],
-    seed: u64,
-    id: &str,
+pub fn Graph(
+    Weights: &Weights,
+    Prompt: &str,
+    (Width, Height): (u64, u64),
+    Length: u64,
+    Images: &[String],
+    Seed: u64,
+    Id: &str,
 ) -> Value {
-    let mut graph = json!({
-        "1": {"class_type":"UNETLoader","inputs":{"unet_name":weights.unet,"weight_dtype":"default"}},
-        "2": {"class_type":"CLIPLoader","inputs":{"clip_name":weights.clip,"type":"minimax","device":"default"}},
-        "3": {"class_type":"VAELoader","inputs":{"vae_name":weights.videoVae}},
-        "4": {"class_type":"VAELoader","inputs":{"vae_name":weights.audioVae}},
-        "6": {"class_type":"MiniMaxH3ImageToVideo","inputs":{"clip":["2",0],"vae":["3",0],"prompt":prompt,
-            "width":width,"height":height,"length":length}},
-        "7": {"class_type":"RandomNoise","inputs":{"noise_seed":seed}},
+    let mut Graph = json!({
+        "1": {"class_type":"UNETLoader","inputs":{"unet_name":Weights.Unet,"weight_dtype":"default"}},
+        "2": {"class_type":"CLIPLoader","inputs":{"clip_name":Weights.Clip,"type":"minimax","device":"default"}},
+        "3": {"class_type":"VAELoader","inputs":{"vae_name":Weights.VideoVae}},
+        "4": {"class_type":"VAELoader","inputs":{"vae_name":Weights.AudioVae}},
+        "6": {"class_type":"MiniMaxH3ImageToVideo","inputs":{"clip":["2",0],"vae":["3",0],"prompt":Prompt,
+            "width":Width,"height":Height,"length":Length}},
+        "7": {"class_type":"RandomNoise","inputs":{"noise_seed":Seed}},
         "8": {"class_type":"KSamplerSelect","inputs":{"sampler_name":"res_multistep"}},
         "12": {"class_type":"VAEDecode","inputs":{"samples":["11",0],"vae":["3",0]}},
         "13": {"class_type":"VAEDecodeAudio","inputs":{"samples":["11",0],"vae":["4",0]}},
-        "14": {"class_type":"CreateVideo","inputs":{"images":["12",0],"audio":["13",0],"fps":FPS}},
-        "15": {"class_type":"SaveVideo","inputs":{"video":["14",0],"filename_prefix":format!("{SUBFOLDER}/{id}"),
+        "14": {"class_type":"CreateVideo","inputs":{"images":["12",0],"audio":["13",0],"fps":Fps}},
+        "15": {"class_type":"SaveVideo","inputs":{"video":["14",0],"filename_prefix":format!("{Subfolder}/{Id}"),
             "format":"auto","codec":"auto"}}
     });
-    let model = match weights.lora {
-        Some(lora) => {
-            graph["16"] = json!({"class_type":"LoraLoaderModelOnly",
-                "inputs":{"model":["1",0],"lora_name":lora,"strength_model":1.0}});
+    let Model = match Weights.Lora {
+        Some(Lora) => {
+            Graph["16"] = json!({"class_type":"LoraLoaderModelOnly",
+                "inputs":{"model":["1",0],"lora_name":Lora,"strength_model":1.0}});
             json!(["16", 0])
         }
         None => json!(["1", 0]),
     };
-    graph["9"] = json!({"class_type":"BasicScheduler",
-        "inputs":{"model":model,"scheduler":"simple","steps":weights.steps,"denoise":1.0}});
-    graph["10"] =
-        json!({"class_type":"BasicGuider","inputs":{"model":model,"conditioning":["6",0]}});
-    graph["11"] = json!({"class_type":"SamplerCustomAdvanced","inputs":{"noise":["7",0],"guider":["10",0],
+    Graph["9"] = json!({"class_type":"BasicScheduler",
+        "inputs":{"model":Model,"scheduler":"simple","steps":Weights.Steps,"denoise":1.0}});
+    Graph["10"] =
+        json!({"class_type":"BasicGuider","inputs":{"model":Model,"conditioning":["6",0]}});
+    Graph["11"] = json!({"class_type":"SamplerCustomAdvanced","inputs":{"noise":["7",0],"guider":["10",0],
         "sampler":["8",0],"sigmas":["9",0],"latent_image":["6",1]}});
-    for (index, image) in images.iter().enumerate().take(2) {
-        let (node, input) = [("5", "first_frame"), ("17", "last_frame")][index];
-        graph[node] = json!({"class_type":"LoadImage","inputs":{"image":image}});
-        graph["6"]["inputs"][input] = json!([node, 0]);
+    for (Index, Image) in Images.iter().enumerate().take(2) {
+        let (Node, Input) = [("5", "first_frame"), ("17", "last_frame")][Index];
+        Graph[Node] = json!({"class_type":"LoadImage","inputs":{"image":Image}});
+        Graph["6"]["inputs"][Input] = json!([Node, 0]);
     }
-    graph
+    Graph
 }
 
-fn unavailable(message: &str) -> Fault {
-    Fault::new("render.unavailable", message)
+fn Unavailable(Message: &str) -> Fault {
+    Fault::New("Render.Unavailable", Message)
 }
 
 impl ComfyUiVideo {
-    pub const ID: &'static str = "ComfyUI-Video";
+    pub const Id: &'static str = "ComfyUI-Video";
 
-    fn url(instance: &BackendInstance, path: &str) -> String {
-        format!("{}/{path}", instance.endpoint.trim_end_matches('/'))
+    fn Url(Instance: &BackendInstance, Path: &str) -> String {
+        format!("{}/{Path}", Instance.Endpoint.trim_end_matches('/'))
     }
 
-    async fn authorized(
+    async fn Authorized(
         &self,
-        instance: &BackendInstance,
-        request: reqwest::RequestBuilder,
+        Instance: &BackendInstance,
+        Request: reqwest::RequestBuilder,
     ) -> Result<reqwest::RequestBuilder> {
-        Ok(match self.transport.secret(instance).await? {
-            Some(secret) => request.bearer_auth(secret),
-            None => request,
+        Ok(match self.Transport.Secret(Instance).await? {
+            Some(Secret) => Request.bearer_auth(Secret),
+            None => Request,
         })
     }
 
     /// Puts a frame into ComfyUI's input folder; the name `LoadImage` reads it under.
-    async fn upload(
+    async fn Upload(
         &self,
-        instance: &BackendInstance,
-        name: String,
-        reference: &ArtifactRef,
-        bytes: Vec<u8>,
+        Instance: &BackendInstance,
+        Name: String,
+        Reference: &ArtifactRef,
+        Bytes: Vec<u8>,
     ) -> Result<String> {
-        let url = Self::url(instance, "upload/image");
-        let part = reqwest::multipart::Part::bytes(bytes)
-            .file_name(name)
-            .mime_str(&reference.mediaType)
-            .map_err(|_| invalidInput("Frame has an invalid media type"))?;
-        let form = reqwest::multipart::Form::new()
-            .part("image", part)
-            .text("subfolder", SUBFOLDER)
+        let Url = Self::Url(Instance, "upload/image");
+        let Part = reqwest::multipart::Part::bytes(Bytes)
+            .file_name(Name)
+            .mime_str(&Reference.MediaType)
+            .map_err(|_| InvalidInput("Frame has an invalid media type"))?;
+        let Form = reqwest::multipart::Form::new()
+            .part("image", Part)
+            .text("subfolder", Subfolder)
             .text("type", "input")
             .text("overwrite", "true");
-        let request = self
-            .transport
-            .clientFor(&url)
-            .post(&url)
-            .timeout(TRANSFER)
-            .multipart(form);
-        let response = self
-            .authorized(instance, request)
+        let Request = self
+            .Transport
+            .ClientFor(&Url)
+            .post(&Url)
+            .timeout(Transfer)
+            .multipart(Form);
+        let Response = self
+            .Authorized(Instance, Request)
             .await?
             .send()
             .await
-            .map_err(|_| unavailable("ComfyUI did not accept the frame"))?;
-        if !response.status().is_success() {
-            return Err(unavailable("ComfyUI did not accept the frame"));
+            .map_err(|_| Unavailable("ComfyUI did not accept the frame"))?;
+        if !Response.status().is_success() {
+            return Err(Unavailable("ComfyUI did not accept the frame"));
         }
-        let body: Value = serde_json::from_slice(&boundedBody(response, 64 * 1024).await?)
-            .map_err(|_| invalidOutput("ComfyUI returned an invalid upload receipt"))?;
-        let stored = body["name"]
+        let Body: Value = serde_json::from_slice(&BoundedBody(Response, 64 * 1024).await?)
+            .map_err(|_| InvalidOutput("ComfyUI returned an invalid upload receipt"))?;
+        let Stored = Body["name"]
             .as_str()
-            .filter(|name| !name.is_empty() && !name.contains(['/', '\\']))
-            .ok_or_else(|| invalidOutput("ComfyUI returned an invalid upload receipt"))?;
-        Ok(format!("{SUBFOLDER}/{stored}"))
+            .filter(|Name| !Name.is_empty() && !Name.contains(['/', '\\']))
+            .ok_or_else(|| InvalidOutput("ComfyUI returned an invalid upload receipt"))?;
+        Ok(format!("{Subfolder}/{Stored}"))
     }
 
     /// The saved MP4 of a finished Job, which must carry the Job's own prefix.
-    async fn download(
+    async fn Download(
         &self,
-        instance: &BackendInstance,
-        id: &str,
-        status: &Value,
+        Instance: &BackendInstance,
+        Id: &str,
+        Status: &Value,
     ) -> Result<Vec<u8>> {
-        let item = status["outputs"][OUTPUT_NODE]["images"]
+        let Item = Status["outputs"][OutputNode]["images"]
             .as_array()
-            .and_then(|items| items.first())
-            .ok_or_else(|| invalidOutput("ComfyUI saved no video"))?;
-        let filename = item["filename"]
+            .and_then(|Items| Items.first())
+            .ok_or_else(|| InvalidOutput("ComfyUI saved no video"))?;
+        let Filename = Item["filename"]
             .as_str()
-            .filter(|name| {
-                !name.contains(['/', '\\'])
-                    && name.starts_with(&format!("{id}_"))
-                    && name.ends_with(".mp4")
+            .filter(|Name| {
+                !Name.contains(['/', '\\'])
+                    && Name.starts_with(&format!("{Id}_"))
+                    && Name.ends_with(".mp4")
             })
-            .ok_or_else(|| invalidOutput("ComfyUI output does not belong to this video"))?;
-        if item["subfolder"] != SUBFOLDER || item["type"] != "output" {
-            return Err(invalidOutput(
+            .ok_or_else(|| InvalidOutput("ComfyUI output does not belong to this video"))?;
+        if Item["subfolder"] != Subfolder || Item["type"] != "output" {
+            return Err(InvalidOutput(
                 "ComfyUI output does not belong to this video",
             ));
         }
-        let url = Self::url(instance, "view");
-        let request = self
-            .transport
-            .clientFor(&url)
-            .get(&url)
-            .timeout(TRANSFER)
+        let Url = Self::Url(Instance, "view");
+        let Request = self
+            .Transport
+            .ClientFor(&Url)
+            .get(&Url)
+            .timeout(Transfer)
             .query(&[
-                ("filename", filename),
-                ("subfolder", SUBFOLDER),
+                ("filename", Filename),
+                ("subfolder", Subfolder),
                 ("type", "output"),
             ]);
-        let response = self
-            .authorized(instance, request)
+        let Response = self
+            .Authorized(Instance, Request)
             .await?
             .send()
             .await
-            .map_err(|_| unavailable("ComfyUI video could not be retrieved"))?;
-        if !response.status().is_success() {
-            return Err(unavailable("ComfyUI video could not be retrieved"));
+            .map_err(|_| Unavailable("ComfyUI video could not be retrieved"))?;
+        if !Response.status().is_success() {
+            return Err(Unavailable("ComfyUI video could not be retrieved"));
         }
-        boundedBody(response, LimitArtifactBytes as usize).await
+        BoundedBody(Response, LimitArtifactBytes as usize).await
     }
 
-    async fn generate(
+    async fn Generate(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        let request = request(&binding.binding.parameters, input)?;
-        let weights = weights(binding.binding.model.as_deref().expect("validated model"))?;
-        let id = uuid::Uuid::new_v4().to_string();
-        let length = frames(request.seconds);
-        let seconds = length as f64 / FPS as f64;
-        let instance = &binding.instance;
-        let mut images = Vec::with_capacity(request.images.len());
-        for (index, artifact) in request.images.iter().enumerate() {
-            let (reference, bytes) = self
-                .artifacts
-                .read(
-                    &context.sessionId,
-                    artifact,
+        let Request = Request(&Binding.Binding.Parameters, Input)?;
+        let Weights = Weights(Binding.Binding.Model.as_deref().expect("validated model"))?;
+        let Id = uuid::Uuid::new_v4().to_string();
+        let Length = Frames(Request.Seconds);
+        let Seconds = Length as f64 / Fps as f64;
+        let Instance = &Binding.Instance;
+        let mut Images = Vec::with_capacity(Request.Images.len());
+        for (Index, Artifact) in Request.Images.iter().enumerate() {
+            let (Reference, Bytes) = self
+                .Artifacts
+                .Read(
+                    &Context.SessionId,
+                    Artifact,
                     LimitMediaAttachmentBytes as usize,
                 )
                 .await?;
-            crate::Media::require(&reference, IMAGES)?;
-            let extension = if reference.mediaType == "image/png" {
+            crate::Media::Require(&Reference, ImageTypes)?;
+            let Extension = if Reference.MediaType == "image/png" {
                 "png"
             } else {
                 "jpg"
             };
-            images.push(
-                self.upload(
-                    instance,
-                    format!("{id}_{index}.{extension}"),
-                    &reference,
-                    bytes,
+            Images.push(
+                self.Upload(
+                    Instance,
+                    format!("{Id}_{Index}.{Extension}"),
+                    &Reference,
+                    Bytes,
                 )
                 .await?,
             );
         }
-        let seed = u64::from_str_radix(&id.replace('-', "")[..12], 16).unwrap_or(1);
-        let graph = graph(
-            &weights,
-            &prompt(request.prompt, images.len(), seconds),
-            request.size,
-            length,
-            &images,
-            seed,
-            &id,
+        let Seed = u64::from_str_radix(&Id.replace('-', "")[..12], 16).unwrap_or(1);
+        let Graph = Graph(
+            &Weights,
+            &Prompt(Request.Prompt, Images.len(), Seconds),
+            Request.Size,
+            Length,
+            &Images,
+            Seed,
+            &Id,
         );
-        let comfy = ComfyUi(self.transport.clone());
-        comfy
-            .submit(
-                binding,
-                &id,
-                &json!({"prompt":graph,"prompt_id":id,"client_id":id}),
+        let Comfy = ComfyUi(self.Transport.clone());
+        Comfy
+            .Submit(
+                Binding,
+                &Id,
+                &json!({"prompt":Graph,"prompt_id":Id,"client_id":Id}),
             )
             .await?;
-        let status = loop {
+        let Status = loop {
             tokio::select! {
-                () = context.control.cancel.cancelled() => {
-                    let _ = comfy.cancel(binding, &id).await;
-                    return Err(Fault::cancelled());
+                () = Context.Control.Cancel.cancelled() => {
+                    let _ = Comfy.Cancel(Binding, &Id).await;
+                    return Err(Fault::Cancelled());
                 }
-                () = tokio::time::sleep(POLL) => {}
+                () = tokio::time::sleep(Poll) => {}
             }
-            let status = match comfy.status(binding, &id).await {
-                Ok(status) => status,
-                Err(error)
-                    if matches!(error.code.as_str(), "render.unavailable" | "render.unknown") =>
+            let Status = match Comfy.Status(Binding, &Id).await {
+                Ok(Status) => Status,
+                Err(Error)
+                    if matches!(Error.Code.as_str(), "Render.Unavailable" | "Render.Unknown") =>
                 {
                     continue;
                 }
-                Err(error) => return Err(error),
+                Err(Error) => return Err(Error),
             };
-            match status["status"].as_str() {
-                Some("completed") => break status,
+            match Status["status"].as_str() {
+                Some("completed") => break Status,
                 Some("pending" | "in_progress") => {}
-                Some("cancelled") => return Err(Fault::cancelled()),
+                Some("cancelled") => return Err(Fault::Cancelled()),
                 Some("failed") => {
-                    let detail = status["execution_error"]["exception_message"]
+                    let Detail = Status["execution_error"]["exception_message"]
                         .as_str()
                         .unwrap_or("")
                         .chars()
                         .take(300)
                         .collect::<String>();
                     return Err(
-                        Fault::new("render.failed", "ComfyUI could not render the video")
-                            .param("detail", detail),
+                        Fault::New("Render.Failed", "ComfyUI could not render the video")
+                            .Param("Detail", Detail),
                     );
                 }
                 _ => {
-                    return Err(Fault::new(
-                        "render.protocol",
+                    return Err(Fault::New(
+                        "Render.Protocol",
                         "ComfyUI returned an unknown Job status",
                     ));
                 }
             }
         };
-        let bytes = self.download(instance, &id, &status).await?;
-        let media = crate::Media::inspectVideo(&bytes)?;
-        let duration = media.properties["durationMs"]
+        let Bytes = self.Download(Instance, &Id, &Status).await?;
+        let Media = crate::Media::InspectVideo(&Bytes)?;
+        let Duration = Media.Properties["DurationMs"]
             .as_u64()
-            .map_or(seconds, |ms| ms as f64 / 1000.0);
-        let artifact = publish(
-            self.artifacts.as_ref(),
-            Self::ID,
-            context,
-            binding,
-            callId,
-            &bytes,
-            media.contentType,
-            media.properties,
+            .map_or(Seconds, |Ms| Ms as f64 / 1000.0);
+        let Artifact = Publish(
+            self.Artifacts.as_ref(),
+            Self::Id,
+            Context,
+            Binding,
+            CallId,
+            &Bytes,
+            Media.ContentType,
+            Media.Properties,
         )
         .await?;
         Ok(CapabilityOutput {
-            summary: json!({"durationSeconds":duration}),
-            data: json!({"videoArtifactId":artifact.id,"durationSeconds":duration}),
-            usage: json!({}),
-            artifacts: vec![artifact],
+            Summary: json!({"DurationSeconds":Duration}),
+            Data: json!({"VideoArtifactId":Artifact.Id,"DurationSeconds":Duration}),
+            Usage: json!({}),
+            Artifacts: vec![Artifact],
         })
     }
 }
 
 /// One local video request: the shared video input, narrowed to what H3 takes.
 pub struct Request<'a> {
-    pub prompt: &'a str,
-    pub seconds: u64,
-    pub size: (u64, u64),
-    pub images: Vec<&'a str>,
+    pub Prompt: &'a str,
+    pub Seconds: u64,
+    pub Size: (u64, u64),
+    pub Images: Vec<&'a str>,
 }
 
-pub fn request<'a>(parameters: &'a Value, input: &'a Value) -> Result<Request<'a>> {
-    let video = super::video(parameters, input)?;
-    if !input["references"].is_null() {
-        return Err(invalidInput(
+pub fn Request<'a>(Parameters: &'a Value, Input: &'a Value) -> Result<Request<'a>> {
+    let Video = super::ParseVideo(Parameters, Input)?;
+    if !Input["References"].is_null() {
+        return Err(InvalidInput(
             "MiniMax-H3 takes a first frame and a last frame, not references",
         ));
     }
     Ok(Request {
-        prompt: video.prompt,
-        seconds: video.seconds,
-        size: size(video.resolution, video.ratio)?,
-        images: video.images,
+        Prompt: Video.Prompt,
+        Seconds: Video.Seconds,
+        Size: Size(Video.Resolution, Video.Ratio)?,
+        Images: Video.Images,
     })
 }
 
 #[async_trait::async_trait]
 impl CapabilityDriver for ComfyUiVideo {
-    fn manifest(&self) -> DriverManifest {
+    fn Manifest(&self) -> DriverManifest {
         DriverManifest {
-            promptCacheSeconds: None,
-            nativeTools: None,
-            id: Self::ID.into(),
-            version: "1.0.0".into(),
-            protocol: Self::ID.into(),
-            family: Some("comfyUi".into()),
-            capabilities: vec![VIDEO.into()],
-            modelRecipes: None,
-            instanceParametersSchema: Some(crate::Configuration::instanceParameters(&[])),
-            modelParametersSchema: None,
-            remoteCancellation: false,
+            PromptCacheSeconds: None,
+            NativeTools: None,
+            Id: Self::Id.into(),
+            Version: "1.0.0".into(),
+            Protocol: Self::Id.into(),
+            Family: Some("ComfyUI".into()),
+            Capabilities: vec![VideoCapability.into()],
+            ModelRecipes: None,
+            InstanceParametersSchema: Some(crate::Configuration::InstanceParameters(&[])),
+            ModelParametersSchema: None,
+            RemoteCancellation: false,
         }
     }
-    fn implementationDigest(&self) -> String {
-        digest(format!("{}:video", Self::ID).as_bytes())
+    fn ImplementationDigest(&self) -> String {
+        Digest(format!("{}:video", Self::Id).as_bytes())
     }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        if instance.driver != Self::ID {
-            return Err(Fault::new(
-                "driver.missing",
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        if Instance.Driver != Self::Id {
+            return Err(Fault::New(
+                "Driver.Missing",
                 "Instance selects a different driver",
             ));
         }
-        self.transport.validateInstance(instance, &[])
+        self.Transport.ValidateInstance(Instance, &[])
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.validateInstance(instance)?;
-        Ok(json!({"ready":true}))
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.ValidateInstance(Instance)?;
+        Ok(json!({"Ready":true}))
     }
-    fn validate(&self, resolved: &ResolvedCapability) -> Result<()> {
-        self.validateInstance(&resolved.instance)?;
-        checkVersion(resolved, VIDEO, "1.0.0")?;
-        weights(resolved.binding.model.as_deref().unwrap_or(""))?;
-        checkVideoParameters(&resolved.binding.parameters)
+    fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
+        self.ValidateInstance(&Resolved.Instance)?;
+        CheckVersion(Resolved, VideoCapability, "1.0.0")?;
+        Weights(Resolved.Binding.Model.as_deref().unwrap_or(""))?;
+        CheckVideoParameters(&Resolved.Binding.Parameters)
     }
-    fn preflight(&self, resolved: &ResolvedCapability, input: &Value) -> Result<String> {
-        self.validate(resolved)?;
-        request(&resolved.binding.parameters, input)?;
-        Ok(ArmillaryCore::StableJson::digest(&json!({
-            "driver":Self::ID,"endpoint":resolved.instance.endpoint,"model":resolved.binding.model,
-            "input":input,"parameters":resolved.binding.parameters
+    fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
+        self.Validate(Resolved)?;
+        Request(&Resolved.Binding.Parameters, Input)?;
+        Ok(ArmillaryCore::StableJson::Digest(&json!({
+            "Driver":Self::Id,"Endpoint":Resolved.Instance.Endpoint,"Model":Resolved.Binding.Model,
+            "Input":Input,"Parameters":Resolved.Binding.Parameters
         })))
     }
-    async fn validateSessionInput(
+    async fn ValidateSessionInput(
         &self,
-        context: Option<&SessionContext>,
-        input: &Value,
+        Context: Option<&SessionContext>,
+        Input: &Value,
     ) -> Result<()> {
-        let video = super::video(&Value::Null, input)?;
-        checkImages(self.artifacts.as_ref(), context, &video.images).await
+        let Video = super::ParseVideo(&Value::Null, Input)?;
+        CheckImages(self.Artifacts.as_ref(), Context, &Video.Images).await
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        resolved: &ResolvedCapability,
-        callId: &str,
-        input: &Value,
+        Context: &SessionContext,
+        Resolved: &ResolvedCapability,
+        CallId: &str,
+        Input: &Value,
     ) -> Result<CapabilityOutput> {
-        self.validate(resolved)?;
-        self.generate(context, resolved, callId, input).await
+        self.Validate(Resolved)?;
+        self.Generate(Context, Resolved, CallId, Input).await
     }
 }
 
@@ -474,18 +474,18 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn framesSnapToTheGrid() {
-        assert_eq!(frames(3), 124);
-        assert_eq!(frames(5), 124);
-        assert_eq!(frames(10), 243);
-        assert_eq!(frames(15), 362);
+    fn FramesSnapToTheGrid() {
+        assert_eq!(Frames(3), 124);
+        assert_eq!(Frames(5), 124);
+        assert_eq!(Frames(10), 243);
+        assert_eq!(Frames(15), 362);
     }
 
     #[test]
-    fn graphWiresFramesAndLora() {
-        let weights = weights("MiniMax-H3").unwrap();
-        let graph = graph(
-            &weights,
+    fn GraphWiresFramesAndLora() {
+        let Weights = Weights("MiniMax-H3").unwrap();
+        let Graph = Graph(
+            &Weights,
             "p",
             (1344, 768),
             124,
@@ -493,19 +493,19 @@ mod Tests {
             7,
             "id",
         );
-        assert_eq!(graph["6"]["inputs"]["first_frame"], json!(["5", 0]));
-        assert!(graph["6"]["inputs"]["last_frame"].is_null());
-        assert_eq!(graph["9"]["inputs"]["model"], json!(["16", 0]));
-        assert_eq!(graph["15"]["inputs"]["filename_prefix"], "armillary/id");
+        assert_eq!(Graph["6"]["inputs"]["first_frame"], json!(["5", 0]));
+        assert!(Graph["6"]["inputs"]["last_frame"].is_null());
+        assert_eq!(Graph["9"]["inputs"]["model"], json!(["16", 0]));
+        assert_eq!(Graph["15"]["inputs"]["filename_prefix"], "armillary/id");
     }
 
     #[test]
-    fn promptTakesTheModelFormat() {
-        let text = prompt("A cat blinks.", 1, 5.0);
-        assert!(text.starts_with("For the target video, at 0.00 seconds"));
-        assert!(text.contains("integrated_multimodal_description: [Shot 1] A cat blinks."));
+    fn PromptTakesTheModelFormat() {
+        let Text = Prompt("A cat blinks.", 1, 5.0);
+        assert!(Text.starts_with("For the target video, at 0.00 seconds"));
+        assert!(Text.contains("integrated_multimodal_description: [Shot 1] A cat blinks."));
         assert_eq!(
-            prompt("integrated_multimodal_description: x", 0, 5.0),
+            Prompt("integrated_multimodal_description: x", 0, 5.0),
             "integrated_multimodal_description: x"
         );
     }

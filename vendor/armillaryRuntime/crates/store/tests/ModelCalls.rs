@@ -1,38 +1,38 @@
 //! Model calls are durable resources of their principal.
-use ArmillaryCore::{ArtifactPublisher, callArtifacts, Native::ArtifactReader, sessionArtifacts};
+use ArmillaryCore::{ArtifactPublisher, CallArtifacts, Native::ArtifactReader, SessionArtifacts};
 use ArmillaryProtocol::*;
 use ArmillaryStore::{ModelCallSettlement, Store};
 use serde_json::json;
 
-fn caller(id: &str) -> ArmillaryCore::Principals::Caller {
-    ArmillaryCore::Principals::Caller::Principal { id: id.to_owned(), keyId: Some(format!("{id}-key")), access: serde_json::from_value(json!({"scopes":["calls:write"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}})).unwrap() }
+fn Caller(Id: &str) -> ArmillaryCore::Principals::Caller {
+    ArmillaryCore::Principals::Caller::Principal { Id: Id.to_owned(), KeyId: Some(format!("{Id}-key")), Access: serde_json::from_value(json!({"Scopes":["Calls:Write"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}})).unwrap() }
 }
-fn request(text: &str) -> ModelCallRequest {
+fn Request(Text: &str) -> ModelCallRequest {
     serde_json::from_value(
-        json!({"messages":[{"role":"user","blocks":[{"kind":"text","text":text}]}]}),
+        json!({"Messages":[{"Role":"User","Blocks":[{"Kind":"Text","Text":Text}]}]}),
     )
     .unwrap()
 }
-fn target() -> ModelCallTarget {
-    serde_json::from_value(json!({"route":{"id":"pool","revision":1},"candidate":"a","recipe":{"id":"a","revision":1},"instance":{"id":"a","revision":1},"providerModel":"m"}))
+fn Target() -> ModelCallTarget {
+    serde_json::from_value(json!({"Route":{"Id":"pool","Revision":1},"Candidate":"a","Recipe":{"Id":"a","Revision":1},"Instance":{"Id":"a","Revision":1},"ProviderModel":"m"}))
         .unwrap()
 }
-fn completed() -> ModelCallSettlement {
+fn Completed() -> ModelCallSettlement {
     ModelCallSettlement {
-        status: ModelCallStatus::Completed,
-        output: Some(
+        Status: ModelCallStatus::Completed,
+        Output: Some(
             serde_json::from_value(
-                json!({"role":"assistant","blocks":[{"kind":"text","text":"done"}]}),
+                json!({"Role":"Assistant","Blocks":[{"Kind":"Text","Text":"Done"}]}),
             )
             .unwrap(),
         ),
-        stopReason: None,
-        usage: None,
-        cost: None,
-        error: None,
-        reply: Some(
+        StopReason: None,
+        Usage: None,
+        Cost: None,
+        Error: None,
+        Reply: Some(
             serde_json::from_value(
-                json!({"id":"r","role":"assistant","blocks":[{"kind":"text","text":"done"}]}),
+                json!({"Id":"r","Role":"Assistant","Blocks":[{"Kind":"Text","Text":"Done"}]}),
             )
             .unwrap(),
         ),
@@ -40,180 +40,180 @@ fn completed() -> ModelCallSettlement {
 }
 
 #[tokio::test]
-async fn callsAreIdempotentPerPrincipalSettleOnceAndOwnTheirArtifacts() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let (first, accepted) = store
-        .acceptModelCall(
+async fn CallsAreIdempotentPerPrincipalSettleOnceAndOwnTheirArtifacts() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let (First, Accepted) = Store
+        .AcceptModelCall(
             "call_1",
-            &caller("alice"),
+            &Caller("alice"),
             "k",
             "pool",
-            &request("hi"),
-            &target(),
+            &Request("hi"),
+            &Target(),
         )
         .await
         .unwrap();
-    assert!(accepted);
-    assert_eq!(first.status, ModelCallStatus::Queued);
-    let (again, accepted) = store
-        .acceptModelCall(
+    assert!(Accepted);
+    assert_eq!(First.Status, ModelCallStatus::Queued);
+    let (Again, Accepted) = Store
+        .AcceptModelCall(
             "call_2",
-            &caller("alice"),
+            &Caller("alice"),
             "k",
             "pool",
-            &request("hi"),
-            &target(),
+            &Request("hi"),
+            &Target(),
         )
         .await
         .unwrap();
-    assert!(!accepted);
-    assert_eq!(again.id, "call_1");
+    assert!(!Accepted);
+    assert_eq!(Again.Id, "call_1");
     assert_eq!(
-        store
-            .modelCallByKey("alice", "k", &request("other"), "pool")
+        Store
+            .ModelCallByKey("alice", "k", &Request("other"), "pool")
             .await
             .unwrap_err()
-            .code,
-        "idempotency.conflict"
+            .Code,
+        "Idempotency.Conflict"
     );
     assert!(
-        store
-            .modelCallByKey("bob", "k", &request("hi"), "pool")
+        Store
+            .ModelCallByKey("bob", "k", &Request("hi"), "pool")
             .await
             .unwrap()
             .is_none()
     );
-    store
-        .acceptModelCall(
+    Store
+        .AcceptModelCall(
             "call_3",
-            &caller("bob"),
+            &Caller("bob"),
             "k",
             "pool",
-            &request("hi"),
-            &target(),
+            &Request("hi"),
+            &Target(),
         )
         .await
         .unwrap();
     assert_eq!(
-        store.modelCall("bob", "call_1").await.unwrap_err().code,
-        "call.notFound"
+        Store.ModelCall("bob", "call_1").await.unwrap_err().Code,
+        "Call.NotFound"
     );
 
-    let artifact = store
-        .publish(
-            &callArtifacts("call_1"),
+    let Artifact = Store
+        .Publish(
+            &CallArtifacts("call_1"),
             b"native",
             "application/json",
             json!({}),
         )
         .await
         .unwrap();
-    assert_eq!(json!(artifact.owner), json!({"kind":"call","id":"call_1"}));
+    assert_eq!(json!(Artifact.Owner), json!({"Kind":"Call","Id":"call_1"}));
     assert_eq!(
-        store
-            .read(&callArtifacts("call_1"), &artifact, 1024)
+        Store
+            .Read(&CallArtifacts("call_1"), &Artifact, 1024)
             .await
             .unwrap(),
         b"native"
     );
     assert!(
-        store
-            .read(&callArtifacts("call_3"), &artifact, 1024)
+        Store
+            .Read(&CallArtifacts("call_3"), &Artifact, 1024)
             .await
             .is_err()
     );
     assert!(
-        store
-            .read(&sessionArtifacts("call_1"), &artifact, 1024)
+        Store
+            .Read(&SessionArtifacts("call_1"), &Artifact, 1024)
             .await
             .is_err()
     );
     assert_eq!(
-        store
-            .publish(&callArtifacts("absent"), b"x", "text/plain", json!({}))
+        Store
+            .Publish(&CallArtifacts("absent"), b"x", "text/plain", json!({}))
             .await
             .unwrap_err()
-            .code,
-        "call.notFound"
+            .Code,
+        "Call.NotFound"
     );
 
     assert_eq!(
-        store
-            .modelCallLineage("alice", "call_1")
+        Store
+            .ModelCallLineage("alice", "call_1")
             .await
             .unwrap_err()
-            .code,
-        "call.notCompleted"
+            .Code,
+        "Call.NotCompleted"
     );
-    assert!(store.startModelCall("call_1").await.unwrap());
-    assert!(!store.startModelCall("call_1").await.unwrap());
-    let done = store.settleModelCall("call_1", &completed()).await.unwrap();
-    assert_eq!(done.status, ModelCallStatus::Completed);
-    let mut cancelled = completed();
-    cancelled.status = ModelCallStatus::Cancelled;
+    assert!(Store.StartModelCall("call_1").await.unwrap());
+    assert!(!Store.StartModelCall("call_1").await.unwrap());
+    let Done = Store.SettleModelCall("call_1", &Completed()).await.unwrap();
+    assert_eq!(Done.Status, ModelCallStatus::Completed);
+    let mut Cancelled = Completed();
+    Cancelled.Status = ModelCallStatus::Cancelled;
     assert_eq!(
-        store
-            .settleModelCall("call_1", &cancelled)
+        Store
+            .SettleModelCall("call_1", &Cancelled)
             .await
             .unwrap()
-            .status,
+            .Status,
         ModelCallStatus::Completed
     );
-    let kinds: Vec<_> = store
-        .modelCallEvents("alice", "call_1", 0)
+    let Kinds: Vec<_> = Store
+        .ModelCallEvents("alice", "call_1", 0)
         .await
         .unwrap()
         .into_iter()
-        .map(|event| event.kind)
+        .map(|Event| Event.Kind)
         .collect();
-    assert_eq!(kinds, ["call.accepted", "call.accepted", "call.completed"]);
+    assert_eq!(Kinds, ["Call.Accepted", "Call.Accepted", "Call.Completed"]);
     assert_eq!(
-        store
-            .modelCallEvents("alice", "call_1", 2)
+        Store
+            .ModelCallEvents("alice", "call_1", 2)
             .await
             .unwrap()
             .len(),
         1
     );
-    let lineage = store.modelCallLineage("alice", "call_1").await.unwrap();
-    assert_eq!(lineage.len(), 1);
-    assert_eq!(lineage[0].reply.blocks[0].text.as_deref(), Some("done"));
+    let Lineage = Store.ModelCallLineage("alice", "call_1").await.unwrap();
+    assert_eq!(Lineage.len(), 1);
+    assert_eq!(Lineage[0].Reply.Blocks[0].Text.as_deref(), Some("Done"));
     assert_eq!(
-        store
-            .modelCallLineage("bob", "call_1")
+        Store
+            .ModelCallLineage("bob", "call_1")
             .await
             .unwrap_err()
-            .code,
-        "call.notFound"
+            .Code,
+        "Call.NotFound"
     );
 
-    for index in 0..3 {
-        store
-            .acceptModelCall(
-                &format!("call_a{index}"),
-                &caller("alice"),
-                &format!("k{index}"),
+    for Index in 0..3 {
+        Store
+            .AcceptModelCall(
+                &format!("call_a{Index}"),
+                &Caller("alice"),
+                &format!("k{Index}"),
                 "pool",
-                &request("hi"),
-                &target(),
+                &Request("hi"),
+                &Target(),
             )
             .await
             .unwrap();
     }
-    let page = store.modelCalls("alice", None, 2).await.unwrap();
-    assert_eq!(page.items.len(), 2);
-    assert_eq!(page.items[0].id, "call_a2");
-    let rest = store
-        .modelCalls("alice", page.next.as_deref(), 10)
+    let Page = Store.ModelCalls("alice", None, 2).await.unwrap();
+    assert_eq!(Page.Items.len(), 2);
+    assert_eq!(Page.Items[0].Id, "call_a2");
+    let Rest = Store
+        .ModelCalls("alice", Page.Next.as_deref(), 10)
         .await
         .unwrap();
     assert_eq!(
-        rest.items
+        Rest.Items
             .iter()
-            .map(|call| call.id.as_str())
+            .map(|Call| Call.Id.as_str())
             .collect::<Vec<_>>(),
         ["call_a0", "call_1"]
     );
-    assert!(rest.next.is_none());
+    assert!(Rest.Next.is_none());
 }

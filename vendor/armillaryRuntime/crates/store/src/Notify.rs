@@ -69,10 +69,10 @@ enum Change {
     Attention,
 }
 impl Change {
-    fn of(table: &str, rowid: i64) -> Option<Self> {
-        Some(match table {
-            "Sessions" => Self::Session(rowid),
-            "ModelCalls" => Self::ModelCall(rowid),
+    fn Of(Table: &str, Rowid: i64) -> Option<Self> {
+        Some(match Table {
+            "Sessions" => Self::Session(Rowid),
+            "ModelCalls" => Self::ModelCall(Rowid),
             "ExecutionApprovals" => Self::Approvals,
             "WorkflowSteps" | "WorkflowWaits" => Self::WorkflowSteps,
             "AgentExecutions" => Self::AgentExecutions,
@@ -92,62 +92,62 @@ impl Change {
     }
 }
 
-fn held<T>(mutex: &SyncMutex<T>) -> SyncGuard<'_, T> {
+fn Held<T>(Mutex: &SyncMutex<T>) -> SyncGuard<'_, T> {
     // No code panics while holding these locks: a poisoned lock still guards consistent data.
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    Mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[derive(Default)]
 pub(crate) struct Changes {
     /// Changes of committed transactions that are not yet published.
-    committed: SyncMutex<Vec<Change>>,
+    Committed: SyncMutex<Vec<Change>>,
     /// One entry per topic that has at least one live subscription.
-    subscribers: SyncMutex<HashMap<Change, watch::Sender<u64>>>,
+    Subscribers: SyncMutex<HashMap<Change, watch::Sender<u64>>>,
 }
 impl Changes {
-    fn publish(&self) {
-        let committed = std::mem::take(&mut *held(&self.committed));
-        if committed.is_empty() {
+    fn Publish(&self) {
+        let Committed = std::mem::take(&mut *Held(&self.Committed));
+        if Committed.is_empty() {
             return;
         }
-        let subscribers = held(&self.subscribers);
-        for change in committed {
-            if let Some(sender) = subscribers.get(&change) {
-                sender.send_modify(|version| *version = version.wrapping_add(1));
+        let Subscribers = Held(&self.Subscribers);
+        for Change in Committed {
+            if let Some(Sender) = Subscribers.get(&Change) {
+                Sender.send_modify(|Version| *Version = Version.wrapping_add(1));
             }
         }
     }
     /// Reports this connection's row changes. They are staged per connection
     /// and become publishable only when their transaction commits.
-    pub(crate) async fn observe(
+    pub(crate) async fn Observe(
         self: Arc<Self>,
-        connection: &mut SqliteConnection,
+        Connection: &mut SqliteConnection,
     ) -> sqlx::Result<()> {
-        let staged = Arc::new(SyncMutex::new(Vec::new()));
-        let mut handle = connection.lock_handle().await?;
-        handle.set_update_hook({
-            let staged = staged.clone();
-            move |update| {
-                if matches!(update.operation, SqliteOperation::Unknown(_)) {
+        let Staged = Arc::new(SyncMutex::new(Vec::new()));
+        let mut Handle = Connection.lock_handle().await?;
+        Handle.set_update_hook({
+            let Staged = Staged.clone();
+            move |Update| {
+                if matches!(Update.operation, SqliteOperation::Unknown(_)) {
                     return;
                 }
-                if let Some(change) = Change::of(update.table, update.rowid) {
-                    let mut staged = held(&staged);
-                    if !staged.contains(&change) {
-                        staged.push(change);
+                if let Some(Change) = Change::Of(Update.table, Update.rowid) {
+                    let mut Staged = Held(&Staged);
+                    if !Staged.contains(&Change) {
+                        Staged.push(Change);
                     }
                 }
             }
         });
-        handle.set_commit_hook({
-            let staged = staged.clone();
+        Handle.set_commit_hook({
+            let Staged = Staged.clone();
             move || {
-                let changes = std::mem::take(&mut *held(&staged));
-                held(&self.committed).extend(changes);
+                let Changes = std::mem::take(&mut *Held(&Staged));
+                Held(&self.Committed).extend(Changes);
                 true
             }
         });
-        handle.set_rollback_hook(move || held(&staged).clear());
+        Handle.set_rollback_hook(move || Held(&Staged).clear());
         Ok(())
     }
 }
@@ -155,70 +155,70 @@ impl Changes {
 /// Serializes this Store's writers and publishes what they committed.
 #[derive(Default)]
 pub(crate) struct WriteLock {
-    mutex: Arc<Mutex<()>>,
-    pub(crate) changes: Arc<Changes>,
+    Mutex: Arc<Mutex<()>>,
+    pub(crate) Changes: Arc<Changes>,
 }
 impl WriteLock {
-    pub(crate) async fn lock(&self) -> WriteGuard {
+    pub(crate) async fn Lock(&self) -> WriteGuard {
         WriteGuard {
-            _writer: self.mutex.clone().lock_owned().await,
-            changes: self.changes.clone(),
+            _Writer: self.Mutex.clone().lock_owned().await,
+            Changes: self.Changes.clone(),
         }
     }
     /// Opens a write transaction that takes the database write lock at its
     /// first write.
-    pub(crate) async fn begin(&self, pool: &SqlitePool) -> sqlx::Result<WriteTransaction> {
-        self.lock().await.begin(pool).await
+    pub(crate) async fn Begin(&self, Pool: &SqlitePool) -> sqlx::Result<WriteTransaction> {
+        self.Lock().await.Begin(Pool).await
     }
     /// Opens a write transaction that holds the database write lock from its
     /// first statement, which also serializes it against other Store handles
     /// and processes.
-    pub(crate) async fn beginImmediate(&self, pool: &SqlitePool) -> sqlx::Result<WriteTransaction> {
-        self.lock().await.open(pool, Some("BEGIN IMMEDIATE")).await
+    pub(crate) async fn BeginImmediate(&self, Pool: &SqlitePool) -> sqlx::Result<WriteTransaction> {
+        self.Lock().await.Open(Pool, Some("BEGIN IMMEDIATE")).await
     }
 }
 /// Result of a task that a transaction step was handed to.
-pub(crate) async fn completed<T>(task: JoinHandle<T>) -> sqlx::Result<T> {
-    task.await
-        .map_err(|stopped| sqlx::Error::Io(std::io::Error::other(stopped)))
+pub(crate) async fn Completed<T>(Task: JoinHandle<T>) -> sqlx::Result<T> {
+    Task.await
+        .map_err(|Stopped| sqlx::Error::Io(std::io::Error::other(Stopped)))
 }
 /// Every writer ends its transaction while holding this guard, so releasing
 /// it is the first moment at which its changes are both durable and visible.
 pub(crate) struct WriteGuard {
-    _writer: OwnedMutexGuard<()>,
-    changes: Arc<Changes>,
+    _Writer: OwnedMutexGuard<()>,
+    Changes: Arc<Changes>,
 }
 impl WriteGuard {
     /// Opens a write transaction under this guard, for a writer that reads
     /// the state it decides on before it opens the transaction.
-    pub(crate) async fn begin(self, pool: &SqlitePool) -> sqlx::Result<WriteTransaction> {
-        self.open(pool, None).await
+    pub(crate) async fn Begin(self, Pool: &SqlitePool) -> sqlx::Result<WriteTransaction> {
+        self.Open(Pool, None).await
     }
-    async fn open(
+    async fn Open(
         self,
-        pool: &SqlitePool,
-        statement: Option<&'static str>,
+        Pool: &SqlitePool,
+        Statement: Option<&'static str>,
     ) -> sqlx::Result<WriteTransaction> {
-        let pool = pool.clone();
-        let runtime = Handle::current();
+        let Pool = Pool.clone();
+        let Runtime = Handle::current();
         // A task of its own opens the transaction, so the open always reaches
         // the point where the transaction has an owner that ends it.
-        let opening = runtime.clone().spawn(async move {
-            let transaction = match statement {
-                Some(statement) => pool.begin_with(statement).await?,
-                None => pool.begin().await?,
+        let Opening = Runtime.clone().spawn(async move {
+            let Transaction = match Statement {
+                Some(Statement) => Pool.begin_with(Statement).await?,
+                None => Pool.begin().await?,
             };
             Ok(WriteTransaction {
-                open: Some((transaction, self)),
-                runtime,
+                Open: Some((Transaction, self)),
+                Runtime,
             })
         });
-        completed(opening).await?
+        Completed(Opening).await?
     }
 }
 impl Drop for WriteGuard {
     fn drop(&mut self) {
-        self.changes.publish();
+        self.Changes.Publish();
     }
 }
 
@@ -229,39 +229,39 @@ impl Drop for WriteGuard {
 /// therefore never meets a transaction of this Store that is still open.
 pub(crate) struct WriteTransaction {
     /// Present until the transaction is committed or rolled back.
-    open: Option<(Transaction<'static, Sqlite>, WriteGuard)>,
-    runtime: Handle,
+    Open: Option<(Transaction<'static, Sqlite>, WriteGuard)>,
+    Runtime: Handle,
 }
 impl WriteTransaction {
     /// Commits and hands back the guard, so the writer can read what it
     /// committed before another writer changes it.
-    pub(crate) async fn commit(self) -> sqlx::Result<WriteGuard> {
-        self.end(true).await
+    pub(crate) async fn Commit(self) -> sqlx::Result<WriteGuard> {
+        self.End(true).await
     }
     /// Rolls back and hands back the guard.
-    pub(crate) async fn rollback(self) -> sqlx::Result<WriteGuard> {
-        self.end(false).await
+    pub(crate) async fn Rollback(self) -> sqlx::Result<WriteGuard> {
+        self.End(false).await
     }
-    async fn end(mut self, commit: bool) -> sqlx::Result<WriteGuard> {
-        let (transaction, guard) = self.open.take().expect("transaction is open until ended");
+    async fn End(mut self, Commit: bool) -> sqlx::Result<WriteGuard> {
+        let (Transaction, Guard) = self.Open.take().expect("transaction is open until ended");
         // A task of its own ends the transaction, so the guard outlives the
         // transaction even when the caller is dropped while waiting.
-        let ending = self.runtime.spawn(async move {
-            if commit {
-                transaction.commit().await?;
+        let Ending = self.Runtime.spawn(async move {
+            if Commit {
+                Transaction.commit().await?;
             } else {
-                transaction.rollback().await?;
+                Transaction.rollback().await?;
             }
-            Ok(guard)
+            Ok(Guard)
         });
-        completed(ending).await?
+        Completed(Ending).await?
     }
 }
 impl std::ops::Deref for WriteTransaction {
     type Target = Transaction<'static, Sqlite>;
     fn deref(&self) -> &Self::Target {
         &self
-            .open
+            .Open
             .as_ref()
             .expect("transaction is open until ended")
             .0
@@ -270,7 +270,7 @@ impl std::ops::Deref for WriteTransaction {
 impl std::ops::DerefMut for WriteTransaction {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self
-            .open
+            .Open
             .as_mut()
             .expect("transaction is open until ended")
             .0
@@ -278,12 +278,12 @@ impl std::ops::DerefMut for WriteTransaction {
 }
 impl Drop for WriteTransaction {
     fn drop(&mut self) {
-        if let Some((transaction, guard)) = self.open.take() {
-            self.runtime.spawn(async move {
+        if let Some((Transaction, Guard)) = self.Open.take() {
+            self.Runtime.spawn(async move {
                 // The outcome has no reader: a rollback that fails is issued
                 // again when the transaction is dropped.
-                let _ = transaction.rollback().await;
-                drop(guard);
+                let _ = Transaction.rollback().await;
+                drop(Guard);
             });
         }
     }
@@ -292,32 +292,32 @@ impl Drop for WriteTransaction {
 /// A live interest in one topic. Dropping the last subscription of a topic
 /// removes the topic from the Store.
 pub struct Subscription {
-    change: Change,
-    receiver: watch::Receiver<u64>,
-    changes: Arc<Changes>,
+    Change: Change,
+    Receiver: watch::Receiver<u64>,
+    Changes: Arc<Changes>,
 }
 impl Subscription {
     /// Completes when the topic changed after this subscription was created
     /// or after the previous completion, whichever is later. Several changes
     /// in between complete it once. Read the state after subscribing and
     /// before waiting: a change committed in between is then not missed.
-    pub async fn changed(&mut self) {
+    pub async fn Changed(&mut self) {
         // The Store keeps the sender while this subscription lives, so the
         // channel does not close; a closed channel would mean no further change.
-        if self.receiver.changed().await.is_err() {
+        if self.Receiver.changed().await.is_err() {
             std::future::pending::<()>().await;
         }
     }
 }
 impl Drop for Subscription {
     fn drop(&mut self) {
-        let mut subscribers = held(&self.changes.subscribers);
+        let mut Subscribers = Held(&self.Changes.Subscribers);
         // This subscription's receiver is still counted here.
-        if subscribers
-            .get(&self.change)
-            .is_some_and(|sender| sender.receiver_count() == 1)
+        if Subscribers
+            .get(&self.Change)
+            .is_some_and(|Sender| Sender.receiver_count() == 1)
         {
-            subscribers.remove(&self.change);
+            Subscribers.remove(&self.Change);
         }
     }
 }
@@ -326,15 +326,15 @@ impl Store {
     /// Subscribes to changes committed through this Store handle and its
     /// clones. Changes written through another process or an independently
     /// opened Store are not reported.
-    pub async fn subscribe(&self, topic: Topic) -> Result<Subscription> {
-        let change = match topic {
-            Topic::Session(id) => Change::Session(
+    pub async fn Subscribe(&self, Topic: Topic) -> Result<Subscription> {
+        let Change = match Topic {
+            Topic::Session(Id) => Change::Session(
                 sqlx::query_scalar("SELECT rowid FROM Sessions WHERE Id=?")
-                    .bind(id)
-                    .fetch_optional(&self.pool)
+                    .bind(Id)
+                    .fetch_optional(&self.Pool)
                     .await
-                    .map_err(database)?
-                    .ok_or_else(|| Fault::new("session.notFound", "Session does not exist"))?,
+                    .map_err(Database)?
+                    .ok_or_else(|| Fault::New("Session.NotFound", "Session does not exist"))?,
             ),
             Topic::Approvals => Change::Approvals,
             Topic::WorkflowSteps => Change::WorkflowSteps,
@@ -347,28 +347,28 @@ impl Store {
             Topic::MemoryWork => Change::MemoryWork,
             Topic::GatewayConfiguration => Change::GatewayConfiguration,
             Topic::Attention => Change::Attention,
-            Topic::ModelCall(id) => Change::ModelCall(
+            Topic::ModelCall(Id) => Change::ModelCall(
                 sqlx::query_scalar("SELECT rowid FROM ModelCalls WHERE Id=?")
-                    .bind(id)
-                    .fetch_optional(&self.pool)
+                    .bind(Id)
+                    .fetch_optional(&self.Pool)
                     .await
-                    .map_err(database)?
-                    .ok_or_else(|| Fault::new("call.notFound", "Model call does not exist"))?,
+                    .map_err(Database)?
+                    .ok_or_else(|| Fault::New("Call.NotFound", "Model call does not exist"))?,
             ),
         };
-        let changes = self.write.changes.clone();
-        let receiver = held(&changes.subscribers)
-            .entry(change)
+        let Changes = self.Write.Changes.clone();
+        let Receiver = Held(&Changes.Subscribers)
+            .entry(Change)
             .or_insert_with(|| watch::channel(0).0)
             .subscribe();
         Ok(Subscription {
-            change,
-            receiver,
-            changes,
+            Change,
+            Receiver,
+            Changes,
         })
     }
     /// Number of topics that currently have a subscription.
-    pub fn subscribedTopics(&self) -> usize {
-        held(&self.write.changes.subscribers).len()
+    pub fn SubscribedTopics(&self) -> usize {
+        Held(&self.Write.Changes.Subscribers).len()
     }
 }

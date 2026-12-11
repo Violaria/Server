@@ -1,298 +1,298 @@
 //! HistorySearch and KnowledgeSearch: a Session's model searches the archives
 //! its Recipe recalls from and the knowledge bases its Recipe binds.
 use crate::*;
-use ArmillaryCore::{EventSink, ToolSpec, digest, Gateway::Ledger::DispatchAuthority};
+use ArmillaryCore::{Digest, EventSink, Gateway::Ledger::DispatchAuthority, ToolSpec};
 use async_trait::async_trait;
 use std::sync::{OnceLock, Weak};
 
-const HISTORY: &str = "HistorySearch";
-const KNOWLEDGE: &str = "KnowledgeSearch";
-const TOOLS: &[&str] = &[HISTORY, KNOWLEDGE];
+const History: &str = "HistorySearch";
+const Knowledge: &str = "KnowledgeSearch";
+const ToolNames: &[&str] = &[History, Knowledge];
 /// Whether `name` is one of this host's tools.
-pub(crate) fn owns(name: &str) -> bool {
-    TOOLS.contains(&name)
+pub(crate) fn Owns(Name: &str) -> bool {
+    ToolNames.contains(&Name)
 }
 /// Matches a history search returns when it states no limit.
-const DEFAULT_LIMIT: u64 = 5;
+const DefaultLimit: u64 = 5;
 
 pub(crate) struct RetrievalTools {
-    pub inner: Arc<Skills::SkillTools>,
-    descriptions: BTreeMap<String, String>,
-    pub host: Arc<OnceLock<Weak<Host>>>,
+    pub Inner: Arc<Skills::SkillTools>,
+    Descriptions: BTreeMap<String, String>,
+    pub Host: Arc<OnceLock<Weak<Host>>>,
 }
 impl std::ops::Deref for RetrievalTools {
     type Target = Skills::SkillTools;
     fn deref(&self) -> &Self::Target {
-        &self.inner
+        &self.Inner
     }
 }
 
 /// The archives a Session may search: the ones its Recipe recalls from.
-fn archives(snapshot: &SessionSnapshot) -> BTreeMap<&String, (&VersionRef, &MemoryRecallPlan)> {
-    snapshot
-        .recipe
-        .sourceMemory
+fn Archives(Snapshot: &SessionSnapshot) -> BTreeMap<&String, (&VersionRef, &MemoryRecallPlan)> {
+    Snapshot
+        .Recipe
+        .SourceMemory
         .iter()
-        .flat_map(|policy| &policy.bindings)
-        .filter_map(|(alias, binding)| {
-            let recall = binding.recall.as_ref()?;
-            Some((alias, (&binding.archive, &recall.plan)))
+        .flat_map(|Policy| &Policy.Bindings)
+        .filter_map(|(Alias, Binding)| {
+            let Recall = Binding.Recall.as_ref()?;
+            Some((Alias, (&Binding.Archive, &Recall.Plan)))
         })
         .collect()
 }
 /// The knowledge bases a Session may search: the ones its Recipe binds.
-fn bases(snapshot: &SessionSnapshot) -> BTreeMap<&String, &ResolvedCapability> {
-    snapshot
-        .capabilityBindings
+fn Bases(Snapshot: &SessionSnapshot) -> BTreeMap<&String, &ResolvedCapability> {
+    Snapshot
+        .CapabilityBindings
         .iter()
         .flatten()
-        .filter(|(_, resolved)| resolved.capability.id == CapabilityRouting::RETRIEVAL)
+        .filter(|(_, Resolved)| Resolved.Capability.Id == CapabilityRouting::Retrieval)
         .collect()
 }
 /// The one entry a call names, or the only one there is.
-fn chosen<'a, T>(
-    entries: &'a BTreeMap<&'a String, T>,
-    parameter: &str,
-    name: Option<&'a String>,
+fn Chosen<'a, T>(
+    Entries: &'a BTreeMap<&'a String, T>,
+    Parameter: &str,
+    Name: Option<&'a String>,
 ) -> Result<(&'a String, &'a T)> {
-    match name {
-        Some(name) => entries.get(name).map(|entry| (name, entry)),
-        None if entries.len() == 1 => entries.iter().next().map(|(name, entry)| (*name, entry)),
+    match Name {
+        Some(Name) => Entries.get(Name).map(|Entry| (Name, Entry)),
+        None if Entries.len() == 1 => Entries.iter().next().map(|(Name, Entry)| (*Name, Entry)),
         None => None,
     }
     .ok_or_else(|| {
-        let names: Vec<_> = entries.keys().map(|name| name.as_str()).collect();
-        invalid(format!("{parameter} must be one of: {}", names.join(", ")))
+        let Names: Vec<_> = Entries.keys().map(|Name| Name.as_str()).collect();
+        Invalid(format!("{Parameter} must be one of: {}", Names.join(", ")))
     })
 }
-fn invalid(error: String) -> Fault {
-    Fault::new("tool.invalidArguments", error)
+fn Invalid(Error: String) -> Fault {
+    Fault::New("Tool.InvalidArguments", Error)
 }
-fn result(call: &ToolCall, content: Value) -> ToolResult {
+fn Result(Call: &ToolCall, Content: Value) -> ToolResult {
     ToolResult {
-        callId: call.id.clone(),
-        name: call.name.clone(),
-        content,
-        isError: false,
-        artifacts: vec![],
-        receipt: None,
-        skill: None,
+        CallId: Call.Id.clone(),
+        Name: Call.Name.clone(),
+        Content,
+        IsError: false,
+        Artifacts: vec![],
+        Receipt: None,
+        Skill: None,
     }
 }
 
 impl RetrievalTools {
-    pub fn new(
-        inner: Arc<Skills::SkillTools>,
-        descriptions: &BTreeMap<String, String>,
+    pub fn New(
+        Inner: Arc<Skills::SkillTools>,
+        Descriptions: &BTreeMap<String, String>,
     ) -> Result<Self> {
-        if inner.describe().iter().any(|spec| owns(&spec.name)) {
-            return Err(Fault::new(
-                "tool.duplicate",
+        if Inner.Describe().iter().any(|Spec| Owns(&Spec.Name)) {
+            return Err(Fault::New(
+                "Tool.Duplicate",
                 "Worker duplicates reserved search tool",
             ));
         }
         Ok(Self {
-            inner,
-            descriptions: descriptions
+            Inner,
+            Descriptions: Descriptions
                 .iter()
-                .filter(|(name, _)| owns(name))
-                .map(|(name, text)| (name.clone(), text.clone()))
+                .filter(|(Name, _)| Owns(Name))
+                .map(|(Name, Text)| (Name.clone(), Text.clone()))
                 .collect(),
-            host: Arc::default(),
+            Host: Arc::default(),
         })
     }
     /// The tool as a Session sees it, with what it may search, or, without a
     /// snapshot, as this Host configures it. A Session with nothing to search
     /// has no such tool.
-    fn spec(&self, snapshot: Option<&SessionSnapshot>, name: &str) -> Option<ToolSpec> {
-        let mut description = self.descriptions.get(name)?.clone();
-        let (input, parameter, effect) = match name {
-            HISTORY => ("HistorySearchInput", "memory", "memory.history"),
-            _ => ("KnowledgeSearchInput", "base", "knowledge.search"),
+    fn Spec(&self, Snapshot: Option<&SessionSnapshot>, Name: &str) -> Option<ToolSpec> {
+        let mut Description = self.Descriptions.get(Name)?.clone();
+        let (Input, Parameter, Effect) = match Name {
+            History => ("HistorySearchInput", "Memory", "Memory.History"),
+            _ => ("KnowledgeSearchInput", "Base", "Knowledge.Search"),
         };
-        let mut schema =
-            serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema).expect("JSON")["$defs"][input]
-                .clone();
-        if let Some(snapshot) = snapshot {
-            let names: Vec<&String> = if name == HISTORY {
-                archives(snapshot).into_keys().collect()
+        let mut Schema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
+            .expect("JSON")["$defs"][Input]
+            .clone();
+        if let Some(Snapshot) = Snapshot {
+            let Names: Vec<&String> = if Name == History {
+                Archives(Snapshot).into_keys().collect()
             } else {
-                let bases = bases(snapshot);
-                let described: BTreeMap<_, _> = bases
+                let Bases = Bases(Snapshot);
+                let Described: BTreeMap<_, _> = Bases
                     .iter()
-                    .filter_map(|(name, base)| {
-                        Some((name, base.binding.parameters["description"].as_str()?))
+                    .filter_map(|(Name, Base)| {
+                        Some((Name, Base.Binding.Parameters["Description"].as_str()?))
                     })
                     .collect();
-                if !described.is_empty() {
-                    description.push_str("\n\n");
-                    description.push_str(&json!(described).to_string());
+                if !Described.is_empty() {
+                    Description.push_str("\n\n");
+                    Description.push_str(&json!(Described).to_string());
                 }
-                bases.into_keys().collect()
+                Bases.into_keys().collect()
             };
-            if names.is_empty() {
+            if Names.is_empty() {
                 return None;
             }
-            schema["properties"][parameter]["enum"] = json!(names);
-            if names.len() > 1 {
-                schema["required"] = json!(["query", parameter]);
+            Schema["properties"][Parameter]["enum"] = json!(Names);
+            if Names.len() > 1 {
+                Schema["required"] = json!(["Query", Parameter]);
             }
         }
         Some(ToolSpec {
-            name: name.into(),
-            implementationDigest: digest(
-                &ArmillaryCore::StableJson::toVec(&json!({
-                    "version":"retrievalTools",
-                    "name":name,
-                    "schema":schema,
-                    "description":description,
+            Name: Name.into(),
+            ImplementationDigest: Digest(
+                &ArmillaryCore::StableJson::ToVec(&json!({
+                    "Version":"RetrievalTools",
+                    "Name":Name,
+                    "Schema":Schema,
+                    "Description":Description,
                 }))
                 .expect("JSON"),
             ),
-            description,
-            inputSchema: schema,
-            outputSchema: json!({"type":"object"}),
-            sideEffect: SideEffect::None,
+            Description,
+            InputSchema: Schema,
+            OutputSchema: json!({"type":"object"}),
+            SideEffect: SideEffect::None,
             // What was read from an archive or a knowledge base is not
             // collected into an archive.
-            attributes: ArmillaryCore::ToolAttributePolicy::declared(
-                effect,
+            Attributes: ArmillaryCore::ToolAttributePolicy::Declared(
+                Effect,
                 ArmillaryProtocol::ToolApprovalKind::Never,
                 ArmillaryProtocol::ToolScope::Both,
             )
-            .uncaptured(),
+            .Uncaptured(),
         })
     }
-    fn validated(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        let spec = self
-            .spec(Some(&context.snapshot), &call.name)
+    fn Validated(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        let Spec = self
+            .Spec(Some(&Context.Snapshot), &Call.Name)
             .ok_or_else(|| {
-                Fault::new(
-                    "tool.unavailable",
+                Fault::New(
+                    "Tool.Unavailable",
                     "This Session has nothing for this tool to search",
                 )
             })?;
-        if call.name == HISTORY {
-            self.history(context, call)?;
+        if Call.Name == History {
+            self.History(Context, Call)?;
         } else {
-            self.knowledge(context, call)?;
+            self.Knowledge(Context, Call)?;
         }
-        Ok(spec)
+        Ok(Spec)
     }
-    fn history(
+    fn History(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<(VersionRef, MemoryRecallRequest)> {
-        ValidateDocument("HistorySearchInput", &call.arguments).map_err(invalid)?;
-        let input: HistorySearchInput =
-            serde_json::from_value(call.arguments.clone()).expect("validated");
-        let archives = archives(&context.snapshot);
-        let (_, (archive, plan)) = chosen(&archives, "memory", input.memory.as_ref())?;
-        let mut plan = (*plan).clone();
-        plan.resultLimit = plan.resultLimit.min(input.limit.unwrap_or(DEFAULT_LIMIT));
-        let request = MemoryRecallRequest {
-            operationId: format!(
+        ValidateDocument("HistorySearchInput", &Call.Arguments).map_err(Invalid)?;
+        let Input: HistorySearchInput =
+            serde_json::from_value(Call.Arguments.clone()).expect("validated");
+        let Archives = Archives(&Context.Snapshot);
+        let (_, (Archive, Plan)) = Chosen(&Archives, "Memory", Input.Memory.as_ref())?;
+        let mut Plan = (*Plan).clone();
+        Plan.ResultLimit = Plan.ResultLimit.min(Input.Limit.unwrap_or(DefaultLimit));
+        let Request = MemoryRecallRequest {
+            OperationId: format!(
                 "history:{}",
-                ArmillaryCore::StableJson::digest(&json!([
-                    context.sessionId,
-                    context.runId,
-                    call.id
+                ArmillaryCore::StableJson::Digest(&json!([
+                    Context.SessionId,
+                    Context.RunId,
+                    Call.Id
                 ]))
             ),
-            query: input.query,
-            plan,
-            filter: None,
-            excludeDigests: None,
+            Query: Input.Query,
+            Plan,
+            Filter: None,
+            ExcludeDigests: None,
         };
-        ArmillaryCore::MemoryQuery::validateRequest(&request)?;
-        Ok(((*archive).clone(), request))
+        ArmillaryCore::MemoryQuery::ValidateRequest(&Request)?;
+        Ok(((*Archive).clone(), Request))
     }
-    fn knowledge(
+    fn Knowledge(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<(String, ResolvedCapability, Value)> {
-        ValidateDocument("KnowledgeSearchInput", &call.arguments).map_err(invalid)?;
-        let input: KnowledgeSearchInput =
-            serde_json::from_value(call.arguments.clone()).expect("validated");
-        let bases = bases(&context.snapshot);
-        let (name, base) = chosen(&bases, "base", input.base.as_ref())?;
-        let mut request = json!({"query":input.query});
-        if let Some(limit) = input.limit {
-            request["limit"] = json!(limit);
+        ValidateDocument("KnowledgeSearchInput", &Call.Arguments).map_err(Invalid)?;
+        let Input: KnowledgeSearchInput =
+            serde_json::from_value(Call.Arguments.clone()).expect("validated");
+        let Bases = Bases(&Context.Snapshot);
+        let (Name, Base) = Chosen(&Bases, "Base", Input.Base.as_ref())?;
+        let mut Request = json!({"Query":Input.Query});
+        if let Some(Limit) = Input.Limit {
+            Request["Limit"] = json!(Limit);
         }
-        Ok((name.clone(), (*base).clone(), request))
+        Ok((Name.clone(), (*Base).clone(), Request))
     }
-    async fn searchHistory(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolResult> {
-        let (archive, request) = self.history(context, call)?;
-        let host = self
-            .host
+    async fn SearchHistory(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolResult> {
+        let (Archive, Request) = self.History(Context, Call)?;
+        let Host = self
+            .Host
             .get()
             .and_then(Weak::upgrade)
-            .ok_or_else(|| Fault::new("server.stopping", "The Host is stopping"))?;
-        let limit = request.plan.resultLimit;
-        let receipt = host.contextQuery(context, &archive, request).await?;
-        let page = host
-            .memoryQueryPage(
-                &archive,
-                &context.workspaceId,
+            .ok_or_else(|| Fault::New("Server.Stopping", "The Host is stopping"))?;
+        let Limit = Request.Plan.ResultLimit;
+        let Receipt = Host.ContextQuery(Context, &Archive, Request).await?;
+        let Page = Host
+            .MemoryQueryPage(
+                &Archive,
+                &Context.WorkspaceId,
                 MemoryQueryPageRequest {
-                    queryId: receipt.id,
-                    offset: 0,
-                    limit,
+                    QueryId: Receipt.Id,
+                    Offset: 0,
+                    Limit,
                 },
             )
             .await?;
-        Ok(result(
-            call,
+        Ok(Result(
+            Call,
             json!({
-                "matches": page.items,
-                "truncated": page.nextOffset.is_some(),
-                "withheld": page.withheld,
+                "Matches": Page.Items,
+                "Truncated": Page.NextOffset.is_some(),
+                "Withheld": Page.Withheld,
             }),
         ))
     }
-    async fn searchKnowledge(
+    async fn SearchKnowledge(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        let (name, base, input) = self.knowledge(context, call)?;
-        let authority = events
-            .executionAuthority()
+        let (Name, Base, Input) = self.Knowledge(Context, Call)?;
+        let Authority = Events
+            .ExecutionAuthority()
             .unwrap_or_else(|| DispatchAuthority {
-                owner: GatewayCallOwner::Run(GatewayRunOwner {
-                    kind: "run".into(),
-                    sessionId: context.sessionId.clone(),
-                    runId: context.runId.clone(),
-                    agentExecutionId: None,
+                Owner: GatewayCallOwner::Run(GatewayRunOwner {
+                    Kind: "Run".into(),
+                    SessionId: Context.SessionId.clone(),
+                    RunId: Context.RunId.clone(),
+                    AgentExecutionId: None,
                 }),
-                fence: None,
+                Fence: None,
             });
-        let output = self
-            .capabilities
-            .callGoverned(
+        let Output = self
+            .Capabilities
+            .CallGoverned(
                 CapabilityRouting::CapabilityInvocation {
-                    context: Some(context),
-                    consumer: CapabilityRouting::consumer(&authority.owner)?,
-                    authority: &authority,
-                    operation: &call.id,
-                    fingerprint: None,
+                    Context: Some(Context),
+                    Consumer: CapabilityRouting::Consumer(&Authority.Owner)?,
+                    Authority: &Authority,
+                    Operation: &Call.Id,
+                    Fingerprint: None,
                 },
-                &base,
-                &input,
-                &context.control.cancel,
+                &Base,
+                &Input,
+                &Context.Control.Cancel,
             )
             .await
-            .map_err(|error| error.param("base", name.clone()))?;
-        Ok(result(
-            call,
+            .map_err(|Error| Error.Param("Base", Name.clone()))?;
+        Ok(Result(
+            Call,
             json!({
-                "base": name,
-                "untrusted": true,
-                "passages": output.data["passages"],
+                "Base": Name,
+                "Untrusted": true,
+                "Passages": Output.Data["Passages"],
             }),
         ))
     }
@@ -300,84 +300,84 @@ impl RetrievalTools {
 
 #[async_trait]
 impl ToolHost for RetrievalTools {
-    fn workflowSubmission(&self, id: &str, workflow: &WorkflowRunInput) -> Result<ToolCall> {
-        self.inner.workflowSubmission(id, workflow)
+    fn WorkflowSubmission(&self, Id: &str, Workflow: &WorkflowRunInput) -> Result<ToolCall> {
+        self.Inner.WorkflowSubmission(Id, Workflow)
     }
-    fn describe(&self) -> Vec<ToolSpec> {
-        let mut tools = self.inner.describe();
-        tools.extend(TOOLS.iter().filter_map(|name| self.spec(None, name)));
-        tools
+    fn Describe(&self) -> Vec<ToolSpec> {
+        let mut Tools = self.Inner.Describe();
+        Tools.extend(ToolNames.iter().filter_map(|Name| self.Spec(None, Name)));
+        Tools
     }
-    fn describeFor(&self, snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
-        let mut tools = self.inner.describeFor(snapshot);
-        tools.extend(
-            TOOLS
+    fn DescribeFor(&self, Snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
+        let mut Tools = self.Inner.DescribeFor(Snapshot);
+        Tools.extend(
+            ToolNames
                 .iter()
-                .filter_map(|name| self.spec(Some(snapshot), name)),
+                .filter_map(|Name| self.Spec(Some(Snapshot), Name)),
         );
-        tools
+        Tools
     }
-    fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
-        if owns(&call.name) {
-            Err(Fault::new(
-                "tool.unavailable",
+    fn Validate(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        if Owns(&Call.Name) {
+            Err(Fault::New(
+                "Tool.Unavailable",
                 "This tool requires a Session snapshot",
             ))
         } else {
-            self.inner.validate(call)
+            self.Inner.Validate(Call)
         }
     }
-    fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        if owns(&call.name) {
-            self.validated(context, call)
+    fn ValidateFor(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        if Owns(&Call.Name) {
+            self.Validated(Context, Call)
         } else {
-            self.inner.validateFor(context, call)
+            self.Inner.ValidateFor(Context, Call)
         }
     }
-    async fn prepare(
+    async fn Prepare(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
-        if owns(&call.name) {
-            self.validated(context, call)?;
+        if Owns(&Call.Name) {
+            self.Validated(Context, Call)?;
             Ok(None)
         } else {
-            self.inner.prepare(context, call).await
+            self.Inner.Prepare(Context, Call).await
         }
     }
-    async fn invokePrepared(
+    async fn InvokePrepared(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if owns(&call.name) {
-            self.invoke(context, call, events).await
+        if Owns(&Call.Name) {
+            self.Invoke(Context, Call, Events).await
         } else {
-            self.inner
-                .invokePrepared(context, call, preview, events)
+            self.Inner
+                .InvokePrepared(Context, Call, Preview, Events)
                 .await
         }
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if !owns(&call.name) {
-            return self.inner.invoke(context, call, events).await;
+        if !Owns(&Call.Name) {
+            return self.Inner.Invoke(Context, Call, Events).await;
         }
-        self.validated(context, call)?;
-        if context.control.cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+        self.Validated(Context, Call)?;
+        if Context.Control.Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        if call.name == HISTORY {
-            self.searchHistory(context, call).await
+        if Call.Name == History {
+            self.SearchHistory(Context, Call).await
         } else {
-            self.searchKnowledge(context, call, events).await
+            self.SearchKnowledge(Context, Call, Events).await
         }
     }
 }

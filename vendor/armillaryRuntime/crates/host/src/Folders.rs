@@ -1,56 +1,56 @@
 //! Sessions in folders of computers: the computers that are connected, the
 //! calls they run, and the terms of a Session that works in a folder.
 use crate::*;
-use ArmillaryCore::Principals::{FOLDER, Resource};
+use ArmillaryCore::Principals::{FolderPrefix, Resource};
 use ArmillaryProtocol::{
     ComputerCall, ComputerCallKind, ComputerConnect, ComputerList, ComputerPlatform, ComputerReply,
     Folder, FolderContext, FolderOpen, SessionSnapshot, ToolPreview,
 };
-use ArmillaryTools::Folders::{BROWSER, Computers as Reaches, EDITOR, NOTEBOOK, NOTICE};
+use ArmillaryTools::Folders::{Browser, Computers as Reaches, Editor, Notebook, Notice};
 use std::{sync::Mutex as SyncMutex, time::Duration, time::Instant};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 /// How long a call waits for a computer that went away.
-const RETURN: Duration = Duration::from_secs(60);
+const Return: Duration = Duration::from_secs(60);
 /// How long a cancelled call waits for its answer.
-const CANCELLATION: Duration = Duration::from_secs(10);
-/// A computer that has not repeated `connectComputer` for this long is gone.
-const SILENCE: Duration = Duration::from_secs(90);
+const Cancellation: Duration = Duration::from_secs(10);
+/// A computer that has not repeated `ConnectComputer` for this long is gone.
+const Silence: Duration = Duration::from_secs(90);
 /// How long the start of a Run waits for a folder's instructions.
-const DESCRIPTION: Duration = Duration::from_secs(5);
+const Description: Duration = Duration::from_secs(5);
 
 struct Pending {
-    call: ComputerCall,
-    reply: oneshot::Sender<ComputerReply>,
+    Call: ComputerCall,
+    Reply: oneshot::Sender<ComputerReply>,
 }
 struct Line {
     /// The open streams, newest last; the newest receives the calls.
-    streams: Vec<(u64, mpsc::UnboundedSender<ComputerCall>)>,
-    online: watch::Sender<bool>,
-    heard: Instant,
-    pending: BTreeMap<String, Pending>,
+    Streams: Vec<(u64, mpsc::UnboundedSender<ComputerCall>)>,
+    Online: watch::Sender<bool>,
+    Heard: Instant,
+    Pending: BTreeMap<String, Pending>,
 }
 impl Default for Line {
     fn default() -> Self {
         Self {
-            streams: Vec::new(),
-            online: watch::Sender::new(false),
-            heard: Instant::now(),
-            pending: BTreeMap::new(),
+            Streams: Vec::new(),
+            Online: watch::Sender::new(false),
+            Heard: Instant::now(),
+            Pending: BTreeMap::new(),
         }
     }
 }
 impl Line {
-    fn send(&self, call: &ComputerCall) {
-        if let Some((_, stream)) = self.streams.last() {
+    fn Send(&self, Call: &ComputerCall) {
+        if let Some((_, Stream)) = self.Streams.last() {
             // A stream that ended is replaced, and the call is sent again.
-            let _ = stream.send(call.clone());
+            let _ = Stream.send(Call.clone());
         }
     }
-    fn resend(&self) {
-        for pending in self.pending.values() {
-            self.send(&pending.call);
+    fn Resend(&self) {
+        for Pending in self.Pending.values() {
+            self.Send(&Pending.Call);
         }
     }
 }
@@ -58,43 +58,43 @@ impl Line {
 /// The computers of this Host.
 #[derive(Clone)]
 pub(crate) struct Computers {
-    store: Store,
-    lines: Arc<SyncMutex<BTreeMap<String, Line>>>,
+    Store: Store,
+    Lines: Arc<SyncMutex<BTreeMap<String, Line>>>,
 }
 
 /// A computer's open stream of calls; dropping it ends the stream.
 pub struct ComputerStream {
-    computers: Computers,
-    computer: String,
-    number: u64,
-    calls: mpsc::UnboundedReceiver<ComputerCall>,
+    Computers: Computers,
+    Computer: String,
+    Number: u64,
+    Calls: mpsc::UnboundedReceiver<ComputerCall>,
 }
 impl ComputerStream {
     /// The next call for the computer.
-    pub async fn next(&mut self) -> Option<ComputerCall> {
-        self.calls.recv().await
+    pub async fn Next(&mut self) -> Option<ComputerCall> {
+        self.Calls.recv().await
     }
-    /// Whether the computer stopped repeating `connectComputer`.
-    pub fn silent(&self) -> bool {
-        self.computers
-            .lock()
-            .get(&self.computer)
-            .is_none_or(|line| line.heard.elapsed() > SILENCE)
+    /// Whether the computer stopped repeating `ConnectComputer`.
+    pub fn Silent(&self) -> bool {
+        self.Computers
+            .Lock()
+            .get(&self.Computer)
+            .is_none_or(|Line| Line.Heard.elapsed() > Silence)
     }
 }
 impl Drop for ComputerStream {
     fn drop(&mut self) {
-        let mut lines = self.computers.lock();
-        let Some(line) = lines.get_mut(&self.computer) else {
+        let mut Lines = self.Computers.Lock();
+        let Some(Line) = Lines.get_mut(&self.Computer) else {
             return;
         };
-        let newest = line.streams.last().map(|(number, _)| *number);
-        line.streams.retain(|(number, _)| *number != self.number);
-        if line.streams.is_empty() {
-            self.computers.store.setOnline(&self.computer, false);
-            line.online.send_replace(false);
-        } else if newest == Some(self.number) {
-            line.resend();
+        let Newest = Line.Streams.last().map(|(Number, _)| *Number);
+        Line.Streams.retain(|(Number, _)| *Number != self.Number);
+        if Line.Streams.is_empty() {
+            self.Computers.Store.SetOnline(&self.Computer, false);
+            Line.Online.send_replace(false);
+        } else if Newest == Some(self.Number) {
+            Line.Resend();
         }
     }
 }
@@ -110,404 +110,408 @@ enum Outcome {
     Cancelled,
 }
 
-fn offline(folder: &Folder) -> Fault {
-    Fault::new(
-        "workspace.offline",
+fn Offline(Folder: &Folder) -> Fault {
+    Fault::New(
+        "Workspace.Offline",
         format!(
             "The computer {} is offline; its files and commands are not available",
-            folder.computer
+            Folder.Computer
         ),
     )
-    .param("computer", folder.computer.clone())
+    .Param("Computer", Folder.Computer.clone())
 }
 
 impl Computers {
-    pub(crate) fn new(store: Store) -> Self {
+    pub(crate) fn New(Store: Store) -> Self {
         Self {
-            store,
-            lines: Arc::default(),
+            Store,
+            Lines: Arc::default(),
         }
     }
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Line>> {
-        self.lines
+    fn Lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Line>> {
+        self.Lines
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    fn heard(&self, computer: &str) {
-        self.lock().entry(computer.into()).or_default().heard = Instant::now();
+    fn Heard(&self, Computer: &str) {
+        self.Lock().entry(Computer.into()).or_default().Heard = Instant::now();
     }
-    fn open(&self, computer: &str) -> ComputerStream {
-        static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let number = NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let (sender, calls) = mpsc::unbounded_channel();
-        let mut lines = self.lock();
-        let line = lines.entry(computer.into()).or_default();
-        line.heard = Instant::now();
-        line.streams.push((number, sender));
-        self.store.setOnline(computer, true);
-        line.online.send_replace(true);
-        line.resend();
-        drop(lines);
+    fn Open(&self, Computer: &str) -> ComputerStream {
+        static Counter: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let Number = Counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (Sender, Calls) = mpsc::unbounded_channel();
+        let mut Lines = self.Lock();
+        let Line = Lines.entry(Computer.into()).or_default();
+        Line.Heard = Instant::now();
+        Line.Streams.push((Number, Sender));
+        self.Store.SetOnline(Computer, true);
+        Line.Online.send_replace(true);
+        Line.Resend();
+        drop(Lines);
         ComputerStream {
-            computers: self.clone(),
-            computer: computer.into(),
-            number,
-            calls,
+            Computers: self.clone(),
+            Computer: Computer.into(),
+            Number,
+            Calls,
         }
     }
-    fn answer(&self, computer: &str, call: &str, reply: ComputerReply) -> bool {
-        self.lock()
-            .get_mut(computer)
-            .and_then(|line| line.pending.remove(call))
-            .is_some_and(|pending| pending.reply.send(reply).is_ok())
+    fn Answer(&self, Computer: &str, Call: &str, Reply: ComputerReply) -> bool {
+        self.Lock()
+            .get_mut(Computer)
+            .and_then(|Line| Line.Pending.remove(Call))
+            .is_some_and(|Pending| Pending.Reply.send(Reply).is_ok())
     }
-    fn forget(&self, computer: &str) {
-        self.lock().remove(computer);
-        self.store.setOnline(computer, false);
+    fn Forget(&self, Computer: &str) {
+        self.Lock().remove(Computer);
+        self.Store.SetOnline(Computer, false);
     }
     /// Sends a call and waits for what it comes to.
-    async fn run(
+    async fn Run(
         &self,
-        cancel: &CancellationToken,
-        folder: &Folder,
-        call: ComputerCall,
+        Cancel: &CancellationToken,
+        Folder: &Folder,
+        Call: ComputerCall,
     ) -> Outcome {
-        let computer = &folder.computerId;
-        let id = call.id.clone();
-        let (reply, mut answer) = oneshot::channel();
-        let mut online = {
-            let mut lines = self.lock();
-            let Some(line) = lines
-                .get_mut(computer)
-                .filter(|line| !line.streams.is_empty())
+        let Computer = &Folder.ComputerId;
+        let Id = Call.Id.clone();
+        let (Reply, mut Answer) = oneshot::channel();
+        let mut Online = {
+            let mut Lines = self.Lock();
+            let Some(Line) = Lines
+                .get_mut(Computer)
+                .filter(|Line| !Line.Streams.is_empty())
             else {
                 return Outcome::Offline;
             };
-            line.send(&call);
-            line.pending.insert(id.clone(), Pending { call, reply });
-            line.online.subscribe()
+            Line.Send(&Call);
+            Line.Pending.insert(Id.clone(), Pending { Call, Reply });
+            Line.Online.subscribe()
         };
-        let gone = async {
+        let Gone = async {
             loop {
-                if online.wait_for(|online| !online).await.is_err() {
+                if Online.wait_for(|Online| !Online).await.is_err() {
                     return;
                 }
-                let returned = online.wait_for(|online| *online);
-                if !matches!(tokio::time::timeout(RETURN, returned).await, Ok(Ok(_))) {
+                let Returned = Online.wait_for(|Online| *Online);
+                if !matches!(tokio::time::timeout(Return, Returned).await, Ok(Ok(_))) {
                     return;
                 }
             }
         };
-        tokio::pin!(gone);
-        let cancelled = async {
-            cancel.cancelled().await;
-            if let Some(line) = self.lock().get(computer) {
-                line.send(&ComputerCall {
-                    id: id.clone(),
-                    kind: ComputerCallKind::Cancel,
-                    path: None,
-                    call: None,
-                    preview: None,
+        tokio::pin!(Gone);
+        let Cancelled = async {
+            Cancel.cancelled().await;
+            if let Some(Line) = self.Lock().get(Computer) {
+                Line.Send(&ComputerCall {
+                    Id: Id.clone(),
+                    Kind: ComputerCallKind::Cancel,
+                    Path: None,
+                    Call: None,
+                    Preview: None,
                 });
             }
-            tokio::time::sleep(CANCELLATION).await;
+            tokio::time::sleep(Cancellation).await;
         };
-        tokio::pin!(cancelled);
-        let outcome = tokio::select! {
-            reply = &mut answer => reply.map_or(Outcome::Lost, Outcome::Reply),
-            _ = &mut cancelled => Outcome::Cancelled,
-            _ = &mut gone => Outcome::Lost,
+        tokio::pin!(Cancelled);
+        let Outcome = tokio::select! {
+            Reply = &mut Answer => Reply.map_or(Outcome::Lost, Outcome::Reply),
+            _ = &mut Cancelled => Outcome::Cancelled,
+            _ = &mut Gone => Outcome::Lost,
         };
-        if let Some(line) = self.lock().get_mut(computer) {
-            line.pending.remove(&id);
+        if let Some(Line) = self.Lock().get_mut(Computer) {
+            Line.Pending.remove(&Id);
         }
-        outcome
+        Outcome
     }
     /// The instructions and skills of a folder, when its computer says them in time.
-    async fn context(&self, folder: &Folder) -> Option<FolderContext> {
-        let request = ComputerCall {
-            id: id(),
-            kind: ComputerCallKind::Describe,
-            path: Some(folder.path.clone()),
-            call: None,
-            preview: None,
+    async fn Context(&self, Folder: &Folder) -> Option<FolderContext> {
+        let Request = ComputerCall {
+            Id: Id(),
+            Kind: ComputerCallKind::Describe,
+            Path: Some(Folder.Path.clone()),
+            Call: None,
+            Preview: None,
         };
-        let call = request.id.clone();
-        let cancel = CancellationToken::new();
-        let asked = tokio::time::timeout(DESCRIPTION, self.run(&cancel, folder, request)).await;
-        if let Some(line) = self.lock().get_mut(&folder.computerId) {
-            line.pending.remove(&call);
+        let Call = Request.Id.clone();
+        let Cancel = CancellationToken::new();
+        let Asked = tokio::time::timeout(Description, self.Run(&Cancel, Folder, Request)).await;
+        if let Some(Line) = self.Lock().get_mut(&Folder.ComputerId) {
+            Line.Pending.remove(&Call);
         }
-        match asked {
-            Ok(Outcome::Reply(reply)) => reply.context,
+        match Asked {
+            Ok(Outcome::Reply(Reply)) => Reply.Context,
             _ => None,
         }
     }
 }
 
-fn failure(call: &ToolCall, fault: Fault) -> ToolResult {
+fn Failure(Call: &ToolCall, Fault: Fault) -> ToolResult {
     ToolResult {
-        skill: None,
-        callId: call.id.clone(),
-        name: call.name.clone(),
-        content: json!({ "error": fault }),
-        isError: true,
-        artifacts: vec![],
-        receipt: None,
+        Skill: None,
+        CallId: Call.Id.clone(),
+        Name: Call.Name.clone(),
+        Content: json!({ "Error": Fault }),
+        IsError: true,
+        Artifacts: vec![],
+        Receipt: None,
     }
 }
-fn malformed() -> Fault {
-    Fault::new(
-        "tool.invalidResult",
+fn Malformed() -> Fault {
+    Fault::New(
+        "Tool.InvalidResult",
         "The computer answered with something else than the call asked for",
     )
 }
 
 #[async_trait::async_trait]
 impl Reaches for Computers {
-    fn reach(&self, folder: &Folder) -> Result<()> {
-        let reached = self
-            .lock()
-            .get(&folder.computerId)
-            .is_some_and(|line| !line.streams.is_empty());
-        reached.then_some(()).ok_or_else(|| offline(folder))
+    fn Reach(&self, Folder: &Folder) -> Result<()> {
+        let Reached = self
+            .Lock()
+            .get(&Folder.ComputerId)
+            .is_some_and(|Line| !Line.Streams.is_empty());
+        Reached.then_some(()).ok_or_else(|| Offline(Folder))
     }
-    async fn prepare(
+    async fn Prepare(
         &self,
-        context: &SessionContext,
-        folder: &Folder,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Folder: &Folder,
+        Call: &ToolCall,
     ) -> Result<ToolPreview> {
-        let request = ComputerCall {
-            id: id(),
-            kind: ComputerCallKind::Prepare,
-            path: Some(folder.path.clone()),
-            call: Some(call.clone()),
-            preview: None,
+        let Request = ComputerCall {
+            Id: Id(),
+            Kind: ComputerCallKind::Prepare,
+            Path: Some(Folder.Path.clone()),
+            Call: Some(Call.clone()),
+            Preview: None,
         };
-        match self.run(&context.control.cancel, folder, request).await {
+        match self.Run(&Context.Control.Cancel, Folder, Request).await {
             Outcome::Reply(ComputerReply {
-                preview: Some(preview),
+                Preview: Some(Preview),
                 ..
-            }) => Ok(preview),
+            }) => Ok(Preview),
             Outcome::Reply(ComputerReply {
-                fault: Some(fault), ..
-            }) => Err(Fault::new(&fault.code, fault.message)),
-            Outcome::Reply(_) => Err(malformed()),
-            Outcome::Offline | Outcome::Lost => Err(offline(folder)),
-            Outcome::Cancelled => Err(Fault::cancelled()),
+                Fault: Some(Fault), ..
+            }) => Err(Fault::New(&Fault.Code, Fault.Message)),
+            Outcome::Reply(_) => Err(Malformed()),
+            Outcome::Offline | Outcome::Lost => Err(Offline(Folder)),
+            Outcome::Cancelled => Err(Fault::Cancelled()),
         }
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        folder: &Folder,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
+        Context: &SessionContext,
+        Folder: &Folder,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
     ) -> Result<ToolResult> {
-        let changes = preview.is_some();
+        let Changes = Preview.is_some();
         // A read may run twice; a change is recorded by the computer under an
         // ID that a retry repeats.
-        let key = if changes {
-            ArmillaryCore::digest(
-                &ArmillaryCore::StableJson::toVec(&json!([
-                    context.sessionId,
-                    context.runId,
-                    call.id
+        let Key = if Changes {
+            ArmillaryCore::Digest(
+                &ArmillaryCore::StableJson::ToVec(&json!([
+                    Context.SessionId,
+                    Context.RunId,
+                    Call.Id
                 ]))
                 .expect("JSON"),
             )
         } else {
-            id()
+            Id()
         };
-        let request = ComputerCall {
-            id: key,
-            kind: ComputerCallKind::Invoke,
-            path: Some(folder.path.clone()),
-            call: Some(call.clone()),
-            preview: preview.cloned(),
+        let Request = ComputerCall {
+            Id: Key,
+            Kind: ComputerCallKind::Invoke,
+            Path: Some(Folder.Path.clone()),
+            Call: Some(Call.clone()),
+            Preview: Preview.cloned(),
         };
-        let uncertain = |fault: Fault| {
-            if changes {
-                Err(fault)
+        let Uncertain = |Fault: Fault| {
+            if Changes {
+                Err(Fault)
             } else {
-                Ok(failure(call, fault))
+                Ok(Failure(Call, Fault))
             }
         };
-        match self.run(&context.control.cancel, folder, request).await {
+        match self.Run(&Context.Control.Cancel, Folder, Request).await {
             Outcome::Reply(ComputerReply {
-                result: Some(result),
+                Result: Some(Result),
                 ..
-            }) if result.callId == call.id && result.name == call.name => Ok(result),
+            }) if Result.CallId == Call.Id && Result.Name == Call.Name => Ok(Result),
             Outcome::Reply(ComputerReply {
-                fault: Some(fault), ..
+                Fault: Some(Fault), ..
             }) => {
-                let known = Fault::new(&fault.code, fault.message);
-                if fault.unknown == Some(true) {
-                    uncertain(known)
+                let Known = Fault::New(&Fault.Code, Fault.Message);
+                if Fault.Unknown == Some(true) {
+                    Uncertain(Known)
                 } else {
-                    Ok(failure(call, known))
+                    Ok(Failure(Call, Known))
                 }
             }
-            Outcome::Reply(_) => uncertain(malformed()),
-            Outcome::Offline => Ok(failure(call, offline(folder))),
-            Outcome::Lost => uncertain(offline(folder)),
-            Outcome::Cancelled => uncertain(Fault::cancelled()),
+            Outcome::Reply(_) => Uncertain(Malformed()),
+            Outcome::Offline => Ok(Failure(Call, Offline(Folder))),
+            Outcome::Lost => Uncertain(Offline(Folder)),
+            Outcome::Cancelled => Uncertain(Fault::Cancelled()),
         }
     }
 }
 
 /// Tells the model where a Session in a folder works.
-fn describe(snapshot: &mut SessionSnapshot, online: bool, instructions: Option<&str>) {
-    let Some(folder) = &snapshot.folder else {
+fn Describe(Snapshot: &mut SessionSnapshot, Online: bool, Instructions: Option<&str>) {
+    let Some(Folder) = &Snapshot.Folder else {
         return;
     };
-    let system = match folder.platform {
+    let System = match Folder.Platform {
         ComputerPlatform::Windows => "Windows",
         ComputerPlatform::Macos => "macOS",
         ComputerPlatform::Linux => "Linux",
     };
-    let state = if online {
+    let State = if Online {
         ""
     } else {
         " The computer is offline now: its files and commands are not available until it returns. Answer from what you know, and say what you will do once it is back."
     };
-    let note = format!(
-        "## Workspace\n\nThis Session works in the folder `{}` on the operator's computer `{}`, which runs {system}. Paths are relative to that folder.{state}",
-        folder.path, folder.computer
+    let Note = format!(
+        "## Workspace\n\nThis Session works in the folder `{}` on the operator's computer `{}`, which runs {System}. Paths are relative to that folder.{State}",
+        Folder.Path, Folder.Computer
     );
-    let note = match instructions {
-        Some(text) => format!("{note}\n\n{text}"),
-        None => note,
+    let Note = match Instructions {
+        Some(Text) => format!("{Note}\n\n{Text}"),
+        None => Note,
     };
-    if let Some(prompt) = snapshot.prompts.get_mut("system") {
-        prompt.content = if prompt.content.trim().is_empty() {
-            note
+    if let Some(Prompt) = Snapshot.Prompts.get_mut("System") {
+        Prompt.Content = if Prompt.Content.trim().is_empty() {
+            Note
         } else {
-            format!("{}\n\n{note}", prompt.content.trim_end())
+            format!("{}\n\n{Note}", Prompt.Content.trim_end())
         };
-        prompt.sha256 = ArmillaryCore::digest(prompt.content.as_bytes());
+        Prompt.Sha256 = ArmillaryCore::Digest(Prompt.Content.as_bytes());
     }
 }
 
-fn absent() -> Fault {
-    Fault::new("computer.notFound", "Computer does not exist")
+fn Absent() -> Fault {
+    Fault::New("Computer.NotFound", "Computer does not exist")
 }
 
 impl Host {
-    async fn computer(&self, caller: &Caller, id: &str) -> Result<()> {
-        match self.store.computerOwner(id).await? {
-            Some(owner) if owner == caller.owner() => Ok(()),
-            _ => Err(absent()),
+    async fn Computer(&self, Caller: &Caller, Id: &str) -> Result<()> {
+        match self.Store.ComputerOwner(Id).await? {
+            Some(Owner) if Owner == Caller.Owner() => Ok(()),
+            _ => Err(Absent()),
         }
     }
-    pub async fn computers(&self, caller: &Caller) -> Result<ComputerList> {
+    pub async fn Computers(&self, Caller: &Caller) -> Result<ComputerList> {
         Ok(ComputerList {
-            items: self.store.computers(caller.owner()).await?,
+            Items: self.Store.Computers(Caller.Owner()).await?,
         })
     }
-    pub async fn connectComputer(
+    pub async fn ConnectComputer(
         &self,
-        caller: &Caller,
-        request: &ComputerConnect,
+        Caller: &Caller,
+        Request: &ComputerConnect,
     ) -> Result<ArmillaryProtocol::ComputerView> {
-        if !self.store.connectComputer(caller.owner(), request).await? {
-            return Err(absent());
+        if !self.Store.ConnectComputer(Caller.Owner(), Request).await? {
+            return Err(Absent());
         }
-        self.folders.heard(&request.id);
-        self.store
-            .computers(caller.owner())
+        self.Folders.Heard(&Request.Id);
+        self.Store
+            .Computers(Caller.Owner())
             .await?
             .into_iter()
-            .find(|view| view.id == request.id)
-            .ok_or_else(absent)
+            .find(|View| View.Id == Request.Id)
+            .ok_or_else(Absent)
     }
-    pub async fn deleteComputer(&self, caller: &Caller, id: &str) -> Result<()> {
-        self.computer(caller, id).await?;
-        self.store.deleteComputer(id).await?;
-        self.folders.forget(id);
+    pub async fn DeleteComputer(&self, Caller: &Caller, Id: &str) -> Result<()> {
+        self.Computer(Caller, Id).await?;
+        self.Store.DeleteComputer(Id).await?;
+        self.Folders.Forget(Id);
         Ok(())
     }
-    pub async fn openFolder(
+    pub async fn OpenFolder(
         &self,
-        caller: &Caller,
-        id: &str,
-        request: &FolderOpen,
+        Caller: &Caller,
+        Id: &str,
+        Request: &FolderOpen,
     ) -> Result<Folder> {
-        self.computer(caller, id).await?;
-        let digest = ArmillaryCore::digest(format!("{id}:{}", request.path).as_bytes());
-        self.store
-            .openFolder(&format!("{FOLDER}{}", &digest[..32]), id, &request.path)
+        self.Computer(Caller, Id).await?;
+        let Digest = ArmillaryCore::Digest(format!("{Id}:{}", Request.Path).as_bytes());
+        self.Store
+            .OpenFolder(
+                &format!("{FolderPrefix}{}", &Digest[..32]),
+                Id,
+                &Request.Path,
+            )
             .await
     }
     /// Opens the stream of calls for a computer.
-    pub async fn computerCalls(&self, caller: &Caller, id: &str) -> Result<ComputerStream> {
-        self.computer(caller, id).await?;
-        let stream = self.folders.open(id);
+    pub async fn ComputerCalls(&self, Caller: &Caller, Id: &str) -> Result<ComputerStream> {
+        self.Computer(Caller, Id).await?;
+        let Stream = self.Folders.Open(Id);
         // Inputs may wait for this computer.
-        self.inputWake.notify_one();
-        Ok(stream)
+        self.InputWake.notify_one();
+        Ok(Stream)
     }
-    pub async fn replyComputerCall(
+    pub async fn ReplyComputerCall(
         &self,
-        caller: &Caller,
-        id: &str,
-        call: &str,
-        reply: ComputerReply,
+        Caller: &Caller,
+        Id: &str,
+        Call: &str,
+        Reply: ComputerReply,
     ) -> Result<()> {
-        self.computer(caller, id).await?;
-        self.folders.heard(id);
-        if self.folders.answer(id, call, reply) {
+        self.Computer(Caller, Id).await?;
+        self.Folders.Heard(Id);
+        if self.Folders.Answer(Id, Call, Reply) {
             Ok(())
         } else {
-            Err(Fault::new(
-                "computer.callEnded",
+            Err(Fault::New(
+                "Computer.CallEnded",
                 "Nothing waits for an answer to this call",
             ))
         }
     }
     /// The principals of the folders, by folder.
-    pub(crate) async fn places(&self) -> Result<Places> {
-        Ok(Places(self.store.folderOwners().await?))
+    pub(crate) async fn Places(&self) -> Result<Places> {
+        Ok(Places(self.Store.FolderOwners().await?))
     }
     /// The workspace a Session is to work in, with the folder when it is one.
-    pub(crate) async fn placed(&self, caller: &Caller, workspace: &str) -> Result<Option<Folder>> {
-        if !self.places().await?.allows(caller, workspace) {
-            return Err(Fault::new("workspace.notFound", "Workspace does not exist")
-                .param("workspace", workspace));
+    pub(crate) async fn Placed(&self, Caller: &Caller, Workspace: &str) -> Result<Option<Folder>> {
+        if !self.Places().await?.Allows(Caller, Workspace) {
+            return Err(Fault::New("Workspace.NotFound", "Workspace does not exist")
+                .Param("Workspace", Workspace));
         }
-        let folder = self.store.folder(workspace).await?;
-        if folder.is_none() && !self.tools.workspaces.contains_key(workspace) {
-            return Err(Fault::new(
-                "workspace.notAuthorized",
+        let Folder = self.Store.Folder(Workspace).await?;
+        if Folder.is_none() && !self.Tools.Workspaces.contains_key(Workspace) {
+            return Err(Fault::New(
+                "Workspace.NotAuthorized",
                 "Workspace ID is not authorized by this server",
             ));
         }
-        Ok(folder)
+        Ok(Folder)
     }
     /// A folder reaches the memory of a Recipe when its principal reaches a
     /// workspace of that memory.
-    pub(crate) fn reachMemory(&self, caller: &Caller, snapshot: &SessionSnapshot) -> Result<()> {
-        let roles = snapshot
-            .agentDefinitions
+    pub(crate) fn ReachMemory(&self, Caller: &Caller, Snapshot: &SessionSnapshot) -> Result<()> {
+        let Roles = Snapshot
+            .AgentDefinitions
             .iter()
-            .flat_map(|all| all.values());
-        let archives = [&snapshot.memoryArchives]
+            .flat_map(|All| All.values());
+        let Archives = [&Snapshot.MemoryArchives]
             .into_iter()
-            .chain(roles.map(|role| &role.memoryArchives))
+            .chain(Roles.map(|Role| &Role.MemoryArchives))
             .flatten()
-            .flat_map(|archives| archives.values().map(|archive| &archive.workspaceIds));
-        let spaces = snapshot
-            .memorySpaces
+            .flat_map(|Archives| Archives.values().map(|Archive| &Archive.WorkspaceIds));
+        let Spaces = Snapshot
+            .MemorySpaces
             .iter()
-            .flat_map(|spaces| spaces.values().map(|space| &space.workspaceIds));
-        for workspaces in archives.chain(spaces) {
-            if !workspaces
+            .flat_map(|Spaces| Spaces.values().map(|Space| &Space.WorkspaceIds));
+        for Workspaces in Archives.chain(Spaces) {
+            if !Workspaces
                 .iter()
-                .any(|workspace| caller.allows(Resource::Workspaces, workspace))
+                .any(|Workspace| Caller.Allows(Resource::Workspaces, Workspace))
             {
-                return Err(Fault::new(
-                    "memory.workspace",
+                return Err(Fault::New(
+                    "Memory.Workspace",
                     "The memory of this Agent Recipe is outside the caller's workspaces",
                 ));
             }
@@ -515,123 +519,123 @@ impl Host {
         Ok(())
     }
     /// Pins the tools and the identity of the place a Session works in.
-    pub(crate) async fn pinPlace(
+    pub(crate) async fn PinPlace(
         &self,
-        snapshot: &mut SessionSnapshot,
-        workspace: &str,
+        Snapshot: &mut SessionSnapshot,
+        Workspace: &str,
     ) -> Result<()> {
-        if let Some(folder) = self.store.folder(workspace).await? {
-            snapshot.workspaceFingerprint = Some(ArmillaryCore::digest(
-                format!("{}:{}", folder.computerId, folder.path).as_bytes(),
+        if let Some(Folder) = self.Store.Folder(Workspace).await? {
+            Snapshot.WorkspaceFingerprint = Some(ArmillaryCore::Digest(
+                format!("{}:{}", Folder.ComputerId, Folder.Path).as_bytes(),
             ));
-            snapshot.folder = Some(folder);
-            self.fitFolder(snapshot);
+            Snapshot.Folder = Some(Folder);
+            self.FitFolder(Snapshot);
         } else {
-            snapshot.workspaceFingerprint = Some(
-                self.tools
-                    .workspaces
-                    .get(workspace)
+            Snapshot.WorkspaceFingerprint = Some(
+                self.Tools
+                    .Workspaces
+                    .get(Workspace)
                     .ok_or_else(|| {
-                        Fault::new("workspace.notAuthorized", "Pinned workspace is unavailable")
+                        Fault::New("Workspace.NotAuthorized", "Pinned workspace is unavailable")
                     })?
-                    .fingerprint()?,
+                    .Fingerprint()?,
             );
         }
-        snapshot.toolDefinitions = self.pinnedTools(snapshot);
+        Snapshot.ToolDefinitions = self.PinnedTools(Snapshot);
         Ok(())
     }
     /// Leaves out the tools of the Host that a folder does not have.
-    fn fitFolder(&self, snapshot: &mut SessionSnapshot) {
-        let has: std::collections::BTreeSet<String> = self
-            .tools
-            .describeFor(snapshot)
+    fn FitFolder(&self, Snapshot: &mut SessionSnapshot) {
+        let Has: std::collections::BTreeSet<String> = self
+            .Tools
+            .DescribeFor(Snapshot)
             .into_iter()
-            .map(|tool| tool.name)
+            .map(|Tool| Tool.Name)
             .collect();
-        let lacks: std::collections::BTreeSet<String> = self
-            .tools
-            .describe()
+        let Lacks: std::collections::BTreeSet<String> = self
+            .Tools
+            .Describe()
             .into_iter()
-            .map(|tool| tool.name)
-            .filter(|name| !has.contains(name) && !crate::RetrievalTools::owns(name))
+            .map(|Tool| Tool.Name)
+            .filter(|Name| !Has.contains(Name) && !crate::RetrievalTools::Owns(Name))
             .collect();
-        let kept = |name: &String| !lacks.contains(name);
-        let permissions = &mut snapshot.recipe.permissions;
-        permissions.allowedTools.retain(kept);
-        permissions.requireApproval.retain(kept);
-        if let Some(deferred) = &mut permissions.deferredTools {
-            deferred.retain(kept);
+        let Kept = |Name: &String| !Lacks.contains(Name);
+        let Permissions = &mut Snapshot.Recipe.Permissions;
+        Permissions.AllowedTools.retain(Kept);
+        Permissions.RequireApproval.retain(Kept);
+        if let Some(Deferred) = &mut Permissions.DeferredTools {
+            Deferred.retain(Kept);
         }
-        for resolved in snapshot
-            .agentDefinitions
+        for Resolved in Snapshot
+            .AgentDefinitions
             .iter_mut()
-            .flat_map(|definitions| definitions.values_mut())
+            .flat_map(|Definitions| Definitions.values_mut())
         {
-            resolved.definition.tools.retain(kept);
+            Resolved.Definition.Tools.retain(Kept);
         }
-        let lists = |tools: &[String], name: &str| tools.iter().any(|listed| listed == name);
-        let list = |tools: &mut Vec<String>, name: &str| {
-            if !lists(tools, name) {
-                tools.push(name.into());
+        let Lists = |Tools: &[String], Name: &str| Tools.iter().any(|Listed| Listed == Name);
+        let List = |Tools: &mut Vec<String>, Name: &str| {
+            if !Lists(Tools, Name) {
+                Tools.push(Name.into());
             }
         };
-        let permissions = &mut snapshot.recipe.permissions;
-        for name in ArmillaryCore::Dialogue::TOOLS {
-            list(&mut permissions.allowedTools, name);
-            list(&mut permissions.requireApproval, name);
+        let Permissions = &mut Snapshot.Recipe.Permissions;
+        for Name in ArmillaryCore::Dialogue::Tools {
+            List(&mut Permissions.AllowedTools, Name);
+            List(&mut Permissions.RequireApproval, Name);
         }
-        if lists(&permissions.allowedTools, "Edit") {
-            list(&mut permissions.allowedTools, NOTEBOOK);
-            if lists(&permissions.requireApproval, "Edit") {
-                list(&mut permissions.requireApproval, NOTEBOOK);
+        if Lists(&Permissions.AllowedTools, "Edit") {
+            List(&mut Permissions.AllowedTools, Notebook);
+            if Lists(&Permissions.RequireApproval, "Edit") {
+                List(&mut Permissions.RequireApproval, Notebook);
             }
         }
-        if lists(&permissions.allowedTools, "Exec") {
+        if Lists(&Permissions.AllowedTools, "Exec") {
             // A command in a folder is always asked for.
-            list(&mut permissions.requireApproval, "Exec");
-            list(&mut permissions.allowedTools, BROWSER);
-            list(&mut permissions.requireApproval, BROWSER);
-            list(&mut permissions.allowedTools, EDITOR);
-            list(&mut permissions.allowedTools, NOTICE);
+            List(&mut Permissions.RequireApproval, "Exec");
+            List(&mut Permissions.AllowedTools, Browser);
+            List(&mut Permissions.RequireApproval, Browser);
+            List(&mut Permissions.AllowedTools, Editor);
+            List(&mut Permissions.AllowedTools, Notice);
         }
     }
     /// Tells a Run where it works, with the instructions and skills of the folder.
-    pub(crate) async fn describePlace(&self, snapshot: &mut SessionSnapshot) -> Result<()> {
-        let Some(folder) = snapshot.folder.clone() else {
+    pub(crate) async fn DescribePlace(&self, Snapshot: &mut SessionSnapshot) -> Result<()> {
+        let Some(Folder) = Snapshot.Folder.clone() else {
             return Ok(());
         };
-        let online = self.store.online(&folder.computerId);
-        let reported = if online {
-            self.folders.context(&folder).await
+        let Online = self.Store.Online(&Folder.ComputerId);
+        let Reported = if Online {
+            self.Folders.Context(&Folder).await
         } else {
             None
         };
-        let context = match reported {
-            Some(context) => {
-                self.store.setFolderContext(&folder.id, &context).await?;
-                Some(context)
+        let Context = match Reported {
+            Some(Context) => {
+                self.Store.SetFolderContext(&Folder.Id, &Context).await?;
+                Some(Context)
             }
-            None => self.store.folderContext(&folder.id).await?,
+            None => self.Store.FolderContext(&Folder.Id).await?,
         };
-        let context = context.unwrap_or(FolderContext {
-            instructions: None,
-            skills: None,
+        let Context = Context.unwrap_or(FolderContext {
+            Instructions: None,
+            Skills: None,
         });
-        describe(snapshot, online, context.instructions.as_deref());
-        let Some(skills) = context.skills.filter(|skills| !skills.is_empty()) else {
+        Describe(Snapshot, Online, Context.Instructions.as_deref());
+        let Some(Skills) = Context.Skills.filter(|Skills| !Skills.is_empty()) else {
             return Ok(());
         };
-        let known = snapshot.skillDefinitions.get_or_insert_default();
-        for (name, skill) in skills {
-            if ArmillaryCore::Skills::validateDefinition(&skill).is_ok() {
-                known.entry(name).or_insert(skill);
+        let Known = Snapshot.SkillDefinitions.get_or_insert_default();
+        for (Name, Skill) in Skills {
+            if ArmillaryCore::Skills::ValidateDefinition(&Skill).is_ok() {
+                Known.entry(Name).or_insert(Skill);
             }
         }
-        let allowed = &mut snapshot.recipe.permissions.allowedTools;
-        if !allowed.iter().any(|name| name == "Skill") {
-            allowed.push("Skill".into());
+        let Allowed = &mut Snapshot.Recipe.Permissions.AllowedTools;
+        if !Allowed.iter().any(|Name| Name == "Skill") {
+            Allowed.push("Skill".into());
         }
-        snapshot.toolDefinitions = self.pinnedTools(snapshot);
+        Snapshot.ToolDefinitions = self.PinnedTools(Snapshot);
         Ok(())
     }
 }
@@ -640,10 +644,10 @@ impl Host {
 /// workspace of the Host is for those with a grant.
 pub(crate) struct Places(BTreeMap<String, String>);
 impl Places {
-    pub(crate) fn allows(&self, caller: &Caller, workspace: &str) -> bool {
-        match self.0.get(workspace) {
-            Some(owner) => owner == caller.owner(),
-            None => caller.allows(Resource::Workspaces, workspace),
+    pub(crate) fn Allows(&self, Caller: &Caller, Workspace: &str) -> bool {
+        match self.0.get(Workspace) {
+            Some(Owner) => Owner == Caller.Owner(),
+            None => Caller.Allows(Resource::Workspaces, Workspace),
         }
     }
 }

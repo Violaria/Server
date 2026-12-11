@@ -2,770 +2,814 @@ use crate::*;
 use ArmillaryCore::Journal as _;
 use ArmillaryCore::Principals::Resource;
 mod Routes;
-pub(crate) use Routes::choosePrimaryRoute;
 
 impl Host {
-    pub(crate) fn validateSnapshot(&self, snapshot: &SessionSnapshot) -> Result<()> {
-        ArmillaryCore::ModelResults::Selectors::validate(snapshot)?;
-        for selector in snapshot
-            .modelSelectors
+    pub(crate) fn ValidateSnapshot(&self, Snapshot: &SessionSnapshot) -> Result<()> {
+        ArmillaryCore::ModelResults::Selectors::Validate(Snapshot)?;
+        for Selector in Snapshot
+            .ModelSelectors
             .iter()
-            .flat_map(|modelSelector| modelSelector.values())
+            .flat_map(|ModelSelector| ModelSelector.values())
         {
-            self.driver
-                .validateBinding(&selector.model.instance, &selector.model.binding)?;
+            self.Driver
+                .ValidateBinding(&Selector.Model.Instance, &Selector.Model.Binding)?;
         }
-        self.research.validateSnapshot(snapshot)?;
-        ArmillaryCore::Agents::validateSnapshot(snapshot)?;
-        self.validateModelRoutes(snapshot)?;
-        for resolved in snapshot
-            .agentDefinitions
+        self.Research.ValidateSnapshot(Snapshot)?;
+        ArmillaryCore::Agents::ValidateSnapshot(Snapshot)?;
+        self.ValidateModelRoutes(Snapshot)?;
+        for Resolved in Snapshot
+            .AgentDefinitions
             .as_ref()
             .into_iter()
-            .flat_map(|entries| entries.values())
+            .flat_map(|Entries| Entries.values())
         {
-            self.driver
-                .validateBinding(&resolved.model.instance, &resolved.model.binding)?;
-            let mut role = snapshot.clone();
-            ArmillaryCore::MemoryAccessRules::install(&mut role, resolved)?;
-            ArmillaryCore::MemoryCapture::validatePolicy(&role, None, Some(&self.hostId))?;
+            self.Driver
+                .ValidateBinding(&Resolved.Model.Instance, &Resolved.Model.Binding)?;
+            let mut Role = Snapshot.clone();
+            ArmillaryCore::MemoryAccessRules::Install(&mut Role, Resolved)?;
+            ArmillaryCore::MemoryCapture::ValidatePolicy(&Role, None, Some(&self.HostId))?;
         }
-        ArmillaryCore::Compaction::validatePolicy(snapshot)?;
-        ArmillaryCore::Memory::validatePolicy(snapshot)?;
-        ArmillaryCore::SourceContext::policy(snapshot)?;
-        ArmillaryCore::MemoryCapture::validatePolicy(snapshot, None, Some(&self.hostId))?;
-        self.driver
-            .validateBinding(&snapshot.instance, &snapshot.binding)?;
-        for model in snapshot
-            .modelBindings
+        ArmillaryCore::Compaction::ValidatePolicy(Snapshot)?;
+        ArmillaryCore::Memory::ValidatePolicy(Snapshot)?;
+        ArmillaryCore::SourceContext::Policy(Snapshot)?;
+        ArmillaryCore::MemoryCapture::ValidatePolicy(Snapshot, None, Some(&self.HostId))?;
+        self.Driver
+            .ValidateBinding(&Snapshot.Instance, &Snapshot.Binding)?;
+        for Model in Snapshot
+            .ModelBindings
             .as_ref()
             .into_iter()
-            .flat_map(|modelBinding| modelBinding.values())
+            .flat_map(|ModelBinding| ModelBinding.values())
         {
-            self.driver
-                .validateBinding(&model.instance, &model.binding)?;
-            if !model
-                .binding
-                .capabilities
+            self.Driver
+                .ValidateBinding(&Model.Instance, &Model.Binding)?;
+            if !Model
+                .Binding
+                .Capabilities
                 .iter()
-                .any(|capability| capability == "chat")
+                .any(|Capability| Capability == "Chat")
             {
-                return Err(Fault::new(
-                    "binding.capability",
+                return Err(Fault::New(
+                    "Binding.Capability",
                     "Auxiliary model must support chat",
                 ));
             }
         }
-        if ArmillaryCore::StableJson::toVec(&snapshot.modelBindings)
+        if ArmillaryCore::StableJson::ToVec(&Snapshot.ModelBindings)
             .expect("JSON")
             .len()
-            > crate::Limits::MODEL_BINDINGS_BYTES
+            > crate::Limits::ModelBindingsBytes
         {
-            return Err(Fault::new(
-                "workflow.valueLimit",
+            return Err(Fault::New(
+                "Workflow.ValueLimit",
                 format!(
                     "Auxiliary model snapshots exceed {}",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::MODEL_BINDINGS_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::ModelBindingsBytes)
                 ),
             ));
         }
-        self.workflows.validateSnapshot(snapshot)?;
-        if !snapshot
-            .binding
-            .capabilities
+        self.Workflows.ValidateSnapshot(Snapshot)?;
+        if !Snapshot
+            .Binding
+            .Capabilities
             .iter()
-            .any(|capability| capability == "chat")
+            .any(|Capability| Capability == "Chat")
         {
-            return Err(Fault::new(
-                "binding.capability",
+            return Err(Fault::New(
+                "Binding.Capability",
                 "Binding does not declare chat capability",
             ));
         }
-        let tools = self.tools.describeFor(snapshot);
-        for resolved in snapshot
-            .agentDefinitions
+        let Tools = self.Tools.DescribeFor(Snapshot);
+        for Resolved in Snapshot
+            .AgentDefinitions
             .as_ref()
             .into_iter()
-            .flat_map(|entries| entries.values())
+            .flat_map(|Entries| Entries.values())
         {
-            ArmillaryCore::Agents::validateToolScopes(&resolved.definition, &tools)?;
+            ArmillaryCore::Agents::ValidateToolScopes(&Resolved.Definition, &Tools)?;
         }
         // A search tool with nothing to search is left out of the Session.
-        let idle: Vec<_> = self
-            .tools
-            .describe()
+        let Idle: Vec<_> = self
+            .Tools
+            .Describe()
             .into_iter()
-            .filter(|tool| crate::RetrievalTools::owns(&tool.name))
-            .map(|tool| tool.name)
+            .filter(|Tool| crate::RetrievalTools::Owns(&Tool.Name))
+            .map(|Tool| Tool.Name)
             .collect();
-        for name in &snapshot.recipe.permissions.allowedTools {
-            let Some(tool) = tools.iter().find(|tool| &tool.name == name) else {
-                if idle.contains(name) {
+        for Name in &Snapshot.Recipe.Permissions.AllowedTools {
+            let Some(Tool) = Tools.iter().find(|Tool| &Tool.Name == Name) else {
+                if Idle.contains(Name) {
                     continue;
                 }
                 return Err(
-                    Fault::new("tool.missing", "Recipe references an unavailable tool")
-                        .param("tool", name.clone()),
+                    Fault::New("Tool.Missing", "Recipe references an unavailable tool")
+                        .Param("Tool", Name.clone()),
                 );
             };
-            tool.attributes
-                .requireApproval(name, &snapshot.recipe.permissions.requireApproval)?;
+            Tool.Attributes
+                .RequireApproval(Name, &Snapshot.Recipe.Permissions.RequireApproval)?;
         }
-        for name in &snapshot.recipe.permissions.requireApproval {
-            if !snapshot.recipe.permissions.allowedTools.contains(name) {
-                return Err(Fault::new(
-                    "permission.invalid",
+        for Name in &Snapshot.Recipe.Permissions.RequireApproval {
+            if !Snapshot.Recipe.Permissions.AllowedTools.contains(Name) {
+                return Err(Fault::New(
+                    "Permission.Invalid",
                     "Approval policy references a tool that is not allowed",
                 ));
             }
         }
-        for name in snapshot.recipe.permissions.deferredTools.iter().flatten() {
-            if !snapshot.recipe.permissions.allowedTools.contains(name) {
-                return Err(Fault::new(
-                    "permission.invalid",
+        for Name in Snapshot.Recipe.Permissions.DeferredTools.iter().flatten() {
+            if !Snapshot.Recipe.Permissions.AllowedTools.contains(Name) {
+                return Err(Fault::New(
+                    "Permission.Invalid",
                     "A deferred tool is not an allowed tool",
                 )
-                .param("tool", name.clone()));
+                .Param("Tool", Name.clone()));
             }
         }
-        if snapshot.recipe.budget.maxTurns > 64
-            || snapshot.recipe.budget.timeoutSeconds > 86400
-            || snapshot.recipe.budget.maxOutputTokens > crate::Limits::RECIPE_OUTPUT_TOKENS
+        if Snapshot.Recipe.Budget.MaxTurns > 64
+            || Snapshot.Recipe.Budget.TimeoutSeconds > 86400
+            || Snapshot.Recipe.Budget.MaxOutputTokens > crate::Limits::RecipeOutputTokens
         {
-            return Err(Fault::new(
-                "budget.invalid",
+            return Err(Fault::New(
+                "Budget.Invalid",
                 "Recipe budget exceeds server limits",
             ));
         }
         Ok(())
     }
-    pub(crate) fn pinnedTools(&self, snapshot: &SessionSnapshot) -> Vec<ToolDefinition> {
-        self.tools
-            .describeFor(snapshot)
+    pub(crate) fn PinnedTools(&self, Snapshot: &SessionSnapshot) -> Vec<ToolDefinition> {
+        self.Tools
+            .DescribeFor(Snapshot)
             .into_iter()
-            .filter(|tool| {
-                snapshot
-                    .recipe
-                    .permissions
-                    .allowedTools
-                    .contains(&tool.name)
+            .filter(|Tool| {
+                Snapshot
+                    .Recipe
+                    .Permissions
+                    .AllowedTools
+                    .contains(&Tool.Name)
             })
             .collect()
     }
-    pub async fn createSession(
+    pub async fn CreateSession(
         &self,
-        caller: &Caller,
-        request: SessionCreate,
+        Caller: &Caller,
+        Request: SessionCreate,
     ) -> Result<SessionView> {
-        Api::validateSession(&request)?;
-        let mode = match request.approvalMode {
-            Some(ArmillaryProtocol::ApprovalMode::ApproveAll) => Some("approveAll"),
-            Some(ArmillaryProtocol::ApprovalMode::Auto) => Some("auto"),
+        Api::ValidateSession(&Request)?;
+        let Mode = match Request.ApprovalMode {
+            Some(ArmillaryProtocol::ApprovalMode::ApproveAll) => Some("ApproveAll"),
+            Some(ArmillaryProtocol::ApprovalMode::Auto) => Some("Auto"),
             _ => None,
         };
-        if mode.is_some() {
-            crate::ApprovalModes::requireAutomaticApproval(caller)?;
+        if Mode.is_some() {
+            crate::ApprovalModes::RequireAutomaticApproval(Caller)?;
         }
-        let (recipeId, _) = self.store.recipeNames(&request.recipe.id).await?;
+        let (RecipeId, _) = self.Store.RecipeNames(&Request.Recipe.Id).await?;
         // A deleted recipe has no newest revision, and new Sessions cannot pin an older one.
-        let latest = self
-            .store
-            .latestConfig("recipes", recipeId)
+        let Latest = self
+            .Store
+            .LatestConfig("Recipes", RecipeId)
             .await
-            .map_err(|error| unavailableRecipe(error, recipeId));
-        let reference = match request.recipe.revision {
-            Some(revision) => {
-                latest?;
+            .map_err(|Error| UnavailableRecipe(Error, RecipeId));
+        let Reference = match Request.Recipe.Revision {
+            Some(Revision) => {
+                Latest?;
                 VersionRef {
-                    id: recipeId.to_owned(),
-                    revision,
+                    Id: RecipeId.to_owned(),
+                    Revision,
                 }
             }
             None => {
-                caller.require(Resource::Recipes, recipeId, || {
-                    Fault::new("recipe.notFound", "Recipe is unavailable")
+                Caller.Require(Resource::Recipes, RecipeId, || {
+                    Fault::New("Recipe.NotFound", "Recipe is unavailable")
                 })?;
-                latest?
+                Latest?
             }
         };
-        if recipeId != request.recipe.id
-            && request.recipe.revision.is_some()
+        if RecipeId != Request.Recipe.Id
+            && Request.Recipe.Revision.is_some()
             && self
-                .store
-                .familyHead(&reference)
+                .Store
+                .FamilyHead(&Reference)
                 .await?
-                .is_some_and(|head| head.id != recipeId)
+                .is_some_and(|Head| Head.Id != RecipeId)
         {
-            return Err(Fault::new(
-                "recipe.notFound",
+            return Err(Fault::New(
+                "Recipe.NotFound",
                 "Revision belongs to another branch",
             ));
         }
-        let key = id();
-        let (snapshot, model) = self
-            .freezeSession(
-                caller,
-                &key,
-                &reference,
-                &request.workspaceId,
-                request.model.as_deref(),
-                request.controls.as_ref(),
+        let Key = Id();
+        let (Snapshot, Model) = self
+            .FreezeSession(
+                Caller,
+                &Key,
+                &Reference,
+                &Request.WorkspaceId,
+                Request.Model.as_deref(),
+                Request.Controls.as_ref(),
             )
             .await?;
-        let worktreeId = match &request.worktree {
-            Some(worktree) => Some(
-                self.sessionWorktree(&request.workspaceId, &key, worktree)
+        let WorktreeId = match &Request.Worktree {
+            Some(Worktree) => Some(
+                self.SessionWorktree(&Request.WorkspaceId, &Key, Worktree)
                     .await?,
             ),
             None => None,
         };
-        let terms = ArmillaryStore::SessionTerms {
-            lifetime: SessionLifetime::Persistent,
-            model,
-            controls: request.controls.clone(),
-            principalId: caller.principalId().map(Into::into),
-            worktreeId: worktreeId.clone(),
-            anonymous: request.anonymous == Some(true),
+        let Terms = ArmillaryStore::SessionTerms {
+            Lifetime: SessionLifetime::Persistent,
+            Model,
+            Controls: Request.Controls.clone(),
+            PrincipalId: Caller.PrincipalId().map(Into::into),
+            WorktreeId: WorktreeId.clone(),
+            Anonymous: Request.Anonymous == Some(true),
         };
-        let created = self
-            .store
-            .createSession(&key, &request.workspaceId, &snapshot, &terms)
+        let Created = self
+            .Store
+            .CreateSession(&Key, &Request.WorkspaceId, &Snapshot, &Terms)
             .await;
-        if let (Err(error), Some(worktree)) = (&created, &worktreeId) {
-            self.abandonWorktree(worktree, error).await;
+        if let (Err(Error), Some(Worktree)) = (&Created, &WorktreeId) {
+            self.AbandonWorktree(Worktree, Error).await;
         }
-        let mut created = created;
-        if let Ok(view) = &mut created
-            && let Some(mode) = mode
+        let mut Created = Created;
+        if let Ok(View) = &mut Created
+            && let Some(Mode) = Mode
         {
-            view.approvalMode = Some(
-                self.store
-                    .setApprovalMode(&view.id, mode, caller.owner())
+            View.ApprovalMode = Some(
+                self.Store
+                    .SetApprovalMode(&View.Id, Mode, Caller.Owner())
                     .await?,
             );
         }
-        if let Ok(view) = &created {
-            if view.anonymous == Some(true) {
-                self.startAnonymousLease(&view.id);
+        if let Ok(View) = &Created {
+            if View.Anonymous == Some(true) {
+                self.StartAnonymousLease(&View.Id);
             }
-            self.runSessionHooks(view, HookEvent::SessionStart).await;
+            self.RunSessionHooks(View, HookEvent::SessionStart).await;
         }
-        created
+        Created
     }
-    pub async fn createSessionBranch(
+    pub async fn CreateSessionBranch(
         &self,
-        caller: &Caller,
-        session: &str,
-        key: &str,
-        request: SessionBranchRequest,
+        Caller: &Caller,
+        Session: &str,
+        Key: &str,
+        Request: SessionBranchRequest,
     ) -> Result<SessionBranchReceipt> {
-        self.reach(caller, session).await?;
-        ValidateDocument("SessionBranchRequest", &json!(&request))
-            .map_err(|_| Fault::new("request.invalid", "Invalid Session branch request"))?;
-        if key.is_empty() || key.len() > 128 || key.bytes().any(|byte| !byte.is_ascii_graphic()) {
-            return Err(Fault::new(
-                "request.invalid",
+        self.Reach(Caller, Session).await?;
+        ValidateDocument("SessionBranchRequest", &json!(&Request))
+            .map_err(|_| Fault::New("Request.Invalid", "Invalid Session branch request"))?;
+        if Key.is_empty() || Key.len() > 128 || Key.bytes().any(|Byte| !Byte.is_ascii_graphic()) {
+            return Err(Fault::New(
+                "Request.Invalid",
                 "Invalid branch idempotency key",
             ));
         }
-        let source = self.store.session(session).await?;
-        if source.anonymous == Some(true) {
-            return Err(Fault::new(
-                "session.anonymous",
+        let Source = self.Store.Session(Session).await?;
+        if Source.Anonymous == Some(true) {
+            return Err(Fault::New(
+                "Session.Anonymous",
                 "An anonymous Session cannot be branched",
             ));
         }
-        let identity = ArmillaryCore::digest(
-            &ArmillaryCore::StableJson::toVec(&json!([session, caller.principalId(), key]))
+        let Identity = ArmillaryCore::Digest(
+            &ArmillaryCore::StableJson::ToVec(&json!([Session, Caller.PrincipalId(), Key]))
                 .expect("JSON"),
         );
-        let target = format!("branch-{identity}");
-        if let Some(receipt) = self
-            .store
-            .existingBranch(&target, &source.id, &request)
+        let Target = format!("branch-{Identity}");
+        if let Some(Receipt) = self
+            .Store
+            .ExistingBranch(&Target, &Source.Id, &Request)
             .await?
         {
-            return Ok(receipt);
+            return Ok(Receipt);
         }
-        let (snapshot, model) = self
-            .freezeSession(
-                caller,
-                &target,
-                &source.recipe,
-                &source.workspaceId,
-                source.model.as_ref().map(|model| model.id.as_str()),
-                source.controls.as_ref(),
+        let (Snapshot, Model) = self
+            .FreezeSession(
+                Caller,
+                &Target,
+                &Source.Recipe,
+                &Source.WorkspaceId,
+                Source.Model.as_ref().map(|Model| Model.Id.as_str()),
+                Source.Controls.as_ref(),
             )
             .await?;
-        let terms = ArmillaryStore::SessionTerms {
-            lifetime: SessionLifetime::Persistent,
-            model,
-            controls: source.controls.clone(),
-            principalId: caller.principalId().map(Into::into),
-            worktreeId: None,
-            anonymous: false,
+        let Terms = ArmillaryStore::SessionTerms {
+            Lifetime: SessionLifetime::Persistent,
+            Model,
+            Controls: Source.Controls.clone(),
+            PrincipalId: Caller.PrincipalId().map(Into::into),
+            WorktreeId: None,
+            Anonymous: false,
         };
-        self.store
-            .createBranch(&target, &source, &request, snapshot, &terms)
+        self.Store
+            .CreateBranch(&Target, &Source, &Request, Snapshot, &Terms)
             .await
     }
 
     /// The frozen configuration of a new Session: the Recipe resolved with
     /// the client's model choice, pinned and validated, with the client's
     /// control values checked against the chosen model.
-    pub(crate) async fn freezeSession(
+    pub(crate) async fn FreezeSession(
         &self,
-        caller: &Caller,
-        key: &str,
-        recipe: &VersionRef,
-        workspace: &str,
-        model: Option<&str>,
-        controls: Option<&ArmillaryCore::ModelControls::ControlValues>,
+        Caller: &Caller,
+        Key: &str,
+        Recipe: &VersionRef,
+        Workspace: &str,
+        Model: Option<&str>,
+        Controls: Option<&ArmillaryCore::ModelControls::ControlValues>,
     ) -> Result<(SessionSnapshot, Option<VersionRef>)> {
-        let current = self.store.familyHead(recipe).await?;
-        let recipe = match &current {
-            Some(head) => head,
-            None => recipe,
+        // Each configuration ID resolves to its newest revision once; the
+        // snapshot keeps the revisions so later Runs resolve with them.
+        let ((mut Snapshot, Model), Revisions) = ArmillaryStore::References::Resolving(
+            BTreeMap::new(),
+            self.ResolveSession(Caller, Key, Recipe, Workspace, Model, Controls),
+        )
+        .await?;
+        Snapshot.ConfigurationRevisions = Some(Revisions);
+        Ok((Snapshot, Model))
+    }
+    async fn ResolveSession(
+        &self,
+        Caller: &Caller,
+        Key: &str,
+        Recipe: &VersionRef,
+        Workspace: &str,
+        Model: Option<&str>,
+        Controls: Option<&ArmillaryCore::ModelControls::ControlValues>,
+    ) -> Result<(SessionSnapshot, Option<VersionRef>)> {
+        let Current = self.Store.FamilyHead(Recipe).await?;
+        let Recipe = match &Current {
+            Some(Head) => Head,
+            None => Recipe,
         };
-        caller.require(Resource::Recipes, &recipe.id, || {
-            Fault::new("recipe.notFound", "Agent Recipe does not exist")
-                .param("recipe", recipe.id.clone())
+        Caller.Require(Resource::Recipes, &Recipe.Id, || {
+            Fault::New("Recipe.NotFound", "Agent Recipe does not exist")
+                .Param("Recipe", Recipe.Id.clone())
         })?;
-        let folder = self.placed(caller, workspace).await?;
-        let values = BTreeMap::from([
-            ("sessionId".into(), key.to_string()),
-            ("workspaceId".into(), workspace.to_string()),
+        let Folder = self.Placed(Caller, Workspace).await?;
+        let Values = BTreeMap::from([
+            ("sessionId".into(), Key.to_string()),
+            ("workspaceId".into(), Workspace.to_string()),
         ]);
-        let mut snapshot = self.store.resolve(recipe, &values).await?;
-        if folder.is_some() {
-            self.reachMemory(caller, &snapshot)?;
+        let mut Snapshot = self.Store.Resolve(Recipe, &Values).await?;
+        if Folder.is_some() {
+            self.ReachMemory(Caller, &Snapshot)?;
         }
-        if snapshot.recipe.modelRoute.is_none()
-            || snapshot
-                .agentDefinitions
+        if Snapshot.Recipe.ModelRoute.is_none()
+            || Snapshot
+                .AgentDefinitions
                 .iter()
-                .flat_map(|definitions| definitions.values())
-                .any(|agent| agent.definition.modelRoute.is_none())
+                .flat_map(|Definitions| Definitions.values())
+                .any(|Agent| Agent.Definition.ModelRoute.is_none())
         {
-            return Err(Fault::new(
-                "gateway.modelRoute",
+            return Err(Fault::New(
+                "Gateway.ModelRoute",
                 "Select a configured route for the recipe and each delegated agent",
             ));
         }
-        let model = match model {
-            Some(model) => {
-                let route = self.selectableRoute(&snapshot.recipe, model).await?;
-                caller.require(Resource::Models, &route.id, || {
-                    Fault::new(
-                        "session.modelNotSelectable",
+        let Model = match Model {
+            Some(Model) => {
+                let Route = self.SelectableRoute(&Snapshot.Recipe, Model).await?;
+                Caller.Require(Resource::Models, &Route.Id, || {
+                    Fault::New(
+                        "Session.ModelNotSelectable",
                         "The Agent Recipe does not offer this model",
                     )
-                    .param("model", model)
+                    .Param("Model", Model)
                 })?;
-                Routes::choosePrimaryRoute(&mut snapshot, &route);
-                Some(route)
+                Routes::ChoosePrimaryRoute(&mut Snapshot, &Route);
+                Some(Route)
             }
             None => None,
         };
-        ArmillaryCore::MemoryCapture::validatePolicy(
-            &snapshot,
-            Some(workspace),
-            Some(&self.hostId),
+        ArmillaryCore::MemoryCapture::ValidatePolicy(
+            &Snapshot,
+            Some(Workspace),
+            Some(&self.HostId),
         )?;
-        for resolved in snapshot
-            .agentDefinitions
+        for Resolved in Snapshot
+            .AgentDefinitions
             .as_ref()
             .into_iter()
-            .flat_map(|entries| entries.values())
+            .flat_map(|Entries| Entries.values())
         {
-            let mut role = snapshot.clone();
-            ArmillaryCore::MemoryAccessRules::install(&mut role, resolved)?;
-            ArmillaryCore::MemoryCapture::validatePolicy(
-                &role,
-                Some(workspace),
-                Some(&self.hostId),
+            let mut Role = Snapshot.clone();
+            ArmillaryCore::MemoryAccessRules::Install(&mut Role, Resolved)?;
+            ArmillaryCore::MemoryCapture::ValidatePolicy(
+                &Role,
+                Some(Workspace),
+                Some(&self.HostId),
             )?;
         }
-        self.capabilities.pin(&mut snapshot).await?;
-        self.research.pin(&mut snapshot)?;
-        self.pinModelRoutes(&mut snapshot).await?;
-        self.store.pinModelSelectors(&mut snapshot, &values).await?;
-        self.tools.validateAccess(&snapshot, workspace)?;
-        for name in &snapshot.recipe.permissions.allowedTools {
-            self.tools.workers.authorizeFor(name, workspace)?;
+        self.Capabilities.Pin(&mut Snapshot).await?;
+        self.Research.Pin(&mut Snapshot)?;
+        self.PinModelRoutes(&mut Snapshot).await?;
+        self.Store.PinModelSelectors(&mut Snapshot, &Values).await?;
+        self.Tools.ValidateAccess(&Snapshot, Workspace)?;
+        for Name in &Snapshot.Recipe.Permissions.AllowedTools {
+            self.Tools.Workers.AuthorizeFor(Name, Workspace)?;
         }
-        self.pinPlace(&mut snapshot, workspace).await?;
-        self.validateSnapshot(&snapshot)?;
-        if let Some(controls) = controls {
-            self.validateClientControls(&snapshot, controls)?;
+        self.PinPlace(&mut Snapshot, Workspace).await?;
+        self.ValidateSnapshot(&Snapshot)?;
+        if let Some(Controls) = Controls {
+            self.ValidateClientControls(&Snapshot, Controls)?;
         }
-        Ok((snapshot, model))
+        Ok((Snapshot, Model))
     }
-    pub async fn startRun(
+    pub async fn StartRun(
         self: &Arc<Self>,
-        caller: &Caller,
-        session: &str,
-        key: &str,
-        request: RunRequest,
+        Caller: &Caller,
+        Session: &str,
+        Key: &str,
+        Request: RunRequest,
     ) -> Result<RunView> {
-        self.startRunFrom(caller, caller.actor(), session, key, request)
+        self.StartRunFrom(Caller, Caller.Actor(), Session, Key, Request)
             .await
     }
-    pub(crate) async fn startRunFrom(
+    pub(crate) async fn StartRunFrom(
         self: &Arc<Self>,
-        caller: &Caller,
-        actor: ExecutionActor,
-        session: &str,
-        key: &str,
-        request: RunRequest,
+        Caller: &Caller,
+        Actor: ExecutionActor,
+        Session: &str,
+        Key: &str,
+        Request: RunRequest,
     ) -> Result<RunView> {
-        self.reach(caller, session).await?;
-        if !caller.hasScope(&Scope::SessionsWrite) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        self.Reach(Caller, Session).await?;
+        if !Caller.HasScope(&Scope::SessionsWrite) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Starting a Run requires sessions:write",
             ));
         }
-        if request
-            .workflow
+        if Request
+            .Workflow
             .as_ref()
-            .is_some_and(|w| w.candidate.is_some())
+            .is_some_and(|W| W.Candidate.is_some())
             && ![
                 Scope::ConfigurationWrite,
                 Scope::SessionsRead,
                 Scope::SessionsWrite,
             ]
             .iter()
-            .all(|scope| caller.hasScope(scope))
+            .all(|Scope| Caller.HasScope(Scope))
         {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Trial execution requires configuration write and Session read/write scopes",
             ));
         }
-        if key.starts_with("queue:") {
-            return Err(Fault::new(
-                "idempotency.reserved",
+        if Key.starts_with("queue:") {
+            return Err(Fault::New(
+                "Idempotency.Reserved",
                 "This key prefix belongs to the input queue",
             ));
         }
         // Admission retains frozen snapshots across awaits. Keep this future off
         // the caller's stack when an embedded Host runs on a default-size thread.
-        Box::pin(self.startSelected(caller, actor, session, key, request, None)).await
+        Box::pin(self.StartSelected(Caller, Actor, Session, Key, Request, None)).await
     }
-    pub(crate) async fn startSelected(
+    pub(crate) async fn StartSelected(
         self: &Arc<Self>,
-        caller: &Caller,
-        actor: ExecutionActor,
-        session: &str,
-        key: &str,
-        request: RunRequest,
-        inputs: Option<Vec<SessionInput>>,
+        Caller: &Caller,
+        Actor: ExecutionActor,
+        Session: &str,
+        Key: &str,
+        Request: RunRequest,
+        Inputs: Option<Vec<SessionInput>>,
     ) -> Result<RunView> {
-        let _command = self.sessions.lock(session).await;
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Server is shutting down"));
+        let _Command = self.Sessions.Lock(Session).await;
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Server is shutting down"));
         }
-        Api::validateRun(&request)?;
-        let view = self.store.session(session).await?;
-        if let Some(run) = self.store.lookupRun(session, key, &request).await? {
-            return Ok(run);
+        Api::ValidateRun(&Request)?;
+        let View = self.Store.Session(Session).await?;
+        if let Some(Run) = self.Store.LookupRun(Session, Key, &Request).await? {
+            return Ok(Run);
         }
-        if view.lifetime == SessionLifetime::Run {
-            return Err(Fault::new(
-                "session.singleRun",
+        if View.Lifetime == SessionLifetime::Run {
+            return Err(Fault::New(
+                "Session.SingleRun",
                 "A Session created for one Run accepts no further Runs",
             ));
         }
-        let mut refreshed = if let Some(head) = self.store.familyHead(&view.recipe).await? {
+        let mut Refreshed = if let Some(Head) = self.Store.FamilyHead(&View.Recipe).await? {
             Some(
-                self.freezeSession(
-                    caller,
-                    session,
-                    &head,
-                    &view.workspaceId,
-                    view.model.as_ref().map(|m| m.id.as_str()),
-                    view.controls.as_ref(),
+                self.FreezeSession(
+                    Caller,
+                    Session,
+                    &Head,
+                    &View.WorkspaceId,
+                    View.Model.as_ref().map(|M| M.Id.as_str()),
+                    View.Controls.as_ref(),
                 )
                 .await?,
             )
         } else {
             None
         };
-        let pinned = self.store.sessionSnapshot(session).await?;
-        let snapshot = match &mut refreshed {
-            Some((snapshot, _)) => {
-                if snapshot.workspaceFingerprint != pinned.workspaceFingerprint {
-                    return Err(Fault::new(
-                        "snapshot.mismatch",
+        let Pinned = self.Store.SessionSnapshot(Session).await?;
+        let Snapshot = match &mut Refreshed {
+            Some((Snapshot, _)) => {
+                if Snapshot.WorkspaceFingerprint != Pinned.WorkspaceFingerprint {
+                    return Err(Fault::New(
+                        "Snapshot.Mismatch",
                         "Workspace identity changed",
                     ));
                 }
-                snapshot.lineage.clone_from(&pinned.lineage);
-                &*snapshot
+                Snapshot.Lineage.clone_from(&Pinned.Lineage);
+                &*Snapshot
             }
             None => {
                 // A dependency that states why it refuses the pinned snapshot
                 // says more than the comparison below.
-                self.validateSnapshot(&pinned)?;
-                self.checkFrozenSession(session, &view, &pinned).await?;
-                &pinned
+                self.ValidateSnapshot(&Pinned)?;
+                self.CheckFrozenSession(Session, &View, &Pinned).await?;
+                &Pinned
             }
         };
-        self.validateSnapshot(snapshot)?;
-        if let Some(controls) = &request.controls {
-            self.validateClientControls(snapshot, controls)?;
+        self.ValidateSnapshot(Snapshot)?;
+        if let Some(Controls) = &Request.Controls {
+            self.ValidateClientControls(Snapshot, Controls)?;
         }
-        self.tools.validateAccess(snapshot, &view.workspaceId)?;
-        ArmillaryCore::MemoryCapture::validatePolicy(
-            snapshot,
-            Some(&view.workspaceId),
-            Some(&self.hostId),
+        self.Tools.ValidateAccess(Snapshot, &View.WorkspaceId)?;
+        ArmillaryCore::MemoryCapture::ValidatePolicy(
+            Snapshot,
+            Some(&View.WorkspaceId),
+            Some(&self.HostId),
         )?;
-        if request.compaction.is_some() && snapshot.recipe.compaction.is_none() {
-            return Err(Fault::new(
-                "compaction.disabled",
+        if Request.Compaction.is_some() && Snapshot.Recipe.Compaction.is_none() {
+            return Err(Fault::New(
+                "Compaction.Disabled",
                 "Session has no compaction policy",
             ));
         }
         // Serialize admission with buffer receive/revoke. No accepted reference
         // can race ahead of the corresponding in-memory payload insertion.
-        let mut contributions = self.memoryContributions.lock().await;
-        crate::MemoryFederation::prune(&mut contributions);
-        for grant in self.store.pendingMemoryContributions(session, key).await? {
-            if grant.definition.disconnect == "error"
-                && !contributions.get(&grant.id).is_some_and(|contribution| {
-                    grant.latestReceipt.as_ref().is_some_and(|receipt| {
-                        receipt.state == "ready"
-                            && contribution.receipt.packetDigest == receipt.packetDigest
+        let mut Contributions = self.MemoryContributions.lock().await;
+        crate::MemoryFederation::Prune(&mut Contributions);
+        for Grant in self.Store.PendingMemoryContributions(Session, Key).await? {
+            if Grant.Definition.Disconnect == "Error"
+                && !Contributions.get(&Grant.Id).is_some_and(|Contribution| {
+                    Grant.LatestReceipt.as_ref().is_some_and(|Receipt| {
+                        Receipt.State == "Ready"
+                            && Contribution.Receipt.PacketDigest == Receipt.PacketDigest
                     })
                 })
             {
-                return Err(Fault::new(
-                    "memory.contributionUnavailable",
+                return Err(Fault::New(
+                    "Memory.ContributionUnavailable",
                     "Required transient contribution is not buffered",
                 ));
             }
         }
-        let trial = self.workflowTrial(snapshot, request.workflow.as_ref())?;
-        if let Some(selector) = &request.workflow
-            && let Some(digest) = &selector.confirmationDigest
+        let Trial = self.WorkflowTrial(Snapshot, Request.Workflow.as_ref())?;
+        if let Some(Selector) = &Request.Workflow
+            && let Some(Digest) = &Selector.ConfirmationDigest
         {
-            let preview = self.workflowPreview(session, &view, trial.as_ref(), selector)?;
-            ArmillaryCore::Engine::checkWorkflowConfirmation(digest, &preview.confirmationDigest)?;
+            let Preview = self.WorkflowPreview(Session, &View, Trial.as_ref(), Selector)?;
+            ArmillaryCore::Engine::CheckWorkflowConfirmation(Digest, &Preview.ConfirmationDigest)?;
         }
-        let (run, accepted) = self
-            .store
-            .acceptRunSelected(
-                session,
-                key,
-                &request,
+        let (Run, Accepted) = self
+            .Store
+            .AcceptRunSelected(
+                Session,
+                Key,
+                &Request,
                 ArmillaryStore::RunAdmission {
-                    actor: Some(&actor),
-                    caller: Some(caller),
-                    inputs: inputs.as_deref(),
-                    trial: match trial {
-                        std::borrow::Cow::Owned(candidate) => Some(candidate),
+                    Actor: Some(&Actor),
+                    Caller: Some(Caller),
+                    Inputs: Inputs.as_deref(),
+                    Trial: match Trial {
+                        std::borrow::Cow::Owned(Candidate) => Some(Candidate),
                         std::borrow::Cow::Borrowed(_) => None,
                     },
-                    refreshed: refreshed.as_ref().map(|(s, m)| (s, m.as_ref())),
+                    Refreshed: Refreshed.as_ref().map(|(S, M)| (S, M.as_ref())),
                 },
             )
             .await?;
-        if !accepted {
-            return Ok(run);
+        if !Accepted {
+            return Ok(Run);
         }
-        let layers = self
-            .compactionLayers(
-                session,
-                crate::CompactionPreferences::clientPin(request.compactionWindow.as_ref()),
+        let Layers = self
+            .CompactionLayers(
+                Session,
+                crate::CompactionPreferences::ClientPin(Request.CompactionWindow.as_ref()),
             )
             .await?;
-        self.store.setRunCompactionWindow(&run.id, &layers).await?;
-        let snapshot = self.store.runSnapshot(&run.id).await?;
-        for reference in snapshot.sourceMemoryContributions.iter().flatten() {
-            if let Some(buffer) = contributions.get_mut(&reference.grantId) {
-                buffer.run = Some(run.id.clone());
+        self.Store.SetRunCompactionWindow(&Run.Id, &Layers).await?;
+        let Snapshot = self.Store.RunSnapshot(&Run.Id).await?;
+        for Reference in Snapshot.SourceMemoryContributions.iter().flatten() {
+            if let Some(Buffer) = Contributions.get_mut(&Reference.GrantId) {
+                Buffer.Run = Some(Run.Id.clone());
             }
         }
-        drop(contributions);
-        self.spawnRun(session, &run, request, snapshot, &view).await;
-        Ok(run)
+        drop(Contributions);
+        self.SpawnRun(Session, &Run, Request, Snapshot, &View).await;
+        Ok(Run)
     }
-    pub(super) async fn checkFrozenSession(
+    /// Resolves a Session's recipe again with the revisions its snapshot used,
+    /// as the snapshot was made.
+    pub(crate) async fn Reresolve(
         &self,
-        session: &str,
-        view: &SessionView,
-        snapshot: &SessionSnapshot,
+        View: &SessionView,
+        Snapshot: &SessionSnapshot,
+        Values: &BTreeMap<String, String>,
+    ) -> Result<SessionSnapshot> {
+        // A snapshot frozen before configurations referenced each other by ID
+        // holds no revision table; its IDs resolve to the newest revisions.
+        let Pinned = match &Snapshot.ConfigurationRevisions {
+            Some(Revisions) => Revisions.clone(),
+            None => BTreeMap::new(),
+        };
+        let (mut Resolved, _) = ArmillaryStore::References::Resolving(Pinned, async {
+            let mut Resolved = self.Store.Resolve(&View.Recipe, Values).await?;
+            if let Some(Route) = &View.Model {
+                Routes::ChoosePrimaryRoute(&mut Resolved, Route);
+            }
+            self.Capabilities.Pin(&mut Resolved).await?;
+            self.Research.Pin(&mut Resolved)?;
+            // Keep immutable policy revisions; current disable/revocation is checked
+            // at admission. A new policy revision does not rewrite an old Session.
+            self.RestoreModelRoutes(Snapshot, &mut Resolved).await?;
+            // Regenerate every definition and compare the complete resolved snapshot.
+            self.PinPlace(&mut Resolved, &View.WorkspaceId).await?;
+            Ok(Resolved)
+        })
+        .await?;
+        Resolved
+            .ConfigurationRevisions
+            .clone_from(&Snapshot.ConfigurationRevisions);
+        Ok(Resolved)
+    }
+    pub(super) async fn CheckFrozenSession(
+        &self,
+        Session: &str,
+        View: &SessionView,
+        Snapshot: &SessionSnapshot,
     ) -> Result<()> {
         // Required revisions must still exist and agree with the pinned snapshot.
-        let values = BTreeMap::from([
-            ("sessionId".into(), session.to_string()),
-            ("workspaceId".into(), view.workspaceId.clone()),
+        let Values = BTreeMap::from([
+            ("sessionId".into(), Session.to_string()),
+            ("workspaceId".into(), View.WorkspaceId.clone()),
         ]);
-        let mut resolved = self.store.resolve(&view.recipe, &values).await?;
-        if let Some(route) = &view.model {
-            Routes::choosePrimaryRoute(&mut resolved, route);
-        }
-        self.capabilities.pin(&mut resolved).await?;
-        self.research.pin(&mut resolved)?;
-        // Keep immutable policy revisions; current disable/revocation is checked
-        // at admission. A new policy revision does not rewrite an old Session.
-        self.restoreModelRoutes(snapshot, &mut resolved).await?;
-        // Regenerate every definition and compare the complete resolved snapshot.
-        self.pinPlace(&mut resolved, &view.workspaceId).await?;
+        let mut Resolved = self.Reresolve(View, Snapshot, &Values).await?;
         // The store records branch ancestry at creation; resolving a recipe only
         // regenerates configuration, which has no knowledge of conversation history.
-        resolved.lineage.clone_from(&snapshot.lineage);
-        if &resolved != snapshot {
-            return Err(Fault::new(
-                "snapshot.mismatch",
+        Resolved.Lineage.clone_from(&Snapshot.Lineage);
+        if &Resolved != Snapshot {
+            return Err(Fault::New(
+                "Snapshot.Mismatch",
                 "Pinned configuration or prompt dependency has changed",
             ));
         }
         Ok(())
     }
-    pub(crate) async fn spawnRun(
+    pub(crate) async fn SpawnRun(
         self: &Arc<Self>,
-        session: &str,
-        run: &RunView,
-        request: RunRequest,
-        snapshot: SessionSnapshot,
-        view: &SessionView,
+        Session: &str,
+        Run: &RunView,
+        Request: RunRequest,
+        Snapshot: SessionSnapshot,
+        View: &SessionView,
     ) {
-        let sessionControls =
-            crate::SessionConfiguration::sessionControls(view.controls.as_ref(), run.settings.as_ref());
-        let controls = ArmillaryCore::ModelControls::effective(
-            snapshot.recipe.pinnedControls.as_ref(),
-            request.controls.as_ref(),
-            Some(&sessionControls),
+        let SessionControls = crate::SessionConfiguration::SessionControls(
+            View.Controls.as_ref(),
+            Run.Settings.as_ref(),
         );
-        let mut snapshot = snapshot;
-        if view.anonymous == Some(true) {
-            crate::AnonymousSessions::restrict(&mut snapshot);
+        let Controls = ArmillaryCore::ModelControls::Effective(
+            Snapshot.Recipe.PinnedControls.as_ref(),
+            Request.Controls.as_ref(),
+            Some(&SessionControls),
+        );
+        let mut Snapshot = Snapshot;
+        if View.Anonymous == Some(true) {
+            crate::AnonymousSessions::Restrict(&mut Snapshot);
         }
         // Compaction Runs summarize with their own prompt.
-        if request.compaction.is_none() {
-            crate::SessionConfiguration::applyInstructions(&mut snapshot, run.settings.as_ref());
+        if Request.Compaction.is_none() {
+            crate::SessionConfiguration::ApplyInstructions(&mut Snapshot, Run.Settings.as_ref());
         }
-        let control = Arc::new(Control::default());
-        if matches!(view.state, SessionState::Paused | SessionState::Pausing) {
-            control.pause();
+        let Control = Arc::new(Control::default());
+        if matches!(View.State, SessionState::Paused | SessionState::Pausing) {
+            Control.Pause();
         }
-        self.controls
+        self.Controls
             .lock()
             .await
-            .insert(run.id.clone(), (session.into(), control.clone()));
-        let context = SessionContext {
-            worktreeId: view.worktree.as_ref().map(|worktree| worktree.id.clone()),
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            modelControls: Some(controls),
-            sessionId: session.into(),
-            runId: run.id.clone(),
-            workspaceId: view.workspaceId.clone(),
-            snapshot,
-            control,
+            .insert(Run.Id.clone(), (Session.into(), Control.clone()));
+        let Context = SessionContext {
+            WorktreeId: View.Worktree.as_ref().map(|Worktree| Worktree.Id.clone()),
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            ModelControls: Some(Controls),
+            SessionId: Session.into(),
+            RunId: Run.Id.clone(),
+            WorkspaceId: View.WorkspaceId.clone(),
+            Snapshot,
+            Control,
         };
-        let worker = self.clone();
-        let runId = run.id.clone();
-        let sessionId = session.to_string();
-        let work = async move {
-            let mut context = context;
-            if request.compaction.is_none() {
-                crate::Dialogue::describe(&worker.store, &mut context).await;
+        let Worker = self.clone();
+        let RunId = Run.Id.clone();
+        let SessionId = Session.to_string();
+        let Work = async move {
+            let mut Context = Context;
+            if Request.Compaction.is_none() {
+                crate::Dialogue::Describe(&Worker.Store, &mut Context).await;
             }
-            if request.compaction.is_none()
-                && let Err(error) = worker.describePlace(&mut context.snapshot).await
+            if Request.Compaction.is_none()
+                && let Err(Error) = Worker.DescribePlace(&mut Context.Snapshot).await
             {
-                eprintln!("Run {}: {}", context.runId, error.code);
+                eprintln!("Run {}: {}", Context.RunId, Error.Code);
             }
-            let journal = worker.store.journal(&context.sessionId, &context.runId);
-            if let Some(compaction) = &request.compaction {
-                worker
-                    .runtime
-                    .runCompaction(context, journal, compaction)
+            let Journal = Worker.Store.Journal(&Context.SessionId, &Context.RunId);
+            if let Some(Compaction) = &Request.Compaction {
+                Worker
+                    .Runtime
+                    .RunCompaction(Context, Journal, Compaction)
                     .await
-            } else if let Some(workflow) = &request.workflow {
-                worker.runtime.runWorkflow(context, journal, workflow).await
+            } else if let Some(Workflow) = &Request.Workflow {
+                Worker.Runtime.RunWorkflow(Context, Journal, Workflow).await
             } else {
-                worker.runtime.run(context, journal).await
+                Worker.Runtime.Run(Context, Journal).await
             }
         };
-        let service = self.clone();
-        crate::Supervision::supervise(&self.tasks, work, move |exit| async move {
-            service.settleRun(&sessionId, &runId, exit).await;
-            service.scheduleIdleCompaction(sessionId, runId);
+        let Service = self.clone();
+        crate::Supervision::Supervise(&self.Tasks, Work, move |Exit| async move {
+            Service.SettleRun(&SessionId, &RunId, Exit).await;
+            Service.ScheduleIdleCompaction(SessionId, RunId);
         });
     }
     /// The Run task has ended, however it ended. The engine records its own
     /// terminal state; an abnormal exit is recorded here before ownership is
     /// released, so the Session never keeps a Run nobody executes.
-    async fn settleRun(&self, sessionId: &str, runId: &str, exit: Result<Result<()>>) {
-        match exit {
+    async fn SettleRun(&self, SessionId: &str, RunId: &str, Exit: Result<Result<()>>) {
+        match Exit {
             Ok(Ok(())) => {}
-            Ok(Err(error)) => eprintln!("Run {runId} ended: {}", error.code),
-            Err(fault) => {
-                eprintln!("Run {runId} ended: {}", fault.code);
-                if let Err(error) = self
-                    .store
-                    .journal(sessionId, runId)
-                    .transition(RunState::Failed, Some(&fault))
+            Ok(Err(Error)) => eprintln!("Run {RunId} ended: {}", Error.Code),
+            Err(Fault) => {
+                eprintln!("Run {RunId} ended: {}", Fault.Code);
+                if let Err(Error) = self
+                    .Store
+                    .Journal(SessionId, RunId)
+                    .Transition(RunState::Failed, Some(&Fault))
                     .await
                 {
-                    eprintln!("Run {runId} could not be settled: {}", error.code);
+                    eprintln!("Run {RunId} could not be settled: {}", Error.Code);
                 }
             }
         }
-        if !self.shutdown.is_cancelled()
+        if !self.Shutdown.is_cancelled()
             && self
-                .store
-                .run(runId)
+                .Store
+                .Run(RunId)
                 .await
-                .is_ok_and(|run| run.state != RunState::Completed)
-            && let Ok(ids) = self.store.stopOriginAgents(sessionId, "run", runId).await
+                .is_ok_and(|Run| Run.State != RunState::Completed)
+            && let Ok(Ids) = self.Store.StopOriginAgents(SessionId, "Run", RunId).await
         {
-            crate::Supervision::settled(
+            crate::Supervision::Settled(
                 "Stopping Agents of an ended Run",
-                self.stopAgentIds(sessionId, &ids).await,
+                self.StopAgentIds(SessionId, &Ids).await,
             );
         }
-        if !self.shutdown.is_cancelled()
-            && let Some(jobs) = &self.tools.jobs
+        if !self.Shutdown.is_cancelled()
+            && let Some(Jobs) = &self.Tools.Jobs
             && self
-                .store
-                .run(runId)
+                .Store
+                .Run(RunId)
                 .await
-                .is_ok_and(|run| run.state != RunState::Completed)
+                .is_ok_and(|Run| Run.State != RunState::Completed)
         {
-            crate::Supervision::settled(
+            crate::Supervision::Settled(
                 "Cancelling Jobs of an ended Run",
-                jobs.cancelOwned(None, Some(runId)).await,
+                Jobs.CancelOwned(None, Some(RunId)).await,
             );
         }
         {
-            let mut buffers = self.memoryContributions.lock().await;
-            crate::Supervision::settled(
+            let mut Buffers = self.MemoryContributions.lock().await;
+            crate::Supervision::Settled(
                 "Finishing memory contributions",
-                self.store.finishMemoryContributions(runId).await,
+                self.Store.FinishMemoryContributions(RunId).await,
             );
-            buffers.retain(|_, buffer| buffer.run.as_deref() != Some(runId));
+            Buffers.retain(|_, Buffer| Buffer.Run.as_deref() != Some(RunId));
         }
-        crate::Supervision::settled(
+        crate::Supervision::Settled(
             "Settling the Session",
-            self.store.settleSession(sessionId).await,
+            self.Store.SettleSession(SessionId).await,
         );
-        self.controls.lock().await.remove(runId);
-        if !self.shutdown.is_cancelled() {
-            crate::Supervision::settled(
+        self.Controls.lock().await.remove(RunId);
+        if !self.Shutdown.is_cancelled() {
+            crate::Supervision::Settled(
                 "Closing a one-shot Session",
-                self.closeEndedRunSession(sessionId, runId).await,
+                self.CloseEndedRunSession(SessionId, RunId).await,
             );
         }
         // The Session no longer has a Run in flight: its queue may be served,
         // and a recovery refused while the worker was alive may proceed.
-        self.inputWake.notify_one();
-        self.recoveryWake.notify_one();
+        self.InputWake.notify_one();
+        self.RecoveryWake.notify_one();
     }
     /// A subscription to one Session's record. It completes when an event was
     /// appended to the Session or its state changed after the subscription was
@@ -775,41 +819,41 @@ impl Host {
     /// owner and the stored size are verified here. The content is not read,
     /// so the caller must hash what it reads and abort its transfer when the
     /// digest differs from the returned `sha256`.
-    pub async fn openArtifact(
+    pub async fn OpenArtifact(
         &self,
-        caller: &Caller,
-        session: &str,
-        id: &str,
+        Caller: &Caller,
+        Session: &str,
+        Id: &str,
     ) -> Result<(ArtifactRef, tokio::fs::File)> {
-        self.reach(caller, session).await?;
-        self.store.openArtifact(session, id).await
+        self.Reach(Caller, Session).await?;
+        self.Store.OpenArtifact(Session, Id).await
     }
-    pub async fn eventsChanged(&self, caller: &Caller, session: &str) -> Result<Subscription> {
-        self.reach(caller, session).await?;
-        self.store.subscribe(Topic::Session(session.into())).await
+    pub async fn EventsChanged(&self, Caller: &Caller, Session: &str) -> Result<Subscription> {
+        self.Reach(Caller, Session).await?;
+        self.Store.Subscribe(Topic::Session(Session.into())).await
     }
     /// A Session that lives for one Run closes when that Run is completed,
     /// failed or cancelled and nothing in it awaits a decision.
-    async fn closeEndedRunSession(&self, sessionId: &str, runId: &str) -> Result<()> {
-        let view = self.store.session(sessionId).await?;
-        let run = self.store.run(runId).await?;
-        let ended = matches!(
-            run.state,
+    async fn CloseEndedRunSession(&self, SessionId: &str, RunId: &str) -> Result<()> {
+        let View = self.Store.Session(SessionId).await?;
+        let Run = self.Store.Run(RunId).await?;
+        let Ended = matches!(
+            Run.State,
             RunState::Completed | RunState::Failed | RunState::Cancelled
         );
-        if view.lifetime != SessionLifetime::Run
-            || view.state != SessionState::Active
-            || !ended
-            || self.store.sessionAwaitsDecision(sessionId).await?
+        if View.Lifetime != SessionLifetime::Run
+            || View.State != SessionState::Active
+            || !Ended
+            || self.Store.SessionAwaitsDecision(SessionId).await?
         {
             return Ok(());
         }
-        ArmillaryStore::withCommandActor(
+        ArmillaryStore::WithCommandActor(
             ExecutionActor::Host(HostActor {
-                kind: "host".into(),
-                task: "runSessionClose".into(),
+                Kind: "Host".into(),
+                Task: "runSessionClose".into(),
             }),
-            self.applyLifecycle(sessionId, "close"),
+            self.ApplyLifecycle(SessionId, "close"),
         )
         .await
         .map(|_| ())
@@ -818,297 +862,301 @@ impl Host {
     /// and accepts the Run in the same transaction. The Session key derives
     /// from the caller's scope and idempotency key, so a repeated request
     /// returns the original Run.
-    pub async fn runRecipe(
+    pub async fn RunRecipe(
         self: &Arc<Self>,
-        caller: &Caller,
-        recipe: &str,
-        key: &str,
-        request: RecipeRunRequest,
+        Caller: &Caller,
+        Recipe: &str,
+        Key: &str,
+        Request: RecipeRunRequest,
     ) -> Result<RecipeRunView> {
-        Api::validateRecipeRun(&request)?;
-        if request
-            .run
-            .workflow
+        Api::ValidateRecipeRun(&Request)?;
+        if Request
+            .Run
+            .Workflow
             .as_ref()
-            .is_some_and(|w| w.confirmationDigest.is_some())
+            .is_some_and(|W| W.ConfirmationDigest.is_some())
         {
-            return Err(Fault::new(
-                "workflow.confirmationChanged",
+            return Err(Fault::New(
+                "Workflow.ConfirmationChanged",
                 "Workflow confirmation requires a preview on an existing Session",
             ));
         }
-        if request
-            .run
-            .workflow
+        if Request
+            .Run
+            .Workflow
             .as_ref()
-            .is_some_and(|w| w.candidate.is_some())
+            .is_some_and(|W| W.Candidate.is_some())
         {
-            return Err(Fault::new(
-                "workflow.trialContext",
+            return Err(Fault::New(
+                "Workflow.TrialContext",
                 "Select an existing Session to run a candidate",
             ));
         }
-        let session = format!(
+        let Session = format!(
             "once-{}",
-            &ArmillaryCore::StableJson::digest(&json!([caller.owner(), key]))[..32]
+            &ArmillaryCore::StableJson::Digest(&json!([Caller.Owner(), Key]))[..32]
         );
-        let _command = self.sessions.lock(&session).await;
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Server is shutting down"));
+        let _Command = self.Sessions.Lock(&Session).await;
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Server is shutting down"));
         }
-        let (recipe, _) = self.store.recipeNames(recipe).await?;
-        caller.require(Resource::Recipes, recipe, || {
-            Fault::new("recipe.notFound", "Recipe is unavailable")
+        let (Recipe, _) = self.Store.RecipeNames(Recipe).await?;
+        Caller.Require(Resource::Recipes, Recipe, || {
+            Fault::New("Recipe.NotFound", "Recipe is unavailable")
         })?;
-        if let Some(run) = self.store.lookupRun(&session, key, &request.run).await? {
-            let view = self.reach(caller, &session).await?;
-            if view.recipe.id != recipe
-                || view.workspaceId != request.workspaceId
-                || view.controls != request.controls
-                || view.model.as_ref().map(|model| &model.id) != request.model.as_ref()
-                || view.worktree.is_some() != request.worktree.is_some()
-                || request
-                    .worktree
+        if let Some(Run) = self.Store.LookupRun(&Session, Key, &Request.Run).await? {
+            let View = self.Reach(Caller, &Session).await?;
+            if View.Recipe.Id != Recipe
+                || View.WorkspaceId != Request.WorkspaceId
+                || View.Controls != Request.Controls
+                || View.Model.as_ref().map(|Model| &Model.Id) != Request.Model.as_ref()
+                || View.Worktree.is_some() != Request.Worktree.is_some()
+                || Request
+                    .Worktree
                     .as_ref()
-                    .and_then(|w| w.name.as_ref())
-                    .is_some_and(|name| view.worktree.as_ref().is_none_or(|w| &w.name != name))
+                    .and_then(|W| W.Name.as_ref())
+                    .is_some_and(|Name| View.Worktree.as_ref().is_none_or(|W| &W.Name != Name))
             {
-                return Err(Fault::new(
-                    "idempotency.conflict",
+                return Err(Fault::New(
+                    "Idempotency.Conflict",
                     "Key was used for different session settings",
                 ));
             }
             return Ok(RecipeRunView {
-                sessionId: session,
-                run,
+                SessionId: Session,
+                Run,
             });
         }
-        let reference = self
-            .store
-            .latestConfig("recipes", recipe)
+        let Reference = self
+            .Store
+            .LatestConfig("Recipes", Recipe)
             .await
-            .map_err(|error| unavailableRecipe(error, recipe))?;
-        let (snapshot, model) = self
-            .freezeSession(
-                caller,
-                &session,
-                &reference,
-                &request.workspaceId,
-                request.model.as_deref(),
-                request.controls.as_ref(),
+            .map_err(|Error| UnavailableRecipe(Error, Recipe))?;
+        let (Snapshot, Model) = self
+            .FreezeSession(
+                Caller,
+                &Session,
+                &Reference,
+                &Request.WorkspaceId,
+                Request.Model.as_deref(),
+                Request.Controls.as_ref(),
             )
             .await?;
-        if let Some(controls) = &request.run.controls {
-            self.validateClientControls(&snapshot, controls)?;
+        if let Some(Controls) = &Request.Run.Controls {
+            self.ValidateClientControls(&Snapshot, Controls)?;
         }
         // A repeated request finds its Session and takes no second worktree.
-        let worktreeId = match &request.worktree {
-            Some(worktree) if !self.store.sessionExists(&session).await? => Some(
-                self.sessionWorktree(&request.workspaceId, &session, worktree)
+        let WorktreeId = match &Request.Worktree {
+            Some(Worktree) if !self.Store.SessionExists(&Session).await? => Some(
+                self.SessionWorktree(&Request.WorkspaceId, &Session, Worktree)
                     .await?,
             ),
             _ => None,
         };
-        let terms = ArmillaryStore::SessionTerms {
-            lifetime: SessionLifetime::Run,
-            model,
-            controls: request.controls.clone(),
-            principalId: caller.principalId().map(Into::into),
-            worktreeId: worktreeId.clone(),
-            anonymous: false,
+        let Terms = ArmillaryStore::SessionTerms {
+            Lifetime: SessionLifetime::Run,
+            Model,
+            Controls: Request.Controls.clone(),
+            PrincipalId: Caller.PrincipalId().map(Into::into),
+            WorktreeId: WorktreeId.clone(),
+            Anonymous: false,
         };
-        let accepted = self
-            .store
-            .acceptRunSession(
-                &session,
-                &request.workspaceId,
-                &snapshot,
-                &terms,
-                caller,
-                key,
-                &request.run,
+        let Accepted = self
+            .Store
+            .AcceptRunSession(
+                &Session,
+                &Request.WorkspaceId,
+                &Snapshot,
+                &Terms,
+                Caller,
+                Key,
+                &Request.Run,
             )
             .await;
-        if let (Err(error), Some(worktree)) = (&accepted, &worktreeId) {
-            self.abandonWorktree(worktree, error).await;
+        if let (Err(Error), Some(Worktree)) = (&Accepted, &WorktreeId) {
+            self.AbandonWorktree(Worktree, Error).await;
         }
-        let (run, accepted) = accepted?;
-        if accepted {
-            let view = self.store.session(&session).await?;
-            let layers = self
-                .compactionLayers(
-                    &session,
-                    crate::CompactionPreferences::clientPin(request.run.compactionWindow.as_ref()),
+        let (Run, Accepted) = Accepted?;
+        if Accepted {
+            let View = self.Store.Session(&Session).await?;
+            let Layers = self
+                .CompactionLayers(
+                    &Session,
+                    crate::CompactionPreferences::ClientPin(Request.Run.CompactionWindow.as_ref()),
                 )
                 .await?;
-            self.store.setRunCompactionWindow(&run.id, &layers).await?;
-            let frozen = self.store.runSnapshot(&run.id).await?;
-            self.spawnRun(&session, &run, request.run, frozen, &view)
+            self.Store.SetRunCompactionWindow(&Run.Id, &Layers).await?;
+            let Frozen = self.Store.RunSnapshot(&Run.Id).await?;
+            self.SpawnRun(&Session, &Run, Request.Run, Frozen, &View)
                 .await;
         }
         Ok(RecipeRunView {
-            sessionId: session,
-            run,
+            SessionId: Session,
+            Run,
         })
     }
-    pub async fn lifecycle(&self, caller: &Caller, key: &str, action: &str) -> Result<SessionView> {
-        self.reach(caller, key).await?;
-        ArmillaryStore::withCommandActor(caller.actor(), self.applyLifecycle(key, action)).await
+    pub async fn Lifecycle(&self, Caller: &Caller, Key: &str, Action: &str) -> Result<SessionView> {
+        self.Reach(Caller, Key).await?;
+        ArmillaryStore::WithCommandActor(Caller.Actor(), self.ApplyLifecycle(Key, Action)).await
     }
-    async fn applyLifecycle(&self, key: &str, action: &str) -> Result<SessionView> {
-        let command = self.sessions.lock(key).await;
-        let before = self.store.session(key).await?.state;
-        let active = {
-            let controls = self.controls.lock().await;
-            let agentControls = self.agentControls.lock().await;
-            let mut active: Vec<_> = controls
+    async fn ApplyLifecycle(&self, Key: &str, Action: &str) -> Result<SessionView> {
+        let Command = self.Sessions.Lock(Key).await;
+        let Before = self.Store.Session(Key).await?.State;
+        let Active = {
+            let Controls = self.Controls.lock().await;
+            let AgentControls = self.AgentControls.lock().await;
+            let mut Active: Vec<_> = Controls
                 .values()
-                .filter(|(session, _)| session == key)
-                .map(|(_, control)| control.clone())
+                .filter(|(Session, _)| Session == Key)
+                .map(|(_, Control)| Control.clone())
                 .collect();
-            active.extend(
-                agentControls
+            Active.extend(
+                AgentControls
                     .values()
-                    .filter(|entry| entry.session == key)
-                    .map(|entry| entry.control.clone()),
+                    .filter(|Entry| Entry.Session == Key)
+                    .map(|Entry| Entry.Control.clone()),
             );
-            active
+            Active
         };
-        let event = match action {
+        let Event = match Action {
             "pause" => {
-                self.store
-                    .setSessionState(
-                        key,
-                        if active.is_empty() {
+                self.Store
+                    .SetSessionState(
+                        Key,
+                        if Active.is_empty() {
                             SessionState::Paused
                         } else {
                             SessionState::Pausing
                         },
                     )
                     .await?;
-                for control in active {
-                    control.pause();
+                for Control in Active {
+                    Control.Pause();
                 }
                 HookEvent::SessionPause
             }
             "resume" => {
-                self.store.blockInputs(key, None).await?;
-                self.store
-                    .setSessionState(key, SessionState::Active)
+                self.Store.BlockInputs(Key, None).await?;
+                self.Store
+                    .SetSessionState(Key, SessionState::Active)
                     .await?;
-                let replace = self
-                    .store
-                    .inputs(key)
+                let Replace = self
+                    .Store
+                    .Inputs(Key)
                     .await?
-                    .pending
+                    .Pending
                     .iter()
-                    .any(|input| input.request.priority == InputPriority::Now);
-                if replace {
-                    self.store.requestSessionRunCancel(key).await?;
+                    .any(|Input| Input.Request.Priority == InputPriority::Now);
+                if Replace {
+                    self.Store.RequestSessionRunCancel(Key).await?;
                 }
-                for control in active {
-                    if replace {
-                        control.cancel.cancel();
+                for Control in Active {
+                    if Replace {
+                        Control.Cancel.cancel();
                     } else {
-                        control.resume();
+                        Control.Resume();
                     }
                 }
                 // Queued inputs and executions of this Session are schedulable again.
-                self.inputWake.notify_one();
-                self.agentWake.notify_one();
-                self.recoveryWake.notify_one();
+                self.InputWake.notify_one();
+                self.AgentWake.notify_one();
+                self.RecoveryWake.notify_one();
                 HookEvent::SessionResume
             }
             "close" => {
-                self.memoryContributions
+                self.MemoryContributions
                     .lock()
                     .await
-                    .retain(|_, entry| entry.session != key);
-                self.store
-                    .setSessionState(key, SessionState::Closing)
+                    .retain(|_, Entry| Entry.Session != Key);
+                self.Store
+                    .SetSessionState(Key, SessionState::Closing)
                     .await?;
-                let ids = self.store.stopSessionAgents(key).await?;
-                self.stopAgentIds(key, &ids).await?;
-                if let Some(jobs) = &self.tools.jobs {
-                    jobs.cancelOwned(Some(key), None).await?;
+                let Ids = self.Store.StopSessionAgents(Key).await?;
+                self.StopAgentIds(Key, &Ids).await?;
+                if let Some(Jobs) = &self.Tools.Jobs {
+                    Jobs.CancelOwned(Some(Key), None).await?;
                 }
-                for control in active {
-                    control.cancel.cancel();
+                for Control in Active {
+                    Control.Cancel.cancel();
                 }
-                self.mcp.closeSession(key).await;
+                self.Mcp.CloseSession(Key).await;
+                crate::Supervision::Settled(
+                    "Releasing cached contents",
+                    self.ReleaseCachedContents(Key).await,
+                );
                 HookEvent::SessionClose
             }
-            _ => return Err(Fault::new("request.invalid", "Unknown lifecycle command")),
+            _ => return Err(Fault::New("Request.Invalid", "Unknown lifecycle command")),
         };
-        self.store.settleSession(key).await?;
-        let view = self.store.session(key).await?;
-        drop(command);
-        if view.state != before {
-            self.runSessionHooks(&view, event).await;
+        self.Store.SettleSession(Key).await?;
+        let View = self.Store.Session(Key).await?;
+        drop(Command);
+        if View.State != Before {
+            self.RunSessionHooks(&View, Event).await;
         }
         // A closed anonymous Session is deleted now; one still closing is
         // deleted by the sweep once its work has ended.
-        if view.anonymous == Some(true)
-            && let Err(error) = self.eraseAnonymous(&view).await
+        if View.Anonymous == Some(true)
+            && let Err(Error) = self.EraseAnonymous(&View).await
         {
-            eprintln!("Anonymous Session erasure: {}", error.code);
+            eprintln!("Anonymous Session erasure: {}", Error.Code);
         }
-        Ok(view)
+        Ok(View)
     }
-    pub async fn cancel(&self, caller: &Caller, key: &str) -> Result<RunView> {
-        self.reachRun(caller, key).await?;
-        ArmillaryStore::withCommandActor(caller.actor(), async {
-            self.store.requestRunCancel(key).await?;
-            let run = self.store.run(key).await?;
-            let ids = self
-                .store
-                .stopOriginAgents(&run.sessionId, "run", key)
+    pub async fn Cancel(&self, Caller: &Caller, Key: &str) -> Result<RunView> {
+        self.ReachRun(Caller, Key).await?;
+        ArmillaryStore::WithCommandActor(Caller.Actor(), async {
+            self.Store.RequestRunCancel(Key).await?;
+            let Run = self.Store.Run(Key).await?;
+            let Ids = self
+                .Store
+                .StopOriginAgents(&Run.SessionId, "Run", Key)
                 .await?;
-            self.stopAgentIds(&run.sessionId, &ids).await?;
-            if let Some((_, control)) = self.controls.lock().await.get(key) {
-                control.cancel.cancel();
+            self.StopAgentIds(&Run.SessionId, &Ids).await?;
+            if let Some((_, Control)) = self.Controls.lock().await.get(Key) {
+                Control.Cancel.cancel();
             }
-            if let Some(jobs) = &self.tools.jobs {
-                jobs.cancelOwned(None, Some(key)).await?;
+            if let Some(Jobs) = &self.Tools.Jobs {
+                Jobs.CancelOwned(None, Some(Key)).await?;
             }
-            self.store.run(key).await
+            self.Store.Run(Key).await
         })
         .await
     }
-    pub async fn stop(&self) {
-        if let Some(triggers) = self.triggers.get() {
-            triggers.stop().await;
+    pub async fn Stop(&self) {
+        if let Some(Triggers) = self.Triggers.get() {
+            Triggers.Stop().await;
         }
-        self.shutdown.cancel();
-        self.mcp.shutdown().await;
-        if let Some(node) = &self.executionNode {
-            node.stop().await;
+        self.Shutdown.cancel();
+        self.Mcp.Shutdown().await;
+        if let Some(Node) = &self.ExecutionNode {
+            Node.Stop().await;
         }
-        self.tasks.close();
-        for (_, control) in self.controls.lock().await.values() {
-            control.interrupt();
+        self.Tasks.close();
+        for (_, Control) in self.Controls.lock().await.values() {
+            Control.Interrupt();
         }
-        for owned in self.agentControls.lock().await.values() {
-            owned.control.interrupt();
+        for Owned in self.AgentControls.lock().await.values() {
+            Owned.Control.Interrupt();
         }
-        if let Some(jobs) = &self.tools.jobs {
-            jobs.stop().await;
+        if let Some(Jobs) = &self.Tools.Jobs {
+            Jobs.Stop().await;
         }
-        if tokio::time::timeout(Duration::from_secs(5), self.tasks.wait())
+        if tokio::time::timeout(Duration::from_secs(5), self.Tasks.wait())
             .await
             .is_err()
         {
             eprintln!("Shutdown deadline reached; unresolved work will be classified at startup");
         }
-        self.memoryContributions.lock().await.clear();
+        self.MemoryContributions.lock().await.clear();
     }
 }
 
 /// A recipe without a newest revision, absent or deleted, is unavailable to new Sessions.
-fn unavailableRecipe(error: Fault, recipe: &str) -> Fault {
-    if error.code == "config.missing" {
-        Fault::new("recipe.notFound", "Recipe is unavailable").param("recipe", recipe)
+fn UnavailableRecipe(Error: Fault, Recipe: &str) -> Fault {
+    if Error.Code == "Config.Missing" {
+        Fault::New("Recipe.NotFound", "Recipe is unavailable").Param("Recipe", Recipe)
     } else {
-        error
+        Error
     }
 }

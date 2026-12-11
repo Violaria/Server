@@ -1,172 +1,172 @@
 use super::*;
 
-pub(super) async fn prices(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &GatewayAttempt,
+pub(super) async fn Prices(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &GatewayAttempt,
 ) -> Result<Vec<GatewayPrice>> {
-    // The latest applicable revision of each price ID wins. Future revisions
+    // Prices follow their instance by ID. The latest applicable revision of each price ID wins. Future revisions
     // do not erase an earlier still-effective interval. Bound candidate count.
-    let rows: Vec<String> = sqlx::query_scalar("WITH eligible AS (SELECT Body,ROW_NUMBER() OVER (PARTITION BY Id ORDER BY Revision DESC) AS N FROM GatewayConfigVersions WHERE Kind=? AND json_extract(Body,'$.value.instance.id')=? AND json_extract(Body,'$.value.instance.revision')=? AND json_extract(Body,'$.value.effectiveFromUnixMs')<=? AND (json_extract(Body,'$.value.effectiveUntilUnixMs') IS NULL OR json_extract(Body,'$.value.effectiveUntilUnixMs')>?) AND (json_extract(Body,'$.value.model') IS NULL OR json_extract(Body,'$.value.model')=?)) SELECT Body FROM eligible WHERE n=1 ORDER BY json_extract(Body,'$.value.id') LIMIT 129")
-        .bind(Kinds::PRICES).bind(&attempt.decision.target.instance.id).bind(attempt.decision.target.instance.revision as i64)
-        .bind(attempt.createdAtUnixMs as i64).bind(attempt.createdAtUnixMs as i64).bind(&attempt.decision.target.model)
-        .fetch_all(&mut **transaction).await.map_err(database)?;
-    if rows.len() > 128 {
-        return Err(invalid("Too many applicable price records"));
+    let Rows: Vec<String> = sqlx::query_scalar("WITH eligible AS (SELECT Body,ROW_NUMBER() OVER (PARTITION BY Id ORDER BY Revision DESC) AS N FROM GatewayConfigVersions WHERE Kind=? AND json_extract(Body,'$.Value.Instance.Id')=? AND json_extract(Body,'$.Value.EffectiveFromUnixMs')<=? AND (json_extract(Body,'$.Value.EffectiveUntilUnixMs') IS NULL OR json_extract(Body,'$.Value.EffectiveUntilUnixMs')>?) AND (json_extract(Body,'$.Value.Model') IS NULL OR json_extract(Body,'$.Value.Model')=?)) SELECT Body FROM eligible WHERE n=1 ORDER BY json_extract(Body,'$.Value.Id') LIMIT 129")
+        .bind(Kinds::Prices).bind(&Attempt.Decision.Target.Instance.Id)
+        .bind(Attempt.CreatedAtUnixMs as i64).bind(Attempt.CreatedAtUnixMs as i64).bind(&Attempt.Decision.Target.Model)
+        .fetch_all(&mut **Transaction).await.map_err(Database)?;
+    if Rows.len() > 128 {
+        return Err(Invalid("Too many applicable price records"));
     }
-    let mut candidates = rows
+    let mut Candidates = Rows
         .iter()
-        .map(|row| {
-            let GatewayConfiguration::Prices(config) = decode(row)? else {
-                return Err(invalid("Expected price"));
+        .map(|Row| {
+            let GatewayConfiguration::Prices(Config) = Decode(Row)? else {
+                return Err(Invalid("Expected price"));
             };
-            Ok(config.value)
+            Ok(Config.Value)
         })
         .collect::<Result<Vec<_>>>()?;
     // Specific rates must be considered first, regardless of their ID spelling.
-    candidates.sort_by_key(|price| std::cmp::Reverse(price.model.is_some()));
-    let mut selected = BTreeMap::<(String, String, String), GatewayPrice>::new();
-    for mut price in candidates {
-        price.precision = Some(ArmillaryCore::Gateway::pricePrecision(&price));
-        let key = (
-            price.metric.clone(),
-            price.unit.clone(),
-            price.currency.clone(),
+    Candidates.sort_by_key(|Price| std::cmp::Reverse(Price.Model.is_some()));
+    let mut Selected = BTreeMap::<(String, String, String), GatewayPrice>::new();
+    for mut Price in Candidates {
+        Price.Precision = Some(ArmillaryCore::Gateway::PricePrecision(&Price));
+        let Key = (
+            Price.Metric.clone(),
+            Price.Unit.clone(),
+            Price.Currency.clone(),
         );
-        if let Some(old) = selected.get(&key) {
-            match (old.model.is_some(), price.model.is_some()) {
+        if let Some(Old) = Selected.get(&Key) {
+            match (Old.Model.is_some(), Price.Model.is_some()) {
                 (true, false) => continue,
                 (false, true) => {}
                 _ => {
-                    return Err(Fault::new(
-                        "gateway.priceAmbiguous",
+                    return Err(Fault::New(
+                        "Gateway.PriceAmbiguous",
                         "Overlapping price IDs require an explicit unambiguous configuration",
                     ));
                 }
             }
         }
-        selected.insert(key, price);
+        Selected.insert(Key, Price);
     }
-    if selected.len() > 64 {
-        return Err(invalid("Too many frozen prices"));
+    if Selected.len() > 64 {
+        return Err(Invalid("Too many frozen prices"));
     }
-    Ok(selected.into_values().collect())
+    Ok(Selected.into_values().collect())
 }
-pub(super) async fn observed(
-    transaction: &mut Transaction<'_, Sqlite>,
-    id: &str,
+pub(super) async fn Observed(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
 ) -> Result<Option<GatewayUsage>> {
-    let body: Option<String> =
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayUsageObservations WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    body.as_deref().map(decode).transpose()
+            .map_err(Database)?;
+    Body.as_deref().map(Decode).transpose()
 }
-pub(super) async fn observe(store: &Store, id: &str, usage: &GatewayUsage) -> Result<()> {
-    ArmillaryCore::Gateway::validateUsage(usage)?;
-    let mut usage = ArmillaryCore::Gateway::Accounting::partial(usage);
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+pub(super) async fn Observe(Store: &Store, Id: &str, Usage: &GatewayUsage) -> Result<()> {
+    ArmillaryCore::Gateway::ValidateUsage(Usage)?;
+    let mut Usage = ArmillaryCore::Gateway::Accounting::Partial(Usage);
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    let attempt = attemptTransaction(&mut transaction, id).await?;
-    let accepted: bool =
+        .map_err(Database)?;
+    let Attempt = AttemptTransaction(&mut Transaction, Id).await?;
+    let Accepted: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM GatewayResponses WHERE AttemptId=?)")
-            .bind(id)
-            .fetch_one(&mut **transaction)
+            .bind(Id)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let remote: bool = sqlx::query_scalar(
+            .map_err(Database)?;
+    let Remote: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM GatewayRemoteOperations WHERE AttemptId=?)",
     )
-    .bind(id)
-    .fetch_one(&mut **transaction)
+    .bind(Id)
+    .fetch_one(&mut **Transaction)
     .await
-    .map_err(database)?;
-    if accepted
+    .map_err(Database)?;
+    if Accepted
         || !(matches!(
-            attempt.state,
+            Attempt.State,
             GatewayAttemptState::Dispatched | GatewayAttemptState::Streaming
-        ) || (attempt.state == GatewayAttemptState::Uncertain
-            && (remote || attempt.remoteCapabilityId.is_some())))
+        ) || (Attempt.State == GatewayAttemptState::Uncertain
+            && (Remote || Attempt.RemoteCapabilityId.is_some())))
     {
-        return Err(Fault::new(
-            "gateway.state",
+        return Err(Fault::New(
+            "Gateway.State",
             "Usage observation cannot change a terminal result",
         ));
     }
     // Missing fields in a later metadata frame cannot erase earlier evidence.
-    if let Some(old) = observed(&mut transaction, id).await? {
-        if usage.raw.is_none() {
-            usage.raw = old.raw;
+    if let Some(Old) = Observed(&mut Transaction, Id).await? {
+        if Usage.Raw.is_none() {
+            Usage.Raw = Old.Raw;
         }
-        for prior in old.quantities {
-            match usage
-                .quantities
+        for Prior in Old.Quantities {
+            match Usage
+                .Quantities
                 .iter_mut()
-                .find(|quantity| quantity.metric == prior.metric)
+                .find(|Quantity| Quantity.Metric == Prior.Metric)
             {
-                Some(quantity)
-                    if quantity.quantity.is_none()
-                        && quantity.unit == prior.unit
-                        && quantity.includedIn == prior.includedIn =>
+                Some(Quantity)
+                    if Quantity.Quantity.is_none()
+                        && Quantity.Unit == Prior.Unit
+                        && Quantity.IncludedIn == Prior.IncludedIn =>
                 {
-                    *quantity = prior
+                    *Quantity = Prior
                 }
-                None => usage.quantities.push(prior),
+                None => Usage.Quantities.push(Prior),
                 _ => {}
             }
         }
         // An earlier part cannot exceed the total a later frame reports for its parent.
-        let totals: Vec<_> = usage
-            .quantities
+        let Totals: Vec<_> = Usage
+            .Quantities
             .iter()
-            .map(|q| (q.metric.clone(), q.quantity.clone()))
+            .map(|Q| (Q.Metric.clone(), Q.Quantity.clone()))
             .collect();
-        usage.quantities.retain(|quantity| {
-            let (Some(parent), Some(child)) = (&quantity.includedIn, &quantity.quantity) else {
+        Usage.Quantities.retain(|Quantity| {
+            let (Some(Parent), Some(Child)) = (&Quantity.IncludedIn, &Quantity.Quantity) else {
                 return true;
             };
-            let total = totals
+            let Total = Totals
                 .iter()
-                .find(|(metric, _)| metric == parent)
-                .and_then(|(_, total)| total.as_ref());
+                .find(|(Metric, _)| Metric == Parent)
+                .and_then(|(_, Total)| Total.as_ref());
             match (
-                child.parse::<ArmillaryCore::Gateway::Amount::Amount>(),
-                total.map(|total| total.parse::<ArmillaryCore::Gateway::Amount::Amount>()),
+                Child.parse::<ArmillaryCore::Gateway::Amount::Amount>(),
+                Total.map(|Total| Total.parse::<ArmillaryCore::Gateway::Amount::Amount>()),
             ) {
-                (Ok(child), Some(Ok(total))) => child <= total,
+                (Ok(Child), Some(Ok(Total))) => Child <= Total,
                 _ => true,
             }
         });
-        ArmillaryCore::Gateway::validateUsage(&usage)?;
+        ArmillaryCore::Gateway::ValidateUsage(&Usage)?;
     }
     sqlx::query("INSERT INTO GatewayUsageObservations(AttemptId,Body) VALUES(?,?) ON CONFLICT(AttemptId) DO UPDATE SET Body=excluded.Body")
-        .bind(id).bind(bounded(&usage,crate::Limits::GATEWAY_USAGE_OBSERVATION_BYTES)?).execute(&mut **transaction).await.map_err(database)?;
-    transaction.commit().await.map_err(database)?;
+        .bind(Id).bind(Bounded(&Usage,crate::Limits::GatewayUsageObservationBytes)?).execute(&mut **Transaction).await.map_err(Database)?;
+    Transaction.Commit().await.map_err(Database)?;
     Ok(())
 }
-pub(super) async fn status(
-    transaction: &mut Transaction<'_, Sqlite>,
-    attempt: &GatewayAttempt,
+pub(super) async fn Status(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Attempt: &GatewayAttempt,
 ) -> Result<GatewayAccountingStatus> {
-    let issue: Option<String> =
+    let Issue: Option<String> =
         sqlx::query_scalar("SELECT AccountingError FROM GatewayAttempts WHERE Id=?")
-            .bind(&attempt.attemptId)
-            .fetch_one(&mut **transaction)
+            .bind(&Attempt.AttemptId)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let rows: Vec<String> = sqlx::query_scalar("SELECT Body FROM GatewayReservations WHERE AttemptId=? AND Status IN ('held','unknown') ORDER BY GroupId,Metric,Unit,Currency LIMIT 64")
-        .bind(&attempt.attemptId).fetch_all(&mut **transaction).await.map_err(database)?;
+            .map_err(Database)?;
+    let Rows: Vec<String> = sqlx::query_scalar("SELECT Body FROM GatewayReservations WHERE AttemptId=? AND Status IN ('Held','Unknown') ORDER BY GroupId,Metric,Unit,Currency LIMIT 64")
+        .bind(&Attempt.AttemptId).fetch_all(&mut **Transaction).await.map_err(Database)?;
     Ok(GatewayAccountingStatus {
-        pending: issue.is_some(),
-        issue,
-        unresolvedReservations: rows
+        Pending: Issue.is_some(),
+        Issue,
+        UnresolvedReservations: Rows
             .iter()
-            .map(|encoded| decode(encoded))
+            .map(|Encoded| Decode(Encoded))
             .collect::<Result<Vec<_>>>()?,
-        observedUsage: observed(transaction, &attempt.attemptId).await?,
+        ObservedUsage: Observed(Transaction, &Attempt.AttemptId).await?,
     })
 }

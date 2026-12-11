@@ -24,20 +24,20 @@ pub type WorkspaceHold = Box<dyn Send + Sync>;
 /// The workspace a Job changes, as its executor exposes it to the scheduler.
 pub trait WorkspaceGate: Send + Sync {
     /// One key per directory, so Jobs for one directory queue together.
-    fn key(&self) -> String;
+    fn Key(&self) -> String;
     /// Holds the workspace for a Job without waiting. A recovered Job's own
     /// process already holds the cross-process lease, so it is not checked.
-    fn tryHold(
+    fn TryHold(
         &self,
-        recovering: bool,
+        Recovering: bool,
     ) -> Result<std::result::Result<WorkspaceHold, WorkspaceBusy>>;
 }
 
 #[derive(Clone, Copy)]
 pub struct Limits {
-    total: usize,
-    perSession: usize,
-    perPrincipal: usize,
+    Total: usize,
+    PerSession: usize,
+    PerPrincipal: usize,
 }
 
 impl Limits {
@@ -55,17 +55,17 @@ impl Limits {
                 .flatten()
                 .any(|Quota| !(1..=Total).contains(&Quota))
         {
-            return Err(Fault::new(
-                "job.config",
+            return Err(Fault::New(
+                "Job.Config",
                 format!(
                     "Jobs require concurrency 1..{ConcurrentJobs}, Session capacity 1..{ActiveJobsPerSession} and running quotas within the concurrency"
                 ),
             ));
         }
         Ok(Self {
-            total: Total,
-            perSession: RunningPerSession.unwrap_or(Total),
-            perPrincipal: RunningPerPrincipal.unwrap_or(Total),
+            Total: Total,
+            PerSession: RunningPerSession.unwrap_or(Total),
+            PerPrincipal: RunningPerPrincipal.unwrap_or(Total),
         })
     }
 }
@@ -78,16 +78,16 @@ pub struct Request {
     pub Workspace: Option<Arc<dyn WorkspaceGate>>,
 }
 impl Request {
-    fn key(&self) -> Option<String> {
-        self.Workspace.as_ref().map(|gate| gate.key())
+    fn Key(&self) -> Option<String> {
+        self.Workspace.as_ref().map(|Gate| Gate.Key())
     }
 }
 
 #[derive(Clone, Copy, Default)]
 struct Usage {
-    running: usize,
+    Running: usize,
     /// Logical time of the last admission; 0 means never admitted.
-    lastGrant: u64,
+    LastGrant: u64,
 }
 
 struct Waiter {
@@ -97,7 +97,7 @@ struct Waiter {
     Workspace: Option<String>,
     /// Set when its own attempt found the workspace held outside the Jobs;
     /// other waiters then pass it until it retries.
-    blocked: Option<WorkspaceBusy>,
+    Blocked: Option<WorkspaceBusy>,
 }
 
 struct Holder {
@@ -107,48 +107,48 @@ struct Holder {
 
 #[derive(Default)]
 struct State {
-    running: usize,
-    sessions: HashMap<String, Usage>,
-    principals: HashMap<Option<String>, Usage>,
-    holders: HashMap<String, Holder>,
-    waiters: BTreeMap<u64, Waiter>,
-    nextWaiter: u64,
-    clock: u64,
+    Running: usize,
+    Sessions: HashMap<String, Usage>,
+    Principals: HashMap<Option<String>, Usage>,
+    Holders: HashMap<String, Holder>,
+    Waiters: BTreeMap<u64, Waiter>,
+    NextWaiter: u64,
+    Clock: u64,
 }
 /// A Session or Principal without an entry has no running Job and was never
-/// admitted, which is what `Usage::default()` states.
-fn usage<K: std::hash::Hash + Eq>(map: &HashMap<K, Usage>, key: &K) -> Usage {
-    match map.get(key) {
-        Some(usage) => *usage,
+/// admitted, which is what `Usage::Default()` states.
+fn Usage<K: std::hash::Hash + Eq>(Map: &HashMap<K, Usage>, Key: &K) -> Usage {
+    match Map.get(Key) {
+        Some(Usage) => *Usage,
         None => Usage::default(),
     }
 }
 impl State {
-    fn Session(&self, key: &String) -> Usage {
-        usage(&self.sessions, key)
+    fn Session(&self, Key: &String) -> Usage {
+        Usage(&self.Sessions, Key)
     }
-    fn Principal(&self, key: &Option<String>) -> Usage {
-        usage(&self.principals, key)
+    fn Principal(&self, Key: &Option<String>) -> Usage {
+        Usage(&self.Principals, Key)
     }
-    fn admit(
+    fn Admit(
         &mut self,
         Job: &str,
         Session: &str,
         Principal: &Option<String>,
         Workspace: Option<&String>,
     ) {
-        self.clock += 1;
-        self.running += 1;
-        for usage in [
-            self.sessions.entry(Session.into()).or_default(),
-            self.principals.entry(Principal.clone()).or_default(),
+        self.Clock += 1;
+        self.Running += 1;
+        for Usage in [
+            self.Sessions.entry(Session.into()).or_default(),
+            self.Principals.entry(Principal.clone()).or_default(),
         ] {
-            usage.running += 1;
-            usage.lastGrant = self.clock;
+            Usage.Running += 1;
+            Usage.LastGrant = self.Clock;
         }
-        if let Some(key) = Workspace {
-            self.holders.insert(
-                key.clone(),
+        if let Some(Key) = Workspace {
+            self.Holders.insert(
+                Key.clone(),
                 Holder {
                     Job: Job.into(),
                     Session: Session.into(),
@@ -156,35 +156,35 @@ impl State {
             );
         }
     }
-    fn release(
+    fn Release(
         &mut self,
         Job: &str,
         Session: &str,
         Principal: &Option<String>,
         Workspace: Option<&String>,
     ) {
-        self.running -= 1;
-        if let Some(usage) = self.sessions.get_mut(Session) {
-            usage.running -= 1;
+        self.Running -= 1;
+        if let Some(Usage) = self.Sessions.get_mut(Session) {
+            Usage.Running -= 1;
         }
-        if let Some(usage) = self.principals.get_mut(Principal) {
-            usage.running -= 1;
+        if let Some(Usage) = self.Principals.get_mut(Principal) {
+            Usage.Running -= 1;
         }
-        if let Some(key) = Workspace
+        if let Some(Key) = Workspace
             && self
-                .holders
-                .get(key)
+                .Holders
+                .get(Key)
                 .is_some_and(|Holder| Holder.Job == Job)
         {
-            self.holders.remove(key);
+            self.Holders.remove(Key);
         }
     }
 }
 
 pub struct Admission {
-    limits: Limits,
-    state: Mutex<State>,
-    changes: watch::Sender<u64>,
+    Limits: Limits,
+    State: Mutex<State>,
+    Changes: watch::Sender<u64>,
 }
 
 /// Why a Job still waits, and whether only a retry can tell it otherwise
@@ -209,10 +209,10 @@ impl Wait {
 
 impl From<WorkspaceBusy> for Wait {
     /// Held outside the Jobs of this Host: only a retry can tell when it is free.
-    fn from(busy: WorkspaceBusy) -> Self {
+    fn from(Busy: WorkspaceBusy) -> Self {
         Self {
             WaitingFor: JobAdmissionWait::Workspace,
-            Holder: Some(match busy {
+            Holder: Some(match Busy {
                 WorkspaceBusy::Run => JobAdmissionHolder::Run,
                 WorkspaceBusy::External => JobAdmissionHolder::External,
             }),
@@ -229,35 +229,35 @@ pub enum Decision {
 
 /// A queued Job's place; dropping it leaves the queue.
 pub struct Ticket {
-    request: Request,
-    admission: Arc<Admission>,
-    id: u64,
+    Request: Request,
+    Admission: Arc<Admission>,
+    Id: u64,
 }
 impl Ticket {
     pub fn Attempt(&self) -> Result<Decision> {
-        self.admission.attempt(self, &self.request)
+        self.Admission.Attempt(self, &self.Request)
     }
 }
 impl Drop for Ticket {
     fn drop(&mut self) {
-        self.admission
-            .update(|state| state.waiters.remove(&self.id).is_some());
+        self.Admission
+            .Update(|State| State.Waiters.remove(&self.Id).is_some());
     }
 }
 
 /// What a running Job holds; dropping it releases the slot, quotas and workspace.
 pub struct Grant {
-    admission: Arc<Admission>,
+    Admission: Arc<Admission>,
     Job: String,
     Session: String,
     Principal: Option<String>,
     Workspace: Option<String>,
-    _hold: Option<WorkspaceHold>,
+    _Hold: Option<WorkspaceHold>,
 }
 impl Drop for Grant {
     fn drop(&mut self) {
-        self.admission.update(|state| {
-            state.release(
+        self.Admission.Update(|State| {
+            State.Release(
                 &self.Job,
                 &self.Session,
                 &self.Principal,
@@ -269,255 +269,255 @@ impl Drop for Grant {
 }
 
 impl Admission {
-    pub fn New(limits: Limits) -> Arc<Self> {
+    pub fn New(Limits: Limits) -> Arc<Self> {
         Arc::new(Self {
-            limits,
-            state: Mutex::new(State::default()),
-            changes: watch::channel(0).0,
+            Limits,
+            State: Mutex::new(State::default()),
+            Changes: watch::channel(0).0,
         })
     }
     /// Changes whenever a Job is queued, admitted, released or leaves the queue.
     pub fn Subscribe(&self) -> watch::Receiver<u64> {
-        self.changes.subscribe()
+        self.Changes.subscribe()
     }
-    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+    fn Lock(&self) -> std::sync::MutexGuard<'_, State> {
         // Absorption point: every change completes its counts before anything
         // can panic, so the state a panicking holder leaves is consistent.
-        match self.state.lock() {
-            Ok(state) => state,
-            Err(poisoned) => poisoned.into_inner(),
+        match self.State.lock() {
+            Ok(State) => State,
+            Err(Poisoned) => Poisoned.into_inner(),
         }
     }
-    fn update(&self, change: impl FnOnce(&mut State) -> bool) {
-        let changed = {
-            let mut state = self.lock();
-            change(&mut state)
+    fn Update(&self, Change: impl FnOnce(&mut State) -> bool) {
+        let Changed = {
+            let mut State = self.Lock();
+            Change(&mut State)
         };
-        if changed {
-            self.changes
-                .send_modify(|count| *count = count.wrapping_add(1));
+        if Changed {
+            self.Changes
+                .send_modify(|Count| *Count = Count.wrapping_add(1));
         }
     }
-    pub fn Enqueue(self: &Arc<Self>, request: &Request) -> Ticket {
-        let mut id = 0;
-        self.update(|state| {
-            state.nextWaiter += 1;
-            id = state.nextWaiter;
-            state.waiters.insert(
-                id,
+    pub fn Enqueue(self: &Arc<Self>, Request: &Request) -> Ticket {
+        let mut Id = 0;
+        self.Update(|State| {
+            State.NextWaiter += 1;
+            Id = State.NextWaiter;
+            State.Waiters.insert(
+                Id,
                 Waiter {
-                    Job: request.Job.clone(),
-                    Session: request.Session.clone(),
-                    Principal: request.Principal.clone(),
-                    Workspace: request.key(),
-                    blocked: None,
+                    Job: Request.Job.clone(),
+                    Session: Request.Session.clone(),
+                    Principal: Request.Principal.clone(),
+                    Workspace: Request.Key(),
+                    Blocked: None,
                 },
             );
             true
         });
         Ticket {
-            request: request.clone(),
-            admission: self.clone(),
-            id,
+            Request: Request.clone(),
+            Admission: self.clone(),
+            Id,
         }
     }
     /// A recovered Job is already running: it is admitted before any queued
     /// Job and regardless of capacity and quotas, which it then counts towards.
     /// None while a foreground tool holds its workspace.
-    pub fn Recover(self: &Arc<Self>, request: &Request) -> Result<Option<Grant>> {
-        let hold = match &request.Workspace {
-            Some(gate) => match gate.tryHold(true)? {
-                Ok(hold) => Some(hold),
+    pub fn Recover(self: &Arc<Self>, Request: &Request) -> Result<Option<Grant>> {
+        let Hold = match &Request.Workspace {
+            Some(Gate) => match Gate.TryHold(true)? {
+                Ok(Hold) => Some(Hold),
                 Err(_) => return Ok(None),
             },
             None => None,
         };
-        let Workspace = request.key();
-        self.update(|state| {
-            state.admit(
-                &request.Job,
-                &request.Session,
-                &request.Principal,
+        let Workspace = Request.Key();
+        self.Update(|State| {
+            State.Admit(
+                &Request.Job,
+                &Request.Session,
+                &Request.Principal,
                 Workspace.as_ref(),
             );
             true
         });
-        Ok(Some(self.grant(request, Workspace, hold)))
+        Ok(Some(self.Grant(Request, Workspace, Hold)))
     }
-    fn grant(
+    fn Grant(
         self: &Arc<Self>,
-        request: &Request,
+        Request: &Request,
         Workspace: Option<String>,
-        hold: Option<WorkspaceHold>,
+        Hold: Option<WorkspaceHold>,
     ) -> Grant {
         Grant {
-            admission: self.clone(),
-            Job: request.Job.clone(),
-            Session: request.Session.clone(),
-            Principal: request.Principal.clone(),
+            Admission: self.clone(),
+            Job: Request.Job.clone(),
+            Session: Request.Session.clone(),
+            Principal: Request.Principal.clone(),
             Workspace,
-            _hold: hold,
+            _Hold: Hold,
         }
     }
-    fn attempt(self: &Arc<Self>, ticket: &Ticket, request: &Request) -> Result<Decision> {
-        let mut state = self.lock();
-        let Some(waiter) = state.waiters.get_mut(&ticket.id) else {
-            return Err(Fault::new(
-                "job.admission",
+    fn Attempt(self: &Arc<Self>, Ticket: &Ticket, Request: &Request) -> Result<Decision> {
+        let mut State = self.Lock();
+        let Some(Waiter) = State.Waiters.get_mut(&Ticket.Id) else {
+            return Err(Fault::New(
+                "Job.Admission",
                 "Admission ticket is no longer queued",
             ));
         };
         // Judged afresh; others learn of a change only, so a waiter that is
         // still blocked does not wake everyone, itself included, again.
-        let previous = waiter.blocked.take();
-        if !self.admits(&state, ticket.id) {
-            let wait = self.reason(&state, ticket.id);
-            return Ok(Decision::Waiting(wait));
+        let Previous = Waiter.Blocked.take();
+        if !self.Admits(&State, Ticket.Id) {
+            let Wait = self.Reason(&State, Ticket.Id);
+            return Ok(Decision::Waiting(Wait));
         }
-        let Workspace = request.key();
-        let hold = match &request.Workspace {
-            Some(gate) => match gate.tryHold(false)? {
-                Ok(hold) => Some(hold),
-                Err(busy) => {
-                    if let Some(waiter) = state.waiters.get_mut(&ticket.id) {
-                        waiter.blocked = Some(busy);
+        let Workspace = Request.Key();
+        let Hold = match &Request.Workspace {
+            Some(Gate) => match Gate.TryHold(false)? {
+                Ok(Hold) => Some(Hold),
+                Err(Busy) => {
+                    if let Some(Waiter) = State.Waiters.get_mut(&Ticket.Id) {
+                        Waiter.Blocked = Some(Busy);
                     }
-                    drop(state);
+                    drop(State);
                     // Others may now be admissible in its place.
-                    if previous != Some(busy) {
-                        self.update(|_| true);
+                    if Previous != Some(Busy) {
+                        self.Update(|_| true);
                     }
-                    return Ok(Decision::Waiting(busy.into()));
+                    return Ok(Decision::Waiting(Busy.into()));
                 }
             },
             None => None,
         };
-        state.waiters.remove(&ticket.id);
-        state.admit(
-            &request.Job,
-            &request.Session,
-            &request.Principal,
+        State.Waiters.remove(&Ticket.Id);
+        State.Admit(
+            &Request.Job,
+            &Request.Session,
+            &Request.Principal,
             Workspace.as_ref(),
         );
-        drop(state);
-        self.changes
-            .send_modify(|count| *count = count.wrapping_add(1));
-        Ok(Decision::Granted(self.grant(request, Workspace, hold)))
+        drop(State);
+        self.Changes
+            .send_modify(|Count| *Count = Count.wrapping_add(1));
+        Ok(Decision::Granted(self.Grant(Request, Workspace, Hold)))
     }
     /// Whether the current state admits `asking` now. Capacity is handed out
     /// greedily in fairness order, each earlier pick assumed admitted, so a
     /// waiter is admitted only when no better waiter needs what it would take.
-    fn admits(&self, real: &State, asking: u64) -> bool {
-        let mut running = real.running;
-        let mut sessions = real.sessions.clone();
-        let mut principals = real.principals.clone();
-        let mut held: Vec<&String> = real.holders.keys().collect();
-        let mut clock = real.clock;
-        let mut chosen: Vec<u64> = vec![];
-        while running < self.limits.total {
-            let quota = |waiter: &Waiter| {
-                usage(&sessions, &waiter.Session).running < self.limits.perSession
-                    && usage(&principals, &waiter.Principal).running < self.limits.perPrincipal
+    fn Admits(&self, Real: &State, Asking: u64) -> bool {
+        let mut Running = Real.Running;
+        let mut Sessions = Real.Sessions.clone();
+        let mut Principals = Real.Principals.clone();
+        let mut Held: Vec<&String> = Real.Holders.keys().collect();
+        let mut Clock = Real.Clock;
+        let mut Chosen: Vec<u64> = vec![];
+        while Running < self.Limits.Total {
+            let Quota = |Waiter: &Waiter| {
+                Usage(&Sessions, &Waiter.Session).Running < self.Limits.PerSession
+                    && Usage(&Principals, &Waiter.Principal).Running < self.Limits.PerPrincipal
             };
-            let admissible = |id: u64, waiter: &Waiter| {
-                !chosen.contains(&id) && waiter.blocked.is_none() && quota(waiter)
+            let Admissible = |Id: u64, Waiter: &Waiter| {
+                !Chosen.contains(&Id) && Waiter.Blocked.is_none() && Quota(Waiter)
             };
-            let pick = real
-                .waiters
+            let Pick = Real
+                .Waiters
                 .iter()
-                .filter(|(id, waiter)| admissible(**id, waiter))
-                .filter(|(id, waiter)| match &waiter.Workspace {
+                .filter(|(Id, Waiter)| Admissible(**Id, Waiter))
+                .filter(|(Id, Waiter)| match &Waiter.Workspace {
                     None => true,
                     // Earlier waiters for this workspace that could run go first.
-                    Some(key) => {
-                        !held.contains(&key)
-                            && !real.waiters.range(..**id).any(|(other, earlier)| {
-                                earlier.Workspace.as_ref() == Some(key)
-                                    && admissible(*other, earlier)
+                    Some(Key) => {
+                        !Held.contains(&Key)
+                            && !Real.Waiters.range(..**Id).any(|(Other, Earlier)| {
+                                Earlier.Workspace.as_ref() == Some(Key)
+                                    && Admissible(*Other, Earlier)
                             })
                     }
                 })
-                .min_by_key(|(id, waiter)| {
-                    let Principal = usage(&principals, &waiter.Principal);
-                    let Session = usage(&sessions, &waiter.Session);
+                .min_by_key(|(Id, Waiter)| {
+                    let Principal = Usage(&Principals, &Waiter.Principal);
+                    let Session = Usage(&Sessions, &Waiter.Session);
                     (
-                        Principal.running,
-                        Principal.lastGrant,
-                        Session.running,
-                        Session.lastGrant,
-                        **id,
+                        Principal.Running,
+                        Principal.LastGrant,
+                        Session.Running,
+                        Session.LastGrant,
+                        **Id,
                     )
                 })
-                .map(|(id, waiter)| (*id, waiter));
-            let Some((id, waiter)) = pick else {
+                .map(|(Id, Waiter)| (*Id, Waiter));
+            let Some((Id, Waiter)) = Pick else {
                 return false;
             };
-            if id == asking {
+            if Id == Asking {
                 return true;
             }
-            clock += 1;
-            running += 1;
-            for usage in [
-                sessions.entry(waiter.Session.clone()).or_default(),
-                principals.entry(waiter.Principal.clone()).or_default(),
+            Clock += 1;
+            Running += 1;
+            for Usage in [
+                Sessions.entry(Waiter.Session.clone()).or_default(),
+                Principals.entry(Waiter.Principal.clone()).or_default(),
             ] {
-                usage.running += 1;
-                usage.lastGrant = clock;
+                Usage.Running += 1;
+                Usage.LastGrant = Clock;
             }
-            if let Some(key) = &waiter.Workspace {
-                held.push(key);
+            if let Some(Key) = &Waiter.Workspace {
+                Held.push(Key);
             }
-            chosen.push(id);
+            Chosen.push(Id);
         }
         false
     }
-    fn reason(&self, state: &State, id: u64) -> Wait {
-        let waiter = &state.waiters[&id];
-        let wait = |WaitingFor| Wait {
+    fn Reason(&self, State: &State, Id: u64) -> Wait {
+        let Waiter = &State.Waiters[&Id];
+        let Wait = |WaitingFor| Wait {
             WaitingFor,
             Holder: None,
             HolderJobId: None,
             Retry: false,
         };
-        let byHolder = |Job: &str, Session: &str| {
-            let same = Session == waiter.Session;
+        let ByHolder = |Job: &str, Session: &str| {
+            let Same = Session == Waiter.Session;
             Wait {
                 WaitingFor: JobAdmissionWait::Workspace,
-                Holder: Some(if same {
+                Holder: Some(if Same {
                     JobAdmissionHolder::Job
                 } else {
                     JobAdmissionHolder::OtherSession
                 }),
-                HolderJobId: same.then(|| Job.to_string()),
+                HolderJobId: Same.then(|| Job.to_string()),
                 Retry: false,
             }
         };
-        if let Some(key) = &waiter.Workspace {
-            if let Some(Holder) = state.holders.get(key) {
-                return byHolder(&Holder.Job, &Holder.Session);
+        if let Some(Key) = &Waiter.Workspace {
+            if let Some(Holder) = State.Holders.get(Key) {
+                return ByHolder(&Holder.Job, &Holder.Session);
             }
-            // An earlier waiter goes first only if it could run (see `admits`).
-            let quota = |other: &Waiter| {
-                state.Session(&other.Session).running < self.limits.perSession
-                    && state.Principal(&other.Principal).running < self.limits.perPrincipal
+            // An earlier waiter goes first only if it could run (see `Admits`).
+            let Quota = |Other: &Waiter| {
+                State.Session(&Other.Session).Running < self.Limits.PerSession
+                    && State.Principal(&Other.Principal).Running < self.Limits.PerPrincipal
             };
-            if let Some((_, earlier)) = state.waiters.range(..id).find(|(_, earlier)| {
-                earlier.Workspace.as_ref() == Some(key)
-                    && (earlier.blocked.is_some() || quota(earlier))
+            if let Some((_, Earlier)) = State.Waiters.range(..Id).find(|(_, Earlier)| {
+                Earlier.Workspace.as_ref() == Some(Key)
+                    && (Earlier.Blocked.is_some() || Quota(Earlier))
             }) {
-                return match earlier.blocked {
-                    Some(busy) => busy.into(),
-                    None => byHolder(&earlier.Job, &earlier.Session),
+                return match Earlier.Blocked {
+                    Some(Busy) => Busy.into(),
+                    None => ByHolder(&Earlier.Job, &Earlier.Session),
                 };
             }
         }
-        if state.Session(&waiter.Session).running >= self.limits.perSession {
-            return wait(JobAdmissionWait::SessionQuota);
+        if State.Session(&Waiter.Session).Running >= self.Limits.PerSession {
+            return Wait(JobAdmissionWait::SessionQuota);
         }
-        if state.Principal(&waiter.Principal).running >= self.limits.perPrincipal {
-            return wait(JobAdmissionWait::PrincipalQuota);
+        if State.Principal(&Waiter.Principal).Running >= self.Limits.PerPrincipal {
+            return Wait(JobAdmissionWait::PrincipalQuota);
         }
-        wait(JobAdmissionWait::HostCapacity)
+        Wait(JobAdmissionWait::HostCapacity)
     }
 }
 
@@ -529,10 +529,10 @@ mod Tests {
     /// A workspace whose outside holder the test sets: 0 free, 1 a Run, 2 another process.
     struct Gate(String, AtomicU8);
     impl WorkspaceGate for Gate {
-        fn key(&self) -> String {
+        fn Key(&self) -> String {
             self.0.clone()
         }
-        fn tryHold(&self, _: bool) -> Result<std::result::Result<WorkspaceHold, WorkspaceBusy>> {
+        fn TryHold(&self, _: bool) -> Result<std::result::Result<WorkspaceHold, WorkspaceBusy>> {
             Ok(match self.1.load(Ordering::SeqCst) {
                 0 => Ok(Box::new(())),
                 1 => Err(WorkspaceBusy::Run),
@@ -540,10 +540,10 @@ mod Tests {
             })
         }
     }
-    fn gate(key: &str) -> Arc<Gate> {
-        Arc::new(Gate(key.into(), AtomicU8::new(0)))
+    fn NewGate(Key: &str) -> Arc<Gate> {
+        Arc::new(Gate(Key.into(), AtomicU8::new(0)))
     }
-    fn request(
+    fn Request(
         Job: &str,
         Session: &str,
         Principal: &str,
@@ -554,186 +554,186 @@ mod Tests {
             Session: Session.into(),
             // An empty name stands for the embedded Host's owner.
             Principal: (!Principal.is_empty()).then(|| Principal.into()),
-            Workspace: Workspace.map(|gate| gate.clone() as Arc<dyn WorkspaceGate>),
+            Workspace: Workspace.map(|Gated| Gated.clone() as Arc<dyn WorkspaceGate>),
         }
     }
-    fn limits(total: usize, perSession: usize, perPrincipal: usize) -> Arc<Admission> {
+    fn Limits(Total: usize, PerSession: usize, PerPrincipal: usize) -> Arc<Admission> {
         Admission::New(Limits {
-            total,
-            perSession,
-            perPrincipal,
+            Total,
+            PerSession,
+            PerPrincipal,
         })
     }
-    fn granted(ticket: &Ticket) -> Option<Grant> {
-        match ticket.Attempt().unwrap() {
-            Decision::Granted(grant) => Some(grant),
+    fn Granted(Ticket: &Ticket) -> Option<Grant> {
+        match Ticket.Attempt().unwrap() {
+            Decision::Granted(Grant) => Some(Grant),
             Decision::Waiting(_) => None,
         }
     }
-    fn waiting(ticket: &Ticket) -> Wait {
-        match ticket.Attempt().unwrap() {
-            Decision::Granted(_) => panic!("{} was admitted", ticket.request.Job),
-            Decision::Waiting(wait) => wait,
+    fn Waiting(Ticket: &Ticket) -> Wait {
+        match Ticket.Attempt().unwrap() {
+            Decision::Granted(_) => panic!("{} was admitted", Ticket.Request.Job),
+            Decision::Waiting(Wait) => Wait,
         }
     }
 
     #[test]
     fn TicketKeepsTheOriginallyQueuedWorkspace() {
-        let admission = limits(1, 1, 1);
-        let original = gate("original");
-        original.1.store(2, Ordering::SeqCst);
-        let mut requested = request("1", "s", "p", Some(&original));
-        let ticket = admission.Enqueue(&requested);
-        requested.Workspace = Some(gate("other"));
-        let other = admission.Enqueue(&requested);
-        assert_eq!(waiting(&ticket).WaitingFor, JobAdmissionWait::Workspace);
-        assert!(granted(&other).is_some());
+        let Admission = Limits(1, 1, 1);
+        let Original = NewGate("original");
+        Original.1.store(2, Ordering::SeqCst);
+        let mut Requested = Request("1", "s", "p", Some(&Original));
+        let Ticket = Admission.Enqueue(&Requested);
+        Requested.Workspace = Some(NewGate("other"));
+        let Other = Admission.Enqueue(&Requested);
+        assert_eq!(Waiting(&Ticket).WaitingFor, JobAdmissionWait::Workspace);
+        assert!(Granted(&Other).is_some());
     }
 
     #[test]
     fn JobQuotasUseTheConfiguredTotalAndRejectOutOfRangeValues() {
-        let limits = Limits::FromConfig(3, 5, None, Some(2)).unwrap();
+        let Limits = Limits::FromConfig(3, 5, None, Some(2)).unwrap();
         assert_eq!(
-            (limits.total, limits.perSession, limits.perPrincipal),
+            (Limits.Total, Limits.PerSession, Limits.PerPrincipal),
             (3, 3, 2)
         );
-        for (total, active, quota) in [(0, 1, None), (17, 1, None), (2, 65, None), (2, 1, Some(3))]
+        for (Total, Active, Quota) in [(0, 1, None), (17, 1, None), (2, 65, None), (2, 1, Some(3))]
         {
-            assert!(Limits::FromConfig(total, active, quota, None).is_err());
+            assert!(Limits::FromConfig(Total, Active, Quota, None).is_err());
         }
     }
 
     #[test]
-    fn jobsForABusyWorkspaceHoldNoSlotAndKeepTheirOrder() {
-        let admission = limits(2, 2, 2);
-        let (a, b) = (gate("a"), gate("b"));
-        let first = request("1", "s", "p", Some(&a));
-        let ticket = admission.Enqueue(&first);
-        let running = granted(&ticket).unwrap();
-        let (second, third) = (
-            request("2", "s", "p", Some(&a)),
-            request("3", "t", "q", Some(&a)),
+    fn JobsForABusyWorkspaceHoldNoSlotAndKeepTheirOrder() {
+        let Admission = Limits(2, 2, 2);
+        let (A, B) = (NewGate("a"), NewGate("b"));
+        let First = Request("1", "s", "p", Some(&A));
+        let Ticket = Admission.Enqueue(&First);
+        let Running = Granted(&Ticket).unwrap();
+        let (Second, Third) = (
+            Request("2", "s", "p", Some(&A)),
+            Request("3", "t", "q", Some(&A)),
         );
-        let (secondTicket, thirdTicket) = (admission.Enqueue(&second), admission.Enqueue(&third));
-        let wait = waiting(&secondTicket);
-        assert_eq!(wait.WaitingFor, JobAdmissionWait::Workspace);
-        assert_eq!(wait.Holder, Some(JobAdmissionHolder::Job));
-        assert_eq!(wait.HolderJobId.as_deref(), Some("1"));
+        let (SecondTicket, ThirdTicket) = (Admission.Enqueue(&Second), Admission.Enqueue(&Third));
+        let Wait = Waiting(&SecondTicket);
+        assert_eq!(Wait.WaitingFor, JobAdmissionWait::Workspace);
+        assert_eq!(Wait.Holder, Some(JobAdmissionHolder::Job));
+        assert_eq!(Wait.HolderJobId.as_deref(), Some("1"));
         // Another Session's holder or earlier waiter is never named.
-        let wait = waiting(&thirdTicket);
-        assert_eq!(wait.Holder, Some(JobAdmissionHolder::OtherSession));
-        assert_eq!(wait.HolderJobId, None);
+        let Wait = Waiting(&ThirdTicket);
+        assert_eq!(Wait.Holder, Some(JobAdmissionHolder::OtherSession));
+        assert_eq!(Wait.HolderJobId, None);
         // The waiters take no slot: a Job for another workspace starts.
-        let other = request("4", "t", "q", Some(&b));
-        let otherTicket = admission.Enqueue(&other);
-        let _other = granted(&otherTicket).unwrap();
-        drop(running);
+        let Other = Request("4", "t", "q", Some(&B));
+        let OtherTicket = Admission.Enqueue(&Other);
+        let _Other = Granted(&OtherTicket).unwrap();
+        drop(Running);
         // Submission order within the workspace, whatever the fairness order says.
-        assert!(granted(&thirdTicket).is_none());
-        let _second = granted(&secondTicket).unwrap();
+        assert!(Granted(&ThirdTicket).is_none());
+        let _Second = Granted(&SecondTicket).unwrap();
     }
 
     #[test]
-    fn aSingleSlotRotatesBetweenSessionsBeforeAge() {
-        let admission = limits(1, 4, 4);
-        let flood: Vec<Request> = (0..4)
-            .map(|n| request(&format!("s1-{n}"), "s1", "", None))
+    fn ASingleSlotRotatesBetweenSessionsBeforeAge() {
+        let Admission = Limits(1, 4, 4);
+        let Flood: Vec<Request> = (0..4)
+            .map(|N| Request(&format!("s1-{N}"), "s1", "", None))
             .collect();
-        let tickets: Vec<Ticket> = flood
+        let Tickets: Vec<Ticket> = Flood
             .iter()
-            .map(|request| admission.Enqueue(request))
+            .map(|Request| Admission.Enqueue(Request))
             .collect();
-        let first = granted(&tickets[0]).unwrap();
-        let late = request("s2-0", "s2", "", None);
-        let lateTicket = admission.Enqueue(&late);
+        let First = Granted(&Tickets[0]).unwrap();
+        let Late = Request("s2-0", "s2", "", None);
+        let LateTicket = Admission.Enqueue(&Late);
         assert_eq!(
-            waiting(&lateTicket).WaitingFor,
+            Waiting(&LateTicket).WaitingFor,
             JobAdmissionWait::HostCapacity
         );
-        drop(first);
+        drop(First);
         // s1 was admitted last; s2 never was, so it goes first despite its age.
-        assert!(granted(&tickets[1]).is_none());
-        let second = granted(&lateTicket).unwrap();
-        drop(second);
-        let _third = granted(&tickets[1]).unwrap();
+        assert!(Granted(&Tickets[1]).is_none());
+        let Second = Granted(&LateTicket).unwrap();
+        drop(Second);
+        let _Third = Granted(&Tickets[1]).unwrap();
     }
 
     #[test]
-    fn quotasLimitRunningJobsAndAreReportedInOrder() {
-        let admission = limits(4, 1, 2);
-        let one = request("1", "s1", "p", None);
-        let ticket = admission.Enqueue(&one);
-        let _one = granted(&ticket).unwrap();
-        let sameSession = request("2", "s1", "p", None);
-        let sameTicket = admission.Enqueue(&sameSession);
+    fn QuotasLimitRunningJobsAndAreReportedInOrder() {
+        let Admission = Limits(4, 1, 2);
+        let One = Request("1", "s1", "p", None);
+        let Ticket = Admission.Enqueue(&One);
+        let _One = Granted(&Ticket).unwrap();
+        let SameSession = Request("2", "s1", "p", None);
+        let SameTicket = Admission.Enqueue(&SameSession);
         assert_eq!(
-            waiting(&sameTicket).WaitingFor,
+            Waiting(&SameTicket).WaitingFor,
             JobAdmissionWait::SessionQuota
         );
-        let otherSession = request("3", "s2", "p", None);
-        let otherTicket = admission.Enqueue(&otherSession);
-        let _three = granted(&otherTicket).unwrap();
-        let third = request("4", "s3", "p", None);
-        let thirdTicket = admission.Enqueue(&third);
+        let OtherSession = Request("3", "s2", "p", None);
+        let OtherTicket = Admission.Enqueue(&OtherSession);
+        let _Three = Granted(&OtherTicket).unwrap();
+        let Third = Request("4", "s3", "p", None);
+        let ThirdTicket = Admission.Enqueue(&Third);
         assert_eq!(
-            waiting(&thirdTicket).WaitingFor,
+            Waiting(&ThirdTicket).WaitingFor,
             JobAdmissionWait::PrincipalQuota
         );
         // Another Principal still gets the free slot.
-        let stranger = request("5", "s4", "q", None);
-        let strangerTicket = admission.Enqueue(&stranger);
-        assert!(granted(&strangerTicket).is_some());
+        let Stranger = Request("5", "s4", "q", None);
+        let StrangerTicket = Admission.Enqueue(&Stranger);
+        assert!(Granted(&StrangerTicket).is_some());
     }
 
     #[test]
-    fn aWorkspaceHeldOutsideTheJobsIsRetriedWithoutBlockingOthers() {
-        let admission = limits(1, 1, 1);
-        let (a, b) = (gate("a"), gate("b"));
-        a.1.store(2, Ordering::SeqCst);
-        let blocked = request("1", "s1", "", Some(&a));
-        let blockedTicket = admission.Enqueue(&blocked);
-        let wait = waiting(&blockedTicket);
+    fn AWorkspaceHeldOutsideTheJobsIsRetriedWithoutBlockingOthers() {
+        let Admission = Limits(1, 1, 1);
+        let (A, B) = (NewGate("a"), NewGate("b"));
+        A.1.store(2, Ordering::SeqCst);
+        let Blocked = Request("1", "s1", "", Some(&A));
+        let BlockedTicket = Admission.Enqueue(&Blocked);
+        let Wait = Waiting(&BlockedTicket);
         assert_eq!(
-            (wait.WaitingFor, wait.Holder, wait.Retry),
+            (Wait.WaitingFor, Wait.Holder, Wait.Retry),
             (
                 JobAdmissionWait::Workspace,
                 Some(JobAdmissionHolder::External),
                 true
             )
         );
-        let free = request("2", "s2", "q", Some(&b));
-        let freeTicket = admission.Enqueue(&free);
-        let running = granted(&freeTicket).unwrap();
-        a.1.store(1, Ordering::SeqCst);
+        let Free = Request("2", "s2", "q", Some(&B));
+        let FreeTicket = Admission.Enqueue(&Free);
+        let Running = Granted(&FreeTicket).unwrap();
+        A.1.store(1, Ordering::SeqCst);
         assert_eq!(
-            waiting(&blockedTicket).WaitingFor,
+            Waiting(&BlockedTicket).WaitingFor,
             JobAdmissionWait::HostCapacity
         );
-        drop(running);
+        drop(Running);
         assert_eq!(
-            waiting(&blockedTicket).Holder,
+            Waiting(&BlockedTicket).Holder,
             Some(JobAdmissionHolder::Run)
         );
-        a.1.store(0, Ordering::SeqCst);
-        assert!(granted(&blockedTicket).is_some());
+        A.1.store(0, Ordering::SeqCst);
+        assert!(Granted(&BlockedTicket).is_some());
     }
 
     #[test]
-    fn recoveredJobsCountTowardsLimitsAndHoldTheirWorkspace() {
-        let admission = limits(1, 1, 1);
-        let a = gate("a");
-        let recovered = admission
-            .Recover(&request("1", "s1", "", Some(&a)))
+    fn RecoveredJobsCountTowardsLimitsAndHoldTheirWorkspace() {
+        let Admission = Limits(1, 1, 1);
+        let A = NewGate("a");
+        let Recovered = Admission
+            .Recover(&Request("1", "s1", "", Some(&A)))
             .unwrap()
             .unwrap();
-        let queued = request("2", "s2", "", Some(&a));
-        let ticket = admission.Enqueue(&queued);
-        assert_eq!(waiting(&ticket).WaitingFor, JobAdmissionWait::Workspace);
-        drop(recovered);
-        assert!(granted(&ticket).is_some());
+        let Queued = Request("2", "s2", "", Some(&A));
+        let Ticket = Admission.Enqueue(&Queued);
+        assert_eq!(Waiting(&Ticket).WaitingFor, JobAdmissionWait::Workspace);
+        drop(Recovered);
+        assert!(Granted(&Ticket).is_some());
         // A cancelled waiter leaves the queue with its ticket.
-        let cancelled = admission.Enqueue(&request("3", "s3", "", Some(&a)));
-        drop(cancelled);
-        assert!(admission.state.lock().unwrap().waiters.is_empty());
+        let Cancelled = Admission.Enqueue(&Request("3", "s3", "", Some(&A)));
+        drop(Cancelled);
+        assert!(Admission.State.lock().unwrap().Waiters.is_empty());
     }
 }

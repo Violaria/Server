@@ -1,5 +1,5 @@
 //! `Glob` and `Grep` in a folder.
-use super::{Outcome, arguments, fault, ioFault, place};
+use super::{Arguments, Fault, IoFault, Outcome, Place};
 use crate::Search::Rules;
 use ArmillaryProtocol::ToolCall;
 use cap_std::fs::{Dir, File};
@@ -14,346 +14,348 @@ use std::{
     time::{Duration, Instant},
 };
 
-const ENTRIES: usize = 100_000;
-const FILE: u64 = 1_048_576;
-const BYTES: u64 = 32 * 1_048_576;
-const OUTPUT: usize = 131_072;
-const DEPTH: usize = 32;
-const TIME: Duration = Duration::from_secs(10);
-const VERSION_CONTROL: [&str; 4] = [".git", ".hg", ".svn", ".jj"];
+const Entries: usize = 100_000;
+const FileBytes: u64 = 1_048_576;
+const TotalBytes: u64 = 32 * 1_048_576;
+const Output: usize = 131_072;
+const DepthLimit: usize = 32;
+const Time: Duration = Duration::from_secs(10);
+const VersionControl: [&str; 4] = [".git", ".hg", ".svn", ".jj"];
 
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct Arguments {
-    pattern: String,
-    path: Option<String>,
-    limit: Option<usize>,
+    Pattern: String,
+    Path: Option<String>,
+    Limit: Option<usize>,
     #[serde(default)]
-    offset: usize,
+    Offset: usize,
     #[serde(default)]
-    includeHidden: bool,
+    IncludeHidden: bool,
     #[serde(default)]
-    includeIgnored: bool,
-    glob: Option<String>,
+    IncludeIgnored: bool,
+    Glob: Option<String>,
     #[serde(default)]
-    caseInsensitive: bool,
-    outputMode: Option<String>,
+    CaseInsensitive: bool,
+    OutputMode: Option<String>,
     #[serde(default)]
-    context: usize,
+    Context: usize,
 }
 /// What a Glob call lists.
 struct Listing {
-    matcher: GlobMatcher,
+    Matcher: GlobMatcher,
     /// How far below the start it reaches; without a bound it lists files only.
-    levels: Option<usize>,
+    Levels: Option<usize>,
 }
 impl Listing {
-    fn new(pattern: &str) -> Result<Self, globset::Error> {
-        let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
-        let pattern = pattern.trim_end_matches('/');
+    fn New(Pattern: &str) -> Result<Self, globset::Error> {
+        let Pattern = Pattern.strip_prefix("./").unwrap_or(Pattern);
+        let Pattern = Pattern.trim_end_matches('/');
         Ok(Self {
-            matcher: GlobBuilder::new(pattern)
+            Matcher: GlobBuilder::new(Pattern)
                 .literal_separator(true)
                 .build()?
                 .compile_matcher(),
-            levels: (!pattern.contains("**")).then(|| pattern.matches('/').count()),
+            Levels: (!Pattern.contains("**")).then(|| Pattern.matches('/').count()),
         })
     }
 }
 struct Search {
     /// Where the search starts.
-    start: PathBuf,
-    listing: Option<Listing>,
-    glob: Option<GlobMatcher>,
-    regex: Option<Regex>,
-    mode: String,
-    hidden: bool,
-    everything: bool,
-    limit: usize,
-    offset: usize,
-    context: usize,
-    started: Instant,
-    results: Vec<Value>,
-    output: usize,
-    seen: usize,
-    visited: usize,
-    ignored: usize,
-    scanned: usize,
-    skipped: usize,
-    bytes: u64,
-    truncated: bool,
-    stop: bool,
+    Start: PathBuf,
+    Listing: Option<Listing>,
+    Glob: Option<GlobMatcher>,
+    Regex: Option<Regex>,
+    Mode: String,
+    Hidden: bool,
+    Everything: bool,
+    Limit: usize,
+    Offset: usize,
+    Context: usize,
+    Started: Instant,
+    Results: Vec<Value>,
+    Output: usize,
+    Seen: usize,
+    Visited: usize,
+    Ignored: usize,
+    Scanned: usize,
+    Skipped: usize,
+    Bytes: u64,
+    Truncated: bool,
+    Stop: bool,
 }
 
-pub(super) fn search(folder: &Dir, call: &ToolCall) -> Outcome<Value> {
-    let asked: Arguments = arguments(call)?;
-    let files = call.name == "Glob";
-    let pattern = |error: &dyn std::fmt::Display| fault("search.pattern", error.to_string());
-    let listing = files
-        .then(|| Listing::new(&asked.pattern))
+pub(super) fn Search(Folder: &Dir, Call: &ToolCall) -> Outcome<Value> {
+    let Asked: Arguments = Arguments(Call)?;
+    let Files = Call.Name == "Glob";
+    let Pattern = |Error: &dyn std::fmt::Display| Fault("Search.Pattern", Error.to_string());
+    let Listing = Files
+        .then(|| Listing::New(&Asked.Pattern))
         .transpose()
-        .map_err(|error| pattern(&error))?;
-    let glob = asked
-        .glob
+        .map_err(|Error| Pattern(&Error))?;
+    let Glob = Asked
+        .Glob
         .as_deref()
         .map(Glob::new)
         .transpose()
-        .map_err(|error| pattern(&error))?
-        .map(|glob| glob.compile_matcher());
-    let regex = if files {
+        .map_err(|Error| Pattern(&Error))?
+        .map(|Glob| Glob.compile_matcher());
+    let Regex = if Files {
         None
     } else {
-        let built = RegexBuilder::new(&asked.pattern)
-            .case_insensitive(asked.caseInsensitive)
+        let Built = RegexBuilder::new(&Asked.Pattern)
+            .case_insensitive(Asked.CaseInsensitive)
             .size_limit(1_048_576)
             .nest_limit(128)
             .build();
-        Some(built.map_err(|error| pattern(&error))?)
+        Some(Built.map_err(|Error| Pattern(&Error))?)
     };
-    let path: PathBuf = place(asked.path.as_deref().unwrap_or("."))?
+    let Path: PathBuf = Place(Asked.Path.as_deref().unwrap_or("."))?
         .components()
-        .filter(|part| matches!(part, std::path::Component::Normal(_)))
+        .filter(|Part| matches!(Part, std::path::Component::Normal(_)))
         .collect();
-    let mut search = Search {
-        start: path.clone(),
-        listing,
-        glob,
-        regex,
-        mode: if files {
-            "files".into()
+    let mut Search = Search {
+        Start: Path.clone(),
+        Listing,
+        Glob,
+        Regex,
+        Mode: if Files {
+            "Files".into()
         } else {
-            asked.outputMode.unwrap_or_else(|| "content".into())
+            Asked.OutputMode.unwrap_or_else(|| "Content".into())
         },
-        hidden: asked.includeHidden,
-        everything: asked.includeIgnored,
-        limit: asked.limit.unwrap_or(if files { 100 } else { 250 }),
-        offset: asked.offset,
-        context: asked.context,
-        started: Instant::now(),
-        results: vec![],
-        output: 0,
-        seen: 0,
-        visited: 0,
-        ignored: 0,
-        scanned: 0,
-        skipped: 0,
-        bytes: 0,
-        truncated: false,
-        stop: false,
+        Hidden: Asked.IncludeHidden,
+        Everything: Asked.IncludeIgnored,
+        Limit: Asked.Limit.unwrap_or(if Files { 100 } else { 250 }),
+        Offset: Asked.Offset,
+        Context: Asked.Context,
+        Started: Instant::now(),
+        Results: vec![],
+        Output: 0,
+        Seen: 0,
+        Visited: 0,
+        Ignored: 0,
+        Scanned: 0,
+        Skipped: 0,
+        Bytes: 0,
+        Truncated: false,
+        Stop: false,
     };
-    let named = if path.as_os_str().is_empty() {
+    let Named = if Path.as_os_str().is_empty() {
         Path::new(".")
     } else {
-        &path
+        &Path
     };
-    let metadata = folder
-        .metadata(named)
-        .map_err(|error| fault("search.path", error.to_string()))?;
-    if metadata.is_dir() {
-        let rules = search.above(folder, &path)?;
-        let directory = folder.open_dir(named).map_err(ioFault)?;
-        search.directory(&path, &directory, rules, 0)?;
-    } else if metadata.is_file() && !files {
-        search.file(&path, folder.open(named).map_err(ioFault)?);
+    let Metadata = Folder
+        .metadata(Named)
+        .map_err(|Error| Fault("Search.Path", Error.to_string()))?;
+    if Metadata.is_dir() {
+        let Rules = Search.Above(Folder, &Path)?;
+        let Directory = Folder.open_dir(Named).map_err(IoFault)?;
+        Search.Directory(&Path, &Directory, Rules, 0)?;
+    } else if Metadata.is_file() && !Files {
+        Search.File(&Path, Folder.open(Named).map_err(IoFault)?);
     } else {
-        return Err(fault(
-            "search.path",
+        return Err(Fault(
+            "Search.Path",
             "Search requires a directory or a regular Grep target",
         ));
     }
     Ok(
-        json!({"mode":search.mode,"results":search.results,"truncated":search.truncated,"skipped":search.skipped,"ignored":search.ignored,"scannedFiles":search.scanned,"visitedEntries":search.visited,"readBytes":search.bytes,"offset":search.offset}),
+        json!({"Mode":Search.Mode,"Results":Search.Results,"Truncated":Search.Truncated,"Skipped":Search.Skipped,"Ignored":Search.Ignored,"ScannedFiles":Search.Scanned,"VisitedEntries":Search.Visited,"ReadBytes":Search.Bytes,"Offset":Search.Offset}),
     )
 }
 /// A path as tools name it, on Windows too.
-fn named(path: &Path) -> String {
-    let parts: Vec<_> = path
+fn Named(Path: &Path) -> String {
+    let Parts: Vec<_> = Path
         .components()
-        .map(|part| part.as_os_str().to_string_lossy())
+        .map(|Part| Part.as_os_str().to_string_lossy())
         .collect();
-    parts.join("/")
+    Parts.join("/")
 }
 impl Search {
     /// The ignore rules of the directories that contain `path`.
-    fn above(&self, folder: &Dir, path: &Path) -> Outcome<Option<Rc<Rules>>> {
-        if self.everything {
+    fn Above(&self, Folder: &Dir, Path: &Path) -> Outcome<Option<Rc<Rules>>> {
+        if self.Everything {
             return Ok(None);
         }
-        let mut rules = None;
-        let mut at = PathBuf::new();
-        let mut directory = folder.try_clone().map_err(ioFault)?;
-        for part in path.components() {
-            rules = Some(Rules::enter(&directory, &at, rules).map_err(ioFault)?);
-            at.push(part);
-            directory = directory.open_dir(part).map_err(ioFault)?;
+        let mut Rules = None;
+        let mut At = PathBuf::new();
+        let mut Directory = Folder.try_clone().map_err(IoFault)?;
+        for Part in Path.components() {
+            Rules = Some(Rules::Enter(&Directory, &At, Rules).map_err(IoFault)?);
+            At.push(Part);
+            Directory = Directory.open_dir(Part).map_err(IoFault)?;
         }
-        Ok(rules)
+        Ok(Rules)
     }
-    fn push(&mut self, value: Value) {
-        self.seen += 1;
-        if self.seen <= self.offset {
+    fn Push(&mut self, Value: Value) {
+        self.Seen += 1;
+        if self.Seen <= self.Offset {
             return;
         }
-        let size = value.to_string().len();
-        if self.results.len() >= self.limit || self.output + size > OUTPUT {
-            self.truncated = true;
-            self.stop = true;
+        let Size = Value.to_string().len();
+        if self.Results.len() >= self.Limit || self.Output + Size > Output {
+            self.Truncated = true;
+            self.Stop = true;
             return;
         }
-        self.output += size;
-        self.results.push(value);
+        self.Output += Size;
+        self.Results.push(Value);
     }
-    fn late(&mut self) -> bool {
-        if self.started.elapsed() > TIME {
-            self.truncated = true;
-            self.stop = true;
+    fn Late(&mut self) -> bool {
+        if self.Started.elapsed() > Time {
+            self.Truncated = true;
+            self.Stop = true;
         }
-        self.stop
+        self.Stop
     }
     /// Whether a Glob call lists `path`.
-    fn lists(&self, path: &Path) -> bool {
-        let below = path.strip_prefix(&self.start).unwrap_or(path);
-        self.listing
+    fn Lists(&self, Path: &Path) -> bool {
+        let Below = Path.strip_prefix(&self.Start).unwrap_or(Path);
+        self.Listing
             .as_ref()
-            .is_some_and(|listing| listing.matcher.is_match(below))
+            .is_some_and(|Listing| Listing.Matcher.is_match(Below))
     }
-    fn directory(
+    fn Directory(
         &mut self,
-        base: &Path,
-        directory: &Dir,
-        above: Option<Rc<Rules>>,
-        depth: usize,
+        Base: &Path,
+        Directory: &Dir,
+        Above: Option<Rc<Rules>>,
+        Depth: usize,
     ) -> Outcome<()> {
-        if depth >= DEPTH {
-            self.truncated = true;
-            self.skipped += 1;
+        if Depth >= DepthLimit {
+            self.Truncated = true;
+            self.Skipped += 1;
             return Ok(());
         }
-        let rules = if self.everything {
+        let Rules = if self.Everything {
             None
         } else {
-            Some(Rules::enter(directory, base, above).map_err(ioFault)?)
+            Some(Rules::Enter(Directory, Base, Above).map_err(IoFault)?)
         };
-        let mut names = Vec::new();
-        for entry in directory.entries().map_err(ioFault)? {
-            if self.late() {
+        let mut Names = Vec::new();
+        for Entry in Directory.entries().map_err(IoFault)? {
+            if self.Late() {
                 return Ok(());
             }
-            self.visited += 1;
-            if self.visited > ENTRIES {
-                self.truncated = true;
-                self.stop = true;
+            self.Visited += 1;
+            if self.Visited > Entries {
+                self.Truncated = true;
+                self.Stop = true;
                 break;
             }
-            let Some((name, kind)) = entry.ok().and_then(|entry| {
-                let name = entry.file_name().to_str()?.to_owned();
-                Some((name, entry.file_type().ok()?))
+            let Some((Name, Kind)) = Entry.ok().and_then(|Entry| {
+                let Name = Entry.file_name().to_str()?.to_owned();
+                Some((Name, Entry.file_type().ok()?))
             }) else {
-                self.skipped += 1;
+                self.Skipped += 1;
                 continue;
             };
-            if VERSION_CONTROL.contains(&name.as_str()) || (!self.hidden && name.starts_with('.')) {
+            if VersionControl.contains(&Name.as_str()) || (!self.Hidden && Name.starts_with('.')) {
                 continue;
             }
-            names.push((name, kind));
+            Names.push((Name, Kind));
         }
-        names.sort_by(|left, right| left.0.cmp(&right.0));
-        for (name, kind) in names {
-            if self.late() {
+        Names.sort_by(|Left, Right| Left.0.cmp(&Right.0));
+        for (Name, Kind) in Names {
+            if self.Late() {
                 break;
             }
-            let path = base.join(&name);
-            if rules
+            let Path = Base.join(&Name);
+            if Rules
                 .as_ref()
-                .is_some_and(|rules| rules.ignores(&path, kind.is_dir()))
+                .is_some_and(|Rules| Rules.Ignores(&Path, Kind.is_dir()))
             {
-                self.ignored += 1;
-            } else if kind.is_dir() {
-                if let Some(levels) = self.listing.as_ref().and_then(|listing| listing.levels) {
-                    if self.lists(&path) {
-                        self.push(json!({"path":format!("{}/", named(&path))}));
+                self.Ignored += 1;
+            } else if Kind.is_dir() {
+                if let Some(Levels) = self.Listing.as_ref().and_then(|Listing| Listing.Levels) {
+                    if self.Lists(&Path) {
+                        self.Push(json!({"Path":format!("{}/", Named(&Path))}));
                     }
-                    if depth >= levels {
+                    if Depth >= Levels {
                         continue;
                     }
                 }
-                match directory.open_dir(&name) {
-                    Ok(child) => self.directory(&path, &child, rules.clone(), depth + 1)?,
-                    Err(_) => self.skipped += 1,
+                match Directory.open_dir(&Name) {
+                    Ok(Child) => self.Directory(&Path, &Child, Rules.clone(), Depth + 1)?,
+                    Err(_) => self.Skipped += 1,
                 }
-            } else if kind.is_file() {
-                match directory.open(&name) {
-                    Ok(file) => self.file(&path, file),
-                    Err(_) => self.skipped += 1,
+            } else if Kind.is_file() {
+                match Directory.open(&Name) {
+                    Ok(File) => self.File(&Path, File),
+                    Err(_) => self.Skipped += 1,
                 }
             } else {
-                self.skipped += 1;
+                self.Skipped += 1;
             }
         }
         Ok(())
     }
-    fn file(&mut self, path: &Path, file: File) {
-        if self.listing.is_some() && !self.lists(path) {
+    fn File(&mut self, Path: &Path, File: File) {
+        if self.Listing.is_some() && !self.Lists(Path) {
             return;
         }
-        if self.glob.as_ref().is_some_and(|glob| {
-            !glob.is_match(path) && !path.file_name().is_some_and(|name| glob.is_match(name))
+        if self.Glob.as_ref().is_some_and(|Glob| {
+            !Glob.is_match(Path) && !Path.file_name().is_some_and(|Name| Glob.is_match(Name))
         }) {
             return;
         }
-        self.scanned += 1;
-        let path = named(path);
-        let Some(regex) = self.regex.clone() else {
-            return self.push(json!({ "path": path }));
+        self.Scanned += 1;
+        let Path = Named(Path);
+        let Some(Regex) = self.Regex.clone() else {
+            return self.Push(json!({ "Path": Path }));
         };
-        let mut bytes = Vec::new();
-        if file.take(FILE + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > FILE {
-            self.skipped += 1;
+        let mut Bytes = Vec::new();
+        if File.take(FileBytes + 1).read_to_end(&mut Bytes).is_err()
+            || Bytes.len() as u64 > FileBytes
+        {
+            self.Skipped += 1;
             return;
         }
-        self.bytes += bytes.len() as u64;
-        if self.bytes > BYTES {
-            self.truncated = true;
-            self.stop = true;
+        self.Bytes += Bytes.len() as u64;
+        if self.Bytes > TotalBytes {
+            self.Truncated = true;
+            self.Stop = true;
             return;
         }
-        let Some(text) = String::from_utf8(bytes)
+        let Some(Text) = String::from_utf8(Bytes)
             .ok()
-            .filter(|text| super::checkText(text).is_ok())
+            .filter(|Text| super::CheckText(Text).is_ok())
         else {
-            self.skipped += 1;
+            self.Skipped += 1;
             return;
         };
-        let lines: Vec<_> = text.lines().collect();
-        let matches: BTreeSet<usize> = lines
+        let Lines: Vec<_> = Text.lines().collect();
+        let Matches: BTreeSet<usize> = Lines
             .iter()
             .enumerate()
-            .filter(|(_, line)| regex.is_match(line))
-            .map(|(index, _)| index)
+            .filter(|(_, Line)| Regex.is_match(Line))
+            .map(|(Index, _)| Index)
             .collect();
-        if matches.is_empty() {
+        if Matches.is_empty() {
             return;
         }
-        match self.mode.as_str() {
-            "filesWithMatches" => return self.push(json!({ "path": path })),
-            "count" => return self.push(json!({"path":path,"matches":matches.len()})),
+        match self.Mode.as_str() {
+            "FilesWithMatches" => return self.Push(json!({ "Path": Path })),
+            "Count" => return self.Push(json!({"Path":Path,"Matches":Matches.len()})),
             _ => {}
         }
-        let selected: BTreeSet<usize> = matches
+        let Selected: BTreeSet<usize> = Matches
             .iter()
-            .flat_map(|index| {
-                index.saturating_sub(self.context)..=(index + self.context).min(lines.len() - 1)
+            .flat_map(|Index| {
+                Index.saturating_sub(self.Context)..=(Index + self.Context).min(Lines.len() - 1)
             })
             .collect();
-        for index in selected {
-            let line = lines[index];
-            let mut end = line.len().min(8192);
-            while !line.is_char_boundary(end) {
-                end -= 1;
+        for Index in Selected {
+            let Line = Lines[Index];
+            let mut End = Line.len().min(8192);
+            while !Line.is_char_boundary(End) {
+                End -= 1;
             }
-            self.truncated |= end < line.len();
-            self.push(json!({"path":path,"line":index+1,"text":&line[..end],"isMatch":matches.contains(&index),"lineTruncated":end<line.len()}));
-            if self.stop {
+            self.Truncated |= End < Line.len();
+            self.Push(json!({"Path":Path,"Line":Index+1,"Text":&Line[..End],"IsMatch":Matches.contains(&Index),"LineTruncated":End<Line.len()}));
+            if self.Stop {
                 break;
             }
         }

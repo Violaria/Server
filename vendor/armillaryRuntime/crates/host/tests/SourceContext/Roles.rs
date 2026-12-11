@@ -2,44 +2,44 @@ use super::*;
 use ArmillaryCore::MemoryArchiveAccess::MemoryArchive;
 
 impl Fixture {
-    async fn role(&self) -> VersionRef {
-        let archive = VersionRef {
-            id: "role-archive".into(),
-            revision: 1,
+    async fn Role(&self) -> VersionRef {
+        let Archive = VersionRef {
+            Id: "role-archive".into(),
+            Revision: 1,
         };
-        self.host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":archive.id,"revision":1,"identity":{"authority":self.host.hostId,"spaceId":"astronomer"},"scope":{"kind":"agentRole","key":"astronomer"},"workspaceIds":["w"],"maxSourceBytes":8192,"maxTotalBytes":1048576,"maxVersions":100})).await.unwrap();
-        self.host.importMemorySource(&archive,"w",serde_json::from_value(json!({"operationId":"seed-role","sourceId":"seed","expectedRevision":0,"actor":"user","provenance":{"kind":"document","recordId":"observatory"},"mediaType":"text/plain","content":"Observatory original coordinates are available."})).unwrap()).await.unwrap();
-        let mut recipe = self.host.config("recipes", "agent", 1).await.unwrap();
-        let mut policy = recipe["sourceMemory"].clone();
-        policy["bindings"]["project"]["archive"] = json!(archive);
-        policy["bindings"]["project"]["policy"]["visibleMessages"] = json!(true);
-        policy["bindings"]["project"]["policy"]["toolResults"] = json!(true);
+        self.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "MemoryArchives",0,json!({"Id":Archive.Id,"Revision":1,"Identity":{"Authority":self.Host.HostId,"SpaceId":"astronomer"},"Scope":{"Kind":"AgentRole","Key":"astronomer"},"WorkspaceIds":["w"],"MaxSourceBytes":8192,"MaxTotalBytes":1048576,"MaxVersions":100})).await.unwrap();
+        self.Host.ImportMemorySource(&Archive,"w",serde_json::from_value(json!({"OperationId":"seed-role","SourceId":"seed","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observatory"},"MediaType":"text/plain","Content":"Observatory original coordinates are available."})).unwrap()).await.unwrap();
+        let mut Recipe = self.Host.Config("Recipes", "Agent", 1).await.unwrap();
+        let mut Policy = Recipe["SourceMemory"].clone();
+        Policy["Bindings"]["Project"]["Archive"] = json!(Archive);
+        Policy["Bindings"]["Project"]["Policy"]["VisibleMessages"] = json!(true);
+        Policy["Bindings"]["Project"]["Policy"]["ToolResults"] = json!(true);
         // Assistant prose is deliberately excluded from this test corpus.
-        self.host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "agents",0,json!({"id":"astronomer","revision":1,"modelRoute":{"id":"brain","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":4,"maxOutputTokens":1024,"maxTokensPerTurn":128,"timeoutSeconds":30},"sourceMemory":policy,"sourceMemoryPrompt":{"mode":"none"}})).await.unwrap();
-        recipe["revision"] = json!(2);
-        recipe["agents"] = json!({"bindings":{"observer":{"id":"astronomer","revision":1}},"maxAgents":4,"maxActiveExecutions":2,"maxDepth":2,"maxExecutions":8,"maxInboxMessages":4,"maxInboxBytes":4096,"maxTranscriptBytes":131072});
-        self.host
-            .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+        self.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"astronomer","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"MaxTokensPerTurn":128,"TimeoutSeconds":30},"SourceMemory":Policy,"SourceMemoryPrompt":{"Mode":"None"}})).await.unwrap();
+        Recipe["Revision"] = json!(2);
+        Recipe["Agents"] = json!({"Bindings":{"observer":{"Id":"astronomer","Revision":1}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":4,"MaxInboxBytes":4096,"MaxTranscriptBytes":131072});
+        self.Host
+            .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
             .await
             .unwrap();
-        self.roleIndex(&archive, "role-initial").await;
-        archive
+        self.RoleIndex(&Archive, "role-initial").await;
+        Archive
     }
-    async fn roleIndex(&self, archive: &VersionRef, operation: &str) {
-        let build = self
-            .host
-            .rebuildMemoryIndex(archive, "w", operation, Some(Chunking::default()), None)
+    async fn RoleIndex(&self, Archive: &VersionRef, Operation: &str) {
+        let Build = self
+            .Host
+            .RebuildMemoryIndex(Archive, "w", Operation, Some(Chunking::default()), None)
             .await
             .unwrap();
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
-                let builds = self.host.memoryIndexBuilds(archive, "w").await.unwrap();
-                let current = builds
+                let Builds = self.Host.MemoryIndexBuilds(Archive, "w").await.unwrap();
+                let Current = Builds
                     .iter()
-                    .find(|candidate| candidate.target.generation == build.target.generation)
+                    .find(|Candidate| Candidate.Target.Generation == Build.Target.Generation)
                     .unwrap();
-                assert_ne!(current.state, "failed", "{current:?}");
-                if current.state == "ready" {
+                assert_ne!(Current.State, "Failed", "{Current:?}");
+                if Current.State == "Ready" {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -48,71 +48,71 @@ impl Fixture {
         .await
         .unwrap();
     }
-    async fn roleSession(&self, revision: u64) -> String {
-        self.host
-            .createSession(
+    async fn RoleSession(&self, Revision: u64) -> String {
+        self.Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
                 SessionCreate {
-                    anonymous: None,
-                    approvalMode: None,
-                    worktree: None,
-                    model: None,
-                    controls: None,
-                    recipe: VersionRef {
-                        id: "agent".into(),
-                        revision,
+                    Anonymous: None,
+                    ApprovalMode: None,
+                    Worktree: None,
+                    Model: None,
+                    Controls: None,
+                    Recipe: VersionRef {
+                        Id: "Agent".into(),
+                        Revision,
                     }
                     .into(),
-                    workspaceId: "w".into(),
+                    WorkspaceId: "w".into(),
                 },
             )
             .await
             .unwrap()
-            .id
+            .Id
     }
-    async fn roleRun(&self, session: &str, input: &str) -> AgentAcceptance {
-        let request=serde_json::from_value(json!({"agent":"observer","input":input,"origin":{"kind":"host"},"contextMode":"empty","mode":"background","budget":{"maxTurns":4,"maxOutputTokens":512,"maxTokensPerTurn":128,"timeoutSeconds":30}})).unwrap();
-        let accepted = self
-            .host
-            .startAgent(
+    async fn RoleRun(&self, Session: &str, Input: &str) -> AgentAcceptance {
+        let Request=serde_json::from_value(json!({"Agent":"observer","Input":Input,"Origin":{"Kind":"Host"},"ContextMode":"Empty","Mode":"Background","Budget":{"MaxTurns":4,"MaxOutputTokens":512,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).unwrap();
+        let Accepted = self
+            .Host
+            .StartAgent(
                 &ArmillaryHost::Caller::LocalOwner,
-                session,
-                &ArmillaryCore::id(),
-                &request,
+                Session,
+                &ArmillaryCore::Id(),
+                &Request,
             )
             .await
             .unwrap();
-        let result = self
-            .host
-            .waitAgent(
+        let Result = self
+            .Host
+            .WaitAgent(
                 &ArmillaryHost::Caller::LocalOwner,
-                session,
-                &accepted.agentId,
-                &accepted.executionId,
+                Session,
+                &Accepted.AgentId,
+                &Accepted.ExecutionId,
                 15000,
             )
             .await
             .unwrap();
-        assert_eq!(result.state, AgentExecutionState::Completed, "{result:?}");
-        accepted
+        assert_eq!(Result.State, AgentExecutionState::Completed, "{Result:?}");
+        Accepted
     }
-    async fn collected(&self, archive: &VersionRef, atLeast: usize) -> MemoryCaptureList {
+    async fn Collected(&self, Archive: &VersionRef, AtLeast: usize) -> MemoryCaptureList {
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
-                let jobs = self.host.memoryCaptures(archive, "w").await.unwrap();
+                let Jobs = self.Host.MemoryCaptures(Archive, "w").await.unwrap();
                 assert!(
-                    jobs.items
+                    Jobs.Items
                         .iter()
-                        .all(|job| job.state != MemoryCaptureState::Failed),
-                    "{jobs:?}"
+                        .all(|Job| Job.State != MemoryCaptureState::Failed),
+                    "{Jobs:?}"
                 );
-                if jobs.items.len() >= atLeast
-                    && jobs
-                        .items
+                if Jobs.Items.len() >= AtLeast
+                    && Jobs
+                        .Items
                         .iter()
-                        .all(|job| job.state == MemoryCaptureState::Captured)
+                        .all(|Job| Job.State == MemoryCaptureState::Captured)
                 {
-                    break jobs;
+                    break Jobs;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
@@ -123,217 +123,222 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn stableRoleCollectsPrivateOriginalsAndRecallsAcrossSessionsWithoutParentMemory() {
-    let fixture = Fixture::new(false).await;
-    let archive = fixture.role().await;
-    let first = fixture.roleSession(2).await;
-    let acceptance = fixture
-        .roleRun(&first, "Saturn calibration ratio 91273 two-turn")
+async fn StableRoleCollectsPrivateOriginalsAndRecallsAcrossSessionsWithoutParentMemory() {
+    let Fixture = Fixture::New(false).await;
+    let Archive = Fixture.Role().await;
+    let First = Fixture.RoleSession(2).await;
+    let Acceptance = Fixture
+        .RoleRun(&First, "Saturn calibration ratio 91273 two-turn")
         .await;
-    let jobs = fixture.collected(&archive, 2).await;
-    assert_eq!(jobs.items.len(), 2); // delegated input and committed Read result, no assistant assertions
-    let definition: MemoryArchiveDefinition = serde_json::from_value(
-        fixture
-            .host
-            .config("memoryArchives", &archive.id, 1)
+    let Jobs = Fixture.Collected(&Archive, 2).await;
+    assert_eq!(Jobs.Items.len(), 2); // delegated input and committed Read result, no assistant assertions
+    let Definition: MemoryArchiveDefinition = serde_json::from_value(
+        Fixture
+            .Host
+            .Config("MemoryArchives", &Archive.Id, 1)
             .await
             .unwrap(),
     )
     .unwrap();
-    for job in &jobs.items {
-        let original = fixture
-            .host
-            .store
-            .readSource(&definition, "w", job.source.as_ref().unwrap())
+    for Job in &Jobs.Items {
+        let Original = Fixture
+            .Host
+            .Store
+            .ReadSource(&Definition, "w", Job.Source.as_ref().unwrap())
             .await
             .unwrap()
             .unwrap();
         assert_eq!(
-            original.version.provenance.execution,
+            Original.Version.Provenance.Execution,
             Some(MemoryExecutionScope::Agent(AgentMemoryExecution {
-                kind: "agent".into(),
-                agentId: acceptance.agentId.clone(),
-                executionId: acceptance.executionId.clone()
+                Kind: "Agent".into(),
+                AgentId: Acceptance.AgentId.clone(),
+                ExecutionId: Acceptance.ExecutionId.clone()
             }))
         );
-        if original.version.provenance.kind == MemorySourceKind::Message {
-            assert_eq!(original.version.actor, MemorySourceActor::Derived);
-            assert_eq!(original.content, "Saturn calibration ratio 91273 two-turn");
+        if Original.Version.Provenance.Kind == MemorySourceKind::Message {
+            assert_eq!(Original.Version.Actor, MemorySourceActor::Derived);
+            assert_eq!(Original.Content, "Saturn calibration ratio 91273 two-turn");
         } else {
-            assert!(original.content.contains("file observation"));
+            assert!(Original.Content.contains("file observation"));
         }
     }
     assert!(
-        fixture
-            .host
-            .memoryCaptures(&fixture.archive, "w")
+        Fixture
+            .Host
+            .MemoryCaptures(&Fixture.Archive, "w")
             .await
             .unwrap()
-            .items
+            .Items
             .is_empty()
     );
-    fixture.roleIndex(&archive, "after-private-capture").await;
-    let second = fixture.roleSession(2).await;
-    let acceptance = fixture
-        .roleRun(&second, "What is the Saturn calibration ratio?")
+    Fixture.RoleIndex(&Archive, "after-private-capture").await;
+    let Second = Fixture.RoleSession(2).await;
+    let Acceptance = Fixture
+        .RoleRun(&Second, "What is the Saturn calibration ratio?")
         .await;
-    let requests = fixture.backend.requests.lock().await;
-    let frame = evidence(requests.last().unwrap());
-    assert!(frame["items"].as_array().unwrap().iter().any(|item| {
-        item["evidence"]["content"]
+    let Requests = Fixture.Backend.Requests.lock().await;
+    let Frame = Evidence(Requests.last().unwrap());
+    assert!(Frame["Items"].as_array().unwrap().iter().any(|Item| {
+        Item["Evidence"]["Content"]
             .as_str()
             .unwrap()
             .contains("91273")
     }));
     // Inspect recalled text, not opaque query IDs/digests that can randomly contain these digits.
-    assert!(frame["items"].as_array().unwrap().iter().all(|item| {
-        !item["evidence"]["content"]
+    assert!(Frame["Items"].as_array().unwrap().iter().all(|Item| {
+        !Item["Evidence"]["Content"]
             .as_str()
             .unwrap()
             .contains("7315")
     }));
     assert_eq!(
-        frame["context"]["execution"]["executionId"],
-        acceptance.executionId
+        Frame["Context"]["Execution"]["ExecutionId"],
+        Acceptance.ExecutionId
     );
-    let firstQuery = evidence(&requests[0])["context"]["recalls"][0]["queryId"].clone();
-    assert_ne!(firstQuery, frame["context"]["recalls"][0]["queryId"]);
-    drop(requests);
-    let snapshot = fixture
-        .host
-        .store
-        .agentExecutionSnapshot(&second, &acceptance.agentId, &acceptance.executionId)
+    let FirstQuery = Evidence(&Requests[0])["Context"]["Recalls"][0]["QueryId"].clone();
+    assert_ne!(FirstQuery, Frame["Context"]["Recalls"][0]["QueryId"]);
+    drop(Requests);
+    let Snapshot = Fixture
+        .Host
+        .Store
+        .AgentExecutionSnapshot(&Second, &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
-    assert!(snapshot.recipe.compaction.is_none() && snapshot.recipe.memory.is_none());
+    assert!(Snapshot.Recipe.Compaction.is_none() && Snapshot.Recipe.Memory.is_none());
     assert_eq!(
-        snapshot.memoryArchives.unwrap()["project"].identity.spaceId,
+        Snapshot.MemoryArchives.unwrap()["Project"].Identity.SpaceId,
         "astronomer"
     );
     use ArmillaryCore::Journal;
-    let journal = fixture
-        .host
-        .store
-        .agentJournal(
-            &second,
-            &acceptance.agentId,
-            &acceptance.executionId,
+    let Journal = Fixture
+        .Host
+        .Store
+        .AgentJournal(
+            &Second,
+            &Acceptance.AgentId,
+            &Acceptance.ExecutionId,
             tokio_util::sync::CancellationToken::new(),
         )
         .await
         .unwrap();
-    let saved = journal.sourceMemoryContext().await.unwrap().unwrap();
-    assert_eq!(json!(saved), frame["context"]);
-    let backup = fixture._dir.path().join("role-backup");
-    fixture.host.store.backup(&backup).await.unwrap();
-    let restored = fixture._dir.path().join("role-restored");
-    ArmillaryStore::Store::restore(&backup, &restored)
+    let Saved = Journal.SourceMemoryContext().await.unwrap().unwrap();
+    // The frame shows the saved selection without the Run and query identity.
+    let mut Shown = json!(Saved);
+    for Key in ["runId", "queryMessageId", "queryDigest"] {
+        Shown.as_object_mut().unwrap().remove(Key);
+    }
+    assert_eq!(Shown, Frame["Context"]);
+    let Backup = Fixture._Dir.path().join("role-backup");
+    Fixture.Host.Store.Backup(&Backup).await.unwrap();
+    let Restored = Fixture._Dir.path().join("role-restored");
+    ArmillaryStore::Store::Restore(&Backup, &Restored)
         .await
         .unwrap();
-    let restored = ArmillaryStore::Store::open(&restored).await.unwrap();
-    let journal = restored
-        .agentJournal(
-            &second,
-            &acceptance.agentId,
-            &acceptance.executionId,
+    let Restored = ArmillaryStore::Store::Open(&Restored).await.unwrap();
+    let Journal = Restored
+        .AgentJournal(
+            &Second,
+            &Acceptance.AgentId,
+            &Acceptance.ExecutionId,
             tokio_util::sync::CancellationToken::new(),
         )
         .await
         .unwrap();
-    assert_eq!(journal.sourceMemoryContext().await.unwrap(), Some(saved));
+    assert_eq!(Journal.SourceMemoryContext().await.unwrap(), Some(Saved));
 
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn workflowRolesHaveIndependentFrozenQueriesAndOriginalNodesKeepNoRecall() {
-    let fixture = Fixture::new(false).await;
-    let archive = fixture.role().await;
-    let node = |id: &str, memory: bool| {
-        let mut config =
-            json!({"maxTurns":2,"maxOutputTokens":256,"maxTokensPerTurn":128,"tools":[]});
-        if memory {
-            config["sourceMemoryRole"] = json!("observer");
-            if id == "a" {
-                config["tools"] = json!(["Read"]);
+async fn WorkflowRolesHaveIndependentFrozenQueriesAndOriginalNodesKeepNoRecall() {
+    let Fixture = Fixture::New(false).await;
+    let Archive = Fixture.Role().await;
+    let Node = |Id: &str, Memory: bool| {
+        let mut Config =
+            json!({"MaxTurns":2,"MaxOutputTokens":256,"MaxTokensPerTurn":128,"Tools":[]});
+        if Memory {
+            Config["SourceMemoryRole"] = json!("observer");
+            if Id == "a" {
+                Config["Tools"] = json!(["Read"]);
             }
         }
-        json!({"id":id,"kind":if memory{"agentMemory"}else{"agent"},"config":config,"input":if id=="a"{"Observatory original coordinates two-turn"}else{"Observatory original coordinates"},"dependsOn":[],"timeoutSeconds":30,"maxAttempts":2})
+        json!({"Id":Id,"Kind":if Memory{"AgentMemory"}else{"Agent"},"Config":Config,"Input":if Id=="a"{"Observatory original coordinates two-turn"}else{"Observatory original coordinates"},"DependsOn":[],"TimeoutSeconds":30,"MaxAttempts":2})
     };
-    fixture.host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "workflows",0,json!({"id":"observe","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[node("a",true),node("b",true),node("old",false)],"output":{"$step":"a","pointer":""},"maxConcurrent":2,"timeoutSeconds":60})).await.unwrap();
-    let mut recipe = fixture.host.config("recipes", "agent", 2).await.unwrap();
-    recipe["revision"] = json!(3);
-    recipe["workflowBindings"] = json!({"observe":{"id":"observe","revision":1}});
-    recipe["permissions"]["allowedTools"]
+    Fixture.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows",0,json!({"Id":"observe","Revision":1,"InputSchema":{"type":"object"},"OutputSchema":{},"Nodes":[Node("a",true),Node("b",true),Node("old",false)],"Output":{"$Step":"a","Pointer":""},"MaxConcurrent":2,"TimeoutSeconds":60})).await.unwrap();
+    let mut Recipe = Fixture.Host.Config("Recipes", "Agent", 2).await.unwrap();
+    Recipe["Revision"] = json!(3);
+    Recipe["WorkflowBindings"] = json!({"observe":{"Id":"observe","Revision":1}});
+    Recipe["Permissions"]["AllowedTools"]
         .as_array_mut()
         .unwrap()
         .push(json!("StartJob"));
-    recipe["permissions"]["requireApproval"] = json!(["StartJob"]);
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 2, recipe)
+    Recipe["Permissions"]["RequireApproval"] = json!(["StartJob"]);
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 2, Recipe)
         .await
         .unwrap();
-    let session = fixture.roleSession(3).await;
-    let run: RunRequest = serde_json::from_value(
-        json!({"input":"Run observation","workflow":{"workflow":"observe","input":{}}}),
+    let Session = Fixture.RoleSession(3).await;
+    let Run: RunRequest = serde_json::from_value(
+        json!({"Input":"Run observation","Workflow":{"Workflow":"observe","Input":{}}}),
     )
     .unwrap();
-    fixture
-        .host
-        .startRun(
+    Fixture
+        .Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            "workflow",
-            run,
+            &Session,
+            "Workflow",
+            Run,
         )
         .await
         .unwrap();
-    let job = tokio::time::timeout(Duration::from_secs(20), async {
+    let Job = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
-            let snapshot = fixture
-                .host
-                .snapshot(&ArmillaryHost::Caller::LocalOwner, &session)
+            let Snapshot = Fixture
+                .Host
+                .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session)
                 .await
                 .unwrap();
-            for approval in snapshot["approvals"]
+            for Approval in Snapshot["Approvals"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|approval| approval["status"] == "pending")
+                .filter(|Approval| Approval["Status"] == "Pending")
             {
-                let deps = &approval["preview"]["job"]["prepared"]["nodeDependencies"];
-                assert!(deps.to_string().contains("role-archive"));
-                fixture
-                    .host
-                    .decidePreparedApproval(
+                let Deps = &Approval["Preview"]["Job"]["Prepared"]["NodeDependencies"];
+                assert!(Deps.to_string().contains("role-archive"));
+                Fixture
+                    .Host
+                    .DecidePreparedApproval(
                         &ArmillaryHost::Caller::LocalOwner,
-                        approval["id"].as_str().unwrap(),
-                        "approve",
-                        approval["preview"]["digest"].as_str(),
+                        Approval["Id"].as_str().unwrap(),
+                        "Approve",
+                        Approval["Preview"]["Digest"].as_str(),
                     )
                     .await
                     .unwrap();
             }
-            let jobs = fixture
-                .host
-                .jobs(&ArmillaryHost::Caller::LocalOwner, &session, None)
+            let Jobs = Fixture
+                .Host
+                .Jobs(&ArmillaryHost::Caller::LocalOwner, &Session, None)
                 .await
                 .unwrap();
-            if let Some(job) = jobs.items.first() {
+            if let Some(Job) = Jobs.Items.first() {
                 assert_ne!(
-                    job.state,
+                    Job.State,
                     JobState::Failed,
                     "{:?}",
-                    fixture
-                        .host
-                        .job(&ArmillaryHost::Caller::LocalOwner, &session, &job.id)
+                    Fixture
+                        .Host
+                        .Job(&ArmillaryHost::Caller::LocalOwner, &Session, &Job.Id)
                         .await
                         .unwrap()
-                        .error
+                        .Error
                 );
-                if job.state == JobState::Completed {
-                    break job.clone();
+                if Job.State == JobState::Completed {
+                    break Job.clone();
                 }
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -341,48 +346,48 @@ async fn workflowRolesHaveIndependentFrozenQueriesAndOriginalNodesKeepNoRecall()
     })
     .await
     .unwrap();
-    let captures = fixture.collected(&archive, 3).await;
-    assert_eq!(captures.items.len(), 3);
+    let Captures = Fixture.Collected(&Archive, 3).await;
+    assert_eq!(Captures.Items.len(), 3);
     assert_eq!(
-        captures
-            .items
+        Captures
+            .Items
             .iter()
-            .filter(|capture| capture.provenance.kind == MemorySourceKind::ToolResult)
+            .filter(|Capture| Capture.Provenance.Kind == MemorySourceKind::ToolResult)
             .count(),
         1
     );
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 4);
-    let frames: Vec<Value> = requests
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 4);
+    let Frames: Vec<Value> = Requests
         .iter()
-        .filter(|request| request.to_string().contains("sourceMemory"))
-        .map(evidence)
+        .filter(|Request| Request.to_string().contains("SourceMemory"))
+        .map(Evidence)
         .collect();
-    assert_eq!(frames.len(), 3);
-    let queries: std::collections::BTreeSet<_> = frames
+    assert_eq!(Frames.len(), 3);
+    let Queries: std::collections::BTreeSet<_> = Frames
         .iter()
-        .map(|frame| frame["context"]["recalls"][0]["queryId"].as_str().unwrap())
+        .map(|Frame| Frame["Context"]["Recalls"][0]["QueryId"].as_str().unwrap())
         .collect();
-    assert_eq!(queries.len(), 2);
-    let matching: Vec<_> = frames
+    assert_eq!(Queries.len(), 2);
+    let Matching: Vec<_> = Frames
         .iter()
-        .filter(|frame| frame["context"]["execution"]["stepPath"] == "a")
+        .filter(|Frame| Frame["Context"]["Execution"]["StepPath"] == "a")
         .collect();
-    assert_eq!(matching.len(), 2);
-    assert_eq!(matching[0]["context"], matching[1]["context"]);
-    for frame in &frames {
-        assert_eq!(frame["context"]["execution"]["jobId"], job.id);
+    assert_eq!(Matching.len(), 2);
+    assert_eq!(Matching[0]["Context"], Matching[1]["Context"]);
+    for Frame in &Frames {
+        assert_eq!(Frame["Context"]["Execution"]["JobId"], Job.Id);
         assert!(matches!(
-            frame["context"]["execution"]["stepPath"].as_str(),
+            Frame["Context"]["Execution"]["StepPath"].as_str(),
             Some("a" | "b")
         ));
         assert!(
-            frame["items"][0]["evidence"]["content"]
+            Frame["Items"][0]["Evidence"]["Content"]
                 .as_str()
                 .unwrap()
                 .contains("coordinates")
         );
     }
-    drop(requests);
-    fixture.host.stop().await;
+    drop(Requests);
+    Fixture.Host.Stop().await;
 }

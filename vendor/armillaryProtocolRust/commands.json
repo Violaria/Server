@@ -1,34 +1,34 @@
 {
-  "cases": [
+  "Cases": [
     {
-      "input": "/summarize",
-      "expected": {
-        "skill": "summarize",
-        "args": ""
+      "Input": "/summarize",
+      "Expected": {
+        "Skill": "summarize",
+        "Args": ""
       }
     },
     {
-      "input": "/list_files-2 src a",
-      "expected": {
-        "skill": "list_files-2",
-        "args": "src a"
+      "Input": "/list_files-2 src a",
+      "Expected": {
+        "Skill": "list_files-2",
+        "Args": "src a"
       }
     },
     {
-      "input": "diagnostics",
-      "expected": null
+      "Input": "diagnostics",
+      "Expected": null
     },
     {
-      "input": "/1st",
-      "expected": null
+      "Input": "/1st",
+      "Expected": null
     },
     {
-      "input": "/path/child",
-      "expected": null
+      "Input": "/path/child",
+      "Expected": null
     },
     {
-      "input": "/sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
-      "expected": null
+      "Input": "/sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+      "Expected": null
     }
   ]
 }

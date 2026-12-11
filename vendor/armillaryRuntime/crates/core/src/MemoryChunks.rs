@@ -6,60 +6,60 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct Chunking {
-    pub maxBytes: usize,
-    pub overlapBytes: usize,
-    pub maxChunks: usize,
+    pub MaxBytes: usize,
+    pub OverlapBytes: usize,
+    pub MaxChunks: usize,
 }
 impl Default for Chunking {
     fn default() -> Self {
         Self {
-            maxBytes: 2048,
-            overlapBytes: 128,
-            maxChunks: 4096,
+            MaxBytes: 2048,
+            OverlapBytes: 128,
+            MaxChunks: 4096,
         }
     }
 }
 impl Chunking {
-    pub fn validate(&self) -> Result<()> {
-        if !(32..=crate::Limits::CHUNK_BYTES).contains(&self.maxBytes)
-            || self.overlapBytes > self.maxBytes / 2
-            || !(1..=4096).contains(&self.maxChunks)
+    pub fn Validate(&self) -> Result<()> {
+        if !(32..=crate::Limits::ChunkBytes).contains(&self.MaxBytes)
+            || self.OverlapBytes > self.MaxBytes / 2
+            || !(1..=4096).contains(&self.MaxChunks)
         {
-            return Err(Fault::new(
-                "memory.chunkConfig",
+            return Err(Fault::New(
+                "Memory.ChunkConfig",
                 "Chunk size, overlap or count exceeds supported bounds",
             ));
         }
         Ok(())
     }
     /// Identifies this configuration as applied by one chunker identity.
-    pub fn fingerprint(&self, chunker: &ChunkerIdentity) -> String {
-        crate::StableJson::digest(&json!([chunker.chunker, chunker.parser, self]))
+    pub fn Fingerprint(&self, Chunker: &ChunkerIdentity) -> String {
+        crate::StableJson::Digest(&json!([Chunker.Chunker, Chunker.Parser, self]))
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct SourceChunk {
-    pub reference: MemoryChunkRef,
-    pub text: String,
+    pub Reference: MemoryChunkRef,
+    pub Text: String,
 }
 #[derive(Clone, Debug)]
 pub struct ChunkPlan {
-    pub parents: Vec<MemoryChunkRef>,
-    pub chunks: Vec<SourceChunk>,
+    pub Parents: Vec<MemoryChunkRef>,
+    pub Chunks: Vec<SourceChunk>,
 }
 /// What makes two chunkers produce the same spans over the same source: the
 /// span algorithm and the structure parser it reads, each versioned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChunkerIdentity {
-    pub chunker: String,
-    pub parser: String,
+    pub Chunker: String,
+    pub Parser: String,
 }
 pub trait SourceChunker: Send + Sync {
     /// Declared by the implementation; chunk identities are derived from it.
-    fn identity(&self) -> ChunkerIdentity;
+    fn Identity(&self) -> ChunkerIdentity;
     /// Deterministic spans covering every byte of a verified active source.
-    fn chunk(&self, document: &MemorySourceDocument, config: &Chunking) -> Result<ChunkPlan>;
+    fn Chunk(&self, Document: &MemorySourceDocument, Config: &Chunking) -> Result<ChunkPlan>;
 }

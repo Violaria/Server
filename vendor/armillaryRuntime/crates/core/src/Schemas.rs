@@ -8,52 +8,52 @@ use std::{
 
 /// Session snapshots pin a bounded set of tool, node and workflow schemas; the
 /// oldest compiled entry leaves when a new one would exceed this count.
-const CAPACITY: usize = 256;
+const Capacity: usize = 256;
 
 #[derive(Default)]
 struct Compiled {
-    entries: HashMap<String, Arc<jsonschema::Validator>>,
-    order: VecDeque<String>,
+    Entries: HashMap<String, Arc<jsonschema::Validator>>,
+    Order: VecDeque<String>,
 }
 
 /// Owned by whoever validates against pinned schemas: a workflow `Registry`,
 /// a Host. Nothing is shared between owners.
 #[derive(Default)]
 pub struct SchemaCache {
-    compiled: Mutex<Compiled>,
+    Compiled: Mutex<Compiled>,
 }
 
 impl SchemaCache {
     /// A validator is a pure function of its schema, so equal canonical JSON
     /// shares one compilation. Callers apply their own admission rules before
     /// asking.
-    pub fn compiled(
+    pub fn Compiled(
         &self,
-        schema: &Value,
+        Schema: &Value,
     ) -> std::result::Result<Arc<jsonschema::Validator>, String> {
-        let key = crate::digest(&StableJson::toVec(schema).map_err(|error| error.to_string())?);
-        if let Some(found) = self.lock().entries.get(&key) {
-            return Ok(found.clone());
+        let Key = crate::Digest(&StableJson::ToVec(Schema).map_err(|Error| Error.to_string())?);
+        if let Some(Found) = self.Lock().Entries.get(&Key) {
+            return Ok(Found.clone());
         }
         // Compile outside the lock: concurrent first uses may compile twice, never block.
-        let validator =
-            Arc::new(jsonschema::validator_for(schema).map_err(|error| error.to_string())?);
-        let mut cache = self.lock();
-        if let Some(found) = cache.entries.get(&key) {
-            return Ok(found.clone());
+        let Validator =
+            Arc::new(jsonschema::validator_for(Schema).map_err(|Error| Error.to_string())?);
+        let mut Cache = self.Lock();
+        if let Some(Found) = Cache.Entries.get(&Key) {
+            return Ok(Found.clone());
         }
-        if cache.order.len() == CAPACITY
-            && let Some(oldest) = cache.order.pop_front()
+        if Cache.Order.len() == Capacity
+            && let Some(Oldest) = Cache.Order.pop_front()
         {
-            cache.entries.remove(&oldest);
+            Cache.Entries.remove(&Oldest);
         }
-        cache.order.push_back(key.clone());
-        cache.entries.insert(key, validator.clone());
-        Ok(validator)
+        Cache.Order.push_back(Key.clone());
+        Cache.Entries.insert(Key, Validator.clone());
+        Ok(Validator)
     }
-    fn lock(&self) -> std::sync::MutexGuard<'_, Compiled> {
+    fn Lock(&self) -> std::sync::MutexGuard<'_, Compiled> {
         // The map is consistent between statements; a panicking holder leaves it usable.
-        self.compiled.lock().unwrap_or_else(PoisonError::into_inner)
+        self.Compiled.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -63,45 +63,45 @@ mod Tests {
     use serde_json::json;
 
     #[test]
-    fn equalSchemasShareOneValidatorRegardlessOfKeyOrder() {
-        let cache = SchemaCache::default();
-        let first = cache
-            .compiled(&json!({"type":"object","required":["a"]}))
+    fn EqualSchemasShareOneValidatorRegardlessOfKeyOrder() {
+        let Cache = SchemaCache::default();
+        let First = Cache
+            .Compiled(&json!({"type":"object","required":["a"]}))
             .unwrap();
-        let second = cache
-            .compiled(&serde_json::from_str(r#"{"required":["a"],"type":"object"}"#).unwrap())
+        let Second = Cache
+            .Compiled(&serde_json::from_str(r#"{"required":["a"],"type":"object"}"#).unwrap())
             .unwrap();
-        assert!(Arc::ptr_eq(&first, &second));
-        assert!(!first.is_valid(&json!({})));
+        assert!(Arc::ptr_eq(&First, &Second));
+        assert!(!First.is_valid(&json!({})));
     }
 
     #[test]
-    fn theCacheStaysBoundedAndEvictedSchemasStillValidate() {
-        let cache = SchemaCache::default();
-        let first = json!({"const":0});
-        let original = cache.compiled(&first).unwrap();
-        for index in 1..=CAPACITY {
-            cache.compiled(&json!({"const":index})).unwrap();
+    fn TheCacheStaysBoundedAndEvictedSchemasStillValidate() {
+        let Cache = SchemaCache::default();
+        let First = json!({"const":0});
+        let Original = Cache.Compiled(&First).unwrap();
+        for Index in 1..=Capacity {
+            Cache.Compiled(&json!({"const":Index})).unwrap();
         }
-        assert_eq!(cache.lock().entries.len(), CAPACITY);
-        assert_eq!(cache.lock().order.len(), CAPACITY);
-        let again = cache.compiled(&first).unwrap();
-        assert!(!Arc::ptr_eq(&original, &again));
-        assert!(again.is_valid(&json!(0)));
+        assert_eq!(Cache.Lock().Entries.len(), Capacity);
+        assert_eq!(Cache.Lock().Order.len(), Capacity);
+        let Again = Cache.Compiled(&First).unwrap();
+        assert!(!Arc::ptr_eq(&Original, &Again));
+        assert!(Again.is_valid(&json!(0)));
     }
 
     #[test]
-    fn anInvalidSchemaIsReportedAndNotRetained() {
-        let cache = SchemaCache::default();
-        assert!(cache.compiled(&json!({"type":"no-such-type"})).is_err());
-        assert!(cache.lock().entries.is_empty());
+    fn AnInvalidSchemaIsReportedAndNotRetained() {
+        let Cache = SchemaCache::default();
+        assert!(Cache.Compiled(&json!({"type":"no-such-type"})).is_err());
+        assert!(Cache.Lock().Entries.is_empty());
     }
 
     #[test]
-    fn ownersDoNotShareCompilations() {
-        let schema = json!({"type":"string"});
-        let first = SchemaCache::default().compiled(&schema).unwrap();
-        let second = SchemaCache::default().compiled(&schema).unwrap();
-        assert!(!Arc::ptr_eq(&first, &second));
+    fn OwnersDoNotShareCompilations() {
+        let Schema = json!({"type":"string"});
+        let First = SchemaCache::default().Compiled(&Schema).unwrap();
+        let Second = SchemaCache::default().Compiled(&Schema).unwrap();
+        assert!(!Arc::ptr_eq(&First, &Second));
     }
 }

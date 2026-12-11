@@ -1,14 +1,14 @@
 //! Existing Session targets enter the gateway without acquiring an implicit pool.
 use crate::*;
 use ArmillaryCore::{
-    EventSink, Journal, LanguageModel, ModelOutcome, ModelOutput, SamplingKind,
-    SamplingReservation,
-    Gateway::{GatewayConfigurationStore, Dispatch::ModelDispatch, Ledger::*},
+    EventSink,
+    Gateway::{Dispatch::ModelDispatch, GatewayConfigurationStore, Ledger::*},
     Inference::ModelRequest,
+    Journal, LanguageModel, ModelOutcome, ModelOutput, SamplingKind, SamplingReservation,
 };
 use ArmillaryGateway::{
-    RouteAdmission::{ModelInput, PreparedModel},
     Dispatch::ModelPhase,
+    RouteAdmission::{ModelInput, PreparedModel},
 };
 use async_trait::async_trait;
 
@@ -19,249 +19,249 @@ mod Selection;
 mod Selector;
 
 pub(crate) struct GovernedModel {
-    store: Store,
-    drivers: Arc<ModelDrivers>,
+    Store: Store,
+    Drivers: Arc<ModelDrivers>,
 }
 impl GovernedModel {
-    pub fn new(store: Store, drivers: Arc<ModelDrivers>) -> Arc<Self> {
-        Arc::new(Self { store, drivers })
+    pub fn New(Store: Store, Drivers: Arc<ModelDrivers>) -> Arc<Self> {
+        Arc::new(Self { Store, Drivers })
     }
-    async fn prepare(
+    async fn Prepare(
         &self,
-        request: ModelRequest<'_>,
+        Request: ModelRequest<'_>,
     ) -> Result<(PreparedModel, Option<VersionRef>)> {
-        let selected = request.context.gatewaySelection.as_ref().ok_or_else(|| {
-            Fault::new(
-                "gateway.selectionRequired",
+        let Selected = Request.Context.GatewaySelection.as_ref().ok_or_else(|| {
+            Fault::New(
+                "Gateway.SelectionRequired",
                 "Select a configured route before model dispatch",
             )
         })?;
-        let choice = selected
-            .choice
+        let Choice = Selected
+            .Choice
             .as_ref()
-            .ok_or_else(|| Fault::new("gateway.selectionPending", "Model choice is not frozen"))?;
-        let target = selected
-            .intent
-            .route
-            .targets
+            .ok_or_else(|| Fault::New("Gateway.SelectionPending", "Model choice is not frozen"))?;
+        let Target = Selected
+            .Intent
+            .Route
+            .Targets
             .iter()
-            .find(|target| ArmillaryGateway::targetIdentity(target) == choice.target)
-            .ok_or_else(|| Fault::new("gateway.selectionTarget", "Selected target missing"))?;
-        let GatewayFrozenTarget::Model(target) = target else {
-            return Err(Fault::new(
-                "gateway.selectionTarget",
+            .find(|Target| ArmillaryGateway::TargetIdentity(Target) == Choice.Target)
+            .ok_or_else(|| Fault::New("Gateway.SelectionTarget", "Selected target missing"))?;
+        let GatewayFrozenTarget::Model(Target) = Target else {
+            return Err(Fault::New(
+                "Gateway.SelectionTarget",
                 "Expected model target",
             ));
         };
-        let policy = &target.instancePolicy;
+        let Policy = &Target.InstancePolicy;
         Ok((
-            PreparedModel::admit(
-                self.drivers.clone(),
-                target,
-                &selected.intent.route.policy,
-                &selected.intent.route.route.requirements,
+            PreparedModel::Admit(
+                self.Drivers.clone(),
+                Target,
+                &Selected.Intent.Route.Policy,
+                &Selected.Intent.Route.Route.Requirements,
                 ModelInput {
-                    owner: ArmillaryCore::InferenceOwner::Session(request.context),
-                    messages: request.messages,
-                    tools: request.tools,
-                    remaining: request.remainingTokens,
+                    Owner: ArmillaryCore::InferenceOwner::Session(Request.Context),
+                    Messages: Request.Messages,
+                    Tools: Request.Tools,
+                    Remaining: Request.RemainingTokens,
                 },
             )?,
             Some(VersionRef {
-                id: policy.id.clone(),
-                revision: policy.revision,
+                Id: Policy.Id.clone(),
+                Revision: Policy.Revision,
             }),
         ))
     }
-    async fn admit(
+    async fn Admit(
         &self,
-        prepared: &PreparedModel,
-        policy: Option<VersionRef>,
-        authority: &DispatchAuthority,
-        operation: Operation<'_>,
+        Prepared: &PreparedModel,
+        Policy: Option<VersionRef>,
+        Authority: &DispatchAuthority,
+        Operation: Operation<'_>,
     ) -> Result<GatewayAttempt> {
-        let now = now();
-        let consumer = match &authority.owner {
-            GatewayCallOwner::Run(_) => "deferent",
-            GatewayCallOwner::Agent(_) => "epicycle",
-            GatewayCallOwner::Workflow(_) => "escapement",
-            GatewayCallOwner::Client(_) => "client",
+        let Now = Now();
+        let Consumer = match &Authority.Owner {
+            GatewayCallOwner::Run(_) => "Deferent",
+            GatewayCallOwner::Agent(_) => "Epicycle",
+            GatewayCallOwner::Workflow(_) => "Escapement",
+            GatewayCallOwner::Client(_) => "Client",
             _ => {
-                return Err(Fault::new(
-                    "gateway.owner",
+                return Err(Fault::New(
+                    "Gateway.Owner",
                     "Journal inference requires an execution owner",
                 ));
             }
         };
-        let suffix = if matches!(
-            operation.execution,
+        let Suffix = if matches!(
+            Operation.Execution,
             Some(ExecutionReservation::Selector { .. })
         ) {
-            "select"
+            "Select"
         } else {
-            match operation.purpose {
-                GatewayPurpose::Measure => "measure",
-                GatewayPurpose::Summarize => "summarize",
-                _ => "generate",
+            match Operation.Purpose {
+                GatewayPurpose::Measure => "Measure",
+                GatewayPurpose::Summarize => "Summarize",
+                _ => "Generate",
             }
         };
-        let selected = prepared.modelSelection();
-        let mut spec = CallSpec {
-            selectionId: selected.map(|selected| selected.intent.id.clone()),
-            intent: GatewayCallIntent {
-                callId: operation.id.into(),
-                owner: authority.owner.clone(),
-                consumer: format!("{consumer}.{suffix}"),
-                purpose: operation.purpose.clone(),
-                requestDigest: prepared.requestDigest().into(),
-                createdAtUnixMs: now,
-                executionFence: authority.fence.clone(),
+        let Selected = Prepared.ModelSelection();
+        let mut Spec = CallSpec {
+            SelectionId: Selected.map(|Selected| Selected.Intent.Id.clone()),
+            Intent: GatewayCallIntent {
+                CallId: Operation.Id.into(),
+                Owner: Authority.Owner.clone(),
+                Consumer: format!("{Consumer}.{Suffix}"),
+                Purpose: Operation.Purpose.clone(),
+                RequestDigest: Prepared.RequestDigest().into(),
+                CreatedAtUnixMs: Now,
+                ExecutionFence: Authority.Fence.clone(),
             },
-            route: selected.map(|selected| selected.intent.route.clone()),
-            fixedTarget: selected.is_none().then(|| prepared.target().clone()),
+            Route: Selected.map(|Selected| Selected.Intent.Route.clone()),
+            FixedTarget: Selected.is_none().then(|| Prepared.Target().clone()),
         };
-        match self.store.gatewayCall(operation.id).await {
-            Ok(prior) => spec.intent.createdAtUnixMs = prior.spec.intent.createdAtUnixMs,
-            Err(error) if error.code == "gateway.callMissing" => {}
-            Err(error) => return Err(error),
+        match self.Store.GatewayCall(Operation.Id).await {
+            Ok(Prior) => Spec.Intent.CreatedAtUnixMs = Prior.Spec.Intent.CreatedAtUnixMs,
+            Err(Error) if Error.Code == "Gateway.CallMissing" => {}
+            Err(Error) => return Err(Error),
         }
-        self.store.acceptGatewayCall(&spec).await?;
-        let attemptId = format!("{}:1", operation.id);
-        if let Some(prior) = self.store.latestGatewayAttempt(operation.id).await? {
-            if prior.state != GatewayAttemptState::Prepared {
-                return Err(Fault::new(
-                    "gateway.replayRequired",
+        self.Store.AcceptGatewayCall(&Spec).await?;
+        let AttemptId = format!("{}:1", Operation.Id);
+        if let Some(Prior) = self.Store.LatestGatewayAttempt(Operation.Id).await? {
+            if Prior.State != GatewayAttemptState::Prepared {
+                return Err(Fault::New(
+                    "Gateway.ReplayRequired",
                     "Accepted or uncertain inference must be reconciled, never resent",
                 ));
             }
-            return Ok(prior);
+            return Ok(Prior);
         }
-        let decision = GatewayRouteDecision {
-            selectionId: spec.selectionId.clone(),
-            callId: operation.id.into(),
-            attemptId,
-            consumer: spec.intent.consumer,
-            route: selected.map(|selected| {
-                ArmillaryCore::Gateway::Snapshot::version(
-                    &selected.intent.route.route.id,
-                    selected.intent.route.route.revision,
+        let Decision = GatewayRouteDecision {
+            SelectionId: Spec.SelectionId.clone(),
+            CallId: Operation.Id.into(),
+            AttemptId,
+            Consumer: Spec.Intent.Consumer,
+            Route: Selected.map(|Selected| {
+                ArmillaryCore::Gateway::Snapshot::Version(
+                    &Selected.Intent.Route.Route.Id,
+                    Selected.Intent.Route.Route.Revision,
                 )
             }),
-            policy: selected.map(|selected| {
-                ArmillaryCore::Gateway::Snapshot::version(
-                    &selected.intent.route.policy.id,
-                    selected.intent.route.policy.revision,
+            Policy: Selected.map(|Selected| {
+                ArmillaryCore::Gateway::Snapshot::Version(
+                    &Selected.Intent.Route.Policy.Id,
+                    Selected.Intent.Route.Policy.Revision,
                 )
             }),
-            target: prepared.target().clone(),
-            instancePolicy: policy,
-            selectionOrdinal: selected.map_or(0, |selected| selected.ordinal),
-            candidates: selected
-                .map(|selection| {
-                    selection
-                        .choice
+            Target: Prepared.Target().clone(),
+            InstancePolicy: Policy,
+            SelectionOrdinal: Selected.map_or(0, |Selected| Selected.Ordinal),
+            Candidates: Selected
+                .map(|Selection| {
+                    Selection
+                        .Choice
                         .as_ref()
                         .expect("frozen choice")
-                        .candidates
+                        .Candidates
                         .clone()
                 })
                 // A call without a selection has exactly its fixed target as candidate.
                 .unwrap_or_else(|| {
                     vec![GatewayCandidateDecision {
-                        candidateId: "fixed".into(),
-                        state: GatewayCandidateState::Selected,
-                        reason: None,
+                        CandidateId: "fixed".into(),
+                        State: GatewayCandidateState::Selected,
+                        Reason: None,
                     }]
                 }),
-            decidedAtUnixMs: now,
+            DecidedAtUnixMs: Now,
         };
-        let mut estimates = Vec::new();
-        for group in self.store.gatewayQuotaRequirements(&decision).await? {
-            for limit in &group.limits {
+        let mut Estimates = Vec::new();
+        for Group in self.Store.GatewayQuotaRequirements(&Decision).await? {
+            for Limit in &Group.Limits {
                 // Storage bounds cost limits at the prices it pins for the attempt.
-                if ArmillaryCore::Gateway::CostQuotas::isCostLimit(limit) {
+                if ArmillaryCore::Gateway::CostQuotas::IsCostLimit(Limit) {
                     continue;
                 }
-                let quantity=if limit.currency.is_none() && limit.unit=="token" && ["input","output"].contains(&limit.metric.as_str()) {
-                    if operation.purpose==GatewayPurpose::Measure {
-                        operation.measurementUsage.quantities.iter().find(|quantity|quantity.metric==limit.metric && quantity.unit==limit.unit && quantity.provenance==GatewayUsageProvenance::Reported).and_then(|quantity|quantity.quantity.clone())
-                    } else { Some(if limit.metric=="output" {operation.outputLimit} else {operation.contextLimit}.to_string()) }
-                } else {None}.ok_or_else(||Fault::new("gateway.quotaEstimateUnavailable","This native operation has no conservative bound for a required quota metric").param("metric",limit.metric.clone()).param("unit",limit.unit.clone()))?;
-                estimates.push(QuotaEstimate {
-                    group: VersionRef {
-                        id: group.id.clone(),
-                        revision: group.revision,
+                let Quantity=if Limit.Currency.is_none() && Limit.Unit=="Token" && ["Input","Output"].contains(&Limit.Metric.as_str()) {
+                    if Operation.Purpose==GatewayPurpose::Measure {
+                        Operation.MeasurementUsage.Quantities.iter().find(|Quantity|Quantity.Metric==Limit.Metric && Quantity.Unit==Limit.Unit && Quantity.Provenance==GatewayUsageProvenance::Reported).and_then(|Quantity|Quantity.Quantity.clone())
+                    } else { Some(if Limit.Metric=="Output" {Operation.OutputLimit} else {Operation.ContextLimit}.to_string()) }
+                } else {None}.ok_or_else(||Fault::New("Gateway.QuotaEstimateUnavailable","This native operation has no conservative bound for a required quota metric").Param("Metric",Limit.Metric.clone()).Param("Unit",Limit.Unit.clone()))?;
+                Estimates.push(QuotaEstimate {
+                    Group: VersionRef {
+                        Id: Group.Id.clone(),
+                        Revision: Group.Revision,
                     },
-                    limitId: limit.id.clone(),
-                    quantity,
+                    LimitId: Limit.Id.clone(),
+                    Quantity,
                 });
             }
         }
-        self.store
-            .prepareGatewayAttempt(&Admission {
-                decision,
-                effectiveRequestDigest: Some(prepared.effectiveRequestDigest().into()),
-                estimates,
-                bound: Some(if operation.purpose == GatewayPurpose::Measure {
+        self.Store
+            .PrepareGatewayAttempt(&Admission {
+                Decision,
+                EffectiveRequestDigest: Some(Prepared.EffectiveRequestDigest().into()),
+                Estimates,
+                Bound: Some(if Operation.Purpose == GatewayPurpose::Measure {
                     ArmillaryCore::Gateway::Ledger::CostBound::default()
                 } else {
                     ArmillaryCore::Gateway::Ledger::CostBound {
-                        inputTokens: operation.contextLimit,
-                        outputTokens: operation.outputLimit,
-                        requests: prepared.providerToolUses(),
+                        InputTokens: Operation.ContextLimit,
+                        OutputTokens: Operation.OutputLimit,
+                        Requests: Prepared.ProviderToolUses(),
                         ..Default::default()
                     }
                 }),
-                execution: operation.execution,
+                Execution: Operation.Execution,
             })
             .await
     }
-    async fn measure(
+    async fn Measure(
         &self,
-        request: ModelRequest<'_>,
-        prepared: &PreparedModel,
-        policy: Option<VersionRef>,
-        authority: &DispatchAuthority,
+        Request: ModelRequest<'_>,
+        Prepared: &PreparedModel,
+        Policy: Option<VersionRef>,
+        Authority: &DispatchAuthority,
     ) -> Result<ContextMeasurement> {
-        let measurementUsage = self
-            .drivers
-            .measurementUsage(&request.context.inference())?;
-        let id = format!("measure:{}", ArmillaryCore::id());
-        let attempt = self
-            .admit(
-                prepared,
-                policy,
-                authority,
+        let MeasurementUsage = self
+            .Drivers
+            .MeasurementUsage(&Request.Context.Inference())?;
+        let Id = format!("measure:{}", ArmillaryCore::Id());
+        let Attempt = self
+            .Admit(
+                Prepared,
+                Policy,
+                Authority,
                 Operation {
-                    id: &id,
-                    purpose: GatewayPurpose::Measure,
-                    execution: None,
-                    outputLimit: 0,
-                    contextLimit: request.context.snapshot.binding.contextTokens,
-                    measurementUsage: &measurementUsage,
+                    Id: &Id,
+                    Purpose: GatewayPurpose::Measure,
+                    Execution: None,
+                    OutputLimit: 0,
+                    ContextLimit: Request.Context.Snapshot.Binding.ContextTokens,
+                    MeasurementUsage: &MeasurementUsage,
                 },
             )
             .await?;
-        let grant = prepared
-            .grantFor(
-                Arc::new(self.store.clone()),
-                &attempt.attemptId,
+        let Grant = Prepared
+            .GrantFor(
+                Arc::new(self.Store.clone()),
+                &Attempt.AttemptId,
                 ModelPhase::Measure,
-                authority,
+                Authority,
             )
             .await?;
-        prepared.measure(grant).await
+        Prepared.Measure(Grant).await
     }
 }
 struct Operation<'a> {
-    id: &'a str,
-    purpose: GatewayPurpose,
-    execution: Option<ExecutionReservation>,
-    outputLimit: u64,
-    contextLimit: u64,
-    measurementUsage: &'a GatewayUsage,
+    Id: &'a str,
+    Purpose: GatewayPurpose,
+    Execution: Option<ExecutionReservation>,
+    OutputLimit: u64,
+    ContextLimit: u64,
+    MeasurementUsage: &'a GatewayUsage,
 }
-pub(crate) fn now() -> u64 {
+pub(crate) fn Now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         // A clock before the epoch reads as zero; ledger timestamps only order events.
@@ -270,173 +270,173 @@ pub(crate) fn now() -> u64 {
 }
 #[async_trait]
 impl LanguageModel for GovernedModel {
-    async fn selectOwned(
+    async fn SelectOwned(
         &self,
-        request: ModelRequest<'_>,
-        journal: &dyn Journal,
-        slot: &str,
+        Request: ModelRequest<'_>,
+        Journal: &dyn Journal,
+        Slot: &str,
     ) -> Result<SessionContext> {
-        self.select(request, journal, slot).await
+        self.Select(Request, Journal, Slot).await
     }
-    async fn generate(
+    async fn Generate(
         &self,
-        _context: &SessionContext,
-        _messages: &[Message],
-        _tools: &[ArmillaryCore::ToolSpec],
-        _remaining: u64,
-        _events: &dyn EventSink,
+        _Context: &SessionContext,
+        _Messages: &[Message],
+        _Tools: &[ArmillaryCore::ToolSpec],
+        _Remaining: u64,
+        _Events: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        Err(Fault::new(
-            "gateway.ownerRequired",
+        Err(Fault::New(
+            "Gateway.OwnerRequired",
             "Inference must carry its journal and sampling reservation",
         ))
     }
-    async fn measureOwned(
+    async fn MeasureOwned(
         &self,
-        request: ModelRequest<'_>,
-        journal: &dyn Journal,
+        Request: ModelRequest<'_>,
+        Journal: &dyn Journal,
     ) -> Result<ContextMeasurement> {
-        let authority = journal.inferenceAuthority()?;
-        let (prepared, policy) = self.prepare(request).await?;
-        self.measure(request, &prepared, policy, &authority).await
+        let Authority = Journal.InferenceAuthority()?;
+        let (Prepared, Policy) = self.Prepare(Request).await?;
+        self.Measure(Request, &Prepared, Policy, &Authority).await
     }
-    async fn generateOwned(
+    async fn GenerateOwned(
         &self,
-        request: ModelRequest<'_>,
-        journal: &dyn Journal,
-        reservation: &SamplingReservation,
-        kind: SamplingKind,
-        events: &dyn EventSink,
+        Request: ModelRequest<'_>,
+        Journal: &dyn Journal,
+        Reservation: &SamplingReservation,
+        Kind: SamplingKind,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        let outcome = self
-            .generateResultOwned(request, journal, reservation, kind, events)
+        let Outcome = self
+            .GenerateResultOwned(Request, Journal, Reservation, Kind, Events)
             .await?;
-        self.resolveCandidates(request, journal, reservation, outcome)
+        self.ResolveCandidates(Request, Journal, Reservation, Outcome)
             .await
     }
-    async fn generateResultOwned(
+    async fn GenerateResultOwned(
         &self,
-        request: ModelRequest<'_>,
-        journal: &dyn Journal,
-        reservation: &SamplingReservation,
-        kind: SamplingKind,
-        events: &dyn EventSink,
+        Request: ModelRequest<'_>,
+        Journal: &dyn Journal,
+        Reservation: &SamplingReservation,
+        Kind: SamplingKind,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        let authority = journal.inferenceAuthority()?;
-        let execution = journal.inferenceReservation(reservation).await?;
-        let id = format!(
+        let Authority = Journal.InferenceAuthority()?;
+        let Execution = Journal.InferenceReservation(Reservation).await?;
+        let Id = format!(
             "sampling:{}",
-            ArmillaryCore::StableJson::digest(&json!([authority.owner, reservation.id]))
+            ArmillaryCore::StableJson::Digest(&json!([Authority.Owner, Reservation.Id]))
         );
-        let attemptId = format!("{id}:1");
-        if self.store.gatewayOperation(&attemptId).await?.is_some() {
+        let AttemptId = format!("{Id}:1");
+        if self.Store.GatewayOperation(&AttemptId).await?.is_some() {
             return self
-                .resumeOperation(request.context, journal, &execution, &attemptId, events)
+                .ResumeOperation(Request.Context, Journal, &Execution, &AttemptId, Events)
                 .await;
         }
-        let (prepared, policy) = self.prepare(request).await?;
-        if let Some(response) = self.store.gatewayResponse(&attemptId).await? {
-            let call = self.store.gatewayCall(&id).await?;
-            let attempt = self.store.gatewayAttempt(&attemptId).await?;
-            let sameBudget = match &execution {
-                ExecutionReservation::Account(reservation) => {
-                    attempt.executionBudget.as_ref() == Some(reservation)
+        let (Prepared, Policy) = self.Prepare(Request).await?;
+        if let Some(Response) = self.Store.GatewayResponse(&AttemptId).await? {
+            let Call = self.Store.GatewayCall(&Id).await?;
+            let Attempt = self.Store.GatewayAttempt(&AttemptId).await?;
+            let SameBudget = match &Execution {
+                ExecutionReservation::Account(Reservation) => {
+                    Attempt.ExecutionBudget.as_ref() == Some(Reservation)
                 }
-                ExecutionReservation::Workflow(reservation) => {
-                    attempt.workflowBudget.as_ref() == Some(reservation)
+                ExecutionReservation::Workflow(Reservation) => {
+                    Attempt.WorkflowBudget.as_ref() == Some(Reservation)
                 }
                 _ => false,
             };
-            if call.spec.intent.owner != authority.owner
-                || call.spec.intent.requestDigest != prepared.requestDigest()
-                || attempt.decision.target != *prepared.target()
-                || attempt.effectiveRequestDigest.as_deref()
-                    != Some(prepared.effectiveRequestDigest())
-                || !sameBudget
+            if Call.Spec.Intent.Owner != Authority.Owner
+                || Call.Spec.Intent.RequestDigest != Prepared.RequestDigest()
+                || Attempt.Decision.Target != *Prepared.Target()
+                || Attempt.EffectiveRequestDigest.as_deref()
+                    != Some(Prepared.EffectiveRequestDigest())
+                || !SameBudget
             {
-                return Err(Fault::new(
-                    "gateway.resultConflict",
+                return Err(Fault::New(
+                    "Gateway.ResultConflict",
                     "Saved inference belongs to a different journal request",
                 ));
             }
-            let output = ModelOutcome::fromReceipt(&response.payload)?;
-            output.validate(&request.context.inference(), reservation.tokens)?;
-            return Ok(output);
+            let Output = ModelOutcome::FromReceipt(&Response.Payload)?;
+            Output.Validate(&Request.Context.Inference(), Reservation.Tokens)?;
+            return Ok(Output);
         }
         if self
-            .store
-            .latestGatewayAttempt(&id)
+            .Store
+            .LatestGatewayAttempt(&Id)
             .await?
-            .is_some_and(|attempt| attempt.state != GatewayAttemptState::Prepared)
+            .is_some_and(|Attempt| Attempt.State != GatewayAttemptState::Prepared)
         {
-            return Err(Fault::new(
-                "gateway.replayRequired",
+            return Err(Fault::New(
+                "Gateway.ReplayRequired",
                 "Dispatched inference has no retrievable remote identity; creation cannot be repeated",
             ));
         }
         // Measure this exact prepared request. Meter calls have their own durable
         // attempt and do not consume another sampling turn or GPU permit.
-        let measured = self
-            .measure(request, &prepared, policy.clone(), &authority)
+        let Measured = self
+            .Measure(Request, &Prepared, Policy.clone(), &Authority)
             .await?;
-        let composition = ArmillaryCore::Context::inputComposition(request, &measured.requestId)?;
-        events
-            .emit(
-                ArmillaryCore::Context::INPUT_COMPOSITION_EVENT,
-                json!(composition),
+        let Composition = ArmillaryCore::Context::InputComposition(Request, &Measured.RequestId)?;
+        Events
+            .Emit(
+                ArmillaryCore::Context::InputCompositionEvent,
+                json!(Composition),
             )
             .await?;
-        let mut reading = measured.clone();
-        reading.compaction = ArmillaryCore::AutomaticCompaction::compactionReading(
-            &request.context.snapshot,
-            &measured,
+        let mut Reading = Measured.clone();
+        Reading.Compaction = ArmillaryCore::AutomaticCompaction::CompactionReading(
+            &Request.Context.Snapshot,
+            &Measured,
         );
-        events
-            .emit("extension.context.measured", json!(reading))
+        Events
+            .Emit("Extension.Context.Measured", json!(Reading))
             .await?;
-        ArmillaryCore::Context::requireFit(&measured)?;
-        let usage = self
-            .drivers
-            .measurementUsage(&request.context.inference())?;
-        let attempt = self
-            .admit(
-                &prepared,
-                policy,
-                &authority,
+        ArmillaryCore::Context::RequireFit(&Measured)?;
+        let Usage = self
+            .Drivers
+            .MeasurementUsage(&Request.Context.Inference())?;
+        let Attempt = self
+            .Admit(
+                &Prepared,
+                Policy,
+                &Authority,
                 Operation {
-                    id: &id,
-                    purpose: if kind == SamplingKind::Main {
+                    Id: &Id,
+                    Purpose: if Kind == SamplingKind::Main {
                         GatewayPurpose::Generate
                     } else {
                         GatewayPurpose::Summarize
                     },
-                    execution: Some(execution),
-                    outputLimit: measured.reservedOutputTokens,
-                    contextLimit: measured.effectiveContextTokens,
-                    measurementUsage: &usage,
+                    Execution: Some(Execution),
+                    OutputLimit: Measured.ReservedOutputTokens,
+                    ContextLimit: Measured.EffectiveContextTokens,
+                    MeasurementUsage: &Usage,
                 },
             )
             .await?;
-        let grant = prepared
-            .grantFor(
-                Arc::new(self.store.clone()),
-                &attempt.attemptId,
+        let Grant = Prepared
+            .GrantFor(
+                Arc::new(self.Store.clone()),
+                &Attempt.AttemptId,
                 ModelPhase::Generate,
-                &authority,
+                &Authority,
             )
             .await?;
-        let outcome = prepared.generateResult(grant, events).await?;
-        if matches!(outcome.result, ModelInferenceResult::Operation(_)) {
-            self.pollOperation(
-                &prepared,
-                request.context,
-                journal,
-                &attempt.attemptId,
-                events,
+        let Outcome = Prepared.GenerateResult(Grant, Events).await?;
+        if matches!(Outcome.Result, ModelInferenceResult::Operation(_)) {
+            self.PollOperation(
+                &Prepared,
+                Request.Context,
+                Journal,
+                &Attempt.AttemptId,
+                Events,
             )
             .await
         } else {
-            Ok(outcome)
+            Ok(Outcome)
         }
     }
 }

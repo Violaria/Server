@@ -1,9 +1,9 @@
 //! The tools of a Session that works in a folder of a computer. They have the
 //! names, arguments and results of the Host's own file, search and command
 //! tools; the computer runs them.
-use crate::fileFailure;
+use crate::FileFailure;
 use ArmillaryCore::{
-    Fault, Result, Schemas::SchemaCache, SessionContext, ToolSpec, commandPreview, digest,
+    CommandPreview, Digest, Fault, Result, Schemas::SchemaCache, SessionContext, ToolSpec,
 };
 use ArmillaryProtocol::{
     CommandPreview, ComputerPlatform, Folder, SideEffect, ToolCall, ToolPreview, ToolResult,
@@ -12,49 +12,49 @@ use async_trait::async_trait;
 use serde_json::json;
 use std::{collections::BTreeMap, sync::Arc};
 
-const TIMEOUT_SECONDS: u64 = 120;
+const TimeoutSeconds: u64 = 120;
 
 /// Reaches the computers.
 #[async_trait]
 pub trait Computers: Send + Sync {
     /// Refuses a call that its computer cannot take now.
-    fn reach(&self, folder: &Folder) -> Result<()>;
+    fn Reach(&self, Folder: &Folder) -> Result<()>;
     /// The preview of a change, as the computer sees its files now.
-    async fn prepare(
+    async fn Prepare(
         &self,
-        context: &SessionContext,
-        folder: &Folder,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Folder: &Folder,
+        Call: &ToolCall,
     ) -> Result<ToolPreview>;
     /// Runs a call. An error means that a change may or may not have been made.
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        folder: &Folder,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
+        Context: &SessionContext,
+        Folder: &Folder,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
     ) -> Result<ToolResult>;
 }
 
 /// The refusal of something that only a directory of the Host has.
-pub fn unsupported() -> Fault {
-    Fault::new(
-        "workspace.folder",
+pub fn Unsupported() -> Fault {
+    Fault::New(
+        "Workspace.Folder",
         "This is not available to a Session that works in a folder of a computer",
     )
 }
 
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct Command {
-    command: String,
-    cwd: Option<String>,
-    timeoutSeconds: Option<u64>,
+    Command: String,
+    Cwd: Option<String>,
+    TimeoutSeconds: Option<u64>,
 }
 
 /// The shell that runs the commands of a computer, and what precedes the command.
-fn shell(platform: &ComputerPlatform) -> (&'static str, &'static [&'static str]) {
-    match platform {
+fn Shell(Platform: &ComputerPlatform) -> (&'static str, &'static [&'static str]) {
+    match Platform {
         ComputerPlatform::Windows => ("powershell", &["-NoProfile", "-Command"]),
         ComputerPlatform::Macos | ComputerPlatform::Linux => ("bash", &["-c"]),
     }
@@ -63,282 +63,282 @@ fn shell(platform: &ComputerPlatform) -> (&'static str, &'static [&'static str])
 /// `Exec` in a folder: a command line for the shell of the computer, run as its
 /// operator.
 pub(crate) struct Exec {
-    validator: Arc<jsonschema::Validator>,
-    schema: serde_json::Value,
+    Validator: Arc<jsonschema::Validator>,
+    Schema: serde_json::Value,
 }
 impl Exec {
-    pub(crate) fn new(schemas: &SchemaCache) -> Result<Self> {
-        let schema = json!({"type":"object","additionalProperties":false,"required":["command"],"properties":{
-            "command":{"type":"string","minLength":1,"maxLength":16384},
-            "cwd":{"type":"string","minLength":1,"maxLength":4096},
-            "timeoutSeconds":{"type":"integer","minimum":1,"maximum":crate::Limits::EXEC_TIMEOUT_SECONDS}}});
+    pub(crate) fn New(Schemas: &SchemaCache) -> Result<Self> {
+        let Schema = json!({"type":"object","additionalProperties":false,"required":["Command"],"properties":{
+            "Command":{"type":"string","minLength":1,"maxLength":16384},
+            "Cwd":{"type":"string","minLength":1,"maxLength":4096},
+            "TimeoutSeconds":{"type":"integer","minimum":1,"maximum":crate::Limits::ExecTimeoutSeconds}}});
         Ok(Self {
-            validator: schemas
-                .compiled(&schema)
-                .map_err(|error| Fault::new("tool.schema", error))?,
-            schema,
+            Validator: Schemas
+                .Compiled(&Schema)
+                .map_err(|Error| Fault::New("Tool.Schema", Error))?,
+            Schema,
         })
     }
-    pub(crate) fn describe(&self, platform: &ComputerPlatform) -> ToolSpec {
-        let (system, reader) = match platform {
+    pub(crate) fn Describe(&self, Platform: &ComputerPlatform) -> ToolSpec {
+        let (System, Reader) = match Platform {
             ComputerPlatform::Windows => (
                 "Windows",
-                "Windows PowerShell reads `command`; `;` separates commands.",
+                "Windows PowerShell reads `Command`; `;` separates commands.",
             ),
             ComputerPlatform::Macos => {
-                ("macOS", "bash reads `command`, with pipes, `&&` and globs.")
+                ("macOS", "bash reads `Command`, with pipes, `&&` and globs.")
             }
             ComputerPlatform::Linux => {
-                ("Linux", "bash reads `command`, with pipes, `&&` and globs.")
+                ("Linux", "bash reads `Command`, with pipes, `&&` and globs.")
             }
         };
         ToolSpec {
-            name: "Exec".into(),
-            description: format!(
-                "Run a command line on the operator's computer, which runs {system}, in the folder of this Session or in `cwd` below it. {reader} A command has {TIMEOUT_SECONDS} seconds unless `timeoutSeconds` allows more, up to {}.",
-                crate::Limits::EXEC_TIMEOUT_SECONDS
+            Name: "Exec".into(),
+            Description: format!(
+                "Run a command line on the operator's computer, which runs {System}, in the folder of this Session or in `Cwd` below it. {Reader} A command has {TimeoutSeconds} seconds unless `TimeoutSeconds` allows more, up to {}.",
+                crate::Limits::ExecTimeoutSeconds
             ),
-            inputSchema: self.schema.clone(),
-            outputSchema: json!({"type":"object"}),
-            sideEffect: SideEffect::Reconcile,
-            implementationDigest: digest(format!("armillaryFolderCommand:{system}").as_bytes()),
-            attributes: ArmillaryCore::ToolAttributePolicy::alwaysApproved(
-                "command",
-                "permission.execApproval",
+            InputSchema: self.Schema.clone(),
+            OutputSchema: json!({"type":"object"}),
+            SideEffect: SideEffect::Reconcile,
+            ImplementationDigest: Digest(format!("armillaryFolderCommand:{System}").as_bytes()),
+            Attributes: ArmillaryCore::ToolAttributePolicy::AlwaysApproved(
+                "Command",
+                "Permission.ExecApproval",
                 ArmillaryProtocol::ToolScope::Both,
             ),
         }
     }
-    fn decode(&self, call: &ToolCall) -> Result<Command> {
-        self.validator
-            .validate(&call.arguments)
-            .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
-        let command: Command = serde_json::from_value(call.arguments.clone())
-            .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
-        if ArmillaryCore::StableJson::toVec(&call.arguments)
+    fn Decode(&self, Call: &ToolCall) -> Result<Command> {
+        self.Validator
+            .validate(&Call.Arguments)
+            .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+        let Command: Command = serde_json::from_value(Call.Arguments.clone())
+            .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+        if ArmillaryCore::StableJson::ToVec(&Call.Arguments)
             .expect("JSON")
             .len()
-            > crate::Limits::EXEC_ARGUMENTS_BYTES
-            || command.command.contains('\0')
+            > crate::Limits::ExecArgumentsBytes
+            || Command.Command.contains('\0')
         {
-            return Err(Fault::new(
-                "exec.arguments",
+            return Err(Fault::New(
+                "Exec.Arguments",
                 format!(
                     "Exec arguments exceed {} or contain NUL",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::EXEC_ARGUMENTS_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::ExecArgumentsBytes)
                 ),
             ));
         }
-        Ok(command)
+        Ok(Command)
     }
-    pub(crate) fn validate(
+    pub(crate) fn Validate(
         &self,
-        call: &ToolCall,
-        platform: &ComputerPlatform,
+        Call: &ToolCall,
+        Platform: &ComputerPlatform,
     ) -> Result<ToolSpec> {
-        self.decode(call)?;
-        Ok(self.describe(platform))
+        self.Decode(Call)?;
+        Ok(self.Describe(Platform))
     }
-    pub(crate) fn prepare(&self, folder: &Folder, call: &ToolCall) -> Result<ToolPreview> {
-        let command = self.decode(call)?;
-        let cwd = command.cwd.unwrap_or_else(|| ".".into());
-        let (program, before) = shell(&folder.platform);
-        let mut arguments: Vec<String> = before.iter().map(|&word| word.into()).collect();
-        arguments.push(command.command);
-        Ok(commandPreview(CommandPreview {
-            programId: program.into(),
-            program: program.into(),
-            programSha256: digest(program.as_bytes()),
-            arguments,
-            workspaceId: folder.id.clone(),
-            directoryFingerprint: digest(format!("{}:{cwd}", folder.id).as_bytes()),
-            cwd,
-            executorDigest: self.describe(&folder.platform).implementationDigest,
-            isolation: "none".into(),
-            network: "host".into(),
-            environment: BTreeMap::new(),
-            timeoutSeconds: command.timeoutSeconds.unwrap_or(TIMEOUT_SECONDS),
-            outputLimitBytes: crate::Limits::EXEC_OUTPUT_BYTES,
+    pub(crate) fn Prepare(&self, Folder: &Folder, Call: &ToolCall) -> Result<ToolPreview> {
+        let Command = self.Decode(Call)?;
+        let Cwd = Command.Cwd.unwrap_or_else(|| ".".into());
+        let (Program, Before) = Shell(&Folder.Platform);
+        let mut Arguments: Vec<String> = Before.iter().map(|&Word| Word.into()).collect();
+        Arguments.push(Command.Command);
+        Ok(CommandPreview(CommandPreview {
+            ProgramId: Program.into(),
+            Program: Program.into(),
+            ProgramSha256: Digest(Program.as_bytes()),
+            Arguments,
+            WorkspaceId: Folder.Id.clone(),
+            DirectoryFingerprint: Digest(format!("{}:{Cwd}", Folder.Id).as_bytes()),
+            Cwd,
+            ExecutorDigest: self.Describe(&Folder.Platform).ImplementationDigest,
+            Isolation: "None".into(),
+            Network: "Host".into(),
+            Environment: BTreeMap::new(),
+            TimeoutSeconds: Command.TimeoutSeconds.unwrap_or(TimeoutSeconds),
+            OutputLimitBytes: crate::Limits::ExecOutputBytes,
         }))
     }
 }
 
 /// The tools that only a computer has.
-pub const NOTEBOOK: &str = "NotebookEdit";
-pub const BROWSER: &str = "WebBrowser";
-pub const EDITOR: &str = "EditorDiagnostics";
-pub const NOTICE: &str = "PushNotification";
+pub const Notebook: &str = "NotebookEdit";
+pub const Browser: &str = "WebBrowser";
+pub const Editor: &str = "EditorDiagnostics";
+pub const Notice: &str = "PushNotification";
 
 /// The desk of the operator: the notebooks, the browser, the editor and the
 /// notifications of a computer.
 pub(crate) struct Desk {
-    tools: BTreeMap<String, (ToolSpec, Arc<jsonschema::Validator>)>,
+    Tools: BTreeMap<String, (ToolSpec, Arc<jsonschema::Validator>)>,
 }
 impl Desk {
-    pub(crate) fn new(schemas: &SchemaCache) -> Result<Self> {
-        let read = |display: &str| {
-            ArmillaryCore::ToolAttributePolicy::declared(
-                display,
+    pub(crate) fn New(Schemas: &SchemaCache) -> Result<Self> {
+        let Read = |Display: &str| {
+            ArmillaryCore::ToolAttributePolicy::Declared(
+                Display,
                 ArmillaryProtocol::ToolApprovalKind::Never,
                 ArmillaryProtocol::ToolScope::Both,
             )
         };
-        let tools = [
+        let Tools = [
             (
-                NOTEBOOK,
-                "Edit a cell of a Jupyter version 4 notebook. Inspect the file first and pass its version as `expectedVersion`. `cell` is a cell ID or cell-N, counted from zero; a cell is inserted after it, or at the beginning without it.",
-                json!({"type":"object","additionalProperties":false,"required":["path","expectedVersion","mode"],"properties":{
-                    "path":{"type":"string","minLength":1,"maxLength":4096},
-                    "expectedVersion":{"type":"string","minLength":1,"maxLength":128},
-                    "mode":{"enum":["insert","replace","delete"]},
-                    "cell":{"type":"string","maxLength":256},
-                    "source":{"type":"string","maxLength":65536},
-                    "cellType":{"enum":["code","markdown"]}}}),
+                Notebook,
+                "Edit a cell of a Jupyter version 4 notebook. Inspect the file first and pass its version as `ExpectedVersion`. `Cell` is a cell ID or cell-N, counted from zero; a cell is inserted after it, or at the beginning without it.",
+                json!({"type":"object","additionalProperties":false,"required":["Path","ExpectedVersion","Mode"],"properties":{
+                    "Path":{"type":"string","minLength":1,"maxLength":4096},
+                    "ExpectedVersion":{"type":"string","minLength":1,"maxLength":128},
+                    "Mode":{"enum":["Insert","Replace","Delete"]},
+                    "Cell":{"type":"string","maxLength":256},
+                    "Source":{"type":"string","maxLength":65536},
+                    "CellType":{"enum":["code","markdown"]}}}),
                 SideEffect::Reconcile,
-                ArmillaryCore::ToolAttributePolicy::declared(
-                    "file.edit",
+                ArmillaryCore::ToolAttributePolicy::Declared(
+                    "File.Edit",
                     ArmillaryProtocol::ToolApprovalKind::Effect,
                     ArmillaryProtocol::ToolScope::Both,
                 ),
             ),
             (
-                BROWSER,
+                Browser,
                 "Open an HTTP(S) page in a fresh browser on the operator's computer and read the resulting document. It reaches development servers of that computer.",
-                json!({"type":"object","additionalProperties":false,"required":["url"],"properties":{
-                    "url":{"type":"string","minLength":1,"maxLength":8192}}}),
+                json!({"type":"object","additionalProperties":false,"required":["Url"],"properties":{
+                    "Url":{"type":"string","minLength":1,"maxLength":8192}}}),
                 SideEffect::None,
-                ArmillaryCore::ToolAttributePolicy::alwaysApproved(
-                    "browser",
-                    "permission.browserApproval",
+                ArmillaryCore::ToolAttributePolicy::AlwaysApproved(
+                    "Browser",
+                    "Permission.BrowserApproval",
                     ArmillaryProtocol::ToolScope::Both,
                 ),
             ),
             (
-                EDITOR,
+                Editor,
                 "Read the errors and warnings the operator's editor marks, in one file of the folder or in every open one.",
                 json!({"type":"object","additionalProperties":false,"properties":{
-                    "path":{"type":"string","minLength":1,"maxLength":4096}}}),
+                    "Path":{"type":"string","minLength":1,"maxLength":4096}}}),
                 SideEffect::None,
-                read("editor"),
+                Read("Editor"),
             ),
             (
-                NOTICE,
+                Notice,
                 "Show a desktop notification on the operator's computer, when they asked to be told.",
-                json!({"type":"object","additionalProperties":false,"required":["message"],"properties":{
-                    "message":{"type":"string","minLength":1,"maxLength":1024}}}),
+                json!({"type":"object","additionalProperties":false,"required":["Message"],"properties":{
+                    "Message":{"type":"string","minLength":1,"maxLength":1024}}}),
                 SideEffect::None,
-                read("notification"),
+                Read("Notification"),
             ),
         ]
         .into_iter()
-        .map(|(name, description, schema, sideEffect, attributes)| {
-            let validator = schemas
-                .compiled(&schema)
-                .map_err(|error| Fault::new("tool.schema", error))?;
-            let spec = ToolSpec {
-                name: name.into(),
-                description: description.into(),
-                inputSchema: schema,
-                outputSchema: json!({"type":"object"}),
-                sideEffect,
-                implementationDigest: digest(format!("armillaryFolder:{name}").as_bytes()),
-                attributes,
+        .map(|(Name, Description, Schema, SideEffect, Attributes)| {
+            let Validator = Schemas
+                .Compiled(&Schema)
+                .map_err(|Error| Fault::New("Tool.Schema", Error))?;
+            let Spec = ToolSpec {
+                Name: Name.into(),
+                Description: Description.into(),
+                InputSchema: Schema,
+                OutputSchema: json!({"type":"object"}),
+                SideEffect,
+                ImplementationDigest: Digest(format!("armillaryFolder:{Name}").as_bytes()),
+                Attributes,
             };
-            Ok((name.to_owned(), (spec, validator)))
+            Ok((Name.to_owned(), (Spec, Validator)))
         })
         .collect::<Result<_>>()?;
-        Ok(Self { tools })
+        Ok(Self { Tools })
     }
-    fn describe(&self) -> impl Iterator<Item = ToolSpec> {
-        self.tools.values().map(|(spec, _)| spec.clone())
+    fn Describe(&self) -> impl Iterator<Item = ToolSpec> {
+        self.Tools.values().map(|(Spec, _)| Spec.clone())
     }
-    fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
-        let (spec, validator) = self.tools.get(&call.name).ok_or_else(unsupported)?;
-        validator
-            .validate(&call.arguments)
-            .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
-        Ok(spec.clone())
+    fn Validate(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        let (Spec, Validator) = self.Tools.get(&Call.Name).ok_or_else(Unsupported)?;
+        Validator
+            .validate(&Call.Arguments)
+            .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+        Ok(Spec.clone())
     }
 }
 
 impl crate::Tools {
     /// Lets Sessions work in folders of computers.
-    pub fn useComputers(&self, computers: Arc<dyn Computers>) {
+    pub fn UseComputers(&self, Computers: Arc<dyn Computers>) {
         // The Host sets it once, before it runs any Session.
-        let _ = self.computers.set(computers);
+        let _ = self.Computers.set(Computers);
     }
-    pub(crate) fn computer(&self) -> Result<&Arc<dyn Computers>> {
-        self.computers.get().ok_or_else(unsupported)
+    pub(crate) fn Computer(&self) -> Result<&Arc<dyn Computers>> {
+        self.Computers.get().ok_or_else(Unsupported)
     }
-    pub(crate) fn describeFolder(&self, folder: &Folder) -> Vec<ToolSpec> {
-        let mut specs = vec![
-            self.spec.clone(),
-            crate::Inventory::specification(),
-            crate::Inventory::searchSpecification(),
+    pub(crate) fn DescribeFolder(&self, Folder: &Folder) -> Vec<ToolSpec> {
+        let mut Specs = vec![
+            self.Spec.clone(),
+            crate::Inventory::Specification(),
+            crate::Inventory::SearchSpecification(),
         ];
-        specs.extend(self.fileTools.describe());
-        specs.extend(self.searchTools.describe());
-        specs.push(self.folderExec.describe(&folder.platform));
-        specs.extend(self.desk.describe());
-        specs
+        Specs.extend(self.FileTools.Describe());
+        Specs.extend(self.SearchTools.Describe());
+        Specs.push(self.FolderExec.Describe(&Folder.Platform));
+        Specs.extend(self.Desk.Describe());
+        Specs
     }
-    pub(crate) fn validateFolder(&self, folder: &Folder, call: &ToolCall) -> Result<ToolSpec> {
-        match call.name.as_str() {
-            "Exec" => self.folderExec.validate(call, &folder.platform),
-            "Read" | crate::Inventory::NAME | crate::Inventory::SEARCH => {
-                ArmillaryCore::ToolHost::validate(self, call)
+    pub(crate) fn ValidateFolder(&self, Folder: &Folder, Call: &ToolCall) -> Result<ToolSpec> {
+        match Call.Name.as_str() {
+            "Exec" => self.FolderExec.Validate(Call, &Folder.Platform),
+            "Read" | crate::Inventory::Name | crate::Inventory::SearchTool => {
+                ArmillaryCore::ToolHost::Validate(self, Call)
             }
-            name if self.fileTools.contains(name) || self.searchTools.contains(name) => {
-                ArmillaryCore::ToolHost::validate(self, call)
+            Name if self.FileTools.Contains(Name) || self.SearchTools.Contains(Name) => {
+                ArmillaryCore::ToolHost::Validate(self, Call)
             }
-            _ => self.desk.validate(call),
+            _ => self.Desk.Validate(Call),
         }
     }
-    pub(crate) async fn prepareFolder(
+    pub(crate) async fn PrepareFolder(
         &self,
-        context: &SessionContext,
-        folder: &Folder,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Folder: &Folder,
+        Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
-        let spec = self.validateFolder(folder, call)?;
-        if call.name == "Exec" {
+        let Spec = self.ValidateFolder(Folder, Call)?;
+        if Call.Name == "Exec" {
             // Nobody is asked to approve what cannot run.
-            self.computer()?.reach(folder)?;
-            return self.folderExec.prepare(folder, call).map(Some);
+            self.Computer()?.Reach(Folder)?;
+            return self.FolderExec.Prepare(Folder, Call).map(Some);
         }
-        if spec.sideEffect == SideEffect::None {
+        if Spec.SideEffect == SideEffect::None {
             return Ok(None);
         }
-        self.computer()?
-            .prepare(context, folder, call)
+        self.Computer()?
+            .Prepare(Context, Folder, Call)
             .await
             .map(Some)
     }
-    pub(crate) async fn invokeFolder(
+    pub(crate) async fn InvokeFolder(
         &self,
-        context: &SessionContext,
-        folder: &Folder,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
+        Context: &SessionContext,
+        Folder: &Folder,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
     ) -> Result<ToolResult> {
-        if call.name == crate::Inventory::NAME {
-            return Ok(crate::Inventory::list(context, call));
+        if Call.Name == crate::Inventory::Name {
+            return Ok(crate::Inventory::List(Context, Call));
         }
-        if call.name == crate::Inventory::SEARCH {
-            return ArmillaryCore::DeferredTools::search(&context.snapshot, call);
+        if Call.Name == crate::Inventory::SearchTool {
+            return ArmillaryCore::DeferredTools::Search(&Context.Snapshot, Call);
         }
-        let spec = self.validateFolder(folder, call)?;
-        if spec.sideEffect != SideEffect::None && preview.is_none() {
-            return Err(Fault::new(
-                "tool.previewRequired",
+        let Spec = self.ValidateFolder(Folder, Call)?;
+        if Spec.SideEffect != SideEffect::None && Preview.is_none() {
+            return Err(Fault::New(
+                "Tool.PreviewRequired",
                 "A change requires its approved preview",
             ));
         }
-        if context.control.cancel.is_cancelled() {
-            return Ok(fileFailure(call, Fault::cancelled()));
+        if Context.Control.Cancel.is_cancelled() {
+            return Ok(FileFailure(Call, Fault::Cancelled()));
         }
-        self.computer()?
-            .invoke(context, folder, call, preview)
+        self.Computer()?
+            .Invoke(Context, Folder, Call, Preview)
             .await
     }
 }

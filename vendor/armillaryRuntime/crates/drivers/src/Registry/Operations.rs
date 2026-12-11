@@ -1,133 +1,133 @@
 //! Existing scheduler permits also bound remote retrieval and cancellation.
 use super::*;
 use ArmillaryCore::Gateway::Operations::{
-    RemoteOperationRequest, RemoteOperationResult, validateProgress,
+    RemoteOperationRequest, RemoteOperationResult, ValidateProgress,
 };
 impl ModelDrivers {
-    pub(super) async fn remoteWithPermit(
+    pub(super) async fn RemoteWithPermit(
         &self,
-        permit: &ResourcePermit,
-        request: RemoteOperationRequest<'_>,
-        events: &dyn EventSink,
-        cancel: bool,
+        Permit: &ResourcePermit,
+        Request: RemoteOperationRequest<'_>,
+        Events: &dyn EventSink,
+        Cancel: bool,
     ) -> Result<RemoteOperationResult> {
         let RemoteOperationRequest {
-            context,
-            operation,
-            tools,
-            remainingTokens,
-        } = request;
-        let context = &context.inference();
-        validateProgress(operation)?;
-        self.validateControls(context.instance, context.binding, context.controls)?;
-        let entry = self.entry(&context.instance.driver)?;
-        if !entry
-            .nativeFormats
-            .contains(&operation.origin.format.as_str())
-            || ArmillaryCore::Native::origin(context, &operation.origin.format)? != operation.origin
+            Context,
+            Operation,
+            Tools,
+            RemainingTokens,
+        } = Request;
+        let Context = &Context.Inference();
+        ValidateProgress(Operation)?;
+        self.ValidateControls(Context.Instance, Context.Binding, Context.Controls)?;
+        let Entry = self.Entry(&Context.Instance.Driver)?;
+        if !Entry
+            .NativeFormats
+            .contains(&Operation.Origin.Format.as_str())
+            || ArmillaryCore::Native::Origin(Context, &Operation.Origin.Format)? != Operation.Origin
         {
-            return Err(Fault::new(
-                "model.nativeUnsupported",
+            return Err(Fault::New(
+                "Model.NativeUnsupported",
                 "Remote operation origin differs from its frozen request",
             ));
         }
-        self.transport
-            .scheduler
-            .validatePermit(
-                permit,
-                &context.instance.resourceGroup,
-                context.instance.maxConcurrency,
+        self.Transport
+            .Scheduler
+            .ValidatePermit(
+                Permit,
+                &Context.Instance.ResourceGroup,
+                Context.Instance.MaxConcurrency,
             )
             .await?;
-        let output = tokio::select! {
+        let Output = tokio::select! {
             biased;
-            _ = context.control.cancel.cancelled() => return Err(Fault::cancelled()),
-            result = async {
-                if cancel { entry.driver.cancelOperation(context, operation, tools, remainingTokens, events).await }
-                else { entry.driver.retrieveOperation(context, operation, tools, remainingTokens, events).await }
-            } => result?,
+            _ = Context.Control.Cancel.cancelled() => return Err(Fault::Cancelled()),
+            Result = async {
+                if Cancel { Entry.Driver.CancelOperation(Context, Operation, Tools, RemainingTokens, Events).await }
+                else { Entry.Driver.RetrieveOperation(Context, Operation, Tools, RemainingTokens, Events).await }
+            } => Result?,
         };
-        match &output {
+        match &Output {
             RemoteOperationResult::Pending {
-                operation: next,
-                response,
+                Operation: Next,
+                Response,
             } => {
-                ArmillaryCore::Gateway::Operations::validateSuccessor(
+                ArmillaryCore::Gateway::Operations::ValidateSuccessor(
                     &ArmillaryCore::Gateway::Operations::RemoteOperation {
-                        attemptId: String::new(),
-                        operation: operation.clone(),
-                        cancelReason: None,
-                        updatedAtUnixMs: 0,
+                        AttemptId: String::new(),
+                        Operation: Operation.clone(),
+                        CancelReason: None,
+                        UpdatedAtUnixMs: 0,
                     },
-                    next,
+                    Next,
                 )?;
-                checkRaw(response)?;
+                CheckRaw(Response)?;
             }
-            RemoteOperationResult::Completed(completion) => {
+            RemoteOperationResult::Completed(Completion) => {
                 ModelOutcome::from(ModelOutput {
-                    message: completion.output.message.clone(),
-                    outputTokens: completion.output.outputTokens,
+                    Message: Completion.Output.Message.clone(),
+                    OutputTokens: Completion.Output.OutputTokens,
                 })
-                .validate(context, remainingTokens)?;
-                if completion.receipt.origin != operation.origin
-                    || completion.receipt.remoteId != operation.remoteId
+                .Validate(Context, RemainingTokens)?;
+                if Completion.Receipt.Origin != Operation.Origin
+                    || Completion.Receipt.RemoteId != Operation.RemoteId
                     || !matches!(
-                        completion.receipt.state.as_str(),
-                        "completed" | "incomplete"
+                        Completion.Receipt.State.as_str(),
+                        "Completed" | "Incomplete"
                     )
                 {
-                    return Err(Fault::new(
-                        "model.nativeUnsupported",
+                    return Err(Fault::New(
+                        "Model.NativeUnsupported",
                         "Completion changed remote identity or state",
                     ));
                 }
-                if completion
-                    .output
-                    .message
-                    .native
+                if Completion
+                    .Output
+                    .Message
+                    .Native
                     .as_ref()
-                    .is_some_and(|native| {
-                        !entry.nativeFormats.contains(&native.origin.format.as_str())
+                    .is_some_and(|Native| {
+                        !Entry.NativeFormats.contains(&Native.Origin.Format.as_str())
                     })
                 {
-                    return Err(Fault::new(
-                        "model.nativeUnsupported",
+                    return Err(Fault::New(
+                        "Model.NativeUnsupported",
                         "Undeclared completion format",
                     ));
                 }
-                ArmillaryCore::Gateway::validateUsage(&completion.receipt.usage)?;
-                checkRaw(&completion.receipt.response)?;
+                ArmillaryCore::Gateway::ValidateUsage(&Completion.Receipt.Usage)?;
+                CheckRaw(&Completion.Receipt.Response)?;
             }
             RemoteOperationResult::Terminated {
-                origin,
-                remoteId,
-                state,
-                response,
-                usage,
+                Origin,
+                RemoteId,
+                State,
+                Response,
+                Usage,
             } => {
-                if origin != &operation.origin
-                    || remoteId != &operation.remoteId
+                if Origin != &Operation.Origin
+                    || RemoteId != &Operation.RemoteId
                     || !matches!(
-                        state.as_str(),
-                        "completed" | "incomplete" | "cancelled" | "failed"
+                        State.as_str(),
+                        "Completed" | "Incomplete" | "Cancelled" | "Failed"
                     )
                 {
-                    return Err(Fault::new(
-                        "model.nativeUnsupported",
+                    return Err(Fault::New(
+                        "Model.NativeUnsupported",
                         "Termination changed remote identity or state",
                     ));
                 }
-                ArmillaryCore::Gateway::validateUsage(usage)?;
-                checkRaw(response)?;
+                ArmillaryCore::Gateway::ValidateUsage(Usage)?;
+                CheckRaw(Response)?;
             }
         }
-        Ok(output)
+        Ok(Output)
     }
 }
-fn checkRaw(value: &str) -> Result<()> {
-    if value.is_empty() || value.len() > ArmillaryCore::Limits::NATIVE_RAW_RESPONSE_BYTES {
-        return Err(Fault::new(
-            "model.nativeLimit",
+fn CheckRaw(Value: &str) -> Result<()> {
+    if Value.is_empty() || Value.len() > ArmillaryCore::Limits::NativeRawResponseBytes {
+        return Err(Fault::New(
+            "Model.NativeLimit",
             "Remote receipt exceeds its byte bound",
         ));
     }

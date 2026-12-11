@@ -1,219 +1,305 @@
 //! Publication validates configuration data without inference or resource allocation.
 use crate::*;
-fn publishedModelRoute<'a>(
-    route: &'a Option<VersionRef>,
-    binding: &Option<VersionRef>,
+fn PublishedModelRoute<'a>(
+    Route: &'a Option<VersionRef>,
+    Binding: &Option<VersionRef>,
 ) -> Result<&'a VersionRef> {
-    match (route, binding) {
-        (Some(route), None) => Ok(route),
-        _ => Err(Fault::new(
-            "gateway.modelRoute",
+    match (Route, Binding) {
+        (Some(Route), None) => Ok(Route),
+        _ => Err(Fault::New(
+            "Gateway.ModelRoute",
             "Select a configured model route",
         )),
     }
 }
 
-fn chatRoute(route: &GatewayRoute) -> Result<()> {
-    if !route.requirements.capabilities.iter().any(|c| c == "chat")
-        || !route
-            .candidates
+fn ChatRoute(Route: &GatewayRoute) -> Result<()> {
+    if !Route.Requirements.Capabilities.iter().any(|C| C == "Chat")
+        || !Route
+            .Candidates
             .iter()
-            .all(|c| matches!(c.target, GatewayTargetRef::Model(_)))
+            .all(|C| matches!(C.Target, GatewayTargetRef::Model(_)))
     {
-        return Err(Fault::new(
-            "binding.capability",
+        return Err(Fault::New(
+            "Binding.Capability",
             "The selected route must serve chat models",
         )
-        .param("route", route.id.as_str()));
+        .Param("Route", Route.Id.as_str()));
     }
     Ok(())
 }
 
 impl Host {
-    async fn requireChatRoute(&self, reference: &VersionRef) -> Result<()> {
-        let route = ArmillaryGateway::resolveRoute(
-            &self.store,
-            Some(ArmillaryGateway::RouteSelector::Revision(reference)),
-            "session",
+    async fn RequireChatRoute(&self, Reference: &VersionRef) -> Result<()> {
+        let Route = ArmillaryGateway::ResolveRoute(
+            &self.Store,
+            Some(ArmillaryGateway::RouteSelector::Revision(Reference)),
+            "Session",
             None,
         )
         .await?
-        .route;
-        chatRoute(&route)
+        .Route;
+        ChatRoute(&Route)
     }
-    async fn validateRecipeBody(&self, body: &Value) -> Result<()> {
-        let recipe: AgentRecipe = decode(body)?;
-        let route = publishedModelRoute(&recipe.modelRoute, &recipe.modelBinding)?;
-        self.requireChatRoute(route).await?;
-        for mapping in recipe.modelRoutes.iter().flatten() {
-            self.requireChatRoute(&mapping.route).await?;
+    /// The tokens of the Recipe's summary prompt, counted on the high side as
+    /// the UTF-8 estimate counts them: three bytes to a token.
+    async fn SummaryPromptTokens(&self, Recipe: &AgentRecipe) -> Result<u64> {
+        let Some(Reference) = Recipe
+            .Prompts
+            .get("Compact")
+            .and_then(|Binding| Binding.Reference.as_ref())
+        else {
+            return Ok(0);
+        };
+        let Prompt: PromptDefinition = Decode(
+            &self
+                .Store
+                .Config("Prompts", &Reference.Id, Reference.Revision)
+                .await?,
+        )?;
+        let (_, Body) = ArmillaryCore::Prompts::Select(&Prompt, Reference.Language.as_deref())?;
+        Ok((Body.len() as u64).div_ceil(3))
+    }
+    async fn ValidateRecipeBody(&self, Body: &Value) -> Result<()> {
+        let Recipe: AgentRecipe = Decode(Body)?;
+        let Route = PublishedModelRoute(&Recipe.ModelRoute, &Recipe.ModelBinding)?;
+        self.RequireChatRoute(Route).await?;
+        for Mapping in Recipe.ModelRoutes.iter().flatten() {
+            self.RequireChatRoute(&Mapping.Route).await?;
         }
-        for (alias, binding) in recipe.modelBindings.iter().flatten() {
-            if !recipe
-                .modelRoutes
+        for (Alias, Binding) in Recipe.ModelBindings.iter().flatten() {
+            if !Recipe
+                .ModelRoutes
                 .iter()
                 .flatten()
-                .any(|mapping| &mapping.modelBinding == binding)
+                .any(|Mapping| &Mapping.ModelBinding == Binding)
             {
-                return Err(Fault::new(
-                    "gateway.modelRoute",
+                return Err(Fault::New(
+                    "Gateway.ModelRoute",
                     "A workflow model alias requires a configured route",
                 )
-                .param("alias", alias.as_str()));
+                .Param("Alias", Alias.as_str()));
             }
         }
-        if let Some(route) = recipe
-            .compaction
-            .as_ref()
-            .and_then(|policy| policy.summaryRoute.as_ref())
+        if let Some(Policy) = &Recipe.Compaction
+            && let Some(Route) = &Policy.SummaryRoute
         {
-            self.freezeSummaryRoute(route).await?;
+            let Frozen = self.FreezeSummaryRoute(Route).await?;
+            // A chunked summary splits its source and needs no single window.
+            if Policy.Chunked.is_none() {
+                let Required = Policy
+                    .MaxSummaryTokens
+                    .saturating_add(self.SummaryPromptTokens(&Recipe).await?);
+                for Target in &Frozen.Targets {
+                    if let GatewayFrozenTarget::Model(Target) = Target
+                        && Target.Model.Binding.ContextTokens < Required
+                    {
+                        return Err(Fault::New(
+                            "Compaction.SummaryWindow",
+                            "A candidate of the summary Route cannot hold the summary and its prompt in its context window",
+                        )
+                        .Param("Route", Route.Id.as_str())
+                        .Param("Binding", Target.Model.Binding.Id.as_str())
+                        .Param("ContextTokens", Target.Model.Binding.ContextTokens)
+                        .Param("RequiredTokens", Required));
+                    }
+                }
+            }
         }
-        if let Some(binding) = &recipe.research {
-            let mut resolved = self.store.resolveResearch(binding).await?;
-            self.research.pinBinding(binding, &mut resolved)?;
+        if let Some(Binding) = &Recipe.Research {
+            let mut Resolved = self.Store.ResolveResearch(Binding).await?;
+            self.Research.PinBinding(Binding, &mut Resolved)?;
         }
-        self.validateModelSelection(&recipe).await
+        self.ValidateModelSelection(&Recipe).await
     }
-    pub(crate) async fn validateConfiguration(&self, kind: &str, body: &Value) -> Result<()> {
-        let wire = ArmillaryCore::Configuration::wireType(kind)?;
-        ArmillaryProtocol::ValidateDocument(wire, body)
-            .map_err(|error| Fault::new("config.invalid", error))?;
-        match kind {
-            "researchScopes" => self.research.validateScope(&decode(body)?)?,
-            "searchInstances" => {
-                let instance: WebSearchInstance = decode(body)?;
-                let scope = decode(
+    /// Routes name their candidates by ID, so a new revision of a binding
+    /// serves every route that names it: it must meet their requirements.
+    async fn ValidateRoutesOf(&self, Binding: &ModelBinding) -> Result<()> {
+        use ArmillaryCore::Gateway::GatewayConfigurationStore;
+        let Profile = Binding.Recipe.as_ref().map(|Recipe| &Recipe.Profile);
+        let mut After = None;
+        loop {
+            let Page = self
+                .Store
+                .GatewayConfigurations(&GatewayConfigListRequest {
+                    Kind: ArmillaryCore::Gateway::Kinds::Routes.into(),
+                    Limit: ArmillaryProtocol::LimitListPage,
+                    AfterId: After.take(),
+                })
+                .await?;
+            for Item in Page.Items {
+                let GatewayConfiguration::Routes(Route) = Item else {
+                    continue;
+                };
+                let Route = Route.Value;
+                let Named = Route.Candidates.iter().any(|Candidate| {
+                    matches!(&Candidate.Target, GatewayTargetRef::Model(Target) if Target.Reference.Id == Binding.Id)
+                });
+                if !Named {
+                    continue;
+                }
+                let Requirements = &Route.Requirements;
+                let Unmet = Requirements
+                    .Capabilities
+                    .iter()
+                    .any(|Capability| !Binding.Capabilities.contains(Capability))
+                    || (!Requirements.Profiles.is_empty()
+                        && Profile.is_none_or(|Profile| !Requirements.Profiles.contains(Profile)));
+                if Unmet {
+                    return Err(Fault::New(
+                        "Config.Invalid",
+                        "The binding no longer meets the requirements of a route that names it",
+                    )
+                    .Param("Route", Route.Id));
+                }
+            }
+            match Page.NextId {
+                Some(Next) => After = Some(Next),
+                None => return Ok(()),
+            }
+        }
+    }
+
+    pub(crate) async fn ValidateConfiguration(&self, Kind: &str, Body: &Value) -> Result<()> {
+        let Wire = ArmillaryCore::Configuration::WireType(Kind)?;
+        ArmillaryProtocol::ValidateDocument(Wire, Body)
+            .map_err(|Error| Fault::New("Config.Invalid", Error))?;
+        match Kind {
+            "ResearchScopes" => self.Research.ValidateScope(&Decode(Body)?)?,
+            "SearchInstances" => {
+                let Instance: WebSearchInstance = Decode(Body)?;
+                let Scope = Decode(
                     &self
-                        .config(
-                            "researchScopes",
-                            &instance.scope.id,
-                            instance.scope.revision,
+                        .Config(
+                            "ResearchScopes",
+                            &Instance.Scope.Id,
+                            Instance.Scope.Revision,
                         )
                         .await?,
                 )?;
-                self.research.validateInstance(&instance, &scope)?;
+                self.Research.ValidateInstance(&Instance, &Scope)?;
             }
-            "searchRecipes" => {
-                let resolved = self.store.resolveWebSearch(decode(body)?).await?;
-                self.research.validateSearch(&resolved)?;
+            "SearchRecipes" => {
+                let Resolved = self.Store.ResolveWebSearch(Decode(Body)?).await?;
+                self.Research.ValidateSearch(&Resolved)?;
             }
-            "recipes" => self.validateRecipeBody(body).await?,
-            "recipeFamilies" => {
-                for recipe in ArmillaryStore::familyRecipes(body)?.values() {
-                    self.validateRecipeBody(recipe).await?;
+            "Recipes" => self.ValidateRecipeBody(Body).await?,
+            "RecipeFamilies" => {
+                for Recipe in ArmillaryStore::FamilyRecipes(Body)?.values() {
+                    self.ValidateRecipeBody(Recipe).await?;
                 }
             }
-            "agents" => {
-                let definition: AgentDefinition = decode(body)?;
-                let route = publishedModelRoute(&definition.modelRoute, &definition.modelBinding)?;
-                self.requireChatRoute(route).await?;
-                ArmillaryCore::Agents::validateDefinition(&definition)?;
-                ArmillaryCore::Agents::validateToolScopes(&definition, &self.tools.describe())?;
+            "Agents" => {
+                let Definition: AgentDefinition = Decode(Body)?;
+                let Route = PublishedModelRoute(&Definition.ModelRoute, &Definition.ModelBinding)?;
+                self.RequireChatRoute(Route).await?;
+                ArmillaryCore::Agents::ValidateDefinition(&Definition)?;
+                ArmillaryCore::Agents::ValidateToolScopes(&Definition, &self.Tools.Describe())?;
             }
-            "memorySpaces" => self.tools.validateSpace(&decode(body)?)?,
-            "memoryArchives" => {
-                let archive: MemoryArchiveDefinition = decode(body)?;
-                if archive.identity.authority != self.hostId
-                    || archive.maxSourceBytes > archive.maxTotalBytes
+            "MemorySpaces" => self.Tools.ValidateSpace(&Decode(Body)?)?,
+            "MemoryArchives" => {
+                let Archive: MemoryArchiveDefinition = Decode(Body)?;
+                if Archive.Identity.Authority != self.HostId
+                    || Archive.MaxSourceBytes > Archive.MaxTotalBytes
                 {
-                    return Err(Fault::new(
-                        "memory.archiveConfig",
+                    return Err(Fault::New(
+                        "Memory.ArchiveConfig",
                         "Archive authority or limits do not match this Host",
                     ));
                 }
-                let (spec, _) = self.configuredIndex(&archive).await?;
-                spec.validate()?;
-                for workspace in &archive.workspaceIds {
-                    if !self.config.workspaces.contains_key(workspace) {
-                        return Err(Fault::new(
-                            "memory.workspace",
+                let (Spec, _) = self.ConfiguredIndex(&Archive).await?;
+                Spec.Validate()?;
+                for Workspace in &Archive.WorkspaceIds {
+                    if !self.Config.Workspaces.contains_key(Workspace) {
+                        return Err(Fault::New(
+                            "Memory.Workspace",
                             "Archive workspace is not authorized by this Host",
                         ));
                     }
                 }
             }
-            "skills" => ArmillaryCore::Skills::validateDefinition(&decode(body)?)?,
-            "workflows" => {
-                self.workflows.registry.validate(&decode(body)?, None)?;
+            "Skills" => ArmillaryCore::Skills::ValidateDefinition(&Decode(Body)?)?,
+            "Workflows" => {
+                self.Workflows.Registry.Validate(&Decode(Body)?, None)?;
             }
-            "instances" => {
-                let instance: BackendInstance = decode(body)?;
+            "Instances" => {
+                let Instance: BackendInstance = Decode(Body)?;
                 // The newest bindings that name their own driver keep the instance's family.
-                for kind in ["bindings", "capabilityBindings"] {
-                    let mut newest = BTreeMap::new();
-                    for body in self.store.configs(kind).await? {
-                        newest.insert(body["id"].to_string(), body);
+                for Kind in ["Bindings", "CapabilityBindings"] {
+                    let mut Newest = BTreeMap::new();
+                    for Body in self.Store.Configs(Kind).await? {
+                        Newest.insert(Body["Id"].to_string(), Body);
                     }
-                    for body in newest.values() {
-                        if body["instance"]["id"] == instance.id.as_str() {
-                            let driver = body["driver"].as_str().map(str::to_owned);
-                            self.driverFamily(&instance, driver.as_ref())?;
+                    for Body in Newest.values() {
+                        if Body["Instance"]["Id"] == Instance.Id.as_str() {
+                            let Driver = Body["Driver"].as_str().map(str::to_owned);
+                            self.DriverFamily(&Instance, Driver.as_ref())?;
                         }
                     }
                 }
-                if self.driver.contains(&instance.driver) {
-                    self.driver.validateInstance(&instance)?;
+                if self.Driver.Contains(&Instance.Driver) {
+                    self.Driver.ValidateInstance(&Instance)?;
                 } else {
-                    self.capabilities.validateInstance(&instance)?;
+                    self.Capabilities.ValidateInstance(&Instance)?;
                 }
-                if let Some(schema) = self
-                    .drivers()
-                    .items
+                if let Some(Schema) = self
+                    .Drivers()
+                    .Items
                     .into_iter()
-                    .find(|driver| driver.id == instance.driver.as_str())
-                    .and_then(|driverManifest| driverManifest.instanceParametersSchema)
+                    .find(|Driver| Driver.Id == Instance.Driver.as_str())
+                    .and_then(|DriverManifest| DriverManifest.InstanceParametersSchema)
                 {
-                    parameters(&self.capabilities, &schema, &instance.parameters)?;
+                    Parameters(&self.Capabilities, &Schema, &Instance.Parameters)?;
                 }
             }
-            "bindings" => {
-                let binding: ModelBinding = decode(body)?;
-                let instance: BackendInstance = decode(
+            "Bindings" => {
+                let Binding: ModelBinding = Decode(Body)?;
+                let Instance: BackendInstance = Decode(
                     &self
-                        .config("instances", &binding.instance.id, binding.instance.revision)
+                        .Config("Instances", &Binding.Instance.Id, Binding.Instance.Revision)
                         .await?,
                 )?;
-                self.driverFamily(&instance, binding.driver.as_ref())?;
-                let instance = ArmillaryCore::Configuration::bindingInstance(
-                    instance,
-                    binding.driver.as_ref(),
+                self.DriverFamily(&Instance, Binding.Driver.as_ref())?;
+                let Instance = ArmillaryCore::Configuration::BindingInstance(
+                    Instance,
+                    Binding.Driver.as_ref(),
                 );
-                self.driver.validateBinding(&instance, &binding)?;
-                self.probedSupport(&instance, &binding).await?;
-                if let Some(schema) = self
-                    .driver
-                    .manifests()
+                self.Driver.ValidateBinding(&Instance, &Binding)?;
+                self.ProbedSupport(&Instance, &Binding).await?;
+                self.ValidateRoutesOf(&Binding).await?;
+                if let Some(Schema) = self
+                    .Driver
+                    .Manifests()
                     .into_iter()
-                    .find(|manifest| manifest.id == instance.driver)
-                    .and_then(|manifest| manifest.modelParametersSchema)
+                    .find(|Manifest| Manifest.Id == Instance.Driver)
+                    .and_then(|Manifest| Manifest.ModelParametersSchema)
                 {
-                    parameters(&self.capabilities, &schema, &binding.parameters)?;
+                    Parameters(&self.Capabilities, &Schema, &Binding.Parameters)?;
                 }
             }
-            "capabilityBindings" => {
-                let binding: CapabilityBinding = decode(body)?;
-                let capability = decode(
+            "CapabilityBindings" => {
+                let Binding: CapabilityBinding = Decode(Body)?;
+                let Capability = Decode(
                     &self
-                        .config(
-                            "capabilities",
-                            &binding.capability.id,
-                            binding.capability.revision,
+                        .Config(
+                            "Capabilities",
+                            &Binding.Capability.Id,
+                            Binding.Capability.Revision,
                         )
                         .await?,
                 )?;
-                let instance: BackendInstance = decode(
+                let Instance: BackendInstance = Decode(
                     &self
-                        .config("instances", &binding.instance.id, binding.instance.revision)
+                        .Config("Instances", &Binding.Instance.Id, Binding.Instance.Revision)
                         .await?,
                 )?;
-                self.driverFamily(&instance, binding.driver.as_ref())?;
-                let instance = ArmillaryCore::Configuration::bindingInstance(
-                    instance,
-                    binding.driver.as_ref(),
+                self.DriverFamily(&Instance, Binding.Driver.as_ref())?;
+                let Instance = ArmillaryCore::Configuration::BindingInstance(
+                    Instance,
+                    Binding.Driver.as_ref(),
                 );
-                self.capabilities
-                    .validateBinding(binding, capability, instance)?;
+                self.Capabilities
+                    .ValidateBinding(Binding, Capability, Instance)?;
             }
             _ => {}
         }
@@ -222,47 +308,47 @@ impl Host {
 }
 impl Host {
     /// A binding's own driver must declare its instance driver's server family.
-    fn driverFamily(&self, instance: &BackendInstance, driver: Option<&String>) -> Result<()> {
-        let Some(driver) = driver.filter(|driver| **driver != instance.driver) else {
+    fn DriverFamily(&self, Instance: &BackendInstance, Driver: Option<&String>) -> Result<()> {
+        let Some(Driver) = Driver.filter(|Driver| **Driver != Instance.Driver) else {
             return Ok(());
         };
-        let catalog = self.drivers();
-        let family = |id: &str| {
-            catalog
-                .items
+        let Catalog = self.Drivers();
+        let Family = |Id: &str| {
+            Catalog
+                .Items
                 .iter()
-                .find(|manifest| manifest.id == id)
-                .map(|manifest| manifest.family.clone())
+                .find(|Manifest| Manifest.Id == Id)
+                .map(|Manifest| Manifest.Family.clone())
                 .ok_or_else(|| {
-                    Fault::new("driver.missing", "Driver is not registered").param("driver", id)
+                    Fault::New("Driver.Missing", "Driver is not registered").Param("Driver", Id)
                 })
         };
-        let expected = family(&instance.driver)?;
-        if expected.is_none() || family(driver)? != expected {
-            return Err(Fault::new(
-                "binding.driverFamily",
+        let Expected = Family(&Instance.Driver)?;
+        if Expected.is_none() || Family(Driver)? != Expected {
+            return Err(Fault::New(
+                "Binding.DriverFamily",
                 "The binding's driver belongs to another server family than its instance driver",
             )
-            .param("family", expected.unwrap_or_default())
-            .param("driver", driver.as_str()));
+            .Param("Family", Expected.unwrap_or_default())
+            .Param("Driver", Driver.as_str()));
         }
         Ok(())
     }
 }
-fn decode<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T> {
-    serde_json::from_value(value.clone())
-        .map_err(|error| Fault::new("config.invalid", error.to_string()))
+fn Decode<T: serde::de::DeserializeOwned>(Value: &Value) -> Result<T> {
+    serde_json::from_value(Value.clone())
+        .map_err(|Error| Fault::New("Config.Invalid", Error.to_string()))
 }
-fn parameters(capabilities: &Capabilities, schema: &Value, value: &Value) -> Result<()> {
-    capabilities
-        .validator(schema)?
-        .validate(value)
-        .map_err(|error| {
-            Fault::new(
-                "config.parameters",
+fn Parameters(Capabilities: &Capabilities, Schema: &Value, Value: &Value) -> Result<()> {
+    Capabilities
+        .Validator(Schema)?
+        .validate(Value)
+        .map_err(|Error| {
+            Fault::New(
+                "Config.Parameters",
                 "Parameters do not match the selected schema",
             )
-            .param("path", error.instance_path.to_string())
+            .Param("Path", Error.instance_path.to_string())
         })
 }
 
@@ -270,63 +356,63 @@ impl Host {
     /// The primary-model choices an Agent Recipe offers must be Routes of chat
     /// models, and its pinned controls must be valid for every model a
     /// Session can end up with.
-    async fn validateModelSelection(&self, recipe: &AgentRecipe) -> Result<()> {
-        let mut choices = Vec::new();
-        for id in &crate::RecipeCatalog::offeredRoutes(recipe) {
-            let route = ArmillaryGateway::resolveRoute(
-                &self.store,
-                Some(ArmillaryGateway::RouteSelector::Name(id)),
-                "session",
+    async fn ValidateModelSelection(&self, Recipe: &AgentRecipe) -> Result<()> {
+        let mut Choices = Vec::new();
+        for Id in &crate::RecipeCatalog::OfferedRoutes(Recipe) {
+            let Route = ArmillaryGateway::ResolveRoute(
+                &self.Store,
+                Some(ArmillaryGateway::RouteSelector::Name(Id)),
+                "Session",
                 None,
             )
             .await?
-            .route;
-            chatRoute(&route)?;
-            if route.id != *id {
-                return Err(Fault::new(
-                    "config.invalid",
+            .Route;
+            ChatRoute(&Route)?;
+            if Route.Id != *Id {
+                return Err(Fault::New(
+                    "Config.Invalid",
                     "Model selection names Routes by ID, not alias",
                 )
-                .param("route", id.clone()));
+                .Param("Route", Id.clone()));
             }
-            let mut bindings = Vec::new();
-            for candidate in &route.candidates {
-                let GatewayTargetRef::Model(target) = &candidate.target else {
-                    return Err(Fault::new(
-                        "gateway.modelRoute",
+            let mut Bindings = Vec::new();
+            for Candidate in &Route.Candidates {
+                let GatewayTargetRef::Model(Target) = &Candidate.Target else {
+                    return Err(Fault::New(
+                        "Gateway.ModelRoute",
                         "A selectable Route must contain only models",
                     )
-                    .param("route", id.clone()));
+                    .Param("Route", Id.clone()));
                 };
-                let binding: ModelBinding = decode(
+                let Binding: ModelBinding = Decode(
                     &self
-                        .config("bindings", &target.reference.id, target.reference.revision)
+                        .Config("Bindings", &Target.Reference.Id, Target.Reference.Revision)
                         .await?,
                 )?;
-                if !binding
-                    .capabilities
+                if !Binding
+                    .Capabilities
                     .iter()
-                    .any(|capability| capability == "chat")
+                    .any(|Capability| Capability == "Chat")
                 {
-                    return Err(Fault::new(
-                        "binding.capability",
+                    return Err(Fault::New(
+                        "Binding.Capability",
                         "A selectable Route's models must declare chat capability",
                     )
-                    .param("route", id.clone()));
+                    .Param("Route", Id.clone()));
                 }
-                bindings.push(binding);
+                Bindings.push(Binding);
             }
-            choices.push(bindings);
+            Choices.push(Bindings);
         }
-        let Some(pinned) = &recipe.pinnedControls else {
+        let Some(Pinned) = &Recipe.PinnedControls else {
             return Ok(());
         };
-        for binding in choices.iter().flatten() {
-            let declarations = binding
-                .recipe
+        for Binding in Choices.iter().flatten() {
+            let Declarations = Binding
+                .Recipe
                 .as_ref()
-                .and_then(|recipe| recipe.controls.as_ref());
-            ArmillaryCore::ModelControls::validateValues(declarations, pinned)?;
+                .and_then(|Recipe| Recipe.Controls.as_ref());
+            ArmillaryCore::ModelControls::ValidateValues(Declarations, Pinned)?;
         }
         Ok(())
     }
@@ -335,42 +421,42 @@ impl Host {
 impl Host {
     /// Rename a recipe family or branch. Triggers whose dependencies were current
     /// before the rename stay current after it.
-    pub async fn renameRecipe(&self, request: RecipeRename) -> Result<Value> {
-        let renaming = ArmillaryStore::RecipeRenaming {
-            family: request.family,
-            branch: request.branch,
-            name: request.name,
+    pub async fn RenameRecipe(&self, Request: RecipeRename) -> Result<Value> {
+        let Renaming = ArmillaryStore::RecipeRenaming {
+            Family: Request.Family,
+            Branch: Request.Branch,
+            Name: Request.Name,
         };
-        let mut current = Vec::new();
-        for row in self.store.scanTriggers().await? {
-            let Ok(view) = row.record else { continue };
-            if renaming.apply(&view.definition.recipe.id).is_none() {
+        let mut Current = Vec::new();
+        for Row in self.Store.ScanTriggers().await? {
+            let Ok(View) = Row.Record else { continue };
+            if Renaming.Apply(&View.Definition.Recipe.Id).is_none() {
                 continue;
             }
-            if let Ok((_, digest)) = self
-                .triggerSnapshot(&view.definition, "triggerDependency")
+            if let Ok((_, Digest)) = self
+                .TriggerSnapshot(&View.Definition, "triggerDependency")
                 .await
-                && digest == view.dependencyDigest
+                && Digest == View.DependencyDigest
             {
-                current.push(row.key);
+                Current.push(Row.Key);
             }
         }
-        let family = self
-            .store
-            .renameRecipe(&renaming, request.expectedRevision)
+        let Family = self
+            .Store
+            .RenameRecipe(&Renaming, Request.ExpectedRevision)
             .await?;
-        for key in current {
-            let view = self.store.trigger(&key).await?;
-            if let Ok((_, digest)) = self
-                .triggerSnapshot(&view.definition, "triggerDependency")
+        for Key in Current {
+            let View = self.Store.Trigger(&Key).await?;
+            if let Ok((_, Digest)) = self
+                .TriggerSnapshot(&View.Definition, "triggerDependency")
                 .await
             {
-                self.store
-                    .setTriggerDigest(&key, view.definition.revision, &digest)
+                self.Store
+                    .SetTriggerDigest(&Key, View.Definition.Revision, &Digest)
                     .await?;
             }
         }
-        Ok(family)
+        Ok(Family)
     }
 }
 
@@ -378,48 +464,48 @@ impl Host {
     /// Refuses a provider tool or medium the last probe of the binding's
     /// instance revision reported unsupported for its model. What the probe
     /// did not report, and an instance never probed, stay available.
-    async fn probedSupport(
+    async fn ProbedSupport(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
     ) -> Result<()> {
         use ArmillaryCore::Gateway::Ledger::GatewayLedger;
-        let reference = VersionRef {
-            id: instance.id.clone(),
-            revision: instance.revision,
+        let Reference = VersionRef {
+            Id: Instance.Id.clone(),
+            Revision: Instance.Revision,
         };
-        let timestamp = chrono::Utc::now().timestamp_millis().max(0) as u64;
-        let health = self.store.gatewayHealth(&reference, timestamp).await?;
-        let Some(reported) = health
-            .state
-            .probedModels
-            .filter(|probed| probed.instanceRevision == instance.revision)
-            .and_then(|probed| probed.capabilities)
-            .and_then(|capabilities| capabilities.get(&binding.providerModel).cloned())
+        let Timestamp = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let Health = self.Store.GatewayHealth(&Reference, Timestamp).await?;
+        let Some(Reported) = Health
+            .State
+            .ProbedModels
+            .filter(|Probed| Probed.InstanceRevision == Instance.Revision)
+            .and_then(|Probed| Probed.Capabilities)
+            .and_then(|Capabilities| Capabilities.get(&Binding.ProviderModel).cloned())
         else {
             return Ok(());
         };
-        for tool in binding.parameters["tools"].as_array().into_iter().flatten() {
-            let Some(name) = declaredToolName(tool) else {
+        for Tool in Binding.Parameters["tools"].as_array().into_iter().flatten() {
+            let Some(Name) = DeclaredToolName(Tool) else {
                 continue;
             };
-            if reported["nativeTools"][name] == false {
-                return Err(Fault::new(
-                    "binding.nativeToolUnsupported",
+            if Reported["NativeTools"][Name] == false {
+                return Err(Fault::New(
+                    "Binding.NativeToolUnsupported",
                     "The model does not support this provider tool",
                 )
-                .param("tool", name)
-                .param("model", binding.providerModel.as_str()));
+                .Param("Tool", Name)
+                .Param("Model", Binding.ProviderModel.as_str()));
             }
         }
-        for medium in &binding.capabilities {
-            if reported["media"][medium.as_str()] == false {
-                return Err(Fault::new(
-                    "binding.mediaUnsupported",
+        for Medium in &Binding.Capabilities {
+            if Reported["Media"][Medium.as_str()] == false {
+                return Err(Fault::New(
+                    "Binding.MediaUnsupported",
                     "The model does not accept this medium",
                 )
-                .param("medium", medium.as_str())
-                .param("model", binding.providerModel.as_str()));
+                .Param("Medium", Medium.as_str())
+                .Param("Model", Binding.ProviderModel.as_str()));
             }
         }
         Ok(())
@@ -428,14 +514,14 @@ impl Host {
 
 /// The grant name of a provider tool declaration: its `name`, else its
 /// `type`, else the single key of a declaration such as `{"googleSearch":{}}`.
-fn declaredToolName(tool: &Value) -> Option<&str> {
-    tool["name"]
+fn DeclaredToolName(Tool: &Value) -> Option<&str> {
+    Tool["name"]
         .as_str()
-        .or_else(|| tool["type"].as_str())
+        .or_else(|| Tool["type"].as_str())
         .or_else(|| {
-            tool.as_object()
-                .filter(|fields| fields.len() == 1)
-                .and_then(|fields| fields.keys().next())
+            Tool.as_object()
+                .filter(|Fields| Fields.len() == 1)
+                .and_then(|Fields| Fields.keys().next())
                 .map(String::as_str)
         })
 }

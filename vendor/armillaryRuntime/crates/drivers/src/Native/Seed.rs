@@ -2,238 +2,240 @@
 use super::*;
 use crate::Recipes::FieldConstraint;
 use ArmillaryCore::{
-    ModelOutcome, ToolSpec, ModelControls::ControlValues, Native::NativeResponses,
+    ModelControls::ControlValues, ModelOutcome, Native::NativeResponses, ToolSpec,
 };
 use ArmillaryProtocol::{Message, ModelBinding};
 use async_trait::async_trait;
 use std::{collections::BTreeSet, sync::Arc};
 
 pub struct SeedDriver {
-    pub transport: Arc<HttpTransport>,
-    pub responses: Arc<NativeResponses>,
+    pub Transport: Arc<HttpTransport>,
+    pub Responses: Arc<NativeResponses>,
 }
 
-pub(crate) fn endpoint(base: &str, resource: &str) -> String {
-    format!("{}/{}", base.trim_end_matches('/'), resource)
+pub(crate) fn Endpoint(Base: &str, Resource: &str) -> String {
+    format!("{}/{}", Base.trim_end_matches('/'), Resource)
 }
 
 /// Keep the operator-actionable provider code without retaining account IDs or echoed inputs.
-pub(crate) async fn rejection(response: reqwest::Response, code: &str) -> Fault {
-    let status = response.status().as_u16();
-    let mut fault = crate::Transport::responseFailure(
-        &response,
+pub(crate) async fn Rejection(Response: reqwest::Response, Code: &str) -> Fault {
+    let Status = Response.status().as_u16();
+    let mut Fault = crate::Transport::ResponseFailure(
+        &Response,
         &[401, 403],
-        code,
+        Code,
         "BytePlus ModelArk rejected the request",
     );
-    if let Ok(bytes) = crate::boundedBody(response, 64 * 1024).await
-        && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
-        && let Some(reason) = body["error"]["code"].as_str().filter(|s| {
-            !s.is_empty()
-                && s.len() <= 96
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    if let Ok(Bytes) = crate::BoundedBody(Response, 64 * 1024).await
+        && let Ok(Body) = serde_json::from_slice::<Value>(&Bytes)
+        && let Some(Reason) = Body["error"]["code"].as_str().filter(|S| {
+            !S.is_empty()
+                && S.len() <= 96
+                && S.bytes()
+                    .all(|B| B.is_ascii_alphanumeric() || matches!(B, b'_' | b'.' | b'-'))
         })
     {
-        if status == 404 && reason == "ModelNotOpen" {
-            fault.message = "Activate the selected model in this region's ModelArk console".into();
-            if let Some(evidence) = fault.inference.as_mut() {
-                evidence.kind =
+        if Status == 404 && Reason == "ModelNotOpen" {
+            Fault.Message = "Activate the selected model in this region's ModelArk console".into();
+            if let Some(Evidence) = Fault.Inference.as_mut() {
+                Evidence.Kind =
                     ArmillaryCore::Gateway::Health::FailureKind::RejectedBeforeExecution;
             }
         }
-        fault = fault.param("providerCode", reason.to_owned());
+        Fault = Fault.Param("ProviderCode", Reason.to_owned());
     }
-    fault
+    Fault
 }
-pub(crate) fn seedream(model: &str) -> bool {
-    model.starts_with("dola-seedream-5-5-")
+pub(crate) fn Seedream(Model: &str) -> bool {
+    Model.starts_with("dola-seedream-5-5-")
 }
-pub(crate) fn seedance(model: &str) -> bool {
-    model.starts_with("dreamina-seedance-2-5-")
+pub(crate) fn Seedance(Model: &str) -> bool {
+    Model.starts_with("dreamina-seedance-2-5-")
 }
 
-fn roster(body: &Value) -> Result<Value> {
-    let entries = body["data"]
+fn Roster(Body: &Value) -> Result<Value> {
+    let Entries = Body["data"]
         .as_array()
-        .filter(|_| body["object"] == "list")
-        .ok_or_else(|| error("ModelArk returned an invalid model list"))?;
-    let mut models = Vec::new();
-    let mut details = serde_json::Map::new();
-    let mut seen = BTreeSet::new();
-    for entry in entries {
-        let id = entry["id"]
+        .filter(|_| Body["object"] == "list")
+        .ok_or_else(|| Error("ModelArk returned an invalid model list"))?;
+    let mut Models = Vec::new();
+    let mut Details = serde_json::Map::new();
+    let mut Seen = BTreeSet::new();
+    for Entry in Entries {
+        let Id = Entry["id"]
             .as_str()
-            .filter(|id| !id.is_empty() && id.len() <= 256 && seen.insert(*id))
-            .ok_or_else(|| error("ModelArk returned an invalid or duplicate model ID"))?;
-        let mut tags = Vec::new();
-        match entry["domain"].as_str() {
+            .filter(|Id| !Id.is_empty() && Id.len() <= 256 && Seen.insert(*Id))
+            .ok_or_else(|| Error("ModelArk returned an invalid or duplicate model ID"))?;
+        let mut Tags = Vec::new();
+        match Entry["domain"].as_str() {
             Some("LLM" | "VLM")
-                if id.starts_with("dola-seed-2-1-turbo-")
-                    && entry["api_supported"]["responses"] == true =>
+                if Id.starts_with("dola-seed-2-1-turbo-")
+                    && Entry["api_supported"]["responses"] == true =>
             {
-                tags.push("chat");
-                if entry.pointer("/features/tools/function_calling") == Some(&Value::Bool(true)) {
-                    tags.push("tools");
+                Tags.push("Chat");
+                if Entry.pointer("/features/tools/function_calling") == Some(&Value::Bool(true)) {
+                    Tags.push("Tools");
                 }
-                if entry
+                if Entry
                     .pointer("/features/thinking/types")
                     .and_then(Value::as_array)
-                    .is_some_and(|types| types.iter().any(|t| t == "enabled"))
-                    || entry
+                    .is_some_and(|Types| Types.iter().any(|T| T == "enabled"))
+                    || Entry
                         .pointer("/features/thinking/type")
                         .and_then(Value::as_str)
                         == Some("enabled")
                 {
-                    tags.push("reasoning");
+                    Tags.push("Reasoning");
                 }
-                if entry
+                if Entry
                     .pointer("/modalities/input_modalities")
                     .and_then(Value::as_array)
-                    .is_some_and(|list| list.iter().any(|value| value == "image"))
+                    .is_some_and(|List| List.iter().any(|Value| Value == "image"))
                 {
-                    tags.push("imageInput");
+                    Tags.push("ImageInput");
                 }
             }
             Some("ImageGeneration")
-                if seedream(id)
-                    && entry["api_supported"]
+                if Seedream(Id)
+                    && Entry["api_supported"]
                         .get("images/generations")
-                        .is_some_and(|v| v == true) =>
+                        .is_some_and(|V| V == true) =>
             {
-                tags.push("image.generate")
+                Tags.push("Image.Generate")
             }
             Some("VideoGeneration")
-                if seedance(id)
-                    && entry["api_supported"]
+                if Seedance(Id)
+                    && Entry["api_supported"]
                         .get("contents/generations")
-                        .is_some_and(|v| v == true) =>
+                        .is_some_and(|V| V == true) =>
             {
-                tags.push("video.generate")
+                Tags.push("Video.Generate")
             }
             _ => {}
         }
-        models.push(id);
-        let limits = &entry["token_limits"];
-        let limit = |name: &str, fallback: &str| {
-            limits
-                .get(name)
-                .unwrap_or(&entry[fallback])
+        Models.push(Id);
+        let Limits = &Entry["token_limits"];
+        let Limit = |Name: &str, Fallback: &str| {
+            Limits
+                .get(Name)
+                .unwrap_or(&Entry[Fallback])
                 .as_u64()
-                .filter(|value| (1..=9_007_199_254_740_991).contains(value))
+                .filter(|Value| (1..=9_007_199_254_740_991).contains(Value))
         };
-        details.insert(
-            id.into(),
+        Details.insert(
+            Id.into(),
             json!(ArmillaryProtocol::GatewayDiscoveredModel {
-                capabilities: tags.into_iter().map(str::to_owned).collect(),
-                contextTokens: limit("context_window", "context_window"),
-                maxOutputTokens: limit("max_output_token_length", "max_output_tokens"),
+                Capabilities: Tags.into_iter().map(str::to_owned).collect(),
+                ContextTokens: Limit("context_window", "context_window"),
+                MaxOutputTokens: Limit("max_output_token_length", "max_output_tokens"),
             }),
         );
     }
     Ok(
-        json!({"driver":"Seed","reachable":true,"capabilitiesVerified":false,"models":models,"modelDetails":details}),
+        json!({"Driver":"Seed","Reachable":true,"CapabilitiesVerified":false,"Models":Models,"ModelDetails":Details}),
     )
 }
 
 #[async_trait]
 impl NativeApi for SeedDriver {
-    const ID: &'static str = "Seed";
-    const FAMILY: &'static str = "seed";
-    const PROTOCOL: &'static str = "responses";
-    const FORMAT: &'static str = "seed.responses";
-    const REFUSALS: &'static [u16] = &[401, 403];
-    const IMPLEMENTATION_DIGEST: &'static str =
+    const Id: &'static str = "Seed";
+    const Family: &'static str = "Seed";
+    const Protocol: &'static str = "responses";
+    const Format: &'static str = "seed.responses";
+    const Refusals: &'static [u16] = &[401, 403];
+    const ImplementationDigest: &'static str =
         "e70622267803ef9590be1b01166478d65961c4483b8582f87aa882d397c8f6a6";
-    const MEDIA: &'static [&'static str] = &["imageInput"];
+    const Media: &'static [&'static str] = &["ImageInput"];
+    // ModelArk publishes no Responses prompt cache key or retention.
+    const PromptCacheKey: bool = false;
 
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn responses(&self) -> &NativeResponses {
-        &self.responses
+    fn Responses(&self) -> &NativeResponses {
+        &self.Responses
     }
 
-    fn prepare(
+    fn Prepare(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
-        controls: Option<&ControlValues>,
-        tools: &[ToolSpec],
-        remaining: u64,
-        context: Option<&InferenceContext<'_>>,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
+        Controls: Option<&ControlValues>,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Context: Option<&InferenceContext<'_>>,
     ) -> Result<EffectiveRequest> {
-        Responses::prepare(
+        Responses::Prepare(
             self,
-            instance,
-            binding,
-            controls,
-            tools,
-            remaining,
-            context,
+            Instance,
+            Binding,
+            Controls,
+            Tools,
+            Remaining,
+            Context,
             vec![
                 FieldConstraint {
-                    pointer: "/store",
-                    value: json!(false),
+                    Pointer: "/store",
+                    Value: json!(false),
                 },
                 FieldConstraint {
-                    pointer: "/include",
-                    value: json!(["reasoning.encrypted_content"]),
+                    Pointer: "/include",
+                    Value: json!(["reasoning.encrypted_content"]),
                 },
             ],
         )
     }
-    fn validateHistory(&self, context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> {
-        Responses::validateResponsesHistory(Self::FORMAT, context, messages)
+    fn ValidateHistory(&self, Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()> {
+        Responses::ValidateResponsesHistory(Self::Format, Context, Messages)
     }
-    async fn encode(
+    async fn Encode(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        request: &mut EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Request: &mut EffectiveRequest,
     ) -> Result<()> {
-        Responses::encode(self, context, messages, request).await
+        Responses::Encode(self, Context, Messages, Request).await
     }
-    async fn send(
+    async fn Send(
         &self,
-        context: &InferenceContext<'_>,
-        request: EffectiveRequest,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Request: EffectiveRequest,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        Responses::send(
+        Responses::Send(
             self,
-            context,
-            &endpoint(&context.instance.endpoint, "responses"),
-            request,
-            sink,
+            Context,
+            &Endpoint(&Context.Instance.Endpoint, "responses"),
+            Request,
+            Sink,
         )
         .await
     }
-    async fn responseError(&self, response: reqwest::Response) -> Fault {
-        rejection(response, "model.http").await
+    async fn ResponseError(&self, Response: reqwest::Response) -> Fault {
+        Rejection(Response, "Model.Http").await
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        let url = endpoint(&instance.endpoint, "models");
-        let mut request = self
-            .transport
-            .clientFor(&url)
-            .get(&url)
-            .timeout(crate::Transport::PROBE_LIMIT);
-        if let Some(key) = self.transport.secret(instance).await? {
-            request = request.bearer_auth(key);
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        let Url = Endpoint(&Instance.Endpoint, "models");
+        let mut Request = self
+            .Transport
+            .ClientFor(&Url)
+            .get(&Url)
+            .timeout(crate::Transport::ProbeLimit);
+        if let Some(Key) = self.Transport.Secret(Instance).await? {
+            Request = Request.bearer_auth(Key);
         }
-        let response = request.send().await.map_err(|e| {
-            crate::Transport::requestFailure(
-                e,
-                "model.unavailable",
+        let Response = Request.send().await.map_err(|E| {
+            crate::Transport::RequestFailure(
+                E,
+                "Model.Unavailable",
                 "ModelArk model discovery failed",
             )
         })?;
-        if !response.status().is_success() {
-            return Err(rejection(response, "model.http").await);
+        if !Response.status().is_success() {
+            return Err(Rejection(Response, "Model.Http").await);
         }
-        let bytes = crate::boundedBody(response, MAX_FRAME).await?;
-        roster(&serde_json::from_slice(&bytes).map_err(|_| error("Invalid ModelArk catalog JSON"))?)
+        let Bytes = crate::BoundedBody(Response, MaxFrame).await?;
+        Roster(&serde_json::from_slice(&Bytes).map_err(|_| Error("Invalid ModelArk catalog JSON"))?)
     }
 }
 
@@ -241,17 +243,17 @@ impl NativeApi for SeedDriver {
 mod Tests {
     use super::*;
     #[test]
-    fn discoveryPreservesMetadataAndUnknownModalities() {
-        let value = roster(&json!({"object":"list","data":[
+    fn DiscoveryPreservesMetadataAndUnknownModalities() {
+        let Value = Roster(&json!({"object":"list","data":[
             {"id":"dola-seed","domain":"VLM","token_limits":{"context_window":12345},"features":{"tools":{"function_calling":true}}},
             {"id":"future","domain":"Other"}]})).unwrap();
-        assert_eq!(value["models"], json!(["dola-seed", "future"]));
-        assert_eq!(value["modelDetails"]["dola-seed"]["contextTokens"], 12345);
-        assert_eq!(value["modelDetails"]["future"]["capabilities"], json!([]));
+        assert_eq!(Value["models"], json!(["dola-seed", "future"]));
+        assert_eq!(Value["modelDetails"]["dola-seed"]["contextTokens"], 12345);
+        assert_eq!(Value["modelDetails"]["future"]["capabilities"], json!([]));
         assert_eq!(
-            roster(&json!({"object":"list","data":[]})).unwrap()["models"],
+            Roster(&json!({"object":"list","data":[]})).unwrap()["models"],
             json!([])
         );
-        assert!(roster(&json!({"object":"list","data":[{}]})).is_err());
+        assert!(Roster(&json!({"object":"list","data":[{}]})).is_err());
     }
 }

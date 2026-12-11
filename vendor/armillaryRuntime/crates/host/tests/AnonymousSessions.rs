@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// A 16×16 PNG.
-const PNG: &[u8] = &[
+const Png: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x91, 0x68,
     0x36, 0x00, 0x00, 0x00, 0x16, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x90, 0xb3, 0x39, 0x41,
@@ -24,94 +24,94 @@ const PNG: &[u8] = &[
 type Offered = Arc<Mutex<Vec<Vec<String>>>>;
 
 /// Input `read` asks for Read; after a tool result the model answers.
-async fn chat(offered: Offered, Json(body): Json<Value>) -> impl IntoResponse {
-    offered.lock().unwrap().push(
-        body["tools"]
+async fn Chat(Offered: Offered, Json(Body): Json<Value>) -> impl IntoResponse {
+    Offered.lock().unwrap().push(
+        Body["Tools"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_owned))
+            .filter_map(|Tool| Tool["function"]["Name"].as_str().map(str::to_owned))
             .collect(),
     );
-    let last = body["messages"].as_array().unwrap().last().unwrap().clone();
-    let (delta, finish) = match last["content"].as_str() {
-        Some("read") => (
-            json!({"tool_calls":[{"index":0,"id":"Read-a","type":"function","function":{"name":"Read","arguments":"{\"path\":\"input.txt\"}"}}]}),
+    let Last = Body["Messages"].as_array().unwrap().last().unwrap().clone();
+    let (Delta, Finish) = match Last["Content"].as_str() {
+        Some("Read") => (
+            json!({"tool_calls":[{"index":0,"id":"Read-a","type":"function","function":{"name":"Read","arguments":"{\"Path\":\"input.txt\"}"}}]}),
             "tool_calls",
         ),
-        _ => (json!({"content":"secret answer"}), "stop"),
+        _ => (json!({"Content":"secret answer"}), "Stop"),
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":delta,"finish_reason":finish}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":Finish}]}),
             json!({"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4}})
         ),
     )
 }
 
-async fn open(dir: &std::path::Path, endpoint: &str) -> Arc<Host> {
-    let config: HostConfig = serde_json::from_value(json!({
-        "dataDir":dir.join("data"),"workspaces":{"work":dir},"readDescription":"Read text",
-        "sessionCron":{"descriptions":{"CronCreate":"create","CronList":"list","CronDelete":"delete"}}
+async fn Open(Dir: &std::path::Path, Endpoint: &str) -> Arc<Host> {
+    let Config: HostConfig = serde_json::from_value(json!({
+        "DataDir":Dir.join("data"),"Workspaces":{"work":Dir},"readDescription":"Read text",
+        "sessionCron":{"Descriptions":{"CronCreate":"Create","CronList":"List","CronDelete":"delete"}}
     }))
     .unwrap();
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    for (kind, body) in [
+    for (Kind, Body) in [
         (
-            "instances",
-            json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"g","maxConcurrency":4,"parameters":{"contextMeter":"utf8Estimate"}}),
+            "Instances",
+            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
         ),
         (
-            "bindings",
-            json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+            "Bindings",
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
-            "recipes",
-            json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read","CronCreate","CronList","CronDelete"],"requireApproval":["CronCreate","CronDelete"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            "Recipes",
+            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","CronCreate","CronList","CronDelete"],"RequireApproval":["CronCreate","CronDelete"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
         // A reopened Host already has them.
-        if kind == "recipes" {
-            crate::ModelRoutes::single(&host.store, "brain", 1).await;
+        if Kind == "Recipes" {
+            crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
         }
-        let _ = host
-            .publishConfig(&ArmillaryHost::Caller::LocalOwner, kind, 0, body)
+        let _ = Host
+            .PublishConfig(&ArmillaryHost::Caller::LocalOwner, Kind, 0, Body)
             .await;
     }
-    host
+    Host
 }
 
-async fn create(host: &Host, anonymous: bool) -> SessionView {
-    host.createSession(
+async fn Create(Host: &Host, Anonymous: bool) -> SessionView {
+    Host.CreateSession(
         &Caller::LocalOwner,
-        serde_json::from_value(json!({"recipe":{"id":"agent","revision":1},"workspaceId":"work","anonymous":anonymous}))
+        serde_json::from_value(json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"work","Anonymous":Anonymous}))
             .unwrap(),
     )
     .await
     .unwrap()
 }
 
-async fn complete(host: &Arc<Host>, session: &str, input: &str) {
-    let run = host
-        .startRun(
+async fn Complete(Host: &Arc<Host>, Session: &str, Input: &str) {
+    let Run = Host
+        .StartRun(
             &Caller::LocalOwner,
-            session,
-            input,
-            serde_json::from_value(json!({"input":input})).unwrap(),
+            Session,
+            Input,
+            serde_json::from_value(json!({"Input":Input})).unwrap(),
         )
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let view = host.run(&Caller::LocalOwner, &run.id).await.unwrap();
-            if view.state == RunState::Completed {
+            let View = Host.Run(&Caller::LocalOwner, &Run.Id).await.unwrap();
+            if View.State == RunState::Completed {
                 return;
             }
-            assert_ne!(view.state, RunState::Failed);
+            assert_ne!(View.State, RunState::Failed);
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
@@ -119,184 +119,184 @@ async fn complete(host: &Arc<Host>, session: &str, input: &str) {
     .unwrap();
 }
 
-async fn database(dir: &std::path::Path) -> sqlx::SqlitePool {
+async fn Database(Dir: &std::path::Path) -> sqlx::SqlitePool {
     sqlx::SqlitePool::connect_with(
-        sqlx::sqlite::SqliteConnectOptions::new().filename(dir.join("data/armillarium.sqlite3")),
+        sqlx::sqlite::SqliteConnectOptions::new().filename(Dir.join("data/armillarium.sqlite3")),
     )
     .await
     .unwrap()
 }
 
 #[tokio::test]
-async fn anonymousSessionsLeaveNothingButAccounting() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("input.txt"), "source").unwrap();
-    let offered = Offered::default();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let recorded = offered.clone();
+async fn AnonymousSessionsLeaveNothingButAccounting() {
+    let Dir = tempfile::tempdir().unwrap();
+    std::fs::write(Dir.path().join("input.txt"), "source").unwrap();
+    let Offered = Offered::default();
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+    let Recorded = Offered.clone();
     tokio::spawn(async move {
         axum::serve(
-            listener,
+            Listener,
             Router::new().route(
                 "/v1/chat/completions",
-                post(move |body| chat(recorded.clone(), body)),
+                post(move |Body| Chat(Recorded.clone(), Body)),
             ),
         )
         .await
         .unwrap();
     });
-    let host = open(dir.path(), &endpoint).await;
-    let owner = Caller::LocalOwner;
-    let named = create(&host, false).await;
-    let anonymous = create(&host, true).await;
-    assert_eq!(anonymous.anonymous, Some(true));
-    assert_eq!(named.anonymous, None);
+    let Host = Open(Dir.path(), &Endpoint).await;
+    let Owner = Caller::LocalOwner;
+    let Named = Create(&Host, false).await;
+    let Anonymous = Create(&Host, true).await;
+    assert_eq!(Anonymous.Anonymous, Some(true));
+    assert_eq!(Named.Anonymous, None);
 
     // Lists leave it out; its ID still reaches it.
-    let listed: Vec<_> = host
-        .sessions(&owner)
+    let Listed: Vec<_> = Host
+        .Sessions(&Owner)
         .await
         .unwrap()
         .into_iter()
-        .map(|view| view.id)
+        .map(|View| View.Id)
         .collect();
-    assert_eq!(listed, [named.id.clone()]);
+    assert_eq!(Listed, [Named.Id.clone()]);
     assert!(
-        host.filedSessions(&owner, true)
+        Host.FiledSessions(&Owner, true)
             .await
             .unwrap()
             .iter()
-            .all(|view| view.id != anonymous.id)
+            .all(|View| View.Id != Anonymous.Id)
     );
-    host.snapshot(&owner, &anonymous.id).await.unwrap();
+    Host.Snapshot(&Owner, &Anonymous.Id).await.unwrap();
 
     // The model is offered no tool that outlives the Session.
-    complete(&host, &anonymous.id, "read").await;
-    complete(&host, &named.id, "hello").await;
-    let requests = offered.lock().unwrap().clone();
-    assert_eq!(requests[0], ["Read"]);
-    assert!(requests.last().unwrap().contains(&"CronCreate".to_owned()));
-    let cron = host
-        .createCron(
-            &owner,
-            &anonymous.id,
+    Complete(&Host, &Anonymous.Id, "Read").await;
+    Complete(&Host, &Named.Id, "hello").await;
+    let Requests = Offered.lock().unwrap().clone();
+    assert_eq!(Requests[0], ["Read"]);
+    assert!(Requests.last().unwrap().contains(&"CronCreate".to_owned()));
+    let Cron = Host
+        .CreateCron(
+            &Owner,
+            &Anonymous.Id,
             "k",
-            serde_json::from_value(json!({"cron":"0 9 * * *","timezone":"UTC","prompt":"p"}))
+            serde_json::from_value(json!({"Cron":"0 9 * * *","Timezone":"UTC","Prompt":"p"}))
                 .unwrap(),
         )
         .await
         .unwrap_err();
-    assert_eq!(cron.code, "session.anonymous");
-    let branch = host
-        .createSessionBranch(
-            &owner,
-            &anonymous.id,
+    assert_eq!(Cron.Code, "Session.Anonymous");
+    let Branch = Host
+        .CreateSessionBranch(
+            &Owner,
+            &Anonymous.Id,
             "b",
-            serde_json::from_value(json!({"throughMessageId":"m"})).unwrap(),
+            serde_json::from_value(json!({"ThroughMessageId":"m"})).unwrap(),
         )
         .await
         .unwrap_err();
-    assert_eq!(branch.code, "session.anonymous");
+    assert_eq!(Branch.Code, "Session.Anonymous");
 
     // The attention view has nothing of it.
-    let attention = host.attention(&owner, None).await.unwrap();
+    let Attention = Host.Attention(&Owner, None).await.unwrap();
     assert!(
-        serde_json::to_string(&attention)
+        serde_json::to_string(&Attention)
             .unwrap()
-            .find(&anonymous.id)
+            .find(&Anonymous.Id)
             .is_none()
     );
 
     // An attachment's file goes with the Session; closing deletes the rest.
-    let artifact = host
-        .importSessionAttachment(&owner, &anonymous.id, PNG.to_vec())
+    let Artifact = Host
+        .ImportSessionAttachment(&Owner, &Anonymous.Id, Png.to_vec())
         .await
         .unwrap();
-    let file = dir.path().join("data/artifacts").join(&artifact.sha256);
-    assert!(file.exists());
-    let closed = host
-        .lifecycle(&owner, &anonymous.id, "close")
+    let File = Dir.path().join("data/artifacts").join(&Artifact.Sha256);
+    assert!(File.exists());
+    let Closed = Host
+        .Lifecycle(&Owner, &Anonymous.Id, "close")
         .await
         .unwrap();
-    assert_eq!(closed.state, SessionState::Closed);
+    assert_eq!(Closed.State, SessionState::Closed);
     assert_eq!(
-        host.snapshot(&owner, &anonymous.id).await.unwrap_err().code,
-        "session.notFound"
+        Host.Snapshot(&Owner, &Anonymous.Id).await.unwrap_err().Code,
+        "Session.NotFound"
     );
-    assert!(!file.exists());
+    assert!(!File.exists());
 
     // Its gateway calls keep their usage under an anonymous owner, without the result.
-    let pool = database(dir.path()).await;
-    let owners: Vec<(String, String, Option<String>)> = sqlx::query_as(
-        "SELECT json_extract(c.Body,'$.spec.intent.owner.kind'), json_extract(c.Body,'$.spec.intent.purpose'),\
-         (SELECT max(json_extract(r.Body,'$.payload.result')) FROM GatewayResponses r WHERE r.AttemptId=a.Id) \
+    let Pool = Database(Dir.path()).await;
+    let Owners: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT json_extract(c.Body,'$.Spec.Intent.Owner.Kind'), json_extract(c.Body,'$.Spec.Intent.Purpose'),\
+         (SELECT max(json_extract(r.Body,'$.Payload.Result')) FROM GatewayResponses r WHERE r.AttemptId=a.Id) \
          FROM GatewayCalls c JOIN GatewayAttempts a ON a.CallId=c.Id \
-         WHERE json_extract(a.Body,'$.usage') IS NOT NULL ORDER BY c.rowid",
+         WHERE json_extract(a.Body,'$.Usage') IS NOT NULL ORDER BY c.rowid",
     )
-    .fetch_all(&pool)
+    .fetch_all(&Pool)
     .await
     .unwrap();
     // Each generation also records its context measurement. Both retain usage,
     // and erasure must discard the payload of every anonymous attempt.
-    for purpose in ["generate", "measure"] {
-        let kinds: Vec<_> = owners
+    for Purpose in ["Generate", "Measure"] {
+        let Kinds: Vec<_> = Owners
             .iter()
-            .filter(|(_, recorded, _)| recorded == purpose)
-            .map(|(kind, _, _)| kind.as_str())
+            .filter(|(_, Recorded, _)| Recorded == Purpose)
+            .map(|(Kind, _, _)| Kind.as_str())
             .collect();
-        assert_eq!(kinds, ["anonymous", "anonymous", "run"], "{purpose}");
+        assert_eq!(Kinds, ["Anonymous", "Anonymous", "Run"], "{Purpose}");
     }
     assert!(
-        owners
+        Owners
             .iter()
-            .all(|(kind, _, result)| kind != "anonymous" || result.is_none())
+            .all(|(Kind, _, Result)| Kind != "Anonymous" || Result.is_none())
     );
-    let left: i64 = sqlx::query_scalar(
+    let Left: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM Messages WHERE SessionId=?1)+(SELECT count(*) FROM Events WHERE SessionId=?1)+(SELECT count(*) FROM Runs WHERE SessionId=?1)+(SELECT count(*) FROM Artifacts WHERE SessionId=?1)",
     )
-    .bind(&anonymous.id)
-    .fetch_one(&pool)
+    .bind(&Anonymous.Id)
+    .fetch_one(&Pool)
     .await
     .unwrap();
-    assert_eq!(left, 0);
+    assert_eq!(Left, 0);
     // No other row names it either: accounting keeps only the anonymous owner.
-    let tables: Vec<String> =
+    let Tables: Vec<String> =
         sqlx::query_scalar("SELECT Name FROM sqlite_master WHERE type='table'")
-            .fetch_all(&pool)
+            .fetch_all(&Pool)
             .await
             .unwrap();
-    for table in tables {
-        let columns: Vec<String> =
-            sqlx::query_scalar(&format!("SELECT Name FROM pragma_table_info('{table}')"))
-                .fetch_all(&pool)
+    for Table in Tables {
+        let Columns: Vec<String> =
+            sqlx::query_scalar(&format!("SELECT Name FROM pragma_table_info('{Table}')"))
+                .fetch_all(&Pool)
                 .await
                 .unwrap();
-        let text = columns
+        let Text = Columns
             .iter()
-            .map(|column| format!("coalesce(CAST(\"{column}\" AS TEXT),'')"))
+            .map(|Column| format!("coalesce(CAST(\"{Column}\" AS TEXT),'')"))
             .collect::<Vec<_>>()
             .join("||");
-        let naming: i64 = sqlx::query_scalar(&format!(
-            "SELECT count(*) FROM \"{table}\" WHERE instr({text},?)>0"
+        let Naming: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM \"{Table}\" WHERE instr({Text},?)>0"
         ))
-        .bind(&anonymous.id)
-        .fetch_one(&pool)
+        .bind(&Anonymous.Id)
+        .fetch_one(&Pool)
         .await
         .unwrap();
-        assert_eq!(naming, 0, "{table} still names the anonymous Session");
+        assert_eq!(Naming, 0, "{Table} still names the anonymous Session");
     }
-    pool.close().await;
+    Pool.close().await;
 
     // A Host that starts deletes the anonymous Sessions it finds.
-    let OpenOne = create(&host, true).await;
-    host.stop().await;
-    drop(host);
-    let host = open(dir.path(), &endpoint).await;
+    let OpenOne = Create(&Host, true).await;
+    Host.Stop().await;
+    drop(Host);
+    let Host = Open(Dir.path(), &Endpoint).await;
     assert_eq!(
-        host.snapshot(&owner, &OpenOne.id).await.unwrap_err().code,
-        "session.notFound"
+        Host.Snapshot(&Owner, &OpenOne.Id).await.unwrap_err().Code,
+        "Session.NotFound"
     );
-    host.snapshot(&owner, &named.id).await.unwrap();
-    host.stop().await;
+    Host.Snapshot(&Owner, &Named.Id).await.unwrap();
+    Host.Stop().await;
 }

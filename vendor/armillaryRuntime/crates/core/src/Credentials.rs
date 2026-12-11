@@ -5,7 +5,7 @@ use async_trait::async_trait;
 
 #[async_trait]
 pub trait CredentialProvider: Send + Sync {
-    fn acceptsReference(&self, reference: &str) -> bool;
-    async fn value(&self, reference: &str) -> Result<String>;
-    async fn status(&self, reference: &str) -> Result<GatewayCredentialStatus>;
+    fn AcceptsReference(&self, Reference: &str) -> bool;
+    async fn Value(&self, Reference: &str) -> Result<String>;
+    async fn Status(&self, Reference: &str) -> Result<GatewayCredentialStatus>;
 }

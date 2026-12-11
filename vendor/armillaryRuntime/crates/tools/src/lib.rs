@@ -1,5 +1,5 @@
 //! Explicit server workspaces and effect-aware resource locks.
-use ArmillaryCore::{Fault, Result, SessionContext, ToolHost, ToolSpec, Schemas::SchemaCache};
+use ArmillaryCore::{Fault, Result, Schemas::SchemaCache, SessionContext, ToolHost, ToolSpec};
 use ArmillaryProtocol::{SideEffect, ToolCall, ToolPreview, ToolResult};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -31,7 +31,7 @@ pub use Worktree::{GitDirectory, WorktreeChanges, WorktreeGit};
 mod Platform;
 pub mod Worker;
 /// System runtime directories every sandbox binds read-only, when present.
-pub(crate) const SANDBOX_SYSTEM: [&str; 5] = ["/usr", "/bin", "/lib", "/lib64", "/etc/ld.so.cache"];
+pub(crate) const SandboxSystem: [&str; 5] = ["/usr", "/bin", "/lib", "/lib64", "/etc/ld.so.cache"];
 pub use Worker::{
     HookProgram, HookPrograms, WorkerConfig, WorkerIsolation, WorkerSandbox, Workers,
     WorkspaceAccess,
@@ -41,66 +41,66 @@ pub use Worker::{
 mod Tests {
     use super::*;
     #[test]
-    fn readIsBoundedAndCannotEscapePinnedWorkspace() {
-        let root = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join("text"), "abcdefgh").unwrap();
-        std::fs::write(outside.path().join("secret"), "hidden").unwrap();
-        std::os::unix::fs::symlink(outside.path().join("secret"), root.path().join("escape"))
+    fn ReadIsBoundedAndCannotEscapePinnedWorkspace() {
+        let Root = tempfile::tempdir().unwrap();
+        let Outside = tempfile::tempdir().unwrap();
+        std::fs::write(Root.path().join("text"), "abcdefgh").unwrap();
+        std::fs::write(Outside.path().join("secret"), "hidden").unwrap();
+        std::os::unix::fs::symlink(Outside.path().join("secret"), Root.path().join("escape"))
             .unwrap();
-        let workspace = Workspace::open(root.path()).unwrap();
+        let Workspace = Workspace::Open(Root.path()).unwrap();
         assert_eq!(
-            workspace.read("text", 2, 3).unwrap(),
-            json!({"path":"text","offset":2,"text":"cde","truncated":true})
+            Workspace.Read("Text", 2, 3).unwrap(),
+            json!({"Path":"Text","Offset":2,"Text":"cde","Truncated":true})
         );
-        assert!(workspace.read("escape", 0, 32).is_err());
-        assert!(workspace.read("../secret", 0, 32).is_err());
-        assert!(workspace.read("/etc/passwd", 0, 32).is_err());
+        assert!(Workspace.Read("escape", 0, 32).is_err());
+        assert!(Workspace.Read("../secret", 0, 32).is_err());
+        assert!(Workspace.Read("/etc/passwd", 0, 32).is_err());
         assert_eq!(
-            workspace.read(".", 0, 32).unwrap_err().code,
-            "tool.notRegular"
+            Workspace.Read(".", 0, 32).unwrap_err().Code,
+            "Tool.NotRegular"
         );
         // A permitted symlink to another file inside the same root stays usable.
-        std::os::unix::fs::symlink("text", root.path().join("inside")).unwrap();
-        assert!(workspace.read("inside", 0, 32).is_ok());
+        std::os::unix::fs::symlink("Text", Root.path().join("inside")).unwrap();
+        assert!(Workspace.Read("inside", 0, 32).is_ok());
     }
-    fn call(name: &str, arguments: Value) -> ToolCall {
+    fn Call(Name: &str, Arguments: Value) -> ToolCall {
         ToolCall {
-            id: "call".into(),
-            name: name.into(),
-            arguments,
+            Id: "Call".into(),
+            Name: Name.into(),
+            Arguments,
         }
     }
     #[test]
-    fn readArgumentsWithoutAPathAreAFault() {
-        let decoded = ReadArguments::decode(&call("Read", json!({"path":"text"}))).unwrap();
+    fn ReadArgumentsWithoutAPathAreAFault() {
+        let Decoded = ReadArguments::Decode(&Call("Read", json!({"Path":"Text"}))).unwrap();
         assert_eq!(
-            (decoded.offset(), decoded.limit()),
-            (0, DEFAULT_READ_BYTES as usize)
+            (Decoded.Offset(), Decoded.Limit()),
+            (0, DefaultReadBytes as usize)
         );
-        for arguments in [
-            json!({"offset":2}),
-            json!({"path":7}),
-            json!({"path":"text","limit":"8"}),
+        for Arguments in [
+            json!({"Offset":2}),
+            json!({"Path":7}),
+            json!({"Path":"Text","Limit":"8"}),
         ] {
             assert_eq!(
-                ReadArguments::decode(&call("Read", arguments))
+                ReadArguments::Decode(&Call("Read", Arguments))
                     .err()
                     .unwrap()
-                    .code,
-                "tool.invalidArguments"
+                    .Code,
+                "Tool.InvalidArguments"
             );
         }
     }
     #[test]
-    fn inspectFileArgumentsWithoutAPathAreAFault() {
-        for arguments in [json!({}), json!({"path":null})] {
+    fn InspectFileArgumentsWithoutAPathAreAFault() {
+        for Arguments in [json!({}), json!({"Path":null})] {
             assert_eq!(
-                InspectFileArguments::decode(&call("InspectFile", arguments))
+                InspectFileArguments::Decode(&Call("InspectFile", Arguments))
                     .err()
                     .unwrap()
-                    .code,
-                "tool.invalidArguments"
+                    .Code,
+                "Tool.InvalidArguments"
             );
         }
     }
@@ -117,100 +117,100 @@ impl Drop for MutationLease {
 
 #[derive(Clone)]
 pub struct Workspace {
-    directory: Arc<File>,
-    pub path: PathBuf,
-    pub access: Arc<RwLock<()>>,
+    Directory: Arc<File>,
+    pub Path: PathBuf,
+    pub Access: Arc<RwLock<()>>,
     /// The base repository's git directory that a worktree's sandboxes bind.
-    pub git: Option<Arc<GitDirectory>>,
+    pub Git: Option<Arc<GitDirectory>>,
 }
 impl ArmillaryCore::WorkspaceGate for Workspace {
-    fn key(&self) -> String {
-        self.path.display().to_string()
+    fn Key(&self) -> String {
+        self.Path.display().to_string()
     }
-    fn tryHold(
+    fn TryHold(
         &self,
-        recovering: bool,
+        Recovering: bool,
     ) -> Result<std::result::Result<ArmillaryCore::WorkspaceHold, ArmillaryCore::WorkspaceBusy>>
     {
         // Shared: reads continue, effects wait for the Job. A waiting effect
         // also makes this fail, so effects are not overtaken by Jobs.
-        let Ok(guard) = self.access.clone().try_read_owned() else {
+        let Ok(Guard) = self.Access.clone().try_read_owned() else {
             return Ok(Err(ArmillaryCore::WorkspaceBusy::Run));
         };
-        if !recovering {
+        if !Recovering {
             // The Job's own effect takes the lease when it starts; this only
             // waits while another process has it.
-            match self.mutationLease() {
-                Ok(lease) => drop(lease),
-                Err(error) if error.code == "file.busy" => {
+            match self.MutationLease() {
+                Ok(Lease) => drop(Lease),
+                Err(Error) if Error.Code == "File.Busy" => {
                     return Ok(Err(ArmillaryCore::WorkspaceBusy::External));
                 }
-                Err(error) => return Err(error),
+                Err(Error) => return Err(Error),
             }
         }
-        Ok(Ok(Box::new(guard)))
+        Ok(Ok(Box::new(Guard)))
     }
 }
 impl Workspace {
-    pub(crate) fn mutationLease(&self) -> Result<MutationLease> {
-        let file = self.openRelative(".", true)?;
-        file.try_lock().map_err(|_| {
-            Fault::new(
-                "file.busy",
+    pub(crate) fn MutationLease(&self) -> Result<MutationLease> {
+        let File = self.OpenRelative(".", true)?;
+        File.try_lock().map_err(|_| {
+            Fault::New(
+                "File.Busy",
                 "Another cooperating writer holds this workspace",
             )
         })?;
-        Ok(MutationLease(file))
+        Ok(MutationLease(File))
     }
-    pub(crate) fn openRelative(&self, relative: &str, directory: bool) -> Result<File> {
-        self.openChecked(relative, directory)?.map_err(|_| {
-            Fault::new(
-                "workspace.pathDenied",
+    pub(crate) fn OpenRelative(&self, Relative: &str, Directory: bool) -> Result<File> {
+        self.OpenChecked(Relative, Directory)?.map_err(|_| {
+            Fault::New(
+                "Workspace.PathDenied",
                 "Workspace path is unavailable or contains a symbolic link",
             )
         })
     }
-    /// Opens a file like `openRelative`; a path that does not exist is `None`.
-    pub(crate) fn openIfPresent(&self, relative: &str) -> Result<Option<File>> {
-        match self.openChecked(relative, false)? {
-            Ok(file) => Ok(Some(file)),
+    /// Opens a file like `OpenRelative`; a path that does not exist is `None`.
+    pub(crate) fn OpenIfPresent(&self, Relative: &str) -> Result<Option<File>> {
+        match self.OpenChecked(Relative, false)? {
+            Ok(File) => Ok(Some(File)),
             Err(rustix::io::Errno::NOENT | rustix::io::Errno::NOTDIR) => Ok(None),
-            Err(_) => Err(Fault::new(
-                "workspace.pathDenied",
+            Err(_) => Err(Fault::New(
+                "Workspace.PathDenied",
                 "Workspace path is unavailable or contains a symbolic link",
             )),
         }
     }
     /// Checks that `relative` is a clean workspace path, then opens it beneath the
     /// workspace without following links.
-    fn openChecked(
+    fn OpenChecked(
         &self,
-        relative: &str,
-        directory: bool,
+        Relative: &str,
+        Directory: bool,
     ) -> Result<std::result::Result<File, rustix::io::Errno>> {
         use std::path::Component;
-        if relative != "."
-            && (relative.is_empty()
-                || relative
+        if Relative != "."
+            && (Relative.is_empty()
+                || Relative
                     .split('/')
-                    .any(|part| part.is_empty() || part == "." || part == "..")
-                || relative.chars().any(char::is_control)
-                || Path::new(relative)
+                    .any(|Part| Part.is_empty() || Part == "." || Part == "..")
+                || Relative.chars().any(char::is_control)
+                || Path::new(Relative)
                     .components()
-                    .any(|path| !matches!(path, Component::Normal(_))))
+                    .any(|Path| !matches!(Path, Component::Normal(_))))
         {
-            return Err(Fault::new(
-                "workspace.pathDenied",
+            return Err(Fault::New(
+                "Workspace.PathDenied",
                 "Expected a clean relative workspace path",
             ));
         }
-        let opened = rustix::fs::openat2(
-            self.directory.as_ref(),
-            relative,
+        let Opened = rustix::fs::openat2(
+            self.Directory.as_ref(),
+            Relative,
             rustix::fs::OFlags::RDONLY
                 | rustix::fs::OFlags::CLOEXEC
                 | rustix::fs::OFlags::NONBLOCK
-                | if directory {
+                | if Directory {
                     rustix::fs::OFlags::DIRECTORY
                 } else {
                     rustix::fs::OFlags::empty()
@@ -220,704 +220,704 @@ impl Workspace {
                 | rustix::fs::ResolveFlags::NO_SYMLINKS
                 | rustix::fs::ResolveFlags::NO_MAGICLINKS,
         );
-        Ok(opened.map(File::from))
+        Ok(Opened.map(File::from))
     }
-    pub fn fingerprint(&self) -> Result<String> {
-        let metadata = self
-            .directory
+    pub fn Fingerprint(&self) -> Result<String> {
+        let Metadata = self
+            .Directory
             .metadata()
-            .map_err(|error| Fault::new("workspace.missing", error.to_string()))?;
+            .map_err(|Error| Fault::New("Workspace.Missing", Error.to_string()))?;
         use std::os::unix::fs::MetadataExt;
-        Ok(ArmillaryCore::digest(
+        Ok(ArmillaryCore::Digest(
             format!(
                 "{}:{}:{}",
-                self.path.display(),
-                metadata.dev(),
-                metadata.ino()
+                self.Path.display(),
+                Metadata.dev(),
+                Metadata.ino()
             )
             .as_bytes(),
         ))
     }
-    pub fn open(path: &Path) -> Result<Self> {
-        let path = path
+    pub fn Open(Path: &Path) -> Result<Self> {
+        let Path = Path
             .canonicalize()
-            .map_err(|error| Fault::new("workspace.missing", error.to_string()))?;
-        if !path.is_dir() {
-            return Err(Fault::new(
-                "workspace.invalid",
+            .map_err(|Error| Fault::New("Workspace.Missing", Error.to_string()))?;
+        if !Path.is_dir() {
+            return Err(Fault::New(
+                "Workspace.Invalid",
                 "Workspace must be a directory",
             ));
         }
-        let directory = Arc::new(
-            File::open(&path)
-                .map_err(|error| Fault::new("workspace.missing", error.to_string()))?,
+        let Directory = Arc::new(
+            File::open(&Path)
+                .map_err(|Error| Fault::New("Workspace.Missing", Error.to_string()))?,
         );
-        let workspace = Self {
-            directory,
-            path,
-            access: Arc::new(RwLock::new(())),
-            git: None,
+        let Workspace = Self {
+            Directory,
+            Path,
+            Access: Arc::new(RwLock::new(())),
+            Git: None,
         };
         // Every file tool resolves paths with openat2: a kernel or policy that
         // refuses it stops the Host here, not each call.
-        if let Err(errno) = workspace.openChecked(".", true)? {
-            return Err(Platform::workspaceUnopened(errno));
+        if let Err(Errno) = Workspace.OpenChecked(".", true)? {
+            return Err(Platform::WorkspaceUnopened(Errno));
         }
-        Ok(workspace)
+        Ok(Workspace)
     }
     /// Opens a worktree whose sandboxes also bind the base repository's git
     /// directory. The directory must still be the one recorded.
-    pub fn openWorktree(path: &Path, identity: (u64, u64), git: GitDirectory) -> Result<Self> {
-        let mut workspace = Self::open(path)?;
-        let metadata = workspace
-            .directory
+    pub fn OpenWorktree(Path: &Path, Identity: (u64, u64), Git: GitDirectory) -> Result<Self> {
+        let mut Workspace = Self::Open(Path)?;
+        let Metadata = Workspace
+            .Directory
             .metadata()
-            .map_err(|_| worktreeMissing())?;
+            .map_err(|_| WorktreeMissing())?;
         use std::os::unix::fs::MetadataExt;
-        if workspace.path != path || (metadata.dev(), metadata.ino()) != identity {
-            return Err(worktreeMissing());
+        if Workspace.Path != Path || (Metadata.dev(), Metadata.ino()) != Identity {
+            return Err(WorktreeMissing());
         }
-        git.open()?;
-        workspace.git = Some(Arc::new(git));
-        Ok(workspace)
+        Git.Open()?;
+        Workspace.Git = Some(Arc::new(Git));
+        Ok(Workspace)
     }
     /// The device and inode of the workspace directory.
-    pub fn identity(&self) -> Result<(u64, u64)> {
+    pub fn Identity(&self) -> Result<(u64, u64)> {
         use std::os::unix::fs::MetadataExt;
-        let metadata = self
-            .directory
+        let Metadata = self
+            .Directory
             .metadata()
-            .map_err(|error| Fault::new("workspace.missing", error.to_string()))?;
-        Ok((metadata.dev(), metadata.ino()))
+            .map_err(|Error| Fault::New("Workspace.Missing", Error.to_string()))?;
+        Ok((Metadata.dev(), Metadata.ino()))
     }
-    fn read(&self, relative: &str, offset: u64, limit: usize) -> Result<Value> {
+    fn Read(&self, Relative: &str, Offset: u64, Limit: usize) -> Result<Value> {
         // openat2 resolves relative to the pinned directory descriptor atomically.
         // BENEATH prevents symlink/rename races escaping the authorized workspace;
         // NONBLOCK prevents named pipes from trapping a blocking worker thread.
-        let file = rustix::fs::openat2(
-            self.directory.as_ref(),
-            relative,
+        let File = rustix::fs::openat2(
+            self.Directory.as_ref(),
+            Relative,
             rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NONBLOCK,
             rustix::fs::Mode::empty(),
             rustix::fs::ResolveFlags::BENEATH | rustix::fs::ResolveFlags::NO_MAGICLINKS,
         )
         .map(File::from)
         .map_err(|_| {
-            Fault::new(
-                "workspace.pathDenied",
+            Fault::New(
+                "Workspace.PathDenied",
                 "File path is absent or outside the authorized workspace",
             )
         })?;
-        if !file
+        if !File
             .metadata()
-            .map_err(|error| Fault::new("tool.readFailed", error.to_string()))?
+            .map_err(|Error| Fault::New("Tool.ReadFailed", Error.to_string()))?
             .is_file()
         {
-            return Err(Fault::new(
-                "tool.notRegular",
+            return Err(Fault::New(
+                "Tool.NotRegular",
                 "Read accepts regular files only",
             ));
         }
         use std::io::{Seek, SeekFrom};
-        let mut file = file;
-        file.seek(SeekFrom::Start(offset))
-            .map_err(|error| Fault::new("tool.readFailed", error.to_string()))?;
-        let mut bytes = Vec::new();
-        file.take(limit as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| Fault::new("tool.readFailed", error.to_string()))?;
-        let truncated = bytes.len() > limit;
-        bytes.truncate(limit);
+        let mut File = File;
+        File.seek(SeekFrom::Start(Offset))
+            .map_err(|Error| Fault::New("Tool.ReadFailed", Error.to_string()))?;
+        let mut Bytes = Vec::new();
+        File.take(Limit as u64 + 1)
+            .read_to_end(&mut Bytes)
+            .map_err(|Error| Fault::New("Tool.ReadFailed", Error.to_string()))?;
+        let Truncated = Bytes.len() > Limit;
+        Bytes.truncate(Limit);
         // A page that ends inside a character ends before it.
-        if let Err(error) = std::str::from_utf8(&bytes)
-            && error.error_len().is_none()
-            && truncated
+        if let Err(Error) = std::str::from_utf8(&Bytes)
+            && Error.error_len().is_none()
+            && Truncated
         {
-            bytes.truncate(error.valid_up_to());
+            Bytes.truncate(Error.valid_up_to());
         }
-        let text = String::from_utf8(bytes).map_err(|_| {
-            Fault::new(
-                "tool.notText",
+        let Text = String::from_utf8(Bytes).map_err(|_| {
+            Fault::New(
+                "Tool.NotText",
                 "Read requires UTF-8 text; adjust offset to a character boundary",
             )
         })?;
-        Ok(json!({"path":relative,"offset":offset,"text":text,"truncated":truncated}))
+        Ok(json!({"Path":Relative,"Offset":Offset,"Text":Text,"Truncated":Truncated}))
     }
 }
 
 /// Bytes a Read call returns when it states no limit.
-const DEFAULT_READ_BYTES: u64 = 32_768;
+const DefaultReadBytes: u64 = 32_768;
 /// Arguments of Read as its input schema declares them.
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct ReadArguments {
-    path: String,
-    offset: Option<u64>,
-    limit: Option<u64>,
+    Path: String,
+    Offset: Option<u64>,
+    Limit: Option<u64>,
 }
 impl ReadArguments {
-    fn decode(call: &ToolCall) -> Result<Self> {
-        serde_json::from_value(call.arguments.clone())
-            .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))
+    fn Decode(Call: &ToolCall) -> Result<Self> {
+        serde_json::from_value(Call.Arguments.clone())
+            .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))
     }
     /// A read that states no offset starts at the first byte.
-    fn offset(&self) -> u64 {
-        self.offset.unwrap_or(0)
+    fn Offset(&self) -> u64 {
+        self.Offset.unwrap_or(0)
     }
     /// A read that states no limit gets the default page.
-    fn limit(&self) -> usize {
-        self.limit.unwrap_or(DEFAULT_READ_BYTES) as usize
+    fn Limit(&self) -> usize {
+        self.Limit.unwrap_or(DefaultReadBytes) as usize
     }
 }
 /// Arguments of InspectFile as its input schema declares them.
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct InspectFileArguments {
-    path: String,
+    Path: String,
 }
 impl InspectFileArguments {
-    fn decode(call: &ToolCall) -> Result<Self> {
-        serde_json::from_value(call.arguments.clone())
-            .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))
+    fn Decode(Call: &ToolCall) -> Result<Self> {
+        serde_json::from_value(Call.Arguments.clone())
+            .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))
     }
 }
 
-fn worktreeMissing() -> Fault {
-    Fault::new(
-        "worktree.missing",
+fn WorktreeMissing() -> Fault {
+    Fault::New(
+        "Worktree.Missing",
         "The Session's worktree directory is missing or was replaced",
     )
 }
 
 pub struct Tools {
-    pub workspaces: BTreeMap<String, Workspace>,
+    pub Workspaces: BTreeMap<String, Workspace>,
     /// Opened worktrees by worktree ID; a Session that names one uses it.
-    worktrees: std::sync::RwLock<BTreeMap<String, Workspace>>,
-    pub workers: Workers,
+    Worktrees: std::sync::RwLock<BTreeMap<String, Workspace>>,
+    pub Workers: Workers,
     /// Compiled schemas of the built-in tools; equal schemas compile once.
-    schemas: SchemaCache,
-    validator: Arc<jsonschema::Validator>,
-    spec: ToolSpec,
-    fileTools: Files::FileTools,
-    searchTools: Search::SearchTools,
-    execution: Option<Arc<Execution::Execution>>,
+    Schemas: SchemaCache,
+    Validator: Arc<jsonschema::Validator>,
+    Spec: ToolSpec,
+    FileTools: Files::FileTools,
+    SearchTools: Search::SearchTools,
+    Execution: Option<Arc<Execution::Execution>>,
     /// One lock per effectful worker capability. A worker runs in its own
     /// directory, outside every workspace, so its effects are serialized per
     /// worker rather than per workspace.
-    workerEffects: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
-    mcp: Option<Arc<Mcp::Mcp>>,
-    folderExec: Folders::Exec,
-    desk: Folders::Desk,
-    computers: std::sync::OnceLock<Arc<dyn Folders::Computers>>,
+    WorkerEffects: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
+    Mcp: Option<Arc<Mcp::Mcp>>,
+    FolderExec: Folders::Exec,
+    Desk: Folders::Desk,
+    Computers: std::sync::OnceLock<Arc<dyn Folders::Computers>>,
 }
 impl Tools {
-    pub fn new(
-        workspaces: BTreeMap<String, Workspace>,
-        workers: Workers,
-        description: String,
+    pub fn New(
+        Workspaces: BTreeMap<String, Workspace>,
+        Workers: Workers,
+        Description: String,
     ) -> Result<Self> {
-        let schema = json!({"type":"object","properties":{"path":{"type":"string","minLength":1,"maxLength":4096},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":Limits::READ_BYTES}},"required":["path"],"additionalProperties":false});
-        let schemas = SchemaCache::default();
-        let validator = schemas
-            .compiled(&schema)
-            .map_err(|error| Fault::new("tool.schema", error))?;
-        let spec = ToolSpec {
-            name: "Read".into(),
-            description,
-            inputSchema: schema,
-            sideEffect: SideEffect::None,
-            outputSchema: json!({"type":"object","required":["path","offset","text","truncated"]}),
-            implementationDigest: "armillaryRead".into(),
-            attributes: ArmillaryCore::ToolAttributePolicy::declared(
-                "file.read",
+        let Schema = json!({"type":"object","properties":{"Path":{"type":"string","minLength":1,"maxLength":4096},"Offset":{"type":"integer","minimum":0},"Limit":{"type":"integer","minimum":1,"maximum":Limits::ReadBytes}},"required":["Path"],"additionalProperties":false});
+        let Schemas = SchemaCache::default();
+        let Validator = Schemas
+            .Compiled(&Schema)
+            .map_err(|Error| Fault::New("Tool.Schema", Error))?;
+        let Spec = ToolSpec {
+            Name: "Read".into(),
+            Description,
+            InputSchema: Schema,
+            SideEffect: SideEffect::None,
+            OutputSchema: json!({"type":"object","required":["Path","Offset","Text","Truncated"]}),
+            ImplementationDigest: "armillaryRead".into(),
+            Attributes: ArmillaryCore::ToolAttributePolicy::Declared(
+                "File.Read",
                 ArmillaryProtocol::ToolApprovalKind::Never,
                 ArmillaryProtocol::ToolScope::Both,
             ),
         };
-        if workers
-            .describe()
+        if Workers
+            .Describe()
             .iter()
-            .any(|spec| [Inventory::NAME, Inventory::SEARCH].contains(&spec.name.as_str()))
+            .any(|Spec| [Inventory::Name, Inventory::SearchTool].contains(&Spec.Name.as_str()))
         {
-            return Err(Fault::new(
-                "tool.duplicate",
+            return Err(Fault::New(
+                "Tool.Duplicate",
                 "Worker duplicates ListTools or ToolSearch",
             ));
         }
-        let workerEffects = workers
-            .describe()
+        let WorkerEffects = Workers
+            .Describe()
             .into_iter()
-            .filter(|spec| spec.sideEffect != SideEffect::None)
-            .map(|spec| (spec.name, Arc::default()))
+            .filter(|Spec| Spec.SideEffect != SideEffect::None)
+            .map(|Spec| (Spec.Name, Arc::default()))
             .collect();
-        let folderExec = Folders::Exec::new(&schemas)?;
-        let desk = Folders::Desk::new(&schemas)?;
+        let FolderExec = Folders::Exec::New(&Schemas)?;
+        let Desk = Folders::Desk::New(&Schemas)?;
         Ok(Self {
-            workspaces,
-            worktrees: Default::default(),
-            workers,
-            workerEffects,
-            schemas,
-            validator,
-            spec,
-            fileTools: Files::FileTools::default(),
-            searchTools: Search::SearchTools::default(),
-            execution: None,
-            mcp: None,
-            folderExec,
-            desk,
-            computers: Default::default(),
+            Workspaces,
+            Worktrees: Default::default(),
+            Workers,
+            WorkerEffects,
+            Schemas,
+            Validator,
+            Spec,
+            FileTools: Files::FileTools::default(),
+            SearchTools: Search::SearchTools::default(),
+            Execution: None,
+            Mcp: None,
+            FolderExec,
+            Desk,
+            Computers: Default::default(),
         })
     }
-    pub fn withFileTools(mut self, descriptions: BTreeMap<String, String>) -> Result<Self> {
-        let (search, files) = descriptions
+    pub fn WithFileTools(mut self, Descriptions: BTreeMap<String, String>) -> Result<Self> {
+        let (Search, Files) = Descriptions
             .into_iter()
-            .partition(|(name, _)| ["Glob", "Grep"].contains(&name.as_str()));
-        self.fileTools = Files::FileTools::new(files, &self.schemas)?;
-        self.searchTools = Search::SearchTools::new(search, &self.schemas)?;
-        if self.workers.describe().iter().any(|spec| {
-            spec.name == "Read"
-                || self.fileTools.contains(&spec.name)
-                || self.searchTools.contains(&spec.name)
+            .partition(|(Name, _)| ["Glob", "Grep"].contains(&Name.as_str()));
+        self.FileTools = Files::FileTools::New(Files, &self.Schemas)?;
+        self.SearchTools = Search::SearchTools::New(Search, &self.Schemas)?;
+        if self.Workers.Describe().iter().any(|Spec| {
+            Spec.Name == "Read"
+                || self.FileTools.Contains(&Spec.Name)
+                || self.SearchTools.Contains(&Spec.Name)
         }) {
-            return Err(Fault::new(
-                "tool.duplicate",
+            return Err(Fault::New(
+                "Tool.Duplicate",
                 "Worker duplicates a built-in tool",
             ));
         }
         Ok(self)
     }
-    pub fn withExecution(mut self, config: Option<ExecutionConfig>) -> Result<Self> {
-        if let Some(config) = config {
+    pub fn WithExecution(mut self, Config: Option<ExecutionConfig>) -> Result<Self> {
+        if let Some(Config) = Config {
             if self
-                .workers
-                .describe()
+                .Workers
+                .Describe()
                 .iter()
-                .any(|spec| spec.name == "Exec")
+                .any(|Spec| Spec.Name == "Exec")
             {
-                return Err(Fault::new("tool.duplicate", "Worker duplicates Exec"));
+                return Err(Fault::New("Tool.Duplicate", "Worker duplicates Exec"));
             }
-            self.execution = Some(Arc::new(Execution::Execution::new(config, &self.schemas)?));
+            self.Execution = Some(Arc::new(Execution::Execution::New(Config, &self.Schemas)?));
         }
         Ok(self)
     }
-    pub fn withMcp(mut self, mcp: Arc<Mcp::Mcp>) -> Result<Self> {
-        let existing = self.describe();
-        if mcp
-            .describe()
+    pub fn WithMcp(mut self, Mcp: Arc<Mcp::Mcp>) -> Result<Self> {
+        let Existing = self.Describe();
+        if Mcp
+            .Describe()
             .iter()
-            .any(|tool| existing.iter().any(|spec| spec.name == tool.name))
+            .any(|Tool| Existing.iter().any(|Spec| Spec.Name == Tool.Name))
         {
-            return Err(Fault::new(
-                "tool.duplicate",
+            return Err(Fault::New(
+                "Tool.Duplicate",
                 "MCP binding duplicates another tool",
             ));
         }
-        self.mcp = Some(mcp);
+        self.Mcp = Some(Mcp);
         Ok(self)
     }
-    async fn invokeMcp(
+    async fn InvokeMcp(
         &self,
-        mcp: &Mcp::Mcp,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
+        Mcp: &Mcp::Mcp,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
     ) -> Result<ToolResult> {
-        let expected = match mcp.preview(context, call) {
-            Ok(value) => value,
-            Err(error) => return Ok(fileFailure(call, error)),
+        let Expected = match Mcp.Preview(Context, Call) {
+            Ok(Value) => Value,
+            Err(Error) => return Ok(FileFailure(Call, Error)),
         };
-        if expected.as_ref() != preview {
-            return Ok(fileFailure(
-                call,
-                Fault::new(
-                    "tool.invalidPreview",
+        if Expected.as_ref() != Preview {
+            return Ok(FileFailure(
+                Call,
+                Fault::New(
+                    "Tool.InvalidPreview",
                     "MCP call differs from its approved preview",
                 ),
             ));
         }
-        let workspace = self.workspace(context)?;
-        let mut result = if expected.is_some() {
-            let _access = tokio::select! {lock=workspace.access.write()=>lock,_=context.control.cancel.cancelled()=>return Ok(fileFailure(call,Fault::cancelled()))};
-            mcp.invoke(context, call).await?
+        let Workspace = self.Workspace(Context)?;
+        let mut Result = if Expected.is_some() {
+            let _Access = tokio::select! {Lock=Workspace.Access.write()=>Lock,_=Context.Control.Cancel.cancelled()=>return Ok(FileFailure(Call,Fault::Cancelled()))};
+            Mcp.Invoke(Context, Call).await?
         } else {
-            let _access = tokio::select! {lock=workspace.access.read()=>lock,_=context.control.cancel.cancelled()=>return Ok(fileFailure(call,Fault::cancelled()))};
-            mcp.invoke(context, call).await?
+            let _Access = tokio::select! {Lock=Workspace.Access.read()=>Lock,_=Context.Control.Cancel.cancelled()=>return Ok(FileFailure(Call,Fault::Cancelled()))};
+            Mcp.Invoke(Context, Call).await?
         };
         // Only a validated remote result has content blocks. Local rejections
         // have no remote confirmation and must not acquire an effect receipt.
-        if let Some(preview) = expected
-            && result.content.get("content").is_some()
+        if let Some(Preview) = Expected
+            && Result.Content.get("Content").is_some()
         {
-            result.receipt = Some(ArmillaryProtocol::EffectReceipt::Mcp(
+            Result.Receipt = Some(ArmillaryProtocol::EffectReceipt::Mcp(
                 ArmillaryProtocol::McpEffectReceipt {
-                    kind: "mcp".into(),
-                    mcp: ArmillaryProtocol::McpCallReceipt {
-                        preview,
-                        resultDigest: ArmillaryCore::digest(
-                            &ArmillaryCore::StableJson::toVec(&result.content)
+                    Kind: "Mcp".into(),
+                    Mcp: ArmillaryProtocol::McpCallReceipt {
+                        Preview,
+                        ResultDigest: ArmillaryCore::Digest(
+                            &ArmillaryCore::StableJson::ToVec(&Result.Content)
                                 .expect("JSON result"),
                         ),
-                        outcome: "confirmed".into(),
+                        Outcome: "Confirmed".into(),
                     },
                 },
             ));
         }
-        Ok(result)
+        Ok(Result)
     }
     /// The workspace a Job of this Session changes, for the Job scheduler.
-    pub fn jobWorkspace(
+    pub fn JobWorkspace(
         &self,
-        context: &SessionContext,
+        Context: &SessionContext,
     ) -> Result<Option<Arc<dyn ArmillaryCore::WorkspaceGate>>> {
-        Ok(Some(Arc::new(self.workspace(context)?.clone())))
+        Ok(Some(Arc::new(self.Workspace(Context)?.clone())))
     }
     /// The directory of the Session: its worktree, or its workspace.
-    pub fn workspace(&self, context: &SessionContext) -> Result<Workspace> {
-        if context.snapshot.folder.is_some() {
-            return Err(Folders::unsupported());
+    pub fn Workspace(&self, Context: &SessionContext) -> Result<Workspace> {
+        if Context.Snapshot.Folder.is_some() {
+            return Err(Folders::Unsupported());
         }
-        let base = self.workspaces.get(&context.workspaceId).ok_or_else(|| {
-            Fault::new(
-                "workspace.notAuthorized",
+        let Base = self.Workspaces.get(&Context.WorkspaceId).ok_or_else(|| {
+            Fault::New(
+                "Workspace.NotAuthorized",
                 "Workspace is not authorized by this Host",
             )
         })?;
-        let Some(worktree) = &context.worktreeId else {
-            return Ok(base.clone());
+        let Some(Worktree) = &Context.WorktreeId else {
+            return Ok(Base.clone());
         };
-        let workspace = self
-            .worktrees
+        let Workspace = self
+            .Worktrees
             .read()
-            .map_err(|_| worktreeMissing())?
-            .get(worktree)
+            .map_err(|_| WorktreeMissing())?
+            .get(Worktree)
             .cloned()
-            .ok_or_else(worktreeMissing)?;
+            .ok_or_else(WorktreeMissing)?;
         // The directory must still be the one opened for the worktree.
         use std::os::unix::fs::MetadataExt;
-        let current = std::fs::symlink_metadata(&workspace.path).map_err(|_| worktreeMissing())?;
-        if (current.dev(), current.ino()) != workspace.identity()? {
-            return Err(worktreeMissing());
+        let Current = std::fs::symlink_metadata(&Workspace.Path).map_err(|_| WorktreeMissing())?;
+        if (Current.dev(), Current.ino()) != Workspace.Identity()? {
+            return Err(WorktreeMissing());
         }
-        Ok(workspace)
+        Ok(Workspace)
     }
     /// Makes an opened worktree the directory of Sessions that name it.
-    pub fn registerWorktree(&self, id: &str, workspace: Workspace) -> Result<()> {
-        self.worktrees
+    pub fn RegisterWorktree(&self, Id: &str, Workspace: Workspace) -> Result<()> {
+        self.Worktrees
             .write()
-            .map_err(|_| worktreeMissing())?
-            .insert(id.into(), workspace);
+            .map_err(|_| WorktreeMissing())?
+            .insert(Id.into(), Workspace);
         Ok(())
     }
     /// Forgets a worktree that is being removed.
-    pub fn forgetWorktree(&self, id: &str) -> Result<()> {
-        self.worktrees
+    pub fn ForgetWorktree(&self, Id: &str) -> Result<()> {
+        self.Worktrees
             .write()
-            .map_err(|_| worktreeMissing())?
-            .remove(id);
+            .map_err(|_| WorktreeMissing())?
+            .remove(Id);
         Ok(())
     }
     /// Whether an opened worktree is registered under `id`.
-    pub fn hasWorktree(&self, id: &str) -> Result<bool> {
+    pub fn HasWorktree(&self, Id: &str) -> Result<bool> {
         Ok(self
-            .worktrees
+            .Worktrees
             .read()
-            .map_err(|_| worktreeMissing())?
-            .contains_key(id))
+            .map_err(|_| WorktreeMissing())?
+            .contains_key(Id))
     }
 }
 #[async_trait]
 impl ToolHost for Tools {
-    fn describe(&self) -> Vec<ToolSpec> {
-        let mut specs = vec![
-            self.spec.clone(),
-            Inventory::specification(),
-            Inventory::searchSpecification(),
+    fn Describe(&self) -> Vec<ToolSpec> {
+        let mut Specs = vec![
+            self.Spec.clone(),
+            Inventory::Specification(),
+            Inventory::SearchSpecification(),
         ];
-        specs.extend(self.fileTools.describe());
-        specs.extend(self.searchTools.describe());
-        if let Some(execution) = &self.execution {
-            specs.push(execution.describe());
+        Specs.extend(self.FileTools.Describe());
+        Specs.extend(self.SearchTools.Describe());
+        if let Some(Execution) = &self.Execution {
+            Specs.push(Execution.Describe());
         }
-        specs.extend(self.workers.describe());
-        if let Some(mcp) = &self.mcp {
-            specs.extend(mcp.describe());
+        Specs.extend(self.Workers.Describe());
+        if let Some(Mcp) = &self.Mcp {
+            Specs.extend(Mcp.Describe());
         }
-        specs
+        Specs
     }
-    fn describeFor(&self, snapshot: &ArmillaryProtocol::SessionSnapshot) -> Vec<ToolSpec> {
-        match &snapshot.folder {
-            Some(folder) => self.describeFolder(folder),
-            None => self.describe(),
+    fn DescribeFor(&self, Snapshot: &ArmillaryProtocol::SessionSnapshot) -> Vec<ToolSpec> {
+        match &Snapshot.Folder {
+            Some(Folder) => self.DescribeFolder(Folder),
+            None => self.Describe(),
         }
     }
-    fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        if let Some(folder) = &context.snapshot.folder {
-            return self.validateFolder(folder, call);
+    fn ValidateFor(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        if let Some(Folder) = &Context.Snapshot.Folder {
+            return self.ValidateFolder(Folder, Call);
         }
-        if let Some(mcp) = &self.mcp
-            && mcp.contains(&call.name)
+        if let Some(Mcp) = &self.Mcp
+            && Mcp.Contains(&Call.Name)
         {
-            return mcp.validateFor(context, call);
+            return Mcp.ValidateFor(Context, Call);
         }
-        self.workers
-            .authorizeFor(&call.name, &context.workspaceId)?;
-        self.validate(call)
+        self.Workers
+            .AuthorizeFor(&Call.Name, &Context.WorkspaceId)?;
+        self.Validate(Call)
     }
-    fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
-        if let Some(mcp) = &self.mcp
-            && mcp.contains(&call.name)
+    fn Validate(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        if let Some(Mcp) = &self.Mcp
+            && Mcp.Contains(&Call.Name)
         {
-            return mcp.validate(call);
+            return Mcp.Validate(Call);
         }
-        if call.name == "Exec"
-            && let Some(execution) = &self.execution
+        if Call.Name == "Exec"
+            && let Some(Execution) = &self.Execution
         {
-            return execution.validate(call);
+            return Execution.Validate(Call);
         }
-        if self.searchTools.contains(&call.name) {
-            return self.searchTools.validate(call);
+        if self.SearchTools.Contains(&Call.Name) {
+            return self.SearchTools.Validate(Call);
         }
-        if self.fileTools.contains(&call.name) {
-            return self.fileTools.validate(call);
+        if self.FileTools.Contains(&Call.Name) {
+            return self.FileTools.Validate(Call);
         }
-        if call.name == Inventory::NAME {
-            return Inventory::validate(call);
+        if Call.Name == Inventory::Name {
+            return Inventory::Validate(Call);
         }
-        if call.name == Inventory::SEARCH {
-            return Inventory::validateSearch(call);
+        if Call.Name == Inventory::SearchTool {
+            return Inventory::ValidateSearch(Call);
         }
-        if call.name != "Read" {
-            return self.workers.validate(call);
+        if Call.Name != "Read" {
+            return self.Workers.Validate(Call);
         }
-        self.validator
-            .validate(&call.arguments)
-            .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
-        Ok(self.spec.clone())
+        self.Validator
+            .validate(&Call.Arguments)
+            .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+        Ok(self.Spec.clone())
     }
-    async fn prepare(
+    async fn Prepare(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
-        if let Some(folder) = &context.snapshot.folder {
-            return self.prepareFolder(context, folder, call).await;
+        if let Some(Folder) = &Context.Snapshot.Folder {
+            return self.PrepareFolder(Context, Folder, Call).await;
         }
-        if let Some(mcp) = &self.mcp
-            && mcp.contains(&call.name)
+        if let Some(Mcp) = &self.Mcp
+            && Mcp.Contains(&Call.Name)
         {
-            self.workspace(context)?;
-            mcp.prepare(context, call).await?;
-            return mcp.preview(context, call);
+            self.Workspace(Context)?;
+            Mcp.Prepare(Context, Call).await?;
+            return Mcp.Preview(Context, Call);
         }
-        if call.name == "Exec"
-            && let Some(execution) = &self.execution
+        if Call.Name == "Exec"
+            && let Some(Execution) = &self.Execution
         {
-            let workspace = self.workspace(context)?.clone();
-            let execution = execution.clone();
-            let id = context.workspaceId.clone();
-            let call = call.clone();
-            let access = tokio::select! {lock=workspace.access.clone().read_owned()=>lock,_=context.control.cancel.cancelled()=>return Err(Fault::cancelled())};
+            let Workspace = self.Workspace(Context)?.clone();
+            let Execution = Execution.clone();
+            let Id = Context.WorkspaceId.clone();
+            let Call = Call.clone();
+            let Access = tokio::select! {Lock=Workspace.Access.clone().read_owned()=>Lock,_=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled())};
             return tokio::task::spawn_blocking(move || {
-                let _lock = access;
-                execution.prepare(&workspace, &id, &call)
+                let _Lock = Access;
+                Execution.Prepare(&Workspace, &Id, &Call)
             })
             .await
-            .map_err(|error| Fault::new("tool.join", error.to_string()))?
+            .map_err(|Error| Fault::New("Tool.Join", Error.to_string()))?
             .map(Some);
         }
-        if !self.fileTools.contains(&call.name) || call.name == "InspectFile" {
+        if !self.FileTools.Contains(&Call.Name) || Call.Name == "InspectFile" {
             return Ok(None);
         }
-        self.validate(call)?;
-        let workspace = self.workspace(context)?.clone();
-        let _access = tokio::select! { lock=workspace.access.read()=>lock, _=context.control.cancel.cancelled()=>return Err(Fault::cancelled()) };
-        let source = workspace.clone();
-        let call = call.clone();
-        tokio::task::spawn_blocking(move || source.prepareFile(&call))
+        self.Validate(Call)?;
+        let Workspace = self.Workspace(Context)?.clone();
+        let _Access = tokio::select! { Lock=Workspace.Access.read()=>Lock, _=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled()) };
+        let Source = Workspace.clone();
+        let Call = Call.clone();
+        tokio::task::spawn_blocking(move || Source.PrepareFile(&Call))
             .await
-            .map_err(|error| Fault::new("tool.join", error.to_string()))?
+            .map_err(|Error| Fault::New("Tool.Join", Error.to_string()))?
             .map(Some)
     }
-    async fn invokePrepared(
+    async fn InvokePrepared(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        events: &dyn ArmillaryCore::EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Events: &dyn ArmillaryCore::EventSink,
     ) -> Result<ToolResult> {
-        if let Some(folder) = &context.snapshot.folder {
-            return self.invokeFolder(context, folder, call, preview).await;
+        if let Some(Folder) = &Context.Snapshot.Folder {
+            return self.InvokeFolder(Context, Folder, Call, Preview).await;
         }
-        if let Some(mcp) = &self.mcp
-            && mcp.contains(&call.name)
+        if let Some(Mcp) = &self.Mcp
+            && Mcp.Contains(&Call.Name)
         {
-            return self.invokeMcp(mcp, context, call, preview).await;
+            return self.InvokeMcp(Mcp, Context, Call, Preview).await;
         }
-        if call.name == "Exec"
-            && let Some(execution) = &self.execution
+        if Call.Name == "Exec"
+            && let Some(Execution) = &self.Execution
         {
-            let workspace = &self.workspace(context)?;
-            let _access = tokio::select! {lock=workspace.access.write()=>lock,_=context.control.cancel.cancelled()=>return Ok(fileFailure(call,Fault::cancelled()))};
-            let preview = preview.ok_or_else(|| {
-                Fault::new(
-                    "tool.previewRequired",
+            let Workspace = &self.Workspace(Context)?;
+            let _Access = tokio::select! {Lock=Workspace.Access.write()=>Lock,_=Context.Control.Cancel.cancelled()=>return Ok(FileFailure(Call,Fault::Cancelled()))};
+            let Preview = Preview.ok_or_else(|| {
+                Fault::New(
+                    "Tool.PreviewRequired",
                     "Exec requires an approved command preview",
                 )
             })?;
-            return execution.invoke(workspace, context, call, preview).await;
+            return Execution.Invoke(Workspace, Context, Call, Preview).await;
         }
-        if !self.fileTools.contains(&call.name) || call.name == "InspectFile" {
-            if preview.is_some() {
-                return Err(Fault::new(
-                    "tool.invalidPreview",
+        if !self.FileTools.Contains(&Call.Name) || Call.Name == "InspectFile" {
+            if Preview.is_some() {
+                return Err(Fault::New(
+                    "Tool.InvalidPreview",
                     "This tool does not accept a preview",
                 ));
             }
-            return self.invoke(context, call, events).await;
+            return self.Invoke(Context, Call, Events).await;
         }
-        self.validate(call)?;
-        let preview = preview
+        self.Validate(Call)?;
+        let Preview = Preview
             .ok_or_else(|| {
-                Fault::new(
-                    "tool.previewRequired",
+                Fault::New(
+                    "Tool.PreviewRequired",
                     "File mutation requires a prepared change",
                 )
             })?
             .clone();
-        let workspace = self.workspace(context)?.clone();
-        let access = tokio::select! { lock=workspace.access.clone().write_owned()=>lock, _=context.control.cancel.cancelled()=>return Ok(fileFailure(call,Fault::cancelled())) };
-        let ownedCall = call.clone();
-        let control = context.control.clone();
-        let applied = tokio::task::spawn_blocking(move || {
-            let _lock = access;
-            workspace.applyFile(&ownedCall, &preview, &control)
+        let Workspace = self.Workspace(Context)?.clone();
+        let Access = tokio::select! { Lock=Workspace.Access.clone().write_owned()=>Lock, _=Context.Control.Cancel.cancelled()=>return Ok(FileFailure(Call,Fault::Cancelled())) };
+        let OwnedCall = Call.clone();
+        let Control = Context.Control.clone();
+        let Applied = tokio::task::spawn_blocking(move || {
+            let _Lock = Access;
+            Workspace.ApplyFile(&OwnedCall, &Preview, &Control)
         })
         .await
-        .map_err(|error| Fault::new("tool.join", error.to_string()))?;
-        match applied {
-            Ok(receipt) => Ok(ToolResult {
-                skill: None,
-                callId: call.id.clone(),
-                name: call.name.clone(),
-                content: json!({"path":receipt.preview.FileChangeDetails().expect("File receipt").path,"version":receipt.afterVersion,"sha256":receipt.preview.FileChangeDetails().expect("File receipt").afterSha256,"size":receipt.preview.FileChangeDetails().expect("File receipt").afterSize,"outcome":receipt.outcome}),
-                isError: false,
-                artifacts: vec![],
-                receipt: Some(receipt.into()),
+        .map_err(|Error| Fault::New("Tool.Join", Error.to_string()))?;
+        match Applied {
+            Ok(Receipt) => Ok(ToolResult {
+                Skill: None,
+                CallId: Call.Id.clone(),
+                Name: Call.Name.clone(),
+                Content: json!({"Path":Receipt.Preview.FileChangeDetails().expect("File receipt").Path,"Version":Receipt.AfterVersion,"Sha256":Receipt.Preview.FileChangeDetails().expect("File receipt").AfterSha256,"Size":Receipt.Preview.FileChangeDetails().expect("File receipt").AfterSize,"Outcome":Receipt.Outcome}),
+                IsError: false,
+                Artifacts: vec![],
+                Receipt: Some(Receipt.into()),
             }),
-            Err(Files::MutationError::Known(error)) => Ok(fileFailure(call, error)),
-            Err(Files::MutationError::Unknown(error)) => Err(error),
+            Err(Files::MutationError::Known(Error)) => Ok(FileFailure(Call, Error)),
+            Err(Files::MutationError::Unknown(Error)) => Err(Error),
         }
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        events: &dyn ArmillaryCore::EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Events: &dyn ArmillaryCore::EventSink,
     ) -> Result<ToolResult> {
-        if let Some(folder) = &context.snapshot.folder {
-            return self.invokeFolder(context, folder, call, None).await;
+        if let Some(Folder) = &Context.Snapshot.Folder {
+            return self.InvokeFolder(Context, Folder, Call, None).await;
         }
-        if call.name == Inventory::NAME {
-            Inventory::validate(call)?;
-            return Ok(Inventory::list(context, call));
+        if Call.Name == Inventory::Name {
+            Inventory::Validate(Call)?;
+            return Ok(Inventory::List(Context, Call));
         }
-        if call.name == Inventory::SEARCH {
-            return ArmillaryCore::DeferredTools::search(&context.snapshot, call);
+        if Call.Name == Inventory::SearchTool {
+            return ArmillaryCore::DeferredTools::Search(&Context.Snapshot, Call);
         }
-        let workspace = &self.workspace(context)?;
-        let spec = self.validate(call)?;
-        if let Some(mcp) = &self.mcp
-            && mcp.contains(&call.name)
+        let Workspace = &self.Workspace(Context)?;
+        let Spec = self.Validate(Call)?;
+        if let Some(Mcp) = &self.Mcp
+            && Mcp.Contains(&Call.Name)
         {
-            return self.invokeMcp(mcp, context, call, None).await;
+            return self.InvokeMcp(Mcp, Context, Call, None).await;
         }
-        if self.fileTools.contains(&call.name) {
-            if call.name != "InspectFile" {
-                return Err(Fault::new(
-                    "tool.previewRequired",
+        if self.FileTools.Contains(&Call.Name) {
+            if Call.Name != "InspectFile" {
+                return Err(Fault::New(
+                    "Tool.PreviewRequired",
                     "File mutation requires prepared invocation",
                 ));
             }
-            let _access = tokio::select! { lock=workspace.access.read()=>lock, _=context.control.cancel.cancelled()=>return Err(Fault::cancelled()) };
-            let source = workspace.clone();
-            let arguments = InspectFileArguments::decode(call)?;
-            let content = tokio::task::spawn_blocking(move || source.inspectFile(&arguments.path))
+            let _Access = tokio::select! { Lock=Workspace.Access.read()=>Lock, _=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled()) };
+            let Source = Workspace.clone();
+            let Arguments = InspectFileArguments::Decode(Call)?;
+            let Content = tokio::task::spawn_blocking(move || Source.InspectFile(&Arguments.Path))
                 .await
-                .map_err(|error| Fault::new("tool.join", error.to_string()))??;
+                .map_err(|Error| Fault::New("Tool.Join", Error.to_string()))??;
             return Ok(ToolResult {
-                skill: None,
-                callId: call.id.clone(),
-                name: call.name.clone(),
-                content,
-                isError: false,
-                artifacts: vec![],
-                receipt: None,
+                Skill: None,
+                CallId: Call.Id.clone(),
+                Name: Call.Name.clone(),
+                Content,
+                IsError: false,
+                Artifacts: vec![],
+                Receipt: None,
             });
         }
-        if self.searchTools.contains(&call.name) {
-            let access = tokio::select! { lock=workspace.access.clone().read_owned()=>lock, _=context.control.cancel.cancelled()=>return Err(Fault::cancelled()) };
-            let source = workspace.clone();
-            let owned = call.clone();
-            let control = context.control.clone();
-            let content = tokio::task::spawn_blocking(move || {
-                let _lock = access;
-                source.search(&owned, &control)
+        if self.SearchTools.Contains(&Call.Name) {
+            let Access = tokio::select! { Lock=Workspace.Access.clone().read_owned()=>Lock, _=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled()) };
+            let Source = Workspace.clone();
+            let Owned = Call.clone();
+            let Control = Context.Control.clone();
+            let Content = tokio::task::spawn_blocking(move || {
+                let _Lock = Access;
+                Source.Search(&Owned, &Control)
             })
             .await
-            .map_err(|error| Fault::new("tool.join", error.to_string()))??;
+            .map_err(|Error| Fault::New("Tool.Join", Error.to_string()))??;
             return Ok(ToolResult {
-                skill: None,
-                callId: call.id.clone(),
-                name: call.name.clone(),
-                content,
-                isError: false,
-                artifacts: vec![],
-                receipt: None,
+                Skill: None,
+                CallId: Call.Id.clone(),
+                Name: Call.Name.clone(),
+                Content,
+                IsError: false,
+                Artifacts: vec![],
+                Receipt: None,
             });
         }
-        if call.name == "Read" {
-            let _lock = tokio::select! { lock=workspace.access.read()=>lock, _=context.control.cancel.cancelled()=>return Err(Fault::cancelled()) };
-            let workspace = workspace.clone();
-            let arguments = ReadArguments::decode(call)?;
-            let content = tokio::task::spawn_blocking(move || {
-                workspace.read(&arguments.path, arguments.offset(), arguments.limit())
+        if Call.Name == "Read" {
+            let _Lock = tokio::select! { Lock=Workspace.Access.read()=>Lock, _=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled()) };
+            let Workspace = Workspace.clone();
+            let Arguments = ReadArguments::Decode(Call)?;
+            let Content = tokio::task::spawn_blocking(move || {
+                Workspace.Read(&Arguments.Path, Arguments.Offset(), Arguments.Limit())
             })
             .await
-            .map_err(|error| Fault::new("tool.join", error.to_string()))??;
+            .map_err(|Error| Fault::New("Tool.Join", Error.to_string()))??;
             return Ok(ToolResult {
-                skill: None,
-                callId: call.id.clone(),
-                name: call.name.clone(),
-                content,
-                isError: false,
-                artifacts: vec![],
-                receipt: None,
+                Skill: None,
+                CallId: Call.Id.clone(),
+                Name: Call.Name.clone(),
+                Content,
+                IsError: false,
+                Artifacts: vec![],
+                Receipt: None,
             });
         }
-        if spec.sideEffect == SideEffect::None {
-            let _lock = tokio::select! { lock=workspace.access.read()=>lock, _=context.control.cancel.cancelled()=>return Err(Fault::cancelled()) };
-            self.workers.invoke(context, workspace, call, events).await
+        if Spec.SideEffect == SideEffect::None {
+            let _Lock = tokio::select! { Lock=Workspace.Access.read()=>Lock, _=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled()) };
+            self.Workers.Invoke(Context, Workspace, Call, Events).await
         } else {
             // The workspace first, then the worker: a holder of the worker lock
             // never waits for a workspace, so one busy workspace cannot stall this
             // worker for the others.
-            let _workspace = tokio::select! { lock=workspace.access.write()=>lock, _=context.control.cancel.cancelled()=>return Err(Fault::cancelled()) };
-            let _worker = tokio::select! { lock=self.workerEffects[&call.name].lock()=>lock, _=context.control.cancel.cancelled()=>return Err(Fault::cancelled()) };
-            self.workers.invoke(context, workspace, call, events).await
+            let _Workspace = tokio::select! { Lock=Workspace.Access.write()=>Lock, _=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled()) };
+            let _Worker = tokio::select! { Lock=self.WorkerEffects[&Call.Name].lock()=>Lock, _=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled()) };
+            self.Workers.Invoke(Context, Workspace, Call, Events).await
         }
     }
 }
 
-fn fileFailure(call: &ToolCall, error: Fault) -> ToolResult {
+fn FileFailure(Call: &ToolCall, Error: Fault) -> ToolResult {
     ToolResult {
-        skill: None,
-        callId: call.id.clone(),
-        name: call.name.clone(),
-        content: json!({"error":error}),
-        isError: true,
-        artifacts: vec![],
-        receipt: None,
+        Skill: None,
+        CallId: Call.Id.clone(),
+        Name: Call.Name.clone(),
+        Content: json!({"Error":Error}),
+        IsError: true,
+        Artifacts: vec![],
+        Receipt: None,
     }
 }
 
@@ -927,44 +927,44 @@ mod WorkspaceGateTests {
     use ArmillaryCore::{WorkspaceBusy, WorkspaceGate};
 
     #[tokio::test]
-    async fn aJobHoldLetsReadsThroughAndMakesEffectsWait() {
-        let directory = tempfile::tempdir().unwrap();
-        let workspace = Workspace::open(directory.path()).unwrap();
-        let hold = workspace.tryHold(false).unwrap().unwrap();
-        assert!(workspace.access.try_read().is_ok());
-        assert!(workspace.access.try_write().is_err());
+    async fn AJobHoldLetsReadsThroughAndMakesEffectsWait() {
+        let Directory = tempfile::tempdir().unwrap();
+        let Workspace = Workspace::Open(Directory.path()).unwrap();
+        let Hold = Workspace.TryHold(false).unwrap().unwrap();
+        assert!(Workspace.Access.try_read().is_ok());
+        assert!(Workspace.Access.try_write().is_err());
         // The Job's own command takes the lease after admission.
-        drop(workspace.mutationLease().unwrap());
-        let effect = tokio::spawn({
-            let access = workspace.access.clone();
+        drop(Workspace.MutationLease().unwrap());
+        let Effect = tokio::spawn({
+            let Access = Workspace.Access.clone();
             async move {
-                let _effect = access.write_owned().await;
+                let _Effect = Access.write_owned().await;
             }
         });
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         // A waiting effect is not overtaken by a further Job.
         assert_eq!(
-            workspace.tryHold(false).unwrap().err(),
+            Workspace.TryHold(false).unwrap().err(),
             Some(WorkspaceBusy::Run)
         );
-        drop(hold);
-        effect.await.unwrap();
-        assert!(workspace.tryHold(false).unwrap().is_ok());
+        drop(Hold);
+        Effect.await.unwrap();
+        assert!(Workspace.TryHold(false).unwrap().is_ok());
     }
 
     #[test]
-    fn aLeaseOfAnotherProcessIsReportedExceptForARecoveredJob() {
-        let directory = tempfile::tempdir().unwrap();
-        let workspace = Workspace::open(directory.path()).unwrap();
+    fn ALeaseOfAnotherProcessIsReportedExceptForARecoveredJob() {
+        let Directory = tempfile::tempdir().unwrap();
+        let Workspace = Workspace::Open(Directory.path()).unwrap();
         // Another open file description stands for another process.
-        let other = Workspace::open(directory.path()).unwrap();
-        let lease = other.mutationLease().unwrap();
+        let Other = Workspace::Open(Directory.path()).unwrap();
+        let Lease = Other.MutationLease().unwrap();
         assert_eq!(
-            workspace.tryHold(false).unwrap().err(),
+            Workspace.TryHold(false).unwrap().err(),
             Some(WorkspaceBusy::External)
         );
-        assert!(workspace.tryHold(true).unwrap().is_ok());
-        drop(lease);
-        assert!(workspace.tryHold(false).unwrap().is_ok());
+        assert!(Workspace.TryHold(true).unwrap().is_ok());
+        drop(Lease);
+        assert!(Workspace.TryHold(false).unwrap().is_ok());
     }
 }

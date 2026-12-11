@@ -3,131 +3,131 @@
 use super::*;
 use ArmillaryHost::Caller;
 
-fn page(query: &BTreeMap<String, String>) -> Option<&str> {
-    query.get("after").map(String::as_str)
+fn Page(Filter: &BTreeMap<String, String>) -> Option<&str> {
+    Filter.get("After").map(String::as_str)
 }
 impl Service {
     /// Open event streams check their caller again.
-    pub(crate) fn announceRevocation(&self) {
-        self.revocations
-            .send_modify(|version| *version = version.wrapping_add(1));
+    pub(crate) fn AnnounceRevocation(&self) {
+        self.Revocations
+            .send_modify(|Version| *Version = Version.wrapping_add(1));
     }
     /// A watch that changes when callers may have lost their standing.
-    pub(crate) fn revocationWatch(&self) -> tokio::sync::watch::Receiver<u64> {
-        self.revocations.subscribe()
+    pub(crate) fn RevocationWatch(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.Revocations.subscribe()
     }
 }
 /// Whether the credential of an identity still authenticates, checked again
 /// after a revocation announcement.
-pub(crate) async fn stillAuthenticated(service: &Service, identity: &AuthIdentity) -> Result<()> {
-    let keyId = match &identity.credential {
-        AuthCredential::Key(key) => &key.keyId,
-        AuthCredential::Browser(browser) => &browser.keyId,
+pub(crate) async fn StillAuthenticated(Service: &Service, Identity: &AuthIdentity) -> Result<()> {
+    let KeyId = match &Identity.Credential {
+        AuthCredential::Key(Key) => &Key.KeyId,
+        AuthCredential::Browser(Browser) => &Browser.KeyId,
         AuthCredential::LocalOwner(_) => return Ok(()),
     };
-    let (_, current) = service.keyCaller(keyId).await?;
-    if current.access != identity.access {
-        return Err(Fault::new(
-            "auth.scopeMissing",
+    let (_, Current) = Service.KeyCaller(KeyId).await?;
+    if Current.Access != Identity.Access {
+        return Err(Fault::New(
+            "Auth.ScopeMissing",
             "The caller's access changed",
         ));
     }
     Ok(())
 }
-pub(crate) async fn listPrincipals(
-    State(service): State<Arc<Service>>,
-    Query(query): Query<BTreeMap<String, String>>,
+pub(crate) async fn ListPrincipals(
+    State(Service): State<Arc<Service>>,
+    Query(Filter): Query<BTreeMap<String, String>>,
 ) -> Api<PrincipalList> {
     Ok(Json(
-        service.principals(page(&query), LimitListPage).await?,
+        Service.Principals(Page(&Filter), LimitListPage).await?,
     ))
 }
-pub(crate) async fn createPrincipal(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    body: Body,
+pub(crate) async fn CreatePrincipal(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
 ) -> Api<PrincipalView> {
     Ok(Json(
-        service
-            .createPrincipal(&caller, parse(body, "PrincipalCreate")?)
+        Service
+            .CreatePrincipal(&Caller, Parse(Body, "PrincipalCreate")?)
             .await?,
     ))
 }
-pub(crate) async fn getPrincipal(
-    State(service): State<Arc<Service>>,
-    RoutePath(principal): RoutePath<String>,
+pub(crate) async fn GetPrincipal(
+    State(Service): State<Arc<Service>>,
+    RoutePath(Principal): RoutePath<String>,
 ) -> Api<PrincipalView> {
-    Ok(Json(service.principal(&principal).await?))
+    Ok(Json(Service.Principal(&Principal).await?))
 }
-pub(crate) async fn setPrincipalAccess(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(principal): RoutePath<String>,
-    body: Body,
+pub(crate) async fn SetPrincipalAccess(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Principal): RoutePath<String>,
+    Body: Body,
 ) -> Api<PrincipalView> {
-    let view = service
-        .setPrincipalAccess(&caller, &principal, parse(body, "PrincipalAccess")?)
+    let View = Service
+        .SetPrincipalAccess(&Caller, &Principal, Parse(Body, "PrincipalAccess")?)
         .await?;
-    service.announceRevocation();
-    Ok(Json(view))
+    Service.AnnounceRevocation();
+    Ok(Json(View))
 }
-pub(crate) async fn disablePrincipal(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(principal): RoutePath<String>,
+pub(crate) async fn DisablePrincipal(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Principal): RoutePath<String>,
 ) -> Api<PrincipalView> {
-    let view = service
-        .setPrincipalStatus(&caller, &principal, PrincipalStatus::Disabled)
+    let View = Service
+        .SetPrincipalStatus(&Caller, &Principal, PrincipalStatus::Disabled)
         .await?;
-    service.announceRevocation();
-    Ok(Json(view))
+    Service.AnnounceRevocation();
+    Ok(Json(View))
 }
-pub(crate) async fn enablePrincipal(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(principal): RoutePath<String>,
+pub(crate) async fn EnablePrincipal(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Principal): RoutePath<String>,
 ) -> Api<PrincipalView> {
     Ok(Json(
-        service
-            .setPrincipalStatus(&caller, &principal, PrincipalStatus::Active)
+        Service
+            .SetPrincipalStatus(&Caller, &Principal, PrincipalStatus::Active)
             .await?,
     ))
 }
-pub(crate) async fn listKeys(
-    State(service): State<Arc<Service>>,
-    RoutePath(principal): RoutePath<String>,
-    Query(query): Query<BTreeMap<String, String>>,
+pub(crate) async fn ListKeys(
+    State(Service): State<Arc<Service>>,
+    RoutePath(Principal): RoutePath<String>,
+    Query(Filter): Query<BTreeMap<String, String>>,
 ) -> Api<KeyList> {
     Ok(Json(
-        service
-            .keys(&principal, page(&query), LimitListPage)
+        Service
+            .Keys(&Principal, Page(&Filter), LimitListPage)
             .await?,
     ))
 }
-pub(crate) async fn createKey(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(principal): RoutePath<String>,
-    body: Body,
+pub(crate) async fn CreateKey(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Principal): RoutePath<String>,
+    Body: Body,
 ) -> Api<KeyIssued> {
     Ok(Json(
-        service
-            .createKey(&caller, &principal, parse(body, "KeyCreate")?)
+        Service
+            .CreateKey(&Caller, &Principal, Parse(Body, "KeyCreate")?)
             .await?,
     ))
 }
-pub(crate) async fn getKey(
-    State(service): State<Arc<Service>>,
-    RoutePath((principal, key)): RoutePath<(String, String)>,
+pub(crate) async fn GetKey(
+    State(Service): State<Arc<Service>>,
+    RoutePath((Principal, Key)): RoutePath<(String, String)>,
 ) -> Api<KeyView> {
-    Ok(Json(service.key(&principal, &key).await?))
+    Ok(Json(Service.Key(&Principal, &Key).await?))
 }
-pub(crate) async fn revokeKey(
-    Extension(caller): Extension<ArmillaryHost::Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath((principal, key)): RoutePath<(String, String)>,
+pub(crate) async fn RevokeKey(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Principal, Key)): RoutePath<(String, String)>,
 ) -> Api<KeyView> {
-    let view = service.revokeKey(&caller, &principal, &key).await?;
-    service.announceRevocation();
-    Ok(Json(view))
+    let View = Service.RevokeKey(&Caller, &Principal, &Key).await?;
+    Service.AnnounceRevocation();
+    Ok(Json(View))
 }

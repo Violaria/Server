@@ -1,8 +1,8 @@
 //! How a capability worker is isolated: an OS sandbox that holds only what its
 //! configuration grants, or a separate process with the Host user's privileges.
-use crate::Execution::{Digests, Executable, verify};
+use crate::Execution::{Digests, Executable, Verify};
 use crate::Worktree::Sandboxed;
-use crate::{SANDBOX_SYSTEM, Workspace};
+use crate::{SandboxSystem, Workspace};
 use ArmillaryCore::{Fault, Result};
 use ArmillaryProtocol::ToolIsolation;
 use serde::{Deserialize, Serialize};
@@ -10,11 +10,11 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 /// Bytes of the private `/tmp` of a worker sandbox.
-const SANDBOX_TEMPORARY_BYTES: u64 = 256 * 1024 * 1024;
+const SandboxTemporaryBytes: u64 = 256 * 1024 * 1024;
 /// Where a granted workspace appears inside a worker sandbox.
-pub const SANDBOX_WORKSPACE: &str = "/workspace";
+pub const SandboxWorkspace: &str = "/workspace";
 /// Host files a worker with network access needs for names and TLS.
-const NETWORK_FILES: [&str; 5] = [
+const NetworkFiles: [&str; 5] = [
     "/etc/resolv.conf",
     "/etc/hosts",
     "/etc/nsswitch.conf",
@@ -23,27 +23,30 @@ const NETWORK_FILES: [&str; 5] = [
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "Kind",
+    deny_unknown_fields
+)]
 pub enum WorkerIsolation {
     /// Bubblewrap with read-only system directories, the worker's own directory
     /// read-only, a private `/tmp`, and only the access listed here.
     Sandbox {
         #[serde(default)]
-        network: bool,
+        Network: bool,
         #[serde(default)]
-        workspace: WorkspaceAccess,
+        Workspace: WorkspaceAccess,
         /// Absolute paths bound read-only at their real paths.
         #[serde(default)]
-        readOnly: Vec<PathBuf>,
+        ReadOnly: Vec<PathBuf>,
         /// Character devices under `/dev`.
         #[serde(default)]
-        devices: Vec<PathBuf>,
+        Devices: Vec<PathBuf>,
     },
     /// A separate process with the Host user's privileges.
     Process {},
 }
 impl WorkerIsolation {
-    pub fn kind(&self) -> ToolIsolation {
+    pub fn Kind(&self) -> ToolIsolation {
         match self {
             Self::Sandbox { .. } => ToolIsolation::Sandbox,
             Self::Process {} => ToolIsolation::Process,
@@ -52,7 +55,6 @@ impl WorkerIsolation {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub enum WorkspaceAccess {
     #[default]
     None,
@@ -64,230 +66,230 @@ pub enum WorkspaceAccess {
 /// the paths no worker may see.
 #[derive(Clone)]
 pub struct WorkerSandbox {
-    pub launcher: Executable,
+    pub Launcher: Executable,
     /// The Host data directory, the configured workspaces and the worktree root.
-    pub protected: Vec<PathBuf>,
+    pub Protected: Vec<PathBuf>,
 }
 
 /// A checked sandbox: canonical paths, ready to build commands from.
 pub(super) struct Plan {
-    directory: PathBuf,
-    network: bool,
-    workspace: WorkspaceAccess,
-    readOnly: Vec<PathBuf>,
-    devices: Vec<PathBuf>,
+    Directory: PathBuf,
+    Network: bool,
+    Workspace: WorkspaceAccess,
+    ReadOnly: Vec<PathBuf>,
+    Devices: Vec<PathBuf>,
 }
 impl Plan {
-    pub(super) fn bindsWorkspace(&self) -> bool {
-        self.workspace != WorkspaceAccess::None
+    pub(super) fn BindsWorkspace(&self) -> bool {
+        self.Workspace != WorkspaceAccess::None
     }
 }
 
-fn refused(config: &Program<'_>, field: &str, message: &str) -> Fault {
-    Fault::new("worker.config", message)
-        .param("worker", config.id)
-        .param("field", field.to_string())
+fn Refused(Config: &Program<'_>, Field: &str, Message: &str) -> Fault {
+    Fault::New("Worker.Config", Message)
+        .Param("Worker", Config.Id)
+        .Param("Field", Field.to_string())
 }
 
-fn canonical(config: &Program<'_>, field: &str, path: &Path) -> Result<PathBuf> {
-    if !path.is_absolute() {
-        return Err(refused(config, field, "Worker paths must be absolute"));
+fn Canonical(Config: &Program<'_>, Field: &str, Path: &Path) -> Result<PathBuf> {
+    if !Path.is_absolute() {
+        return Err(Refused(Config, Field, "Worker paths must be absolute"));
     }
-    path.canonicalize()
-        .map_err(|_| refused(config, field, "Worker path does not exist"))
+    Path.canonicalize()
+        .map_err(|_| Refused(Config, Field, "Worker path does not exist"))
 }
 
 /// The program a sandbox is built for, as its configuration names it.
 pub(super) struct Program<'a> {
-    pub id: &'a str,
-    pub program: &'a Path,
-    pub arguments: &'a [String],
-    pub directory: &'a Path,
-    pub isolation: &'a WorkerIsolation,
-    pub hasSideEffect: bool,
+    pub Id: &'a str,
+    pub Program: &'a Path,
+    pub Arguments: &'a [String],
+    pub Directory: &'a Path,
+    pub Isolation: &'a WorkerIsolation,
+    pub HasSideEffect: bool,
 }
 
 /// Checks a worker's isolation against what the Host offers; a sandbox becomes a plan.
-pub(super) fn plan(config: &Program<'_>, sandbox: Option<&WorkerSandbox>) -> Result<Option<Plan>> {
+pub(super) fn Plan(Config: &Program<'_>, Sandbox: Option<&WorkerSandbox>) -> Result<Option<Plan>> {
     let WorkerIsolation::Sandbox {
-        network,
-        workspace,
-        readOnly,
-        devices,
-    } = config.isolation
+        Network,
+        Workspace,
+        ReadOnly,
+        Devices,
+    } = Config.Isolation
     else {
         return Ok(None);
     };
     if std::env::consts::OS != "linux" {
-        return Err(refused(
-            config,
+        return Err(Refused(
+            Config,
             "isolation",
             "A worker sandbox requires Linux",
         ));
     }
-    let Some(sandbox) = sandbox else {
-        return Err(refused(
-            config,
+    let Some(Sandbox) = Sandbox else {
+        return Err(Refused(
+            Config,
             "isolation",
             "A worker sandbox requires execution to be configured",
         ));
     };
-    if *workspace == WorkspaceAccess::Write && !config.hasSideEffect {
-        return Err(refused(
-            config,
-            "isolation.workspace",
+    if *Workspace == WorkspaceAccess::Write && !Config.HasSideEffect {
+        return Err(Refused(
+            Config,
+            "Isolation.Workspace",
             "Workspace write access requires a capability with a side effect",
         ));
     }
-    let directory = canonical(config, "directory", config.directory)?;
-    let readOnly = readOnly
+    let Directory = Canonical(Config, "directory", Config.Directory)?;
+    let ReadOnly = ReadOnly
         .iter()
-        .map(|path| canonical(config, "isolation.readOnly", path))
+        .map(|Path| Canonical(Config, "Isolation.ReadOnly", Path))
         .collect::<Result<Vec<_>>>()?;
-    let protected = sandbox
-        .protected
+    let Protected = Sandbox
+        .Protected
         .iter()
-        .filter_map(|path| path.canonicalize().ok())
+        .filter_map(|Path| Path.canonicalize().ok())
         .collect::<Vec<_>>();
-    for (field, path) in std::iter::once(("directory", &directory))
-        .chain(readOnly.iter().map(|path| ("isolation.readOnly", path)))
+    for (Field, Path) in std::iter::once(("directory", &Directory))
+        .chain(ReadOnly.iter().map(|Path| ("Isolation.ReadOnly", Path)))
     {
-        if protected
+        if Protected
             .iter()
-            .any(|kept| path.starts_with(kept) || kept.starts_with(path))
+            .any(|Kept| Path.starts_with(Kept) || Kept.starts_with(Path))
         {
-            return Err(refused(
-                config,
-                field,
+            return Err(Refused(
+                Config,
+                Field,
                 "Worker path exposes the Host data directory, a secret file, a workspace or the worktree root",
             ));
         }
     }
-    let devices = devices
+    let Devices = Devices
         .iter()
-        .map(|path| {
+        .map(|Path| {
             use std::os::unix::fs::FileTypeExt;
-            let device = canonical(config, "isolation.devices", path)?;
-            let character = device
+            let Device = Canonical(Config, "Isolation.Devices", Path)?;
+            let Character = Device
                 .metadata()
-                .is_ok_and(|metadata| metadata.file_type().is_char_device());
-            if !device.starts_with("/dev") || !character {
-                return Err(refused(
-                    config,
-                    "isolation.devices",
+                .is_ok_and(|Metadata| Metadata.file_type().is_char_device());
+            if !Device.starts_with("/dev") || !Character {
+                return Err(Refused(
+                    Config,
+                    "Isolation.Devices",
                     "Worker devices must be character devices under /dev",
                 ));
             }
-            Ok(device)
+            Ok(Device)
         })
         .collect::<Result<Vec<_>>>()?;
-    let program = canonical(config, "program", config.program)?;
-    let visible = SANDBOX_SYSTEM
+    let Program = Canonical(Config, "program", Config.Program)?;
+    let Visible = SandboxSystem
         .iter()
-        .filter_map(|system| Path::new(system).canonicalize().ok())
-        .chain([directory.clone()])
-        .chain(readOnly.iter().cloned())
-        .any(|root| program.starts_with(root));
-    if !visible {
-        return Err(refused(
-            config,
+        .filter_map(|System| Path::new(System).canonicalize().ok())
+        .chain([Directory.clone()])
+        .chain(ReadOnly.iter().cloned())
+        .any(|Root| Program.starts_with(Root));
+    if !Visible {
+        return Err(Refused(
+            Config,
             "program",
             "Worker program is not visible inside its sandbox",
         ));
     }
     Ok(Some(Plan {
-        directory,
-        network: *network,
-        workspace: *workspace,
-        readOnly,
-        devices,
+        Directory,
+        Network: *Network,
+        Workspace: *Workspace,
+        ReadOnly,
+        Devices,
     }))
 }
 
 /// The bubblewrap command that runs `config`'s program under `plan`.
-pub(super) fn command(
-    config: &Program<'_>,
-    plan: &Plan,
-    launcher: &Executable,
-    digests: &Digests,
-    workspace: &Workspace,
+pub(super) fn Command(
+    Config: &Program<'_>,
+    Plan: &Plan,
+    Launcher: &Executable,
+    Digests: &Digests,
+    Workspace: &Workspace,
 ) -> Result<Sandboxed> {
-    verify(launcher, digests)?;
-    let mut command = tokio::process::Command::new(&launcher.path);
-    command.args(["--unshare-all"]);
-    if plan.network {
-        command.arg("--share-net");
+    Verify(Launcher, Digests)?;
+    let mut Command = tokio::process::Command::new(&Launcher.Path);
+    Command.args(["--unshare-all"]);
+    if Plan.Network {
+        Command.arg("--share-net");
     }
-    command.args([
+    Command.args([
         "--die-with-parent",
         "--new-session",
         "--cap-drop",
         "ALL",
         "--clearenv",
     ]);
-    for directory in SANDBOX_SYSTEM {
-        if Path::new(directory).exists() {
-            command.args(["--ro-bind", directory, directory]);
+    for Directory in SandboxSystem {
+        if Path::new(Directory).exists() {
+            Command.args(["--ro-bind", Directory, Directory]);
         }
     }
-    if plan.network {
-        for file in NETWORK_FILES {
-            if Path::new(file).exists() {
-                command.args(["--ro-bind", file, file]);
+    if Plan.Network {
+        for File in NetworkFiles {
+            if Path::new(File).exists() {
+                Command.args(["--ro-bind", File, File]);
             }
         }
     }
     // The private /tmp comes first so that bound paths under /tmp stay visible.
-    command.args([
+    Command.args([
         "--proc",
         "/proc",
         "--dev",
         "/dev",
         "--size",
-        &SANDBOX_TEMPORARY_BYTES.to_string(),
+        &SandboxTemporaryBytes.to_string(),
         "--tmpfs",
         "/tmp",
     ]);
-    for device in &plan.devices {
-        command.arg("--dev-bind").arg(device).arg(device);
+    for Device in &Plan.Devices {
+        Command.arg("--dev-bind").arg(Device).arg(Device);
     }
-    command
+    Command
         .arg("--ro-bind")
-        .arg(&plan.directory)
-        .arg(&plan.directory);
-    for path in &plan.readOnly {
-        command.arg("--ro-bind").arg(path).arg(path);
+        .arg(&Plan.Directory)
+        .arg(&Plan.Directory);
+    for Path in &Plan.ReadOnly {
+        Command.arg("--ro-bind").arg(Path).arg(Path);
     }
-    let mut passed = Vec::new();
-    if plan.bindsWorkspace() {
-        let descriptor =
-            OwnedFd::from(workspace.directory.try_clone().map_err(|_| {
-                Fault::new("worker.workspace", "Workspace descriptor is unavailable")
+    let mut Passed = Vec::new();
+    if Plan.BindsWorkspace() {
+        let Descriptor =
+            OwnedFd::from(Workspace.Directory.try_clone().map_err(|_| {
+                Fault::New("Worker.Workspace", "Workspace descriptor is unavailable")
             })?);
-        let option = if plan.workspace == WorkspaceAccess::Write {
+        let Option = if Plan.Workspace == WorkspaceAccess::Write {
             "--bind-fd"
         } else {
             "--ro-bind-fd"
         };
-        command
-            .arg(option)
-            .arg(descriptor.as_raw_fd().to_string())
-            .arg(SANDBOX_WORKSPACE);
-        passed.push(descriptor);
+        Command
+            .arg(Option)
+            .arg(Descriptor.as_raw_fd().to_string())
+            .arg(SandboxWorkspace);
+        Passed.push(Descriptor);
     }
-    for (key, value) in [
+    for (Key, Value) in [
         ("PATH", "/usr/bin:/bin"),
         ("LANG", "C.UTF-8"),
         ("HOME", "/tmp"),
     ] {
-        command.args(["--setenv", key, value]);
+        Command.args(["--setenv", Key, Value]);
     }
-    command
+    Command
         .arg("--chdir")
-        .arg(&plan.directory)
+        .arg(&Plan.Directory)
         .arg("--")
-        .arg(config.program)
-        .args(config.arguments)
+        .arg(Config.Program)
+        .args(Config.Arguments)
         .env_clear();
-    Ok(Sandboxed { command, passed })
+    Ok(Sandboxed { Command, Passed })
 }

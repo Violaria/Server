@@ -1,149 +1,149 @@
 use super::*;
 use ArmillaryCore::Journal;
 use std::sync::atomic::Ordering;
-async fn summaryFixture(
-    chunked: bool,
-    automatic: bool,
+async fn SummaryFixture(
+    Chunked: bool,
+    Automatic: bool,
 ) -> (tempfile::TempDir, Arc<Host>, Arc<Evidence>, String) {
-    let dir = tempfile::tempdir().unwrap();
-    let config: HostConfig = serde_json::from_value(json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path()},"readDescription":"Read."})).unwrap();
-    let evidence = Arc::new(Evidence::default());
-    evidence
-        .summaryBlockAfter
-        .store(if chunked { 2 } else { 1 }, Ordering::SeqCst);
-    let host = Host::open(config, extensions(&evidence)).await.unwrap();
-    let mut policy = json!({"keepRecentRounds":if automatic {1} else {0},"maxSummaryTokens":128});
-    if chunked {
-        policy["chunked"] =
-            json!({"maxCalls":32,"maxTotalOutputTokens":1024,"maxSourceBytes":32768});
+    let Dir = tempfile::tempdir().unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read."})).unwrap();
+    let Evidence = Arc::new(Evidence::default());
+    Evidence
+        .SummaryBlockAfter
+        .store(if Chunked { 2 } else { 1 }, Ordering::SeqCst);
+    let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
+    let mut Policy = json!({"KeepRecentRounds":if Automatic {1} else {0},"MaxSummaryTokens":128});
+    if Chunked {
+        Policy["Chunked"] =
+            json!({"MaxCalls":32,"MaxTotalOutputTokens":1024,"MaxSourceBytes":32768});
     }
-    if automatic {
-        policy["automatic"] =
-            json!({"headroomTokens":128,"maxAttemptsPerRun":2,"maxConsecutiveFailures":2});
+    if Automatic {
+        Policy["Automatic"] =
+            json!({"HeadroomTokens":128,"MaxAttemptsPerRun":2,"MaxConsecutiveFailures":2});
     }
-    let prompt = json!({"reference":{"id":"summary","revision":1},"sha256":digest(b"Summarize evidence."),"content":"Summarize evidence.","variables":{}});
-    let snapshot: SessionSnapshot = serde_json::from_value(json!({
-        "recipe":{"id":"r","revision":1,"modelRoute":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"},"compact":{"mode":"reference","reference":{"id":"summary","revision":1}},"compactChunk":{"mode":"reference","reference":{"id":"summary","revision":1}}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":if automatic {1} else {4},"maxOutputTokens":4096,"timeoutSeconds":60},"compaction":policy},
-        "binding":{"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":if chunked {1024} else {32768},"maxOutputTokens":128,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"background"}},
-        "instance":{"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}},
-        "prompts":{"compact":prompt,"compactChunk":prompt},"toolDefinitions":[]
+    let Prompt = json!({"Reference":{"Id":"Summary","Revision":1},"Sha256":Digest(b"Summarize evidence."),"Content":"Summarize evidence.","Variables":{}});
+    let Snapshot: SessionSnapshot = serde_json::from_value(json!({
+        "Recipe":{"Id":"r","Revision":1,"ModelRoute":{"Id":"main","Revision":1},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}},"CompactChunk":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":if Automatic {1} else {4},"MaxOutputTokens":4096,"TimeoutSeconds":60},"Compaction":Policy},
+        "Binding":{"Id":"main","Revision":1,"Instance":{"Id":"main","Revision":1},"ProviderModel":"main","ContextTokens":if Chunked {1024} else {32768},"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Background"}},
+        "Instance":{"Id":"main","Revision":1,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}},
+        "Prompts":{"Compact":Prompt,"CompactChunk":Prompt},"ToolDefinitions":[]
     })).unwrap();
-    host.publishConfig(
+    Host.PublishConfig(
         &ArmillaryHost::Caller::LocalOwner,
-        "instances",
+        "Instances",
         0,
-        json!(snapshot.instance),
+        json!(Snapshot.Instance),
     )
     .await
     .unwrap();
-    host.publishConfig(
+    Host.PublishConfig(
         &ArmillaryHost::Caller::LocalOwner,
-        "bindings",
+        "Bindings",
         0,
-        json!(snapshot.binding),
+        json!(Snapshot.Binding),
     )
     .await
     .unwrap();
-    host.publishConfig(
+    Host.PublishConfig(
         &ArmillaryHost::Caller::LocalOwner,
-        "prompts",
+        "Prompts",
         0,
-        json!({"id":"summary","revision":1,"content":"Summarize evidence.","variables":[]}),
+        json!({"Id":"Summary","Revision":1,"Content":"Summarize evidence.","Variables":[]}),
     )
     .await
     .unwrap();
-    crate::ModelRoutes::single(&host.store, "main", 1).await;
-    host.publishConfig(
+    crate::ModelRoutes::Single(&Host.Store, "main", 1).await;
+    Host.PublishConfig(
         &ArmillaryHost::Caller::LocalOwner,
-        "recipes",
+        "Recipes",
         0,
-        json!(snapshot.recipe),
+        json!(Snapshot.Recipe),
     )
     .await
     .unwrap();
-    let session = host
-        .createSession(
+    let Session = Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
-            serde_json::from_value(json!({"recipe":{"id":"r","revision":1},"workspaceId":"w"}))
+            serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w"}))
                 .unwrap(),
         )
         .await
         .unwrap()
-        .id;
-    let (seed, _) = host
-        .store
-        .acceptRun(
-            &session,
+        .Id;
+    let (Seed, _) = Host
+        .Store
+        .AcceptRun(
+            &Session,
             "seed",
             &serde_json::from_value(
-                json!({"input":"original evidence 星 ".repeat(if chunked {400} else {100})}),
+                json!({"Input":"original evidence 星 ".repeat(if Chunked {400} else {100})}),
             )
             .unwrap(),
         )
         .await
         .unwrap();
-    let journal = host.store.journal(&session, &seed.id);
-    journal
-        .appendMessage(&textMessage("assistant", "Previously inspected evidence."))
+    let Journal = Host.Store.Journal(&Session, &Seed.Id);
+    Journal
+        .AppendMessage(&TextMessage("Assistant", "Previously inspected evidence."))
         .await
         .unwrap();
-    journal.transition(RunState::Completed, None).await.unwrap();
-    (dir, host, evidence, session)
+    Journal.Transition(RunState::Completed, None).await.unwrap();
+    (Dir, Host, Evidence, Session)
 }
-async fn pendingSummary(
-    host: &Host,
-    evidence: &Evidence,
-    session: &str,
-    run: &str,
-    count: usize,
+async fn PendingSummary(
+    Host: &Host,
+    Evidence: &Evidence,
+    Session: &str,
+    Run: &str,
+    Count: usize,
 ) -> ArmillaryCore::SummaryProgram {
     tokio::time::timeout(Duration::from_secs(12), async {
         loop {
-            if evidence.summaryCalls.load(Ordering::SeqCst) >= count
-                && let Ok(Some(program)) = host
-                    .store
-                    .journal(session, run)
-                    .pendingSummaryProgram()
+            if Evidence.SummaryCalls.load(Ordering::SeqCst) >= Count
+                && let Ok(Some(Program)) = Host
+                    .Store
+                    .Journal(Session, Run)
+                    .PendingSummaryProgram()
                     .await
-                && program.pending.is_some()
-                && evidence.remote.lock().await.len() >= count
+                && Program.Pending.is_some()
+                && Evidence.Remote.lock().await.len() >= Count
             {
-                let page = host
-                    .store
-                    .gatewayUsage(
+                let Page = Host
+                    .Store
+                    .GatewayUsage(
                         &serde_json::from_value(
-                            json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":100}),
+                            json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":100}),
                         )
                         .unwrap(),
                     )
                     .await
                     .unwrap();
-                if let Some(attempt) = page.items.iter().find(|items| {
-                    items
-                        .attempt
-                        .executionBudget
+                if let Some(Attempt) = Page.Items.iter().find(|Items| {
+                    Items
+                        .Attempt
+                        .ExecutionBudget
                         .as_ref()
-                        .is_some_and(|budget| {
-                            budget.reservationId == program.pending.as_ref().unwrap().sampleId
+                        .is_some_and(|Budget| {
+                            Budget.ReservationId == Program.Pending.as_ref().unwrap().SampleId
                         })
-                }) && host
-                    .store
-                    .gatewayOperation(&attempt.attempt.attemptId)
+                }) && Host
+                    .Store
+                    .GatewayOperation(&Attempt.Attempt.AttemptId)
                     .await
                     .unwrap()
                     .is_some()
                 {
-                    return program;
+                    return Program;
                 }
             }
-            let view = host
-                .run(&ArmillaryHost::Caller::LocalOwner, run)
+            let View = Host
+                .Run(&ArmillaryHost::Caller::LocalOwner, Run)
                 .await
                 .unwrap();
             assert!(
-                !matches!(view.state, RunState::Failed | RunState::Cancelled),
+                !matches!(View.State, RunState::Failed | RunState::Cancelled),
                 "{:?}",
-                view.error
+                View.Error
             );
             tokio::time::sleep(Duration::from_millis(15)).await;
         }
@@ -152,280 +152,280 @@ async fn pendingSummary(
     .unwrap()
 }
 #[tokio::test]
-async fn backgroundSummaryRecoversOriginalPendingSampleAndCompletedChunks() {
-    for (chunked, automatic) in [(false, false), (true, false), (true, true)] {
-        let (_dir, host, evidence, session) = summaryFixture(chunked, automatic).await;
-        let request = if automatic {
-            json!({"input":"Continue from the inspected evidence."})
+async fn BackgroundSummaryRecoversOriginalPendingSampleAndCompletedChunks() {
+    for (Chunked, Automatic) in [(false, false), (true, false), (true, true)] {
+        let (_Dir, Host, Evidence, Session) = SummaryFixture(Chunked, Automatic).await;
+        let Request = if Automatic {
+            json!({"Input":"Continue from the inspected evidence."})
         } else {
-            json!({"input":"/compact","compaction":{}})
+            json!({"Input":"/compact","Compaction":{}})
         };
-        let run = host
-            .startRun(
+        let Run = Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
-                "summary",
-                serde_json::from_value(request).unwrap(),
+                &Session,
+                "Summary",
+                serde_json::from_value(Request).unwrap(),
             )
             .await
             .unwrap();
-        let before = pendingSummary(
-            &host,
-            &evidence,
-            &session,
-            &run.id,
-            if chunked { 2 } else { 1 },
+        let Before = PendingSummary(
+            &Host,
+            &Evidence,
+            &Session,
+            &Run.Id,
+            if Chunked { 2 } else { 1 },
         )
         .await;
-        assert_eq!(before.steps.len(), usize::from(chunked));
-        assert_eq!(before.used, if chunked { 4 } else { 0 });
-        let sample = before.pending.as_ref().unwrap().sampleId.clone();
-        let budget = host
-            .store
-            .journal(&session, &run.id)
-            .budgetState()
+        assert_eq!(Before.Steps.len(), usize::from(Chunked));
+        assert_eq!(Before.Used, if Chunked { 4 } else { 0 });
+        let Sample = Before.Pending.as_ref().unwrap().SampleId.clone();
+        let Budget = Host
+            .Store
+            .Journal(&Session, &Run.Id)
+            .BudgetState()
             .await
             .unwrap();
-        let config = host.config.clone();
-        host.stop().await;
+        let Config = Host.Config.clone();
+        Host.Stop().await;
         assert_eq!(
-            host.run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+            Host.Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
                 .await
                 .unwrap()
-                .state,
+                .State,
             RunState::Interrupted
         );
-        drop(host);
-        evidence.remoteBlocked.store(false, Ordering::SeqCst);
-        let host = Host::open(config, extensions(&evidence)).await.unwrap();
+        drop(Host);
+        Evidence.RemoteBlocked.store(false, Ordering::SeqCst);
+        let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
-                let view = host
-                    .run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+                let View = Host
+                    .Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
                     .await
                     .unwrap();
-                if view.state == RunState::Completed {
+                if View.State == RunState::Completed {
                     break;
                 }
                 assert!(
-                    !matches!(view.state, RunState::Failed | RunState::Cancelled),
+                    !matches!(View.State, RunState::Failed | RunState::Cancelled),
                     "{:?}",
-                    view.error
+                    View.Error
                 );
                 tokio::time::sleep(Duration::from_millis(25)).await;
             }
         })
         .await
         .unwrap();
-        let after = host
-            .store
-            .journal(&session, &run.id)
-            .budgetState()
+        let After = Host
+            .Store
+            .Journal(&Session, &Run.Id)
+            .BudgetState()
             .await
             .unwrap();
-        assert_eq!(after.deadlineAt, budget.deadlineAt);
-        assert_eq!(after.turns, u64::from(automatic));
-        let messages = host
-            .store
-            .journal(&session, &run.id)
-            .messages()
+        assert_eq!(After.DeadlineAt, Budget.DeadlineAt);
+        assert_eq!(After.Turns, u64::from(Automatic));
+        let Messages = Host
+            .Store
+            .Journal(&Session, &Run.Id)
+            .Messages()
             .await
             .unwrap();
-        assert_eq!(messages[0].id, format!("compaction:{}", before.id));
-        let page = host
-            .store
-            .gatewayUsage(
+        assert_eq!(Messages[0].Id, format!("compaction:{}", Before.Id));
+        let Page = Host
+            .Store
+            .GatewayUsage(
                 &serde_json::from_value(
-                    json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":100}),
+                    json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":100}),
                 )
                 .unwrap(),
             )
             .await
             .unwrap();
-        let summaries = page
-            .items
+        let Summaries = Page
+            .Items
             .iter()
-            .filter(|items| items.call.purpose == GatewayPurpose::Summarize)
+            .filter(|Items| Items.Call.Purpose == GatewayPurpose::Summarize)
             .collect::<Vec<_>>();
-        assert!(summaries.iter().any(|index| {
-            index
-                .attempt
-                .executionBudget
+        assert!(Summaries.iter().any(|Index| {
+            Index
+                .Attempt
+                .ExecutionBudget
                 .as_ref()
-                .is_some_and(|budget| budget.reservationId == sample)
+                .is_some_and(|Budget| Budget.ReservationId == Sample)
         }));
         assert_eq!(
-            summaries.len(),
-            evidence.summaryCalls.load(Ordering::SeqCst)
+            Summaries.len(),
+            Evidence.SummaryCalls.load(Ordering::SeqCst)
         );
         assert!(
-            summaries
+            Summaries
                 .iter()
-                .all(|index| index.attempt.state == GatewayAttemptState::Settled)
+                .all(|Index| Index.Attempt.State == GatewayAttemptState::Settled)
         );
-        assert_eq!(after.reservedTokens, 0);
+        assert_eq!(After.ReservedTokens, 0);
         assert_eq!(
-            after.ownTokens + after.delegatedTokens,
-            (summaries.len() as u64 + u64::from(automatic)) * 4
+            After.OwnTokens + After.DelegatedTokens,
+            (Summaries.len() as u64 + u64::from(Automatic)) * 4
         );
-        host.stop().await;
+        Host.Stop().await;
     }
 }
-async fn database(dir: &tempfile::TempDir) -> sqlx::SqlitePool {
+async fn Database(Dir: &tempfile::TempDir) -> sqlx::SqlitePool {
     sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(dir.path().join("data/armillarium.sqlite3")),
+            .filename(Dir.path().join("data/armillarium.sqlite3")),
     )
     .await
     .unwrap()
 }
 
 #[tokio::test]
-async fn summaryRecoveryRejectsCancelExpirySourceDriftLaterRunAndUnknownCreation() {
-    for condition in ["cancel", "expiry", "source", "later", "unknown"] {
-        let (dir, host, evidence, session) = summaryFixture(false, false).await;
-        let run = host
-            .startRun(
+async fn SummaryRecoveryRejectsCancelExpirySourceDriftLaterRunAndUnknownCreation() {
+    for Condition in ["Cancel", "expiry", "source", "Later", "Unknown"] {
+        let (Dir, Host, Evidence, Session) = SummaryFixture(false, false).await;
+        let Run = Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
-                "summary",
-                serde_json::from_value(json!({"input":"/compact","compaction":{}})).unwrap(),
+                &Session,
+                "Summary",
+                serde_json::from_value(json!({"Input":"/compact","Compaction":{}})).unwrap(),
             )
             .await
             .unwrap();
-        let program = pendingSummary(&host, &evidence, &session, &run.id, 1).await;
-        host.stop().await;
-        let pool = database(&dir).await;
-        match condition {
-            "cancel" => host.store.requestRunCancel(&run.id).await.unwrap(),
+        let Program = PendingSummary(&Host, &Evidence, &Session, &Run.Id, 1).await;
+        Host.Stop().await;
+        let Pool = Database(&Dir).await;
+        match Condition {
+            "Cancel" => Host.Store.RequestRunCancel(&Run.Id).await.unwrap(),
             "expiry" => {
                 sqlx::query("UPDATE AgentBudgetAccounts SET DeadlineAt='2000-01-01T00:00:00Z'")
-                    .execute(&pool)
+                    .execute(&Pool)
                     .await
                     .unwrap();
             }
-            "source" => host
-                .store
-                .journal(&session, &run.id)
-                .appendMessage(&textMessage("user", "changed original evidence"))
+            "source" => Host
+                .Store
+                .Journal(&Session, &Run.Id)
+                .AppendMessage(&TextMessage("User", "changed original evidence"))
                 .await
                 .unwrap(),
-            "later" => {
-                host.store
-                    .acceptRun(
-                        &session,
-                        "later",
+            "Later" => {
+                Host.Store
+                    .AcceptRun(
+                        &Session,
+                        "Later",
                         &serde_json::from_value(
-                            json!({"input":"/compact","compaction":{},"attemptOf":run.id}),
+                            json!({"Input":"/compact","Compaction":{},"AttemptOf":Run.Id}),
                         )
                         .unwrap(),
                     )
                     .await
                     .unwrap();
             }
-            "unknown" => {
-                sqlx::query("DELETE FROM GatewayRemoteOperations WHERE AttemptId IN (SELECT Id FROM GatewayAttempts WHERE BudgetSample=?)").bind(&program.pending.unwrap().sampleId).execute(&pool).await.unwrap();
+            "Unknown" => {
+                sqlx::query("DELETE FROM GatewayRemoteOperations WHERE AttemptId IN (SELECT Id FROM GatewayAttempts WHERE BudgetSample=?)").bind(&Program.Pending.unwrap().SampleId).execute(&Pool).await.unwrap();
             }
             _ => unreachable!(),
         }
         assert!(
-            host.store
-                .recoverRemoteRun(&session, &run.id)
+            Host.Store
+                .RecoverRemoteRun(&Session, &Run.Id)
                 .await
                 .is_err(),
-            "{condition}"
+            "{Condition}"
         );
         assert_eq!(
-            evidence.summaryCalls.load(Ordering::SeqCst),
+            Evidence.SummaryCalls.load(Ordering::SeqCst),
             1,
-            "{condition}"
+            "{Condition}"
         );
         assert_eq!(
-            host.run(&ArmillaryHost::Caller::LocalOwner, &run.id)
+            Host.Run(&ArmillaryHost::Caller::LocalOwner, &Run.Id)
                 .await
                 .unwrap()
-                .state,
+                .State,
             RunState::Interrupted
         );
-        pool.close().await;
+        Pool.close().await;
     }
 }
 
 #[tokio::test]
-async fn summaryStepCostAndProgressRollbackTogetherAndStaleCommitIsRejected() {
-    let (dir, host, evidence, session) = summaryFixture(false, false).await;
-    let run = host
-        .startRun(
+async fn SummaryStepCostAndProgressRollbackTogetherAndStaleCommitIsRejected() {
+    let (Dir, Host, Evidence, Session) = SummaryFixture(false, false).await;
+    let Run = Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
-            "summary",
-            serde_json::from_value(json!({"input":"/compact","compaction":{}})).unwrap(),
+            &Session,
+            "Summary",
+            serde_json::from_value(json!({"Input":"/compact","Compaction":{}})).unwrap(),
         )
         .await
         .unwrap();
-    let program = pendingSummary(&host, &evidence, &session, &run.id, 1).await;
-    host.stop().await;
-    host.store
-        .recoverRemoteRun(&session, &run.id)
+    let Program = PendingSummary(&Host, &Evidence, &Session, &Run.Id, 1).await;
+    Host.Stop().await;
+    Host.Store
+        .RecoverRemoteRun(&Session, &Run.Id)
         .await
         .unwrap();
-    let journal = host.store.journal(&session, &run.id);
-    journal.transition(RunState::Running, None).await.unwrap();
-    let before = journal.budgetState().await.unwrap();
-    let output = {
-        let remote = evidence.remote.lock().await;
-        let (message, tokens, _) = remote.values().next().unwrap();
+    let Journal = Host.Store.Journal(&Session, &Run.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
+    let Before = Journal.BudgetState().await.unwrap();
+    let Output = {
+        let Remote = Evidence.Remote.lock().await;
+        let (Message, Tokens, _) = Remote.values().next().unwrap();
         ModelOutput {
-            message: message.clone(),
-            outputTokens: *tokens,
+            Message: Message.clone(),
+            OutputTokens: *Tokens,
         }
     };
-    let pool = database(&dir).await;
-    sqlx::raw_sql("CREATE TRIGGER failSummaryUpdate BEFORE UPDATE OF Body ON SummaryPrograms BEGIN SELECT RAISE(ABORT, 'injected summary checkpoint failure'); END;").execute(&pool).await.unwrap();
+    let Pool = Database(&Dir).await;
+    sqlx::raw_sql("CREATE TRIGGER failSummaryUpdate BEFORE UPDATE OF Body ON SummaryPrograms BEGIN SELECT RAISE(ABORT, 'injected summary checkpoint failure'); END;").execute(&Pool).await.unwrap();
     assert_eq!(
-        journal
-            .commitSummaryStep(&program, &output)
+        Journal
+            .CommitSummaryStep(&Program, &Output)
             .await
             .unwrap_err()
-            .code,
-        "storage.failure"
+            .Code,
+        "Storage.Failure"
     );
     assert_eq!(
-        journal.pendingSummaryProgram().await.unwrap(),
-        Some(program.clone())
+        Journal.PendingSummaryProgram().await.unwrap(),
+        Some(Program.clone())
     );
-    let rolledBack = journal.budgetState().await.unwrap();
-    assert_eq!(rolledBack.ownTokens, before.ownTokens);
-    assert_eq!(rolledBack.reservedTokens, before.reservedTokens);
+    let RolledBack = Journal.BudgetState().await.unwrap();
+    assert_eq!(RolledBack.OwnTokens, Before.OwnTokens);
+    assert_eq!(RolledBack.ReservedTokens, Before.ReservedTokens);
     sqlx::raw_sql("DROP TRIGGER failSummaryUpdate")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    let saved = journal.commitSummaryStep(&program, &output).await.unwrap();
-    assert!(saved.done && saved.pending.is_none());
-    assert_eq!(saved.used, 4);
+    let Saved = Journal.CommitSummaryStep(&Program, &Output).await.unwrap();
+    assert!(Saved.Done && Saved.Pending.is_none());
+    assert_eq!(Saved.Used, 4);
     assert_eq!(
-        journal
-            .commitSummaryStep(&program, &output)
+        Journal
+            .CommitSummaryStep(&Program, &Output)
             .await
             .unwrap_err()
-            .code,
-        "compaction.program"
+            .Code,
+        "Compaction.Program"
     );
-    let after = journal.budgetState().await.unwrap();
-    assert_eq!(after.ownTokens, before.ownTokens + 4);
+    let After = Journal.BudgetState().await.unwrap();
+    assert_eq!(After.OwnTokens, Before.OwnTokens + 4);
     assert_eq!(
-        after.reservedTokens,
-        before.reservedTokens - program.pending.as_ref().unwrap().tokens
+        After.ReservedTokens,
+        Before.ReservedTokens - Program.Pending.as_ref().unwrap().Tokens
     );
     assert!(
-        !journal
-            .messages()
+        !Journal
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .any(|message| message.id.starts_with("compaction:"))
+            .any(|Message| Message.Id.starts_with("compaction:"))
     );
-    assert_eq!(evidence.summaryCalls.load(Ordering::SeqCst), 1);
-    pool.close().await;
+    assert_eq!(Evidence.SummaryCalls.load(Ordering::SeqCst), 1);
+    Pool.close().await;
 }

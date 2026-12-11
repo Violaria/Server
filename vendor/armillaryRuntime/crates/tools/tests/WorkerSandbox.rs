@@ -1,5 +1,5 @@
 //! Capability workers in their sandbox: what they can reach and what the Host refuses.
-use ArmillaryCore::{Control, EventSink, Result, SessionContext, digest};
+use ArmillaryCore::{Control, Digest, EventSink, Result, SessionContext};
 use ArmillaryProtocol::{SideEffect, ToolCall, ToolIsolation};
 use ArmillaryTools::{
     Executable, WorkerConfig, WorkerIsolation, WorkerSandbox, Workers, Workspace, WorkspaceAccess,
@@ -12,13 +12,13 @@ use std::sync::Arc;
 struct Silent;
 #[async_trait]
 impl EventSink for Silent {
-    async fn emit(&self, _: &str, _: Value) -> Result<()> {
+    async fn Emit(&self, _: &str, _: Value) -> Result<()> {
         Ok(())
     }
 }
 
 /// Runs each listed operation and reports what happened, with its context and environment.
-const PROBE: &str = r#"
+const Probe: &str = r#"
 import json, os, socket, sys
 def run(op):
     try:
@@ -54,334 +54,334 @@ for line in sys.stdin:
     print(json.dumps({'protocolVersion': '1.0', 'id': key, 'result': result}), flush=True)
 "#;
 
-fn pinned(path: &str) -> Executable {
+fn Pinned(Path: &str) -> Executable {
     Executable {
-        path: path.into(),
-        sha256: digest(&std::fs::read(path).unwrap()),
+        Path: Path.into(),
+        Sha256: Digest(&std::fs::read(Path).unwrap()),
     }
 }
 
 struct Fixture {
     /// The worker's code.
-    code: tempfile::TempDir,
+    Code: tempfile::TempDir,
     /// Stands for the Host data directory; outside /tmp, so the sandbox's private
     /// /tmp cannot be what hides it.
-    data: tempfile::TempDir,
-    workspace: tempfile::TempDir,
-    models: tempfile::TempDir,
+    Data: tempfile::TempDir,
+    Workspace: tempfile::TempDir,
+    Models: tempfile::TempDir,
 }
 impl Fixture {
-    fn new() -> Self {
-        let target = Path::new(env!("CARGO_TARGET_TMPDIR"));
-        let fixture = Self {
-            code: tempfile::tempdir().unwrap(),
-            data: tempfile::tempdir_in(target).unwrap(),
-            workspace: tempfile::tempdir_in(target).unwrap(),
-            models: tempfile::tempdir_in(target).unwrap(),
+    fn New() -> Self {
+        let Target = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        let Fixture = Self {
+            Code: tempfile::tempdir().unwrap(),
+            Data: tempfile::tempdir_in(Target).unwrap(),
+            Workspace: tempfile::tempdir_in(Target).unwrap(),
+            Models: tempfile::tempdir_in(Target).unwrap(),
         };
-        std::fs::write(fixture.code.path().join("worker.py"), PROBE).unwrap();
-        std::fs::write(fixture.data.path().join("armillarium.sqlite3"), "data").unwrap();
-        std::fs::write(fixture.workspace.path().join("notes.txt"), "notes\n").unwrap();
-        std::fs::write(fixture.models.path().join("weights"), "weights\n").unwrap();
-        fixture
+        std::fs::write(Fixture.Code.path().join("worker.py"), Probe).unwrap();
+        std::fs::write(Fixture.Data.path().join("armillarium.sqlite3"), "data").unwrap();
+        std::fs::write(Fixture.Workspace.path().join("notes.txt"), "notes\n").unwrap();
+        std::fs::write(Fixture.Models.path().join("weights"), "weights\n").unwrap();
+        Fixture
     }
-    fn sandbox(&self) -> WorkerSandbox {
+    fn Sandbox(&self) -> WorkerSandbox {
         WorkerSandbox {
-            launcher: pinned("/usr/bin/bwrap"),
-            protected: vec![self.data.path().into(), self.workspace.path().into()],
+            Launcher: Pinned("/usr/bin/bwrap"),
+            Protected: vec![self.Data.path().into(), self.Workspace.path().into()],
         }
     }
-    fn config(&self, effect: SideEffect, isolation: WorkerIsolation) -> WorkerConfig {
-        let capability = json!({
-            "id":"laboratory.probe","version":"1","inputSchema":{"type":"object"},
-            "outputSchema":{"type":"object"},"parametersSchema":{"type":"object"},
-            "streaming":false,"sideEffect":effect,"revision":1
+    fn Config(&self, Effect: SideEffect, Isolation: WorkerIsolation) -> WorkerConfig {
+        let Capability = json!({
+            "Id":"Laboratory.Probe","Version":"1","InputSchema":{"type":"object"},
+            "OutputSchema":{"type":"object"},"ParametersSchema":{"type":"object"},
+            "Streaming":false,"SideEffect":Effect,"Revision":1
         });
-        let manifest = serde_json::to_vec(&capability).unwrap();
-        std::fs::write(self.code.path().join("capability.json"), &manifest).unwrap();
+        let Manifest = serde_json::to_vec(&Capability).unwrap();
+        std::fs::write(self.Code.path().join("capability.json"), &Manifest).unwrap();
         WorkerConfig {
-            id: "probe".into(),
-            program: "/usr/bin/python3".into(),
-            arguments: vec!["-u".into(), "worker.py".into()],
-            directory: self.code.path().into(),
-            timeoutSeconds: 20,
-            description: "Probe".into(),
-            capability: serde_json::from_value(capability).unwrap(),
-            artifactMediaType: None,
-            files: [
-                ("worker.py".to_string(), digest(PROBE.as_bytes())),
-                ("capability.json".to_string(), digest(&manifest)),
+            Id: "Probe".into(),
+            Program: "/usr/bin/python3".into(),
+            Arguments: vec!["-u".into(), "worker.py".into()],
+            Directory: self.Code.path().into(),
+            TimeoutSeconds: 20,
+            Description: "Probe".into(),
+            Capability: serde_json::from_value(Capability).unwrap(),
+            ArtifactMediaType: None,
+            Files: [
+                ("worker.py".to_string(), Digest(Probe.as_bytes())),
+                ("capability.json".to_string(), Digest(&Manifest)),
             ]
             .into(),
-            isolation,
+            Isolation,
         }
     }
-    fn workers(&self, effect: SideEffect, isolation: WorkerIsolation) -> Result<Workers> {
-        Workers::new(vec![self.config(effect, isolation)], Some(self.sandbox()))
+    fn Workers(&self, Effect: SideEffect, Isolation: WorkerIsolation) -> Result<Workers> {
+        Workers::New(vec![self.Config(Effect, Isolation)], Some(self.Sandbox()))
     }
-    async fn probe(&self, workers: &Workers, workspace: &Workspace, ops: Value) -> Value {
-        let result = workers
-            .invoke(
-                &context(),
-                workspace,
+    async fn Probe(&self, Workers: &Workers, Workspace: &Workspace, Ops: Value) -> Value {
+        let Result = Workers
+            .Invoke(
+                &Context(),
+                Workspace,
                 &ToolCall {
-                    id: "probe".into(),
-                    name: "laboratory.probe".into(),
-                    arguments: json!({ "ops": ops }),
+                    Id: "Probe".into(),
+                    Name: "Laboratory.Probe".into(),
+                    Arguments: json!({ "ops": Ops }),
                 },
                 &Silent,
             )
             .await
             .unwrap();
-        result.content
+        Result.Content
     }
-    fn workspace(&self) -> Workspace {
-        Workspace::open(self.workspace.path()).unwrap()
+    fn Workspace(&self) -> Workspace {
+        Workspace::Open(self.Workspace.path()).unwrap()
     }
 }
 
-fn sandbox(
-    network: bool,
-    workspace: WorkspaceAccess,
-    readOnly: Vec<PathBuf>,
-    devices: Vec<PathBuf>,
+fn Sandbox(
+    Network: bool,
+    Workspace: WorkspaceAccess,
+    ReadOnly: Vec<PathBuf>,
+    Devices: Vec<PathBuf>,
 ) -> WorkerIsolation {
     WorkerIsolation::Sandbox {
-        network,
-        workspace,
-        readOnly,
-        devices,
+        Network,
+        Workspace,
+        ReadOnly,
+        Devices,
     }
 }
 
-fn context() -> SessionContext {
-    SessionContext{worktreeId: None,modelTools: Default::default(), gatewaySelection: None,modelControls: None,
-sessionId:"s".into(),runId:"r".into(),workspaceId:"work".into(),control:Arc::new(Control::default()),snapshot:serde_json::from_value(json!({
-        "recipe":{"id":"recipe","revision":1,"modelBinding":{"id":"model","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":3,"maxOutputTokens":1024,"timeoutSeconds":10}},
-        "binding":{"id":"model","revision":1,"instance":{"id":"instance","revision":1},"providerModel":"fixture","contextTokens":8192,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{}},
-        "instance":{"id":"instance","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{}},"prompts":{},"toolDefinitions":[]
+fn Context() -> SessionContext {
+    SessionContext{WorktreeId: None,ModelTools: Default::default(), GatewaySelection: None,ModelControls: None,
+SessionId:"s".into(),RunId:"r".into(),WorkspaceId:"work".into(),Control:Arc::new(Control::default()),Snapshot:serde_json::from_value(json!({
+        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
+        "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]
     })).unwrap()}
 }
 
-fn oks(content: &Value) -> Vec<bool> {
-    content["results"]
+fn Oks(Content: &Value) -> Vec<bool> {
+    Content["Results"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|result| result["ok"].as_bool().unwrap())
+        .map(|Result| Result["ok"].as_bool().unwrap())
         .collect()
 }
 
 #[tokio::test]
-async fn aSandboxedWorkerReachesOnlyWhatItIsGranted() {
-    let fixture = Fixture::new();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let home = std::env::var("HOME").unwrap();
-    let data = fixture.data.path().join("armillarium.sqlite3");
-    let workspaceFile = fixture.workspace.path().join("notes.txt");
-    let weights = fixture.models.path().join("weights");
-    let probes = json!([
-        {"op":"read","path":data},
-        {"op":"list","path":home},
-        {"op":"read","path":workspaceFile},
-        {"op":"read","path":"/workspace/notes.txt"},
-        {"op":"connect","port":port},
-        {"op":"read","path":weights},
-        {"op":"write","path":fixture.models.path().join("changed")},
-        {"op":"open","path":"/dev/fuse"},
-        {"op":"write","path":fixture.code.path().join("changed")},
-        {"op":"write","path":"/tmp/scratch"},
+async fn ASandboxedWorkerReachesOnlyWhatItIsGranted() {
+    let Fixture = Fixture::New();
+    let Listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let Port = Listener.local_addr().unwrap().port();
+    let Home = std::env::var("HOME").unwrap();
+    let Data = Fixture.Data.path().join("armillarium.sqlite3");
+    let WorkspaceFile = Fixture.Workspace.path().join("notes.txt");
+    let Weights = Fixture.Models.path().join("weights");
+    let Probes = json!([
+        {"op":"Read","Path":Data},
+        {"op":"List","Path":Home},
+        {"op":"Read","Path":WorkspaceFile},
+        {"op":"Read","Path":"/workspace/notes.txt"},
+        {"op":"connect","port":Port},
+        {"op":"Read","Path":Weights},
+        {"op":"write","Path":Fixture.Models.path().join("changed")},
+        {"op":"Open","Path":"/dev/fuse"},
+        {"op":"write","Path":Fixture.Code.path().join("changed")},
+        {"op":"write","Path":"/tmp/scratch"},
     ]);
 
     // Nothing granted: only the system, its own code and a private /tmp.
-    let bare = fixture
-        .workers(
+    let Bare = Fixture
+        .Workers(
             SideEffect::None,
-            sandbox(false, WorkspaceAccess::None, vec![], vec![]),
+            Sandbox(false, WorkspaceAccess::None, vec![], vec![]),
         )
         .unwrap();
-    let content = fixture
-        .probe(&bare, &fixture.workspace(), probes.clone())
+    let Content = Fixture
+        .Probe(&Bare, &Fixture.Workspace(), Probes.clone())
         .await;
     assert_eq!(
-        oks(&content),
+        Oks(&Content),
         [
             false, false, false, false, false, false, false, false, false, true
         ],
-        "{content}"
+        "{Content}"
     );
-    assert!(content["context"].get("workspace").is_none(), "{content}");
+    assert!(Content["Context"].get("Workspace").is_none(), "{Content}");
     // bubblewrap sets PWD for the working directory.
     assert_eq!(
-        content["environment"],
+        Content["Environment"],
         json!(["HOME", "LANG", "PATH", "PWD"])
     );
     assert_eq!(
-        content["cwd"],
-        json!(fixture.code.path().canonicalize().unwrap())
+        Content["Cwd"],
+        json!(Fixture.Code.path().canonicalize().unwrap())
     );
 
     // Network, a read-only model directory, a device and the workspace read-only.
-    let granted = fixture
-        .workers(
+    let Granted = Fixture
+        .Workers(
             SideEffect::None,
-            sandbox(
+            Sandbox(
                 true,
                 WorkspaceAccess::Read,
-                vec![fixture.models.path().into()],
+                vec![Fixture.Models.path().into()],
                 vec!["/dev/fuse".into()],
             ),
         )
         .unwrap();
-    let content = fixture
-        .probe(&granted, &fixture.workspace(), probes.clone())
+    let Content = Fixture
+        .Probe(&Granted, &Fixture.Workspace(), Probes.clone())
         .await;
     assert_eq!(
-        oks(&content),
+        Oks(&Content),
         [
             false, false, false, true, true, true, false, true, false, true
         ],
-        "{content}"
+        "{Content}"
     );
-    assert_eq!(content["context"]["workspace"], "/workspace");
-    let read = fixture
-        .probe(
-            &granted,
-            &fixture.workspace(),
-            json!([{"op":"write","path":"/workspace/new.txt"}]),
+    assert_eq!(Content["Context"]["Workspace"], "/workspace");
+    let Read = Fixture
+        .Probe(
+            &Granted,
+            &Fixture.Workspace(),
+            json!([{"op":"write","Path":"/workspace/new.txt"}]),
         )
         .await;
-    assert_eq!(oks(&read), [false]);
-    assert!(!fixture.workspace.path().join("new.txt").exists());
-    drop(listener);
+    assert_eq!(Oks(&Read), [false]);
+    assert!(!Fixture.Workspace.path().join("new.txt").exists());
+    drop(Listener);
 }
 
 #[tokio::test]
-async fn aWorkerGrantedWriteChangesTheDirectoryItIsGiven() {
-    let fixture = Fixture::new();
-    let workers = fixture
-        .workers(
+async fn AWorkerGrantedWriteChangesTheDirectoryItIsGiven() {
+    let Fixture = Fixture::New();
+    let Workers = Fixture
+        .Workers(
             SideEffect::Idempotent,
-            sandbox(false, WorkspaceAccess::Write, vec![], vec![]),
+            Sandbox(false, WorkspaceAccess::Write, vec![], vec![]),
         )
         .unwrap();
     // A worktree Session gives its worktree, not the base workspace.
-    let worktree = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
-    let content = fixture
-        .probe(
-            &workers,
-            &Workspace::open(worktree.path()).unwrap(),
-            json!([{"op":"write","path":"/workspace/out.txt"},{"op":"list","path":"/workspace"}]),
+    let Worktree = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let Content = Fixture
+        .Probe(
+            &Workers,
+            &Workspace::Open(Worktree.path()).unwrap(),
+            json!([{"op":"write","Path":"/workspace/out.txt"},{"op":"List","Path":"/workspace"}]),
         )
         .await;
-    assert_eq!(oks(&content), [true, true], "{content}");
-    assert_eq!(content["results"][1]["entries"], json!(["out.txt"]));
-    assert!(worktree.path().join("out.txt").exists());
-    assert!(!fixture.workspace.path().join("out.txt").exists());
+    assert_eq!(Oks(&Content), [true, true], "{Content}");
+    assert_eq!(Content["Results"][1]["Entries"], json!(["out.txt"]));
+    assert!(Worktree.path().join("out.txt").exists());
+    assert!(!Fixture.Workspace.path().join("out.txt").exists());
 }
 
 #[tokio::test]
-async fn processWorkersKeepTheHostsReachAndSaySo() {
-    let fixture = Fixture::new();
-    let workers = fixture
-        .workers(SideEffect::None, WorkerIsolation::Process {})
+async fn ProcessWorkersKeepTheHostsReachAndSaySo() {
+    let Fixture = Fixture::New();
+    let Workers = Fixture
+        .Workers(SideEffect::None, WorkerIsolation::Process {})
         .unwrap();
-    let data = fixture.data.path().join("armillarium.sqlite3");
-    let content = fixture
-        .probe(
-            &workers,
-            &fixture.workspace(),
-            json!([{"op":"read","path":data}]),
+    let Data = Fixture.Data.path().join("armillarium.sqlite3");
+    let Content = Fixture
+        .Probe(
+            &Workers,
+            &Fixture.Workspace(),
+            json!([{"op":"Read","Path":Data}]),
         )
         .await;
-    assert_eq!(oks(&content), [true]);
-    assert!(content["context"].get("workspace").is_none());
+    assert_eq!(Oks(&Content), [true]);
+    assert!(Content["Context"].get("Workspace").is_none());
     assert_eq!(
-        workers.describe()[0].attributes.isolation,
+        Workers.Describe()[0].Attributes.Isolation,
         Some(ToolIsolation::Process)
     );
-    let sandboxed = fixture
-        .workers(
+    let Sandboxed = Fixture
+        .Workers(
             SideEffect::None,
-            sandbox(false, WorkspaceAccess::None, vec![], vec![]),
+            Sandbox(false, WorkspaceAccess::None, vec![], vec![]),
         )
         .unwrap();
     assert_eq!(
-        sandboxed.describe()[0].attributes.isolation,
+        Sandboxed.Describe()[0].Attributes.Isolation,
         Some(ToolIsolation::Sandbox)
     );
     // Isolation is part of the pinned implementation.
     assert_ne!(
-        workers.describe()[0].implementationDigest,
-        sandboxed.describe()[0].implementationDigest
+        Workers.Describe()[0].ImplementationDigest,
+        Sandboxed.Describe()[0].ImplementationDigest
     );
 }
 
 #[test]
-fn theHostRefusesWorkerConfigurationsThatWouldExposeItsDataOrCannotRun() {
-    let fixture = Fixture::new();
-    let refused = |config: WorkerConfig, sandbox: Option<WorkerSandbox>| {
-        let fault = Workers::new(vec![config], sandbox).err().unwrap();
-        assert_eq!(fault.code, "worker.config", "{}", fault.message);
-        fault.params["field"].as_str().unwrap().to_string()
+fn TheHostRefusesWorkerConfigurationsThatWouldExposeItsDataOrCannotRun() {
+    let Fixture = Fixture::New();
+    let Refused = |Config: WorkerConfig, Sandbox: Option<WorkerSandbox>| {
+        let Fault = Workers::New(vec![Config], Sandbox).err().unwrap();
+        assert_eq!(Fault.Code, "Worker.Config", "{}", Fault.Message);
+        Fault.Params["field"].as_str().unwrap().to_string()
     };
-    let none = || sandbox(false, WorkspaceAccess::None, vec![], vec![]);
+    let Empty = || Sandbox(false, WorkspaceAccess::None, vec![], vec![]);
     // Without execution there is no pinned launcher.
     assert_eq!(
-        refused(fixture.config(SideEffect::None, none()), None),
+        Refused(Fixture.Config(SideEffect::None, Empty()), None),
         "isolation"
     );
     // Read-only paths containing, or inside, the Host's data or a workspace.
-    for path in [
-        fixture.data.path().parent().unwrap().to_path_buf(),
-        fixture.data.path().into(),
-        fixture.workspace.path().join("."),
+    for Path in [
+        Fixture.Data.path().parent().unwrap().to_path_buf(),
+        Fixture.Data.path().into(),
+        Fixture.Workspace.path().join("."),
     ] {
-        let isolation = sandbox(false, WorkspaceAccess::None, vec![path], vec![]);
+        let Isolation = Sandbox(false, WorkspaceAccess::None, vec![Path], vec![]);
         assert_eq!(
-            refused(
-                fixture.config(SideEffect::None, isolation),
-                Some(fixture.sandbox())
+            Refused(
+                Fixture.Config(SideEffect::None, Isolation),
+                Some(Fixture.Sandbox())
             ),
-            "isolation.readOnly"
+            "Isolation.ReadOnly"
         );
     }
     // A worker directory inside a workspace.
-    let mut inside = fixture.config(SideEffect::None, none());
-    inside.directory = fixture.workspace.path().into();
-    inside.files = [("notes.txt".to_string(), digest(b"notes\n"))].into();
-    assert_eq!(refused(inside, Some(fixture.sandbox())), "directory");
+    let mut Inside = Fixture.Config(SideEffect::None, Empty());
+    Inside.Directory = Fixture.Workspace.path().into();
+    Inside.Files = [("notes.txt".to_string(), Digest(b"notes\n"))].into();
+    assert_eq!(Refused(Inside, Some(Fixture.Sandbox())), "directory");
     // Devices must be character devices under /dev.
-    for device in ["/etc/hostname", "/dev/shm"] {
-        let isolation = sandbox(false, WorkspaceAccess::None, vec![], vec![device.into()]);
+    for Device in ["/etc/hostname", "/dev/shm"] {
+        let Isolation = Sandbox(false, WorkspaceAccess::None, vec![], vec![Device.into()]);
         assert_eq!(
-            refused(
-                fixture.config(SideEffect::None, isolation),
-                Some(fixture.sandbox())
+            Refused(
+                Fixture.Config(SideEffect::None, Isolation),
+                Some(Fixture.Sandbox())
             ),
-            "isolation.devices"
+            "Isolation.Devices"
         );
     }
     // A program the sandbox cannot see.
-    let mut hidden = fixture.config(SideEffect::None, none());
-    let program = fixture.models.path().join("python");
-    std::fs::copy("/usr/bin/python3", &program).unwrap();
-    hidden.program = program;
-    assert_eq!(refused(hidden, Some(fixture.sandbox())), "program");
+    let mut Hidden = Fixture.Config(SideEffect::None, Empty());
+    let Program = Fixture.Models.path().join("python");
+    std::fs::copy("/usr/bin/python3", &Program).unwrap();
+    Hidden.Program = Program;
+    assert_eq!(Refused(Hidden, Some(Fixture.Sandbox())), "program");
     // Writing to the workspace needs a capability with a side effect.
-    let write = sandbox(false, WorkspaceAccess::Write, vec![], vec![]);
+    let Write = Sandbox(false, WorkspaceAccess::Write, vec![], vec![]);
     assert_eq!(
-        refused(
-            fixture.config(SideEffect::None, write),
-            Some(fixture.sandbox())
+        Refused(
+            Fixture.Config(SideEffect::None, Write),
+            Some(Fixture.Sandbox())
         ),
-        "isolation.workspace"
+        "Isolation.Workspace"
     );
     // Isolation must be stated.
-    let mut stated = serde_json::to_value(fixture.config(SideEffect::None, none())).unwrap();
-    stated.as_object_mut().unwrap().remove("isolation");
-    assert!(serde_json::from_value::<WorkerConfig>(stated.clone()).is_err());
-    stated["isolation"] = json!({"kind":"sandbox","network":true,"readOnly":[],"extra":1});
-    assert!(serde_json::from_value::<WorkerConfig>(stated).is_err());
+    let mut Stated = serde_json::to_value(Fixture.Config(SideEffect::None, Empty())).unwrap();
+    Stated.as_object_mut().unwrap().remove("Isolation");
+    assert!(serde_json::from_value::<WorkerConfig>(Stated.clone()).is_err());
+    Stated["Isolation"] = json!({"Kind":"Sandbox","Network":true,"ReadOnly":[],"extra":1});
+    assert!(serde_json::from_value::<WorkerConfig>(Stated).is_err());
 }

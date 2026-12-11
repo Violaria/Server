@@ -3,7 +3,7 @@
 compile_error!(
     "The embedded index requires panic=unwind to isolate corrupt-index decoder failures"
 );
-use ArmillaryCore::{Fault, Result, digest, MemoryIndexContracts::*};
+use ArmillaryCore::{Digest, Fault, MemoryIndexContracts::*, Result};
 use ArmillaryProtocol::MemoryChunkRef;
 use arrow_array::{
     Array, FixedSizeListArray, Float32Array, RecordBatch, RecordBatchIterator, StringArray,
@@ -31,143 +31,143 @@ mod Chunker;
 pub use Chunker::StructureChunker;
 
 /// The embedded storage engine and format this crate is built against.
-pub const ENGINE: &str = "lancedb@0.41.0/lance@14.0.2";
+pub const Engine: &str = "lancedb@0.41.0/lance@14.0.2";
 /// The full-text analysis every table of this engine is created with.
-pub const TOKENIZER: &str = "icu/split@14.0.2/lower/no-stem/no-stop/no-fold";
+pub const Tokenizer: &str = "icu/split@14.0.2/lower/no-stem/no-stop/no-fold";
 /// The distance every vector column of this engine is searched with.
-pub const METRIC: &str = "cosine";
+pub const Metric: &str = "Cosine";
 
-fn identity() -> EngineIdentity {
+fn Identity() -> EngineIdentity {
     EngineIdentity {
-        engine: ENGINE.into(),
-        tokenizer: TOKENIZER.into(),
-        metric: METRIC.into(),
+        Engine: Engine.into(),
+        Tokenizer: Tokenizer.into(),
+        Metric: Metric.into(),
     }
 }
-fn tableName(target: &IndexTarget) -> String {
-    target.tableName(&identity())
+fn TableName(Target: &IndexTarget) -> String {
+    Target.TableName(&Identity())
 }
 
 pub struct EmbeddedIndex {
-    database: Connection,
+    Database: Connection,
     /// Handles of frozen versions, keyed by table name and version. A table
     /// name digests the space, generation and specification, and a version
     /// never changes, so an entry stays valid until its table is removed.
-    frozen: Mutex<HashMap<(String, u64), Table>>,
+    Frozen: Mutex<HashMap<(String, u64), Table>>,
 }
 /// Fragments a table may accumulate before they are merged into one.
-const FRAGMENTS: usize = 16;
+const FragmentCount: usize = 16;
 /// Minutes a version that no longer serves queries stays on disk, which is
 /// longer than any query that still reads it.
-const VERSION_MINUTES: i64 = 60;
+const VersionMinutes: i64 = 60;
 /// Rows one deletion names.
-const DELETION_ROWS: usize = 500;
-fn failure(error: impl std::fmt::Display) -> Fault {
-    Fault::new("memory.indexStorage", error.to_string())
+const DeletionRows: usize = 500;
+fn Failure(Error: impl std::fmt::Display) -> Fault {
+    Fault::New("Memory.IndexStorage", Error.to_string())
 }
 impl EmbeddedIndex {
     /// A filesystem directory only. Neither connection URIs nor engine credentials
     /// are accepted from recipes, filters or network requests.
-    pub async fn open(root: &Path) -> Result<Self> {
-        tokio::fs::create_dir_all(root).await.map_err(failure)?;
-        let root = tokio::fs::canonicalize(root).await.map_err(failure)?;
-        let uri = root
+    pub async fn Open(Root: &Path) -> Result<Self> {
+        tokio::fs::create_dir_all(Root).await.map_err(Failure)?;
+        let Root = tokio::fs::canonicalize(Root).await.map_err(Failure)?;
+        let Uri = Root
             .to_str()
-            .ok_or_else(|| invalid("Index directory is not UTF-8"))?;
-        let database = lancedb::connect(uri).execute().await.map_err(failure)?;
+            .ok_or_else(|| Invalid("Index directory is not UTF-8"))?;
+        let Database = lancedb::connect(Uri).execute().await.map_err(Failure)?;
         Ok(Self {
-            database,
-            frozen: Mutex::new(HashMap::new()),
+            Database,
+            Frozen: Mutex::new(HashMap::new()),
         })
     }
     /// The handle queries use for a frozen snapshot, opened from storage once.
-    async fn frozen(&self, snapshot: &IndexSnapshot) -> Result<Table> {
-        snapshot.target.validate()?;
-        let key = (tableName(&snapshot.target), snapshot.version);
-        if let Some(table) = self.frozen.lock().await.get(&key) {
-            return Ok(table.clone());
+    async fn Frozen(&self, Snapshot: &IndexSnapshot) -> Result<Table> {
+        Snapshot.Target.Validate()?;
+        let Key = (TableName(&Snapshot.Target), Snapshot.Version);
+        if let Some(Table) = self.Frozen.lock().await.get(&Key) {
+            return Ok(Table.clone());
         }
-        self.reopen(snapshot).await
+        self.Reopen(Snapshot).await
     }
     /// Reads the frozen version from storage and makes it the handle queries
     /// use, so verification always inspects what is persisted.
-    async fn reopen(&self, snapshot: &IndexSnapshot) -> Result<Table> {
-        let table = self.table(&snapshot.target, Some(snapshot.version)).await?;
-        let name = tableName(&snapshot.target);
-        let mut frozen = self.frozen.lock().await;
+    async fn Reopen(&self, Snapshot: &IndexSnapshot) -> Result<Table> {
+        let Table = self.Table(&Snapshot.Target, Some(Snapshot.Version)).await?;
+        let Name = TableName(&Snapshot.Target);
+        let mut Frozen = self.Frozen.lock().await;
         // A lineage gains a version with every generation; only the newest
         // versions are worth keeping open.
-        frozen.retain(|(table, version), _| {
-            *table != name || version.saturating_add(8) > snapshot.version
+        Frozen.retain(|(Table, Version), _| {
+            *Table != Name || Version.saturating_add(8) > Snapshot.Version
         });
-        frozen.insert((name, snapshot.version), table.clone());
-        drop(frozen);
-        Ok(table)
+        Frozen.insert((Name, Snapshot.Version), Table.clone());
+        drop(Frozen);
+        Ok(Table)
     }
-    async fn table(&self, target: &IndexTarget, version: Option<u64>) -> Result<Table> {
-        target.validate()?;
-        let mut open = self.database.open_table(tableName(target));
-        if let Some(version) = version {
-            open = open.version(version);
+    async fn Table(&self, Target: &IndexTarget, Version: Option<u64>) -> Result<Table> {
+        Target.Validate()?;
+        let mut Open = self.Database.open_table(TableName(Target));
+        if let Some(Version) = Version {
+            Open = Open.version(Version);
         }
-        let table = open.execute().await.map_err(failure)?;
-        if table.schema().await.map_err(failure)?.as_ref() != schema(target).as_ref() {
-            return Err(invalid(
+        let Table = Open.execute().await.map_err(Failure)?;
+        if Table.schema().await.map_err(Failure)?.as_ref() != Schema(Target).as_ref() {
+            return Err(Invalid(
                 "Persisted index schema differs from generation specification",
             ));
         }
-        Ok(table)
+        Ok(Table)
     }
 }
 /// Column names of an index table. A mixed-case column is quoted with
 /// backticks wherever it appears in a filter expression.
-const ROW_DIGEST: &str = "rowDigest";
-const SOURCE_ID: &str = "sourceId";
-fn schema(target: &IndexTarget) -> Arc<Schema> {
-    let mut fields = [
+const RowDigest: &str = "rowDigest";
+const SourceIdColumn: &str = "sourceId";
+fn Schema(Target: &IndexTarget) -> Arc<Schema> {
+    let mut Fields = [
         "id",
-        ROW_DIGEST,
-        SOURCE_ID,
+        RowDigest,
+        SourceIdColumn,
         "kind",
         "actor",
         "reference",
         "text",
     ]
-    .map(|name| Field::new(name, DataType::Utf8, false))
+    .map(|Name| Field::new(Name, DataType::Utf8, false))
     .to_vec();
-    if let Some(embedding) = &target.spec.embedding {
-        fields.push(Field::new(
+    if let Some(Embedding) = &Target.Spec.Embedding {
+        Fields.push(Field::new(
             "vector",
             DataType::FixedSizeList(
                 Arc::new(Field::new("item", DataType::Float32, true)),
-                embedding.dimensions as i32,
+                Embedding.Dimensions as i32,
             ),
             false,
         ));
     }
     Arc::new(Schema::new_with_metadata(
-        fields,
+        Fields,
         HashMap::from([
             (
                 "armillary.spec".into(),
-                target.spec.fingerprint(&identity()),
+                Target.Spec.Fingerprint(&Identity()),
             ),
-            ("armillary.generation".into(), target.lineage().to_owned()),
+            ("armillary.generation".into(), Target.Lineage().to_owned()),
             (
                 "armillary.space".into(),
-                ArmillaryCore::StableJson::toString(&target.space).expect("space identity"),
+                ArmillaryCore::StableJson::ToString(&Target.Space).expect("space identity"),
             ),
         ]),
     ))
 }
-fn textColumn<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a StringArray> {
-    batch
-        .column_by_name(name)
-        .and_then(|column| column.as_any().downcast_ref())
-        .ok_or_else(|| invalid(format!("Missing or incompatible index column: {name}")))
+fn TextColumn<'a>(Batch: &'a RecordBatch, Name: &str) -> Result<&'a StringArray> {
+    Batch
+        .column_by_name(Name)
+        .and_then(|Column| Column.as_any().downcast_ref())
+        .ok_or_else(|| Invalid(format!("Missing or incompatible index column: {Name}")))
 }
-fn enumName(value: &impl serde::Serialize) -> String {
-    serde_json::to_value(value)
+fn EnumName(Value: &impl serde::Serialize) -> String {
+    serde_json::to_value(Value)
         .expect("enum")
         .as_str()
         .expect("enum string")
@@ -175,92 +175,91 @@ fn enumName(value: &impl serde::Serialize) -> String {
 }
 // Values are SQL literals, never identifiers or raw expressions. Public filters
 // are typed and bounded, and every generation physically belongs to one space.
-fn literal(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
+fn Literal(Value: &str) -> String {
+    format!("'{}'", Value.replace('\'', "''"))
 }
-fn predicate(filter: &CandidateFilter) -> String {
-    let mut parts = vec!["true".to_owned()];
-    if !filter.sourceIds.is_empty() {
-        parts.push(format!(
-            "`{SOURCE_ID}` IN ({})",
-            filter
-                .sourceIds
+fn Predicate(Filter: &CandidateFilter) -> String {
+    let mut Parts = vec!["true".to_owned()];
+    if !Filter.SourceIds.is_empty() {
+        Parts.push(format!(
+            "`{SourceIdColumn}` IN ({})",
+            Filter
+                .SourceIds
                 .iter()
-                .map(|sourceId| literal(sourceId))
+                .map(|SourceId| Literal(SourceId))
                 .collect::<Vec<_>>()
                 .join(",")
         ));
     }
-    if let Some(kind) = &filter.kind {
-        parts.push(format!("kind = {}", literal(&enumName(kind))));
+    if let Some(Kind) = &Filter.Kind {
+        Parts.push(format!("kind = {}", Literal(&EnumName(Kind))));
     }
-    if let Some(actor) = &filter.actor {
-        parts.push(format!("actor = {}", literal(&enumName(actor))));
+    if let Some(Actor) = &Filter.Actor {
+        Parts.push(format!("actor = {}", Literal(&EnumName(Actor))));
     }
-    parts.join(" AND ")
+    Parts.join(" AND ")
 }
 
 impl EmbeddedIndex {
-    async fn createInner(&self, target: &IndexTarget) -> Result<()> {
-        target.validate()?;
+    async fn CreateInner(&self, Target: &IndexTarget) -> Result<()> {
+        Target.Validate()?;
         match self
-            .database
-            .create_empty_table(tableName(target), schema(target))
+            .Database
+            .create_empty_table(TableName(Target), Schema(Target))
             .execute()
             .await
         {
             Ok(_) | Err(lancedb::Error::TableAlreadyExists { .. }) => {
-                self.table(target, None).await?;
+                self.Table(Target, None).await?;
                 Ok(())
             }
-            Err(error) => Err(failure(error)),
+            Err(Error) => Err(Failure(Error)),
         }
     }
-    async fn upsertInner(&self, target: &IndexTarget, rows: &[IndexRow]) -> Result<()> {
-        target.validate()?;
-        if rows.is_empty() || rows.len() > ArmillaryCore::Limits::MEMORY_INDEX_BATCH_ROWS {
-            return Err(invalid(format!(
+    async fn UpsertInner(&self, Target: &IndexTarget, Rows: &[IndexRow]) -> Result<()> {
+        Target.Validate()?;
+        if Rows.is_empty() || Rows.len() > ArmillaryCore::Limits::MemoryIndexBatchRows {
+            return Err(Invalid(format!(
                 "Index batch must contain 1 to {} chunks",
-                ArmillaryCore::Limits::MEMORY_INDEX_BATCH_ROWS
+                ArmillaryCore::Limits::MemoryIndexBatchRows
             )));
         }
-        let mut ids = HashSet::new();
-        let mut bytes = 0;
-        for row in rows {
-            row.validate(target)?;
-            bytes += ArmillaryCore::StableJson::toVec(row)
-                .map_err(invalid)?
+        let mut Ids = HashSet::new();
+        let mut Bytes = 0;
+        for Row in Rows {
+            Row.Validate(Target)?;
+            Bytes += ArmillaryCore::StableJson::ToVec(Row)
+                .map_err(Invalid)?
                 .len();
-            if bytes > ArmillaryCore::Limits::MEMORY_INDEX_BATCH_BYTES || !ids.insert(&row.chunk.id)
-            {
-                return Err(invalid(
+            if Bytes > ArmillaryCore::Limits::MemoryIndexBatchBytes || !Ids.insert(&Row.Chunk.Id) {
+                return Err(Invalid(
                     "Index batch exceeds byte bound or contains duplicate chunk identities",
                 ));
             }
         }
-        let schema = schema(target);
-        let values: [Vec<String>; 7] = [
-            rows.iter().map(|row| row.chunk.id.clone()).collect(),
-            rows.iter().map(IndexRow::digest).collect(),
-            rows.iter()
-                .map(|row| row.chunk.source.sourceId.clone())
+        let Schema = Schema(Target);
+        let Values: [Vec<String>; 7] = [
+            Rows.iter().map(|Row| Row.Chunk.Id.clone()).collect(),
+            Rows.iter().map(IndexRow::Digest).collect(),
+            Rows.iter()
+                .map(|Row| Row.Chunk.Source.SourceId.clone())
                 .collect(),
-            rows.iter().map(|row| enumName(&row.kind)).collect(),
-            rows.iter().map(|row| enumName(&row.actor)).collect(),
-            rows.iter()
-                .map(|row| ArmillaryCore::StableJson::toString(&row.chunk).expect("reference"))
+            Rows.iter().map(|Row| EnumName(&Row.Kind)).collect(),
+            Rows.iter().map(|Row| EnumName(&Row.Actor)).collect(),
+            Rows.iter()
+                .map(|Row| ArmillaryCore::StableJson::ToString(&Row.Chunk).expect("reference"))
                 .collect(),
-            rows.iter().map(IndexRow::searchText).collect(),
+            Rows.iter().map(IndexRow::SearchText).collect(),
         ];
-        let mut columns: Vec<Arc<dyn Array>> = values
+        let mut Columns: Vec<Arc<dyn Array>> = Values
             .into_iter()
-            .map(|values| Arc::new(StringArray::from(values)) as Arc<dyn Array>)
+            .map(|Values| Arc::new(StringArray::from(Values)) as Arc<dyn Array>)
             .collect();
-        if let Some(embedding) = &target.spec.embedding {
-            let vectors = FixedSizeListArray::from_iter_primitive::<Float32Type, _, _>(
-                rows.iter().map(|row| {
+        if let Some(Embedding) = &Target.Spec.Embedding {
+            let Vectors = FixedSizeListArray::from_iter_primitive::<Float32Type, _, _>(
+                Rows.iter().map(|Row| {
                     Some(
-                        row.vector
+                        Row.Vector
                             .as_ref()
                             .expect("validated vector")
                             .iter()
@@ -268,61 +267,61 @@ impl EmbeddedIndex {
                             .map(Some),
                     )
                 }),
-                embedding.dimensions as i32,
+                Embedding.Dimensions as i32,
             );
-            columns.push(Arc::new(vectors));
+            Columns.push(Arc::new(Vectors));
         }
-        let batch = RecordBatch::try_new(schema.clone(), columns).map_err(failure)?;
-        let reader = RecordBatchIterator::new(vec![Ok(batch)], schema);
-        let table = self.table(target, None).await?;
-        let mut merge = table.merge_insert(&["id"]);
-        merge
+        let Batch = RecordBatch::try_new(Schema.clone(), Columns).map_err(Failure)?;
+        let Reader = RecordBatchIterator::new(vec![Ok(Batch)], Schema);
+        let Table = self.Table(Target, None).await?;
+        let mut Merge = Table.merge_insert(&["id"]);
+        Merge
             .when_matched_update_all(None)
             .when_not_matched_insert_all();
-        merge.execute(Box::new(reader)).await.map_err(failure)?;
+        Merge.execute(Box::new(Reader)).await.map_err(Failure)?;
         Ok(())
     }
     /// The rows stored under the target's table, as chunk IDs and row digests.
-    async fn rows(table: &Table, limit: usize) -> Result<BTreeMap<String, String>> {
-        let mut stream = table
+    async fn Rows(Table: &Table, Limit: usize) -> Result<BTreeMap<String, String>> {
+        let mut Stream = Table
             .query()
-            .select(Select::Columns(vec!["id".into(), ROW_DIGEST.into()]))
+            .select(Select::Columns(vec!["id".into(), RowDigest.into()]))
             .execute()
             .await
-            .map_err(failure)?;
-        let mut rows = BTreeMap::new();
-        while let Some(batch) = stream.try_next().await.map_err(failure)? {
-            let ids = textColumn(&batch, "id")?;
-            let hashes = textColumn(&batch, ROW_DIGEST)?;
-            for index in 0..batch.num_rows() {
-                if rows.len() >= limit
-                    || ids.is_null(index)
-                    || hashes.is_null(index)
-                    || !isDigest(ids.value(index))
-                    || !isDigest(hashes.value(index))
-                    || rows
-                        .insert(ids.value(index).to_owned(), hashes.value(index).to_owned())
+            .map_err(Failure)?;
+        let mut Rows = BTreeMap::new();
+        while let Some(Batch) = Stream.try_next().await.map_err(Failure)? {
+            let Ids = TextColumn(&Batch, "id")?;
+            let Hashes = TextColumn(&Batch, RowDigest)?;
+            for Index in 0..Batch.num_rows() {
+                if Rows.len() >= Limit
+                    || Ids.is_null(Index)
+                    || Hashes.is_null(Index)
+                    || !IsDigest(Ids.value(Index))
+                    || !IsDigest(Hashes.value(Index))
+                    || Rows
+                        .insert(Ids.value(Index).to_owned(), Hashes.value(Index).to_owned())
                         .is_some()
                 {
-                    return Err(invalid("Persisted index manifest is invalid"));
+                    return Err(Invalid("Persisted index manifest is invalid"));
                 }
             }
         }
-        Ok(rows)
+        Ok(Rows)
     }
     /// The rows a lineage holds, as pairs of chunk ID and row digest; none when
     /// it holds no index yet.
-    pub async fn stored(&self, target: &IndexTarget) -> Result<Vec<(String, String)>> {
-        guarded(async {
-            target.validate()?;
-            match self.database.open_table(tableName(target)).execute().await {
+    pub async fn Stored(&self, Target: &IndexTarget) -> Result<Vec<(String, String)>> {
+        Guarded(async {
+            Target.Validate()?;
+            match self.Database.open_table(TableName(Target)).execute().await {
                 Err(lancedb::Error::TableNotFound { .. }) => return Ok(vec![]),
-                Err(error) => return Err(failure(error)),
+                Err(Error) => return Err(Failure(Error)),
                 Ok(_) => {}
             }
-            let table = self.table(target, None).await?;
+            let Table = self.Table(Target, None).await?;
             Ok(
-                Self::rows(&table, 2 * ArmillaryCore::Limits::MEMORY_INDEX_ROWS)
+                Self::Rows(&Table, 2 * ArmillaryCore::Limits::MemoryIndexRows)
                     .await?
                     .into_iter()
                     .collect(),
@@ -331,124 +330,124 @@ impl EmbeddedIndex {
         .await
     }
     /// Removes every index except those of `targets`.
-    pub async fn retain(&self, targets: &[IndexTarget]) -> Result<()> {
-        guarded(async {
-            let kept: HashSet<String> = targets.iter().map(tableName).collect();
-            let names = self
-                .database
+    pub async fn Retain(&self, Targets: &[IndexTarget]) -> Result<()> {
+        Guarded(async {
+            let Kept: HashSet<String> = Targets.iter().map(TableName).collect();
+            let Names = self
+                .Database
                 .table_names()
                 .execute()
                 .await
-                .map_err(failure)?;
-            for name in names.into_iter().filter(|name| !kept.contains(name)) {
-                self.frozen
+                .map_err(Failure)?;
+            for Name in Names.into_iter().filter(|Name| !Kept.contains(Name)) {
+                self.Frozen
                     .lock()
                     .await
-                    .retain(|(table, _), _| *table != name);
-                self.database
-                    .drop_table(&name, &[])
+                    .retain(|(Table, _), _| *Table != Name);
+                self.Database
+                    .drop_table(&Name, &[])
                     .await
-                    .map_err(failure)?;
+                    .map_err(Failure)?;
             }
             Ok(())
         })
         .await
     }
-    async fn reconcileInner(
+    async fn ReconcileInner(
         &self,
-        target: &IndexTarget,
-        expected: &[(String, String)],
+        Target: &IndexTarget,
+        Expected: &[(String, String)],
     ) -> Result<Vec<String>> {
-        let table = self.table(target, None).await?;
+        let Table = self.Table(Target, None).await?;
         // The newest version stays, whatever its age: the published one.
-        table
+        Table
             .optimize(OptimizeAction::Prune {
-                older_than: Some(Duration::minutes(VERSION_MINUTES)),
+                older_than: Some(Duration::minutes(VersionMinutes)),
                 delete_unverified: None,
                 error_if_tagged_old_versions: None,
             })
             .await
-            .map_err(failure)?;
-        let expected: HashMap<&str, &str> = expected
+            .map_err(Failure)?;
+        let Expected: HashMap<&str, &str> = Expected
             .iter()
-            .map(|(id, hash)| (id.as_str(), hash.as_str()))
+            .map(|(Id, Hash)| (Id.as_str(), Hash.as_str()))
             .collect();
         // A crash can leave rows of an unfinished generation beside the
         // published ones, so the table may hold more than one generation may.
-        let stored = Self::rows(&table, 2 * ArmillaryCore::Limits::MEMORY_INDEX_ROWS).await?;
-        let (kept, stale): (Vec<_>, Vec<_>) = stored
+        let Stored = Self::Rows(&Table, 2 * ArmillaryCore::Limits::MemoryIndexRows).await?;
+        let (Kept, Stale): (Vec<_>, Vec<_>) = Stored
             .into_iter()
-            .partition(|(id, hash)| expected.get(id.as_str()) == Some(&hash.as_str()));
-        for chunk in stale.chunks(DELETION_ROWS) {
-            let ids = chunk
+            .partition(|(Id, Hash)| Expected.get(Id.as_str()) == Some(&Hash.as_str()));
+        for Chunk in Stale.chunks(DeletionRows) {
+            let Ids = Chunk
                 .iter()
-                .map(|(id, _)| literal(id))
+                .map(|(Id, _)| Literal(Id))
                 .collect::<Vec<_>>()
                 .join(",");
-            table
-                .delete(format!("id IN ({ids})").as_str())
+            Table
+                .delete(format!("id IN ({Ids})").as_str())
                 .await
-                .map_err(failure)?;
+                .map_err(Failure)?;
         }
-        Ok(kept.into_iter().map(|(id, _)| id).collect())
+        Ok(Kept.into_iter().map(|(Id, _)| Id).collect())
     }
-    async fn snapshotInner(
+    async fn SnapshotInner(
         &self,
-        target: &IndexTarget,
-        expected: &[(String, String)],
+        Target: &IndexTarget,
+        Expected: &[(String, String)],
     ) -> Result<IndexSnapshot> {
-        if expected.len() > ArmillaryCore::Limits::MEMORY_INDEX_ROWS
-            || expected
+        if Expected.len() > ArmillaryCore::Limits::MemoryIndexRows
+            || Expected
                 .iter()
-                .any(|(id, hash)| !isDigest(id) || !isDigest(hash))
+                .any(|(Id, Hash)| !IsDigest(Id) || !IsDigest(Hash))
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "Index manifest exceeds row bounds or has invalid hashes",
             ));
         }
-        let expectedMap: BTreeMap<_, _> = expected.iter().cloned().collect();
-        if expectedMap.len() != expected.len() {
-            return Err(invalid("Duplicate manifest chunk identity"));
+        let ExpectedMap: BTreeMap<_, _> = Expected.iter().cloned().collect();
+        if ExpectedMap.len() != Expected.len() {
+            return Err(Invalid("Duplicate manifest chunk identity"));
         }
-        let table = self.table(target, None).await?;
-        if table.count_rows(None).await.map_err(failure)? != expected.len() {
-            return Err(invalid(
+        let Table = self.Table(Target, None).await?;
+        if Table.count_rows(None).await.map_err(Failure)? != Expected.len() {
+            return Err(Invalid(
                 "Persisted index row count differs from expected manifest",
             ));
         }
-        if !expected.is_empty() {
-            let indexed = table
+        if !Expected.is_empty() {
+            let Indexed = Table
                 .list_indices()
                 .await
-                .map_err(failure)?
+                .map_err(Failure)?
                 .iter()
-                .any(|index| index.columns == ["text"]);
+                .any(|Index| Index.columns == ["text"]);
             // Every upsert batch leaves its own fragment and every query scans
             // the frozen version, so fragments are merged when the table is
             // first built and again when many have accumulated.
-            let fragments = table
+            let Fragments = Table
                 .stats()
                 .await
-                .map_err(failure)?
+                .map_err(Failure)?
                 .fragment_stats
                 .num_fragments;
-            if !indexed || fragments > FRAGMENTS {
-                table
+            if !Indexed || Fragments > FragmentCount {
+                Table
                     .optimize(OptimizeAction::Compact {
                         options: CompactionOptions::default(),
                         remap_options: None,
                     })
                     .await
-                    .map_err(failure)?;
+                    .map_err(Failure)?;
             }
-            if indexed {
+            if Indexed {
                 // Adds the rows written since to the full-text index.
-                table
+                Table
                     .optimize(OptimizeAction::Index(OptimizeOptions::default()))
                     .await
-                    .map_err(failure)?;
+                    .map_err(Failure)?;
             } else {
-                table
+                Table
                     .create_index(
                         &["text"],
                         Index::FTS(
@@ -464,57 +463,57 @@ impl EmbeddedIndex {
                     )
                     .execute()
                     .await
-                    .map_err(failure)?;
+                    .map_err(Failure)?;
             }
         }
-        let version = table.version().await.map_err(failure)?;
-        table.checkout(version).await.map_err(failure)?;
-        let actual = Self::rows(&table, expected.len()).await?;
-        if actual != expectedMap {
-            return Err(invalid(
+        let Version = Table.version().await.map_err(Failure)?;
+        Table.checkout(Version).await.map_err(Failure)?;
+        let Actual = Self::Rows(&Table, Expected.len()).await?;
+        if Actual != ExpectedMap {
+            return Err(Invalid(
                 "Persisted index manifest differs from expected chunks",
             ));
         }
         Ok(IndexSnapshot {
-            target: target.clone(),
-            version,
-            rows: expected.len() as u64,
-            manifestDigest: digest(&ArmillaryCore::StableJson::toVec(&actual).expect("manifest")),
+            Target: Target.clone(),
+            Version,
+            Rows: Expected.len() as u64,
+            ManifestDigest: Digest(&ArmillaryCore::StableJson::ToVec(&Actual).expect("manifest")),
         })
     }
-    async fn verifyInner(&self, snapshot: &IndexSnapshot) -> Result<()> {
-        if snapshot.rows > ArmillaryCore::Limits::MEMORY_INDEX_ROWS as u64
-            || snapshot.version == 0
-            || !isDigest(&snapshot.manifestDigest)
+    async fn VerifyInner(&self, Snapshot: &IndexSnapshot) -> Result<()> {
+        if Snapshot.Rows > ArmillaryCore::Limits::MemoryIndexRows as u64
+            || Snapshot.Version == 0
+            || !IsDigest(&Snapshot.ManifestDigest)
         {
-            return Err(invalid("Invalid frozen index manifest"));
+            return Err(Invalid("Invalid frozen index manifest"));
         }
-        let table = self.reopen(snapshot).await?;
-        if table.count_rows(None).await.map_err(failure)? != snapshot.rows as usize {
-            return Err(invalid("Frozen index row count changed"));
+        let Table = self.Reopen(Snapshot).await?;
+        if Table.count_rows(None).await.map_err(Failure)? != Snapshot.Rows as usize {
+            return Err(Invalid("Frozen index row count changed"));
         }
-        let actual = Self::rows(&table, snapshot.rows as usize).await?;
-        if digest(&ArmillaryCore::StableJson::toVec(&actual).map_err(invalid)?)
-            != snapshot.manifestDigest
+        let Actual = Self::Rows(&Table, Snapshot.Rows as usize).await?;
+        if Digest(&ArmillaryCore::StableJson::ToVec(&Actual).map_err(Invalid)?)
+            != Snapshot.ManifestDigest
         {
-            return Err(invalid("Frozen index manifest digest changed"));
+            return Err(Invalid("Frozen index manifest digest changed"));
         }
-        if snapshot.rows > 0 {
-            self.candidatesInner(
-                snapshot,
+        if Snapshot.Rows > 0 {
+            self.CandidatesInner(
+                Snapshot,
                 &CandidateQuery::Lexical("ArmillaryIndexHealth".into()),
                 &CandidateFilter::default(),
                 1,
             )
             .await?;
-            if let Some(embedding) = &snapshot.target.spec.embedding {
-                let mut vector = vec![0.0; embedding.dimensions];
-                vector[0] = 1.0;
-                self.candidatesInner(
-                    snapshot,
+            if let Some(Embedding) = &Snapshot.Target.Spec.Embedding {
+                let mut Vector = vec![0.0; Embedding.Dimensions];
+                Vector[0] = 1.0;
+                self.CandidatesInner(
+                    Snapshot,
                     &CandidateQuery::Dense {
-                        vector,
-                        fingerprint: embedding.fingerprint.clone(),
+                        Vector,
+                        Fingerprint: Embedding.Fingerprint.clone(),
                     },
                     &CandidateFilter::default(),
                     1,
@@ -524,134 +523,134 @@ impl EmbeddedIndex {
         }
         Ok(())
     }
-    async fn candidatesInner(
+    async fn CandidatesInner(
         &self,
-        snapshot: &IndexSnapshot,
-        query: &CandidateQuery,
-        filter: &CandidateFilter,
-        limit: usize,
+        Snapshot: &IndexSnapshot,
+        Query: &CandidateQuery,
+        Filter: &CandidateFilter,
+        Limit: usize,
     ) -> Result<Vec<IndexCandidate>> {
-        filter.validate()?;
-        if !(1..=ArmillaryCore::Limits::MEMORY_CANDIDATES).contains(&limit) {
-            return Err(invalid(format!(
+        Filter.Validate()?;
+        if !(1..=ArmillaryCore::Limits::MemoryCandidates).contains(&Limit) {
+            return Err(Invalid(format!(
                 "Candidate count must be between 1 and {}",
-                ArmillaryCore::Limits::MEMORY_CANDIDATES
+                ArmillaryCore::Limits::MemoryCandidates
             )));
         }
-        let table = self.frozen(snapshot).await?;
-        let select = Select::Columns(vec!["reference".into()]);
-        let predicate = predicate(filter);
-        let (mut stream, scoreName, dense) = match query {
-            CandidateQuery::Lexical(text) => {
-                if text.trim().is_empty() || text.len() > 8192 {
-                    return Err(invalid("Lexical query is empty or exceeds byte limit"));
+        let Table = self.Frozen(Snapshot).await?;
+        let Select = Select::Columns(vec!["reference".into()]);
+        let Predicate = Predicate(Filter);
+        let (mut Stream, ScoreName, Dense) = match Query {
+            CandidateQuery::Lexical(Text) => {
+                if Text.trim().is_empty() || Text.len() > 8192 {
+                    return Err(Invalid("Lexical query is empty or exceeds byte limit"));
                 }
-                if snapshot.rows == 0 {
+                if Snapshot.Rows == 0 {
                     return Ok(vec![]);
                 }
-                let fts = FullTextSearchQuery::new(text.clone())
+                let Fts = FullTextSearchQuery::new(Text.clone())
                     .with_column("text".into())
-                    .map_err(failure)?;
+                    .map_err(Failure)?;
                 (
-                    table
+                    Table
                         .query()
-                        .full_text_search(fts)
-                        .only_if(predicate)
-                        .select(select)
-                        .limit(limit)
+                        .full_text_search(Fts)
+                        .only_if(Predicate)
+                        .select(Select)
+                        .limit(Limit)
                         .execute()
                         .await
-                        .map_err(failure)?,
+                        .map_err(Failure)?,
                     "_score",
                     false,
                 )
             }
             CandidateQuery::Dense {
-                vector,
-                fingerprint,
+                Vector,
+                Fingerprint,
             } => {
-                let embedding = snapshot.target.spec.embedding.as_ref().ok_or_else(|| {
-                    Fault::new(
-                        "memory.vectorUnavailable",
+                let Embedding = Snapshot.Target.Spec.Embedding.as_ref().ok_or_else(|| {
+                    Fault::New(
+                        "Memory.VectorUnavailable",
                         "Generation has no embedding capability",
                     )
                 })?;
-                if &embedding.fingerprint != fingerprint {
-                    return Err(invalid(
+                if &Embedding.Fingerprint != Fingerprint {
+                    return Err(Invalid(
                         "Query embedding fingerprint differs from generation",
                     ));
                 }
-                validateVector(vector, embedding.dimensions)?;
-                if snapshot.rows == 0 {
+                ValidateVector(Vector, Embedding.Dimensions)?;
+                if Snapshot.Rows == 0 {
                     return Ok(vec![]);
                 }
                 // Exact filtered cosine search is the bounded baseline. ANN may
                 // replace this only with measured recall and a new spec identity.
                 (
-                    table
-                        .vector_search(vector.as_slice())
-                        .map_err(failure)?
+                    Table
+                        .vector_search(Vector.as_slice())
+                        .map_err(Failure)?
                         .column("vector")
                         .distance_type(lancedb::DistanceType::Cosine)
                         .bypass_vector_index()
-                        .only_if(predicate)
-                        .select(select)
-                        .limit(limit)
+                        .only_if(Predicate)
+                        .select(Select)
+                        .limit(Limit)
                         .execute()
                         .await
-                        .map_err(failure)?,
+                        .map_err(Failure)?,
                     "_distance",
                     true,
                 )
             }
         };
-        let mut out = Vec::new();
-        while let Some(batch) = stream.try_next().await.map_err(failure)? {
-            let refs = textColumn(&batch, "reference")?;
-            let scores = batch
-                .column_by_name(scoreName)
-                .and_then(|column| column.as_any().downcast_ref::<Float32Array>())
-                .ok_or_else(|| invalid("Index result has no numeric score"))?;
-            for index in 0..batch.num_rows() {
-                if out.len() >= limit
-                    || refs.is_null(index)
-                    || scores.is_null(index)
-                    || !scores.value(index).is_finite()
+        let mut Out = Vec::new();
+        while let Some(Batch) = Stream.try_next().await.map_err(Failure)? {
+            let Refs = TextColumn(&Batch, "reference")?;
+            let Scores = Batch
+                .column_by_name(ScoreName)
+                .and_then(|Column| Column.as_any().downcast_ref::<Float32Array>())
+                .ok_or_else(|| Invalid("Index result has no numeric score"))?;
+            for Index in 0..Batch.num_rows() {
+                if Out.len() >= Limit
+                    || Refs.is_null(Index)
+                    || Scores.is_null(Index)
+                    || !Scores.value(Index).is_finite()
                 {
-                    return Err(invalid(
+                    return Err(Invalid(
                         "Index result exceeds bounds or contains invalid values",
                     ));
                 }
-                let chunk: MemoryChunkRef =
-                    serde_json::from_str(refs.value(index)).map_err(invalid)?;
-                if chunk.source.space != snapshot.target.space {
-                    return Err(invalid("Index result belongs to a different space"));
+                let Chunk: MemoryChunkRef =
+                    serde_json::from_str(Refs.value(Index)).map_err(Invalid)?;
+                if Chunk.Source.Space != Snapshot.Target.Space {
+                    return Err(Invalid("Index result belongs to a different space"));
                 }
-                let score = scores.value(index) as f64;
-                out.push(IndexCandidate {
-                    chunk,
-                    score: if dense { 1.0 - score } else { score },
+                let Score = Scores.value(Index) as f64;
+                Out.push(IndexCandidate {
+                    Chunk,
+                    Score: if Dense { 1.0 - Score } else { Score },
                 });
             }
         }
-        out.sort_by(|left, right| {
-            right
-                .score
-                .total_cmp(&left.score)
-                .then_with(|| left.chunk.id.cmp(&right.chunk.id))
+        Out.sort_by(|Left, Right| {
+            Right
+                .Score
+                .total_cmp(&Left.Score)
+                .then_with(|| Left.Chunk.Id.cmp(&Right.Chunk.Id))
         });
-        Ok(out)
+        Ok(Out)
     }
-    async fn removeInner(&self, target: &IndexTarget) -> Result<()> {
-        target.validate()?;
-        let name = tableName(target);
-        self.frozen
+    async fn RemoveInner(&self, Target: &IndexTarget) -> Result<()> {
+        Target.Validate()?;
+        let Name = TableName(Target);
+        self.Frozen
             .lock()
             .await
-            .retain(|(table, _), _| *table != name);
-        match self.database.drop_table(&name, &[]).await {
+            .retain(|(Table, _), _| *Table != Name);
+        match self.Database.drop_table(&Name, &[]).await {
             Ok(()) | Err(lancedb::Error::TableNotFound { .. }) => Ok(()),
-            Err(error) => Err(failure(error)),
+            Err(Error) => Err(Failure(Error)),
         }
     }
 }
@@ -659,55 +658,55 @@ impl EmbeddedIndex {
 // Lance 14.0.2's manifest decoder can panic on malformed footer offsets.
 // Derived data corruption must become a failed/rebuildable index, not terminate
 // the Host's maintenance task. Keep this boundary around every engine operation.
-async fn guarded<T>(future: impl std::future::Future<Output = Result<T>>) -> Result<T> {
-    std::panic::AssertUnwindSafe(future)
+async fn Guarded<T>(Future: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    std::panic::AssertUnwindSafe(Future)
         .catch_unwind()
         .await
         .map_err(|_| {
-            Fault::new(
-                "memory.indexStorage",
+            Fault::New(
+                "Memory.IndexStorage",
                 "Embedded index rejected corrupt data while unwinding",
             )
         })?
 }
 #[async_trait]
 impl MemoryIndexEngine for EmbeddedIndex {
-    fn identity(&self) -> EngineIdentity {
-        identity()
+    fn Identity(&self) -> EngineIdentity {
+        Identity()
     }
-    async fn create(&self, target: &IndexTarget) -> Result<()> {
-        guarded(self.createInner(target)).await
+    async fn Create(&self, Target: &IndexTarget) -> Result<()> {
+        Guarded(self.CreateInner(Target)).await
     }
-    async fn upsert(&self, target: &IndexTarget, rows: &[IndexRow]) -> Result<()> {
-        guarded(self.upsertInner(target, rows)).await
+    async fn Upsert(&self, Target: &IndexTarget, Rows: &[IndexRow]) -> Result<()> {
+        Guarded(self.UpsertInner(Target, Rows)).await
     }
-    async fn reconcile(
+    async fn Reconcile(
         &self,
-        target: &IndexTarget,
-        expected: &[(String, String)],
+        Target: &IndexTarget,
+        Expected: &[(String, String)],
     ) -> Result<Vec<String>> {
-        guarded(self.reconcileInner(target, expected)).await
+        Guarded(self.ReconcileInner(Target, Expected)).await
     }
-    async fn snapshot(
+    async fn Snapshot(
         &self,
-        target: &IndexTarget,
-        expected: &[(String, String)],
+        Target: &IndexTarget,
+        Expected: &[(String, String)],
     ) -> Result<IndexSnapshot> {
-        guarded(self.snapshotInner(target, expected)).await
+        Guarded(self.SnapshotInner(Target, Expected)).await
     }
-    async fn candidates(
+    async fn Candidates(
         &self,
-        snapshot: &IndexSnapshot,
-        query: &CandidateQuery,
-        filter: &CandidateFilter,
-        limit: usize,
+        Snapshot: &IndexSnapshot,
+        Query: &CandidateQuery,
+        Filter: &CandidateFilter,
+        Limit: usize,
     ) -> Result<Vec<IndexCandidate>> {
-        guarded(self.candidatesInner(snapshot, query, filter, limit)).await
+        Guarded(self.CandidatesInner(Snapshot, Query, Filter, Limit)).await
     }
-    async fn verify(&self, snapshot: &IndexSnapshot) -> Result<()> {
-        guarded(self.verifyInner(snapshot)).await
+    async fn Verify(&self, Snapshot: &IndexSnapshot) -> Result<()> {
+        Guarded(self.VerifyInner(Snapshot)).await
     }
-    async fn remove(&self, target: &IndexTarget) -> Result<()> {
-        guarded(self.removeInner(target)).await
+    async fn Remove(&self, Target: &IndexTarget) -> Result<()> {
+        Guarded(self.RemoveInner(Target)).await
     }
 }

@@ -1,8 +1,8 @@
 //! Session-pinned capability routing, validation, artifacts and tool adaptation.
 use crate::*;
 use ArmillaryCore::{
-    ArtifactPublisher, CapabilityDriver, EventSink, ResourceScheduler, ToolSpec, digest,
-    taggedInputSchema,
+    ArtifactPublisher, CapabilityDriver, Digest, EventSink, ResourceScheduler, TaggedInputSchema,
+    ToolSpec,
 };
 use async_trait::async_trait;
 mod Gateway;
@@ -10,672 +10,704 @@ mod Governed;
 pub(crate) use Governed::CapabilityInvocation;
 
 /// Register native capability drivers and keep the typed renderer for the Job executor.
-pub(crate) fn assemble(
-    driver: &ModelDrivers,
-    store: &Store,
-    additional: Vec<Arc<dyn CapabilityDriver>>,
+pub(crate) fn Assemble(
+    Driver: &ModelDrivers,
+    Store: &Store,
+    Additional: Vec<Arc<dyn CapabilityDriver>>,
 ) -> Result<(Arc<Capabilities>, Arc<ArmillaryDrivers::ComfyUi::ComfyUi>)> {
-    let mut drivers = ArmillaryDrivers::Capabilities::builtIn(&driver.transport);
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::MiniCpmOcr {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    let mut Drivers = ArmillaryDrivers::Capabilities::BuiltIn(&Driver.Transport);
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::MiniCpmOcr {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::VllmVision {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::VllmVision {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::QwenAsr {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::QwenAsr {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GptSoVits {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GptSoVits {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::RvcVoice {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::RvcVoice {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::OpenAiImages {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::OpenAiImages {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::SeedImages {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::SeedImages {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GeminiImages {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GeminiImages {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GeminiSpeech {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GeminiSpeech {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::SeedVideo {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::SeedVideo {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GeminiVideo {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GeminiVideo {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::ComfyUiVideo {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::ComfyUiVideo {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GeminiTranscribe {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GeminiTranscribe {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::OpenAiTranscribe {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::OpenAiTranscribe {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    drivers.push(Arc::new(ArmillaryDrivers::Capabilities::OpenAiSpeech {
-        transport: driver.transport.clone(),
-        artifacts: Arc::new(store.clone()),
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::OpenAiSpeech {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
     }));
-    let comfy = Arc::new(ArmillaryDrivers::ComfyUi::ComfyUi(driver.transport.clone()));
-    drivers.push(comfy.clone());
-    drivers.extend(additional);
-    let capabilities = Capabilities::new(
-        drivers,
-        Arc::new(store.clone()),
-        driver.transport.scheduler.clone(),
-        store.clone(),
+    let Comfy = Arc::new(ArmillaryDrivers::ComfyUi::ComfyUi(Driver.Transport.clone()));
+    Drivers.push(Comfy.clone());
+    Drivers.extend(Additional);
+    let Capabilities = Capabilities::New(
+        Drivers,
+        Arc::new(Store.clone()),
+        Driver.Transport.Scheduler.clone(),
+        Store.clone(),
     )?;
-    if capabilities
-        .manifests()
+    if Capabilities
+        .Manifests()
         .iter()
-        .any(|manifest| driver.contains(&manifest.id))
+        .any(|Manifest| Driver.Contains(&Manifest.Id))
     {
-        return Err(Fault::new(
-            "driver.duplicate",
+        return Err(Fault::New(
+            "Driver.Duplicate",
             "Model and capability drivers must have distinct IDs",
         ));
     }
-    Ok((capabilities, comfy))
+    Ok((Capabilities, Comfy))
 }
 
 /// The capability a knowledge base serves. The model reaches it through
 /// KnowledgeSearch, not through CallCapability.
-pub(crate) use ArmillaryCore::SourceContext::RETRIEVAL;
+pub(crate) use ArmillaryCore::SourceContext::Retrieval;
 
 #[derive(Clone)]
 pub struct Capabilities {
-    pub(crate) store: Store,
-    drivers: BTreeMap<String, Arc<dyn CapabilityDriver>>,
-    artifacts: Arc<dyn ArtifactPublisher>,
-    pub scheduler: Arc<ResourceScheduler>,
+    pub(crate) Store: Store,
+    Drivers: BTreeMap<String, Arc<dyn CapabilityDriver>>,
+    Artifacts: Arc<dyn ArtifactPublisher>,
+    pub Scheduler: Arc<ResourceScheduler>,
     /// The Host's compiled schemas; every Host validation point reads this one.
-    pub(crate) schemas: Arc<ArmillaryCore::Schemas::SchemaCache>,
+    pub(crate) Schemas: Arc<ArmillaryCore::Schemas::SchemaCache>,
 }
 impl Capabilities {
-    pub fn new(
-        drivers: Vec<Arc<dyn CapabilityDriver>>,
-        artifacts: Arc<dyn ArtifactPublisher>,
-        scheduler: Arc<ResourceScheduler>,
-        store: Store,
+    pub fn New(
+        Drivers: Vec<Arc<dyn CapabilityDriver>>,
+        Artifacts: Arc<dyn ArtifactPublisher>,
+        Scheduler: Arc<ResourceScheduler>,
+        Store: Store,
     ) -> Result<Arc<Self>> {
-        let mut registry = BTreeMap::new();
-        for driver in drivers {
-            let manifest = driver.manifest();
-            ArmillaryProtocol::ValidateDocument("DriverManifest", &json!(manifest))
-                .map_err(|error| Fault::new("driver.manifest", error))?;
-            if manifest.id.is_empty() || registry.insert(manifest.id, driver).is_some() {
-                return Err(Fault::new(
-                    "driver.duplicate",
+        let mut Registry = BTreeMap::new();
+        for Driver in Drivers {
+            let Manifest = Driver.Manifest();
+            ArmillaryProtocol::ValidateDocument("DriverManifest", &json!(Manifest))
+                .map_err(|Error| Fault::New("Driver.Manifest", Error))?;
+            if Manifest.Id.is_empty() || Registry.insert(Manifest.Id, Driver).is_some() {
+                return Err(Fault::New(
+                    "Driver.Duplicate",
                     "Driver IDs must be nonempty and unique",
                 ));
             }
         }
         Ok(Arc::new(Self {
-            store,
-            drivers: registry,
-            artifacts,
-            scheduler,
-            schemas: Arc::default(),
+            Store,
+            Drivers: Registry,
+            Artifacts,
+            Scheduler,
+            Schemas: Arc::default(),
         }))
     }
-    pub fn manifests(&self) -> Vec<DriverManifest> {
-        self.drivers
+    pub fn Manifests(&self) -> Vec<DriverManifest> {
+        self.Drivers
             .values()
-            .map(|driver| driver.manifest())
+            .map(|Driver| Driver.Manifest())
             .collect()
     }
-    pub(crate) fn driver(&self, id: &str) -> Result<&Arc<dyn CapabilityDriver>> {
-        self.drivers.get(id).ok_or_else(|| {
-            Fault::new("driver.missing", "Capability driver is not registered").param("driver", id)
+    pub(crate) fn Driver(&self, Id: &str) -> Result<&Arc<dyn CapabilityDriver>> {
+        self.Drivers.get(Id).ok_or_else(|| {
+            Fault::New("Driver.Missing", "Capability driver is not registered").Param("Driver", Id)
         })
     }
-    pub fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        if instance.modelDefaults.is_some() {
-            return Err(Fault::new(
-                "model.recipeUnsupported",
+    pub fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        if Instance.ModelDefaults.is_some() {
+            return Err(Fault::New(
+                "Model.RecipeUnsupported",
                 "Capability instances do not accept model request defaults",
             ));
         }
-        self.driver(&instance.driver)?.validateInstance(instance)
+        self.Driver(&Instance.Driver)?.ValidateInstance(Instance)
     }
-    pub fn validateBinding(
+    pub fn ValidateBinding(
         &self,
-        binding: CapabilityBinding,
-        capability: CapabilityDefinition,
-        instance: BackendInstance,
+        Binding: CapabilityBinding,
+        Capability: CapabilityDefinition,
+        Instance: BackendInstance,
     ) -> Result<()> {
-        let driverDigest = self.driver(&instance.driver)?.implementationDigest();
-        self.validateResolved(&ResolvedCapability {
-            binding,
-            capability,
-            instance,
-            driverDigest,
+        let DriverDigest = self.Driver(&Instance.Driver)?.ImplementationDigest();
+        self.ValidateResolved(&ResolvedCapability {
+            Binding,
+            Capability,
+            Instance,
+            DriverDigest,
         })
     }
-    pub(crate) fn probeQuotaBounds(
+    pub(crate) fn ProbeQuotaBounds(
         &self,
-        instance: &BackendInstance,
+        Instance: &BackendInstance,
     ) -> Result<Vec<ArmillaryCore::Gateway::Ledger::QuotaBound>> {
-        self.driver(&instance.driver)?.probeQuotaBounds(instance)
+        self.Driver(&Instance.Driver)?.ProbeQuotaBounds(Instance)
     }
-    pub(crate) fn probeUsage(&self, instance: &BackendInstance) -> Result<GatewayUsage> {
-        Ok(self.driver(&instance.driver)?.probeUsage(instance))
+    pub(crate) fn ProbeUsage(&self, Instance: &BackendInstance) -> Result<GatewayUsage> {
+        Ok(self.Driver(&Instance.Driver)?.ProbeUsage(Instance))
     }
-    pub async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.driver(&instance.driver)?.probe(instance).await
+    pub async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.Driver(&Instance.Driver)?.Probe(Instance).await
     }
-    pub fn pinService(
+    pub fn PinService(
         &self,
-        binding: CapabilityBinding,
-        capability: CapabilityDefinition,
-        instance: BackendInstance,
+        Binding: CapabilityBinding,
+        Capability: CapabilityDefinition,
+        Instance: BackendInstance,
     ) -> Result<ResolvedCapability> {
-        let driverDigest = self.driver(&instance.driver)?.implementationDigest();
-        let resolved = ResolvedCapability {
-            binding,
-            capability,
-            instance,
-            driverDigest,
+        let DriverDigest = self.Driver(&Instance.Driver)?.ImplementationDigest();
+        let Resolved = ResolvedCapability {
+            Binding,
+            Capability,
+            Instance,
+            DriverDigest,
         };
-        self.validateResolved(&resolved)?;
-        Ok(resolved)
+        self.ValidateResolved(&Resolved)?;
+        Ok(Resolved)
     }
     /// Space-owned embedding/reranking. The coordinator persists request identity
     /// and output before acknowledging work; no Session artifact is fabricated.
-    pub async fn callService(
+    pub async fn CallService(
         &self,
-        resolved: &ResolvedCapability,
-        workId: &str,
-        input: &Value,
-        cancel: &CancellationToken,
+        Resolved: &ResolvedCapability,
+        WorkId: &str,
+        Input: &Value,
+        Cancel: &CancellationToken,
     ) -> Result<ArmillaryCore::CapabilityOutput> {
-        let authority = ArmillaryCore::Gateway::Ledger::DispatchAuthority {
-            owner: GatewayCallOwner::Host(GatewayHostOwner {
-                kind: "host".into(),
-                operationId: workId.into(),
+        let Authority = ArmillaryCore::Gateway::Ledger::DispatchAuthority {
+            Owner: GatewayCallOwner::Host(GatewayHostOwner {
+                Kind: "Host".into(),
+                OperationId: WorkId.into(),
             }),
-            fence: None,
+            Fence: None,
         };
-        self.callGoverned(
+        self.CallGoverned(
             CapabilityInvocation {
-                context: None,
-                authority: &authority,
-                consumer: "host.capability",
-                operation: workId,
-                fingerprint: None,
+                Context: None,
+                Authority: &Authority,
+                Consumer: "Host.Capability",
+                Operation: WorkId,
+                Fingerprint: None,
             },
-            resolved,
-            input,
-            cancel,
+            Resolved,
+            Input,
+            Cancel,
         )
         .await
     }
 
-    pub async fn pin(&self, snapshot: &mut SessionSnapshot) -> Result<()> {
-        if ArmillaryCore::StableJson::toVec(&snapshot.capabilityBindings)
+    pub async fn Pin(&self, Snapshot: &mut SessionSnapshot) -> Result<()> {
+        if ArmillaryCore::StableJson::ToVec(&Snapshot.CapabilityBindings)
             .expect("JSON")
             .len()
-            > crate::Limits::CAPABILITY_BINDINGS_BYTES
+            > crate::Limits::CapabilityBindingsBytes
         {
-            return Err(Fault::new(
-                "binding.limit",
+            return Err(Fault::New(
+                "Binding.Limit",
                 format!(
                     "Session capability composition exceeds {}",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::CAPABILITY_BINDINGS_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::CapabilityBindingsBytes)
                 ),
             ));
         }
-        self.scheduler
-            .group(
-                &snapshot.instance.resourceGroup,
-                snapshot.instance.maxConcurrency,
+        self.Scheduler
+            .Group(
+                &Snapshot.Instance.ResourceGroup,
+                Snapshot.Instance.MaxConcurrency,
             )
             .await?;
-        for resolved in snapshot
-            .capabilityBindings
+        for Resolved in Snapshot
+            .CapabilityBindings
             .as_mut()
             .into_iter()
-            .flat_map(|entries| entries.values_mut())
+            .flat_map(|Entries| Entries.values_mut())
         {
-            resolved.driverDigest = self
-                .driver(&resolved.instance.driver)?
-                .implementationDigest();
-            self.validateResolved(resolved)?;
-            self.scheduler
-                .group(
-                    &resolved.instance.resourceGroup,
-                    resolved.instance.maxConcurrency,
+            Resolved.DriverDigest = self
+                .Driver(&Resolved.Instance.Driver)?
+                .ImplementationDigest();
+            self.ValidateResolved(Resolved)?;
+            self.Scheduler
+                .Group(
+                    &Resolved.Instance.ResourceGroup,
+                    Resolved.Instance.MaxConcurrency,
                 )
                 .await?;
         }
         Ok(())
     }
-    pub fn validateResolved(&self, value: &ResolvedCapability) -> Result<()> {
-        self.validateInstance(&value.instance)?;
-        ArmillaryProtocol::ValidateDocument("ResolvedCapability", &json!(value))
-            .map_err(|error| Fault::new("binding.invalid", error))?;
-        if value.binding.capability.id != value.capability.id
-            || value.binding.capability.revision != value.capability.revision
-            || value.binding.instance.id != value.instance.id
-            || value.binding.instance.revision != value.instance.revision
-        {
-            return Err(Fault::new(
-                "binding.identity",
+    pub fn ValidateResolved(&self, Value: &ResolvedCapability) -> Result<()> {
+        self.ValidateInstance(&Value.Instance)?;
+        ArmillaryProtocol::ValidateDocument("ResolvedCapability", &json!(Value))
+            .map_err(|Error| Fault::New("Binding.Invalid", Error))?;
+        // A binding as published names its capability and instance by ID.
+        let Differs = |Reference: &VersionRef, Id: &str, Revision: u64| {
+            Reference.Id != Id || (Reference.Resolved() && Reference.Revision != Revision)
+        };
+        if Differs(
+            &Value.Binding.Capability,
+            &Value.Capability.Id,
+            Value.Capability.Revision,
+        ) || Differs(
+            &Value.Binding.Instance,
+            &Value.Instance.Id,
+            Value.Instance.Revision,
+        ) {
+            return Err(Fault::New(
+                "Binding.Identity",
                 "Binding references differ from resolved revisions",
             ));
         }
-        let driver = self.driver(&value.instance.driver)?;
-        let requiredEffect = if driver.jobOnly() {
+        let Driver = self.Driver(&Value.Instance.Driver)?;
+        let RequiredEffect = if Driver.JobOnly() {
             SideEffect::Reconcile
         } else {
             SideEffect::None
         };
-        if value.capability.streaming || value.capability.sideEffect != requiredEffect {
-            return Err(Fault::new(
-                "capability.unsupported",
+        if Value.Capability.Streaming || Value.Capability.SideEffect != RequiredEffect {
+            return Err(Fault::New(
+                "Capability.Unsupported",
                 "Capability streaming or effect differs from its execution mode",
             ));
         }
-        if driver.implementationDigest() != value.driverDigest
-            || !driver
-                .manifest()
-                .capabilities
-                .contains(&value.capability.id)
+        if Driver.ImplementationDigest() != Value.DriverDigest
+            || !Driver
+                .Manifest()
+                .Capabilities
+                .contains(&Value.Capability.Id)
         {
-            return Err(Fault::new(
-                "binding.driverChanged",
+            return Err(Fault::New(
+                "Binding.DriverChanged",
                 "Pinned capability driver is unavailable or changed",
             ));
         }
-        for schema in [
-            &value.capability.inputSchema,
-            &value.capability.outputSchema,
-            &value.capability.parametersSchema,
+        for Schema in [
+            &Value.Capability.InputSchema,
+            &Value.Capability.OutputSchema,
+            &Value.Capability.ParametersSchema,
         ] {
-            self.validator(schema)?;
+            self.Validator(Schema)?;
         }
         // References inside a standalone schema would change meaning when nested
         // in a generated tool schema. Reject them before publishing that tool.
-        fn inline(value: &Value) -> bool {
-            match value {
-                Value::Object(object) => object.iter().all(|(key, value)| {
-                    !["$ref", "$dynamicRef", "$recursiveRef"].contains(&key.as_str())
-                        && inline(value)
+        fn Inline(Value: &Value) -> bool {
+            match Value {
+                Value::Object(Object) => Object.iter().all(|(Key, Value)| {
+                    !["$ref", "$dynamicRef", "$recursiveRef"].contains(&Key.as_str())
+                        && Inline(Value)
                 }),
-                Value::Array(array) => array.iter().all(inline),
+                Value::Array(Array) => Array.iter().all(Inline),
                 _ => true,
             }
         }
-        if !inline(&value.capability.inputSchema) {
-            return Err(Fault::new(
-                "capability.schema",
+        if !Inline(&Value.Capability.InputSchema) {
+            return Err(Fault::New(
+                "Capability.Schema",
                 "Generated capability tools require inline input schemas",
             ));
         }
-        self.validator(&value.capability.parametersSchema)?
-            .validate(&value.binding.parameters)
-            .map_err(|error| Fault::new("binding.parameters", error.to_string()))?;
-        driver.validate(value)
+        self.Validator(&Value.Capability.ParametersSchema)?
+            .validate(&Value.Binding.Parameters)
+            .map_err(|Error| Fault::New("Binding.Parameters", Error.to_string()))?;
+        Driver.Validate(Value)
     }
-    pub fn resolve<'a>(
+    pub fn Resolve<'a>(
         &self,
-        context: &'a SessionContext,
-        request: &CapabilityCall,
+        Context: &'a SessionContext,
+        Request: &CapabilityCall,
     ) -> Result<&'a ResolvedCapability> {
-        ArmillaryProtocol::ValidateDocument("CapabilityCall", &json!(request))
-            .map_err(|error| Fault::new("capability.input", error))?;
-        let resolved = context
-            .snapshot
-            .capabilityBindings
+        ArmillaryProtocol::ValidateDocument("CapabilityCall", &json!(Request))
+            .map_err(|Error| Fault::New("Capability.Input", Error))?;
+        let Resolved = Context
+            .Snapshot
+            .CapabilityBindings
             .as_ref()
-            .and_then(|bindings| bindings.get(&request.binding))
+            .and_then(|Bindings| Bindings.get(&Request.Binding))
             .ok_or_else(|| {
-                Fault::new(
-                    "capability.notBound",
+                Fault::New(
+                    "Capability.NotBound",
                     "Capability alias is not bound in this Session",
                 )
-                .param("binding", request.binding.clone())
+                .Param("Binding", Request.Binding.clone())
             })?;
-        self.validateResolved(resolved)?;
-        if ArmillaryCore::StableJson::toVec(&request.input)
+        self.ValidateResolved(Resolved)?;
+        if ArmillaryCore::StableJson::ToVec(&Request.Input)
             .expect("JSON")
             .len()
-            > crate::Limits::CAPABILITY_INPUT_BYTES
+            > crate::Limits::CapabilityInputBytes
         {
-            return Err(Fault::new(
-                "capability.inputLimit",
+            return Err(Fault::New(
+                "Capability.InputLimit",
                 format!(
                     "Capability input exceeds {}",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::CAPABILITY_INPUT_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::CapabilityInputBytes)
                 ),
             ));
         }
-        self.validator(&resolved.capability.inputSchema)?
-            .validate(&request.input)
-            .map_err(|error| Fault::new("capability.input", error.to_string()))?;
-        Ok(resolved)
+        self.Validator(&Resolved.Capability.InputSchema)?
+            .validate(&Request.Input)
+            .map_err(|Error| Fault::New("Capability.Input", Error.to_string()))?;
+        Ok(Resolved)
     }
-    pub async fn call(
+    pub async fn Call(
         &self,
-        context: &SessionContext,
-        callId: &str,
-        request: &CapabilityCall,
+        Context: &SessionContext,
+        CallId: &str,
+        Request: &CapabilityCall,
     ) -> Result<CapabilityResult> {
-        let authority = ArmillaryCore::Gateway::Ledger::DispatchAuthority {
-            owner: GatewayCallOwner::Run(GatewayRunOwner {
-                kind: "run".into(),
-                sessionId: context.sessionId.clone(),
-                runId: context.runId.clone(),
-                agentExecutionId: None,
+        let Authority = ArmillaryCore::Gateway::Ledger::DispatchAuthority {
+            Owner: GatewayCallOwner::Run(GatewayRunOwner {
+                Kind: "Run".into(),
+                SessionId: Context.SessionId.clone(),
+                RunId: Context.RunId.clone(),
+                AgentExecutionId: None,
             }),
-            fence: None,
+            Fence: None,
         };
-        self.callOwned(context, callId, request, &authority).await
+        self.CallOwned(Context, CallId, Request, &Authority).await
     }
-    pub(crate) async fn callOwned(
+    pub(crate) async fn CallOwned(
         &self,
-        context: &SessionContext,
-        callId: &str,
-        request: &CapabilityCall,
-        authority: &ArmillaryCore::Gateway::Ledger::DispatchAuthority,
+        Context: &SessionContext,
+        CallId: &str,
+        Request: &CapabilityCall,
+        Authority: &ArmillaryCore::Gateway::Ledger::DispatchAuthority,
     ) -> Result<CapabilityResult> {
-        let resolved = self.resolve(context, request)?;
-        if resolved.capability.sideEffect != SideEffect::None {
-            return Err(Fault::new(
-                "capability.jobRequired",
+        let Resolved = self.Resolve(Context, Request)?;
+        if Resolved.Capability.SideEffect != SideEffect::None {
+            return Err(Fault::New(
+                "Capability.JobRequired",
                 "This capability needs an approved Job",
             ));
         }
-        let consumer = consumer(&authority.owner)?;
-        let execution = async {
-            let output = self
-                .callGoverned(
+        let Consumer = Consumer(&Authority.Owner)?;
+        let Execution = async {
+            let Output = self
+                .CallGoverned(
                     CapabilityInvocation {
-                        context: Some(context),
-                        authority,
-                        consumer,
-                        operation: callId,
-                        fingerprint: None,
+                        Context: Some(Context),
+                        Authority,
+                        Consumer,
+                        Operation: CallId,
+                        Fingerprint: None,
                     },
-                    resolved,
-                    &request.input,
-                    &context.control.cancel,
+                    Resolved,
+                    &Request.Input,
+                    &Context.Control.Cancel,
                 )
                 .await?;
-            let bytes = ArmillaryCore::StableJson::toVec(&output.data).expect("validated output");
-            let inputSha256 =
-                digest(&ArmillaryCore::StableJson::toVec(&request.input).expect("JSON"));
-            let provenance = json!({"kind":"capabilityResult","runId":context.runId,"callId":callId,"alias":request.binding,"binding":resolved.binding,"capability":resolved.capability,"instance":resolved.instance,"driverDigest":resolved.driverDigest,"inputSha256":inputSha256});
+            let Bytes = ArmillaryCore::StableJson::ToVec(&Output.Data).expect("validated output");
+            let InputSha256 =
+                Digest(&ArmillaryCore::StableJson::ToVec(&Request.Input).expect("JSON"));
+            let Provenance = json!({"Kind":"CapabilityResult","RunId":Context.RunId,"CallId":CallId,"Alias":Request.Binding,"Binding":Resolved.Binding,"Capability":Resolved.Capability,"Instance":Resolved.Instance,"DriverDigest":Resolved.DriverDigest,"InputSha256":InputSha256});
             // Provenance contains references to secrets, never credential contents.
-            let artifact = self
-                .artifacts
-                .publish(
-                    &ArmillaryCore::sessionArtifacts(&context.sessionId),
-                    &bytes,
+            let Artifact = self
+                .Artifacts
+                .Publish(
+                    &ArmillaryCore::SessionArtifacts(&Context.SessionId),
+                    &Bytes,
                     "application/json",
-                    provenance,
+                    Provenance,
                 )
                 .await?;
             Ok(CapabilityResult {
-                binding: VersionRef {
-                    id: resolved.binding.id.clone(),
-                    revision: resolved.binding.revision,
+                Binding: VersionRef {
+                    Id: Resolved.Binding.Id.clone(),
+                    Revision: Resolved.Binding.Revision,
                 },
-                capability: VersionRef {
-                    id: resolved.capability.id.clone(),
-                    revision: resolved.capability.revision,
+                Capability: VersionRef {
+                    Id: Resolved.Capability.Id.clone(),
+                    Revision: Resolved.Capability.Revision,
                 },
-                instance: VersionRef {
-                    id: resolved.instance.id.clone(),
-                    revision: resolved.instance.revision,
+                Instance: VersionRef {
+                    Id: Resolved.Instance.Id.clone(),
+                    Revision: Resolved.Instance.Revision,
                 },
-                model: resolved.binding.model.clone(),
-                inputSha256,
-                output: artifact,
-                artifacts: (!output.artifacts.is_empty()).then_some(output.artifacts),
-                summary: output.summary,
-                usage: output.usage,
+                Model: Resolved.Binding.Model.clone(),
+                InputSha256,
+                Output: Artifact,
+                Artifacts: (!Output.Artifacts.is_empty()).then_some(Output.Artifacts),
+                Summary: Output.Summary,
+                Usage: Output.Usage,
             })
         };
         tokio::select! {
             biased;
-            _=context.control.cancel.cancelled()=>Err(Fault::cancelled()),
-            result=tokio::time::timeout(Duration::from_secs(resolved.binding.timeoutSeconds),execution)=>result.map_err(|_|Fault::new("capability.timeout","Capability queue or execution exceeded its deadline"))?,
+            _=Context.Control.Cancel.cancelled()=>Err(Fault::Cancelled()),
+            Result=tokio::time::timeout(Duration::from_secs(Resolved.Binding.TimeoutSeconds),Execution)=>Result.map_err(|_|Fault::New("Capability.Timeout","Capability queue or execution exceeded its deadline"))?,
         }
     }
 }
 
 impl Capabilities {
     /// The validator of a bounded, self-contained schema, compiled once per content.
-    pub(crate) fn validator(&self, schema: &Value) -> Result<Arc<jsonschema::Validator>> {
-        fn local(value: &Value, depth: usize) -> bool {
-            if depth > 32 {
+    pub(crate) fn Validator(&self, Schema: &Value) -> Result<Arc<jsonschema::Validator>> {
+        fn Local(Value: &Value, Depth: usize) -> bool {
+            if Depth > 32 {
                 return false;
             }
-            match value {
-                Value::Object(object) => object.iter().all(|(key, value)| {
-                    if ["$ref", "$dynamicRef", "$recursiveRef"].contains(&key.as_str()) {
-                        return value.as_str().is_some_and(|text| text.starts_with('#'));
+            match Value {
+                Value::Object(Object) => Object.iter().all(|(Key, Value)| {
+                    if ["$ref", "$dynamicRef", "$recursiveRef"].contains(&Key.as_str()) {
+                        return Value.as_str().is_some_and(|Text| Text.starts_with('#'));
                     }
-                    if key == "$id" {
+                    if Key == "$id" {
                         return false;
                     }
-                    local(value, depth + 1)
+                    Local(Value, Depth + 1)
                 }),
-                Value::Array(array) => array.iter().all(|value| local(value, depth + 1)),
+                Value::Array(Array) => Array.iter().all(|Value| Local(Value, Depth + 1)),
                 _ => true,
             }
         }
-        if ArmillaryCore::StableJson::toVec(schema)
+        if ArmillaryCore::StableJson::ToVec(Schema)
             .expect("JSON")
             .len()
-            > crate::Limits::CAPABILITY_SCHEMA_BYTES
-            || !local(schema, 0)
+            > crate::Limits::CapabilitySchemaBytes
+            || !Local(Schema, 0)
         {
-            return Err(Fault::new(
-                "capability.schema",
+            return Err(Fault::New(
+                "Capability.Schema",
                 "Schema must be bounded and contain only local references",
             ));
         }
-        self.schemas
-            .compiled(schema)
-            .map_err(|error| Fault::new("capability.schema", error))
+        self.Schemas
+            .Compiled(Schema)
+            .map_err(|Error| Fault::New("Capability.Schema", Error))
     }
 }
 /// The consumer a capability call of an execution is accounted to.
-pub(crate) fn consumer(owner: &GatewayCallOwner) -> Result<&'static str> {
-    match owner {
-        GatewayCallOwner::Run(_) => Ok("deferent.capability"),
-        GatewayCallOwner::Agent(_) => Ok("epicycle.capability"),
-        GatewayCallOwner::Workflow(_) => Ok("escapement.capability"),
-        GatewayCallOwner::Job(_) => Ok("job.capability"),
-        _ => Err(Fault::new(
-            "gateway.owner",
+pub(crate) fn Consumer(Owner: &GatewayCallOwner) -> Result<&'static str> {
+    match Owner {
+        GatewayCallOwner::Run(_) => Ok("Deferent.Capability"),
+        GatewayCallOwner::Agent(_) => Ok("Epicycle.Capability"),
+        GatewayCallOwner::Workflow(_) => Ok("Escapement.Capability"),
+        GatewayCallOwner::Job(_) => Ok("Job.Capability"),
+        _ => Err(Fault::New(
+            "Gateway.Owner",
             "Session capability requires an execution owner",
         )),
     }
 }
 /// Capabilities bound to a Session; a Recipe that binds none leaves its
 /// snapshot without a map, which is the empty set.
-pub(crate) fn sessionBindings(snapshot: SessionSnapshot) -> BTreeMap<String, ResolvedCapability> {
-    snapshot.capabilityBindings.unwrap_or_default()
+pub(crate) fn SessionBindings(Snapshot: SessionSnapshot) -> BTreeMap<String, ResolvedCapability> {
+    Snapshot.CapabilityBindings.unwrap_or_default()
 }
-pub(crate) fn inputSchema(snapshot: &SessionSnapshot) -> Value {
-    let entries = snapshot
-        .capabilityBindings
+/// The input schemas of the bindings `CallCapability` calls, by alias.
+fn CallableInputs(Snapshot: &SessionSnapshot) -> BTreeMap<String, Value> {
+    Snapshot
+        .CapabilityBindings
         .as_ref()
         .into_iter()
-        .flat_map(|binding| binding.iter())
-        .filter(|(_, binding)| {
-            binding.capability.sideEffect == SideEffect::None && binding.capability.id != RETRIEVAL
+        .flat_map(|Binding| Binding.iter())
+        .filter(|(_, Binding)| {
+            Binding.Capability.SideEffect == SideEffect::None && Binding.Capability.Id != Retrieval
         })
-        .map(|(alias, binding)| (alias.clone(), binding.capability.inputSchema.clone()))
-        .collect();
-    taggedInputSchema("binding", "input", &entries)
+        .map(|(Alias, Binding)| (Alias.clone(), Binding.Capability.InputSchema.clone()))
+        .collect()
 }
-pub(crate) fn genericInput() -> Value {
-    json!({"type":"object","properties":{"binding":{"type":"string","minLength":1,"maxLength":64},"input":{}},"required":["binding","input"],"additionalProperties":false})
+pub(crate) fn InputSchema(Snapshot: &SessionSnapshot) -> Value {
+    TaggedInputSchema("Binding", "Input", &CallableInputs(Snapshot))
+}
+/// The input of a capability Job. A Session that grants `CallCapability`
+/// reads each binding's input schema there, so the Job names the bindings
+/// alone; otherwise the Job carries the schemas itself.
+pub(crate) fn JobInputSchema(Snapshot: &SessionSnapshot) -> Value {
+    let Entries = CallableInputs(Snapshot);
+    if !Snapshot
+        .Recipe
+        .Permissions
+        .AllowedTools
+        .iter()
+        .any(|Name| Name == "CallCapability")
+    {
+        return TaggedInputSchema("Binding", "Input", &Entries);
+    }
+    let Input = if Entries.values().all(|Schema| Schema["type"] == "object") {
+        json!({"type":"object","description":"The binding's input, as CallCapability describes it."})
+    } else {
+        json!({"description":"The binding's input, as CallCapability describes it."})
+    };
+    json!({"type":"object","properties":{"Binding":{"type":"string","enum":Entries.keys().collect::<Vec<_>>()},"Input":Input},"required":["Binding","Input"],"additionalProperties":false})
+}
+pub(crate) fn GenericInput() -> Value {
+    json!({"type":"object","properties":{"Binding":{"type":"string","minLength":1,"maxLength":64},"Input":{}},"required":["Binding","Input"],"additionalProperties":false})
 }
 
 pub(crate) struct CapabilityTools {
-    pub inner: Arc<crate::ResearchTools::ResearchTools>,
-    pub capabilities: Arc<Capabilities>,
-    pub description: Option<String>,
+    pub Inner: Arc<crate::ResearchTools::ResearchTools>,
+    pub Capabilities: Arc<Capabilities>,
+    pub Description: Option<String>,
 }
 impl std::ops::Deref for CapabilityTools {
     type Target = crate::ResearchTools::ResearchTools;
     fn deref(&self) -> &Self::Target {
-        &self.inner
+        &self.Inner
     }
 }
 impl CapabilityTools {
-    fn specification(&self, snapshot: Option<&SessionSnapshot>) -> Option<ToolSpec> {
-        let description = self.description.as_ref()?;
-        if snapshot.is_some_and(|snapshot| {
-            snapshot.capabilityBindings.as_ref().is_none_or(|bindings| {
-                bindings.values().all(|binding| {
-                    binding.capability.sideEffect != SideEffect::None
-                        || binding.capability.id == RETRIEVAL
+    fn Specification(&self, Snapshot: Option<&SessionSnapshot>) -> Option<ToolSpec> {
+        let Description = self.Description.as_ref()?;
+        if Snapshot.is_some_and(|Snapshot| {
+            Snapshot.CapabilityBindings.as_ref().is_none_or(|Bindings| {
+                Bindings.values().all(|Binding| {
+                    Binding.Capability.SideEffect != SideEffect::None
+                        || Binding.Capability.Id == Retrieval
                 })
             })
         }) {
             return None;
         }
-        let bindings = snapshot.and_then(|snapshot| snapshot.capabilityBindings.as_ref());
+        let Bindings = Snapshot.and_then(|Snapshot| Snapshot.CapabilityBindings.as_ref());
         // Without a Session the tool is described with its generic input schema.
-        Some(ToolSpec { name:"CallCapability".into(),description:description.clone(),inputSchema:snapshot.map(inputSchema).unwrap_or_else(genericInput),outputSchema:json!({"type":"object"}),sideEffect:SideEffect::None,implementationDigest:digest(&ArmillaryCore::StableJson::toVec(&json!({"version":"capabilityTools","description":description,"bindings":bindings})).expect("JSON")),attributes:ArmillaryCore::ToolAttributePolicy::declared("capability.call",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both) })
+        Some(ToolSpec { Name:"CallCapability".into(),Description:Description.clone(),InputSchema:Snapshot.map(InputSchema).unwrap_or_else(GenericInput),OutputSchema:json!({"type":"object"}),SideEffect:SideEffect::None,ImplementationDigest:Digest(&ArmillaryCore::StableJson::ToVec(&json!({"Version":"capabilityTools","Description":Description,"Bindings":Bindings})).expect("JSON")),Attributes:ArmillaryCore::ToolAttributePolicy::Declared("Capability.Call",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both) })
     }
 }
 /// Whether a Recipe lets a workflow node call capabilities on its own: the
 /// capability tool is allowed and no call waits for an approval.
-pub(crate) fn callsUnattended(permissions: &PermissionPolicy) -> bool {
-    let named = |names: &[String]| names.iter().any(|name| name == "CallCapability");
-    named(&permissions.allowedTools) && !named(&permissions.requireApproval)
+pub(crate) fn CallsUnattended(Permissions: &PermissionPolicy) -> bool {
+    let Named = |Names: &[String]| Names.iter().any(|Name| Name == "CallCapability");
+    Named(&Permissions.AllowedTools) && !Named(&Permissions.RequireApproval)
 }
 #[async_trait]
 impl ToolHost for CapabilityTools {
-    fn describe(&self) -> Vec<ToolSpec> {
-        let mut tools = self.inner.describe();
-        tools.extend(self.specification(None));
-        tools
+    fn Describe(&self) -> Vec<ToolSpec> {
+        let mut Tools = self.Inner.Describe();
+        Tools.extend(self.Specification(None));
+        Tools
     }
-    fn describeFor(&self, snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
-        let mut tools = self.inner.describeFor(snapshot);
-        tools.extend(self.specification(Some(snapshot)));
-        tools
+    fn DescribeFor(&self, Snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
+        let mut Tools = self.Inner.DescribeFor(Snapshot);
+        Tools.extend(self.Specification(Some(Snapshot)));
+        Tools
     }
-    fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
-        if call.name == "CallCapability"
-            && let Some(spec) = self.specification(None)
+    fn Validate(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        if Call.Name == "CallCapability"
+            && let Some(Spec) = self.Specification(None)
         {
-            self.capabilities
-                .validator(&spec.inputSchema)?
-                .validate(&call.arguments)
-                .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
-            return Ok(spec);
+            self.Capabilities
+                .Validator(&Spec.InputSchema)?
+                .validate(&Call.Arguments)
+                .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+            return Ok(Spec);
         }
-        self.inner.validate(call)
+        self.Inner.Validate(Call)
     }
-    fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        if call.name == "CallCapability" {
-            let spec = self.specification(Some(&context.snapshot)).ok_or_else(|| {
-                Fault::new(
-                    "capability.notBound",
+    fn ValidateFor(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        if Call.Name == "CallCapability" {
+            let Spec = self.Specification(Some(&Context.Snapshot)).ok_or_else(|| {
+                Fault::New(
+                    "Capability.NotBound",
                     "No capabilities are enabled for this Session",
                 )
             })?;
-            self.capabilities
-                .validator(&spec.inputSchema)?
-                .validate(&call.arguments)
-                .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
-            let request = serde_json::from_value(call.arguments.clone())
-                .map_err(|error| Fault::new("capability.input", error.to_string()))?;
-            self.capabilities.resolve(context, &request)?;
-            return Ok(spec);
+            self.Capabilities
+                .Validator(&Spec.InputSchema)?
+                .validate(&Call.Arguments)
+                .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+            let Request = serde_json::from_value(Call.Arguments.clone())
+                .map_err(|Error| Fault::New("Capability.Input", Error.to_string()))?;
+            self.Capabilities.Resolve(Context, &Request)?;
+            return Ok(Spec);
         }
-        self.inner.validateFor(context, call)
+        self.Inner.ValidateFor(Context, Call)
     }
-    async fn prepare(
+    async fn Prepare(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
-        if call.name == "CallCapability" {
-            self.validateFor(context, call)?;
+        if Call.Name == "CallCapability" {
+            self.ValidateFor(Context, Call)?;
             return Ok(None);
         }
-        self.inner.prepare(context, call).await
+        self.Inner.Prepare(Context, Call).await
     }
-    async fn invokePrepared(
+    async fn InvokePrepared(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if call.name == "CallCapability" {
-            if preview.is_some() {
-                return Err(Fault::new(
-                    "tool.invalidPreview",
+        if Call.Name == "CallCapability" {
+            if Preview.is_some() {
+                return Err(Fault::New(
+                    "Tool.InvalidPreview",
                     "Synchronous capability call does not accept a Job preview",
                 ));
             }
-            return self.invoke(context, call, events).await;
+            return self.Invoke(Context, Call, Events).await;
         }
-        self.inner
-            .invokePrepared(context, call, preview, events)
+        self.Inner
+            .InvokePrepared(Context, Call, Preview, Events)
             .await
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if call.name == "CallCapability" {
-            self.validateFor(context, call)?;
-            let request = serde_json::from_value(call.arguments.clone())
-                .map_err(|error| Fault::new("capability.input", error.to_string()))?;
-            let result = match events.executionAuthority() {
-                Some(authority) => {
-                    self.capabilities
-                        .callOwned(context, &call.id, &request, &authority)
+        if Call.Name == "CallCapability" {
+            self.ValidateFor(Context, Call)?;
+            let Request = serde_json::from_value(Call.Arguments.clone())
+                .map_err(|Error| Fault::New("Capability.Input", Error.to_string()))?;
+            let Result = match Events.ExecutionAuthority() {
+                Some(Authority) => {
+                    self.Capabilities
+                        .CallOwned(Context, &Call.Id, &Request, &Authority)
                         .await?
                 }
-                None => self.capabilities.call(context, &call.id, &request).await?,
+                None => self.Capabilities.Call(Context, &Call.Id, &Request).await?,
             };
             return Ok(ToolResult {
-                skill: None,
-                callId: call.id.clone(),
-                name: call.name.clone(),
-                artifacts: std::iter::once(result.output.clone())
-                    .chain(result.artifacts.iter().flatten().cloned())
+                Skill: None,
+                CallId: Call.Id.clone(),
+                Name: Call.Name.clone(),
+                Artifacts: std::iter::once(Result.Output.clone())
+                    .chain(Result.Artifacts.iter().flatten().cloned())
                     .collect(),
-                content: json!(result),
-                isError: false,
-                receipt: None,
+                Content: json!(Result),
+                IsError: false,
+                Receipt: None,
             });
         }
-        self.inner.invoke(context, call, events).await
+        self.Inner.Invoke(Context, Call, Events).await
     }
 }

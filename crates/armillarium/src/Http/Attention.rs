@@ -5,121 +5,121 @@ use super::*;
 use ArmillaryHost::Caller;
 
 type Frame = std::result::Result<sse::Event, Infallible>;
-const KEEP_ALIVE: Duration =
+const KeepAlive: Duration =
     Duration::from_millis(ArmillaryProtocol::LimitEventKeepAliveMilliseconds);
 /// Time a subscriber has to take one frame before its stream ends.
-const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+const FrameTimeout: Duration = Duration::from_secs(5);
 
-async fn deliver(sender: &mpsc::Sender<Frame>, frame: sse::Event) -> bool {
+async fn Deliver(Sender: &mpsc::Sender<Frame>, Frame: sse::Event) -> bool {
     matches!(
-        tokio::time::timeout(FRAME_TIMEOUT, sender.send(Ok(frame))).await,
+        tokio::time::timeout(FrameTimeout, Sender.send(Ok(Frame))).await,
         Ok(Ok(()))
     )
 }
-fn faultFrame(fault: Fault) -> sse::Event {
-    let fault = withholdInternal(fault, &id());
+fn FaultFrame(Fault: Fault) -> sse::Event {
+    let Fault = WithholdInternal(Fault, &Id());
     sse::Event::default()
-        .event("protocol.error")
-        .data(json!({"code":fault.code,"params":fault.params}).to_string())
+        .event("Protocol.Error")
+        .data(json!({"Code":Fault.Code,"Params":Fault.Params}).to_string())
 }
-fn frame(event: &AttentionEvent) -> Result<sse::Event> {
-    let data = serde_json::to_string(event)
-        .map_err(|error| Fault::new("storage.eventEncoding", error.to_string()))?;
+fn Frame(Event: &AttentionEvent) -> Result<sse::Event> {
+    let Data = serde_json::to_string(Event)
+        .map_err(|Error| Fault::New("Storage.EventEncoding", Error.to_string()))?;
     Ok(sse::Event::default()
         .event("armillary")
-        .id(event.sequence.clone())
-        .data(data))
+        .id(Event.Sequence.clone())
+        .data(Data))
 }
 /// The sequence a stream resumes after: the reconnect header, else `after`
 /// in the query, else the current attention sequence.
-async fn resumePoint(
-    service: &Service,
-    query: &BTreeMap<String, String>,
-    headers: &HeaderMap,
+async fn ResumePoint(
+    Service: &Service,
+    Filter: &BTreeMap<String, String>,
+    Headers: &HeaderMap,
 ) -> Result<u64> {
-    let named = match headers.get(HeaderLastEventId) {
-        Some(value) => Some(
-            value
+    let Named = match Headers.get(HeaderLastEventId) {
+        Some(Value) => Some(
+            Value
                 .to_str()
                 .map_err(|_| {
-                    Fault::new("events.invalidCursor", "Cursor must be a decimal sequence")
+                    Fault::New("Events.InvalidCursor", "Cursor must be a decimal sequence")
                 })?
                 .to_owned(),
         ),
-        None => query.get("after").cloned(),
+        None => Filter.get("After").cloned(),
     };
-    match named {
-        Some(text) => decimalCursor(&text),
-        None => service.host.store.attentionSequence().await,
+    match Named {
+        Some(Text) => DecimalCursor(&Text),
+        None => Service.Host.Store.AttentionSequence().await,
     }
 }
 
-pub(crate) async fn listAttention(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    Query(query): Query<BTreeMap<String, String>>,
+pub(crate) async fn ListAttention(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Query(Filter): Query<BTreeMap<String, String>>,
 ) -> Api<AttentionList> {
     Ok(Json(
-        service
-            .attention(&caller, query.get("after").map(String::as_str))
+        Service
+            .Attention(&Caller, Filter.get("After").map(String::as_str))
             .await?,
     ))
 }
-pub(crate) async fn markSessionSeen(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    RoutePath(session): RoutePath<String>,
-    body: Body,
+pub(crate) async fn MarkSessionSeen(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Body: Body,
 ) -> Api<SessionSeen> {
     Ok(Json(
-        service
-            .markSessionSeen(&caller, &session, &parse(body, "MarkSeenRequest")?)
+        Service
+            .MarkSessionSeen(&Caller, &Session, &Parse(Body, "MarkSeenRequest")?)
             .await?,
     ))
 }
 /// The attention events after the resume point that the caller's grants
 /// reach, then each new one as it is appended. A cursor older than the
 /// retained events is refused before the stream opens.
-pub(crate) async fn attentionEvents(
-    Extension(caller): Extension<Caller>,
-    Extension(identity): Extension<AuthIdentity>,
-    State(service): State<Arc<Service>>,
-    Query(query): Query<BTreeMap<String, String>>,
-    headers: HeaderMap,
+pub(crate) async fn AttentionEvents(
+    Extension(Caller): Extension<Caller>,
+    Extension(Identity): Extension<AuthIdentity>,
+    State(Service): State<Arc<Service>>,
+    Query(Filter): Query<BTreeMap<String, String>>,
+    Headers: HeaderMap,
 ) -> std::result::Result<Response, ApiError> {
-    let mut after = resumePoint(&service, &query, &headers).await?;
-    let mut changed = service.subscribeAttention().await?;
-    let mut revocations = service.revocationWatch();
-    stillAuthenticated(&service, &identity).await?;
-    service.attentionEvents(&caller, after).await?;
-    let (sender, receiver) = mpsc::channel::<Frame>(64);
+    let mut After = ResumePoint(&Service, &Filter, &Headers).await?;
+    let mut Changed = Service.SubscribeAttention().await?;
+    let mut Revocations = Service.RevocationWatch();
+    StillAuthenticated(&Service, &Identity).await?;
+    Service.AttentionEvents(&Caller, After).await?;
+    let (Sender, Receiver) = mpsc::channel::<Frame>(64);
     tokio::spawn(async move {
         loop {
-            let batch = match service.attentionEvents(&caller, after).await {
-                Ok(batch) => batch,
-                Err(fault) => {
-                    deliver(&sender, faultFrame(fault)).await;
+            let Batch = match Service.AttentionEvents(&Caller, After).await {
+                Ok(Batch) => Batch,
+                Err(Fault) => {
+                    Deliver(&Sender, FaultFrame(Fault)).await;
                     return;
                 }
             };
-            for event in &batch.events {
-                let Ok(frame) = frame(event) else { return };
-                if !deliver(&sender, frame).await {
+            for Event in &Batch.Events {
+                let Ok(Frame) = Frame(Event) else { return };
+                if !Deliver(&Sender, Frame).await {
                     return;
                 }
             }
             // A read that moved the cursor may have left more events behind it.
-            if batch.through > after {
-                after = batch.through;
+            if Batch.Through > After {
+                After = Batch.Through;
                 continue;
             }
             tokio::select! {
-                _ = sender.closed() => return,
-                _ = service.shutdown.cancelled() => return,
-                _ = changed.changed() => {}
-                _ = revocations.changed() => {
-                    if let Err(fault) = stillAuthenticated(&service, &identity).await {
-                        deliver(&sender, faultFrame(fault)).await;
+                _ = Sender.closed() => return,
+                _ = Service.Shutdown.cancelled() => return,
+                _ = Changed.Changed() => {}
+                _ = Revocations.changed() => {
+                    if let Err(Fault) = StillAuthenticated(&Service, &Identity).await {
+                        Deliver(&Sender, FaultFrame(Fault)).await;
                         return;
                     }
                 }
@@ -127,8 +127,8 @@ pub(crate) async fn attentionEvents(
         }
     });
     Ok(
-        Sse::new(tokio_stream::wrappers::ReceiverStream::new(receiver))
-            .keep_alive(sse::KeepAlive::new().interval(KEEP_ALIVE))
+        Sse::new(tokio_stream::wrappers::ReceiverStream::new(Receiver))
+            .keep_alive(sse::KeepAlive::new().interval(KeepAlive))
             .into_response(),
     )
 }

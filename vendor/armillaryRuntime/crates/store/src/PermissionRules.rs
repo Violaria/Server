@@ -1,190 +1,190 @@
 //! Permission rules: the requests a Host approves when they are raised.
 use super::*;
-use ArmillaryCore::PermissionRules::{covering, suggested};
+use ArmillaryCore::PermissionRules::{Covering, Suggested};
 use ArmillaryProtocol::{ApprovalDecider, PermissionRule, PermissionRuleView};
 
 /// The most rules a Workspace keeps, with those of its Sessions.
-const WORKSPACE_RULES: i64 = 256;
+const WorkspaceRules: i64 = 256;
 
 /// A decision that also stores the request's suggested rules.
 pub struct RuleGrant<'a> {
     /// `session` or `workspace`.
-    pub scope: &'a str,
-    pub createdBy: &'a str,
+    pub Scope: &'a str,
+    pub CreatedBy: &'a str,
 }
 
 /// What an approval request is about.
 pub(crate) struct Request<'a> {
-    pub call: &'a ToolCall,
-    pub preview: Option<&'a ToolPreview>,
-    pub hook: Option<&'a HookNotice>,
+    pub Call: &'a ToolCall,
+    pub Preview: Option<&'a ToolPreview>,
+    pub Hook: Option<&'a HookNotice>,
 }
 impl Request<'_> {
     /// The rules that would cover a request of this status.
-    pub fn suggestion(&self, status: &str) -> Option<Vec<PermissionRule>> {
-        if status != "pending"
-            || self.hook.is_some()
-            || ArmillaryCore::Dialogue::personal(&self.call.name)
+    pub fn Suggestion(&self, Status: &str) -> Option<Vec<PermissionRule>> {
+        if Status != "Pending"
+            || self.Hook.is_some()
+            || ArmillaryCore::Dialogue::Personal(&self.Call.Name)
         {
             return None;
         }
-        Some(suggested(self.call, self.preview)).filter(|rules| !rules.is_empty())
+        Some(Suggested(self.Call, self.Preview)).filter(|Rules| !Rules.is_empty())
     }
     /// The decider when `rules` cover the request. A hook's request is for a
     /// person.
-    pub fn decider(&self, rules: &[PermissionRuleView]) -> Option<ApprovalDecider> {
-        if self.hook.is_some() || ArmillaryCore::Dialogue::personal(&self.call.name) {
+    pub fn Decider(&self, Rules: &[PermissionRuleView]) -> Option<ApprovalDecider> {
+        if self.Hook.is_some() || ArmillaryCore::Dialogue::Personal(&self.Call.Name) {
             return None;
         }
-        covering(rules, self.call, self.preview).map(|view| ApprovalDecider {
-            actor: None,
-            answers: None,
-            reason: None,
-            kind: "permissionRule".into(),
-            setBy: view.createdBy.clone(),
-            setAtUnixMs: view.createdAtUnixMs,
-            rule: Some(view.rule.clone()),
+        Covering(Rules, self.Call, self.Preview).map(|View| ApprovalDecider {
+            Actor: None,
+            Answers: None,
+            Reason: None,
+            Kind: "PermissionRule".into(),
+            SetBy: View.CreatedBy.clone(),
+            SetAtUnixMs: View.CreatedAtUnixMs,
+            Rule: Some(View.Rule.clone()),
         })
     }
 }
 
-fn ruleView(row: &SqliteRow) -> Result<PermissionRuleView> {
+fn RuleView(Row: &SqliteRow) -> Result<PermissionRuleView> {
     Ok(PermissionRuleView {
-        id: row.get("Id"),
-        rule: decode(row.get("Rule"))?,
-        workspaceId: row.get("WorkspaceId"),
-        sessionId: row.get("SessionId"),
-        createdBy: row.get("CreatedBy"),
-        createdAtUnixMs: row.get::<i64, _>("CreatedAt") as u64,
+        Id: Row.get("Id"),
+        Rule: Decode(Row.get("Rule"))?,
+        WorkspaceId: Row.get("WorkspaceId"),
+        SessionId: Row.get("SessionId"),
+        CreatedBy: Row.get("CreatedBy"),
+        CreatedAtUnixMs: Row.get::<i64, _>("CreatedAt") as u64,
     })
 }
 
 /// The rules in force for a Session.
-pub(crate) async fn rulesTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
+pub(crate) async fn RulesTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
 ) -> Result<Vec<PermissionRuleView>> {
     sqlx::query("SELECT r.* FROM PermissionRules r JOIN Sessions s ON s.WorkspaceId=r.WorkspaceId WHERE s.Id=?1 AND (r.SessionId IS NULL OR r.SessionId=?1) ORDER BY r.rowid")
-        .bind(session)
-        .fetch_all(&mut **transaction)
+        .bind(Session)
+        .fetch_all(&mut **Transaction)
         .await
-        .map_err(database)?
+        .map_err(Database)?
         .iter()
-        .map(ruleView)
+        .map(RuleView)
         .collect()
 }
 
 /// Stores a rule, or returns the one that already says the same.
-async fn addTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    rule: &PermissionRule,
-    workspace: &str,
-    session: Option<&str>,
-    createdBy: &str,
+async fn AddTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Rule: &PermissionRule,
+    Workspace: &str,
+    Session: Option<&str>,
+    CreatedBy: &str,
 ) -> Result<PermissionRuleView> {
-    ArmillaryCore::PermissionRules::validate(rule)?;
-    let body = encode(rule)?;
-    if let Some(row) = sqlx::query(
+    ArmillaryCore::PermissionRules::Validate(Rule)?;
+    let Body = Encode(Rule)?;
+    if let Some(Row) = sqlx::query(
         "SELECT * FROM PermissionRules WHERE WorkspaceId=? AND SessionId IS ? AND Rule=?",
     )
-    .bind(workspace)
-    .bind(session)
-    .bind(&body)
-    .fetch_optional(&mut **transaction)
+    .bind(Workspace)
+    .bind(Session)
+    .bind(&Body)
+    .fetch_optional(&mut **Transaction)
     .await
-    .map_err(database)?
+    .map_err(Database)?
     {
-        return ruleView(&row);
+        return RuleView(&Row);
     }
-    let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM PermissionRules WHERE WorkspaceId=?")
-        .bind(workspace)
-        .fetch_one(&mut **transaction)
+    let Kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM PermissionRules WHERE WorkspaceId=?")
+        .bind(Workspace)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-    if kept >= WORKSPACE_RULES {
-        return Err(Fault::new(
-            "permissionRule.limit",
-            format!("A Workspace keeps at most {WORKSPACE_RULES} permission rules"),
+        .map_err(Database)?;
+    if Kept >= WorkspaceRules {
+        return Err(Fault::New(
+            "PermissionRule.Limit",
+            format!("A Workspace keeps at most {WorkspaceRules} permission rules"),
         ));
     }
-    let view = PermissionRuleView {
-        id: id(),
-        rule: rule.clone(),
-        workspaceId: workspace.into(),
-        sessionId: session.map(str::to_owned),
-        createdBy: createdBy.into(),
-        createdAtUnixMs: ApprovalModes::nowMs()? as u64,
+    let View = PermissionRuleView {
+        Id: Id(),
+        Rule: Rule.clone(),
+        WorkspaceId: Workspace.into(),
+        SessionId: Session.map(str::to_owned),
+        CreatedBy: CreatedBy.into(),
+        CreatedAtUnixMs: ApprovalModes::NowMs()? as u64,
     };
     sqlx::query("INSERT INTO PermissionRules(Id,WorkspaceId,SessionId,Rule,CreatedBy,CreatedAt) VALUES(?,?,?,?,?,?)")
-        .bind(&view.id)
-        .bind(workspace)
-        .bind(session)
-        .bind(body)
-        .bind(createdBy)
-        .bind(view.createdAtUnixMs as i64)
-        .execute(&mut **transaction)
+        .bind(&View.Id)
+        .bind(Workspace)
+        .bind(Session)
+        .bind(Body)
+        .bind(CreatedBy)
+        .bind(View.CreatedAtUnixMs as i64)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    Ok(view)
+        .map_err(Database)?;
+    Ok(View)
 }
 
 /// Stores the rules an approved request suggested and approves the
 /// Session's other pending requests they cover.
-pub(crate) async fn grantTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    suggestion: Option<Vec<PermissionRule>>,
-    grant: &RuleGrant<'_>,
+pub(crate) async fn GrantTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Suggestion: Option<Vec<PermissionRule>>,
+    Grant: &RuleGrant<'_>,
 ) -> Result<()> {
-    let workspace: String = sqlx::query_scalar("SELECT WorkspaceId FROM Sessions WHERE Id=?")
-        .bind(session)
-        .fetch_one(&mut **transaction)
+    let Workspace: String = sqlx::query_scalar("SELECT WorkspaceId FROM Sessions WHERE Id=?")
+        .bind(Session)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-    let only = (grant.scope == "session").then_some(session);
-    let rules = suggestion.ok_or_else(|| {
-        Fault::new(
-            "permissionRule.unavailable",
+        .map_err(Database)?;
+    let Only = (Grant.Scope == "Session").then_some(Session);
+    let Rules = Suggestion.ok_or_else(|| {
+        Fault::New(
+            "PermissionRule.Unavailable",
             "No permission rule would cover this request",
         )
     })?;
-    for rule in &rules {
-        addTransaction(transaction, rule, &workspace, only, grant.createdBy).await?;
+    for Rule in &Rules {
+        AddTransaction(Transaction, Rule, &Workspace, Only, Grant.CreatedBy).await?;
     }
-    let rules = rulesTransaction(transaction, session).await?;
-    ApprovalModes::approvePending(transaction, session, &|request| request.decider(&rules)).await
+    let Rules = RulesTransaction(Transaction, Session).await?;
+    ApprovalModes::ApprovePending(Transaction, Session, &|Request| Request.Decider(&Rules)).await
 }
 
 impl Store {
-    pub async fn permissionRules(&self) -> Result<Vec<PermissionRuleView>> {
+    pub async fn PermissionRules(&self) -> Result<Vec<PermissionRuleView>> {
         sqlx::query("SELECT * FROM PermissionRules ORDER BY rowid")
-            .fetch_all(&self.pool)
+            .fetch_all(&self.Pool)
             .await
-            .map_err(database)?
+            .map_err(Database)?
             .iter()
-            .map(ruleView)
+            .map(RuleView)
             .collect()
     }
-    pub async fn addPermissionRule(
+    pub async fn AddPermissionRule(
         &self,
-        rule: &PermissionRule,
-        workspace: &str,
-        session: Option<&str>,
-        createdBy: &str,
+        Rule: &PermissionRule,
+        Workspace: &str,
+        Session: Option<&str>,
+        CreatedBy: &str,
     ) -> Result<PermissionRuleView> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let view = addTransaction(&mut transaction, rule, workspace, session, createdBy).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(view)
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let View = AddTransaction(&mut Transaction, Rule, Workspace, Session, CreatedBy).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(View)
     }
-    pub async fn removePermissionRule(&self, rule: &str) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
+    pub async fn RemovePermissionRule(&self, Rule: &str) -> Result<()> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
         sqlx::query("DELETE FROM PermissionRules WHERE Id=?")
-            .bind(rule)
-            .execute(&mut **transaction)
+            .bind(Rule)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }

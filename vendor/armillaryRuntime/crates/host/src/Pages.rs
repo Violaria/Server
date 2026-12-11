@@ -1,6 +1,6 @@
 //! Pages of a service whose search does not read them. The Host keeps a copy
 //! of them as Markdown files, which a knowledge base searches as notes.
-use crate::Notes::blocking;
+use crate::Notes::Blocking;
 use crate::*;
 use ArmillaryDrivers::Capabilities::{NoteSource, Notion, NotionEntry, NotionParent};
 use serde::{Deserialize, Serialize};
@@ -9,97 +9,97 @@ use std::sync::RwLock;
 use tokio::time::Instant;
 
 /// How often the list of services to copy is read.
-const SCAN: Duration = Duration::from_secs(5);
+const Scan: Duration = Duration::from_secs(5);
 /// How long a copy stands before the service is asked for changes, and how
 /// long after one that failed.
-const REFRESH: Duration = Duration::from_secs(300);
-const RETRY: Duration = Duration::from_secs(60);
+const Refresh: Duration = Duration::from_secs(300);
+const Retry: Duration = Duration::from_secs(60);
 /// A service tells when a page changed to the minute: one that changed later
 /// than this before it was read is read once more.
-const SETTLED: i64 = 120;
+const SettledSeconds: i64 = 120;
 /// Pages copied between two records of how far a copy is.
-const RECORDED: usize = 50;
+const Recorded: usize = 50;
 /// Bytes of a title within a file name.
-const TITLE: usize = 180;
+const TitleBytes: usize = 180;
 /// The record of a copy, hidden from those who read notes.
-const RECORD: &str = ".pages.json";
+const RecordName: &str = ".pages.json";
 
 /// What a copy holds.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Record {
     /// Whether every page was copied at least once.
-    whole: bool,
-    pages: BTreeMap<String, Copied>,
+    Whole: bool,
+    Pages: BTreeMap<String, Copied>,
     /// The titles of what the pages lie under at the top, by ID.
-    tops: BTreeMap<String, String>,
+    Tops: BTreeMap<String, String>,
     /// What holds each block that holds pages.
-    blocks: BTreeMap<String, NotionParent>,
+    Blocks: BTreeMap<String, NotionParent>,
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Copied {
-    path: String,
+    Path: String,
     /// When the page last changed; empty when it may have changed since.
-    edited: String,
+    Edited: String,
 }
 /// How the copy of one service stands.
 struct Standing {
-    key: String,
-    due: Instant,
-    error: Option<String>,
+    Key: String,
+    Due: Instant,
+    Error: Option<String>,
 }
 pub(crate) struct Pages {
-    directory: PathBuf,
+    Directory: PathBuf,
     /// By instance ID.
-    standings: RwLock<BTreeMap<String, Standing>>,
+    Standings: RwLock<BTreeMap<String, Standing>>,
 }
 
 /// The name of a copy: that of the service it is of.
-fn key(instance: &BackendInstance) -> String {
-    ArmillaryCore::StableJson::digest(&json!([instance.id, instance.endpoint]))
+fn Key(Instance: &BackendInstance) -> String {
+    ArmillaryCore::StableJson::Digest(&json!([Instance.Id, Instance.Endpoint]))
 }
 /// A title as part of a file name.
-fn fileTitle(title: &str) -> String {
-    let spaced: String = title
+fn FileTitle(Title: &str) -> String {
+    let Spaced: String = Title
         .chars()
-        .map(|character| {
-            if character.is_control() || "/\\".contains(character) {
+        .map(|Character| {
+            if Character.is_control() || "/\\".contains(Character) {
                 ' '
             } else {
-                character
+                Character
             }
         })
         .collect();
-    let mut title = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut end = title.len().min(TITLE);
-    while !title.is_char_boundary(end) {
-        end -= 1;
+    let mut Title = Spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut End = Title.len().min(TitleBytes);
+    while !Title.is_char_boundary(End) {
+        End -= 1;
     }
-    title.truncate(end);
-    title
+    Title.truncate(End);
+    Title
 }
 /// The ID and the title of a copied page, by its path.
-pub(crate) fn named(path: &str) -> (&str, &str) {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let stem = name.strip_suffix(".md").unwrap_or(name);
-    stem.split_once(' ').unwrap_or((stem, ""))
+pub(crate) fn Named(Path: &str) -> (&str, &str) {
+    let Name = Path.rsplit('/').next().unwrap_or(Path);
+    let Stem = Name.strip_suffix(".md").unwrap_or(Name);
+    Stem.split_once(' ').unwrap_or((Stem, ""))
 }
 /// The address of a page.
-pub(crate) fn address(id: &str) -> String {
-    format!("https://app.notion.com/p/{id}")
+pub(crate) fn Address(Id: &str) -> String {
+    format!("https://app.notion.com/p/{Id}")
 }
 /// The block a page or table lies in, when what holds that block is not known.
-fn unknownBlock<'a>(
-    entry: &'a NotionEntry,
-    blocks: &'a BTreeMap<String, NotionParent>,
+fn UnknownBlock<'a>(
+    Entry: &'a NotionEntry,
+    Blocks: &'a BTreeMap<String, NotionParent>,
 ) -> Option<&'a String> {
-    let mut parent = &entry.parent;
+    let mut Parent = &Entry.Parent;
     for _ in 0..64 {
-        match parent {
-            NotionParent::Block(id) => {
-                parent = match blocks.get(id) {
-                    Some(parent) => parent,
-                    None => return Some(id),
+        match Parent {
+            NotionParent::Block(Id) => {
+                Parent = match Blocks.get(Id) {
+                    Some(Parent) => Parent,
+                    None => return Some(Id),
                 }
             }
             _ => return None,
@@ -109,279 +109,280 @@ fn unknownBlock<'a>(
 }
 /// The entry a page lies under at the top of what is shared, itself when
 /// nothing shared holds it.
-fn top<'a>(
-    id: &'a str,
-    entries: &HashMap<&'a str, &'a NotionEntry>,
-    blocks: &'a BTreeMap<String, NotionParent>,
+fn Top<'a>(
+    Id: &'a str,
+    Entries: &HashMap<&'a str, &'a NotionEntry>,
+    Blocks: &'a BTreeMap<String, NotionParent>,
 ) -> &'a str {
-    let mut top = id;
+    let mut Top = Id;
     for _ in 0..64 {
-        let Some(entry) = entries.get(top) else { break };
-        let mut parent = &entry.parent;
+        let Some(Entry) = Entries.get(Top) else { break };
+        let mut Parent = &Entry.Parent;
         for _ in 0..64 {
-            let NotionParent::Block(block) = parent else {
+            let NotionParent::Block(Block) = Parent else {
                 break;
             };
-            parent = blocks.get(block).unwrap_or(&NotionParent::Top);
+            Parent = Blocks.get(Block).unwrap_or(&NotionParent::Top);
         }
-        match parent {
-            NotionParent::Entry(next) if entries.contains_key(next.as_str()) => top = next,
+        match Parent {
+            NotionParent::Entry(Next) if Entries.contains_key(Next.as_str()) => Top = Next,
             _ => break,
         }
     }
-    top
+    Top
 }
-fn read(root: &Path) -> Record {
-    std::fs::read(root.join(RECORD))
+fn Read(Root: &Path) -> Record {
+    std::fs::read(Root.join(RecordName))
         .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|Bytes| serde_json::from_slice(&Bytes).ok())
         .unwrap_or_default()
 }
 /// Writes a file that is either absent or whole.
-fn place(root: &Path, path: &str, content: &[u8]) -> std::io::Result<()> {
-    let target = root.join(path);
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent)?;
+fn Place(Root: &Path, Path: &str, Content: &[u8]) -> std::io::Result<()> {
+    let Target = Root.join(Path);
+    if let Some(Parent) = Target.parent() {
+        std::fs::create_dir_all(Parent)?;
     }
-    let staged = root.join(".staged");
-    std::fs::write(&staged, content)?;
-    std::fs::rename(staged, target)
+    let Staged = Root.join(".staged");
+    std::fs::write(&Staged, Content)?;
+    std::fs::rename(Staged, Target)
 }
-fn storage(error: impl std::fmt::Display) -> Fault {
-    Fault::new("notes.unreadable", error.to_string())
+fn Storage(Error: impl std::fmt::Display) -> Fault {
+    Fault::New("Notes.Unreadable", Error.to_string())
 }
 
 impl Pages {
-    pub fn new(dataDir: &Path) -> Self {
+    pub fn New(DataDir: &Path) -> Self {
         Self {
-            directory: dataDir.join("knowledge-pages"),
-            standings: RwLock::default(),
+            Directory: DataDir.join("knowledge-pages"),
+            Standings: RwLock::default(),
         }
     }
     /// Where the copy of a service is kept.
-    pub fn root(&self, instance: &BackendInstance) -> PathBuf {
-        self.directory.join(key(instance))
+    pub fn Root(&self, Instance: &BackendInstance) -> PathBuf {
+        self.Directory.join(Key(Instance))
     }
     /// Whether a copy can be searched, or why it cannot.
-    pub fn ready(&self, instance: &BackendInstance) -> Result<bool> {
-        if read(&self.root(instance)).whole {
+    pub fn Ready(&self, Instance: &BackendInstance) -> Result<bool> {
+        if Read(&self.Root(Instance)).Whole {
             return Ok(true);
         }
-        match self.error(&instance.id) {
-            Some(code) => Err(Fault::new(
-                &code,
+        match self.Error(&Instance.Id) {
+            Some(Code) => Err(Fault::New(
+                &Code,
                 "The pages of this service could not be read",
             )),
             None => Ok(false),
         }
     }
     /// Why the copy of a service last failed.
-    pub fn error(&self, instance: &str) -> Option<String> {
-        self.standings
+    pub fn Error(&self, Instance: &str) -> Option<String> {
+        self.Standings
             .read()
             .expect("never poisoned")
-            .get(instance)
-            .and_then(|standing| standing.error.clone())
+            .get(Instance)
+            .and_then(|Standing| Standing.Error.clone())
     }
     /// The titles of what the pages of a copy lie under.
-    pub fn tops(root: &Path) -> BTreeMap<String, String> {
-        read(root).tops
+    pub fn Tops(Root: &Path) -> BTreeMap<String, String> {
+        Read(Root).Tops
     }
 }
 
 impl Host {
-    pub(crate) fn startPages(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        self.tasks.spawn(async move {
-            let mut timer = tokio::time::interval(SCAN);
-            timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    pub(crate) fn StartPages(self: &Arc<Self>) {
+        let Weak = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        self.Tasks.spawn(async move {
+            let mut Timer = tokio::time::interval(Scan);
+            Timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                tokio::select! {biased; _=shutdown.cancelled()=>return, _=timer.tick()=>{}}
-                let Some(host) = weak.upgrade() else { return };
-                let result = tokio::select! {
+                tokio::select! {biased; _=Shutdown.cancelled()=>return, _=Timer.tick()=>{}}
+                let Some(Host) = Weak.upgrade() else { return };
+                let Result = tokio::select! {
                     biased;
-                    _=shutdown.cancelled()=>return,
-                    result=host.followPages()=>result,
+                    _=Shutdown.cancelled()=>return,
+                    Result=Host.FollowPages()=>Result,
                 };
-                if let Err(error) = result {
-                    eprintln!("Knowledge pages: {}", error.code);
+                if let Err(Error) = Result {
+                    eprintln!("Knowledge pages: {}", Error.Code);
                 }
             }
         });
     }
     /// Copies the services whose copy is due, and removes the copies of
     /// services that are gone.
-    async fn followPages(&self) -> Result<()> {
-        let mut newest: BTreeMap<String, BackendInstance> = BTreeMap::new();
-        for body in self.store.configs("instances").await? {
-            if body["driver"] != Notion::ID {
+    async fn FollowPages(&self) -> Result<()> {
+        let mut Newest: BTreeMap<String, BackendInstance> = BTreeMap::new();
+        for Body in self.Store.Configs("Instances").await? {
+            if Body["Driver"] != Notion::Id {
                 continue;
             }
-            let instance: BackendInstance = serde_json::from_value(body)
-                .map_err(|_| Fault::new("config.invalid", "Stored instance is invalid"))?;
-            if newest
-                .get(&instance.id)
-                .is_none_or(|held| held.revision < instance.revision)
+            let Instance: BackendInstance = serde_json::from_value(Body)
+                .map_err(|_| Fault::New("Config.Invalid", "Stored instance is invalid"))?;
+            if Newest
+                .get(&Instance.Id)
+                .is_none_or(|Held| Held.Revision < Instance.Revision)
             {
-                newest.insert(instance.id.clone(), instance);
+                Newest.insert(Instance.Id.clone(), Instance);
             }
         }
-        let pages = &self.notes.pages;
-        let now = Instant::now();
-        let due: Vec<_> = {
-            let mut standings = pages.standings.write().expect("never poisoned");
-            standings.retain(|id, _| newest.contains_key(id));
-            newest
+        let Pages = &self.Notes.Pages;
+        let Now = Instant::now();
+        let Due: Vec<_> = {
+            let mut Standings = Pages.Standings.write().expect("never poisoned");
+            Standings.retain(|Id, _| Newest.contains_key(Id));
+            Newest
                 .values()
-                .filter(|instance| {
+                .filter(|Instance| {
                     // A change of the instance, such as its credential, is followed at once.
-                    let key = format!("{}@{}", key(instance), instance.revision);
-                    let standing = standings.entry(instance.id.clone()).or_insert(Standing {
-                        key: String::new(),
-                        due: now,
-                        error: None,
+                    let Key = format!("{}@{}", Key(Instance), Instance.Revision);
+                    let Standing = Standings.entry(Instance.Id.clone()).or_insert(Standing {
+                        Key: String::new(),
+                        Due: Now,
+                        Error: None,
                     });
-                    if standing.key != key {
-                        standing.key = key;
-                        standing.due = now;
+                    if Standing.Key != Key {
+                        Standing.Key = Key;
+                        Standing.Due = Now;
                     }
-                    standing.due <= now
+                    Standing.Due <= Now
                 })
                 .collect()
         };
-        let wanted: BTreeSet<String> = newest.values().map(key).collect();
-        let directory = pages.directory.clone();
-        blocking(move || -> std::io::Result<()> {
-            let Ok(entries) = std::fs::read_dir(directory) else {
+        let Wanted: BTreeSet<String> = Newest.values().map(Key).collect();
+        let Directory = Pages.Directory.clone();
+        Blocking(move || -> std::io::Result<()> {
+            let Ok(Entries) = std::fs::read_dir(Directory) else {
                 return Ok(());
             };
-            for entry in entries {
-                let entry = entry?;
-                if !wanted.contains(entry.file_name().to_string_lossy().as_ref()) {
-                    std::fs::remove_dir_all(entry.path())?;
+            for Entry in Entries {
+                let Entry = Entry?;
+                if !Wanted.contains(Entry.file_name().to_string_lossy().as_ref()) {
+                    std::fs::remove_dir_all(Entry.path())?;
                 }
             }
             Ok(())
         })
         .await?
-        .map_err(storage)?;
-        for instance in due {
-            let result = self.copyPages(instance).await;
-            let mut standings = pages.standings.write().expect("never poisoned");
-            if let Some(standing) = standings.get_mut(&instance.id) {
-                standing.due = Instant::now() + if result.is_ok() { REFRESH } else { RETRY };
-                standing.error = result.err().map(|error| error.code);
+        .map_err(Storage)?;
+        for Instance in Due {
+            let Result = self.CopyPages(Instance).await;
+            let mut Standings = Pages.Standings.write().expect("never poisoned");
+            if let Some(Standing) = Standings.get_mut(&Instance.Id) {
+                Standing.Due = Instant::now() + if Result.is_ok() { Refresh } else { Retry };
+                Standing.Error = Result.err().map(|Error| Error.Code);
             }
         }
         Ok(())
     }
     /// Brings the copy of one service in step with it.
-    async fn copyPages(&self, instance: &BackendInstance) -> Result<()> {
-        let notion = Notion {
-            transport: self.driver.transport.clone(),
+    async fn CopyPages(&self, Instance: &BackendInstance) -> Result<()> {
+        let Notion = Notion {
+            Transport: self.Driver.Transport.clone(),
         };
-        let root = self.notes.pages.root(instance);
-        let (entries, complete) = notion.list(instance).await?;
-        let mut record = {
-            let root = root.clone();
-            blocking(move || std::fs::create_dir_all(&root).map(|()| read(&root)))
+        let Root = self.Notes.Pages.Root(Instance);
+        let (Entries, Complete) = Notion.List(Instance).await?;
+        let mut Record = {
+            let Root = Root.clone();
+            Blocking(move || std::fs::create_dir_all(&Root).map(|()| Read(&Root)))
                 .await?
-                .map_err(storage)?
+                .map_err(Storage)?
         };
-        for entry in &entries {
-            while let Some(block) = unknownBlock(entry, &record.blocks).cloned() {
-                let parent = notion.block(instance, &block).await?;
-                record.blocks.insert(block, parent);
+        for Entry in &Entries {
+            while let Some(Block) = UnknownBlock(Entry, &Record.Blocks).cloned() {
+                let Parent = Notion.Block(Instance, &Block).await?;
+                Record.Blocks.insert(Block, Parent);
             }
         }
-        let byId: HashMap<&str, &NotionEntry> = entries
+        let ById: HashMap<&str, &NotionEntry> = Entries
             .iter()
-            .map(|entry| (entry.id.as_str(), entry))
+            .map(|Entry| (Entry.Id.as_str(), Entry))
             .collect();
-        let blocks = record.blocks.clone();
-        let mut tops = BTreeMap::new();
-        let mut written = 0;
-        for entry in entries.iter().filter(|entry| entry.page) {
-            let top = top(&entry.id, &byId, &blocks);
-            let title = fileTitle(&entry.title);
-            let path = format!("{top}/{} {title}", entry.id);
-            let path = format!("{}.md", path.trim_end());
-            tops.insert(
-                top.to_owned(),
-                byId.get(top).map_or(String::new(), |top| top.title.clone()),
+        let Blocks = Record.Blocks.clone();
+        let mut Tops = BTreeMap::new();
+        let mut Written = 0;
+        for Entry in Entries.iter().filter(|Entry| Entry.Page) {
+            let Top = Top(&Entry.Id, &ById, &Blocks);
+            let Title = FileTitle(&Entry.Title);
+            let Path = format!("{Top}/{} {Title}", Entry.Id);
+            let Path = format!("{}.md", Path.trim_end());
+            Tops.insert(
+                Top.to_owned(),
+                ById.get(Top).map_or(String::new(), |Top| Top.Title.clone()),
             );
-            let prior = record.pages.get(&entry.id).cloned();
-            let held = prior.as_ref().is_some_and(|prior| {
-                prior.path == path && !entry.edited.is_empty() && prior.edited == entry.edited
+            let Prior = Record.Pages.get(&Entry.Id).cloned();
+            let Held = Prior.as_ref().is_some_and(|Prior| {
+                Prior.Path == Path && !Entry.Edited.is_empty() && Prior.Edited == Entry.Edited
             });
-            if held
-                && tokio::fs::try_exists(root.join(&path))
+            if Held
+                && tokio::fs::try_exists(Root.join(&Path))
                     .await
                     .unwrap_or(false)
             {
                 continue;
             }
-            let Some(text) = notion.read(instance, entry).await? else {
+            let Some(Text) = Notion.Read(Instance, Entry).await? else {
                 continue;
             };
-            let (folder, name) = (root.clone(), path.clone());
-            blocking(move || {
-                place(&folder, &name, text.as_bytes())?;
-                match prior {
-                    Some(prior) if prior.path != name => removed(&folder, &prior.path),
+            let (Folder, Name) = (Root.clone(), Path.clone());
+            Blocking(move || {
+                Place(&Folder, &Name, Text.as_bytes())?;
+                match Prior {
+                    Some(Prior) if Prior.Path != Name => Removed(&Folder, &Prior.Path),
                     _ => Ok(()),
                 }
             })
             .await?
-            .map_err(storage)?;
-            let settled = chrono::DateTime::parse_from_rfc3339(&entry.edited)
-                .is_ok_and(|edited| chrono::Utc::now().timestamp() - edited.timestamp() > SETTLED);
-            record.pages.insert(
-                entry.id.clone(),
+            .map_err(Storage)?;
+            let Settled = chrono::DateTime::parse_from_rfc3339(&Entry.Edited).is_ok_and(|Edited| {
+                chrono::Utc::now().timestamp() - Edited.timestamp() > SettledSeconds
+            });
+            Record.Pages.insert(
+                Entry.Id.clone(),
                 Copied {
-                    path,
-                    edited: if settled {
-                        entry.edited.clone()
+                    Path,
+                    Edited: if Settled {
+                        Entry.Edited.clone()
                     } else {
                         String::new()
                     },
                 },
             );
-            written += 1;
-            if written % RECORDED == 0 {
-                self.recordPages(&root, &record).await?;
+            Written += 1;
+            if Written % Recorded == 0 {
+                self.RecordPages(&Root, &Record).await?;
             }
         }
-        if complete {
+        if Complete {
             // What is no longer shared leaves the copy.
-            let gone: Vec<_> = record
-                .pages
-                .extract_if(.., |id, _| {
-                    byId.get(id.as_str()).is_none_or(|entry| !entry.page)
+            let Gone: Vec<_> = Record
+                .Pages
+                .extract_if(.., |Id, _| {
+                    ById.get(Id.as_str()).is_none_or(|Entry| !Entry.Page)
                 })
-                .map(|(_, copied)| copied.path)
+                .map(|(_, Copied)| Copied.Path)
                 .collect();
-            let folder = root.clone();
-            blocking(move || gone.iter().try_for_each(|path| removed(&folder, path)))
+            let Folder = Root.clone();
+            Blocking(move || Gone.iter().try_for_each(|Path| Removed(&Folder, Path)))
                 .await?
-                .map_err(storage)?;
+                .map_err(Storage)?;
         }
-        record.tops = tops;
-        record.whole = true;
-        self.recordPages(&root, &record).await
+        Record.Tops = Tops;
+        Record.Whole = true;
+        self.RecordPages(&Root, &Record).await
     }
-    async fn recordPages(&self, root: &Path, record: &Record) -> Result<()> {
-        let root = root.to_owned();
-        let bytes = serde_json::to_vec(record).map_err(storage)?;
-        blocking(move || place(&root, RECORD, &bytes))
+    async fn RecordPages(&self, Root: &Path, Record: &Record) -> Result<()> {
+        let Root = Root.to_owned();
+        let Bytes = serde_json::to_vec(Record).map_err(Storage)?;
+        Blocking(move || Place(&Root, RecordName, &Bytes))
             .await?
-            .map_err(storage)
+            .map_err(Storage)
     }
 }
-fn removed(root: &Path, path: &str) -> std::io::Result<()> {
-    match std::fs::remove_file(root.join(path)) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+fn Removed(Root: &Path, Path: &str) -> std::io::Result<()> {
+    match std::fs::remove_file(Root.join(Path)) {
+        Err(Error) if Error.kind() != std::io::ErrorKind::NotFound => Err(Error),
         _ => Ok(()),
     }
 }
@@ -390,44 +391,44 @@ fn removed(root: &Path, path: &str) -> std::io::Result<()> {
 mod Tests {
     use super::*;
 
-    fn entry(id: &str, parent: NotionParent) -> NotionEntry {
+    fn Entry(Id: &str, Parent: NotionParent) -> NotionEntry {
         NotionEntry {
-            id: id.into(),
-            title: id.into(),
-            edited: String::new(),
-            parent,
-            page: true,
-            row: false,
+            Id: Id.into(),
+            Title: Id.into(),
+            Edited: String::new(),
+            Parent,
+            Page: true,
+            Row: false,
         }
     }
     #[test]
-    fn aPageLiesUnderTheTopmostEntryThatHoldsIt() {
-        let entries = [
-            entry("top", NotionParent::Entry("unshared".into())),
-            entry("child", NotionParent::Block("toggle".into())),
-            entry("leaf", NotionParent::Entry("child".into())),
-            entry("loop", NotionParent::Entry("loop".into())),
+    fn APageLiesUnderTheTopmostEntryThatHoldsIt() {
+        let Entries = [
+            Entry("top", NotionParent::Entry("unshared".into())),
+            Entry("Child", NotionParent::Block("toggle".into())),
+            Entry("leaf", NotionParent::Entry("Child".into())),
+            Entry("Loop", NotionParent::Entry("Loop".into())),
         ];
-        let byId: HashMap<_, _> = entries
+        let ById: HashMap<_, _> = Entries
             .iter()
-            .map(|entry| (entry.id.as_str(), entry))
+            .map(|Entry| (Entry.Id.as_str(), Entry))
             .collect();
-        let mut blocks = BTreeMap::new();
-        assert_eq!(unknownBlock(&entries[1], &blocks).unwrap(), "toggle");
-        blocks.insert("toggle".into(), NotionParent::Block("column".into()));
-        assert_eq!(unknownBlock(&entries[1], &blocks).unwrap(), "column");
-        blocks.insert("column".into(), NotionParent::Entry("top".into()));
-        assert!(unknownBlock(&entries[1], &blocks).is_none());
-        for id in ["top", "child", "leaf"] {
-            assert_eq!(top(id, &byId, &blocks), "top");
+        let mut Blocks = BTreeMap::new();
+        assert_eq!(UnknownBlock(&Entries[1], &Blocks).unwrap(), "toggle");
+        Blocks.insert("toggle".into(), NotionParent::Block("column".into()));
+        assert_eq!(UnknownBlock(&Entries[1], &Blocks).unwrap(), "column");
+        Blocks.insert("column".into(), NotionParent::Entry("top".into()));
+        assert!(UnknownBlock(&Entries[1], &Blocks).is_none());
+        for Id in ["top", "Child", "leaf"] {
+            assert_eq!(Top(Id, &ById, &Blocks), "top");
         }
-        assert_eq!(top("loop", &byId, &blocks), "loop");
+        assert_eq!(Top("Loop", &ById, &Blocks), "Loop");
     }
     #[test]
-    fn aTitleStaysWithinOneFileName() {
-        assert_eq!(fileTitle("a/b\n  ..\\c"), "a b .. c");
-        assert!(fileTitle(&"星".repeat(200)).len() <= TITLE);
-        assert_eq!(named("top/0f Weekly 2.1.md"), ("0f", "Weekly 2.1"));
-        assert_eq!(named("top/0f.md"), ("0f", ""));
+    fn ATitleStaysWithinOneFileName() {
+        assert_eq!(FileTitle("a/b\n  ..\\c"), "a b .. c");
+        assert!(FileTitle(&"星".repeat(200)).len() <= TitleBytes);
+        assert_eq!(Named("top/0f Weekly 2.1.md"), ("0f", "Weekly 2.1"));
+        assert_eq!(Named("top/0f.md"), ("0f", ""));
     }
 }

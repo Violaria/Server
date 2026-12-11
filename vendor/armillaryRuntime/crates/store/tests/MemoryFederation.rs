@@ -3,238 +3,238 @@ use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
 use serde_json::json;
 
-const ORIGINAL: &str = "原始观测：relay port 49157. Saturnus memoriam servat.";
+const OriginalText: &str = "原始观测：relay port 49157. Saturnus memoriam servat.";
 
 #[tokio::test]
-async fn authorizedDurableCopyRetainsWebProvenanceWithExactSourceText() {
-    let pair = Pair::new("durable", "retain").await;
-    let mut source = original("page", 1, ORIGINAL);
-    source.provenance.web = Some(
+async fn AuthorizedDurableCopyRetainsWebProvenanceWithExactSourceText() {
+    let Pair = Pair::New("Durable", "Retain").await;
+    let mut Source = Original("page", 1, OriginalText);
+    Source.Provenance.Web = Some(
         serde_json::from_value(json!({
-            "evidenceArtifactId":"page-evidence", "originalUrl":"https://example.org/old",
-            "finalUrl":"https://example.org/source", "retrievedAt":123456789,
-            "mediaType":"text/html", "parser":"htmlText", "rawSha256":"a".repeat(64),
-            "textSha256":"b".repeat(64), "truncated":true, "contentEncoding":"gzip"
+            "EvidenceArtifactId":"page-evidence", "OriginalUrl":"https://example.org/old",
+            "FinalUrl":"https://example.org/source", "RetrievedAt":123456789,
+            "MediaType":"text/html", "Parser":"htmlText", "RawSha256":"a".repeat(64),
+            "TextSha256":"b".repeat(64), "Truncated":true, "ContentEncoding":"gzip"
         }))
         .unwrap(),
     );
-    pair.left
-        .writeSource(&pair.leftArchive, "w", &source)
+    Pair.Left
+        .WriteSource(&Pair.LeftArchive, "w", &Source)
         .await
         .unwrap();
-    let packet = pair.packet("page-export").await;
-    let receipt = pair.send(&packet).await;
-    let copied = receipt.items[0].source.as_ref().unwrap();
-    let doc = pair
-        .right
-        .readSource(&pair.rightArchive, "w", copied)
+    let Packet = Pair.Packet("page-export").await;
+    let Receipt = Pair.Send(&Packet).await;
+    let Copied = Receipt.Items[0].Source.as_ref().unwrap();
+    let Doc = Pair
+        .Right
+        .ReadSource(&Pair.RightArchive, "w", Copied)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(doc.content, ORIGINAL);
-    assert_eq!(doc.version.provenance.web, source.provenance.web);
+    assert_eq!(Doc.Content, OriginalText);
+    assert_eq!(Doc.Version.Provenance.Web, Source.Provenance.Web);
     assert_eq!(
-        doc.version.provenance.origin,
-        Some(pair.leftArchive.identity.clone())
+        Doc.Version.Provenance.Origin,
+        Some(Pair.LeftArchive.Identity.clone())
     );
 }
 struct Pair {
-    leftDir: tempfile::TempDir,
-    rightDir: tempfile::TempDir,
-    left: Store,
-    right: Store,
-    leftArchive: MemoryArchiveDefinition,
-    rightArchive: MemoryArchiveDefinition,
-    receive: MemoryFederationGrantView,
-    export: MemoryFederationGrantView,
-    now: u64,
+    LeftDir: tempfile::TempDir,
+    RightDir: tempfile::TempDir,
+    Left: Store,
+    Right: Store,
+    LeftArchive: MemoryArchiveDefinition,
+    RightArchive: MemoryArchiveDefinition,
+    Receive: MemoryFederationGrantView,
+    Export: MemoryFederationGrantView,
+    Now: u64,
 }
-fn archive(authority: &str) -> MemoryArchiveDefinition {
-    serde_json::from_value(json!({"id":"archive","revision":1,"identity":{"authority":authority,"spaceId":"personal"},"scope":{"kind":"personal","key":"owner"},"workspaceIds":["w"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":100})).unwrap()
+fn Archive(Authority: &str) -> MemoryArchiveDefinition {
+    serde_json::from_value(json!({"Id":"archive","Revision":1,"Identity":{"Authority":Authority,"SpaceId":"Personal"},"Scope":{"Kind":"Personal","Key":"owner"},"WorkspaceIds":["w"],"MaxSourceBytes":4096,"MaxTotalBytes":65536,"MaxVersions":100})).unwrap()
 }
-fn original(operation: &str, revision: u64, content: &str) -> MemorySourceWrite {
-    serde_json::from_value(json!({"operationId":operation,"sourceId":"original","expectedRevision":revision,"actor":"user","provenance":{"kind":"document","recordId":"record"},"mediaType":"text/plain","content":content})).unwrap()
+fn Original(Operation: &str, Revision: u64, Content: &str) -> MemorySourceWrite {
+    serde_json::from_value(json!({"OperationId":Operation,"SourceId":"original","ExpectedRevision":Revision,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"record"},"MediaType":"text/plain","Content":Content})).unwrap()
 }
 impl Pair {
-    async fn new(mode: &str, disconnect: &str) -> Self {
-        let leftDir = tempfile::tempdir().unwrap();
-        let rightDir = tempfile::tempdir().unwrap();
-        let left = Store::open(leftDir.path()).await.unwrap();
-        let right = Store::open(rightDir.path()).await.unwrap();
-        let leftArchive = archive("left");
-        let rightArchive = archive("right");
-        left.publishConfig("memoryArchives", 0, json!(leftArchive))
+    async fn New(Mode: &str, Disconnect: &str) -> Self {
+        let LeftDir = tempfile::tempdir().unwrap();
+        let RightDir = tempfile::tempdir().unwrap();
+        let Left = Store::Open(LeftDir.path()).await.unwrap();
+        let Right = Store::Open(RightDir.path()).await.unwrap();
+        let LeftArchive = Archive("left");
+        let RightArchive = Archive("right");
+        Left.PublishConfig("MemoryArchives", 0, json!(LeftArchive))
             .await
             .unwrap();
-        right
-            .publishConfig("memoryArchives", 0, json!(rightArchive))
+        Right
+            .PublishConfig("MemoryArchives", 0, json!(RightArchive))
             .await
             .unwrap();
-        left.writeSource(&leftArchive, "w", &original("initial", 0, ORIGINAL))
+        Left.WriteSource(&LeftArchive, "w", &Original("initial", 0, OriginalText))
             .await
             .unwrap();
-        let leftIdentity = left.memoryFederationIdentity("left").await.unwrap();
-        let rightIdentity = right.memoryFederationIdentity("right").await.unwrap();
-        let now: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
-        let now = now.timestamp_millis() as u64;
-        let mut definition:MemoryFederationGrantRequest=serde_json::from_value(json!({"operationId":"receive","kind":"receive","peer":leftIdentity,"sourceSpace":leftArchive.identity,"destinationSpace":rightArchive.identity,"mode":mode,"sourceIds":["original"],"maxBytes":4096,"expiresAtUnixMs":now+3600000,"leaseSeconds":60,"disconnect":disconnect})).unwrap();
-        if mode == "transient" {
-            let mut snapshot: SessionSnapshot =
+        let LeftIdentity = Left.MemoryFederationIdentity("left").await.unwrap();
+        let RightIdentity = Right.MemoryFederationIdentity("right").await.unwrap();
+        let Now: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
+        let Now = Now.timestamp_millis() as u64;
+        let mut Definition:MemoryFederationGrantRequest=serde_json::from_value(json!({"OperationId":"Receive","Kind":"Receive","Peer":LeftIdentity,"SourceSpace":LeftArchive.Identity,"DestinationSpace":RightArchive.Identity,"Mode":Mode,"SourceIds":["original"],"MaxBytes":4096,"ExpiresAtUnixMs":Now+3600000,"LeaseSeconds":60,"Disconnect":Disconnect})).unwrap();
+        if Mode == "Transient" {
+            let mut Snapshot: SessionSnapshot =
                 serde_json::from_str(include_str!("../../../fixtures/agents/session.json"))
                     .unwrap();
-            snapshot.recipe.sourceMemory = Some(serde_json::from_value(json!({"bindings":{},"contributions":{"maxBytes":4096,"maxSources":4,"onUnavailable":disconnect},"context":{"maxBytes":8192,"historyMode":"full","keepRecentRounds":1,"preserveInitialUser":true,"pinnedMessageIds":[]}})).unwrap());
-            snapshot.memoryArchives = Some(Default::default());
-            snapshot.recipe.prompts.insert(
-                "sourceMemory".into(),
-                serde_json::from_value(json!({"mode":"none"})).unwrap(),
+            Snapshot.Recipe.SourceMemory = Some(serde_json::from_value(json!({"Bindings":{},"Contributions":{"MaxBytes":4096,"MaxSources":4,"OnUnavailable":Disconnect},"Context":{"MaxBytes":8192,"HistoryMode":"Full","KeepRecentRounds":1,"PreserveInitialUser":true,"PinnedMessageIds":[]}})).unwrap());
+            Snapshot.MemoryArchives = Some(Default::default());
+            Snapshot.Recipe.Prompts.insert(
+                "SourceMemory".into(),
+                serde_json::from_value(json!({"Mode":"None"})).unwrap(),
             );
-            right
-                .createSession(
-                    "session",
+            Right
+                .CreateSession(
+                    "Session",
                     "w",
-                    &snapshot,
-                    &ArmillaryStore::SessionTerms::persistent(),
+                    &Snapshot,
+                    &ArmillaryStore::SessionTerms::Persistent(),
                 )
                 .await
                 .unwrap();
-            definition.sessionId = Some("session".into());
-            definition.submissionKey = Some("submission".into());
+            Definition.SessionId = Some("Session".into());
+            Definition.SubmissionKey = Some("submission".into());
         }
-        let receive = right
-            .createMemoryGrant(&rightArchive, "w", &definition, now)
+        let Receive = Right
+            .CreateMemoryGrant(&RightArchive, "w", &Definition, Now)
             .await
             .unwrap();
-        definition.kind = "export".into();
-        definition.operationId = "export".into();
-        definition.peer = rightIdentity;
-        definition.destinationGrantId = Some(receive.id.clone());
-        let export = left
-            .createMemoryGrant(&leftArchive, "w", &definition, now)
+        Definition.Kind = "Export".into();
+        Definition.OperationId = "Export".into();
+        Definition.Peer = RightIdentity;
+        Definition.DestinationGrantId = Some(Receive.Id.clone());
+        let Export = Left
+            .CreateMemoryGrant(&LeftArchive, "w", &Definition, Now)
             .await
             .unwrap();
         Self {
-            leftDir,
-            rightDir,
-            left,
-            right,
-            leftArchive,
-            rightArchive,
-            receive,
-            export,
-            now,
+            LeftDir,
+            RightDir,
+            Left,
+            Right,
+            LeftArchive,
+            RightArchive,
+            Receive,
+            Export,
+            Now,
         }
     }
-    async fn packet(&self, operation: &str) -> MemorySignedTransfer {
-        self.left
-            .exportMemoryPacket(
-                &self.leftArchive,
+    async fn Packet(&self, Operation: &str) -> MemorySignedTransfer {
+        self.Left
+            .ExportMemoryPacket(
+                &self.LeftArchive,
                 "w",
-                &self.export.id,
-                operation,
-                self.now + 1,
+                &self.Export.Id,
+                Operation,
+                self.Now + 1,
             )
             .await
             .unwrap()
     }
-    async fn send(&self, packet: &MemorySignedTransfer) -> MemoryTransferReceipt {
-        self.right
-            .receiveMemoryPacket(&self.rightArchive, "w", packet, self.now + 2)
+    async fn Send(&self, Packet: &MemorySignedTransfer) -> MemoryTransferReceipt {
+        self.Right
+            .ReceiveMemoryPacket(&self.RightArchive, "w", Packet, self.Now + 2)
             .await
             .unwrap()
     }
-    async fn expireLocalLease(&self) {
-        let pool = sqlx::SqlitePool::connect(&format!(
+    async fn ExpireLocalLease(&self) {
+        let Pool = sqlx::SqlitePool::connect(&format!(
             "sqlite:{}",
-            self.rightDir.path().join("armillarium.sqlite3").display()
+            self.RightDir.path().join("armillarium.sqlite3").display()
         ))
         .await
         .unwrap();
-        sqlx::query("UPDATE MemoryFederationGrants SET Body=json_set(Body,'$.latestReceipt.expiresAtUnixMs',1) WHERE Id=?").bind(&self.receive.id).execute(&pool).await.unwrap();
-        pool.close().await;
+        sqlx::query("UPDATE MemoryFederationGrants SET Body=json_set(Body,'$.LatestReceipt.ExpiresAtUnixMs',1) WHERE Id=?").bind(&self.Receive.Id).execute(&Pool).await.unwrap();
+        Pool.close().await;
     }
 }
 
 #[tokio::test]
-async fn durableCopyHasForeignProvenanceAtomicReceiptsAndMonotonicWithdrawal() {
-    let pair = Pair::new("durable", "retain").await;
-    let packet = pair.packet("one").await;
-    assert_eq!(pair.packet("one").await, packet);
-    let first = pair.send(&packet).await;
-    assert_eq!(pair.send(&packet).await, first);
-    let copied = first.items[0].source.as_ref().unwrap();
-    let doc = pair
-        .right
-        .readSource(&pair.rightArchive, "w", copied)
+async fn DurableCopyHasForeignProvenanceAtomicReceiptsAndMonotonicWithdrawal() {
+    let Pair = Pair::New("Durable", "Retain").await;
+    let Packet = Pair.Packet("one").await;
+    assert_eq!(Pair.Packet("one").await, Packet);
+    let First = Pair.Send(&Packet).await;
+    assert_eq!(Pair.Send(&Packet).await, First);
+    let Copied = First.Items[0].Source.as_ref().unwrap();
+    let Doc = Pair
+        .Right
+        .ReadSource(&Pair.RightArchive, "w", Copied)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(doc.content, ORIGINAL);
-    assert_eq!(doc.version.actor, MemorySourceActor::External);
+    assert_eq!(Doc.Content, OriginalText);
+    assert_eq!(Doc.Version.Actor, MemorySourceActor::External);
     assert_eq!(
-        doc.version.provenance.origin.as_ref(),
-        Some(&first.items[0].origin.space)
+        Doc.Version.Provenance.Origin.as_ref(),
+        Some(&First.Items[0].Origin.Space)
     );
     assert!(
-        doc.version.provenance.sessionId.is_none() && doc.version.provenance.execution.is_none()
+        Doc.Version.Provenance.SessionId.is_none() && Doc.Version.Provenance.Execution.is_none()
     );
-    pair.left
-        .writeSource(
-            &pair.leftArchive,
+    Pair.Left
+        .WriteSource(
+            &Pair.LeftArchive,
             "w",
-            &original("correction", 1, "Corrected observation 66219"),
+            &Original("correction", 1, "Corrected observation 66219"),
         )
         .await
         .unwrap();
     assert_eq!(
-        pair.left
-            .exportMemoryPacket(&pair.leftArchive, "w", &pair.export.id, "one", pair.now + 2)
+        Pair.Left
+            .ExportMemoryPacket(&Pair.LeftArchive, "w", &Pair.Export.Id, "one", Pair.Now + 2)
             .await
             .unwrap_err()
-            .code,
-        "memory.exportChanged"
+            .Code,
+        "Memory.ExportChanged"
     );
-    let second = pair.send(&pair.packet("two").await).await;
+    let Second = Pair.Send(&Pair.Packet("two").await).await;
     assert_eq!(
-        second.items[0].source.as_ref().unwrap().sourceId,
-        copied.sourceId
+        Second.Items[0].Source.as_ref().unwrap().SourceId,
+        Copied.SourceId
     );
-    assert_eq!(second.items[0].source.as_ref().unwrap().revision, 2);
-    pair.left
-        .deleteSource(
-            &pair.leftArchive,
+    assert_eq!(Second.Items[0].Source.as_ref().unwrap().Revision, 2);
+    Pair.Left
+        .DeleteSource(
+            &Pair.LeftArchive,
             "w",
             &MemorySourceDelete {
-                operationId: "delete-origin".into(),
-                sourceId: "original".into(),
-                expectedRevision: 2,
+                OperationId: "delete-origin".into(),
+                SourceId: "original".into(),
+                ExpectedRevision: 2,
             },
         )
         .await
         .unwrap();
-    let deletion = pair.packet("three").await;
-    let deleted = pair.send(&deletion).await;
-    assert_eq!(deleted.items[0].state, "deleted");
+    let Deletion = Pair.Packet("three").await;
+    let Deleted = Pair.Send(&Deletion).await;
+    assert_eq!(Deleted.Items[0].State, "Deleted");
     assert!(
-        pair.right
-            .readSource(&pair.rightArchive, "w", copied)
+        Pair.Right
+            .ReadSource(&Pair.RightArchive, "w", Copied)
             .await
             .unwrap()
             .is_none()
     );
     assert_eq!(
-        pair.right
-            .receiveMemoryPacket(&pair.rightArchive, "w", &packet, pair.now + 3)
+        Pair.Right
+            .ReceiveMemoryPacket(&Pair.RightArchive, "w", &Packet, Pair.Now + 3)
             .await
             .unwrap_err()
-            .code,
-        "memory.packetStale"
+            .Code,
+        "Memory.PacketStale"
     );
-    assert_eq!(pair.send(&deletion).await, deleted);
-    pair.left
-        .writeSource(
-            &pair.leftArchive,
+    assert_eq!(Pair.Send(&Deletion).await, Deleted);
+    Pair.Left
+        .WriteSource(
+            &Pair.LeftArchive,
             "w",
-            &original(
+            &Original(
                 "new-after-delete",
                 3,
                 "A new epoch must not resurrect this receiving grant",
@@ -242,14 +242,14 @@ async fn durableCopyHasForeignProvenanceAtomicReceiptsAndMonotonicWithdrawal() {
         )
         .await
         .unwrap();
-    let later = pair.send(&pair.packet("four").await).await;
-    assert_eq!(later.items[0].state, "deleted");
+    let Later = Pair.Send(&Pair.Packet("four").await).await;
+    assert_eq!(Later.Items[0].State, "Deleted");
     assert!(
-        pair.right
-            .readSource(
-                &pair.rightArchive,
+        Pair.Right
+            .ReadSource(
+                &Pair.RightArchive,
                 "w",
-                later.items[0].source.as_ref().unwrap()
+                Later.Items[0].Source.as_ref().unwrap()
             )
             .await
             .unwrap()
@@ -257,352 +257,352 @@ async fn durableCopyHasForeignProvenanceAtomicReceiptsAndMonotonicWithdrawal() {
     );
 }
 #[tokio::test]
-async fn localDeleteAndSourceAclRevocationCannotBeBypassedBySignedRefresh() {
-    let pair = Pair::new("durable", "retain").await;
-    let first = pair.send(&pair.packet("one").await).await;
-    let copied = first.items[0].source.as_ref().unwrap();
-    pair.right
-        .deleteSource(
-            &pair.rightArchive,
+async fn LocalDeleteAndSourceAclRevocationCannotBeBypassedBySignedRefresh() {
+    let Pair = Pair::New("Durable", "Retain").await;
+    let First = Pair.Send(&Pair.Packet("one").await).await;
+    let Copied = First.Items[0].Source.as_ref().unwrap();
+    Pair.Right
+        .DeleteSource(
+            &Pair.RightArchive,
             "w",
             &MemorySourceDelete {
-                operationId: "local-delete".into(),
-                sourceId: copied.sourceId.clone(),
-                expectedRevision: copied.revision,
+                OperationId: "local-delete".into(),
+                SourceId: Copied.SourceId.clone(),
+                ExpectedRevision: Copied.Revision,
             },
         )
         .await
         .unwrap();
-    pair.left
-        .writeSource(
-            &pair.leftArchive,
+    Pair.Left
+        .WriteSource(
+            &Pair.LeftArchive,
             "w",
-            &original("later", 1, "still deleted locally"),
+            &Original("Later", 1, "still deleted locally"),
         )
         .await
         .unwrap();
     assert_eq!(
-        pair.send(&pair.packet("two").await).await.items[0].state,
-        "deleted"
+        Pair.Send(&Pair.Packet("two").await).await.Items[0].State,
+        "Deleted"
     );
-    let mut revoked = pair.leftArchive.clone();
-    revoked.revision = 2;
-    revoked.workspaceIds = vec!["other".into()];
-    pair.left
-        .publishConfig("memoryArchives", 1, json!(revoked))
+    let mut Revoked = Pair.LeftArchive.clone();
+    Revoked.Revision = 2;
+    Revoked.WorkspaceIds = vec!["other".into()];
+    Pair.Left
+        .PublishConfig("MemoryArchives", 1, json!(Revoked))
         .await
         .unwrap();
-    let withdrawal = pair.packet("withdraw-after-acl").await;
-    assert_eq!(withdrawal.payload.state, "revoked");
-    assert!(withdrawal.payload.records.is_empty());
-    assert_eq!(pair.send(&withdrawal).await.state, "revoked");
+    let Withdrawal = Pair.Packet("withdraw-after-acl").await;
+    assert_eq!(Withdrawal.Payload.State, "Revoked");
+    assert!(Withdrawal.Payload.Records.is_empty());
+    assert_eq!(Pair.Send(&Withdrawal).await.State, "Revoked");
 }
 #[tokio::test]
-async fn disconnectPoliciesAreExplicitAndRenewalDoesNotDuplicateOriginalVersions() {
-    for policy in ["error", "omit", "retain"] {
-        let pair = Pair::new("durable", policy).await;
-        let first = pair.send(&pair.packet("one").await).await;
-        let source = first.items[0].source.as_ref().unwrap();
-        pair.expireLocalLease().await;
-        let read = pair.right.readSource(&pair.rightArchive, "w", source).await;
-        match policy {
-            "error" => assert_eq!(read.unwrap_err().code, "memory.disconnected"),
-            "omit" => assert!(read.unwrap().is_none()),
-            _ => assert_eq!(read.unwrap().unwrap().content, ORIGINAL),
+async fn DisconnectPoliciesAreExplicitAndRenewalDoesNotDuplicateOriginalVersions() {
+    for Policy in ["Error", "Omit", "Retain"] {
+        let Pair = Pair::New("Durable", Policy).await;
+        let First = Pair.Send(&Pair.Packet("one").await).await;
+        let Source = First.Items[0].Source.as_ref().unwrap();
+        Pair.ExpireLocalLease().await;
+        let Read = Pair.Right.ReadSource(&Pair.RightArchive, "w", Source).await;
+        match Policy {
+            "Error" => assert_eq!(Read.unwrap_err().Code, "Memory.Disconnected"),
+            "Omit" => assert!(Read.unwrap().is_none()),
+            _ => assert_eq!(Read.unwrap().unwrap().Content, OriginalText),
         }
-        let renewed = pair.send(&pair.packet("renew").await).await;
-        assert_eq!(renewed.items[0].source.as_ref(), Some(source));
+        let Renewed = Pair.Send(&Pair.Packet("renew").await).await;
+        assert_eq!(Renewed.Items[0].Source.as_ref(), Some(Source));
         assert_eq!(
-            pair.right
-                .readSource(&pair.rightArchive, "w", source)
+            Pair.Right
+                .ReadSource(&Pair.RightArchive, "w", Source)
                 .await
                 .unwrap()
                 .unwrap()
-                .content,
-            ORIGINAL
+                .Content,
+            OriginalText
         );
     }
 }
 #[tokio::test]
-async fn transientReceiptAndExportManifestNeverStoreOriginalPayload() {
-    let pair = Pair::new("transient", "omit").await;
-    let packet = pair.packet("one").await;
-    let receipt = pair.send(&packet).await;
-    assert!(receipt.items[0].source.is_none());
-    let inventory = pair
-        .right
-        .memorySourceList(
-            &pair.rightArchive,
+async fn TransientReceiptAndExportManifestNeverStoreOriginalPayload() {
+    let Pair = Pair::New("Transient", "Omit").await;
+    let Packet = Pair.Packet("one").await;
+    let Receipt = Pair.Send(&Packet).await;
+    assert!(Receipt.Items[0].Source.is_none());
+    let Inventory = Pair
+        .Right
+        .MemorySourceList(
+            &Pair.RightArchive,
             "w",
             &MemorySourceListRequest {
-                afterId: None,
-                limit: 100,
+                AfterId: None,
+                Limit: 100,
             },
         )
         .await
         .unwrap();
-    assert!(inventory.items.is_empty());
-    for dir in [&pair.leftDir, &pair.rightDir] {
-        let pool = sqlx::SqlitePool::connect(&format!(
+    assert!(Inventory.Items.is_empty());
+    for Dir in [&Pair.LeftDir, &Pair.RightDir] {
+        let Pool = sqlx::SqlitePool::connect(&format!(
             "sqlite:{}",
-            dir.path().join("armillarium.sqlite3").display()
+            Dir.path().join("armillarium.sqlite3").display()
         ))
         .await
         .unwrap();
-        let bodies:Vec<String>=sqlx::query_scalar("SELECT Body FROM MemoryFederationPackets UNION ALL SELECT Body FROM MemoryFederationGrants").fetch_all(&pool).await.unwrap();
-        assert!(!bodies.join("\n").contains(ORIGINAL));
-        pool.close().await;
+        let Bodies:Vec<String>=sqlx::query_scalar("SELECT Body FROM MemoryFederationPackets UNION ALL SELECT Body FROM MemoryFederationGrants").fetch_all(&Pool).await.unwrap();
+        assert!(!Bodies.join("\n").contains(OriginalText));
+        Pool.close().await;
     }
-    let backup = pair.rightDir.path().join("backup");
-    pair.right.backup(&backup).await.unwrap();
-    let restored = pair.rightDir.path().join("restore");
-    Store::restore(&backup, &restored).await.unwrap();
-    let restored = Store::open(&restored).await.unwrap();
+    let Backup = Pair.RightDir.path().join("backup");
+    Pair.Right.Backup(&Backup).await.unwrap();
+    let Restored = Pair.RightDir.path().join("restore");
+    Store::Restore(&Backup, &Restored).await.unwrap();
+    let Restored = Store::Open(&Restored).await.unwrap();
     assert_eq!(
-        restored.memoryFederationIdentity("right").await.unwrap(),
-        pair.right.memoryFederationIdentity("right").await.unwrap()
+        Restored.MemoryFederationIdentity("right").await.unwrap(),
+        Pair.Right.MemoryFederationIdentity("right").await.unwrap()
     );
 }
 #[tokio::test]
-async fn forgedPacketsWrongWorkspacesAndChangedSequencesNeverCommitCopies() {
-    let pair = Pair::new("durable", "retain").await;
-    let packet = pair.packet("one").await;
-    let mut tampered = packet.clone();
-    tampered.payload.destinationSpace.spaceId = "other".into();
+async fn ForgedPacketsWrongWorkspacesAndChangedSequencesNeverCommitCopies() {
+    let Pair = Pair::New("Durable", "Retain").await;
+    let Packet = Pair.Packet("one").await;
+    let mut Tampered = Packet.clone();
+    Tampered.Payload.DestinationSpace.SpaceId = "other".into();
     assert_eq!(
-        pair.right
-            .receiveMemoryPacket(&pair.rightArchive, "w", &tampered, pair.now + 2)
+        Pair.Right
+            .ReceiveMemoryPacket(&Pair.RightArchive, "w", &Tampered, Pair.Now + 2)
             .await
             .unwrap_err()
-            .code,
-        "memory.signature"
+            .Code,
+        "Memory.Signature"
     );
     assert_eq!(
-        pair.right
-            .receiveMemoryPacket(&pair.rightArchive, "other", &packet, pair.now + 2)
+        Pair.Right
+            .ReceiveMemoryPacket(&Pair.RightArchive, "other", &Packet, Pair.Now + 2)
             .await
             .unwrap_err()
-            .code,
-        "memory.grantNotFound"
+            .Code,
+        "Memory.GrantNotFound"
     );
     assert!(
-        pair.right
-            .memorySourceList(
-                &pair.rightArchive,
+        Pair.Right
+            .MemorySourceList(
+                &Pair.RightArchive,
                 "w",
                 &MemorySourceListRequest {
-                    afterId: None,
-                    limit: 100
+                    AfterId: None,
+                    Limit: 100
                 }
             )
             .await
             .unwrap()
-            .items
+            .Items
             .is_empty()
     );
-    let grant = pair
-        .right
-        .memoryGrant(&pair.rightArchive, "w", &pair.receive.id)
+    let Grant = Pair
+        .Right
+        .MemoryGrant(&Pair.RightArchive, "w", &Pair.Receive.Id)
         .await
         .unwrap();
-    assert_eq!(grant.latestSequence, 0);
-    pair.send(&packet).await;
-    let grant = pair
-        .right
-        .memoryGrant(&pair.rightArchive, "w", &pair.receive.id)
+    assert_eq!(Grant.LatestSequence, 0);
+    Pair.Send(&Packet).await;
+    let Grant = Pair
+        .Right
+        .MemoryGrant(&Pair.RightArchive, "w", &Pair.Receive.Id)
         .await
         .unwrap();
-    let revoked = pair
-        .right
-        .revokeMemoryGrant(&pair.rightArchive, "w", &grant.id, grant.revision)
+    let Revoked = Pair
+        .Right
+        .RevokeMemoryGrant(&Pair.RightArchive, "w", &Grant.Id, Grant.Revision)
         .await
         .unwrap();
     assert_eq!(
-        pair.right
-            .revokeMemoryGrant(&pair.rightArchive, "w", &grant.id, grant.revision)
+        Pair.Right
+            .RevokeMemoryGrant(&Pair.RightArchive, "w", &Grant.Id, Grant.Revision)
             .await
             .unwrap(),
-        revoked
+        Revoked
     );
-    assert_eq!(pair.send(&packet).await.state, "revoked");
+    assert_eq!(Pair.Send(&Packet).await.State, "Revoked");
     assert_eq!(
-        pair.right
-            .receiveMemoryPacket(
-                &pair.rightArchive,
+        Pair.Right
+            .ReceiveMemoryPacket(
+                &Pair.RightArchive,
                 "w",
-                &pair.packet("later").await,
-                pair.now + 2
+                &Pair.Packet("Later").await,
+                Pair.Now + 2
             )
             .await
             .unwrap_err()
-            .code,
-        "memory.grantRevoked"
+            .Code,
+        "Memory.GrantRevoked"
     );
 }
 
 #[tokio::test]
-async fn restartMarksTransientReceiptsUnavailableAndCannotRehydrateAcceptedRuns() {
-    let pair = Pair::new("transient", "error").await;
-    let packet = pair.packet("first").await;
-    let receipt = pair.send(&packet).await;
-    let request: RunRequest =
-        serde_json::from_value(json!({"input":"Use supplied original"})).unwrap();
-    let (run, accepted) = pair
-        .right
-        .acceptRun("session", "submission", &request)
+async fn RestartMarksTransientReceiptsUnavailableAndCannotRehydrateAcceptedRuns() {
+    let Pair = Pair::New("Transient", "Error").await;
+    let Packet = Pair.Packet("First").await;
+    let Receipt = Pair.Send(&Packet).await;
+    let Request: RunRequest =
+        serde_json::from_value(json!({"Input":"Use supplied original"})).unwrap();
+    let (Run, Accepted) = Pair
+        .Right
+        .AcceptRun("Session", "submission", &Request)
         .await
         .unwrap();
-    assert!(accepted);
-    let snapshot = pair.right.runSnapshot(&run.id).await.unwrap();
-    let reference = &snapshot.sourceMemoryContributions.as_ref().unwrap()[0];
-    assert_eq!(reference.evidenceDigest, receipt.evidenceDigest);
-    pair.right
-        .validateMemoryContribution("session", &run.id, "w", reference)
+    assert!(Accepted);
+    let Snapshot = Pair.Right.RunSnapshot(&Run.Id).await.unwrap();
+    let Reference = &Snapshot.SourceMemoryContributions.as_ref().unwrap()[0];
+    assert_eq!(Reference.EvidenceDigest, Receipt.EvidenceDigest);
+    Pair.Right
+        .ValidateMemoryContribution("Session", &Run.Id, "w", Reference)
         .await
         .unwrap();
-    let recovered = pair.right.recover().await.unwrap();
-    assert_eq!(recovered[0].id, run.id);
+    let Recovered = Pair.Right.Recover().await.unwrap();
+    assert_eq!(Recovered[0].Id, Run.Id);
     assert_eq!(
-        pair.right
-            .validateMemoryContribution("session", &run.id, "w", reference)
+        Pair.Right
+            .ValidateMemoryContribution("Session", &Run.Id, "w", Reference)
             .await
             .unwrap_err()
-            .code,
-        "memory.contributionUnavailable"
+            .Code,
+        "Memory.ContributionUnavailable"
     );
-    assert_eq!(pair.send(&packet).await.state, "unavailable");
+    assert_eq!(Pair.Send(&Packet).await.State, "Unavailable");
     assert_eq!(
-        pair.right
-            .receiveMemoryPacket(
-                &pair.rightArchive,
+        Pair.Right
+            .ReceiveMemoryPacket(
+                &Pair.RightArchive,
                 "w",
-                &pair.packet("new-after-restart").await,
-                pair.now + 2
+                &Pair.Packet("new-after-restart").await,
+                Pair.Now + 2
             )
             .await
             .unwrap_err()
-            .code,
-        "memory.grantRevoked"
+            .Code,
+        "Memory.GrantRevoked"
     );
     assert!(
-        !serde_json::to_string(&pair.right.runSnapshot(&run.id).await.unwrap())
+        !serde_json::to_string(&Pair.Right.RunSnapshot(&Run.Id).await.unwrap())
             .unwrap()
-            .contains(ORIGINAL)
+            .contains(OriginalText)
     );
 }
 #[tokio::test]
-async fn expiredTransferCannotFeedIndexingAndOmissionIsVisibleInANewGeneration() {
+async fn ExpiredTransferCannotFeedIndexingAndOmissionIsVisibleInANewGeneration() {
     use ArmillaryCore::MemoryIndexContracts::IndexSpec;
-    let pair = Pair::new("durable", "omit").await;
-    let receipt = pair.send(&pair.packet("first").await).await;
-    let spec = IndexSpec {
-        chunking: Default::default(),
-        embedding: None,
+    let Pair = Pair::New("Durable", "Omit").await;
+    let Receipt = Pair.Send(&Pair.Packet("First").await).await;
+    let Spec = IndexSpec {
+        Chunking: Default::default(),
+        Embedding: None,
     };
-    let build = pair
-        .right
-        .requestMemoryGeneration(&pair.rightArchive, "w", "first-index", &spec, None)
+    let Build = Pair
+        .Right
+        .RequestMemoryGeneration(&Pair.RightArchive, "w", "first-index", &Spec, None)
         .await
         .unwrap();
-    let lease = pair
-        .right
-        .claimMemoryGeneration(pair.now + 5, 30000)
+    let Lease = Pair
+        .Right
+        .ClaimMemoryGeneration(Pair.Now + 5, 30000)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(lease.id, build.target.generation);
+    assert_eq!(Lease.Id, Build.Target.Generation);
     assert_eq!(
-        pair.right
-            .nextGenerationSource(&lease, pair.now + 6)
+        Pair.Right
+            .NextGenerationSource(&Lease, Pair.Now + 6)
             .await
             .unwrap()
             .unwrap()
-            .version
-            .source,
-        receipt.items[0].source.clone().unwrap()
+            .Version
+            .Source,
+        Receipt.Items[0].Source.clone().unwrap()
     );
-    pair.expireLocalLease().await;
+    Pair.ExpireLocalLease().await;
     assert_eq!(
-        pair.right
-            .nextGenerationSource(&lease, pair.now + 7)
+        Pair.Right
+            .NextGenerationSource(&Lease, Pair.Now + 7)
             .await
             .unwrap_err()
-            .code,
-        "memory.disconnected"
+            .Code,
+        "Memory.Disconnected"
     );
-    pair.right
-        .requestMemoryGeneration(&pair.rightArchive, "w", "without-expired", &spec, None)
+    Pair.Right
+        .RequestMemoryGeneration(&Pair.RightArchive, "w", "without-expired", &Spec, None)
         .await
         .unwrap();
-    let next = pair
-        .right
-        .claimMemoryGeneration(pair.now + 8, 30000)
+    let Next = Pair
+        .Right
+        .ClaimMemoryGeneration(Pair.Now + 8, 30000)
         .await
         .unwrap()
         .unwrap();
     assert!(
-        pair.right
-            .nextGenerationSource(&next, pair.now + 9)
+        Pair.Right
+            .NextGenerationSource(&Next, Pair.Now + 9)
             .await
             .unwrap()
             .is_none()
     );
 }
 #[tokio::test]
-async fn fullMetadataQuotaCannotPreventTerminalWithdrawal() {
-    let pair = Pair::new("durable", "retain").await;
-    let original = pair.send(&pair.packet("first").await).await.items[0]
-        .source
+async fn FullMetadataQuotaCannotPreventTerminalWithdrawal() {
+    let Pair = Pair::New("Durable", "Retain").await;
+    let Original = Pair.Send(&Pair.Packet("First").await).await.Items[0]
+        .Source
         .clone()
         .unwrap();
-    for (dir, grant) in [
-        (&pair.leftDir, &pair.export.id),
-        (&pair.rightDir, &pair.receive.id),
+    for (Dir, Grant) in [
+        (&Pair.LeftDir, &Pair.Export.Id),
+        (&Pair.RightDir, &Pair.Receive.Id),
     ] {
-        let pool = sqlx::SqlitePool::connect(&format!(
+        let Pool = sqlx::SqlitePool::connect(&format!(
             "sqlite:{}",
-            dir.path().join("armillarium.sqlite3").display()
+            Dir.path().join("armillarium.sqlite3").display()
         ))
         .await
         .unwrap();
-        sqlx::query("WITH RECURSIVE n(x) AS (SELECT 10000 UNION ALL SELECT x+1 FROM n WHERE x<14095) INSERT INTO MemoryFederationPackets(GrantId,Sequence,PacketDigest,Body) SELECT ?,x,'quota','{}' FROM n")
-            .bind(grant).execute(&pool).await.unwrap();
-        pool.close().await;
+        sqlx::query("WITH RECURSIVE n(x) AS (SELECT 10000 UNION ALL SELECT x+1 FROM n WHERE x<14095) INSERT INTO MemoryFederationPackets(GrantId,Sequence,PacketDigest,Body) SELECT ?,x,'Quota','{}' FROM n")
+            .bind(Grant).execute(&Pool).await.unwrap();
+        Pool.close().await;
     }
     assert_eq!(
-        pair.left
-            .exportMemoryPacket(
-                &pair.leftArchive,
+        Pair.Left
+            .ExportMemoryPacket(
+                &Pair.LeftArchive,
                 "w",
-                &pair.export.id,
-                "quota",
-                pair.now + 2
+                &Pair.Export.Id,
+                "Quota",
+                Pair.Now + 2
             )
             .await
             .unwrap_err()
-            .code,
-        "memory.quota"
+            .Code,
+        "Memory.Quota"
     );
-    let grant = pair
-        .left
-        .memoryGrant(&pair.leftArchive, "w", &pair.export.id)
+    let Grant = Pair
+        .Left
+        .MemoryGrant(&Pair.LeftArchive, "w", &Pair.Export.Id)
         .await
         .unwrap();
-    pair.left
-        .revokeMemoryGrant(&pair.leftArchive, "w", &grant.id, grant.revision)
+    Pair.Left
+        .RevokeMemoryGrant(&Pair.LeftArchive, "w", &Grant.Id, Grant.Revision)
         .await
         .unwrap();
-    let withdrawal = pair.packet("withdraw").await;
+    let Withdrawal = Pair.Packet("withdraw").await;
     assert_eq!(
-        withdrawal,
-        pair.packet("another-withdrawal-operation").await
+        Withdrawal,
+        Pair.Packet("another-withdrawal-operation").await
     );
-    let receipt = pair.send(&withdrawal).await;
-    assert_eq!(receipt.state, "revoked");
-    assert_eq!(receipt, pair.send(&withdrawal).await);
+    let Receipt = Pair.Send(&Withdrawal).await;
+    assert_eq!(Receipt.State, "Revoked");
+    assert_eq!(Receipt, Pair.Send(&Withdrawal).await);
     assert!(
-        pair.right
-            .readSource(&pair.rightArchive, "w", &original)
+        Pair.Right
+            .ReadSource(&Pair.RightArchive, "w", &Original)
             .await
             .unwrap()
             .is_none()
@@ -610,30 +610,30 @@ async fn fullMetadataQuotaCannotPreventTerminalWithdrawal() {
 }
 
 #[tokio::test]
-async fn expiredExportGrantRefusesPacketsWithoutRevokingItself() {
-    let pair = Pair::new("durable", "retain").await;
-    let expiry = pair.export.definition.expiresAtUnixMs;
-    for operation in ["late", "late"] {
+async fn ExpiredExportGrantRefusesPacketsWithoutRevokingItself() {
+    let Pair = Pair::New("Durable", "Retain").await;
+    let Expiry = Pair.Export.Definition.ExpiresAtUnixMs;
+    for Operation in ["late", "late"] {
         assert_eq!(
-            pair.left
-                .exportMemoryPacket(&pair.leftArchive, "w", &pair.export.id, operation, expiry)
+            Pair.Left
+                .ExportMemoryPacket(&Pair.LeftArchive, "w", &Pair.Export.Id, Operation, Expiry)
                 .await
                 .unwrap_err()
-                .code,
-            "memory.grantExpired"
+                .Code,
+            "Memory.GrantExpired"
         );
     }
-    let grant = pair
-        .left
-        .memoryGrant(&pair.leftArchive, "w", &pair.export.id)
+    let Grant = Pair
+        .Left
+        .MemoryGrant(&Pair.LeftArchive, "w", &Pair.Export.Id)
         .await
         .unwrap();
-    assert_eq!(grant.state, "active");
-    assert_eq!(grant.revision, pair.export.revision);
-    assert_eq!(grant.latestSequence, 0);
+    assert_eq!(Grant.State, "Active");
+    assert_eq!(Grant.Revision, Pair.Export.Revision);
+    assert_eq!(Grant.LatestSequence, 0);
     // The grant is intact, so a clock that reads before expiry again can export.
-    let packet = pair.packet("in-time").await;
-    assert_eq!(packet.payload.state, "active");
-    assert_eq!(packet.payload.sequence, 1);
-    assert_eq!(pair.send(&packet).await.state, "ready");
+    let Packet = Pair.Packet("in-time").await;
+    assert_eq!(Packet.Payload.State, "Active");
+    assert_eq!(Packet.Payload.Sequence, 1);
+    assert_eq!(Pair.Send(&Packet).await.State, "Ready");
 }

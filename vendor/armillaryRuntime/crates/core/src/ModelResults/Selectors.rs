@@ -1,5 +1,5 @@
 //! Frozen selector configuration and neutral, non-executable candidate input.
-use crate::{Fault, Result, SessionContext, Gateway::Selection::modelKey};
+use crate::{Fault, Gateway::Selection::ModelKey, Result, SessionContext};
 use ArmillaryProtocol::*;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -7,157 +7,157 @@ use std::collections::BTreeMap;
 /// Private sampling identity; never an ordinary conversation turn or tool grant.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SelectorSampling {
-    pub id: String,
-    pub parentId: String,
-    pub generationTokens: u64,
-    pub owner: GatewayCallOwner,
-    pub selector: ModelSelectorSnapshot,
-    pub tokens: u64,
-    pub deadlineUnixMs: u64,
+    pub Id: String,
+    pub ParentId: String,
+    pub GenerationTokens: u64,
+    pub Owner: GatewayCallOwner,
+    pub Selector: ModelSelectorSnapshot,
+    pub Tokens: u64,
+    pub DeadlineUnixMs: u64,
 }
 
-pub fn frozen(snapshot: &SessionSnapshot) -> Result<Option<ModelSelectorSnapshot>> {
+pub fn Frozen(Snapshot: &SessionSnapshot) -> Result<Option<ModelSelectorSnapshot>> {
     if !matches!(
-        snapshot
-            .binding
-            .recipe
+        Snapshot
+            .Binding
+            .Recipe
             .as_ref()
-            .and_then(|recipe| recipe.candidateSelection.as_ref()),
+            .and_then(|Recipe| Recipe.CandidateSelection.as_ref()),
         Some(ModelCandidateSelection::Model(_))
     ) {
         return Ok(None);
     }
-    let mut scope = snapshot.clone();
-    scope.agentDefinitions = None;
-    scope.modelBindings = None;
-    scope.gatewayRoutes = None;
-    validate(&scope)?;
-    let key = modelKey(&VersionRef {
-        id: snapshot.binding.id.clone(),
-        revision: snapshot.binding.revision,
+    let mut Scope = Snapshot.clone();
+    Scope.AgentDefinitions = None;
+    Scope.ModelBindings = None;
+    Scope.GatewayRoutes = None;
+    Validate(&Scope)?;
+    let Key = ModelKey(&VersionRef {
+        Id: Snapshot.Binding.Id.clone(),
+        Revision: Snapshot.Binding.Revision,
     });
     Ok(Some(
-        snapshot
-            .modelSelectors
+        Snapshot
+            .ModelSelectors
             .as_ref()
-            .and_then(|selectors| selectors.get(&key))
-            .ok_or_else(|| invalid("Model selector is not frozen"))?
+            .and_then(|Selectors| Selectors.get(&Key))
+            .ok_or_else(|| Invalid("Model selector is not frozen"))?
             .clone(),
     ))
 }
 
 /// Keep the selector's full configured allowance free before reserving generation.
 /// Recovery supplies its existing reservation instead of calling this planner again.
-pub fn generationAllowance(
-    snapshot: &SessionSnapshot,
-    available: u64,
-    perCall: u64,
+pub fn GenerationAllowance(
+    Snapshot: &SessionSnapshot,
+    Available: u64,
+    PerCall: u64,
 ) -> Result<u64> {
-    let selector = frozen(snapshot)?.map_or(0, |selector| selector.model.binding.maxOutputTokens);
-    let generation = available
-        .saturating_sub(selector)
-        .min(perCall)
-        .min(snapshot.binding.maxOutputTokens);
-    if generation == 0 {
-        return Err(Fault::new(
-            "budget.output",
+    let Selector = Frozen(Snapshot)?.map_or(0, |Selector| Selector.Model.Binding.MaxOutputTokens);
+    let Generation = Available
+        .saturating_sub(Selector)
+        .min(PerCall)
+        .min(Snapshot.Binding.MaxOutputTokens);
+    if Generation == 0 {
+        return Err(Fault::New(
+            "Budget.Output",
             "Execution cannot reserve generation and its configured selector",
         ));
     }
-    Ok(generation)
+    Ok(Generation)
 }
 
-fn invalid(message: &str) -> Fault {
-    Fault::new("model.selector", message)
+fn Invalid(Message: &str) -> Fault {
+    Fault::New("Model.Selector", Message)
 }
-pub fn sources(snapshot: &SessionSnapshot) -> Result<BTreeMap<String, ModelBinding>> {
-    let mut bindings = vec![&snapshot.binding];
-    bindings.extend(
-        snapshot
-            .modelBindings
+pub fn Sources(Snapshot: &SessionSnapshot) -> Result<BTreeMap<String, ModelBinding>> {
+    let mut Bindings = vec![&Snapshot.Binding];
+    Bindings.extend(
+        Snapshot
+            .ModelBindings
             .iter()
-            .flat_map(|selectors| selectors.values())
-            .map(|selector| &selector.binding),
+            .flat_map(|Selectors| Selectors.values())
+            .map(|Selector| &Selector.Binding),
     );
-    bindings.extend(
-        snapshot
-            .agentDefinitions
+    Bindings.extend(
+        Snapshot
+            .AgentDefinitions
             .iter()
-            .flat_map(|definitions| definitions.values())
-            .map(|agent| &agent.model.binding),
+            .flat_map(|Definitions| Definitions.values())
+            .map(|Agent| &Agent.Model.Binding),
     );
-    for route in snapshot
-        .gatewayRoutes
+    for Route in Snapshot
+        .GatewayRoutes
         .iter()
-        .flat_map(|routes| routes.values())
+        .flat_map(|Routes| Routes.values())
     {
-        for target in &route.targets {
-            if let GatewayFrozenTarget::Model(model) = target {
-                bindings.push(&model.model.binding);
+        for Target in &Route.Targets {
+            if let GatewayFrozenTarget::Model(Model) = Target {
+                Bindings.push(&Model.Model.Binding);
             }
         }
     }
-    let mut result = BTreeMap::new();
-    for binding in bindings {
-        let key = modelKey(&VersionRef {
-            id: binding.id.clone(),
-            revision: binding.revision,
+    let mut Result = BTreeMap::new();
+    for Binding in Bindings {
+        let Key = ModelKey(&VersionRef {
+            Id: Binding.Id.clone(),
+            Revision: Binding.Revision,
         });
-        if result
-            .insert(key, binding.clone())
-            .is_some_and(|old| old != *binding)
+        if Result
+            .insert(Key, Binding.clone())
+            .is_some_and(|Old| Old != *Binding)
         {
-            return Err(invalid(
+            return Err(Invalid(
                 "One frozen model reference has different definitions",
             ));
         }
     }
-    Ok(result)
+    Ok(Result)
 }
-pub fn validate(snapshot: &SessionSnapshot) -> Result<()> {
-    if snapshot
-        .modelSelectors
+pub fn Validate(Snapshot: &SessionSnapshot) -> Result<()> {
+    if Snapshot
+        .ModelSelectors
         .as_ref()
-        .is_some_and(|selectors| selectors.len() > 128)
+        .is_some_and(|Selectors| Selectors.len() > 128)
     {
-        return Err(invalid("Selector snapshot closure exceeds its size limit"));
+        return Err(Invalid("Selector snapshot closure exceeds its size limit"));
     }
-    for (key, binding) in sources(snapshot)? {
-        if let Some(ModelCandidateSelection::Model(policy)) = binding
-            .recipe
+    for (Key, Binding) in Sources(Snapshot)? {
+        if let Some(ModelCandidateSelection::Model(Policy)) = Binding
+            .Recipe
             .as_ref()
-            .and_then(|recipe| recipe.candidateSelection.as_ref())
+            .and_then(|Recipe| Recipe.CandidateSelection.as_ref())
         {
-            let selector = snapshot
-                .modelSelectors
+            let Selector = Snapshot
+                .ModelSelectors
                 .as_ref()
-                .and_then(|selectors| selectors.get(&key))
-                .ok_or_else(|| invalid("Model selector is not frozen"))?;
-            if selector.sourceBinding
+                .and_then(|Selectors| Selectors.get(&Key))
+                .ok_or_else(|| Invalid("Model selector is not frozen"))?;
+            if Selector.SourceBinding
                 != (VersionRef {
-                    id: binding.id.clone(),
-                    revision: binding.revision,
+                    Id: Binding.Id.clone(),
+                    Revision: Binding.Revision,
                 })
-                || selector.model.binding.id != policy.binding.id
-                || selector.model.binding.revision != policy.binding.revision
-                || selector.model.binding.instance
+                || Selector.Model.Binding.Id != Policy.Binding.Id
+                || Selector.Model.Binding.Revision != Policy.Binding.Revision
+                || Selector.Model.Binding.Instance
                     != (VersionRef {
-                        id: selector.model.instance.id.clone(),
-                        revision: selector.model.instance.revision,
+                        Id: Selector.Model.Instance.Id.clone(),
+                        Revision: Selector.Model.Instance.Revision,
                     })
-                || selector.prompt.reference != policy.prompt
-                || selector.prompt.sha256 != crate::digest(selector.prompt.content.as_bytes())
+                || Selector.Prompt.Reference != Policy.Prompt
+                || Selector.Prompt.Sha256 != crate::Digest(Selector.Prompt.Content.as_bytes())
             {
-                return Err(invalid(
+                return Err(Invalid(
                     "Selector model, instance or external prompt differs from its frozen reference",
                 ));
             }
-            let recipe = selector.model.binding.recipe.as_ref().ok_or_else(|| {
-                invalid("Selector requires an explicit single-result model Recipe")
+            let Recipe = Selector.Model.Binding.Recipe.as_ref().ok_or_else(|| {
+                Invalid("Selector requires an explicit single-result model Recipe")
             })?;
-            if !crate::singleMessageProfile(&recipe.profile) || recipe.candidateSelection.is_some()
+            if !crate::SingleMessageProfile(&Recipe.Profile) || Recipe.CandidateSelection.is_some()
             {
-                return Err(invalid(
+                return Err(Invalid(
                     "Selectors cannot select recursively or request another result profile",
                 ));
             }
@@ -167,138 +167,138 @@ pub fn validate(snapshot: &SessionSnapshot) -> Result<()> {
 }
 /// Called only with an already frozen source context. No tools, memory retrieval,
 /// secondary routes or Run overrides are inherited by the selector call.
-pub fn context(source: &SessionContext) -> Result<SessionContext> {
+pub fn Context(Source: &SessionContext) -> Result<SessionContext> {
     if !matches!(
-        source
-            .snapshot
-            .binding
-            .recipe
+        Source
+            .Snapshot
+            .Binding
+            .Recipe
             .as_ref()
-            .and_then(|recipe| recipe.candidateSelection.as_ref()),
+            .and_then(|Recipe| Recipe.CandidateSelection.as_ref()),
         Some(ModelCandidateSelection::Model(_))
     ) {
-        return Err(invalid(
+        return Err(Invalid(
             "This model Recipe does not authorize a model selector",
         ));
     }
-    let mut selectedScope = source.snapshot.clone();
-    selectedScope.agentDefinitions = None;
-    selectedScope.modelBindings = None;
-    selectedScope.gatewayRoutes = None;
-    validate(&selectedScope)?;
-    let key = modelKey(&VersionRef {
-        id: source.snapshot.binding.id.clone(),
-        revision: source.snapshot.binding.revision,
+    let mut SelectedScope = Source.Snapshot.clone();
+    SelectedScope.AgentDefinitions = None;
+    SelectedScope.ModelBindings = None;
+    SelectedScope.GatewayRoutes = None;
+    Validate(&SelectedScope)?;
+    let Key = ModelKey(&VersionRef {
+        Id: Source.Snapshot.Binding.Id.clone(),
+        Revision: Source.Snapshot.Binding.Revision,
     });
-    let selector = source
-        .snapshot
-        .modelSelectors
+    let Selector = Source
+        .Snapshot
+        .ModelSelectors
         .as_ref()
-        .and_then(|selectors| selectors.get(&key))
-        .ok_or_else(|| invalid("Selected model has no frozen selector"))?;
-    let mut context = source.clone();
-    context.gatewaySelection = None;
-    context.modelControls = None;
-    context.modelTools = crate::NativeTools::ModelToolMode::Disabled;
-    let snapshot = &mut context.snapshot;
-    snapshot.binding = selector.model.binding.clone();
-    snapshot.instance = selector.model.instance.clone();
-    snapshot.recipe.modelBinding = Some(VersionRef {
-        id: snapshot.binding.id.clone(),
-        revision: snapshot.binding.revision,
+        .and_then(|Selectors| Selectors.get(&Key))
+        .ok_or_else(|| Invalid("Selected model has no frozen selector"))?;
+    let mut Context = Source.clone();
+    Context.GatewaySelection = None;
+    Context.ModelControls = None;
+    Context.ModelTools = crate::NativeTools::ModelToolMode::Disabled;
+    let Snapshot = &mut Context.Snapshot;
+    Snapshot.Binding = Selector.Model.Binding.clone();
+    Snapshot.Instance = Selector.Model.Instance.clone();
+    Snapshot.Recipe.ModelBinding = Some(VersionRef {
+        Id: Snapshot.Binding.Id.clone(),
+        Revision: Snapshot.Binding.Revision,
     });
-    snapshot.recipe.modelRoute = None;
-    snapshot.recipe.modelRoutes = None;
-    snapshot.recipe.permissions.allowedTools.clear();
-    snapshot.recipe.permissions.nativeTools = None;
-    snapshot.recipe.permissions.requireApproval.clear();
-    snapshot.toolDefinitions.clear();
-    snapshot.prompts = BTreeMap::from([("system".into(), selector.prompt.clone())]);
-    let reference = VersionRef {
-        id: snapshot.binding.id.clone(),
-        revision: snapshot.binding.revision,
+    Snapshot.Recipe.ModelRoute = None;
+    Snapshot.Recipe.ModelRoutes = None;
+    Snapshot.Recipe.Permissions.AllowedTools.clear();
+    Snapshot.Recipe.Permissions.NativeTools = None;
+    Snapshot.Recipe.Permissions.RequireApproval.clear();
+    Snapshot.ToolDefinitions.clear();
+    Snapshot.Prompts = BTreeMap::from([("System".into(), Selector.Prompt.clone())]);
+    let Reference = VersionRef {
+        Id: Snapshot.Binding.Id.clone(),
+        Revision: Snapshot.Binding.Revision,
     };
-    let key = modelKey(&reference);
-    let route = source
-        .snapshot
-        .gatewayRoutes
+    let Key = ModelKey(&Reference);
+    let Route = Source
+        .Snapshot
+        .GatewayRoutes
         .as_ref()
-        .and_then(|routes| routes.get(&key))
-        .ok_or_else(|| invalid("Selector model requires a configured route"))?;
-    if !route.targets.iter().all(|target| matches!(target, GatewayFrozenTarget::Model(model) if model.model == selector.model)) {
-        return Err(invalid("Selector route candidates must match its frozen model"));
+        .and_then(|Routes| Routes.get(&Key))
+        .ok_or_else(|| Invalid("Selector model requires a configured route"))?;
+    if !Route.Targets.iter().all(|Target| matches!(Target, GatewayFrozenTarget::Model(Model) if Model.Model == Selector.Model)) {
+        return Err(Invalid("Selector route candidates must match its frozen model"));
     }
-    snapshot.gatewayRoutes = Some(BTreeMap::from([(key, route.clone())]));
-    snapshot.modelSelectors = None;
-    snapshot.modelBindings = None;
-    snapshot.agentDefinitions = None;
-    snapshot.skillDefinitions = None;
-    snapshot.capabilityBindings = None;
-    snapshot.workflowDefinitions = None;
-    snapshot.memoryContext = None;
-    snapshot.sourceMemoryContext = None;
-    snapshot.sourceMemoryExecution = None;
-    snapshot.sourceMemoryContributions = None;
-    snapshot.memorySpaces = None;
-    snapshot.memoryArchives = None;
-    snapshot.research = None;
-    Ok(context)
+    Snapshot.GatewayRoutes = Some(BTreeMap::from([(Key, Route.clone())]));
+    Snapshot.ModelSelectors = None;
+    Snapshot.ModelBindings = None;
+    Snapshot.AgentDefinitions = None;
+    Snapshot.SkillDefinitions = None;
+    Snapshot.CapabilityBindings = None;
+    Snapshot.WorkflowDefinitions = None;
+    Snapshot.MemoryContext = None;
+    Snapshot.SourceMemoryContext = None;
+    Snapshot.SourceMemoryExecution = None;
+    Snapshot.SourceMemoryContributions = None;
+    Snapshot.MemorySpaces = None;
+    Snapshot.MemoryArchives = None;
+    Snapshot.Research = None;
+    Ok(Context)
 }
-pub fn input(history: &[Message], result: &ModelCandidatesResult) -> Result<Message> {
+pub fn Input(History: &[Message], Result: &ModelCandidatesResult) -> Result<Message> {
     // Candidate tool calls remain JSON data inside a user message; they never
     // become the selector's tool declarations or executable assistant messages.
-    let history: Vec<_> = history
+    let History: Vec<_> = History
         .iter()
-        .map(|message| json!({"role":message.role,"blocks":message.blocks}))
+        .map(|Message| json!({"Role":Message.Role,"Blocks":Message.Blocks}))
         .collect();
-    let candidates: Vec<_> = result
-        .candidates
+    let Candidates: Vec<_> = Result
+        .Candidates
         .iter()
-        .map(|candidate| json!({"id":candidate.id,"index":candidate.index,"blocks":candidate.message.blocks}))
+        .map(|Candidate| json!({"Id":Candidate.Id,"Index":Candidate.Index,"Blocks":Candidate.Message.Blocks}))
         .collect();
-    let text = crate::StableJson::toString(
-        &json!({"history":history,"resultId":result.id,"candidates":candidates}),
+    let Text = crate::StableJson::ToString(
+        &json!({"History":History,"ResultId":Result.Id,"Candidates":Candidates}),
     )
-    .map_err(|_| invalid("Cannot encode selector input"))?;
-    if text.len() > crate::Native::MAX_PAYLOAD {
-        return Err(invalid("Selector input exceeds its size limit"));
+    .map_err(|_| Invalid("Cannot encode selector input"))?;
+    if Text.len() > crate::Native::MaxPayload {
+        return Err(Invalid("Selector input exceeds its size limit"));
     }
-    Ok(crate::textMessage("user", text))
+    Ok(crate::TextMessage("User", Text))
 }
-pub fn selectedId(output: &crate::ModelOutput, result: &ModelCandidatesResult) -> Result<String> {
-    if output.message.role != "assistant"
-        || output
-            .message
-            .blocks
+pub fn SelectedId(Output: &crate::ModelOutput, Result: &ModelCandidatesResult) -> Result<String> {
+    if Output.Message.Role != "Assistant"
+        || Output
+            .Message
+            .Blocks
             .iter()
-            .any(|block| !["text", "reasoning"].contains(&block.kind.as_str()))
+            .any(|Block| !["Text", "Reasoning"].contains(&Block.Kind.as_str()))
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Selector must return a text selection without tools or media",
         ));
     }
-    let text: String = output
-        .message
-        .blocks
+    let Text: String = Output
+        .Message
+        .Blocks
         .iter()
-        .filter(|block| block.kind == "text")
-        .filter_map(|block| block.text.as_deref())
+        .filter(|Block| Block.Kind == "Text")
+        .filter_map(|Block| Block.Text.as_deref())
         .collect();
-    if text.len() > crate::Limits::SELECTOR_TEXT_BYTES {
-        return Err(invalid("Selector answer exceeds its size limit"));
+    if Text.len() > crate::Limits::SelectorTextBytes {
+        return Err(Invalid("Selector answer exceeds its size limit"));
     }
-    let value: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| invalid("Selector answer must be a JSON candidateId object"))?;
-    let object = value
+    let Value: serde_json::Value = serde_json::from_str(&Text)
+        .map_err(|_| Invalid("Selector answer must be a JSON CandidateId object"))?;
+    let Object = Value
         .as_object()
-        .filter(|object| object.len() == 1)
-        .ok_or_else(|| invalid("Selector answer must contain only candidateId"))?;
-    let id = object
-        .get("candidateId")
-        .and_then(|value| value.as_str())
-        .ok_or_else(|| invalid("Selector answer has no candidateId"))?;
-    if !result.candidates.iter().any(|candidate| candidate.id == id) {
-        return Err(invalid("Selector chose an absent candidate"));
+        .filter(|Object| Object.len() == 1)
+        .ok_or_else(|| Invalid("Selector answer must contain only CandidateId"))?;
+    let Id = Object
+        .get("CandidateId")
+        .and_then(|Value| Value.as_str())
+        .ok_or_else(|| Invalid("Selector answer has no CandidateId"))?;
+    if !Result.Candidates.iter().any(|Candidate| Candidate.Id == Id) {
+        return Err(Invalid("Selector chose an absent candidate"));
     }
-    Ok(id.into())
+    Ok(Id.into())
 }

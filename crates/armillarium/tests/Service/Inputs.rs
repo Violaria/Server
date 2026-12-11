@@ -1,39 +1,39 @@
 use super::*;
 
 #[tokio::test]
-async fn inputRoutesEnforceAuthIdentityValidationReplayAndClose() {
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
-    let other = fixture.session("b").await;
-    let root = format!("/api/v2/sessions/{}/inputs", session.id);
+async fn InputRoutesEnforceAuthIdentityValidationReplayAndClose() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
+    let Other = Fixture.Session("b").await;
+    let Root = format!("/Api/V3/Sessions/{}/Inputs", Session.Id);
     assert_eq!(
-        fixture
-            .client
-            .get(format!("{}{root}", fixture.url))
+        Fixture
+            .Client
+            .get(format!("{}{Root}", Fixture.Url))
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    fixture
-        .request(
+    Fixture
+        .Request(
             reqwest::Method::POST,
-            &format!("/api/v2/sessions/{}/pause", session.id),
+            &format!("/Api/V3/Sessions/{}/Pause", Session.Id),
         )
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let body = json!({"input":"literal /command 中 ē","priority":"next"});
-    let send = || {
-        fixture
-            .request(reqwest::Method::POST, &root)
+    let Body = json!({"Input":"literal /command 中 ē","Priority":"Next"});
+    let Send = || {
+        Fixture
+            .Request(reqwest::Method::POST, &Root)
             .header("Idempotency-Key", "same")
-            .json(&body)
+            .json(&Body)
     };
-    let first: SessionInput = send()
+    let First: SessionInput = Send()
         .send()
         .await
         .unwrap()
@@ -42,7 +42,7 @@ async fn inputRoutesEnforceAuthIdentityValidationReplayAndClose() {
         .json()
         .await
         .unwrap();
-    let repeat: SessionInput = send()
+    let Repeat: SessionInput = Send()
         .send()
         .await
         .unwrap()
@@ -51,27 +51,27 @@ async fn inputRoutesEnforceAuthIdentityValidationReplayAndClose() {
         .json()
         .await
         .unwrap();
-    assert_eq!(first, repeat);
+    assert_eq!(First, Repeat);
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, &root)
+        Fixture
+            .Request(reqwest::Method::POST, &Root)
             .header("Idempotency-Key", "same")
-            .json(&json!({"input":"different","priority":"next"}))
+            .json(&json!({"Input":"different","Priority":"Next"}))
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::CONFLICT
     );
-    for invalid in [
-        json!({"input":"x","priority":"soon"}),
-        json!({"input":"x","priority":"next","agentId":"child"}),
+    for Invalid in [
+        json!({"Input":"x","Priority":"soon"}),
+        json!({"Input":"x","Priority":"Next","AgentId":"Child"}),
     ] {
         assert_eq!(
-            fixture
-                .request(reqwest::Method::POST, &root)
-                .header("Idempotency-Key", "invalid")
-                .json(&invalid)
+            Fixture
+                .Request(reqwest::Method::POST, &Root)
+                .header("Idempotency-Key", "Invalid")
+                .json(&Invalid)
                 .send()
                 .await
                 .unwrap()
@@ -80,10 +80,10 @@ async fn inputRoutesEnforceAuthIdentityValidationReplayAndClose() {
         );
     }
     assert_eq!(
-        fixture
-            .request(
+        Fixture
+            .Request(
                 reqwest::Method::GET,
-                &format!("/api/v2/sessions/{}/inputs/{}", other.id, first.id)
+                &format!("/Api/V3/Sessions/{}/Inputs/{}", Other.Id, First.Id)
             )
             .send()
             .await
@@ -91,20 +91,20 @@ async fn inputRoutesEnforceAuthIdentityValidationReplayAndClose() {
             .status(),
         StatusCode::NOT_FOUND
     );
-    let list: SessionInputList = fixture
-        .request(reqwest::Method::GET, &root)
+    let List: SessionInputList = Fixture
+        .Request(reqwest::Method::GET, &Root)
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(list.pending, vec![first.clone()]);
+    assert_eq!(List.Pending, vec![First.clone()]);
     for _ in 0..2 {
-        let withdrawn: SessionInput = fixture
-            .request(
+        let Withdrawn: SessionInput = Fixture
+            .Request(
                 reqwest::Method::POST,
-                &format!("{root}/{}/withdraw", first.id),
+                &format!("{Root}/{}/withdraw", First.Id),
             )
             .send()
             .await
@@ -114,19 +114,19 @@ async fn inputRoutesEnforceAuthIdentityValidationReplayAndClose() {
             .json()
             .await
             .unwrap();
-        assert_eq!(withdrawn.state, InputState::Withdrawn);
+        assert_eq!(Withdrawn.State, InputState::Withdrawn);
     }
-    fixture
-        .request(
+    Fixture
+        .Request(
             reqwest::Method::POST,
-            &format!("/api/v2/sessions/{}/close", session.id),
+            &format!("/Api/V3/Sessions/{}/Close", Session.Id),
         )
         .send()
         .await
         .unwrap()
         .error_for_status()
         .unwrap();
-    let replay: SessionInput = send()
+    let Replay: SessionInput = Send()
         .send()
         .await
         .unwrap()
@@ -135,10 +135,10 @@ async fn inputRoutesEnforceAuthIdentityValidationReplayAndClose() {
         .json()
         .await
         .unwrap();
-    assert_eq!(replay.id, first.id);
-    assert_eq!(replay.state, InputState::Withdrawn);
-    assert!(fixture.model.requests.lock().await.is_empty());
-    fixture.service.stop().await;
-    fixture.server.abort();
-    fixture.modelServer.abort();
+    assert_eq!(Replay.Id, First.Id);
+    assert_eq!(Replay.State, InputState::Withdrawn);
+    assert!(Fixture.Model.Requests.lock().await.is_empty());
+    Fixture.Service.Stop().await;
+    Fixture.Server.abort();
+    Fixture.ModelServer.abort();
 }

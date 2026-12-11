@@ -3,45 +3,45 @@ use super::*;
 pub(super) struct LoopNode;
 #[async_trait]
 impl NodeExecutor for LoopNode {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "loop".into(),
-            implementationDigest: digest(b"armillaryLoop"),
-            configSchema: DataNodes::protocolSchema("WorkflowLoopConfig"),
-            inputSchema: json!({}),
-            outputSchema: DataNodes::protocolSchema("WorkflowLoopOutput"),
-            sideEffect: SideEffect::None,
+            Kind: "Loop".into(),
+            ImplementationDigest: Digest(b"armillaryLoop"),
+            ConfigSchema: DataNodes::ProtocolSchema("WorkflowLoopConfig"),
+            InputSchema: json!({}),
+            OutputSchema: DataNodes::ProtocolSchema("WorkflowLoopOutput"),
+            SideEffect: SideEffect::None,
         }
     }
-    fn resolve(&self, config: &Value) -> Result<WorkflowResolvedNode> {
-        let mut contract = defaultContract(&self.specification());
-        contract.inputSchema = config["stateSchema"].clone();
-        schema(&contract.inputSchema)?;
-        Ok(contract)
+    fn Resolve(&self, Config: &Value) -> Result<WorkflowResolvedNode> {
+        let mut Contract = DefaultContract(&self.Specification());
+        Contract.InputSchema = Config["StateSchema"].clone();
+        Schema(&Contract.InputSchema)?;
+        Ok(Contract)
     }
-    fn composition(&self, config: &Value) -> Result<Option<Composition>> {
-        let config: WorkflowLoopConfig = serde_json::from_value(config.clone())
-            .map_err(|error| diagnostic("workflow.config", error))?;
-        if !(1..=LimitWorkflowIterations).contains(&config.maxIterations) {
-            return Err(Fault::new(
-                "workflow.expansionLimit",
+    fn Composition(&self, Config: &Value) -> Result<Option<Composition>> {
+        let Config: WorkflowLoopConfig = serde_json::from_value(Config.clone())
+            .map_err(|Error| Diagnostic("Workflow.Config", Error))?;
+        if !(1..=LimitWorkflowIterations).contains(&Config.MaxIterations) {
+            return Err(Fault::New(
+                "Workflow.ExpansionLimit",
                 "Loop iteration limit is invalid",
             ));
         }
         Ok(Some(Composition::Loop {
-            workflow: config.workflow,
-            maxIterations: config.maxIterations,
-            stateSchema: config.stateSchema,
+            Workflow: Config.Workflow,
+            MaxIterations: Config.MaxIterations,
+            StateSchema: Config.StateSchema,
         }))
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        _context: &NodeContext,
-        _config: &Value,
-        _input: &Value,
+        _Context: &NodeContext,
+        _Config: &Value,
+        _Input: &Value,
     ) -> Result<Value> {
-        Err(Fault::new(
-            "workflow.container",
+        Err(Fault::New(
+            "Workflow.Container",
             "Loop must run through workflow composition",
         ))
     }

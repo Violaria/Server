@@ -5,90 +5,90 @@ use ArmillaryCore::Principals::{Caller, Resource};
 
 /// The routes a client may choose as a recipe's primary model: the recipe's
 /// own route first, then those of its model selection.
-pub(crate) fn offeredRoutes(recipe: &AgentRecipe) -> Vec<String> {
-    let mut routes: Vec<String> = recipe
-        .modelRoute
+pub(crate) fn OfferedRoutes(Recipe: &AgentRecipe) -> Vec<String> {
+    let mut Routes: Vec<String> = Recipe
+        .ModelRoute
         .iter()
-        .map(|route| route.id.clone())
+        .map(|Route| Route.Id.clone())
         .collect();
-    for route in recipe
-        .modelSelection
+    for Route in Recipe
+        .ModelSelection
         .iter()
-        .flat_map(|selection| selection.routes.iter())
+        .flat_map(|Selection| Selection.Routes.iter())
     {
-        if !routes.contains(route) {
-            routes.push(route.clone());
+        if !Routes.contains(Route) {
+            Routes.push(Route.clone());
         }
     }
-    routes
+    Routes
 }
 
-fn contract(caller: &Caller, name: &str, recipe: &AgentRecipe) -> RecipeContract {
+fn Contract(Caller: &Caller, Name: &str, Recipe: &AgentRecipe) -> RecipeContract {
     RecipeContract {
-        recipe: VersionRef {
-            id: name.to_owned(),
-            revision: recipe.revision,
+        Recipe: VersionRef {
+            Id: Name.to_owned(),
+            Revision: Recipe.Revision,
         },
-        selectableModels: offeredRoutes(recipe)
+        SelectableModels: OfferedRoutes(Recipe)
             .into_iter()
-            .filter(|route| caller.allows(Resource::Models, route))
+            .filter(|Route| Caller.Allows(Resource::Models, Route))
             .collect(),
-        pinnedControls: recipe
-            .pinnedControls
+        PinnedControls: Recipe
+            .PinnedControls
             .iter()
             .flatten()
-            .map(|(name, _)| name.clone())
+            .map(|(Name, _)| Name.clone())
             .collect(),
-        tools: recipe.permissions.allowedTools.clone(),
-        budget: recipe.budget.clone(),
+        Tools: Recipe.Permissions.AllowedTools.clone(),
+        Budget: Recipe.Budget.clone(),
     }
 }
 
 impl Host {
     /// The newest revision of an Agent Recipe the caller may use; any other
     /// reads as absent.
-    pub async fn recipe(&self, caller: &Caller, id: &str) -> Result<RecipeContract> {
-        let (id, name) = self.store.recipeNames(id).await?;
-        let absent =
-            || Fault::new("recipe.notFound", "Agent Recipe does not exist").param("recipe", id);
-        caller.require(Resource::Recipes, id, absent)?;
-        let reference = self
-            .store
-            .latestConfig("recipes", id)
+    pub async fn Recipe(&self, Caller: &Caller, Id: &str) -> Result<RecipeContract> {
+        let (Id, Name) = self.Store.RecipeNames(Id).await?;
+        let Absent =
+            || Fault::New("Recipe.NotFound", "Agent Recipe does not exist").Param("Recipe", Id);
+        Caller.Require(Resource::Recipes, Id, Absent)?;
+        let Reference = self
+            .Store
+            .LatestConfig("Recipes", Id)
             .await
-            .map_err(|_| absent())?;
-        self.store.familyHead(&reference).await?;
-        let recipe: AgentRecipe = serde_json::from_value(
-            self.store
-                .config("recipes", &reference.id, reference.revision)
+            .map_err(|_| Absent())?;
+        self.Store.FamilyHead(&Reference).await?;
+        let Recipe: AgentRecipe = serde_json::from_value(
+            self.Store
+                .Config("Recipes", &Reference.Id, Reference.Revision)
                 .await?,
         )
-        .map_err(|error| Fault::new("config.invalid", error.to_string()))?;
-        Ok(contract(caller, &name, &recipe))
+        .map_err(|Error| Fault::New("Config.Invalid", Error.to_string()))?;
+        Ok(Contract(Caller, &Name, &Recipe))
     }
     /// The newest revision of each Agent Recipe the caller may use, by ID,
     /// after the ID that ended a previous page.
-    pub async fn recipes(&self, caller: &Caller, after: Option<&str>) -> Result<RecipeList> {
-        let limit = ArmillaryProtocol::LimitListPage as usize;
-        let after = match after {
-            Some(id) if id.ends_with("@root") => Some(self.store.recipeNames(id).await?.0),
-            cursor => cursor,
+    pub async fn Recipes(&self, Caller: &Caller, After: Option<&str>) -> Result<RecipeList> {
+        let Limit = ArmillaryProtocol::LimitListPage as usize;
+        let After = match After {
+            Some(Id) if Id.ends_with("@root") => Some(self.Store.RecipeNames(Id).await?.0),
+            Cursor => Cursor,
         };
-        let heads = self.store.recipeHeads().await?;
-        let mut visible = heads.iter().filter(|(_, recipe)| {
-            after.is_none_or(|after| recipe.id.as_str() > after)
-                && caller.allows(Resource::Recipes, &recipe.id)
+        let Heads = self.Store.RecipeHeads().await?;
+        let mut Visible = Heads.iter().filter(|(_, Recipe)| {
+            After.is_none_or(|After| Recipe.Id.as_str() > After)
+                && Caller.Allows(Resource::Recipes, &Recipe.Id)
         });
-        let page: Vec<_> = visible.by_ref().take(limit).collect();
-        let next = if visible.next().is_some() {
-            page.last().map(|(_, recipe)| recipe.id.clone())
+        let Page: Vec<_> = Visible.by_ref().take(Limit).collect();
+        let Next = if Visible.next().is_some() {
+            Page.last().map(|(_, Recipe)| Recipe.Id.clone())
         } else {
             None
         };
-        let items = page
+        let Items = Page
             .into_iter()
-            .map(|(name, recipe)| contract(caller, name, recipe))
+            .map(|(Name, Recipe)| Contract(Caller, Name, Recipe))
             .collect();
-        Ok(RecipeList { items, next })
+        Ok(RecipeList { Items, Next })
     }
 }

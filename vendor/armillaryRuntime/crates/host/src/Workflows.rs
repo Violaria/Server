@@ -3,479 +3,479 @@ use crate::*;
 use ArmillaryCore::Workflow::{
     self, NodeContext, NodeExecutor, NodeSpec, Registry, WorkflowJournal,
 };
-use ArmillaryCore::{JobContext, JobExecutor, JobExecutorSpec, JobOutput, digest};
+use ArmillaryCore::{Digest, JobContext, JobExecutor, JobExecutorSpec, JobOutput};
 use async_trait::async_trait;
 pub(crate) struct Workflows {
-    pub registry: Registry,
-    pub host: crate::WorkflowAgents::SourceHost,
-    store: Store,
+    pub Registry: Registry,
+    pub Host: crate::WorkflowAgents::SourceHost,
+    Store: Store,
 }
-pub(crate) fn sandboxWorkers(workers: &Workers) -> Vec<ToolDefinition> {
-    workers
-        .describe()
+pub(crate) fn SandboxWorkers(Workers: &Workers) -> Vec<ToolDefinition> {
+    Workers
+        .Describe()
         .into_iter()
-        .filter(|definition| definition.attributes.isolation == Some(ToolIsolation::Sandbox))
+        .filter(|Definition| Definition.Attributes.Isolation == Some(ToolIsolation::Sandbox))
         .collect()
 }
 
 impl Workflows {
-    pub fn new(
-        store: Store,
-        capabilities: Arc<Capabilities>,
-        host: crate::WorkflowAgents::SourceHost,
-        mut additional: Vec<Arc<dyn NodeExecutor>>,
+    pub fn New(
+        Store: Store,
+        Capabilities: Arc<Capabilities>,
+        Host: crate::WorkflowAgents::SourceHost,
+        mut Additional: Vec<Arc<dyn NodeExecutor>>,
     ) -> Result<Arc<Self>> {
-        additional.push(Arc::new(ValueNode));
-        additional.push(Arc::new(WaitNode(store.clone())));
-        additional.push(Arc::new(CapabilityNode(capabilities)));
+        Additional.push(Arc::new(ValueNode));
+        Additional.push(Arc::new(WaitNode(Store.clone())));
+        Additional.push(Arc::new(CapabilityNode(Capabilities)));
         Ok(Arc::new(Self {
-            registry: Registry::new(additional)?,
-            host,
-            store,
+            Registry: Registry::New(Additional)?,
+            Host,
+            Store,
         }))
     }
-    pub fn validateSnapshot(&self, snapshot: &SessionSnapshot) -> Result<()> {
-        if ArmillaryCore::StableJson::toVec(&snapshot.workflowDefinitions)
+    pub fn ValidateSnapshot(&self, Snapshot: &SessionSnapshot) -> Result<()> {
+        if ArmillaryCore::StableJson::ToVec(&Snapshot.WorkflowDefinitions)
             .expect("JSON")
             .len()
-            > crate::Limits::WORKFLOW_DEFINITIONS_BYTES
+            > crate::Limits::WorkflowDefinitionsBytes
         {
-            return Err(Fault::new(
-                "workflow.valueLimit",
+            return Err(Fault::New(
+                "Workflow.ValueLimit",
                 format!(
                     "Session workflow definitions exceed {}",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::WORKFLOW_DEFINITIONS_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::WorkflowDefinitionsBytes)
                 ),
             ));
         }
-        for (alias, definition) in snapshot
-            .workflowDefinitions
+        for (Alias, Definition) in Snapshot
+            .WorkflowDefinitions
             .as_ref()
             .into_iter()
-            .flat_map(|entries| entries.iter())
+            .flat_map(|Entries| Entries.iter())
         {
-            if alias.is_empty() || alias.len() > crate::Limits::WORKFLOW_ALIAS_BYTES {
-                return Err(Fault::new(
-                    "workflow.alias",
+            if Alias.is_empty() || Alias.len() > crate::Limits::WorkflowAliasBytes {
+                return Err(Fault::New(
+                    "Workflow.Alias",
                     format!(
                         "Workflow alias must contain 1..{} bytes",
-                        crate::Limits::WORKFLOW_ALIAS_BYTES
+                        crate::Limits::WorkflowAliasBytes
                     ),
                 ));
             }
-            self.registry.plan(definition, snapshot)?;
+            self.Registry.Plan(Definition, Snapshot)?;
         }
         Ok(())
     }
-    fn definition<'a>(
+    fn Definition<'a>(
         &self,
-        snapshot: &'a SessionSnapshot,
-        input: &Value,
+        Snapshot: &'a SessionSnapshot,
+        Input: &Value,
     ) -> Result<&'a WorkflowDefinition> {
-        let alias = input["workflow"]
+        let Alias = Input["Workflow"]
             .as_str()
-            .ok_or_else(|| Fault::new("workflow.input", "Workflow alias is missing"))?;
-        snapshot
-            .workflowDefinitions
+            .ok_or_else(|| Fault::New("Workflow.Input", "Workflow alias is missing"))?;
+        Snapshot
+            .WorkflowDefinitions
             .as_ref()
-            .and_then(|definitions| definitions.get(alias))
-            .ok_or_else(|| Fault::new("workflow.notBound", "Workflow is not bound in this Session"))
+            .and_then(|Definitions| Definitions.get(Alias))
+            .ok_or_else(|| Fault::New("Workflow.NotBound", "Workflow is not bound in this Session"))
     }
 }
 struct ValueNode;
 struct WaitNode(Store);
 #[async_trait]
 impl NodeExecutor for WaitNode {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "wait".into(),
-            implementationDigest: digest(b"armillaryWorkflowWait"),
-            configSchema: json!({"type":"object","properties":{"seconds":{"type":"integer","minimum":1,"maximum":LimitWorkflowSeconds},"signal":{"type":"string","minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9_.-]+$"}},"oneOf":[{"required":["seconds"]},{"required":["signal"]}],"additionalProperties":false}),
-            inputSchema: json!({}),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::None,
+            Kind: "Wait".into(),
+            ImplementationDigest: Digest(b"armillaryWorkflowWait"),
+            ConfigSchema: json!({"type":"object","properties":{"Seconds":{"type":"integer","minimum":1,"maximum":LimitWorkflowSeconds},"Signal":{"type":"string","minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9_.-]+$"}},"oneOf":[{"required":["Seconds"]},{"required":["Signal"]}],"additionalProperties":false}),
+            InputSchema: json!({}),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::None,
         }
     }
-    async fn execute(&self, context: &NodeContext, config: &Value, input: &Value) -> Result<Value> {
-        self.0.pollWorkflowWait(context, config, input).await
+    async fn Execute(&self, Context: &NodeContext, Config: &Value, Input: &Value) -> Result<Value> {
+        self.0.PollWorkflowWait(Context, Config, Input).await
     }
 }
 #[async_trait]
 impl NodeExecutor for ValueNode {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "value".into(),
-            implementationDigest: digest(b"armillaryWorkflowValue"),
-            configSchema: json!({"type":"object","properties":{},"additionalProperties":false}),
-            inputSchema: json!({}),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::None,
+            Kind: "Value".into(),
+            ImplementationDigest: Digest(b"armillaryWorkflowValue"),
+            ConfigSchema: json!({"type":"object","properties":{},"additionalProperties":false}),
+            InputSchema: json!({}),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::None,
         }
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        _context: &NodeContext,
-        _config: &Value,
-        input: &Value,
+        _Context: &NodeContext,
+        _Config: &Value,
+        Input: &Value,
     ) -> Result<Value> {
-        Ok(input.clone())
+        Ok(Input.clone())
     }
 }
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct CapabilityNodeConfig {
-    binding: String,
+    Binding: String,
 }
 struct CapabilityNode(Arc<Capabilities>);
 #[async_trait]
 impl NodeExecutor for CapabilityNode {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "capability".into(),
-            implementationDigest: digest(b"armillaryWorkflowCapability"),
-            configSchema: json!({"type":"object","properties":{"binding":{"type":"string","minLength":1,"maxLength":64}},"required":["binding"],"additionalProperties":false}),
-            inputSchema: json!({}),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::None,
+            Kind: "Capability".into(),
+            ImplementationDigest: Digest(b"armillaryWorkflowCapability"),
+            ConfigSchema: json!({"type":"object","properties":{"Binding":{"type":"string","minLength":1,"maxLength":64}},"required":["Binding"],"additionalProperties":false}),
+            InputSchema: json!({}),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::None,
         }
     }
-    fn validateSession(&self, snapshot: &SessionSnapshot, config: &Value) -> Result<()> {
-        if !crate::CapabilityRouting::callsUnattended(&snapshot.recipe.permissions) {
-            return Err(Fault::new(
-                "workflow.permission",
+    fn ValidateSession(&self, Snapshot: &SessionSnapshot, Config: &Value) -> Result<()> {
+        if !crate::CapabilityRouting::CallsUnattended(&Snapshot.Recipe.Permissions) {
+            return Err(Fault::New(
+                "Workflow.Permission",
                 "Capability nodes require authorized CallCapability without per-call approval; the whole workflow still requires StartJob approval",
             ));
         }
-        let alias = crate::WorkflowAgents::nodeConfig::<CapabilityNodeConfig>(config)?.binding;
-        let binding = snapshot
-            .capabilityBindings
+        let Alias = crate::WorkflowAgents::NodeConfig::<CapabilityNodeConfig>(Config)?.Binding;
+        let Binding = Snapshot
+            .CapabilityBindings
             .as_ref()
-            .and_then(|bindings| bindings.get(&alias))
+            .and_then(|Bindings| Bindings.get(&Alias))
             .ok_or_else(|| {
-                Fault::new("workflow.binding", "Node references an unbound capability")
+                Fault::New("Workflow.Binding", "Node references an unbound capability")
             })?;
-        if binding.capability.sideEffect != SideEffect::None {
-            return Err(Fault::new(
-                "capability.jobRequired",
+        if Binding.Capability.SideEffect != SideEffect::None {
+            return Err(Fault::New(
+                "Capability.JobRequired",
                 "Rendering requires its own approved Job",
             ));
         }
-        self.0.validateResolved(binding)
+        self.0.ValidateResolved(Binding)
     }
-    async fn execute(&self, context: &NodeContext, config: &Value, input: &Value) -> Result<Value> {
-        let request = CapabilityCall {
-            binding: crate::WorkflowAgents::nodeConfig::<CapabilityNodeConfig>(config)?.binding,
-            input: input.clone(),
+    async fn Execute(&self, Context: &NodeContext, Config: &Value, Input: &Value) -> Result<Value> {
+        let Request = CapabilityCall {
+            Binding: crate::WorkflowAgents::NodeConfig::<CapabilityNodeConfig>(Config)?.Binding,
+            Input: Input.clone(),
         };
-        let callId = format!(
+        let CallId = format!(
             "wf_{}",
-            ArmillaryCore::StableJson::digest(&(&context.workflowId, &context.stepPath))
+            ArmillaryCore::StableJson::Digest(&(&Context.WorkflowId, &Context.StepPath))
         );
-        let authority = ArmillaryCore::Gateway::Ledger::DispatchAuthority {
-            owner: GatewayCallOwner::Workflow(GatewayWorkflowOwner {
-                kind: "workflow".into(),
-                sessionId: context.session.sessionId.clone(),
-                jobId: context.workflowId.clone(),
-                stepId: context.stepPath.clone(),
+        let Authority = ArmillaryCore::Gateway::Ledger::DispatchAuthority {
+            Owner: GatewayCallOwner::Workflow(GatewayWorkflowOwner {
+                Kind: "Workflow".into(),
+                SessionId: Context.Session.SessionId.clone(),
+                JobId: Context.WorkflowId.clone(),
+                StepId: Context.StepPath.clone(),
             }),
-            fence: Some(GatewayExecutionFence {
-                kind: "workflow".into(),
-                epoch: context.attempt,
+            Fence: Some(GatewayExecutionFence {
+                Kind: "Workflow".into(),
+                Epoch: Context.Attempt,
             }),
         };
         Ok(json!(
             self.0
-                .callOwned(&context.session, &callId, &request, &authority)
+                .CallOwned(&Context.Session, &CallId, &Request, &Authority)
                 .await?
         ))
     }
 }
 pub(crate) struct WorkflowJob(pub Arc<Workflows>);
 impl WorkflowJob {
-    pub(super) fn plan(&self, snapshot: &SessionSnapshot, input: &Value) -> Result<JobPlan> {
+    pub(super) fn Plan(&self, Snapshot: &SessionSnapshot, Input: &Value) -> Result<JobPlan> {
         self.0
-            .registry
-            .schema(&inputSchema())?
-            .validate(input)
-            .map_err(|error| Fault::new("workflow.input", error.to_string()))?;
-        let definition = self.0.definition(snapshot, input)?;
-        let composition = self.0.registry.plan(definition, snapshot)?;
-        Workflow::bounded(&input["input"])?;
+            .Registry
+            .Schema(&InputSchema())?
+            .validate(Input)
+            .map_err(|Error| Fault::New("Workflow.Input", Error.to_string()))?;
+        let Definition = self.0.Definition(Snapshot, Input)?;
+        let Composition = self.0.Registry.Plan(Definition, Snapshot)?;
+        Workflow::Bounded(&Input["Input"])?;
         self.0
-            .registry
-            .schema(&definition.inputSchema)?
-            .validate(&input["input"])
-            .map_err(|error| Fault::new("workflow.input", error.to_string()))?;
-        let mut prepared = json!({"definition":definition,"nodes":self.0.registry.identities(definition)?,"capabilities":snapshot.capabilityBindings,"composition":composition.prepared(&self.0.registry)?});
+            .Registry
+            .Schema(&Definition.InputSchema)?
+            .validate(&Input["Input"])
+            .map_err(|Error| Fault::New("Workflow.Input", Error.to_string()))?;
+        let mut Prepared = json!({"Definition":Definition,"Nodes":self.0.Registry.Identities(Definition)?,"Capabilities":Snapshot.CapabilityBindings,"Composition":Composition.Prepared(&self.0.Registry)?});
         // A definition that states no budget may spend the whole grant of its Session.
-        let budget = definition.budget.clone().unwrap_or(WorkflowBudget {
-            maxTurns: snapshot.recipe.budget.maxTurns,
-            maxOutputTokens: snapshot.recipe.budget.maxOutputTokens,
+        let Budget = Definition.Budget.clone().unwrap_or(WorkflowBudget {
+            MaxTurns: Snapshot.Recipe.Budget.MaxTurns,
+            MaxOutputTokens: Snapshot.Recipe.Budget.MaxOutputTokens,
         });
-        if budget.maxTurns > snapshot.recipe.budget.maxTurns
-            || budget.maxOutputTokens > snapshot.recipe.budget.maxOutputTokens
+        if Budget.MaxTurns > Snapshot.Recipe.Budget.MaxTurns
+            || Budget.MaxOutputTokens > Snapshot.Recipe.Budget.MaxOutputTokens
         {
-            return Err(Fault::new(
-                "workflow.budget",
+            return Err(Fault::New(
+                "Workflow.Budget",
                 "Workflow budget exceeds its Session grant",
             ));
         }
-        prepared["workflowBudget"] = json!(budget);
-        let dependencies = self.0.registry.dependencies(&composition, snapshot)?;
-        if dependencies
+        Prepared["WorkflowBudget"] = json!(Budget);
+        let Dependencies = self.0.Registry.Dependencies(&Composition, Snapshot)?;
+        if Dependencies
             .as_object()
-            .is_some_and(|object| !object.is_empty())
+            .is_some_and(|Object| !Object.is_empty())
         {
-            prepared["nodeDependencies"] = dependencies;
+            Prepared["NodeDependencies"] = Dependencies;
         }
-        let plan = JobPlan {
-            kind: "escapement".into(),
-            executorDigest: self.specification().implementationDigest,
-            sideEffect: self.0.registry.sideEffect(&composition)?,
-            input: input.clone(),
-            prepared,
-            timeoutSeconds: definition.timeoutSeconds,
-            outputLimitBytes: crate::Limits::JOB_OUTPUT_BYTES,
+        let Plan = JobPlan {
+            Kind: "Escapement".into(),
+            ExecutorDigest: self.Specification().ImplementationDigest,
+            SideEffect: self.0.Registry.SideEffect(&Composition)?,
+            Input: Input.clone(),
+            Prepared,
+            TimeoutSeconds: Definition.TimeoutSeconds,
+            OutputLimitBytes: crate::Limits::JobOutputBytes,
         };
-        if ArmillaryCore::StableJson::toVec(&plan).expect("JSON").len()
-            > crate::Limits::WORKFLOW_PLAN_BYTES
+        if ArmillaryCore::StableJson::ToVec(&Plan).expect("JSON").len()
+            > crate::Limits::WorkflowPlanBytes
         {
-            return Err(Fault::new(
-                "workflow.planLimit",
+            return Err(Fault::New(
+                "Workflow.PlanLimit",
                 format!(
                     "Prepared workflow plan exceeds {}",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::WORKFLOW_PLAN_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::WorkflowPlanBytes)
                 ),
             ));
         }
-        Ok(plan)
+        Ok(Plan)
     }
 }
-fn inputSchema() -> Value {
-    json!({"type":"object","properties":{"workflow":{"type":"string","minLength":1,"maxLength":64},"input":{}},"required":["workflow","input"],"additionalProperties":false})
+fn InputSchema() -> Value {
+    json!({"type":"object","properties":{"Workflow":{"type":"string","minLength":1,"maxLength":64},"Input":{}},"required":["Workflow","Input"],"additionalProperties":false})
 }
 #[async_trait]
 impl JobExecutor for WorkflowJob {
     fn RegisteredClass(&self) -> ArmillaryCore::ExecutionClass {
         ArmillaryCore::ExecutionClass::Workflow
     }
-    fn specification(&self) -> JobExecutorSpec {
+    fn Specification(&self) -> JobExecutorSpec {
         JobExecutorSpec {
-            kind: "escapement".into(),
-            inputSchema: inputSchema(),
-            implementationDigest: digest(b"armillaryEscapementOrchestration"),
+            Kind: "Escapement".into(),
+            InputSchema: InputSchema(),
+            ImplementationDigest: Digest(b"armillaryEscapementOrchestration"),
         }
     }
-    fn specificationFor(&self, snapshot: &SessionSnapshot) -> Option<JobExecutorSpec> {
-        let definitions = snapshot
-            .workflowDefinitions
+    fn SpecificationFor(&self, Snapshot: &SessionSnapshot) -> Option<JobExecutorSpec> {
+        let Definitions = Snapshot
+            .WorkflowDefinitions
             .as_ref()
-            .filter(|definitions| !definitions.is_empty())?;
-        let mut spec = self.specification();
-        spec.inputSchema["properties"]["workflow"]["enum"] =
-            json!(definitions.keys().collect::<Vec<_>>());
-        Some(spec)
+            .filter(|Definitions| !Definitions.is_empty())?;
+        let mut Spec = self.Specification();
+        Spec.InputSchema["properties"]["Workflow"]["enum"] =
+            json!(Definitions.keys().collect::<Vec<_>>());
+        Some(Spec)
     }
-    async fn prepare(&self, context: &SessionContext, input: &Value) -> Result<JobPlan> {
-        self.plan(&context.snapshot, input)
+    async fn Prepare(&self, Context: &SessionContext, Input: &Value) -> Result<JobPlan> {
+        self.Plan(&Context.Snapshot, Input)
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        context: &JobContext,
-        plan: &JobPlan,
-        _output: Arc<dyn JobOutput>,
+        Context: &JobContext,
+        Plan: &JobPlan,
+        _Output: Arc<dyn JobOutput>,
     ) -> Result<JobOutcome> {
-        if self.prepare(context, &plan.input).await? != *plan {
-            return Err(Fault::new(
-                "workflow.planChanged",
+        if self.Prepare(Context, &Plan.Input).await? != *Plan {
+            return Err(Fault::New(
+                "Workflow.PlanChanged",
                 "Workflow or executor identity changed",
             ));
         }
-        let mut definition = self.0.definition(&context.snapshot, &plan.input)?.clone();
-        definition.timeoutSeconds = self
+        let mut Definition = self.0.Definition(&Context.Snapshot, &Plan.Input)?.clone();
+        Definition.TimeoutSeconds = self
             .0
-            .store
-            .workflowSecondsRemaining(
-                &context.sessionId,
-                &context.jobId,
-                definition.timeoutSeconds,
+            .Store
+            .WorkflowSecondsRemaining(
+                &Context.SessionId,
+                &Context.JobId,
+                Definition.TimeoutSeconds,
             )
             .await?;
-        let journal = Recorder {
-            store: self.0.store.clone(),
-            context: context.session.clone(),
-            job: context.jobId.clone(),
+        let Journal = Recorder {
+            Store: self.0.Store.clone(),
+            Context: Context.Session.clone(),
+            Job: Context.JobId.clone(),
         };
-        let value = self
+        let Value = self
             .0
-            .registry
-            .execute(
-                &context.session,
-                &context.jobId,
-                &definition,
-                &plan.input["input"],
-                Arc::new(journal),
+            .Registry
+            .Execute(
+                &Context.Session,
+                &Context.JobId,
+                &Definition,
+                &Plan.Input["Input"],
+                Arc::new(Journal),
             )
             .await?;
-        let artifact=self.0.store.publishArtifact(&context.sessionId,&ArmillaryCore::StableJson::toVec(&value).expect("JSON"),"application/json",json!({"kind":"workflowResult","jobId":context.jobId,"definition":{"id":definition.id,"revision":definition.revision}})).await?;
+        let Artifact=self.0.Store.PublishArtifact(&Context.SessionId,&ArmillaryCore::StableJson::ToVec(&Value).expect("JSON"),"application/json",json!({"Kind":"WorkflowResult","JobId":Context.JobId,"Definition":{"Id":Definition.Id,"Revision":Definition.Revision}})).await?;
         Ok(JobOutcome {
-            artifacts: vec![artifact.clone()],
-            content: json!({"workflow":plan.input["workflow"],"output":artifact,"steps":definition.nodes.len()}),
-            isError: false,
-            receipt: None,
+            Artifacts: vec![Artifact.clone()],
+            Content: json!({"Workflow":Plan.Input["Workflow"],"Output":Artifact,"Steps":Definition.Nodes.len()}),
+            IsError: false,
+            Receipt: None,
         })
     }
 }
 struct Recorder {
-    store: Store,
-    context: SessionContext,
-    job: String,
+    Store: Store,
+    Context: SessionContext,
+    Job: String,
 }
 struct OwnerWatch {
-    session: Subscription,
-    jobs: Subscription,
+    Session: Subscription,
+    Jobs: Subscription,
 }
 #[async_trait]
 impl Workflow::ReadinessWatch for OwnerWatch {
-    async fn changed(&mut self) {
+    async fn Changed(&mut self) {
         tokio::select! {
-            _ = self.session.changed() => {}
-            _ = self.jobs.changed() => {}
+            _ = self.Session.Changed() => {}
+            _ = self.Jobs.Changed() => {}
         }
     }
 }
 #[async_trait]
 impl WorkflowJournal for Recorder {
-    async fn waits(&self) -> Result<Vec<WorkflowWait>> {
-        self.store
-            .workflowWaits(&self.context.sessionId, &self.job)
+    async fn Waits(&self) -> Result<Vec<WorkflowWait>> {
+        self.Store
+            .WorkflowWaits(&self.Context.SessionId, &self.Job)
             .await
     }
-    async fn retry(
+    async fn Retry(
         &self,
-        context: &NodeContext,
-        failure: &Fault,
-        observation: &WorkflowRetryObservation,
+        Context: &NodeContext,
+        Failure: &Fault,
+        Observation: &WorkflowRetryObservation,
     ) -> Result<()> {
-        self.store
-            .retryWorkflowStep(context, failure, observation)
+        self.Store
+            .RetryWorkflowStep(Context, Failure, Observation)
             .await
     }
-    async fn iteration(
+    async fn Iteration(
         &self,
-        context: &NodeContext,
-        iteration: u64,
-        input: &Value,
+        Context: &NodeContext,
+        Iteration: u64,
+        Input: &Value,
     ) -> Result<Option<Value>> {
-        self.store
-            .beginWorkflowIteration(context, iteration, input)
+        self.Store
+            .BeginWorkflowIteration(Context, Iteration, Input)
             .await
     }
-    async fn commitIteration(
+    async fn CommitIteration(
         &self,
-        context: &NodeContext,
-        iteration: u64,
-        input: &Value,
-        output: &Value,
+        Context: &NodeContext,
+        Iteration: u64,
+        Input: &Value,
+        Output: &Value,
     ) -> Result<()> {
-        self.store
-            .commitWorkflowIteration(context, iteration, input, output)
+        self.Store
+            .CommitWorkflowIteration(Context, Iteration, Input, Output)
             .await
     }
-    async fn scopeRemaining(&self, path: &str, seconds: u64) -> Result<Duration> {
-        self.store
-            .workflowScopeRemaining(&self.job, path, seconds)
+    async fn ScopeRemaining(&self, Path: &str, Seconds: u64) -> Result<Duration> {
+        self.Store
+            .WorkflowScopeRemaining(&self.Job, Path, Seconds)
             .await
     }
-    async fn remaining(&self, path: &str, seconds: u64) -> Result<Duration> {
-        self.store
-            .workflowStepRemaining(&self.job, path, seconds)
+    async fn Remaining(&self, Path: &str, Seconds: u64) -> Result<Duration> {
+        self.Store
+            .WorkflowStepRemaining(&self.Job, Path, Seconds)
             .await
     }
-    async fn steps(&self) -> Result<Vec<WorkflowStepRun>> {
-        Ok(latestSteps(&self.store, &self.context.sessionId, &self.job)
+    async fn Steps(&self) -> Result<Vec<WorkflowStepRun>> {
+        Ok(LatestSteps(&self.Store, &self.Context.SessionId, &self.Job)
             .await?
             .into_values()
             .collect())
     }
-    async fn interruptRunning(&self) -> Result<()> {
-        interruptRunningSteps(&self.store, &self.context.sessionId, &self.job).await
+    async fn InterruptRunning(&self) -> Result<()> {
+        InterruptRunningSteps(&self.Store, &self.Context.SessionId, &self.Job).await
     }
-    async fn ready(&self) -> Result<bool> {
-        self.store
-            .workflowReady(&self.context.sessionId, &self.job)
+    async fn Ready(&self) -> Result<bool> {
+        self.Store
+            .WorkflowReady(&self.Context.SessionId, &self.Job)
             .await
     }
-    async fn watch(&self) -> Result<Box<dyn Workflow::ReadinessWatch>> {
+    async fn Watch(&self) -> Result<Box<dyn Workflow::ReadinessWatch>> {
         // Readiness is the Session's state and the Job's state and cancellation.
         Ok(Box::new(OwnerWatch {
-            session: self
-                .store
-                .subscribe(Topic::Session(self.context.sessionId.clone()))
+            Session: self
+                .Store
+                .Subscribe(Topic::Session(self.Context.SessionId.clone()))
                 .await?,
-            jobs: self.store.subscribe(Topic::Jobs).await?,
+            Jobs: self.Store.Subscribe(Topic::Jobs).await?,
         }))
     }
-    async fn begin(
+    async fn Begin(
         &self,
-        path: &str,
-        node: &WorkflowNode,
-        input: &Value,
-        skipped: bool,
+        Path: &str,
+        Node: &WorkflowNode,
+        Input: &Value,
+        Skipped: bool,
     ) -> Result<WorkflowStepRun> {
-        self.store
-            .beginWorkflowStep(
-                &self.context.sessionId,
-                &self.job,
-                path,
-                node,
-                input,
-                skipped,
+        self.Store
+            .BeginWorkflowStep(
+                &self.Context.SessionId,
+                &self.Job,
+                Path,
+                Node,
+                Input,
+                Skipped,
             )
             .await
     }
-    async fn finish(&self, node: &str, attempt: u64, result: &Result<Value>) -> Result<()> {
-        let interrupted = Err(Fault::new(
-            "workflow.interrupted",
+    async fn Finish(&self, Node: &str, Attempt: u64, Result: &Result<Value>) -> Result<()> {
+        let Interrupted = Err(Fault::New(
+            "Workflow.Interrupted",
             "Host shutdown interrupted this step",
         ));
-        let result = if result.is_err()
+        let Result = if Result.is_err()
             && self
-                .context
-                .control
-                .stopping
+                .Context
+                .Control
+                .Stopping
                 .load(std::sync::atomic::Ordering::SeqCst)
         {
-            &interrupted
+            &Interrupted
         } else {
-            result
+            Result
         };
-        self.store
-            .finishWorkflowStep(&self.context.sessionId, &self.job, node, attempt, result)
+        self.Store
+            .FinishWorkflowStep(&self.Context.SessionId, &self.Job, Node, Attempt, Result)
             .await
     }
 }
 
 /// The latest attempt of every step path of one workflow.
-pub(crate) async fn latestSteps(
-    store: &Store,
-    session: &str,
-    job: &str,
+pub(crate) async fn LatestSteps(
+    Store: &Store,
+    Session: &str,
+    Job: &str,
 ) -> Result<BTreeMap<String, WorkflowStepRun>> {
-    let mut latest = BTreeMap::new();
-    for step in store.workflowSteps(session, job).await? {
-        latest.insert(Workflow::stepPath(&step).to_owned(), step);
+    let mut Latest = BTreeMap::new();
+    for Step in Store.WorkflowSteps(Session, Job).await? {
+        Latest.insert(Workflow::StepPath(&Step).to_owned(), Step);
     }
-    Ok(latest)
+    Ok(Latest)
 }
 /// Settles the step reservations of a workflow whose execution has ended, so a
 /// resume is not refused for a step nobody runs. Dispatched effects without a
 /// result keep their activity record and still require reconciliation.
-pub(crate) async fn interruptRunningSteps(store: &Store, session: &str, job: &str) -> Result<()> {
-    store
-        .interruptWorkflowSteps(
-            session,
-            job,
+pub(crate) async fn InterruptRunningSteps(Store: &Store, Session: &str, Job: &str) -> Result<()> {
+    Store
+        .InterruptWorkflowSteps(
+            Session,
+            Job,
             "Execution ended before the step result was recorded",
         )
         .await

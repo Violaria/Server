@@ -6,215 +6,214 @@ use ArmillaryCore::{
 };
 
 pub(super) struct Source<'a> {
-    pub context: &'a SessionContext,
-    pub call: &'a ToolCall,
-    pub requestId: &'a str,
-    pub owner: ResearchCallOwner,
+    pub Context: &'a SessionContext,
+    pub Call: &'a ToolCall,
+    pub RequestId: &'a str,
+    pub Owner: ResearchCallOwner,
 }
 pub(super) struct Evidence {
-    pub reference: ArtifactRef,
-    pub artifacts: Vec<ArtifactRef>,
-    pub inline: Value,
-    pub wireBytes: u64,
-    pub decodedBytes: u64,
-    pub isError: bool,
+    pub Reference: ArtifactRef,
+    pub Artifacts: Vec<ArtifactRef>,
+    pub Inline: Value,
+    pub WireBytes: u64,
+    pub DecodedBytes: u64,
+    pub IsError: bool,
 }
-fn now() -> u64 {
+fn Now() -> u64 {
     chrono::Utc::now().timestamp_millis().max(0) as u64
 }
-fn prefix(text: &str, max: usize) -> &str {
-    let mut end = text.len().min(max);
-    while !text.is_char_boundary(end) {
-        end -= 1;
+fn Prefix(Text: &str, Max: usize) -> &str {
+    let mut End = Text.len().min(Max);
+    while !Text.is_char_boundary(End) {
+        End -= 1;
     }
-    &text[..end]
+    &Text[..End]
 }
 impl ResearchTools {
-    async fn publishEvidence(
+    async fn PublishEvidence(
         &self,
-        source: &Source<'_>,
-        name: &str,
-        value: &Value,
+        Source: &Source<'_>,
+        Name: &str,
+        Value: &Value,
     ) -> Result<ArtifactRef> {
-        ValidateDocument(name, value).map_err(|error| Fault::new("research.evidence", error))?;
-        let bytes = StableJson::toVec(value).expect("JSON");
-        if bytes.len() > 20 * 1024 * 1024 {
-            return Err(Fault::new(
-                "research.evidence",
+        ValidateDocument(Name, Value).map_err(|Error| Fault::New("Research.Evidence", Error))?;
+        let Bytes = StableJson::ToVec(Value).expect("JSON");
+        if Bytes.len() > 20 * 1024 * 1024 {
+            return Err(Fault::New(
+                "Research.Evidence",
                 "Research evidence exceeds its artifact limit",
             ));
         }
-        self.store.publish(&ArmillaryCore::sessionArtifacts(&source.context.sessionId), &bytes, "application/json", json!({"kind":name,"requestId":source.requestId,"callId":source.call.id,"owner":source.owner})).await
+        self.Store.Publish(&ArmillaryCore::SessionArtifacts(&Source.Context.SessionId), &Bytes, "application/json", json!({"Kind":Name,"RequestId":Source.RequestId,"CallId":Source.Call.Id,"Owner":Source.Owner})).await
     }
-    pub(super) async fn searchEvidence(
+    pub(super) async fn SearchEvidence(
         &self,
-        source: &Source<'_>,
-        binding: &ResolvedWebSearch,
-        request: &ResearchSearchRequest,
-        output: SearchOutput,
+        Source: &Source<'_>,
+        Binding: &ResolvedWebSearch,
+        Request: &ResearchSearchRequest,
+        Output: SearchOutput,
     ) -> Result<Evidence> {
-        if output.wireBytes > binding.scope.maxWireBytes
-            || output.native.len() as u64 > binding.scope.maxDecodedBytes
+        if Output.WireBytes > Binding.Scope.MaxWireBytes
+            || Output.Native.len() as u64 > Binding.Scope.MaxDecodedBytes
         {
-            return Err(Fault::new(
-                "research.byteLimit",
+            return Err(Fault::New(
+                "Research.ByteLimit",
                 "Search provider exceeded its response allowance",
             ));
         }
-        let decodedBytes = output.native.len() as u64;
-        let native = self.store.publish(&ArmillaryCore::sessionArtifacts(&source.context.sessionId), &output.native, "application/json", json!({"kind":"research.search.native","requestId":source.requestId,"provider":binding.instance.provider})).await?;
-        let evidence = ResearchSearchEvidence {
-            id: source.requestId.into(),
-            sessionId: source.context.sessionId.clone(),
-            callId: source.call.id.clone(),
-            instance: VersionRef {
-                id: binding.instance.id.clone(),
-                revision: binding.instance.revision,
+        let DecodedBytes = Output.Native.len() as u64;
+        let Native = self.Store.Publish(&ArmillaryCore::SessionArtifacts(&Source.Context.SessionId), &Output.Native, "application/json", json!({"Kind":"Research.Search.Native","RequestId":Source.RequestId,"Provider":Binding.Instance.Provider})).await?;
+        let Evidence = ResearchSearchEvidence {
+            Id: Source.RequestId.into(),
+            SessionId: Source.Context.SessionId.clone(),
+            CallId: Source.Call.Id.clone(),
+            Instance: VersionRef {
+                Id: Binding.Instance.Id.clone(),
+                Revision: Binding.Instance.Revision,
             },
-            recipe: VersionRef {
-                id: binding.recipe.id.clone(),
-                revision: binding.recipe.revision,
+            Recipe: VersionRef {
+                Id: Binding.Recipe.Id.clone(),
+                Revision: Binding.Recipe.Revision,
             },
-            provider: binding.instance.provider.clone(),
-            query: request.query.clone(),
-            effectiveParameters: serde_json::from_value(output.effectiveParameters).map_err(
-                |_| Fault::new("research.evidence", "Search parameters must be an object"),
+            Provider: Binding.Instance.Provider.clone(),
+            Query: Request.Query.clone(),
+            EffectiveParameters: serde_json::from_value(Output.EffectiveParameters).map_err(
+                |_| Fault::New("Research.Evidence", "Search parameters must be an object"),
             )?,
-            retrievedAt: now(),
-            results: output.results,
-            partialErrors: output.partialErrors,
-            native: native.clone(),
-            truncated: output.truncated,
-            owner: Some(source.owner.clone()),
+            RetrievedAt: Now(),
+            Results: Output.Results,
+            PartialErrors: Output.PartialErrors,
+            Native: Native.clone(),
+            Truncated: Output.Truncated,
+            Owner: Some(Source.Owner.clone()),
         };
-        let reference = self
-            .publishEvidence(source, "ResearchSearchEvidence", &json!(evidence))
+        let Reference = self
+            .PublishEvidence(Source, "ResearchSearchEvidence", &json!(Evidence))
             .await?;
-        let total = evidence.results.len();
+        let Total = Evidence.Results.len();
         // Preserve complete native/error/parameter data in the evidence artifact.
-        let mut inline = json!({"kind":"search","evidence":reference,"query":evidence.query,"provider":evidence.provider,"results":evidence.results,"totalResults":total,"partialErrorCount":evidence.partialErrors.len(),"truncated":evidence.truncated});
-        while StableJson::toVec(&inline).expect("JSON").len() > crate::Limits::RESEARCH_RESULT_BYTES
-        {
-            if inline["results"]
+        let mut Inline = json!({"Kind":"Search","Evidence":Reference,"Query":Evidence.Query,"Provider":Evidence.Provider,"Results":Evidence.Results,"TotalResults":Total,"PartialErrorCount":Evidence.PartialErrors.len(),"Truncated":Evidence.Truncated});
+        while StableJson::ToVec(&Inline).expect("JSON").len() > crate::Limits::ResearchResultBytes {
+            if Inline["Results"]
                 .as_array_mut()
                 .expect("results")
                 .pop()
                 .is_none()
             {
-                return Err(Fault::new(
-                    "research.evidence",
+                return Err(Fault::New(
+                    "Research.Evidence",
                     "Search metadata exceeds its inline limit",
                 ));
             }
-            inline["truncated"] = json!(true);
+            Inline["Truncated"] = json!(true);
         }
-        inline["returnedResults"] = json!(inline["results"].as_array().expect("results").len());
+        Inline["ReturnedResults"] = json!(Inline["Results"].as_array().expect("results").len());
         Ok(Evidence {
-            reference: reference.clone(),
-            artifacts: vec![native, reference],
-            inline,
-            wireBytes: output.wireBytes,
-            decodedBytes,
-            isError: false,
+            Reference: Reference.clone(),
+            Artifacts: vec![Native, Reference],
+            Inline,
+            WireBytes: Output.WireBytes,
+            DecodedBytes,
+            IsError: false,
         })
     }
-    pub(super) async fn pageEvidence(
+    pub(super) async fn PageEvidence(
         &self,
-        source: &Source<'_>,
-        scope: &ResearchScope,
-        output: PageOutput,
+        Source: &Source<'_>,
+        Scope: &ResearchScope,
+        Output: PageOutput,
     ) -> Result<Evidence> {
-        if output.wireBytes > scope.maxWireBytes
-            || output.decodedBytes > scope.maxDecodedBytes
-            || output.raw.len() as u64 > scope.maxWireBytes
-            || output.text.len() as u64 > scope.maxTextBytes
+        if Output.WireBytes > Scope.MaxWireBytes
+            || Output.DecodedBytes > Scope.MaxDecodedBytes
+            || Output.Raw.len() as u64 > Scope.MaxWireBytes
+            || Output.Text.len() as u64 > Scope.MaxTextBytes
         {
-            return Err(Fault::new(
-                "research.byteLimit",
+            return Err(Fault::New(
+                "Research.ByteLimit",
                 "Page reader exceeded its response allowance",
             ));
         }
         // Never serve fetched HTML as executable same-origin content.
-        let raw = self.store.publish(&ArmillaryCore::sessionArtifacts(&source.context.sessionId), &output.raw, "application/octet-stream", json!({"kind":"research.page.raw","requestId":source.requestId,"originalMediaType":output.mediaType,"contentEncoding":output.contentEncoding,"url":output.finalUrl})).await?;
-        let text = self.store.publish(&ArmillaryCore::sessionArtifacts(&source.context.sessionId), output.text.as_bytes(), "text/plain", json!({"kind":"research.page.text","requestId":source.requestId,"parser":output.parser})).await?;
-        let evidence = ResearchPageEvidence {
-            id: source.requestId.into(),
-            sessionId: source.context.sessionId.clone(),
-            callId: source.call.id.clone(),
-            scope: VersionRef {
-                id: scope.id.clone(),
-                revision: scope.revision,
+        let Raw = self.Store.Publish(&ArmillaryCore::SessionArtifacts(&Source.Context.SessionId), &Output.Raw, "application/octet-stream", json!({"Kind":"Research.Page.Raw","RequestId":Source.RequestId,"OriginalMediaType":Output.MediaType,"ContentEncoding":Output.ContentEncoding,"Url":Output.FinalUrl})).await?;
+        let Text = self.Store.Publish(&ArmillaryCore::SessionArtifacts(&Source.Context.SessionId), Output.Text.as_bytes(), "text/plain", json!({"Kind":"Research.Page.Text","RequestId":Source.RequestId,"Parser":Output.Parser})).await?;
+        let Evidence = ResearchPageEvidence {
+            Id: Source.RequestId.into(),
+            SessionId: Source.Context.SessionId.clone(),
+            CallId: Source.Call.Id.clone(),
+            Scope: VersionRef {
+                Id: Scope.Id.clone(),
+                Revision: Scope.Revision,
             },
-            originalUrl: output.originalUrl,
-            finalUrl: output.finalUrl,
-            hops: output.hops,
-            retrievedAt: now(),
-            status: output.status.into(),
-            mediaType: output.mediaType,
-            etag: output.etag,
-            lastModified: output.lastModified,
-            raw: raw.clone(),
-            textArtifact: Some(text.clone()),
-            parser: output.parser,
-            text: ResearchTextSpan {
-                start: 0,
-                end: output.text.len() as u64,
-                text: output.text,
+            OriginalUrl: Output.OriginalUrl,
+            FinalUrl: Output.FinalUrl,
+            Hops: Output.Hops,
+            RetrievedAt: Now(),
+            Status: Output.Status.into(),
+            MediaType: Output.MediaType,
+            Etag: Output.Etag,
+            LastModified: Output.LastModified,
+            Raw: Raw.clone(),
+            TextArtifact: Some(Text.clone()),
+            Parser: Output.Parser,
+            Text: ResearchTextSpan {
+                Start: 0,
+                End: Output.Text.len() as u64,
+                Text: Output.Text,
             },
-            truncated: output.truncated,
-            unsupportedReason: output.unsupportedReason,
-            contentEncoding: output.contentEncoding,
-            owner: Some(source.owner.clone()),
+            Truncated: Output.Truncated,
+            UnsupportedReason: Output.UnsupportedReason,
+            ContentEncoding: Output.ContentEncoding,
+            Owner: Some(Source.Owner.clone()),
         };
-        let reference = self
-            .publishEvidence(source, "ResearchPageEvidence", &json!(evidence))
+        let Reference = self
+            .PublishEvidence(Source, "ResearchPageEvidence", &json!(Evidence))
             .await?;
         // Escaped JSON can be up to six bytes per source byte.
-        let excerpt = prefix(&evidence.text.text, 8192);
-        let inline = json!({"kind":"page","evidence":reference,"url":evidence.finalUrl,"status":evidence.status,"mediaType":evidence.mediaType,"retrievedAt":evidence.retrievedAt,"text":{"start":0,"end":excerpt.len(),"text":excerpt},"totalTextBytes":evidence.text.end,"truncated":evidence.truncated || excerpt.len() < evidence.text.text.len(),"unsupportedReason":evidence.unsupportedReason});
+        let Excerpt = Prefix(&Evidence.Text.Text, 8192);
+        let Inline = json!({"Kind":"Page","Evidence":Reference,"Url":Evidence.FinalUrl,"Status":Evidence.Status,"MediaType":Evidence.MediaType,"RetrievedAt":Evidence.RetrievedAt,"Text":{"Start":0,"End":Excerpt.len(),"Text":Excerpt},"TotalTextBytes":Evidence.Text.End,"Truncated":Evidence.Truncated || Excerpt.len() < Evidence.Text.Text.len(),"UnsupportedReason":Evidence.UnsupportedReason});
         Ok(Evidence {
-            reference: reference.clone(),
-            artifacts: vec![raw, text, reference],
-            inline,
-            wireBytes: output.wireBytes,
-            decodedBytes: output.decodedBytes,
-            isError: output.status >= 400 || evidence.unsupportedReason.is_some(),
+            Reference: Reference.clone(),
+            Artifacts: vec![Raw, Text, Reference],
+            Inline,
+            WireBytes: Output.WireBytes,
+            DecodedBytes: Output.DecodedBytes,
+            IsError: Output.Status >= 400 || Evidence.UnsupportedReason.is_some(),
         })
     }
 }
 
 /// Include receipts and artifact metadata in the existing private-journal cap.
-pub(super) fn boundResult(result: &mut ToolResult) -> Result<()> {
-    while StableJson::toVec(result).expect("result").len() > crate::Limits::RESEARCH_RESULT_BYTES {
-        if let Some(results) = result
-            .content
-            .get_mut("results")
+pub(super) fn BoundResult(Result: &mut ToolResult) -> Result<()> {
+    while StableJson::ToVec(Result).expect("result").len() > crate::Limits::ResearchResultBytes {
+        if let Some(Results) = Result
+            .Content
+            .get_mut("Results")
             .and_then(Value::as_array_mut)
         {
-            if results.pop().is_none() {
-                return Err(Fault::new(
-                    "research.resultLimit",
+            if Results.pop().is_none() {
+                return Err(Fault::New(
+                    "Research.ResultLimit",
                     "Research metadata exceeds its journal allowance",
                 ));
             }
-            result.content["returnedResults"] = json!(results.len());
-        } else if let Some(text) = result.content.pointer("/text/text").and_then(Value::as_str) {
-            if text.is_empty() {
-                return Err(Fault::new(
-                    "research.resultLimit",
+            Result.Content["ReturnedResults"] = json!(Results.len());
+        } else if let Some(Text) = Result.Content.pointer("/Text/Text").and_then(Value::as_str) {
+            if Text.is_empty() {
+                return Err(Fault::New(
+                    "Research.ResultLimit",
                     "Research metadata exceeds its journal allowance",
                 ));
             }
-            let shorter = prefix(text, text.len() / 2).to_string();
-            result.content["text"]["end"] = json!(shorter.len());
-            result.content["text"]["text"] = json!(shorter);
+            let Shorter = Prefix(Text, Text.len() / 2).to_string();
+            Result.Content["Text"]["End"] = json!(Shorter.len());
+            Result.Content["Text"]["Text"] = json!(Shorter);
         } else {
-            return Err(Fault::new(
-                "research.resultLimit",
+            return Err(Fault::New(
+                "Research.ResultLimit",
                 "Research result has no bounded excerpt",
             ));
         }
-        result.content["truncated"] = json!(true);
+        Result.Content["Truncated"] = json!(true);
     }
     Ok(())
 }

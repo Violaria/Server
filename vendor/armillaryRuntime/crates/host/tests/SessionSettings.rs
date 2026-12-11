@@ -9,34 +9,34 @@ use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::Mutex;
 
-async fn generate(
-    State(requests): State<Arc<Mutex<Vec<Value>>>>,
-    Json(request): Json<Value>,
+async fn Generate(
+    State(Requests): State<Arc<Mutex<Vec<Value>>>>,
+    Json(Request): Json<Value>,
 ) -> String {
-    requests.lock().await.push(request);
-    let delta = json!({"model":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"Done."},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":2}});
-    format!("data: {delta}\n\ndata: [DONE]\n\n")
+    Requests.lock().await.push(Request);
+    let Delta = json!({"model":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"Done."},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":2}});
+    format!("data: {Delta}\n\ndata: [DONE]\n\n")
 }
 
-async fn complete(host: &Arc<Host>, session: &str, key: &str) -> ArmillaryProtocol::RunView {
-    let run = host
-        .startRun(
+async fn Complete(Host: &Arc<Host>, Session: &str, Key: &str) -> ArmillaryProtocol::RunView {
+    let Run = Host
+        .StartRun(
             &Caller::LocalOwner,
-            session,
-            key,
-            serde_json::from_value(json!({"input":"Answer."})).unwrap(),
+            Session,
+            Key,
+            serde_json::from_value(json!({"Input":"Answer."})).unwrap(),
         )
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let view = host.run(&Caller::LocalOwner, &run.id).await.unwrap();
-            if view.state == RunState::Completed {
-                return view;
+            let View = Host.Run(&Caller::LocalOwner, &Run.Id).await.unwrap();
+            if View.State == RunState::Completed {
+                return View;
             }
             assert!(
-                matches!(view.state, RunState::Queued | RunState::Running),
-                "{view:?}"
+                matches!(View.State, RunState::Queued | RunState::Running),
+                "{View:?}"
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -45,162 +45,162 @@ async fn complete(host: &Arc<Host>, session: &str, key: &str) -> ArmillaryProtoc
     .unwrap()
 }
 
-fn update(value: Value) -> ArmillaryProtocol::SessionSettingsUpdate {
-    serde_json::from_value(value).unwrap()
+fn Update(Value: Value) -> ArmillaryProtocol::SessionSettingsUpdate {
+    serde_json::from_value(Value).unwrap()
 }
 
-fn system(request: &Value) -> String {
-    request["messages"][0]["content"]
+fn System(Request: &Value) -> String {
+    Request["Messages"][0]["Content"]
         .as_str()
         .unwrap()
         .to_owned()
 }
 
 #[tokio::test]
-async fn settingsOfferStandardControlsAndApplyFromTheNextRun() {
-    let dir = tempfile::tempdir().unwrap();
-    let config: HostConfig = serde_json::from_value(
-        json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path()}}),
+async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Config: HostConfig = serde_json::from_value(
+        json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()}}),
     )
     .unwrap();
-    let requests = Arc::new(Mutex::new(Vec::new()));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let router = Router::new()
-        .route("/v1/chat/completions", post(generate))
-        .with_state(requests.clone());
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+    let Requests = Arc::new(Mutex::new(Vec::new()));
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+    let Router = Router::new()
+        .route("/v1/chat/completions", post(Generate))
+        .with_state(Requests.clone());
+    let Server = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"v","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"gpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"b","revision":1,"instance":{"id":"v","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":256,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
-    host.publishConfig(
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"v","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"b","Revision":1,"Instance":{"Id":"v","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":256,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+    Host.PublishConfig(
         &ArmillaryHost::Caller::LocalOwner,
-        "prompts",
+        "Prompts",
         0,
-        json!({"id":"system","revision":1,"variants":{"en":"Answer briefly.","zh-CN":"先列出触发条件。"},"variables":[]}),
+        json!({"Id":"System","Revision":1,"Variants":{"en":"Answer briefly.","zh-CN":"先列出触发条件。"},"Variables":[]}),
     )
     .await
     .unwrap();
-    crate::ModelRoutes::single(&host.store, "b", 1).await;
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"b","revision":1},"prompts":{"system":{"mode":"reference","reference":{"id":"system","revision":1,"language":"en"}}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":30}})).await.unwrap();
-    let session = host
-        .createSession(
+    crate::ModelRoutes::Single(&Host.Store, "b", 1).await;
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"Reference","Reference":{"Id":"System","Revision":1,"Language":"en"}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":30}})).await.unwrap();
+    let Session = Host
+        .CreateSession(
             &Caller::LocalOwner,
             serde_json::from_value(
-                json!({"recipe":{"id":"r","revision":1},"workspaceId":"w","controls":{"topP":0.8}}),
+                json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w","Controls":{"topP":0.8}}),
             )
             .unwrap(),
         )
         .await
         .unwrap()
-        .id;
+        .Id;
 
-    let view = host
-        .sessionSettings(&Caller::LocalOwner, &session)
+    let View = Host
+        .SessionSettings(&Caller::LocalOwner, &Session)
         .await
         .unwrap();
-    assert_eq!(view.settings.revision, 0);
+    assert_eq!(View.Settings.Revision, 0);
     // The creation controls are the settings until the Session changes them.
-    assert_eq!(json!(view.settings.controls), json!({"topP":0.8}));
+    assert_eq!(json!(View.Settings.Controls), json!({"topP":0.8}));
     assert_eq!(
-        json!(view.controls["temperature"]),
-        json!({"kind":"number","minimum":0.0,"maximum":2.0,"default":null,"native":"temperature"})
+        json!(View.Controls["temperature"]),
+        json!({"Kind":"number","Minimum":0.0,"Maximum":2.0,"Default":null,"Native":"temperature"})
     );
-    assert_eq!(view.controls["stop"].kind, "list");
-    assert_eq!(view.controls["stop"].maxItems, Some(4));
-    assert_eq!(view.controls["maxOutputTokens"].maximum, Some(256.0));
-    assert_eq!(view.controls["reasoningEffort"].kind, "enum");
-    assert!(!view.controls.contains_key("thinkingLevel"));
+    assert_eq!(View.Controls["Stop"].Kind, "List");
+    assert_eq!(View.Controls["Stop"].MaxItems, Some(4));
+    assert_eq!(View.Controls["MaxOutputTokens"].Maximum, Some(256.0));
+    assert_eq!(View.Controls["reasoningEffort"].Kind, "Enum");
+    assert!(!View.Controls.contains_key("thinkingLevel"));
 
-    let published = host
-        .publishSessionSettings(
+    let Published = Host
+        .PublishSessionSettings(
             &Caller::LocalOwner,
-            &session,
-            update(json!({"expectedRevision":0,"controls":{"temperature":0.3,"stop":["END"],"maxOutputTokens":100},
-                "instructions":"回答用英文。","instructionsMode":"append","idleCompaction":false})),
+            &Session,
+            Update(json!({"ExpectedRevision":0,"Controls":{"temperature":0.3,"Stop":["END"],"MaxOutputTokens":100},
+                "Instructions":"回答用英文。","InstructionsMode":"Append","IdleCompaction":false})),
         )
         .await
         .unwrap();
-    assert_eq!(published.settings.revision, 1);
-    for (value, code) in [
+    assert_eq!(Published.Settings.Revision, 1);
+    for (Value, Code) in [
         (
-            json!({"expectedRevision":0,"controls":{},"instructionsMode":"append"}),
-            "settings.conflict",
+            json!({"ExpectedRevision":0,"Controls":{},"InstructionsMode":"Append"}),
+            "Settings.Conflict",
         ),
         (
-            json!({"expectedRevision":1,"controls":{"bogus":1},"instructionsMode":"append"}),
-            "controls.unknown",
+            json!({"ExpectedRevision":1,"Controls":{"bogus":1},"InstructionsMode":"Append"}),
+            "Controls.Unknown",
         ),
         (
-            json!({"expectedRevision":1,"controls":{"temperature":5},"instructionsMode":"append"}),
-            "controls.invalid",
+            json!({"ExpectedRevision":1,"Controls":{"temperature":5},"InstructionsMode":"Append"}),
+            "Controls.Invalid",
         ),
         (
-            json!({"expectedRevision":1,"controls":{"stop":["a","b","c","d","e"]},"instructionsMode":"append"}),
-            "controls.invalid",
+            json!({"ExpectedRevision":1,"Controls":{"Stop":["a","b","c","d","e"]},"InstructionsMode":"Append"}),
+            "Controls.Invalid",
         ),
     ] {
-        let error = host
-            .publishSessionSettings(&Caller::LocalOwner, &session, update(value))
+        let Error = Host
+            .PublishSessionSettings(&Caller::LocalOwner, &Session, Update(Value))
             .await
             .unwrap_err();
-        assert_eq!(error.code, code);
+        assert_eq!(Error.Code, Code);
     }
-    let events = host
-        .events(&Caller::LocalOwner, &session, 0, 100)
+    let Events = Host
+        .Events(&Caller::LocalOwner, &Session, 0, 100)
         .await
         .unwrap();
     assert_eq!(
-        events
+        Events
             .iter()
-            .filter(|event| event.r#type == "session.settings")
+            .filter(|Event| Event.Type == "Session.Settings")
             .count(),
         1
     );
 
-    let first = complete(&host, &session, "first").await;
-    assert_eq!(first.settings.as_ref().unwrap().revision, 1);
+    let First = Complete(&Host, &Session, "First").await;
+    assert_eq!(First.Settings.as_ref().unwrap().Revision, 1);
     {
-        let requests = requests.lock().await;
-        let body = requests.last().unwrap();
-        assert_eq!(body["temperature"], json!(0.3));
-        assert!(body.get("top_p").is_none());
-        assert_eq!(body["stop"], json!(["END"]));
-        assert_eq!(body["max_tokens"], json!(100));
+        let Requests = Requests.lock().await;
+        let Body = Requests.last().unwrap();
+        assert_eq!(Body["temperature"], json!(0.3));
+        assert!(Body.get("top_p").is_none());
+        assert_eq!(Body["Stop"], json!(["END"]));
+        assert_eq!(Body["max_tokens"], json!(100));
         assert_eq!(
-            system(body),
+            System(Body),
             "Answer briefly.\n\n## 会话补充说明\n\n回答用英文。"
         );
     }
 
-    host.publishSessionSettings(
+    Host.PublishSessionSettings(
         &Caller::LocalOwner,
-        &session,
-        update(json!({"expectedRevision":1,"controls":{},"instructions":"Only English.","instructionsMode":"replace"})),
+        &Session,
+        Update(json!({"ExpectedRevision":1,"Controls":{},"Instructions":"Only English.","InstructionsMode":"Replace"})),
     )
     .await
     .unwrap();
-    let second = complete(&host, &session, "second").await;
-    assert_eq!(second.settings.as_ref().unwrap().revision, 2);
+    let Second = Complete(&Host, &Session, "Second").await;
+    assert_eq!(Second.Settings.as_ref().unwrap().Revision, 2);
     assert_eq!(
-        host.run(&Caller::LocalOwner, &first.id)
+        Host.Run(&Caller::LocalOwner, &First.Id)
             .await
             .unwrap()
-            .settings
+            .Settings
             .unwrap()
-            .revision,
+            .Revision,
         1
     );
     {
-        let requests = requests.lock().await;
-        let body = requests.last().unwrap();
-        assert!(body.get("temperature").is_none());
-        assert!(body.get("stop").is_none());
-        assert_eq!(body["max_tokens"], json!(256));
-        assert_eq!(system(body), "Only English.");
+        let Requests = Requests.lock().await;
+        let Body = Requests.last().unwrap();
+        assert!(Body.get("temperature").is_none());
+        assert!(Body.get("Stop").is_none());
+        assert_eq!(Body["max_tokens"], json!(256));
+        assert_eq!(System(Body), "Only English.");
     }
-    host.stop().await;
-    server.abort();
+    Host.Stop().await;
+    Server.abort();
 }

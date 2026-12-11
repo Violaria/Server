@@ -20,39 +20,39 @@ pub enum Caller {
     /// The embedded Host's owner; HTTP requests cannot claim it.
     LocalOwner,
     Principal {
-        id: String,
-        keyId: Option<String>,
-        access: PrincipalAccess,
+        Id: String,
+        KeyId: Option<String>,
+        Access: PrincipalAccess,
     },
 }
 
 /// The grant of one resource category.
-pub fn grant(grants: &ResourceGrants, resource: Resource) -> &ResourceGrant {
-    match resource {
-        Resource::Models => &grants.models,
-        Resource::Recipes => &grants.recipes,
-        Resource::Workspaces => &grants.workspaces,
+pub fn Grant(Grants: &ResourceGrants, Resource: Resource) -> &ResourceGrant {
+    match Resource {
+        Resource::Models => &Grants.Models,
+        Resource::Recipes => &Grants.Recipes,
+        Resource::Workspaces => &Grants.Workspaces,
     }
 }
 
 /// Whether a grant covers `id`.
-pub fn grants(grant: &ResourceGrant, id: &str) -> bool {
-    match grant {
+pub fn Grants(Grant: &ResourceGrant, Id: &str) -> bool {
+    match Grant {
         ResourceGrant::All(_) => true,
-        ResourceGrant::Ids(list) => list.ids.iter().any(|item| item == id),
+        ResourceGrant::Ids(List) => List.Ids.iter().any(|Item| Item == Id),
     }
 }
 
-fn intersectGrant(left: &ResourceGrant, right: &ResourceGrant) -> ResourceGrant {
-    match (left, right) {
-        (ResourceGrant::All(_), other) | (other, ResourceGrant::All(_)) => other.clone(),
-        (ResourceGrant::Ids(left), ResourceGrant::Ids(right)) => {
+fn IntersectGrant(Left: &ResourceGrant, Right: &ResourceGrant) -> ResourceGrant {
+    match (Left, Right) {
+        (ResourceGrant::All(_), Other) | (Other, ResourceGrant::All(_)) => Other.clone(),
+        (ResourceGrant::Ids(Left), ResourceGrant::Ids(Right)) => {
             ResourceGrant::Ids(ResourceGrantList {
-                kind: "ids".into(),
-                ids: left
-                    .ids
+                Kind: "Ids".into(),
+                Ids: Left
+                    .Ids
                     .iter()
-                    .filter(|id| right.ids.contains(id))
+                    .filter(|Id| Right.Ids.contains(Id))
                     .cloned()
                     .collect(),
             })
@@ -60,142 +60,142 @@ fn intersectGrant(left: &ResourceGrant, right: &ResourceGrant) -> ResourceGrant 
     }
 }
 
-fn grantWithin(inner: &ResourceGrant, outer: &ResourceGrant) -> bool {
-    match (inner, outer) {
+fn GrantWithin(Inner: &ResourceGrant, Outer: &ResourceGrant) -> bool {
+    match (Inner, Outer) {
         (_, ResourceGrant::All(_)) => true,
         (ResourceGrant::All(_), ResourceGrant::Ids(_)) => false,
-        (ResourceGrant::Ids(inner), ResourceGrant::Ids(outer)) => {
-            inner.ids.iter().all(|id| outer.ids.contains(id))
+        (ResourceGrant::Ids(Inner), ResourceGrant::Ids(Outer)) => {
+            Inner.Ids.iter().all(|Id| Outer.Ids.contains(Id))
         }
     }
 }
 
 /// The access both sides allow.
-pub fn intersect(left: &PrincipalAccess, right: &PrincipalAccess) -> PrincipalAccess {
+pub fn Intersect(Left: &PrincipalAccess, Right: &PrincipalAccess) -> PrincipalAccess {
     PrincipalAccess {
-        scopes: left
-            .scopes
+        Scopes: Left
+            .Scopes
             .iter()
-            .filter(|scope| right.scopes.contains(scope))
+            .filter(|Scope| Right.Scopes.contains(Scope))
             .cloned()
             .collect(),
-        grants: ResourceGrants {
-            models: intersectGrant(&left.grants.models, &right.grants.models),
-            recipes: intersectGrant(&left.grants.recipes, &right.grants.recipes),
-            workspaces: intersectGrant(&left.grants.workspaces, &right.grants.workspaces),
+        Grants: ResourceGrants {
+            Models: IntersectGrant(&Left.Grants.Models, &Right.Grants.Models),
+            Recipes: IntersectGrant(&Left.Grants.Recipes, &Right.Grants.Recipes),
+            Workspaces: IntersectGrant(&Left.Grants.Workspaces, &Right.Grants.Workspaces),
         },
     }
 }
 
 /// Whether `inner` asks for nothing beyond `outer`.
-pub fn within(inner: &PrincipalAccess, outer: &PrincipalAccess) -> bool {
-    inner
-        .scopes
+pub fn Within(Inner: &PrincipalAccess, Outer: &PrincipalAccess) -> bool {
+    Inner
+        .Scopes
         .iter()
-        .all(|scope| outer.scopes.contains(scope))
+        .all(|Scope| Outer.Scopes.contains(Scope))
         && [Resource::Models, Resource::Recipes, Resource::Workspaces]
             .into_iter()
-            .all(|resource| {
-                grantWithin(
-                    grant(&inner.grants, resource),
-                    grant(&outer.grants, resource),
+            .all(|Resource| {
+                GrantWithin(
+                    Grant(&Inner.Grants, Resource),
+                    Grant(&Outer.Grants, Resource),
                 )
             })
 }
 
 /// The owner name the embedded Host's owner records its work under. No
 /// principal can take it.
-pub const LOCAL_OWNER: &str = "localOwner";
+pub const LocalOwner: &str = "LocalOwner";
 
 /// The workspace ID of a folder starts with this.
-pub const FOLDER: &str = "folder-";
+pub const FolderPrefix: &str = "folder-";
 /// Whether a workspace is a folder of a computer. Memory that a Recipe binds
 /// is open to a folder; the Host checks that its principal may reach it.
-pub fn isFolder(workspace: &str) -> bool {
-    workspace
-        .strip_prefix(FOLDER)
-        .is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+pub fn IsFolder(Workspace: &str) -> bool {
+    Workspace
+        .strip_prefix(FolderPrefix)
+        .is_some_and(|Rest| Rest.len() == 32 && Rest.bytes().all(|Byte| Byte.is_ascii_hexdigit()))
 }
 
 impl Caller {
-    pub fn actor(&self) -> ArmillaryProtocol::ExecutionActor {
+    pub fn Actor(&self) -> ArmillaryProtocol::ExecutionActor {
         use ArmillaryProtocol::{ExecutionActor, LocalOwnerActor, OperatorActor};
         match self {
             Self::LocalOwner => ExecutionActor::LocalOwner(LocalOwnerActor {
-                kind: "localOwner".into(),
+                Kind: "LocalOwner".into(),
             }),
-            Self::Principal { id, keyId, .. } => ExecutionActor::Operator(OperatorActor {
-                kind: "operator".into(),
-                principalId: id.clone(),
-                keyId: keyId.clone(),
+            Self::Principal { Id, KeyId, .. } => ExecutionActor::Operator(OperatorActor {
+                Kind: "Operator".into(),
+                PrincipalId: Id.clone(),
+                KeyId: KeyId.clone(),
             }),
         }
     }
 
-    pub fn access(&self) -> Option<&PrincipalAccess> {
+    pub fn Access(&self) -> Option<&PrincipalAccess> {
         match self {
             Self::LocalOwner => None,
-            Self::Principal { access, .. } => Some(access),
+            Self::Principal { Access, .. } => Some(Access),
         }
     }
 
     /// The name the caller's work is recorded under.
-    pub fn owner(&self) -> &str {
+    pub fn Owner(&self) -> &str {
         match self {
-            Caller::LocalOwner => LOCAL_OWNER,
-            Caller::Principal { id, .. } => id,
+            Caller::LocalOwner => LocalOwner,
+            Caller::Principal { Id, .. } => Id,
         }
     }
     /// Whether the caller holds a scope.
-    pub fn hasScope(&self, scope: &ArmillaryProtocol::Scope) -> bool {
+    pub fn HasScope(&self, Scope: &ArmillaryProtocol::Scope) -> bool {
         match self {
             Caller::LocalOwner => true,
-            Caller::Principal { access, .. } => access.scopes.contains(scope),
+            Caller::Principal { Access, .. } => Access.Scopes.contains(Scope),
         }
     }
-    pub fn principalId(&self) -> Option<&str> {
+    pub fn PrincipalId(&self) -> Option<&str> {
         match self {
             Caller::LocalOwner => None,
-            Caller::Principal { id, .. } => Some(id),
+            Caller::Principal { Id, .. } => Some(Id),
         }
     }
-    pub fn requireScope(&self, scope: &ArmillaryProtocol::Scope) -> Result<()> {
-        if self.hasScope(scope) {
+    pub fn RequireScope(&self, Scope: &ArmillaryProtocol::Scope) -> Result<()> {
+        if self.HasScope(Scope) {
             Ok(())
         } else {
             Err(
-                Fault::new("auth.scopeMissing", "The caller lacks the required scope")
-                    .param("scope", serde_json::json!(scope)),
+                Fault::New("Auth.ScopeMissing", "The caller lacks the required scope")
+                    .Param("Scope", serde_json::json!(Scope)),
             )
         }
     }
     /// Whether the caller may use resource `id` of a category.
-    pub fn allows(&self, resource: Resource, id: &str) -> bool {
+    pub fn Allows(&self, Resource: Resource, Id: &str) -> bool {
         match self {
             Caller::LocalOwner => true,
-            Caller::Principal { access, .. } => grants(grant(&access.grants, resource), id),
+            Caller::Principal { Access, .. } => Grants(Grant(&Access.Grants, Resource), Id),
         }
     }
     /// Admits a resource the caller may use; any other reads as absent.
-    pub fn require(
+    pub fn Require(
         &self,
-        resource: Resource,
-        id: &str,
-        absent: impl FnOnce() -> Fault,
+        Resource: Resource,
+        Id: &str,
+        Absent: impl FnOnce() -> Fault,
     ) -> Result<()> {
-        if self.allows(resource, id) {
+        if self.Allows(Resource, Id) {
             Ok(())
         } else {
-            Err(absent())
+            Err(Absent())
         }
     }
     /// Admits access the caller may hand to another principal or key.
-    pub fn delegate(&self, access: &PrincipalAccess) -> Result<()> {
+    pub fn Delegate(&self, Access: &PrincipalAccess) -> Result<()> {
         match self {
             Caller::LocalOwner => Ok(()),
-            Caller::Principal { access: own, .. } if within(access, own) => Ok(()),
-            Caller::Principal { .. } => Err(Fault::new(
-                "auth.delegationExceeded",
+            Caller::Principal { Access: Own, .. } if Within(Access, Own) => Ok(()),
+            Caller::Principal { .. } => Err(Fault::New(
+                "Auth.DelegationExceeded",
                 "Issued access exceeds the issuer's own access",
             )),
         }

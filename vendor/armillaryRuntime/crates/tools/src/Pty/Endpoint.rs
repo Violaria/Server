@@ -9,81 +9,81 @@ use std::{
 };
 
 pub(super) struct Directory {
-    descriptor: OwnedFd,
+    Descriptor: OwnedFd,
 }
 
 impl Directory {
     /// Open a private directory of this uid without following a final symlink.
-    pub fn open(path: &Path) -> Result<Self> {
-        let descriptor = rustix::fs::open(
-            path,
+    pub fn Open(Path: &Path) -> Result<Self> {
+        let Descriptor = rustix::fs::open(
+            Path,
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::empty(),
         )
-        .map_err(|_| fault("pty.endpoint"))?;
-        let status = rustix::fs::fstat(&descriptor).map_err(|_| fault("pty.endpoint"))?;
-        if status.st_uid != rustix::process::getuid().as_raw() || status.st_mode & 0o777 != 0o700 {
-            return Err(fault("pty.endpoint"));
+        .map_err(|_| Fault("Pty.Endpoint"))?;
+        let Status = rustix::fs::fstat(&Descriptor).map_err(|_| Fault("Pty.Endpoint"))?;
+        if Status.st_uid != rustix::process::getuid().as_raw() || Status.st_mode & 0o777 != 0o700 {
+            return Err(Fault("Pty.Endpoint"));
         }
-        Ok(Self { descriptor })
+        Ok(Self { Descriptor })
     }
 
     /// Address of `name` inside this directory, valid while `self` is open.
-    pub fn address(&self, name: &str) -> PathBuf {
+    pub fn Address(&self, Name: &str) -> PathBuf {
         PathBuf::from(format!(
-            "/proc/self/fd/{}/{name}",
-            self.descriptor.as_raw_fd()
+            "/proc/self/fd/{}/{Name}",
+            self.Descriptor.as_raw_fd()
         ))
     }
 
-    pub fn restrict(&self, name: &str) -> Result<()> {
+    pub fn Restrict(&self, Name: &str) -> Result<()> {
         rustix::fs::chmodat(
-            &self.descriptor,
-            name,
+            &self.Descriptor,
+            Name,
             Mode::from_raw_mode(0o600),
             AtFlags::empty(),
         )
-        .map_err(|_| fault("pty.endpoint"))
+        .map_err(|_| Fault("Pty.Endpoint"))
     }
 
-    pub fn remove(&self, name: &str) -> Result<()> {
-        rustix::fs::unlinkat(&self.descriptor, name, AtFlags::empty())
-            .map_err(|_| fault("pty.endpoint"))
+    pub fn Remove(&self, Name: &str) -> Result<()> {
+        rustix::fs::unlinkat(&self.Descriptor, Name, AtFlags::empty())
+            .map_err(|_| Fault("Pty.Endpoint"))
     }
 
     /// Remove `name` if it exists; an absent entry is already removed.
-    pub fn discard(&self, name: &str) -> Result<()> {
-        match rustix::fs::unlinkat(&self.descriptor, name, AtFlags::empty()) {
+    pub fn Discard(&self, Name: &str) -> Result<()> {
+        match rustix::fs::unlinkat(&self.Descriptor, Name, AtFlags::empty()) {
             Ok(()) | Err(rustix::io::Errno::NOENT) => Ok(()),
-            Err(_) => Err(fault("pty.endpoint")),
+            Err(_) => Err(Fault("Pty.Endpoint")),
         }
     }
 
-    pub fn bind(&self, name: &str) -> Result<std::os::unix::net::UnixListener> {
-        let listener = std::os::unix::net::UnixListener::bind(self.address(name))
-            .map_err(|_| fault("pty.endpoint"))?;
-        self.restrict(name)?;
-        listener
+    pub fn Bind(&self, Name: &str) -> Result<std::os::unix::net::UnixListener> {
+        let Listener = std::os::unix::net::UnixListener::bind(self.Address(Name))
+            .map_err(|_| Fault("Pty.Endpoint"))?;
+        self.Restrict(Name)?;
+        Listener
             .set_nonblocking(true)
-            .map_err(|_| fault("pty.endpoint"))?;
-        Ok(listener)
+            .map_err(|_| Fault("Pty.Endpoint"))?;
+        Ok(Listener)
     }
 }
 
 /// Connect to `name` in `directory` after verifying the directory itself.
-pub(super) async fn connect(
-    directory: &Path,
-    name: &'static str,
+pub(super) async fn Connect(
+    Directory: &Path,
+    Name: &'static str,
 ) -> Result<tokio::net::UnixStream> {
-    let directory = directory.to_owned();
-    let opened = tokio::task::spawn_blocking(move || Directory::open(&directory))
+    let Directory = Directory.to_owned();
+    let Opened = tokio::task::spawn_blocking(move || Directory::Open(&Directory))
         .await
-        .map_err(|_| fault("pty.task"))??;
+        .map_err(|_| Fault("Pty.Task"))??;
     tokio::time::timeout(
         std::time::Duration::from_millis(ArmillaryProtocol::LimitPtyRequestMilliseconds),
-        tokio::net::UnixStream::connect(opened.address(name)),
+        tokio::net::UnixStream::connect(Opened.Address(Name)),
     )
     .await
-    .map_err(|_| fault("pty.timeout"))?
-    .map_err(|_| fault("pty.transport"))
+    .map_err(|_| Fault("Pty.Timeout"))?
+    .map_err(|_| Fault("Pty.Transport"))
 }

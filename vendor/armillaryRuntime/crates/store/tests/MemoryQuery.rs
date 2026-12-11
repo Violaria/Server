@@ -1,10 +1,10 @@
 use ArmillaryCore::{
-    digest,
+    Digest,
     MemoryArchiveAccess::MemoryArchive,
     MemoryChunks::{Chunking, SourceChunker},
     MemoryIndexContracts::*,
     MemoryQuery::*,
-    MemoryRetrieval::fuse,
+    MemoryRetrieval::Fuse,
 };
 use ArmillaryMemoryIndex::StructureChunker;
 use ArmillaryProtocol::*;
@@ -12,230 +12,230 @@ use ArmillaryStore::Store;
 use serde_json::json;
 use std::collections::BTreeMap;
 
-fn archive() -> MemoryArchiveDefinition {
-    serde_json::from_value(json!({"id":"archive","identity":{"authority":"host","spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["w"],"maxSourceBytes":65536,"maxTotalBytes":1048576,"maxVersions":100})).unwrap()
+fn Archive() -> MemoryArchiveDefinition {
+    serde_json::from_value(json!({"Id":"archive","Identity":{"Authority":"Host","SpaceId":"Project"},"Revision":1,"Scope":{"Kind":"Project","Key":"p"},"WorkspaceIds":["w"],"MaxSourceBytes":65536,"MaxTotalBytes":1048576,"MaxVersions":100})).unwrap()
 }
-fn request(operation: &str) -> MemoryRecallRequest {
-    serde_json::from_value(json!({"operationId":operation,"query":"7315","plan":{"lexicalCandidates":20,"denseCandidates":0,"resultLimit":20,"rankConstant":60,"lexicalWeight":1,"denseWeight":0,"vectorFailure":"error","rerankFailure":"error","rerankCandidates":0,"expandParent":false,"neighborChunks":0,"maxEvidenceBytes":4096}})).unwrap()
+fn Request(Operation: &str) -> MemoryRecallRequest {
+    serde_json::from_value(json!({"OperationId":Operation,"Query":"7315","Plan":{"LexicalCandidates":20,"DenseCandidates":0,"ResultLimit":20,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":false,"NeighborChunks":0,"MaxEvidenceBytes":4096}})).unwrap()
 }
-async fn fixture() -> (
+async fn Fixture() -> (
     tempfile::TempDir,
     Store,
     MemoryArchiveDefinition,
     Vec<IndexRow>,
 ) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let archive = archive();
-    store
-        .publishConfig("memoryArchives", 0, json!(archive))
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Archive = Archive();
+    Store
+        .PublishConfig("MemoryArchives", 0, json!(Archive))
         .await
         .unwrap();
-    for id in ["first", "second"] {
-        store.writeSource(&archive,"w",&serde_json::from_value(json!({"operationId":id,"sourceId":id,"expectedRevision":0,"actor":"user","provenance":{"kind":"document","recordId":id},"mediaType":"text/plain","content":format!("port 7315 {id} 原文\n")})).unwrap()).await.unwrap();
+    for Id in ["First", "Second"] {
+        Store.WriteSource(&Archive,"w",&serde_json::from_value(json!({"OperationId":Id,"SourceId":Id,"ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":Id},"MediaType":"text/plain","Content":format!("port 7315 {Id} 原文\n")})).unwrap()).await.unwrap();
     }
-    let spec = IndexSpec {
-        chunking: Chunking::default(),
-        embedding: None,
+    let Spec = IndexSpec {
+        Chunking: Chunking::default(),
+        Embedding: None,
     };
-    let build = store
-        .requestMemoryGeneration(&archive, "w", "index", &spec, None)
+    let Build = Store
+        .RequestMemoryGeneration(&Archive, "w", "Index", &Spec, None)
         .await
         .unwrap();
-    let lease = store
-        .claimMemoryGeneration(1000, 1000)
+    let Lease = Store
+        .ClaimMemoryGeneration(1000, 1000)
         .await
         .unwrap()
         .unwrap();
-    let mut all = vec![];
-    while let Some(doc) = store.nextGenerationSource(&lease, 1001).await.unwrap() {
-        let rows: Vec<_> = StructureChunker
-            .chunk(&doc, &spec.chunking)
+    let mut All = vec![];
+    while let Some(Doc) = Store.NextGenerationSource(&Lease, 1001).await.unwrap() {
+        let Rows: Vec<_> = StructureChunker
+            .Chunk(&Doc, &Spec.Chunking)
             .unwrap()
-            .chunks
+            .Chunks
             .into_iter()
-            .map(|chunk| IndexRow {
-                chunk: chunk.reference,
-                text: chunk.text,
-                actor: doc.version.actor.clone(),
-                kind: doc.version.provenance.kind.clone(),
-                vector: None,
+            .map(|Chunk| IndexRow {
+                Chunk: Chunk.Reference,
+                Text: Chunk.Text,
+                Actor: Doc.Version.Actor.clone(),
+                Kind: Doc.Version.Provenance.Kind.clone(),
+                Vector: None,
             })
             .collect();
-        store
-            .prepareGenerationSource(&lease, 1001, &doc, &rows, &StructureChunker)
+        Store
+            .PrepareGenerationSource(&Lease, 1001, &Doc, &Rows, &StructureChunker)
             .await
             .unwrap();
-        all.extend(rows);
+        All.extend(Rows);
     }
-    store
-        .acknowledgeGenerationBatch(&lease, 1001, &all)
+    Store
+        .AcknowledgeGenerationBatch(&Lease, 1001, &All)
         .await
         .unwrap();
-    let manifest: BTreeMap<_, _> = all
+    let Manifest: BTreeMap<_, _> = All
         .iter()
-        .map(|row| (row.chunk.id.clone(), row.digest()))
+        .map(|Row| (Row.Chunk.Id.clone(), Row.Digest()))
         .collect();
-    store
-        .publishMemoryGeneration(
-            &lease,
+    Store
+        .PublishMemoryGeneration(
+            &Lease,
             1001,
             &IndexSnapshot {
-                target: build.target,
-                version: 7,
-                rows: all.len() as u64,
-                manifestDigest: digest(&ArmillaryCore::StableJson::toVec(&manifest).unwrap()),
+                Target: Build.Target,
+                Version: 7,
+                Rows: All.len() as u64,
+                ManifestDigest: Digest(&ArmillaryCore::StableJson::ToVec(&Manifest).unwrap()),
             },
         )
         .await
         .unwrap();
-    (dir, store, archive, all)
+    (Dir, Store, Archive, All)
 }
-fn ranking(rows: &[IndexRow]) -> QueryRanking {
-    let request = request("q");
+fn Ranking(Rows: &[IndexRow]) -> QueryRanking {
+    let Request = Request("q");
     QueryRanking {
-        candidates: fuse(
-            &fusionPlan(&request.plan),
-            rows.iter()
+        Candidates: Fuse(
+            &FusionPlan(&Request.Plan),
+            Rows.iter()
                 .enumerate()
-                .map(|(index, row)| IndexCandidate {
-                    chunk: row.chunk.clone(),
-                    score: 100.0 - index as f64,
+                .map(|(Index, Row)| IndexCandidate {
+                    Chunk: Row.Chunk.clone(),
+                    Score: 100.0 - Index as f64,
                 })
                 .collect(),
             vec![],
         )
         .unwrap(),
-        stages: vec![
-            stage("lexical", rows.len(), None),
-            stage("fusion", rows.len(), None),
+        Stages: vec![
+            Stage("Lexical", Rows.len(), None),
+            Stage("Fusion", Rows.len(), None),
         ],
-        discarded: 0,
-        truncated: false,
+        Discarded: 0,
+        Truncated: false,
     }
 }
 #[tokio::test]
-async fn frozenQueriesSurviveReopenAndRedactDeletedOrCorrectedSources() {
-    let (dir, store, archive, rows) = fixture().await;
-    let recallRequest = request("q");
-    let mut queries = store
-        .subscribe(ArmillaryStore::Topic::MemoryQueries)
+async fn FrozenQueriesSurviveReopenAndRedactDeletedOrCorrectedSources() {
+    let (Dir, Store, Archive, Rows) = Fixture().await;
+    let RecallRequest = Request("q");
+    let mut Queries = Store
+        .Subscribe(ArmillaryStore::Topic::MemoryQueries)
         .await
         .unwrap();
-    let query = store
-        .requestMemoryQuery(&archive, "w", &recallRequest, None)
+    let Query = Store
+        .RequestMemoryQuery(&Archive, "w", &RecallRequest, None)
         .await
         .unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(3), queries.changed())
+    tokio::time::timeout(std::time::Duration::from_secs(3), Queries.Changed())
         .await
         .unwrap();
     assert_eq!(
-        store
-            .requestMemoryQuery(&archive, "w", &recallRequest, None)
+        Store
+            .RequestMemoryQuery(&Archive, "w", &RecallRequest, None)
             .await
             .unwrap()
-            .id,
-        query.id
+            .Id,
+        Query.Id
     );
-    let mut conflict = recallRequest.clone();
-    conflict.query = "different".into();
+    let mut Conflict = RecallRequest.clone();
+    Conflict.Query = "different".into();
     assert_eq!(
-        store
-            .requestMemoryQuery(&archive, "w", &conflict, None)
+        Store
+            .RequestMemoryQuery(&Archive, "w", &Conflict, None)
             .await
             .unwrap_err()
-            .code,
-        "memory.receiptConflict"
+            .Code,
+        "Memory.ReceiptConflict"
     );
     assert!(
-        store
-            .memoryQuery(&archive, "other", &query.id)
+        Store
+            .MemoryQuery(&Archive, "other", &Query.Id)
             .await
             .is_err()
     );
-    let lease = store.claimMemoryQuery(2000, 1000).await.unwrap().unwrap();
-    let ranked = ranking(&rows);
-    store
-        .checkpointMemoryQuery(&lease, 2001, "ranked", &ranked)
+    let Lease = Store.ClaimMemoryQuery(2000, 1000).await.unwrap().unwrap();
+    let Ranked = Ranking(&Rows);
+    Store
+        .CheckpointMemoryQuery(&Lease, 2001, "Ranked", &Ranked)
         .await
         .unwrap();
-    let mut different = ranked.clone();
-    different.candidates.reverse();
+    let mut Different = Ranked.clone();
+    Different.Candidates.reverse();
     assert_eq!(
-        store
-            .checkpointMemoryQuery(&lease, 2001, "ranked", &different)
+        Store
+            .CheckpointMemoryQuery(&Lease, 2001, "Ranked", &Different)
             .await
             .unwrap_err()
-            .code,
-        "memory.queryResampled"
+            .Code,
+        "Memory.QueryResampled"
     );
-    store.publishMemoryQuery(&lease, 2001).await.unwrap();
-    store.close().await;
-    drop(store);
-    let store = Store::open(dir.path()).await.unwrap();
-    let receipt = store
-        .memoryQuery(&archive, "w", &query.id)
+    Store.PublishMemoryQuery(&Lease, 2001).await.unwrap();
+    Store.Close().await;
+    drop(Store);
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Receipt = Store
+        .MemoryQuery(&Archive, "w", &Query.Id)
         .await
         .unwrap()
-        .receipt
+        .Receipt
         .unwrap();
-    assert_eq!(receipt.indexVersion, Some(7));
-    assert_eq!(receipt.matches.len(), 2);
-    let page = MemoryQueryPageRequest {
-        queryId: query.id.clone(),
-        offset: 0,
-        limit: 1,
+    assert_eq!(Receipt.IndexVersion, Some(7));
+    assert_eq!(Receipt.Matches.len(), 2);
+    let Page = MemoryQueryPageRequest {
+        QueryId: Query.Id.clone(),
+        Offset: 0,
+        Limit: 1,
     };
-    let first = store.memoryQueryPage(&archive, "w", &page).await.unwrap();
-    assert_eq!(first.nextOffset, Some(1));
-    assert_eq!(first.items.len(), 1);
-    assert!(first.items[0].content.contains("7315"));
-    let deleted = &receipt.matches[0].citation.source;
-    store
-        .deleteSource(
-            &archive,
+    let First = Store.MemoryQueryPage(&Archive, "w", &Page).await.unwrap();
+    assert_eq!(First.NextOffset, Some(1));
+    assert_eq!(First.Items.len(), 1);
+    assert!(First.Items[0].Content.contains("7315"));
+    let Deleted = &Receipt.Matches[0].Citation.Source;
+    Store
+        .DeleteSource(
+            &Archive,
             "w",
             &MemorySourceDelete {
-                operationId: "delete".into(),
-                sourceId: deleted.sourceId.clone(),
-                expectedRevision: deleted.revision,
+                OperationId: "delete".into(),
+                SourceId: Deleted.SourceId.clone(),
+                ExpectedRevision: Deleted.Revision,
             },
         )
         .await
         .unwrap();
-    let hidden = store.memoryQueryPage(&archive, "w", &page).await.unwrap();
-    assert!(hidden.items.is_empty());
-    assert_eq!(hidden.withheld, 1);
-    assert_eq!(hidden.nextOffset, Some(1));
-    assert_eq!(hidden.receipt.matches.len(), 1);
-    let other = &receipt.matches[1].citation.source;
-    store.writeSource(&archive,"w",&serde_json::from_value(json!({"operationId":"correct","sourceId":other.sourceId,"expectedRevision":1,"actor":"user","provenance":{"kind":"document","recordId":"correct"},"mediaType":"text/plain","content":"correct port 8888"})).unwrap()).await.unwrap();
-    let second = store
-        .memoryQueryPage(&archive, "w", &MemoryQueryPageRequest { offset: 1, ..page })
+    let Hidden = Store.MemoryQueryPage(&Archive, "w", &Page).await.unwrap();
+    assert!(Hidden.Items.is_empty());
+    assert_eq!(Hidden.Withheld, 1);
+    assert_eq!(Hidden.NextOffset, Some(1));
+    assert_eq!(Hidden.Receipt.Matches.len(), 1);
+    let Other = &Receipt.Matches[1].Citation.Source;
+    Store.WriteSource(&Archive,"w",&serde_json::from_value(json!({"OperationId":"correct","SourceId":Other.SourceId,"ExpectedRevision":1,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"correct"},"MediaType":"text/plain","Content":"correct port 8888"})).unwrap()).await.unwrap();
+    let Second = Store
+        .MemoryQueryPage(&Archive, "w", &MemoryQueryPageRequest { Offset: 1, ..Page })
         .await
         .unwrap();
-    assert!(second.items.is_empty());
-    assert_eq!(second.withheld, 1);
-    assert!(second.nextOffset.is_none());
-    assert!(second.receipt.matches.is_empty());
+    assert!(Second.Items.is_empty());
+    assert_eq!(Second.Withheld, 1);
+    assert!(Second.NextOffset.is_none());
+    assert!(Second.Receipt.Matches.is_empty());
     assert!(
-        store
-            .requestMemoryQuery(&archive, "w", &recallRequest, None)
+        Store
+            .RequestMemoryQuery(&Archive, "w", &RecallRequest, None)
             .await
             .unwrap()
-            .receipt
+            .Receipt
             .unwrap()
-            .matches
+            .Matches
             .is_empty()
     );
     assert!(
-        store
-            .readMemoryCitation(
-                &archive,
+        Store
+            .ReadMemoryCitation(
+                &Archive,
                 "w",
                 &MemoryCitationRead {
-                    citation: receipt.matches[1].citation.clone(),
-                    maxBytes: 4096
+                    Citation: Receipt.Matches[1].Citation.clone(),
+                    MaxBytes: 4096
                 }
             )
             .await
@@ -243,280 +243,280 @@ async fn frozenQueriesSurviveReopenAndRedactDeletedOrCorrectedSources() {
             .is_none()
     );
     // A new generation does not move an existing operation's pinned index.
-    store
-        .requestMemoryGeneration(
-            &archive,
+    Store
+        .RequestMemoryGeneration(
+            &Archive,
             "w",
             "new-index",
             &IndexSpec {
-                chunking: Chunking::default(),
-                embedding: None,
+                Chunking: Chunking::default(),
+                Embedding: None,
             },
             None,
         )
         .await
         .unwrap();
     assert_eq!(
-        store
-            .requestMemoryQuery(&archive, "w", &recallRequest, None)
+        Store
+            .RequestMemoryQuery(&Archive, "w", &RecallRequest, None)
             .await
             .unwrap()
-            .generationId,
-        query.generationId
+            .GenerationId,
+        Query.GenerationId
     );
 }
 #[tokio::test]
-async fn queryLeasesFenceLateWorkAndUncertainModelCallsNeverResample() {
-    let (_dir, store, archive, _rows) = fixture().await;
-    let query = store
-        .requestMemoryQuery(&archive, "w", &request("uncertain"), None)
+async fn QueryLeasesFenceLateWorkAndUncertainModelCallsNeverResample() {
+    let (_Dir, Store, Archive, _Rows) = Fixture().await;
+    let Query = Store
+        .RequestMemoryQuery(&Archive, "w", &Request("Uncertain"), None)
         .await
         .unwrap();
-    let first = store.claimMemoryQuery(2000, 1000).await.unwrap().unwrap();
-    store
-        .beginMemoryQueryModel(&first, 2001, "vector")
+    let First = Store.ClaimMemoryQuery(2000, 1000).await.unwrap().unwrap();
+    Store
+        .BeginMemoryQueryModel(&First, 2001, "Vector")
         .await
         .unwrap();
-    assert!(store.claimMemoryQuery(3001, 1000).await.unwrap().is_none());
-    let failed = store.memoryQuery(&archive, "w", &query.id).await.unwrap();
-    assert_eq!(failed.state, MemoryQueryState::Failed);
-    assert_eq!(failed.errorCode.as_deref(), Some("memory.queryUncertain"));
+    assert!(Store.ClaimMemoryQuery(3001, 1000).await.unwrap().is_none());
+    let Failed = Store.MemoryQuery(&Archive, "w", &Query.Id).await.unwrap();
+    assert_eq!(Failed.State, MemoryQueryState::Failed);
+    assert_eq!(Failed.ErrorCode.as_deref(), Some("Memory.QueryUncertain"));
     assert_eq!(
-        store
-            .mutateMemoryQuery(&archive, "w", &query.id, failed.leaseEpoch, true)
+        Store
+            .MutateMemoryQuery(&Archive, "w", &Query.Id, Failed.LeaseEpoch, true)
             .await
             .unwrap_err()
-            .code,
-        "memory.queryUncertain"
+            .Code,
+        "Memory.QueryUncertain"
     );
     assert!(
-        store
-            .checkpointMemoryQuery(
-                &first,
+        Store
+            .CheckpointMemoryQuery(
+                &First,
                 3001,
-                "vector",
+                "Vector",
                 &QueryVector {
-                    vector: None,
-                    reason: None
+                    Vector: None,
+                    Reason: None
                 }
             )
             .await
             .is_err()
     );
-    let query = store
-        .requestMemoryQuery(&archive, "w", &request("recoverable"), None)
+    let Query = Store
+        .RequestMemoryQuery(&Archive, "w", &Request("recoverable"), None)
         .await
         .unwrap();
-    let first = store.claimMemoryQuery(4000, 1000).await.unwrap().unwrap();
-    store
-        .checkpointMemoryQuery(
-            &first,
+    let First = Store.ClaimMemoryQuery(4000, 1000).await.unwrap().unwrap();
+    Store
+        .CheckpointMemoryQuery(
+            &First,
             4001,
-            "vector",
+            "Vector",
             &QueryVector {
-                vector: None,
-                reason: Some("disabled".into()),
+                Vector: None,
+                Reason: Some("Disabled".into()),
             },
         )
         .await
         .unwrap();
-    let second = store.claimMemoryQuery(5001, 1000).await.unwrap().unwrap();
-    assert_eq!(second.id, query.id);
-    assert!(second.epoch > first.epoch);
-    assert!(store.renewMemoryQuery(&first, 5002, 1000).await.is_err());
-    let work = store.renewMemoryQuery(&second, 5002, 1000).await.unwrap();
-    assert!(work.checkpoint::<QueryVector>("vector").unwrap().is_some());
-    store
-        .mutateMemoryQuery(&archive, "w", &query.id, second.epoch, false)
+    let Second = Store.ClaimMemoryQuery(5001, 1000).await.unwrap().unwrap();
+    assert_eq!(Second.Id, Query.Id);
+    assert!(Second.Epoch > First.Epoch);
+    assert!(Store.RenewMemoryQuery(&First, 5002, 1000).await.is_err());
+    let Work = Store.RenewMemoryQuery(&Second, 5002, 1000).await.unwrap();
+    assert!(Work.Checkpoint::<QueryVector>("Vector").unwrap().is_some());
+    Store
+        .MutateMemoryQuery(&Archive, "w", &Query.Id, Second.Epoch, false)
         .await
         .unwrap();
-    assert!(store.publishMemoryQuery(&second, 5003).await.is_err());
+    assert!(Store.PublishMemoryQuery(&Second, 5003).await.is_err());
 }
 #[tokio::test]
-async fn candidateIdentityFiltersAndCurrentAclAreEnforcedAtEveryRead() {
-    let (_dir, store, archive, rows) = fixture().await;
-    let mut recallRequest = request("filtered");
-    recallRequest.filter = Some(MemorySourceFilter {
-        sourceIds: Some(vec!["first".into()]),
-        kind: None,
-        actor: Some(MemorySourceActor::User),
+async fn CandidateIdentityFiltersAndCurrentAclAreEnforcedAtEveryRead() {
+    let (_Dir, Store, Archive, Rows) = Fixture().await;
+    let mut RecallRequest = Request("filtered");
+    RecallRequest.Filter = Some(MemorySourceFilter {
+        SourceIds: Some(vec!["First".into()]),
+        Kind: None,
+        Actor: Some(MemorySourceActor::User),
     });
-    let query = store
-        .requestMemoryQuery(&archive, "w", &recallRequest, None)
+    let Query = Store
+        .RequestMemoryQuery(&Archive, "w", &RecallRequest, None)
         .await
         .unwrap();
-    let lease = store.claimMemoryQuery(2000, 1000).await.unwrap().unwrap();
-    let ranked = ranking(&rows);
+    let Lease = Store.ClaimMemoryQuery(2000, 1000).await.unwrap().unwrap();
+    let Ranked = Ranking(&Rows);
     assert!(
-        store
-            .memoryQueryCandidates(&lease, 2001, &ranked.candidates)
+        Store
+            .MemoryQueryCandidates(&Lease, 2001, &Ranked.Candidates)
             .await
             .is_err()
     );
-    let first = ranked
-        .candidates
+    let First = Ranked
+        .Candidates
         .iter()
-        .find(|row| row.chunk.source.sourceId == "first")
+        .find(|Row| Row.Chunk.Source.SourceId == "First")
         .unwrap()
         .clone();
     assert_eq!(
-        store
-            .memoryQueryCandidates(&lease, 2001, std::slice::from_ref(&first))
+        Store
+            .MemoryQueryCandidates(&Lease, 2001, std::slice::from_ref(&First))
             .await
             .unwrap()
             .len(),
         1
     );
-    let mut corrupt = first.clone();
-    corrupt.chunk.range.end -= 1;
+    let mut Corrupt = First.clone();
+    Corrupt.Chunk.Range.End -= 1;
     assert!(
-        store
-            .memoryQueryCandidates(&lease, 2001, &[corrupt])
+        Store
+            .MemoryQueryCandidates(&Lease, 2001, &[Corrupt])
             .await
             .is_err()
     );
-    let mut other = archive.clone();
-    other.identity.spaceId = "other".into();
-    assert!(store.memoryQuery(&other, "w", &query.id).await.is_err());
-    let mut revoked = archive.clone();
-    revoked.revision = 2;
-    revoked.workspaceIds = vec!["another".into()];
-    store
-        .publishConfig("memoryArchives", 1, json!(revoked))
+    let mut Other = Archive.clone();
+    Other.Identity.SpaceId = "other".into();
+    assert!(Store.MemoryQuery(&Other, "w", &Query.Id).await.is_err());
+    let mut Revoked = Archive.clone();
+    Revoked.Revision = 2;
+    Revoked.WorkspaceIds = vec!["another".into()];
+    Store
+        .PublishConfig("MemoryArchives", 1, json!(Revoked))
         .await
         .unwrap();
-    assert!(store.memoryQuery(&archive, "w", &query.id).await.is_err());
+    assert!(Store.MemoryQuery(&Archive, "w", &Query.Id).await.is_err());
     assert!(
-        store
-            .memoryQueryCandidates(&lease, 2001, &[first])
+        Store
+            .MemoryQueryCandidates(&Lease, 2001, &[First])
             .await
             .is_err()
     );
 }
 
 #[tokio::test]
-async fn cleanupIsFencedByResumableQueriesAndPreservesReadyPages() {
-    let (_dir, store, archive, rows) = fixture().await;
-    let query = store
-        .requestMemoryQuery(&archive, "w", &request("pinned"), None)
+async fn CleanupIsFencedByResumableQueriesAndPreservesReadyPages() {
+    let (_Dir, Store, Archive, Rows) = Fixture().await;
+    let Query = Store
+        .RequestMemoryQuery(&Archive, "w", &Request("pinned"), None)
         .await
         .unwrap();
-    let spec = IndexSpec {
-        chunking: Chunking::default(),
-        embedding: None,
+    let Spec = IndexSpec {
+        Chunking: Chunking::default(),
+        Embedding: None,
     };
-    let new = store
-        .requestMemoryGeneration(&archive, "w", "new", &spec, None)
+    let New = Store
+        .RequestMemoryGeneration(&Archive, "w", "new", &Spec, None)
         .await
         .unwrap();
-    let lease = store
-        .claimMemoryGeneration(2000, 1000)
+    let Lease = Store
+        .ClaimMemoryGeneration(2000, 1000)
         .await
         .unwrap()
         .unwrap();
-    while let Some(doc) = store.nextGenerationSource(&lease, 2001).await.unwrap() {
-        let selected: Vec<_> = rows
+    while let Some(Doc) = Store.NextGenerationSource(&Lease, 2001).await.unwrap() {
+        let Selected: Vec<_> = Rows
             .iter()
-            .filter(|row| row.chunk.source == doc.version.source)
+            .filter(|Row| Row.Chunk.Source == Doc.Version.Source)
             .cloned()
             .collect();
-        store
-            .prepareGenerationSource(&lease, 2001, &doc, &selected, &StructureChunker)
+        Store
+            .PrepareGenerationSource(&Lease, 2001, &Doc, &Selected, &StructureChunker)
             .await
             .unwrap();
     }
-    store
-        .acknowledgeGenerationBatch(&lease, 2001, &rows)
+    Store
+        .AcknowledgeGenerationBatch(&Lease, 2001, &Rows)
         .await
         .unwrap();
-    let manifest: BTreeMap<_, _> = rows
+    let Manifest: BTreeMap<_, _> = Rows
         .iter()
-        .map(|row| (row.chunk.id.clone(), row.digest()))
+        .map(|Row| (Row.Chunk.Id.clone(), Row.Digest()))
         .collect();
-    store
-        .publishMemoryGeneration(
-            &lease,
+    Store
+        .PublishMemoryGeneration(
+            &Lease,
             2001,
             &IndexSnapshot {
-                target: new.target,
-                version: 8,
-                rows: rows.len() as u64,
-                manifestDigest: digest(&ArmillaryCore::StableJson::toVec(&manifest).unwrap()),
+                Target: New.Target,
+                Version: 8,
+                Rows: Rows.len() as u64,
+                ManifestDigest: Digest(&ArmillaryCore::StableJson::ToVec(&Manifest).unwrap()),
             },
         )
         .await
         .unwrap();
     assert_eq!(
-        store
-            .requestMemoryIndexCleanup(&archive, "w")
+        Store
+            .RequestMemoryIndexCleanup(&Archive, "w")
             .await
             .unwrap(),
         0
     );
-    let queryLease = store.claimMemoryQuery(2000, 1000).await.unwrap().unwrap();
-    store
-        .checkpointMemoryQuery(&queryLease, 2001, "ranked", &ranking(&rows))
+    let QueryLease = Store.ClaimMemoryQuery(2000, 1000).await.unwrap().unwrap();
+    Store
+        .CheckpointMemoryQuery(&QueryLease, 2001, "Ranked", &Ranking(&Rows))
         .await
         .unwrap();
-    store.publishMemoryQuery(&queryLease, 2001).await.unwrap();
+    Store.PublishMemoryQuery(&QueryLease, 2001).await.unwrap();
     assert_eq!(
-        store
-            .requestMemoryIndexCleanup(&archive, "w")
+        Store
+            .RequestMemoryIndexCleanup(&Archive, "w")
             .await
             .unwrap(),
         1
     );
-    let (old, target) = store.claimMemoryIndexCleanup(3000).await.unwrap().unwrap();
-    assert_eq!(target.as_ref().unwrap().generation, query.generationId);
-    let (fresh, _) = store.claimMemoryIndexCleanup(34000).await.unwrap().unwrap();
-    assert!(fresh.epoch > old.epoch);
+    let (Old, Target) = Store.ClaimMemoryIndexCleanup(3000).await.unwrap().unwrap();
+    assert_eq!(Target.as_ref().unwrap().Generation, Query.GenerationId);
+    let (Fresh, _) = Store.ClaimMemoryIndexCleanup(34000).await.unwrap().unwrap();
+    assert!(Fresh.Epoch > Old.Epoch);
     assert!(
-        store
-            .finishMemoryIndexCleanup(&old, 34001, None)
+        Store
+            .FinishMemoryIndexCleanup(&Old, 34001, None)
             .await
             .is_err()
     );
-    store
-        .finishMemoryIndexCleanup(&fresh, 34001, None)
+    Store
+        .FinishMemoryIndexCleanup(&Fresh, 34001, None)
         .await
         .unwrap();
     assert!(
-        store
-            .memoryGenerations(&archive, "w")
+        Store
+            .MemoryGenerations(&Archive, "w")
             .await
             .unwrap()
             .iter()
-            .any(|build| build.target.generation == query.generationId
-                && build.state == "retired"
-                && build.snapshot.is_none())
+            .any(|Build| Build.Target.Generation == Query.GenerationId
+                && Build.State == "Retired"
+                && Build.Snapshot.is_none())
     );
     assert_eq!(
-        store
-            .requestMemoryIndexCleanup(&archive, "w")
+        Store
+            .RequestMemoryIndexCleanup(&Archive, "w")
             .await
             .unwrap(),
         0
     );
-    let old = store
-        .requestMemoryGeneration(&archive, "w", "index", &spec, None)
+    let Old = Store
+        .RequestMemoryGeneration(&Archive, "w", "Index", &Spec, None)
         .await
         .unwrap();
-    assert_eq!(old.state, "retired");
-    assert!(old.snapshot.is_none());
+    assert_eq!(Old.State, "Retired");
+    assert!(Old.Snapshot.is_none());
     assert_eq!(
-        store
-            .memoryQueryPage(
-                &archive,
+        Store
+            .MemoryQueryPage(
+                &Archive,
                 "w",
                 &MemoryQueryPageRequest {
-                    queryId: query.id,
-                    offset: 0,
-                    limit: 2
+                    QueryId: Query.Id,
+                    Offset: 0,
+                    Limit: 2
                 }
             )
             .await
             .unwrap()
-            .items
+            .Items
             .len(),
         2
     );

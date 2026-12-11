@@ -1,68 +1,68 @@
 use super::*;
 
 impl Runner {
-    pub(super) async fn feedback(
+    pub(super) async fn Feedback(
         self: Arc<Self>,
-        context: &NodeContext,
-        body: WorkflowDefinition,
-        mut state: Value,
-        stateSchema: Value,
-        maxIterations: u64,
+        Context: &NodeContext,
+        Body: WorkflowDefinition,
+        mut State: Value,
+        StateSchema: Value,
+        MaxIterations: u64,
     ) -> Result<Value> {
-        let validator = self.registry.schema(&stateSchema)?;
-        for iteration in 0..maxIterations {
-            if context.session.control.cancel.is_cancelled() {
-                return Err(Fault::cancelled());
+        let Validator = self.Registry.Schema(&StateSchema)?;
+        for Iteration in 0..MaxIterations {
+            if Context.Session.Control.Cancel.is_cancelled() {
+                return Err(Fault::Cancelled());
             }
-            validator
-                .validate(&state)
-                .map_err(|error| diagnostic("workflow.loopState", error))?;
-            let input = json!({"iteration":iteration,"state":state});
-            let restored = self.journal.iteration(context, iteration, &input).await?;
-            let output = if let Some(output) = restored {
-                output
+            Validator
+                .validate(&State)
+                .map_err(|Error| Diagnostic("Workflow.LoopState", Error))?;
+            let Input = json!({"Iteration":Iteration,"State":State});
+            let Restored = self.Journal.Iteration(Context, Iteration, &Input).await?;
+            let Output = if let Some(Output) = Restored {
+                Output
             } else {
-                let prefix = join(
-                    &join(&context.stepPath, "iterations")?,
-                    &iteration.to_string(),
+                let Prefix = Join(
+                    &Join(&Context.StepPath, "Iterations")?,
+                    &Iteration.to_string(),
                 )?;
-                let output = self
+                let Output = self
                     .clone()
-                    .scope(
-                        context.session.clone(),
-                        body.clone(),
-                        input.clone(),
-                        prefix,
-                        context.deadline,
+                    .Scope(
+                        Context.Session.clone(),
+                        Body.clone(),
+                        Input.clone(),
+                        Prefix,
+                        Context.Deadline,
                     )
                     .await?;
-                ArmillaryProtocol::ValidateDocument("WorkflowLoopBodyOutput", &output)
-                    .map_err(|error| Fault::new("workflow.loopOutput", error))?;
-                validator
-                    .validate(&output["state"])
-                    .map_err(|error| diagnostic("workflow.loopState", error))?;
-                self.journal
-                    .commitIteration(context, iteration, &input, &output)
+                ArmillaryProtocol::ValidateDocument("WorkflowLoopBodyOutput", &Output)
+                    .map_err(|Error| Fault::New("Workflow.LoopOutput", Error))?;
+                Validator
+                    .validate(&Output["State"])
+                    .map_err(|Error| Diagnostic("Workflow.LoopState", Error))?;
+                self.Journal
+                    .CommitIteration(Context, Iteration, &Input, &Output)
                     .await?;
-                output
+                Output
             };
-            ArmillaryProtocol::ValidateDocument("WorkflowLoopBodyOutput", &output)
-                .map_err(|error| Fault::new("workflow.checkpoint", error))?;
-            state = output["state"].clone();
-            validator
-                .validate(&state)
-                .map_err(|error| diagnostic("workflow.checkpoint", error))?;
-            let done = output["done"].as_bool().ok_or_else(|| {
-                Fault::new("workflow.loopOutput", "Loop completion must be a boolean")
+            ArmillaryProtocol::ValidateDocument("WorkflowLoopBodyOutput", &Output)
+                .map_err(|Error| Fault::New("Workflow.Checkpoint", Error))?;
+            State = Output["State"].clone();
+            Validator
+                .validate(&State)
+                .map_err(|Error| Diagnostic("Workflow.Checkpoint", Error))?;
+            let Done = Output["Done"].as_bool().ok_or_else(|| {
+                Fault::New("Workflow.LoopOutput", "Loop completion must be a boolean")
             })?;
-            if done || iteration + 1 == maxIterations {
+            if Done || Iteration + 1 == MaxIterations {
                 return Ok(
-                    json!({"status":if done {"completed"} else {"exhausted"},"iterations":iteration+1,"state":state,"result":output["result"]}),
+                    json!({"Status":if Done {"Completed"} else {"Exhausted"},"Iterations":Iteration+1,"State":State,"Result":Output["Result"]}),
                 );
             }
         }
-        Err(Fault::new(
-            "workflow.config",
+        Err(Fault::New(
+            "Workflow.Config",
             "Loop must permit at least one iteration",
         ))
     }

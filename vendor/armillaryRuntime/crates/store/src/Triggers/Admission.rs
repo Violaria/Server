@@ -1,215 +1,216 @@
 use super::*;
 
 pub struct TriggerAdmission<'a> {
-    pub trigger: &'a TriggerView,
-    pub occurrenceKey: &'a str,
-    pub requestHash: &'a str,
-    pub payload: &'a Value,
-    pub nominalMs: u64,
-    pub nowMs: u64,
-    pub state: &'a str,
-    pub next: Option<(u64, u64)>,
-    pub maxActive: u64,
+    pub Trigger: &'a TriggerView,
+    pub OccurrenceKey: &'a str,
+    pub RequestHash: &'a str,
+    pub Payload: &'a Value,
+    pub NominalMs: u64,
+    pub NowMs: u64,
+    pub State: &'a str,
+    pub Next: Option<(u64, u64)>,
+    pub MaxActive: u64,
 }
 
 // A completed main Run may still own active, parked or unreconciled Jobs.
-const BUSY: &str = "f.State='pending' OR (f.SessionId IS NOT NULL AND EXISTS(SELECT 1 FROM Sessions s WHERE s.Id=f.SessionId AND s.State!='closed') AND (EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=f.SessionId AND (r.State IN ('queued','running','awaitingPermission','reconcileRequired') OR (r.State='interrupted' AND r.rowid=(SELECT MAX(latest.rowid) FROM Runs latest WHERE latest.SessionId=r.SessionId)))) OR EXISTS(SELECT 1 FROM Jobs j WHERE j.SessionId=f.SessionId AND j.State IN ('queued','running','waiting','interrupted','reconcileRequired'))))";
+const BusyCondition: &str = "f.State='Pending' OR (f.SessionId IS NOT NULL AND EXISTS(SELECT 1 FROM Sessions s WHERE s.Id=f.SessionId AND s.State!='Closed') AND (EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=f.SessionId AND (r.State IN ('Queued','Running','AwaitingPermission','ReconcileRequired') OR (r.State='Interrupted' AND r.rowid=(SELECT MAX(latest.rowid) FROM Runs latest WHERE latest.SessionId=r.SessionId)))) OR EXISTS(SELECT 1 FROM Jobs j WHERE j.SessionId=f.SessionId AND j.State IN ('Queued','Running','Waiting','Interrupted','ReconcileRequired'))))";
 
 impl Store {
-    pub async fn triggerRetry(
+    pub async fn TriggerRetry(
         &self,
-        trigger: &str,
-        key: &str,
-        hash: &str,
+        Trigger: &str,
+        Key: &str,
+        Hash: &str,
     ) -> Result<Option<TriggerFireView>> {
-        let row = sqlx::query("SELECT * FROM TriggerFires WHERE TriggerId=? AND OccurrenceKey=?")
-            .bind(trigger)
-            .bind(key)
-            .fetch_optional(&self.pool)
+        let Row = sqlx::query("SELECT * FROM TriggerFires WHERE TriggerId=? AND OccurrenceKey=?")
+            .bind(Trigger)
+            .bind(Key)
+            .fetch_optional(&self.Pool)
             .await
-            .map_err(database)?;
-        row.map(|row| {
-            if row.get::<&str, _>("RequestHash") != hash {
-                return Err(Fault::new(
-                    "trigger.idempotencyConflict",
+            .map_err(Database)?;
+        Row.map(|Row| {
+            if Row.get::<&str, _>("RequestHash") != Hash {
+                return Err(Fault::New(
+                    "Trigger.IdempotencyConflict",
                     "Occurrence key already has different content",
                 ));
             }
-            fireView(&row)
+            FireView(&Row)
         })
         .transpose()
     }
-    pub async fn admitTrigger(
+    pub async fn AdmitTrigger(
         &self,
-        admission: TriggerAdmission<'_>,
+        Admission: TriggerAdmission<'_>,
     ) -> Result<Option<TriggerFireView>> {
-        let key = &admission.trigger.definition.id;
-        if !["pending", "missed", "skipped"].contains(&admission.state) {
-            return Err(Fault::new("trigger.invalid", "Invalid admission state"));
+        let Key = &Admission.Trigger.Definition.Id;
+        if !["Pending", "Missed", "Skipped"].contains(&Admission.State) {
+            return Err(Fault::New("Trigger.Invalid", "Invalid admission state"));
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        if let Some(row) =
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        if let Some(Row) =
             sqlx::query("SELECT * FROM TriggerFires WHERE TriggerId=? AND OccurrenceKey=?")
-                .bind(key)
-                .bind(admission.occurrenceKey)
-                .fetch_optional(&mut **transaction)
+                .bind(Key)
+                .bind(Admission.OccurrenceKey)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?
+                .map_err(Database)?
         {
-            if row.get::<&str, _>("RequestHash") != admission.requestHash {
-                return Err(Fault::new(
-                    "trigger.idempotencyConflict",
+            if Row.get::<&str, _>("RequestHash") != Admission.RequestHash {
+                return Err(Fault::New(
+                    "Trigger.IdempotencyConflict",
                     "Occurrence key already has different content",
                 ));
             }
-            return Ok(Some(fireView(&row)?));
+            return Ok(Some(FireView(&Row)?));
         }
-        let row = sqlx::query("SELECT * FROM Triggers WHERE Id=?")
-            .bind(key)
-            .fetch_optional(&mut **transaction)
+        let Row = sqlx::query("SELECT * FROM Triggers WHERE Id=?")
+            .bind(Key)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
-            .ok_or_else(missing)?;
-        if row.get::<i64, _>("Version") as u64 != admission.trigger.version
-            || row.get::<&str, _>("State") != "enabled"
+            .map_err(Database)?
+            .ok_or_else(Missing)?;
+        if Row.get::<i64, _>("Version") as u64 != Admission.Trigger.Version
+            || Row.get::<&str, _>("State") != "Enabled"
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        let expires = admission.trigger.definition.expiresAtUnixMs;
-        if expires != 0 && admission.nowMs >= expires {
-            return Err(Fault::new(
-                "trigger.expired",
+        let Expires = Admission.Trigger.Definition.ExpiresAtUnixMs;
+        if Expires != 0 && Admission.NowMs >= Expires {
+            return Err(Fault::New(
+                "Trigger.Expired",
                 "Trigger expiration has passed",
             ));
         }
         if matches!(
-            admission.trigger.definition.schedule,
+            Admission.Trigger.Definition.Schedule,
             TriggerSchedule::Cron(_)
-        ) && (row.get::<Option<i64>, _>("NextNominalMs") != Some(admission.nominalMs as i64)
-            || row
+        ) && (Row.get::<Option<i64>, _>("NextNominalMs") != Some(Admission.NominalMs as i64)
+            || Row
                 .get::<Option<i64>, _>("NextDueMs")
-                .is_none_or(|due| due > admission.nowMs as i64))
+                .is_none_or(|Due| Due > Admission.NowMs as i64))
         {
-            return Err(conflict());
+            return Err(Conflict());
         }
-        let mut state = admission.state;
-        if state != "skipped" {
-            let busy: i64 = sqlx::query_scalar(&format!(
-                "SELECT COUNT(*) FROM TriggerFires f WHERE f.TriggerId=? AND (f.State='missed' OR {BUSY})"
+        let mut State = Admission.State;
+        if State != "Skipped" {
+            let Busy: i64 = sqlx::query_scalar(&format!(
+                "SELECT COUNT(*) FROM TriggerFires f WHERE f.TriggerId=? AND (f.State='Missed' OR {BusyCondition})"
             ))
-            .bind(key)
-            .fetch_one(&mut **transaction)
+            .bind(Key)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-            if busy > 0 {
-                if admission.trigger.definition.overlap == "defer" {
+            .map_err(Database)?;
+            if Busy > 0 {
+                if Admission.Trigger.Definition.Overlap == "Defer" {
                     return Ok(None);
                 }
-                state = "skipped";
+                State = "Skipped";
             }
         }
-        if state == "pending" {
-            let active: i64 =
-                sqlx::query_scalar(&format!("SELECT COUNT(*) FROM TriggerFires f WHERE {BUSY}"))
-                    .fetch_one(&mut **transaction)
-                    .await
-                    .map_err(database)?;
-            if active as u64 >= admission.maxActive {
+        if State == "Pending" {
+            let Active: i64 = sqlx::query_scalar(&format!(
+                "SELECT COUNT(*) FROM TriggerFires f WHERE {BusyCondition}"
+            ))
+            .fetch_one(&mut **Transaction)
+            .await
+            .map_err(Database)?;
+            if Active as u64 >= Admission.MaxActive {
                 return Ok(None);
             }
         }
-        let fire = id();
-        let reason = match state {
-            "missed" => Some(Fault::new(
-                "trigger.missed",
+        let Fire = Id();
+        let Reason = match State {
+            "Missed" => Some(Fault::New(
+                "Trigger.Missed",
                 "Occurrence missed its grace window and requires review",
             )),
-            "skipped" if state != admission.state => Some(Fault::new(
-                "trigger.overlap",
+            "Skipped" if State != Admission.State => Some(Fault::New(
+                "Trigger.Overlap",
                 "Occurrence skipped because earlier owned work is active",
             )),
-            "skipped" => Some(Fault::new(
-                "trigger.missed",
+            "Skipped" => Some(Fault::New(
+                "Trigger.Missed",
                 "Occurrence skipped according to its missed-tick policy",
             )),
             _ => None,
         };
         sqlx::query("INSERT INTO TriggerFires(Id,TriggerId,Revision,OccurrenceKey,RequestHash,Payload,State,NominalMs,SessionKey,Error) VALUES(?,?,?,?,?,?,?,?,?,?)")
-            .bind(&fire).bind(key).bind(admission.trigger.definition.revision as i64).bind(admission.occurrenceKey).bind(admission.requestHash).bind(encode(admission.payload)?).bind(state).bind(admission.nominalMs as i64).bind(id()).bind(reason.as_ref().map(|error|encode(&error.errorInfo(&fire))).transpose()?).execute(&mut **transaction).await.map_err(database)?;
+            .bind(&Fire).bind(Key).bind(Admission.Trigger.Definition.Revision as i64).bind(Admission.OccurrenceKey).bind(Admission.RequestHash).bind(Encode(Admission.Payload)?).bind(State).bind(Admission.NominalMs as i64).bind(Id()).bind(Reason.as_ref().map(|Error|Encode(&Error.ErrorInfo(&Fire))).transpose()?).execute(&mut **Transaction).await.map_err(Database)?;
         if matches!(
-            admission.trigger.definition.schedule,
+            Admission.Trigger.Definition.Schedule,
             TriggerSchedule::Cron(_)
         ) {
             sqlx::query("UPDATE Triggers SET NextNominalMs=?,NextDueMs=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=?")
-                .bind(admission.next.map(|times|times.0 as i64)).bind(admission.next.map(|times|times.1 as i64)).bind(key).execute(&mut **transaction).await.map_err(database)?;
+                .bind(Admission.Next.map(|Times|Times.0 as i64)).bind(Admission.Next.map(|Times|Times.1 as i64)).bind(Key).execute(&mut **Transaction).await.map_err(Database)?;
         }
-        let _guard = transaction.commit().await.map_err(database)?;
-        Ok(Some(self.triggerFire(key, &fire).await?))
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        Ok(Some(self.TriggerFire(Key, &Fire).await?))
     }
-    pub async fn decideTriggerFire(
+    pub async fn DecideTriggerFire(
         &self,
-        key: &str,
-        fire: &str,
-        decision: &str,
-        maxActive: u64,
+        Key: &str,
+        Fire: &str,
+        Decision: &str,
+        MaxActive: u64,
     ) -> Result<TriggerFireView> {
-        if !["run", "skip"].contains(&decision) {
-            return Err(Fault::new(
-                "trigger.decision",
+        if !["Run", "Skip"].contains(&Decision) {
+            return Err(Fault::New(
+                "Trigger.Decision",
                 "Unknown occurrence decision",
             ));
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = sqlx::query("SELECT * FROM TriggerFires WHERE TriggerId=? AND Id=?")
-            .bind(key)
-            .bind(fire)
-            .fetch_optional(&mut **transaction)
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = sqlx::query("SELECT * FROM TriggerFires WHERE TriggerId=? AND Id=?")
+            .bind(Key)
+            .bind(Fire)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
-            .ok_or_else(missing)?;
-        let current = row.get::<&str, _>("State");
-        if (decision == "run" && ["pending", "submitted", "failed"].contains(&current))
-            || (decision == "skip" && current == "skipped")
+            .map_err(Database)?
+            .ok_or_else(Missing)?;
+        let Current = Row.get::<&str, _>("State");
+        if (Decision == "Run" && ["Pending", "Submitted", "Failed"].contains(&Current))
+            || (Decision == "Skip" && Current == "Skipped")
         {
-            return self.triggerFire(key, fire).await;
+            return self.TriggerFire(Key, Fire).await;
         }
-        if current != "missed" {
-            return Err(conflict());
+        if Current != "Missed" {
+            return Err(Conflict());
         }
-        let state: String = sqlx::query_scalar("SELECT State FROM Triggers WHERE Id=?")
-            .bind(key)
-            .fetch_one(&mut **transaction)
+        let State: String = sqlx::query_scalar("SELECT State FROM Triggers WHERE Id=?")
+            .bind(Key)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if state == "deleted" && decision == "run" {
-            return Err(conflict());
+            .map_err(Database)?;
+        if State == "Deleted" && Decision == "Run" {
+            return Err(Conflict());
         }
-        if decision == "run" {
-            let busy: i64 = sqlx::query_scalar(&format!(
-                "SELECT COUNT(*) FROM TriggerFires f WHERE f.TriggerId=? AND f.Id!=? AND (f.State='missed' OR {BUSY})"
+        if Decision == "Run" {
+            let Busy: i64 = sqlx::query_scalar(&format!(
+                "SELECT COUNT(*) FROM TriggerFires f WHERE f.TriggerId=? AND f.Id!=? AND (f.State='Missed' OR {BusyCondition})"
             ))
-            .bind(key)
-            .bind(fire)
-            .fetch_one(&mut **transaction)
+            .bind(Key)
+            .bind(Fire)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-            let active: i64 = sqlx::query_scalar(&format!(
-                "SELECT COUNT(*) FROM TriggerFires f WHERE f.Id!=? AND (f.State='missed' OR {BUSY})"
+            .map_err(Database)?;
+            let Active: i64 = sqlx::query_scalar(&format!(
+                "SELECT COUNT(*) FROM TriggerFires f WHERE f.Id!=? AND (f.State='Missed' OR {BusyCondition})"
             ))
-            .bind(fire)
-            .fetch_one(&mut **transaction)
+            .bind(Fire)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-            if busy > 0 || active as u64 >= maxActive {
-                return Err(Fault::new(
-                    "trigger.busy",
+            .map_err(Database)?;
+            if Busy > 0 || Active as u64 >= MaxActive {
+                return Err(Fault::New(
+                    "Trigger.Busy",
                     "Previous owned work or service capacity blocks this occurrence",
                 ));
             }
         }
         sqlx::query("UPDATE TriggerFires SET State=?,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=?")
-            .bind(if decision=="run" {"pending"} else {"skipped"}).bind(fire).execute(&mut **transaction).await.map_err(database)?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.triggerFire(key, fire).await
+            .bind(if Decision=="Run" {"Pending"} else {"Skipped"}).bind(Fire).execute(&mut **Transaction).await.map_err(Database)?;
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.TriggerFire(Key, Fire).await
     }
 }

@@ -5,17 +5,17 @@ use ArmillaryProtocol::*;
 use serde_json::json;
 use std::time::Duration;
 
-async fn ready(host: &Host, archive: &VersionRef, id: &str) -> IndexSnapshot {
+async fn Ready(Host: &Host, Archive: &VersionRef, Id: &str) -> IndexSnapshot {
     tokio::time::timeout(Duration::from_secs(15), async {
         loop {
-            let builds = host.memoryIndexBuilds(archive, "w").await.unwrap();
-            let build = builds
+            let Builds = Host.MemoryIndexBuilds(Archive, "w").await.unwrap();
+            let Build = Builds
                 .iter()
-                .find(|build| build.target.generation == id)
+                .find(|Build| Build.Target.Generation == Id)
                 .unwrap();
-            assert_ne!(build.state, "failed", "{:?}", build.errorCode);
-            if let Some(snapshot) = build.snapshot.clone() {
-                break snapshot;
+            assert_ne!(Build.State, "Failed", "{:?}", Build.ErrorCode);
+            if let Some(Snapshot) = Build.Snapshot.clone() {
+                break Snapshot;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -24,87 +24,87 @@ async fn ready(host: &Host, archive: &VersionRef, id: &str) -> IndexSnapshot {
     .unwrap()
 }
 #[tokio::test]
-async fn hostIndexesWithoutSessionsOrInferenceAndRebuildsMissingDerivedData() {
-    let dir = tempfile::tempdir().unwrap();
-    let config: HostConfig = serde_json::from_value(
-        json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path()}}),
+async fn HostIndexesWithoutSessionsOrInferenceAndRebuildsMissingDerivedData() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Config: HostConfig = serde_json::from_value(
+        json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()}}),
     )
     .unwrap();
-    let host = Host::open(config.clone(), ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config.clone(), ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    let archive:MemoryArchiveDefinition=serde_json::from_value(json!({"id":"archive","identity":{"authority":host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"project"},"workspaceIds":["w"],"maxSourceBytes":65536,"maxTotalBytes":1048576,"maxVersions":100})).unwrap();
-    host.publishConfig(
+    let Archive:MemoryArchiveDefinition=serde_json::from_value(json!({"Id":"archive","Identity":{"Authority":Host.HostId,"SpaceId":"Project"},"Revision":1,"Scope":{"Kind":"Project","Key":"Project"},"WorkspaceIds":["w"],"MaxSourceBytes":65536,"MaxTotalBytes":1048576,"MaxVersions":100})).unwrap();
+    Host.PublishConfig(
         &ArmillaryHost::Caller::LocalOwner,
-        "memoryArchives",
+        "MemoryArchives",
         0,
-        json!(archive),
+        json!(Archive),
     )
     .await
     .unwrap();
-    let reference = VersionRef {
-        id: "archive".into(),
-        revision: 1,
+    let Reference = VersionRef {
+        Id: "archive".into(),
+        Revision: 1,
     };
-    let source=host.importMemorySource(&reference,"w",serde_json::from_value(json!({"operationId":"import","sourceId":"manual","expectedRevision":0,"actor":"user","provenance":{"kind":"document","recordId":"note"},"mediaType":"text/markdown","content":"# 星月\n擒纵机构端口 9721，原文记录。\n\nMemoria stellarum."})).unwrap()).await.unwrap();
-    let build = host
-        .rebuildMemoryIndex(&reference, "w", "first", Some(Chunking::default()), None)
+    let Source=Host.ImportMemorySource(&Reference,"w",serde_json::from_value(json!({"OperationId":"Import","SourceId":"Manual","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"note"},"MediaType":"text/markdown","Content":"# 星月\n擒纵机构端口 9721，原文记录。\n\nMemoria stellarum."})).unwrap()).await.unwrap();
+    let Build = Host
+        .RebuildMemoryIndex(&Reference, "w", "First", Some(Chunking::default()), None)
         .await
         .unwrap();
-    let snapshot = ready(&host, &reference, &build.target.generation).await;
-    let engine = EmbeddedIndex::open(&config.dataDir.join("memory-index"))
+    let Snapshot = Ready(&Host, &Reference, &Build.Target.Generation).await;
+    let Engine = EmbeddedIndex::Open(&Config.DataDir.join("memory-index"))
         .await
         .unwrap();
-    let hits = engine
-        .candidates(
-            &snapshot,
+    let Hits = Engine
+        .Candidates(
+            &Snapshot,
             &CandidateQuery::Lexical("9721".into()),
             &CandidateFilter::default(),
             5,
         )
         .await
         .unwrap();
-    assert!(hits.iter().any(|hit| hit.chunk.source == source.source));
+    assert!(Hits.iter().any(|Hit| Hit.Chunk.Source == Source.Source));
     assert!(
-        host.sessions(&ArmillaryHost::Caller::LocalOwner)
+        Host.Sessions(&ArmillaryHost::Caller::LocalOwner)
             .await
             .unwrap()
             .is_empty()
     );
-    let originalHostId = host.hostId.clone();
-    let originalGeneration = build.target.generation.clone();
-    let backup = dir.path().join("backup");
-    host.store.backup(&backup).await.unwrap();
-    host.stop().await;
-    host.store.close().await;
-    drop(host);
-    drop(engine);
-    tokio::fs::remove_dir_all(config.dataDir.join("memory-index"))
+    let OriginalHostId = Host.HostId.clone();
+    let OriginalGeneration = Build.Target.Generation.clone();
+    let Backup = Dir.path().join("backup");
+    Host.Store.Backup(&Backup).await.unwrap();
+    Host.Stop().await;
+    Host.Store.Close().await;
+    drop(Host);
+    drop(Engine);
+    tokio::fs::remove_dir_all(Config.DataDir.join("memory-index"))
         .await
         .unwrap();
-    let host = Host::open(config.clone(), ArmillaryHost::HostExtensions::default())
+    let Host = Host::Open(Config.clone(), ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
     assert!(
-        host.readMemorySource(&reference, "w", &source.source)
+        Host.ReadMemorySource(&Reference, "w", &Source.Source)
             .await
             .unwrap()
             .unwrap()
-            .content
+            .Content
             .contains("9721")
     );
-    let build = host
-        .rebuildMemoryIndex(&reference, "w", "restore", Some(Chunking::default()), None)
+    let Build = Host
+        .RebuildMemoryIndex(&Reference, "w", "restore", Some(Chunking::default()), None)
         .await
         .unwrap();
-    let snapshot = ready(&host, &reference, &build.target.generation).await;
-    let engine = EmbeddedIndex::open(&config.dataDir.join("memory-index"))
+    let Snapshot = Ready(&Host, &Reference, &Build.Target.Generation).await;
+    let Engine = EmbeddedIndex::Open(&Config.DataDir.join("memory-index"))
         .await
         .unwrap();
     assert!(
-        !engine
-            .candidates(
-                &snapshot,
+        !Engine
+            .Candidates(
+                &Snapshot,
                 &CandidateQuery::Lexical("stellarum".into()),
                 &CandidateFilter::default(),
                 5
@@ -114,18 +114,18 @@ async fn hostIndexesWithoutSessionsOrInferenceAndRebuildsMissingDerivedData() {
             .is_empty()
     );
     assert!(
-        host.sessions(&ArmillaryHost::Caller::LocalOwner)
+        Host.Sessions(&ArmillaryHost::Caller::LocalOwner)
             .await
             .unwrap()
             .is_empty()
     );
     // Publishing a generation retires the ones before it.
-    assert_eq!(host.cleanupMemoryIndexes(&reference, "w").await.unwrap(), 0);
+    assert_eq!(Host.CleanupMemoryIndexes(&Reference, "w").await.unwrap(), 0);
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let builds = host.memoryIndexBuilds(&reference, "w").await.unwrap();
-            if builds.iter().any(|build| {
-                build.target.generation == originalGeneration && build.state == "retired"
+            let Builds = Host.MemoryIndexBuilds(&Reference, "w").await.unwrap();
+            if Builds.iter().any(|Build| {
+                Build.Target.Generation == OriginalGeneration && Build.State == "Retired"
             }) {
                 break;
             }
@@ -134,41 +134,41 @@ async fn hostIndexesWithoutSessionsOrInferenceAndRebuildsMissingDerivedData() {
     })
     .await
     .unwrap();
-    assert_eq!(host.cleanupMemoryIndexes(&reference, "w").await.unwrap(), 0);
+    assert_eq!(Host.CleanupMemoryIndexes(&Reference, "w").await.unwrap(), 0);
     assert!(
-        host.inspectMemoryIndex(&reference, "w")
+        Host.InspectMemoryIndex(&Reference, "w")
             .await
             .unwrap()
             .is_some()
     );
-    host.stop().await;
-    host.store.close().await;
-    drop(host);
-    drop(engine);
-    let restoredDir = dir.path().join("restored");
-    ArmillaryStore::Store::restore(&backup, &restoredDir)
+    Host.Stop().await;
+    Host.Store.Close().await;
+    drop(Host);
+    drop(Engine);
+    let RestoredDir = Dir.path().join("restored");
+    ArmillaryStore::Store::Restore(&Backup, &RestoredDir)
         .await
         .unwrap();
-    let host = Host::open(
+    let Host = Host::Open(
         HostConfig {
-            dataDir: restoredDir.clone(),
-            ..config
+            DataDir: RestoredDir.clone(),
+            ..Config
         },
         ArmillaryHost::HostExtensions::default(),
     )
     .await
     .unwrap();
-    assert_eq!(host.hostId, originalHostId);
+    assert_eq!(Host.HostId, OriginalHostId);
     // Restore explicitly queues reconstruction from persisted rows. No manual
     // new recipe, inference service or replacement source import is required.
-    let snapshot = ready(&host, &reference, &originalGeneration).await;
-    let engine = EmbeddedIndex::open(&restoredDir.join("memory-index"))
+    let Snapshot = Ready(&Host, &Reference, &OriginalGeneration).await;
+    let Engine = EmbeddedIndex::Open(&RestoredDir.join("memory-index"))
         .await
         .unwrap();
     assert!(
-        !engine
-            .candidates(
-                &snapshot,
+        !Engine
+            .Candidates(
+                &Snapshot,
                 &CandidateQuery::Lexical("9721".into()),
                 &CandidateFilter::default(),
                 5
@@ -178,10 +178,10 @@ async fn hostIndexesWithoutSessionsOrInferenceAndRebuildsMissingDerivedData() {
             .is_empty()
     );
     assert!(
-        host.readMemorySource(&reference, "w", &source.source)
+        Host.ReadMemorySource(&Reference, "w", &Source.Source)
             .await
             .unwrap()
             .is_some()
     );
-    host.stop().await;
+    Host.Stop().await;
 }

@@ -1,214 +1,214 @@
 //! Cursor advancement and native evidence are one immutable, bounded journal.
 use super::*;
-use ArmillaryCore::Gateway::Operations::{RemoteOperation, RemoteStreamFrame, validateProgress};
+use ArmillaryCore::Gateway::Operations::{RemoteOperation, RemoteStreamFrame, ValidateProgress};
 use ArmillaryProtocol::NativeStreamEvent;
-const MAX_BYTES: usize = ArmillaryCore::Limits::NATIVE_STREAM_BYTES;
+const MaxBytes: usize = ArmillaryCore::Limits::NativeStreamBytes;
 
-pub(super) async fn checkpoint(
-    store: &Store,
-    id: &str,
-    frame: &RemoteStreamFrame,
-    timestamp: u64,
+pub(super) async fn Checkpoint(
+    Store: &Store,
+    Id: &str,
+    Frame: &RemoteStreamFrame,
+    Timestamp: u64,
 ) -> Result<()> {
-    validateProgress(&frame.operation)?;
-    let cursor = frame
-        .operation
-        .cursor
+    ValidateProgress(&Frame.Operation)?;
+    let Cursor = Frame
+        .Operation
+        .Cursor
         .as_deref()
-        .filter(|cursor| !cursor.is_empty())
-        .ok_or_else(|| invalid("A native frame requires its resumable cursor"))?;
-    if frame.previousCursor.as_deref() == Some(cursor) {
-        return Err(invalid("Native frame cursor did not advance"));
+        .filter(|Cursor| !Cursor.is_empty())
+        .ok_or_else(|| Invalid("A native frame requires its resumable cursor"))?;
+    if Frame.PreviousCursor.as_deref() == Some(Cursor) {
+        return Err(Invalid("Native frame cursor did not advance"));
     }
-    let body = bounded(frame, MAX_BYTES)?;
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+    let Body = Bounded(Frame, MaxBytes)?;
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    let duplicate: Option<String> = sqlx::query_scalar(
+        .map_err(Database)?;
+    let Duplicate: Option<String> = sqlx::query_scalar(
         "SELECT Body FROM GatewayOperationFrames WHERE AttemptId=? AND Cursor=?",
     )
-    .bind(id)
-    .bind(cursor)
-    .fetch_optional(&mut **transaction)
+    .bind(Id)
+    .bind(Cursor)
+    .fetch_optional(&mut **Transaction)
     .await
-    .map_err(database)?;
-    if let Some(prior) = duplicate {
-        if prior != body {
-            return Err(invalid("A saved native frame is immutable"));
+    .map_err(Database)?;
+    if let Some(Prior) = Duplicate {
+        if Prior != Body {
+            return Err(Invalid("A saved native frame is immutable"));
         }
-        transaction.rollback().await.map_err(database)?;
+        Transaction.Rollback().await.map_err(Database)?;
         return Ok(());
     }
-    let prior: Option<String> =
+    let Prior: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayRemoteOperations WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let prior: Option<RemoteOperation> = prior.as_deref().map(decode).transpose()?;
-    if prior
+            .map_err(Database)?;
+    let Prior: Option<RemoteOperation> = Prior.as_deref().map(Decode).transpose()?;
+    if Prior
         .as_ref()
-        .and_then(|prior| prior.operation.cursor.as_ref())
-        != frame.previousCursor.as_ref()
+        .and_then(|Prior| Prior.Operation.Cursor.as_ref())
+        != Frame.PreviousCursor.as_ref()
     {
-        return Err(invalid("Native frame does not extend the saved cursor"));
+        return Err(Invalid("Native frame does not extend the saved cursor"));
     }
-    let (count, bytes): (i64, i64) = sqlx::query_as(
+    let (Count, Bytes): (i64, i64) = sqlx::query_as(
         "SELECT COUNT(*),COALESCE(SUM(Bytes),0) FROM GatewayOperationFrames WHERE AttemptId=?",
     )
-    .bind(id)
-    .fetch_one(&mut **transaction)
+    .bind(Id)
+    .fetch_one(&mut **Transaction)
     .await
-    .map_err(database)?;
-    if (count == 0 && frame.previousCursor.is_some())
-        || count >= ArmillaryCore::Limits::NATIVE_STREAM_EVENTS as i64
-        || bytes as usize + body.len() > MAX_BYTES
+    .map_err(Database)?;
+    if (Count == 0 && Frame.PreviousCursor.is_some())
+        || Count >= ArmillaryCore::Limits::NativeStreamEvents as i64
+        || Bytes as usize + Body.len() > MaxBytes
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Native stream is missing its prefix or exceeds its bound",
         ));
     }
-    Operations::checkpointTransaction(&mut transaction, id, &frame.operation, timestamp, true)
+    Operations::CheckpointTransaction(&mut Transaction, Id, &Frame.Operation, Timestamp, true)
         .await?;
     sqlx::query(
         "INSERT INTO GatewayOperationFrames(AttemptId,Ordinal,Cursor,Body,Bytes) VALUES(?,?,?,?,?)",
     )
-    .bind(id)
-    .bind(count)
-    .bind(cursor)
-    .bind(&body)
-    .bind(body.len() as i64)
-    .execute(&mut **transaction)
+    .bind(Id)
+    .bind(Count)
+    .bind(Cursor)
+    .bind(&Body)
+    .bind(Body.len() as i64)
+    .execute(&mut **Transaction)
     .await
-    .map_err(database)?;
-    transaction.commit().await.map_err(database)?;
+    .map_err(Database)?;
+    Transaction.Commit().await.map_err(Database)?;
     Ok(())
 }
 
-pub(super) async fn load(
-    store: &Store,
-    id: &str,
-    expected: &ModelOperationResult,
+pub(super) async fn Load(
+    Store: &Store,
+    Id: &str,
+    Expected: &ModelOperationResult,
 ) -> Result<Vec<NativeStreamEvent>> {
-    let mut transaction = store.pool.begin().await.map_err(database)?;
-    let body: Option<String> =
+    let mut Transaction = Store.Pool.begin().await.map_err(Database)?;
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayRemoteOperations WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&mut *transaction)
+            .bind(Id)
+            .fetch_optional(&mut *Transaction)
             .await
-            .map_err(database)?;
-    let operation: RemoteOperation =
-        decode(&body.ok_or_else(|| invalid("Remote identity is not known"))?)?;
-    if &operation.operation != expected {
-        return Err(invalid("Native stream checkpoint changed before replay"));
+            .map_err(Database)?;
+    let Operation: RemoteOperation =
+        Decode(&Body.ok_or_else(|| Invalid("Remote identity is not known"))?)?;
+    if &Operation.Operation != Expected {
+        return Err(Invalid("Native stream checkpoint changed before replay"));
     }
-    let rows: Vec<String> = sqlx::query_scalar(
+    let Rows: Vec<String> = sqlx::query_scalar(
         "SELECT Body FROM GatewayOperationFrames WHERE AttemptId=? ORDER BY Ordinal",
     )
-    .bind(id)
-    .fetch_all(&mut *transaction)
+    .bind(Id)
+    .fetch_all(&mut *Transaction)
     .await
-    .map_err(database)?;
-    let mut previous = None;
-    let mut events = Vec::new();
-    let mut bytes = 0;
-    for body in rows {
-        bytes += body.len();
-        let frame: RemoteStreamFrame = decode(&body)?;
-        if frame.previousCursor != previous
-            || frame.operation.origin != expected.origin
-            || frame.operation.remoteId != expected.remoteId
-            || bytes > MAX_BYTES
-            || events.len() >= ArmillaryCore::Limits::NATIVE_STREAM_EVENTS
+    .map_err(Database)?;
+    let mut Previous = None;
+    let mut Events = Vec::new();
+    let mut Bytes = 0;
+    for Body in Rows {
+        Bytes += Body.len();
+        let Frame: RemoteStreamFrame = Decode(&Body)?;
+        if Frame.PreviousCursor != Previous
+            || Frame.Operation.Origin != Expected.Origin
+            || Frame.Operation.RemoteId != Expected.RemoteId
+            || Bytes > MaxBytes
+            || Events.len() >= ArmillaryCore::Limits::NativeStreamEvents
         {
-            return Err(invalid("Native stream prefix is inconsistent"));
+            return Err(Invalid("Native stream prefix is inconsistent"));
         }
-        previous = frame.operation.cursor;
-        events.push(frame.event);
+        Previous = Frame.Operation.Cursor;
+        Events.push(Frame.Event);
     }
-    if previous != expected.cursor {
-        return Err(invalid("Native stream cursor has no corresponding frames"));
+    if Previous != Expected.Cursor {
+        return Err(Invalid("Native stream cursor has no corresponding frames"));
     }
-    transaction.rollback().await.map_err(database)?;
-    Ok(events)
+    Transaction.rollback().await.map_err(Database)?;
+    Ok(Events)
 }
 
-pub(super) async fn initial(
-    store: &Store,
-    id: &str,
-    value: &ArmillaryCore::Gateway::Operations::RemoteInitialResponse,
-    timestamp: u64,
+pub(super) async fn Initial(
+    Store: &Store,
+    Id: &str,
+    Value: &ArmillaryCore::Gateway::Operations::RemoteInitialResponse,
+    Timestamp: u64,
 ) -> Result<()> {
-    validateProgress(&value.operation)?;
-    if value.operation.cursor.is_some()
-        || value.response.is_empty()
-        || value.response.len() > MAX_BYTES
-        || timestamp > ArmillaryCore::Limits::EXACT_INTEGER
+    ValidateProgress(&Value.Operation)?;
+    if Value.Operation.Cursor.is_some()
+        || Value.Response.is_empty()
+        || Value.Response.len() > MaxBytes
+        || Timestamp > ArmillaryCore::Limits::ExactInteger
     {
-        return Err(invalid("Invalid initial non-streaming response"));
+        return Err(Invalid("Invalid initial non-streaming response"));
     }
-    let body = bounded(value, crate::Limits::GATEWAY_RECORD_BYTES)?;
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+    let Body = Bounded(Value, crate::Limits::GatewayRecordBytes)?;
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    let prior: Option<String> =
+        .map_err(Database)?;
+    let Prior: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayOperationInitial WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    if let Some(prior) = prior {
-        if prior != body {
-            return Err(invalid("Initial provider response is immutable"));
+            .map_err(Database)?;
+    if let Some(Prior) = Prior {
+        if Prior != Body {
+            return Err(Invalid("Initial provider response is immutable"));
         }
-        transaction.rollback().await.map_err(database)?;
+        Transaction.Rollback().await.map_err(Database)?;
         return Ok(());
     }
-    let known: bool = sqlx::query_scalar(
+    let Known: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM GatewayRemoteOperations WHERE AttemptId=?)",
     )
-    .bind(id)
-    .fetch_one(&mut **transaction)
+    .bind(Id)
+    .fetch_one(&mut **Transaction)
     .await
-    .map_err(database)?;
-    if known {
-        return Err(invalid(
+    .map_err(Database)?;
+    if Known {
+        return Err(Invalid(
             "A known remote identity cannot acquire an initial reply",
         ));
     }
-    Operations::checkpointTransaction(&mut transaction, id, &value.operation, timestamp, false)
+    Operations::CheckpointTransaction(&mut Transaction, Id, &Value.Operation, Timestamp, false)
         .await?;
     sqlx::query("INSERT INTO GatewayOperationInitial(AttemptId,Body) VALUES(?,?)")
-        .bind(id)
-        .bind(body)
-        .execute(&mut **transaction)
+        .bind(Id)
+        .bind(Body)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    transaction.commit().await.map_err(database)?;
+        .map_err(Database)?;
+    Transaction.Commit().await.map_err(Database)?;
     Ok(())
 }
-pub(super) async fn loadInitial(
-    store: &Store,
-    id: &str,
-    expected: &ModelOperationResult,
+pub(super) async fn LoadInitial(
+    Store: &Store,
+    Id: &str,
+    Expected: &ModelOperationResult,
 ) -> Result<Option<String>> {
-    let body: Option<String> =
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayOperationInitial WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&store.pool)
+            .bind(Id)
+            .fetch_optional(&Store.Pool)
             .await
-            .map_err(database)?;
-    let Some(body) = body else { return Ok(None) };
-    let initial: ArmillaryCore::Gateway::Operations::RemoteInitialResponse = decode(&body)?;
-    if initial.operation.origin != expected.origin
-        || initial.operation.remoteId != expected.remoteId
-        || expected.cursor.is_some()
+            .map_err(Database)?;
+    let Some(Body) = Body else { return Ok(None) };
+    let Initial: ArmillaryCore::Gateway::Operations::RemoteInitialResponse = Decode(&Body)?;
+    if Initial.Operation.Origin != Expected.Origin
+        || Initial.Operation.RemoteId != Expected.RemoteId
+        || Expected.Cursor.is_some()
     {
-        return Err(invalid("Initial reply belongs to another remote operation"));
+        return Err(Invalid("Initial reply belongs to another remote operation"));
     }
-    Ok(Some(initial.response))
+    Ok(Some(Initial.Response))
 }

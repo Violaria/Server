@@ -1,170 +1,170 @@
 {
-  "recipe": {
-    "id": "agent-fixture",
-    "revision": 1,
-    "modelBinding": {
-      "id": "model",
-      "revision": 1
+  "Recipe": {
+    "Id": "agent-fixture",
+    "Revision": 1,
+    "ModelBinding": {
+      "Id": "model",
+      "Revision": 1
     },
-    "prompts": {
-      "system": {
-        "mode": "none"
+    "Prompts": {
+      "System": {
+        "Mode": "None"
       }
     },
-    "permissions": {
-      "allowedTools": [
+    "Permissions": {
+      "AllowedTools": [
         "Read",
         "Write"
       ],
-      "requireApproval": [
+      "RequireApproval": [
         "Read",
         "Write"
       ]
     },
-    "budget": {
-      "maxTurns": 16,
-      "maxOutputTokens": 16384,
-      "timeoutSeconds": 600
+    "Budget": {
+      "MaxTurns": 16,
+      "MaxOutputTokens": 16384,
+      "TimeoutSeconds": 600
     },
-    "agents": {
-      "bindings": {
+    "Agents": {
+      "Bindings": {
         "research": {
-          "id": "researcher",
-          "revision": 1
+          "Id": "researcher",
+          "Revision": 1
         }
       },
-      "maxAgents": 4,
-      "maxActiveExecutions": 2,
-      "maxDepth": 2,
-      "maxExecutions": 8,
-      "maxInboxMessages": 4,
-      "maxInboxBytes": 4096,
-      "maxTranscriptBytes": 131072
+      "MaxAgents": 4,
+      "MaxActiveExecutions": 2,
+      "MaxDepth": 2,
+      "MaxExecutions": 8,
+      "MaxInboxMessages": 4,
+      "MaxInboxBytes": 4096,
+      "MaxTranscriptBytes": 131072
     }
   },
-  "binding": {
-    "id": "model",
-    "revision": 1,
-    "instance": {
-      "id": "local",
-      "revision": 1
+  "Binding": {
+    "Id": "model",
+    "Revision": 1,
+    "Instance": {
+      "Id": "local",
+      "Revision": 1
     },
-    "providerModel": "fixture-model",
-    "contextTokens": 32768,
-    "maxOutputTokens": 2048,
-    "capabilities": [
-      "chat"
+    "ProviderModel": "fixture-model",
+    "ContextTokens": 32768,
+    "MaxOutputTokens": 2048,
+    "Capabilities": [
+      "Chat"
     ],
-    "parameters": {},
-    "recipe": {
-      "version": "1",
-      "profile": "agent"
+    "Parameters": {},
+    "Recipe": {
+      "Version": "1",
+      "Profile": "Agent"
     }
   },
-  "instance": {
-    "id": "local",
-    "revision": 1,
-    "driver": "vLLM",
-    "endpoint": "http://127.0.0.1:1",
-    "resourceGroup": "fixture",
-    "maxConcurrency": 1,
-    "parameters": {
-      "contextMeter": "utf8Estimate"
+  "Instance": {
+    "Id": "local",
+    "Revision": 1,
+    "Driver": "vLLM",
+    "Endpoint": "http://127.0.0.1:1",
+    "ResourceGroup": "fixture",
+    "MaxConcurrency": 1,
+    "Parameters": {
+      "ContextMeter": "Utf8Estimate"
     }
   },
-  "prompts": {},
-  "toolDefinitions": [
+  "Prompts": {},
+  "ToolDefinitions": [
     {
-      "name": "Read",
-      "description": "External fixture description",
-      "inputSchema": {
+      "Name": "Read",
+      "Description": "External fixture description",
+      "InputSchema": {
         "type": "object"
       },
-      "outputSchema": {},
-      "sideEffect": "none",
-      "implementationDigest": "fixture-Read",
-      "attributes": {
-        "displayKey": "Read",
-        "approval": {
-          "kind": "never"
+      "OutputSchema": {},
+      "SideEffect": "None",
+      "ImplementationDigest": "fixture-Read",
+      "Attributes": {
+        "DisplayKey": "Read",
+        "Approval": {
+          "Kind": "Never"
         },
-        "scope": "both",
-        "capture": true,
-        "selfRecorded": false
+        "Scope": "Both",
+        "Capture": true,
+        "SelfRecorded": false
       }
     },
     {
-      "name": "Write",
-      "description": "External fixture description",
-      "inputSchema": {
+      "Name": "Write",
+      "Description": "External fixture description",
+      "InputSchema": {
         "type": "object"
       },
-      "outputSchema": {},
-      "sideEffect": "idempotent",
-      "implementationDigest": "fixture-Write",
-      "attributes": {
-        "displayKey": "Write",
-        "approval": {
-          "kind": "effect"
+      "OutputSchema": {},
+      "SideEffect": "Idempotent",
+      "ImplementationDigest": "fixture-Write",
+      "Attributes": {
+        "DisplayKey": "Write",
+        "Approval": {
+          "Kind": "Effect"
         },
-        "scope": "both",
-        "capture": true,
-        "selfRecorded": false
+        "Scope": "Both",
+        "Capture": true,
+        "SelfRecorded": false
       }
     }
   ],
-  "agentDefinitions": {
+  "AgentDefinitions": {
     "research": {
-      "definition": {
-        "id": "researcher",
-        "revision": 1,
-        "modelBinding": {
-          "id": "model",
-          "revision": 1
+      "Definition": {
+        "Id": "researcher",
+        "Revision": 1,
+        "ModelBinding": {
+          "Id": "model",
+          "Revision": 1
         },
-        "prompt": {
-          "mode": "none"
+        "Prompt": {
+          "Mode": "None"
         },
-        "tools": [
+        "Tools": [
           "Read"
         ],
-        "delegates": [],
-        "budget": {
-          "maxTurns": 8,
-          "maxOutputTokens": 8192,
-          "timeoutSeconds": 300,
-          "maxTokensPerTurn": 2048
+        "Delegates": [],
+        "Budget": {
+          "MaxTurns": 8,
+          "MaxOutputTokens": 8192,
+          "TimeoutSeconds": 300,
+          "MaxTokensPerTurn": 2048
         }
       },
-      "model": {
-        "binding": {
-          "id": "model",
-          "revision": 1,
-          "instance": {
-            "id": "local",
-            "revision": 1
+      "Model": {
+        "Binding": {
+          "Id": "model",
+          "Revision": 1,
+          "Instance": {
+            "Id": "local",
+            "Revision": 1
           },
-          "providerModel": "fixture-model",
-          "contextTokens": 32768,
-          "maxOutputTokens": 2048,
-          "capabilities": [
-            "chat"
+          "ProviderModel": "fixture-model",
+          "ContextTokens": 32768,
+          "MaxOutputTokens": 2048,
+          "Capabilities": [
+            "Chat"
           ],
-          "parameters": {},
-          "recipe": {
-            "version": "1",
-            "profile": "agent"
+          "Parameters": {},
+          "Recipe": {
+            "Version": "1",
+            "Profile": "Agent"
           }
         },
-        "instance": {
-          "id": "local",
-          "revision": 1,
-          "driver": "vLLM",
-          "endpoint": "http://127.0.0.1:1",
-          "resourceGroup": "fixture",
-          "maxConcurrency": 1,
-          "parameters": {
-            "contextMeter": "utf8Estimate"
+        "Instance": {
+          "Id": "local",
+          "Revision": 1,
+          "Driver": "vLLM",
+          "Endpoint": "http://127.0.0.1:1",
+          "ResourceGroup": "fixture",
+          "MaxConcurrency": 1,
+          "Parameters": {
+            "ContextMeter": "Utf8Estimate"
           }
         }
       }

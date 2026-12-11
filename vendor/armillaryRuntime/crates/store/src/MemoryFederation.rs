@@ -3,67 +3,67 @@
 use super::*;
 use ArmillaryCore::MemoryFederation as federation;
 
-const MAX_GRANTS: i64 = 128;
-const MAX_PACKETS: i64 = 4096;
-const MAX_METADATA_BYTES: i64 = 64 * 1024 * 1024;
+const MaxGrants: i64 = 128;
+const MaxPackets: i64 = 4096;
+const MaxMetadataBytes: i64 = 64 * 1024 * 1024;
 
-fn conflict(message: &str) -> Fault {
-    Fault::new("memory.grantConflict", message)
+fn Conflict(Message: &str) -> Fault {
+    Fault::New("Memory.GrantConflict", Message)
 }
-async fn signingKey(transaction: &mut Transaction<'_, Sqlite>, authority: &str) -> Result<Vec<u8>> {
-    if let Some(row) =
+async fn SigningKey(Transaction: &mut Transaction<'_, Sqlite>, Authority: &str) -> Result<Vec<u8>> {
+    if let Some(Row) =
         sqlx::query("SELECT Authority,Key FROM MemorySigningIdentity WHERE Singleton=1")
-            .fetch_optional(&mut **transaction)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
     {
-        if row.get::<&str, _>("Authority") != authority {
-            return Err(Fault::new(
-                "memory.signingKey",
+        if Row.get::<&str, _>("Authority") != Authority {
+            return Err(Fault::New(
+                "Memory.SigningKey",
                 "Signing identity belongs to another Host",
             ));
         }
-        return Ok(row.get("Key"));
+        return Ok(Row.get("Key"));
     }
-    let key = federation::generateKey()?;
+    let Key = federation::GenerateKey()?;
     sqlx::query("INSERT INTO MemorySigningIdentity(Singleton,Authority,Key) VALUES(1,?,?)")
-        .bind(authority)
-        .bind(&key)
-        .execute(&mut **transaction)
+        .bind(Authority)
+        .bind(&Key)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    Ok(key)
+        .map_err(Database)?;
+    Ok(Key)
 }
-fn view(row: &SqliteRow) -> Result<MemoryFederationGrantView> {
-    let mut view: MemoryFederationGrantView = decode(row.get("Body"))?;
-    view.state = row.get("State");
-    view.revision = row.get::<i64, _>("Revision") as u64;
-    view.latestSequence = row.get::<i64, _>("LatestSequence") as u64;
-    view.runId = row.get("RunId");
-    Ok(view)
+fn View(Row: &SqliteRow) -> Result<MemoryFederationGrantView> {
+    let mut View: MemoryFederationGrantView = Decode(Row.get("Body"))?;
+    View.State = Row.get("State");
+    View.Revision = Row.get::<i64, _>("Revision") as u64;
+    View.LatestSequence = Row.get::<i64, _>("LatestSequence") as u64;
+    View.RunId = Row.get("RunId");
+    Ok(View)
 }
-async fn grantRow(
-    transaction: &mut Transaction<'_, Sqlite>,
-    archive: &MemoryArchiveDefinition,
-    workspace: &str,
-    id: &str,
+async fn GrantRow(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Archive: &MemoryArchiveDefinition,
+    Workspace: &str,
+    Id: &str,
 ) -> Result<SqliteRow> {
     sqlx::query("SELECT * FROM MemoryFederationGrants WHERE Id=? AND Authority=? AND SpaceId=? AND WorkspaceId=?")
-        .bind(id).bind(&archive.identity.authority).bind(&archive.identity.spaceId).bind(workspace).fetch_optional(&mut **transaction).await.map_err(database)?
-        .ok_or_else(||Fault::new("memory.grantNotFound","Grant is outside this archive and workspace"))
+        .bind(Id).bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).bind(Workspace).fetch_optional(&mut **Transaction).await.map_err(Database)?
+        .ok_or_else(||Fault::New("Memory.GrantNotFound","Grant is outside this archive and workspace"))
 }
-async fn checkPacketQuota(
-    transaction: &mut Transaction<'_, Sqlite>,
-    archive: &MemoryArchiveDefinition,
-    bytes: usize,
+async fn CheckPacketQuota(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Archive: &MemoryArchiveDefinition,
+    Bytes: usize,
 ) -> Result<()> {
-    let row=sqlx::query("SELECT count(*) AS Count,coalesce(sum(length(CAST(p.Body AS BLOB))),0) AS Bytes FROM MemoryFederationPackets p JOIN MemoryFederationGrants g ON g.Id=p.GrantId WHERE g.Authority=? AND g.SpaceId=?")
-        .bind(&archive.identity.authority).bind(&archive.identity.spaceId).fetch_one(&mut **transaction).await.map_err(database)?;
-    if row.get::<i64, _>("Count") >= MAX_PACKETS
-        || row.get::<i64, _>("Bytes").saturating_add(bytes as i64) > MAX_METADATA_BYTES
+    let Row=sqlx::query("SELECT count(*) AS Count,coalesce(sum(length(CAST(p.Body AS BLOB))),0) AS Bytes FROM MemoryFederationPackets p JOIN MemoryFederationGrants g ON g.Id=p.GrantId WHERE g.Authority=? AND g.SpaceId=?")
+        .bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).fetch_one(&mut **Transaction).await.map_err(Database)?;
+    if Row.get::<i64, _>("Count") >= MaxPackets
+        || Row.get::<i64, _>("Bytes").saturating_add(Bytes as i64) > MaxMetadataBytes
     {
-        return Err(Fault::new(
-            "memory.quota",
+        return Err(Fault::New(
+            "Memory.Quota",
             "Federation receipt/metadata quota exceeded",
         ));
     }
@@ -71,672 +71,672 @@ async fn checkPacketQuota(
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 struct ExportManifest {
-    header: MemoryTransferPayload,
-    versions: Vec<MemorySourceVersion>,
+    Header: MemoryTransferPayload,
+    Versions: Vec<MemorySourceVersion>,
 }
-async fn hydrate(
-    transaction: &mut Transaction<'_, Sqlite>,
-    archive: &MemoryArchiveDefinition,
-    workspace: &str,
-    plan: ExportManifest,
+async fn Hydrate(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Archive: &MemoryArchiveDefinition,
+    Workspace: &str,
+    Plan: ExportManifest,
 ) -> Result<MemoryTransferPayload> {
-    let mut payload = plan.header;
-    for version in plan.versions {
-        let head =
-            MemoryArchive::head(transaction, &archive.identity, &version.source.sourceId).await?;
-        if head.as_ref() != Some(&version) {
-            return Err(Fault::new(
-                "memory.exportChanged",
+    let mut Payload = Plan.Header;
+    for Version in Plan.Versions {
+        let Head =
+            MemoryArchive::Head(Transaction, &Archive.Identity, &Version.Source.SourceId).await?;
+        if Head.as_ref() != Some(&Version) {
+            return Err(Fault::New(
+                "Memory.ExportChanged",
                 "Exported original changed; submit a new refresh operation",
             ));
         }
-        payload
-            .records
-            .push(if version.state == MemorySourceState::Deleted {
+        Payload
+            .Records
+            .push(if Version.State == MemorySourceState::Deleted {
                 MemoryTransferRecord::Deleted(MemoryDeletedTransferRecord {
-                    kind: "deleted".into(),
-                    source: version.source,
+                    Kind: "Deleted".into(),
+                    Source: Version.Source,
                 })
             } else {
-                let document = MemoryArchive::readTransaction(
-                    transaction,
-                    archive,
-                    workspace,
-                    &version.source,
+                let Document = MemoryArchive::ReadTransaction(
+                    Transaction,
+                    Archive,
+                    Workspace,
+                    &Version.Source,
                 )
                 .await?
                 .ok_or_else(|| {
-                    Fault::new(
-                        "memory.exportChanged",
+                    Fault::New(
+                        "Memory.ExportChanged",
                         "Exported original is no longer readable",
                     )
                 })?;
                 MemoryTransferRecord::Active(MemoryActiveTransferRecord {
-                    kind: "active".into(),
-                    document,
+                    Kind: "Active".into(),
+                    Document,
                 })
             });
     }
-    Ok(payload)
+    Ok(Payload)
 }
 
 impl Store {
-    pub async fn memoryFederationIdentity(
+    pub async fn MemoryFederationIdentity(
         &self,
-        authority: &str,
+        Authority: &str,
     ) -> Result<MemoryFederationIdentity> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let result =
-            federation::identity(authority, &signingKey(&mut transaction, authority).await?)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(result)
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Result =
+            federation::Identity(Authority, &SigningKey(&mut Transaction, Authority).await?)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Result)
     }
-    pub async fn createMemoryGrant(
+    pub async fn CreateMemoryGrant(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        request: &MemoryFederationGrantRequest,
-        now: u64,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        Request: &MemoryFederationGrantRequest,
+        Now: u64,
     ) -> Result<MemoryFederationGrantView> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        MemoryArchive::authorizeCurrent(&mut transaction, archive, workspace).await?;
-        let local = federation::identity(
-            &archive.identity.authority,
-            &signingKey(&mut transaction, &archive.identity.authority).await?,
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        MemoryArchive::AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
+        let Local = federation::Identity(
+            &Archive.Identity.Authority,
+            &SigningKey(&mut Transaction, &Archive.Identity.Authority).await?,
         )?;
-        federation::validateGrant(archive, &local, request, now)?;
-        let hash = ArmillaryCore::StableJson::digest(&json!([archive, workspace, request]));
-        let old=sqlx::query("SELECT * FROM MemoryFederationGrants WHERE Authority=? AND SpaceId=? AND WorkspaceId=? AND OperationId=?")
-            .bind(&archive.identity.authority).bind(&archive.identity.spaceId).bind(workspace).bind(&request.operationId).fetch_optional(&mut **transaction).await.map_err(database)?;
-        if let Some(old) = old {
-            if old.get::<String, _>("RequestHash") != hash {
-                return Err(conflict("Grant operation was used with another definition"));
+        federation::ValidateGrant(Archive, &Local, Request, Now)?;
+        let Hash = ArmillaryCore::StableJson::Digest(&json!([Archive, Workspace, Request]));
+        let Old=sqlx::query("SELECT * FROM MemoryFederationGrants WHERE Authority=? AND SpaceId=? AND WorkspaceId=? AND OperationId=?")
+            .bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).bind(Workspace).bind(&Request.OperationId).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+        if let Some(Old) = Old {
+            if Old.get::<String, _>("RequestHash") != Hash {
+                return Err(Conflict("Grant operation was used with another definition"));
             }
-            return view(&old);
+            return View(&Old);
         }
-        let count: i64 = sqlx::query_scalar(
+        let Count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM MemoryFederationGrants WHERE Authority=? AND SpaceId=?",
         )
-        .bind(&archive.identity.authority)
-        .bind(&archive.identity.spaceId)
-        .fetch_one(&mut **transaction)
+        .bind(&Archive.Identity.Authority)
+        .bind(&Archive.Identity.SpaceId)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if count >= MAX_GRANTS {
-            return Err(Fault::new(
-                "memory.quota",
+        .map_err(Database)?;
+        if Count >= MaxGrants {
+            return Err(Fault::New(
+                "Memory.Quota",
                 "Archive federation grant limit reached",
             ));
         }
-        let session = if request.kind == "receive" && request.mode == "transient" {
-            request.sessionId.as_deref()
+        let Session = if Request.Kind == "Receive" && Request.Mode == "Transient" {
+            Request.SessionId.as_deref()
         } else {
             None
         };
-        if let Some(session) = session {
-            let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Sessions s WHERE Id=? AND WorkspaceId=? AND State='active' AND NOT EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=s.Id AND r.IdemKey=?))")
-                .bind(session).bind(workspace).bind(&request.submissionKey).fetch_one(&mut **transaction).await.map_err(database)?;
-            if !live {
-                return Err(Fault::new(
-                    "memory.contributionScope",
+        if let Some(Session) = Session {
+            let Live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Sessions s WHERE Id=? AND WorkspaceId=? AND State='Active' AND NOT EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=s.Id AND r.IdemKey=?))")
+                .bind(Session).bind(Workspace).bind(&Request.SubmissionKey).fetch_one(&mut **Transaction).await.map_err(Database)?;
+            if !Live {
+                return Err(Fault::New(
+                    "Memory.ContributionScope",
                     "Transient grant needs an active owned Session and unused submission key",
                 ));
             }
         }
-        if request.kind == "export" {
-            for source in &request.sourceIds {
-                if MemoryArchive::head(&mut transaction, &archive.identity, source)
+        if Request.Kind == "Export" {
+            for Source in &Request.SourceIds {
+                if MemoryArchive::Head(&mut Transaction, &Archive.Identity, Source)
                     .await?
                     .is_none()
                 {
-                    return Err(Fault::new(
-                        "memory.sourceMissing",
+                    return Err(Fault::New(
+                        "Memory.SourceMissing",
                         "Export grant names an unknown original source",
                     ));
                 }
             }
         }
-        let result = MemoryFederationGrantView {
-            id: id(),
-            revision: 1,
-            archive: VersionRef {
-                id: archive.id.clone(),
-                revision: archive.revision,
+        let Result = MemoryFederationGrantView {
+            Id: Id(),
+            Revision: 1,
+            Archive: VersionRef {
+                Id: Archive.Id.clone(),
+                Revision: Archive.Revision,
             },
-            workspaceId: workspace.into(),
-            definition: request.clone(),
-            state: "active".into(),
-            latestSequence: 0,
-            latestReceipt: None,
-            runId: None,
+            WorkspaceId: Workspace.into(),
+            Definition: Request.clone(),
+            State: "Active".into(),
+            LatestSequence: 0,
+            LatestReceipt: None,
+            RunId: None,
         };
-        sqlx::query("INSERT INTO MemoryFederationGrants(Id,Authority,SpaceId,WorkspaceId,Archive,OperationId,RequestHash,Body,Kind,Mode,State,SessionId,SubmissionKey) VALUES(?,?,?,?,?,?,?,?,?,?,'active',?,?)")
-            .bind(&result.id).bind(&archive.identity.authority).bind(&archive.identity.spaceId).bind(workspace).bind(encode(archive)?).bind(&request.operationId).bind(hash).bind(encode(&result)?).bind(&request.kind).bind(&request.mode).bind(session).bind(session.and(request.submissionKey.as_deref())).execute(&mut **transaction).await.map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(result)
+        sqlx::query("INSERT INTO MemoryFederationGrants(Id,Authority,SpaceId,WorkspaceId,Archive,OperationId,RequestHash,Body,Kind,Mode,State,SessionId,SubmissionKey) VALUES(?,?,?,?,?,?,?,?,?,?,'Active',?,?)")
+            .bind(&Result.Id).bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).bind(Workspace).bind(Encode(Archive)?).bind(&Request.OperationId).bind(Hash).bind(Encode(&Result)?).bind(&Request.Kind).bind(&Request.Mode).bind(Session).bind(Session.and(Request.SubmissionKey.as_deref())).execute(&mut **Transaction).await.map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Result)
     }
-    pub async fn memoryGrant(
+    pub async fn MemoryGrant(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        id: &str,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        Id: &str,
     ) -> Result<MemoryFederationGrantView> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        MemoryArchive::authorizeCurrent(&mut transaction, archive, workspace).await?;
-        view(&grantRow(&mut transaction, archive, workspace, id).await?)
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        MemoryArchive::AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
+        View(&GrantRow(&mut Transaction, Archive, Workspace, Id).await?)
     }
-    pub async fn memoryGrants(
+    pub async fn MemoryGrants(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
     ) -> Result<MemoryFederationGrantList> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        MemoryArchive::authorizeCurrent(&mut transaction, archive, workspace).await?;
-        let rows=sqlx::query("SELECT * FROM MemoryFederationGrants WHERE Authority=? AND SpaceId=? AND WorkspaceId=? ORDER BY rowid DESC LIMIT ?")
-            .bind(&archive.identity.authority).bind(&archive.identity.spaceId).bind(workspace).bind(crate::Limits::HISTORY_PAGE as i64 + 1).fetch_all(&mut *transaction).await.map_err(database)?;
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        MemoryArchive::AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
+        let Rows=sqlx::query("SELECT * FROM MemoryFederationGrants WHERE Authority=? AND SpaceId=? AND WorkspaceId=? ORDER BY rowid DESC LIMIT ?")
+            .bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).bind(Workspace).bind(crate::Limits::HistoryPage as i64 + 1).fetch_all(&mut *Transaction).await.map_err(Database)?;
         Ok(MemoryFederationGrantList {
-            space: archive.identity.clone(),
-            items: rows
+            Space: Archive.Identity.clone(),
+            Items: Rows
                 .iter()
-                .take(crate::Limits::HISTORY_PAGE)
-                .map(view)
+                .take(crate::Limits::HistoryPage)
+                .map(View)
                 .collect::<Result<_>>()?,
-            truncated: rows.len() > crate::Limits::HISTORY_PAGE,
+            Truncated: Rows.len() > crate::Limits::HistoryPage,
         })
     }
-    pub async fn exportMemoryPacket(
+    pub async fn ExportMemoryPacket(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        grantId: &str,
-        operation: &str,
-        now: u64,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        GrantId: &str,
+        Operation: &str,
+        Now: u64,
     ) -> Result<MemorySignedTransfer> {
-        ValidateDocument("MemoryExportOperation",&json!({"archive":{"id":archive.id,"revision":archive.revision},"workspaceId":workspace,"grantId":grantId,"operationId":operation})).map_err(|_|conflict("Invalid export operation"))?;
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = grantRow(&mut transaction, archive, workspace, grantId).await?;
-        let mut grant = view(&row)?;
-        if grant.definition.kind != "export" {
-            return Err(conflict("A receiving grant cannot export originals"));
+        ValidateDocument("MemoryExportOperation",&json!({"Archive":{"Id":Archive.Id,"Revision":Archive.Revision},"WorkspaceId":Workspace,"GrantId":GrantId,"OperationId":Operation})).map_err(|_|Conflict("Invalid export operation"))?;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = GrantRow(&mut Transaction, Archive, Workspace, GrantId).await?;
+        let mut Grant = View(&Row)?;
+        if Grant.Definition.Kind != "Export" {
+            return Err(Conflict("A receiving grant cannot export originals"));
         }
-        let authorization =
-            MemoryArchive::authorizeCurrent(&mut transaction, archive, workspace).await;
+        let Authorization =
+            MemoryArchive::AuthorizeCurrent(&mut Transaction, Archive, Workspace).await;
         // Only an explicit revocation or the loss of workspace access withdraws
         // a grant. Expiry depends on the clock, so it refuses this export and
         // leaves the grant and its packet sequence untouched.
-        let revoked = grant.state == "revoked"
-            || matches!(&authorization,Err(error) if error.code=="memory.workspace");
-        if !revoked {
-            authorization?;
-            if grant.definition.expiresAtUnixMs <= now {
-                return Err(Fault::new(
-                    "memory.grantExpired",
+        let Revoked = Grant.State == "Revoked"
+            || matches!(&Authorization,Err(Error) if Error.Code=="Memory.Workspace");
+        if !Revoked {
+            Authorization?;
+            if Grant.Definition.ExpiresAtUnixMs <= Now {
+                return Err(Fault::New(
+                    "Memory.GrantExpired",
                     "Export grant expired; no further packets are issued",
                 ));
             }
         }
-        let existing = if revoked {
-            sqlx::query("SELECT Body,PacketDigest FROM MemoryFederationPackets WHERE GrantId=? AND json_extract(Body,'$.header.state')='revoked' ORDER BY Sequence DESC LIMIT 1").bind(grantId).fetch_optional(&mut **transaction).await.map_err(database)?
+        let Existing = if Revoked {
+            sqlx::query("SELECT Body,PacketDigest FROM MemoryFederationPackets WHERE GrantId=? AND json_extract(Body,'$.Header.State')='Revoked' ORDER BY Sequence DESC LIMIT 1").bind(GrantId).fetch_optional(&mut **Transaction).await.map_err(Database)?
         } else {
             None
         };
-        let existing = match existing { Some(row)=>Some(row), None=>sqlx::query("SELECT Body,PacketDigest FROM MemoryFederationPackets WHERE GrantId=? AND OperationId=?").bind(grantId).bind(operation).fetch_optional(&mut **transaction).await.map_err(database)? };
-        if let Some(row) = existing {
-            let plan: ExportManifest = decode(row.get("Body"))?;
-            if revoked && plan.header.state != "revoked" {
-                return Err(Fault::new(
-                    "memory.exportChanged",
+        let Existing = match Existing { Some(Row)=>Some(Row), None=>sqlx::query("SELECT Body,PacketDigest FROM MemoryFederationPackets WHERE GrantId=? AND OperationId=?").bind(GrantId).bind(Operation).fetch_optional(&mut **Transaction).await.map_err(Database)? };
+        if let Some(Row) = Existing {
+            let Plan: ExportManifest = Decode(Row.get("Body"))?;
+            if Revoked && Plan.Header.State != "Revoked" {
+                return Err(Fault::New(
+                    "Memory.ExportChanged",
                     "Export grant was revoked; submit a new withdrawal operation",
                 ));
             }
-            if plan.header.state == "active" && plan.header.expiresAtUnixMs <= now {
-                return Err(Fault::new(
-                    "memory.grantExpired",
+            if Plan.Header.State == "Active" && Plan.Header.ExpiresAtUnixMs <= Now {
+                return Err(Fault::New(
+                    "Memory.GrantExpired",
                     "Export packet expired; submit a new refresh operation",
                 ));
             }
-            let payload = hydrate(&mut transaction, archive, workspace, plan).await?;
-            let packet = federation::sign(
-                &archive.identity.authority,
-                &signingKey(&mut transaction, &archive.identity.authority).await?,
-                payload,
+            let Payload = Hydrate(&mut Transaction, Archive, Workspace, Plan).await?;
+            let Packet = federation::Sign(
+                &Archive.Identity.Authority,
+                &SigningKey(&mut Transaction, &Archive.Identity.Authority).await?,
+                Payload,
             )?;
-            if ArmillaryCore::StableJson::digest(&json!(packet))
-                != row.get::<String, _>("PacketDigest")
+            if ArmillaryCore::StableJson::Digest(&json!(Packet))
+                != Row.get::<String, _>("PacketDigest")
             {
-                return Err(conflict(
+                return Err(Conflict(
                     "Export manifest does not reproduce its signed packet",
                 ));
             }
-            return Ok(packet);
+            return Ok(Packet);
         }
-        grant.latestSequence = grant
-            .latestSequence
+        Grant.LatestSequence = Grant
+            .LatestSequence
             .checked_add(1)
-            .filter(|next| *next <= ArmillaryCore::Limits::EXACT_INTEGER)
-            .ok_or_else(|| conflict("Export sequence exhausted"))?;
-        let expires = now.saturating_add(grant.definition.leaseSeconds * 1000);
-        let mut plan = ExportManifest {
-            header: MemoryTransferPayload {
-                version: "1".into(),
-                exportId: grant.id.clone(),
-                grantId: grant
-                    .definition
-                    .destinationGrantId
+            .filter(|Next| *Next <= ArmillaryCore::Limits::ExactInteger)
+            .ok_or_else(|| Conflict("Export sequence exhausted"))?;
+        let Expires = Now.saturating_add(Grant.Definition.LeaseSeconds * 1000);
+        let mut Plan = ExportManifest {
+            Header: MemoryTransferPayload {
+                Version: "1".into(),
+                ExportId: Grant.Id.clone(),
+                GrantId: Grant
+                    .Definition
+                    .DestinationGrantId
                     .clone()
                     .expect("validated export"),
-                sourceSpace: grant.definition.sourceSpace.clone(),
-                destinationSpace: grant.definition.destinationSpace.clone(),
-                mode: grant.definition.mode.clone(),
-                sessionId: grant.definition.sessionId.clone(),
-                submissionKey: grant.definition.submissionKey.clone(),
-                disconnect: grant.definition.disconnect.clone(),
-                sequence: grant.latestSequence,
-                issuedAtUnixMs: now,
-                expiresAtUnixMs: if revoked {
-                    expires
+                SourceSpace: Grant.Definition.SourceSpace.clone(),
+                DestinationSpace: Grant.Definition.DestinationSpace.clone(),
+                Mode: Grant.Definition.Mode.clone(),
+                SessionId: Grant.Definition.SessionId.clone(),
+                SubmissionKey: Grant.Definition.SubmissionKey.clone(),
+                Disconnect: Grant.Definition.Disconnect.clone(),
+                Sequence: Grant.LatestSequence,
+                IssuedAtUnixMs: Now,
+                ExpiresAtUnixMs: if Revoked {
+                    Expires
                 } else {
-                    expires.min(grant.definition.expiresAtUnixMs)
+                    Expires.min(Grant.Definition.ExpiresAtUnixMs)
                 },
-                state: if revoked { "revoked" } else { "active" }.into(),
-                records: vec![],
+                State: if Revoked { "Revoked" } else { "Active" }.into(),
+                Records: vec![],
             },
-            versions: vec![],
+            Versions: vec![],
         };
-        if !revoked {
-            for source in &grant.definition.sourceIds {
-                plan.versions.push(
-                    MemoryArchive::head(&mut transaction, &archive.identity, source)
+        if !Revoked {
+            for Source in &Grant.Definition.SourceIds {
+                Plan.Versions.push(
+                    MemoryArchive::Head(&mut Transaction, &Archive.Identity, Source)
                         .await?
-                        .ok_or_else(|| conflict("Granted source metadata disappeared"))?,
+                        .ok_or_else(|| Conflict("Granted source metadata disappeared"))?,
                 );
             }
         }
-        if plan
-            .versions
+        if Plan
+            .Versions
             .iter()
-            .try_fold(0u64, |total, record| total.checked_add(record.bytes))
-            .is_none_or(|bytes| bytes > grant.definition.maxBytes)
+            .try_fold(0u64, |Total, Record| Total.checked_add(Record.Bytes))
+            .is_none_or(|Bytes| Bytes > Grant.Definition.MaxBytes)
         {
-            return Err(Fault::new(
-                "memory.quota",
+            return Err(Fault::New(
+                "Memory.Quota",
                 "Granted sources exceed export byte limit",
             ));
         }
-        let manifest = encode(&plan)?;
-        if !revoked {
-            checkPacketQuota(&mut transaction, archive, manifest.len()).await?;
+        let Manifest = Encode(&Plan)?;
+        if !Revoked {
+            CheckPacketQuota(&mut Transaction, Archive, Manifest.len()).await?;
         }
-        let payload = hydrate(&mut transaction, archive, workspace, plan).await?;
-        let bytes: usize = payload
-            .records
+        let Payload = Hydrate(&mut Transaction, Archive, Workspace, Plan).await?;
+        let Bytes: usize = Payload
+            .Records
             .iter()
-            .map(|record| match record {
-                MemoryTransferRecord::Active(record) => record.document.content.len(),
+            .map(|Record| match Record {
+                MemoryTransferRecord::Active(Record) => Record.Document.Content.len(),
                 _ => 0,
             })
             .sum();
-        if bytes as u64 > grant.definition.maxBytes {
-            return Err(Fault::new(
-                "memory.quota",
+        if Bytes as u64 > Grant.Definition.MaxBytes {
+            return Err(Fault::New(
+                "Memory.Quota",
                 "Granted sources exceed export byte limit",
             ));
         }
-        let packet = federation::sign(
-            &archive.identity.authority,
-            &signingKey(&mut transaction, &archive.identity.authority).await?,
-            payload,
+        let Packet = federation::Sign(
+            &Archive.Identity.Authority,
+            &SigningKey(&mut Transaction, &Archive.Identity.Authority).await?,
+            Payload,
         )?;
         sqlx::query("INSERT INTO MemoryFederationPackets(GrantId,Sequence,OperationId,PacketDigest,Body) VALUES(?,?,?,?,?)")
-            .bind(grantId).bind(grant.latestSequence as i64).bind(operation).bind(ArmillaryCore::StableJson::digest(&json!(packet))).bind(manifest).execute(&mut **transaction).await.map_err(database)?;
+            .bind(GrantId).bind(Grant.LatestSequence as i64).bind(Operation).bind(ArmillaryCore::StableJson::Digest(&json!(Packet))).bind(Manifest).execute(&mut **Transaction).await.map_err(Database)?;
         sqlx::query("UPDATE MemoryFederationGrants SET LatestSequence=?,State=?,Revision=Revision+1 WHERE Id=?")
-            .bind(grant.latestSequence as i64).bind(if revoked{"revoked"}else{"active"}).bind(grantId).execute(&mut **transaction).await.map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(packet)
+            .bind(Grant.LatestSequence as i64).bind(if Revoked{"Revoked"}else{"Active"}).bind(GrantId).execute(&mut **Transaction).await.map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Packet)
     }
 }
 
-pub(super) fn nowMs() -> u64 {
-    let now: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
-    now.timestamp_millis().max(0) as u64
+pub(super) fn NowMs() -> u64 {
+    let Now: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
+    Now.timestamp_millis().max(0) as u64
 }
 
 /// Imported archive bytes remain subject to their explicit disconnect policy.
 /// Administrative inventory metadata may still show the source and its receipt.
-pub(super) async fn sourceUsable(
-    transaction: &mut Transaction<'_, Sqlite>,
-    source: &MemorySourceRef,
+pub(super) async fn SourceUsable(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Source: &MemorySourceRef,
 ) -> Result<bool> {
-    let row=sqlx::query("SELECT g.*,m.Withdrawn FROM MemoryFederationSources m JOIN MemoryFederationGrants g ON g.Id=m.GrantId WHERE m.Authority=? AND m.SpaceId=? AND m.SourceId=?")
-        .bind(&source.space.authority).bind(&source.space.spaceId).bind(&source.sourceId).fetch_optional(&mut **transaction).await.map_err(database)?;
-    let Some(row) = row else {
+    let Row=sqlx::query("SELECT g.*,m.Withdrawn FROM MemoryFederationSources m JOIN MemoryFederationGrants g ON g.Id=m.GrantId WHERE m.Authority=? AND m.SpaceId=? AND m.SourceId=?")
+        .bind(&Source.Space.Authority).bind(&Source.Space.SpaceId).bind(&Source.SourceId).fetch_optional(&mut **Transaction).await.map_err(Database)?;
+    let Some(Row) = Row else {
         return Ok(true);
     };
-    let grant = view(&row)?;
-    if row.get::<i64, _>("Withdrawn") != 0
-        || grant.state == "revoked"
-        || grant.state == "unavailable"
+    let Grant = View(&Row)?;
+    if Row.get::<i64, _>("Withdrawn") != 0
+        || Grant.State == "Revoked"
+        || Grant.State == "Unavailable"
     {
         return Ok(false);
     }
-    let archive: MemoryArchiveDefinition = decode(row.get("Archive"))?;
-    MemoryArchive::authorizeCurrent(transaction, &archive, &grant.workspaceId).await?;
-    let valid = grant.latestReceipt.as_ref().is_some_and(|receipt| {
-        receipt.state == "ready"
-            && (grant.definition.disconnect == "retain" || receipt.expiresAtUnixMs > nowMs())
+    let Archive: MemoryArchiveDefinition = Decode(Row.get("Archive"))?;
+    MemoryArchive::AuthorizeCurrent(Transaction, &Archive, &Grant.WorkspaceId).await?;
+    let Valid = Grant.LatestReceipt.as_ref().is_some_and(|Receipt| {
+        Receipt.State == "Ready"
+            && (Grant.Definition.Disconnect == "Retain" || Receipt.ExpiresAtUnixMs > NowMs())
     });
-    if !valid && grant.definition.disconnect == "error" {
-        return Err(Fault::new(
-            "memory.disconnected",
+    if !Valid && Grant.Definition.Disconnect == "Error" {
+        return Err(Fault::New(
+            "Memory.Disconnected",
             "Transferred source requires a current signed lease",
         ));
     }
-    Ok(valid)
+    Ok(Valid)
 }
 
-async fn saveGrant(
-    transaction: &mut Transaction<'_, Sqlite>,
-    grant: &mut MemoryFederationGrantView,
+async fn SaveGrant(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Grant: &mut MemoryFederationGrantView,
 ) -> Result<()> {
-    grant.revision = grant
-        .revision
+    Grant.Revision = Grant
+        .Revision
         .checked_add(1)
-        .filter(|next| *next <= ArmillaryCore::Limits::EXACT_INTEGER)
-        .ok_or_else(|| conflict("Grant revision exhausted"))?;
+        .filter(|Next| *Next <= ArmillaryCore::Limits::ExactInteger)
+        .ok_or_else(|| Conflict("Grant revision exhausted"))?;
     sqlx::query("UPDATE MemoryFederationGrants SET State=?,Revision=?,LatestSequence=?,Body=?,RunId=? WHERE Id=?")
-        .bind(&grant.state).bind(grant.revision as i64).bind(grant.latestSequence as i64).bind(encode(grant)?).bind(&grant.runId).bind(&grant.id).execute(&mut **transaction).await.map_err(database)?;
+        .bind(&Grant.State).bind(Grant.Revision as i64).bind(Grant.LatestSequence as i64).bind(Encode(Grant)?).bind(&Grant.RunId).bind(&Grant.Id).execute(&mut **Transaction).await.map_err(Database)?;
     Ok(())
 }
-async fn withdrawAll(
-    transaction: &mut Transaction<'_, Sqlite>,
-    archive: &MemoryArchiveDefinition,
-    grant: &MemoryFederationGrantView,
-    operation: &str,
+async fn WithdrawAll(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Archive: &MemoryArchiveDefinition,
+    Grant: &MemoryFederationGrantView,
+    Operation: &str,
 ) -> Result<Vec<MemoryTransferReceiptItem>> {
-    let rows = sqlx::query(
+    let Rows = sqlx::query(
         "SELECT Origin,SourceId FROM MemoryFederationSources WHERE GrantId=? ORDER BY OriginId",
     )
-    .bind(&grant.id)
-    .fetch_all(&mut **transaction)
+    .bind(&Grant.Id)
+    .fetch_all(&mut **Transaction)
     .await
-    .map_err(database)?;
-    let mut items = vec![];
-    for row in rows {
-        let origin: MemorySourceRef = decode(row.get("Origin"))?;
-        let sourceId: &str = row.get("SourceId");
-        let result = MemoryArchive::retractImportTransaction(
-            transaction,
-            archive,
-            &grant.workspaceId,
-            sourceId,
+    .map_err(Database)?;
+    let mut Items = vec![];
+    for Row in Rows {
+        let Origin: MemorySourceRef = Decode(Row.get("Origin"))?;
+        let SourceId: &str = Row.get("SourceId");
+        let Result = MemoryArchive::RetractImportTransaction(
+            Transaction,
+            Archive,
+            &Grant.WorkspaceId,
+            SourceId,
             &format!(
                 "transfer:{}",
-                ArmillaryCore::StableJson::digest(&json!([grant.id, operation, sourceId]))
+                ArmillaryCore::StableJson::Digest(&json!([Grant.Id, Operation, SourceId]))
             ),
         )
         .await?;
-        items.push(MemoryTransferReceiptItem {
-            origin,
-            source: result.map(|value| value.source),
-            state: "deleted".into(),
+        Items.push(MemoryTransferReceiptItem {
+            Origin,
+            Source: Result.map(|Value| Value.Source),
+            State: "Deleted".into(),
         });
     }
     sqlx::query("UPDATE MemoryFederationSources SET Withdrawn=1 WHERE GrantId=?")
-        .bind(&grant.id)
-        .execute(&mut **transaction)
+        .bind(&Grant.Id)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    Ok(items)
+        .map_err(Database)?;
+    Ok(Items)
 }
 impl Store {
     /// This deliberately permits revocation after current workspace access was
     /// removed. The exact original grant/workspace is still required, and the
     /// operation can only remove access and source bytes, never disclose them.
-    pub async fn revokeMemoryGrant(
+    pub async fn RevokeMemoryGrant(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        grantId: &str,
-        revision: u64,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        GrantId: &str,
+        Revision: u64,
     ) -> Result<MemoryFederationGrantView> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = grantRow(&mut transaction, archive, workspace, grantId).await?;
-        let mut grant = view(&row)?;
-        if grant.state == "revoked" && grant.revision == revision.saturating_add(1) {
-            return Ok(grant);
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = GrantRow(&mut Transaction, Archive, Workspace, GrantId).await?;
+        let mut Grant = View(&Row)?;
+        if Grant.State == "Revoked" && Grant.Revision == Revision.saturating_add(1) {
+            return Ok(Grant);
         }
-        if grant.revision != revision {
-            return Err(conflict("Grant changed before revocation"));
+        if Grant.Revision != Revision {
+            return Err(Conflict("Grant changed before revocation"));
         }
-        let pinned: MemoryArchiveDefinition = decode(row.get("Archive"))?;
-        if grant.definition.kind == "receive" {
-            let items = withdrawAll(&mut transaction, &pinned, &grant, "revoke").await?;
-            if let Some(receipt) = &mut grant.latestReceipt {
-                receipt.items = items;
+        let Pinned: MemoryArchiveDefinition = Decode(Row.get("Archive"))?;
+        if Grant.Definition.Kind == "Receive" {
+            let Items = WithdrawAll(&mut Transaction, &Pinned, &Grant, "revoke").await?;
+            if let Some(Receipt) = &mut Grant.LatestReceipt {
+                Receipt.Items = Items;
             }
         }
-        grant.state = "revoked".into();
-        if let Some(receipt) = &mut grant.latestReceipt {
-            receipt.state = "revoked".into();
+        Grant.State = "Revoked".into();
+        if let Some(Receipt) = &mut Grant.LatestReceipt {
+            Receipt.State = "Revoked".into();
         }
-        saveGrant(&mut transaction, &mut grant).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(grant)
+        SaveGrant(&mut Transaction, &mut Grant).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Grant)
     }
-    pub async fn receiveMemoryPacket(
+    pub async fn ReceiveMemoryPacket(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        packet: &MemorySignedTransfer,
-        now: u64,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        Packet: &MemorySignedTransfer,
+        Now: u64,
     ) -> Result<MemoryTransferReceipt> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = grantRow(
-            &mut transaction,
-            archive,
-            workspace,
-            &packet.payload.grantId,
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = GrantRow(
+            &mut Transaction,
+            Archive,
+            Workspace,
+            &Packet.Payload.GrantId,
         )
         .await?;
-        let mut grant = view(&row)?;
-        federation::validatePacket(packet, &grant, now)?;
-        let payload = &packet.payload;
+        let mut Grant = View(&Row)?;
+        federation::ValidatePacket(Packet, &Grant, Now)?;
+        let Payload = &Packet.Payload;
         // Active packets require live target ACL; withdrawals can remove old
         // copies after that ACL was revoked, using only the pinned grant scope.
-        if payload.state != "revoked" {
-            MemoryArchive::authorizeCurrent(&mut transaction, archive, workspace).await?;
-            if payload.mode == "transient" {
-                let state: Option<String> =
+        if Payload.State != "Revoked" {
+            MemoryArchive::AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
+            if Payload.Mode == "Transient" {
+                let State: Option<String> =
                     sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=? AND WorkspaceId=?")
-                        .bind(&payload.sessionId)
-                        .bind(workspace)
-                        .fetch_optional(&mut **transaction)
+                        .bind(&Payload.SessionId)
+                        .bind(Workspace)
+                        .fetch_optional(&mut **Transaction)
                         .await
-                        .map_err(database)?;
-                if !matches!(state.as_deref(), Some("active" | "paused" | "pausing")) {
-                    return Err(Fault::new(
-                        "memory.contributionScope",
+                        .map_err(Database)?;
+                if !matches!(State.as_deref(), Some("Active" | "Paused" | "Pausing")) {
+                    return Err(Fault::New(
+                        "Memory.ContributionScope",
                         "Contribution Session is closing or unavailable",
                     ));
                 }
             }
         }
-        let hash = ArmillaryCore::StableJson::digest(&json!(packet));
-        if payload.sequence <= grant.latestSequence {
-            if payload.sequence == grant.latestSequence
-                && let Some(saved) = &grant.latestReceipt
+        let Hash = ArmillaryCore::StableJson::Digest(&json!(Packet));
+        if Payload.Sequence <= Grant.LatestSequence {
+            if Payload.Sequence == Grant.LatestSequence
+                && let Some(Saved) = &Grant.LatestReceipt
             {
-                if saved.packetDigest != hash {
-                    return Err(conflict("Packet sequence has different signed bytes"));
+                if Saved.PacketDigest != Hash {
+                    return Err(Conflict("Packet sequence has different signed bytes"));
                 }
-                let mut receipt = saved.clone();
-                if matches!(grant.state.as_str(), "revoked" | "unavailable") {
-                    receipt.state = grant.state.clone();
+                let mut Receipt = Saved.clone();
+                if matches!(Grant.State.as_str(), "Revoked" | "Unavailable") {
+                    Receipt.State = Grant.State.clone();
                 }
-                return Ok(receipt);
+                return Ok(Receipt);
             }
-            return Err(Fault::new(
-                "memory.packetStale",
+            return Err(Fault::New(
+                "Memory.PacketStale",
                 "A newer packet is already accepted",
             ));
         }
-        if matches!(grant.state.as_str(), "revoked" | "unavailable") && payload.state != "revoked" {
-            return Err(Fault::new(
-                "memory.grantRevoked",
+        if matches!(Grant.State.as_str(), "Revoked" | "Unavailable") && Payload.State != "Revoked" {
+            return Err(Fault::New(
+                "Memory.GrantRevoked",
                 "Receiving grant no longer accepts source content",
             ));
         }
-        if grant
-            .latestReceipt
+        if Grant
+            .LatestReceipt
             .as_ref()
-            .is_some_and(|receipt| receipt.exportId != payload.exportId)
+            .is_some_and(|Receipt| Receipt.ExportId != Payload.ExportId)
         {
-            return Err(conflict(
+            return Err(Conflict(
                 "Receiving grant already belongs to another export",
             ));
         }
-        let evidenceDigest = federation::evidenceDigest(&payload.records);
-        let changedTransient = grant.definition.mode == "transient"
-            && ((payload
-                .records
+        let EvidenceDigest = federation::EvidenceDigest(&Payload.Records);
+        let ChangedTransient = Grant.Definition.Mode == "Transient"
+            && ((Payload
+                .Records
                 .iter()
-                .any(|record| matches!(record, MemoryTransferRecord::Deleted(_))))
-                || (grant.runId.is_some()
-                    && grant
-                        .latestReceipt
+                .any(|Record| matches!(Record, MemoryTransferRecord::Deleted(_))))
+                || (Grant.RunId.is_some()
+                    && Grant
+                        .LatestReceipt
                         .as_ref()
-                        .is_some_and(|receipt| receipt.evidenceDigest != evidenceDigest)));
-        let pinned: MemoryArchiveDefinition = decode(row.get("Archive"))?;
-        let mut receipt = MemoryTransferReceipt {
-            grantId: grant.id.clone(),
-            exportId: payload.exportId.clone(),
-            sequence: payload.sequence,
-            evidenceDigest,
-            packetDigest: hash.clone(),
-            state: if payload.state == "revoked" {
-                "revoked"
-            } else if changedTransient {
-                "unavailable"
+                        .is_some_and(|Receipt| Receipt.EvidenceDigest != EvidenceDigest)));
+        let Pinned: MemoryArchiveDefinition = Decode(Row.get("Archive"))?;
+        let mut Receipt = MemoryTransferReceipt {
+            GrantId: Grant.Id.clone(),
+            ExportId: Payload.ExportId.clone(),
+            Sequence: Payload.Sequence,
+            EvidenceDigest,
+            PacketDigest: Hash.clone(),
+            State: if Payload.State == "Revoked" {
+                "Revoked"
+            } else if ChangedTransient {
+                "Unavailable"
             } else {
-                "ready"
+                "Ready"
             }
             .into(),
-            mode: payload.mode.clone(),
-            expiresAtUnixMs: payload.expiresAtUnixMs,
-            items: vec![],
+            Mode: Payload.Mode.clone(),
+            ExpiresAtUnixMs: Payload.ExpiresAtUnixMs,
+            Items: vec![],
         };
-        if payload.state == "revoked" || changedTransient {
-            receipt.items = withdrawAll(
-                &mut transaction,
-                &pinned,
-                &grant,
-                &payload.sequence.to_string(),
+        if Payload.State == "Revoked" || ChangedTransient {
+            Receipt.Items = WithdrawAll(
+                &mut Transaction,
+                &Pinned,
+                &Grant,
+                &Payload.Sequence.to_string(),
             )
             .await?;
         } else {
-            for record in &payload.records {
-                receipt.items.push(
-                    receiveRecord(&mut transaction, &pinned, &grant, payload.sequence, record)
+            for Record in &Payload.Records {
+                Receipt.Items.push(
+                    ReceiveRecord(&mut Transaction, &Pinned, &Grant, Payload.Sequence, Record)
                         .await?,
                 );
             }
         }
-        let body = encode(&receipt)?;
+        let Body = Encode(&Receipt)?;
         // Terminal withdrawal updates the bounded grant row even when normal
         // receipt storage is full; no sequence of empty withdrawals grows disk.
-        if receipt.state == "ready" {
-            checkPacketQuota(&mut transaction, archive, body.len()).await?;
+        if Receipt.State == "Ready" {
+            CheckPacketQuota(&mut Transaction, Archive, Body.len()).await?;
             sqlx::query("INSERT INTO MemoryFederationPackets(GrantId,Sequence,PacketDigest,Body) VALUES(?,?,?,?)")
-                .bind(&grant.id).bind(payload.sequence as i64).bind(hash).bind(body).execute(&mut **transaction).await.map_err(database)?;
+                .bind(&Grant.Id).bind(Payload.Sequence as i64).bind(Hash).bind(Body).execute(&mut **Transaction).await.map_err(Database)?;
         }
-        grant.latestSequence = payload.sequence;
-        grant.state = receipt.state.clone();
-        grant.latestReceipt = Some(receipt.clone());
-        saveGrant(&mut transaction, &mut grant).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(receipt)
+        Grant.LatestSequence = Payload.Sequence;
+        Grant.State = Receipt.State.clone();
+        Grant.LatestReceipt = Some(Receipt.clone());
+        SaveGrant(&mut Transaction, &mut Grant).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Receipt)
     }
 }
-async fn receiveRecord(
-    transaction: &mut Transaction<'_, Sqlite>,
-    archive: &MemoryArchiveDefinition,
-    grant: &MemoryFederationGrantView,
-    sequence: u64,
-    record: &MemoryTransferRecord,
+async fn ReceiveRecord(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Archive: &MemoryArchiveDefinition,
+    Grant: &MemoryFederationGrantView,
+    Sequence: u64,
+    Record: &MemoryTransferRecord,
 ) -> Result<MemoryTransferReceiptItem> {
-    let origin = federation::recordSource(record);
-    let recordDigest = ArmillaryCore::StableJson::digest(&json!(record));
-    let sourceId = federation::destinationSourceId(&grant.id, origin);
-    let old = sqlx::query("SELECT * FROM MemoryFederationSources WHERE GrantId=? AND OriginId=?")
-        .bind(&grant.id)
-        .bind(&origin.sourceId)
-        .fetch_optional(&mut **transaction)
+    let Origin = federation::RecordSource(Record);
+    let RecordDigest = ArmillaryCore::StableJson::Digest(&json!(Record));
+    let SourceId = federation::DestinationSourceId(&Grant.Id, Origin);
+    let Old = sqlx::query("SELECT * FROM MemoryFederationSources WHERE GrantId=? AND OriginId=?")
+        .bind(&Grant.Id)
+        .bind(&Origin.SourceId)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?;
-    let mut withdrawn = false;
-    let mut same = false;
-    if let Some(old) = old {
-        let previous: MemorySourceRef = decode(old.get("Origin"))?;
-        if origin.revision < previous.revision || origin.epoch < previous.epoch {
-            return Err(Fault::new(
-                "memory.packetStale",
+        .map_err(Database)?;
+    let mut Withdrawn = false;
+    let mut Same = false;
+    if let Some(Old) = Old {
+        let Previous: MemorySourceRef = Decode(Old.get("Origin"))?;
+        if Origin.Revision < Previous.Revision || Origin.Epoch < Previous.Epoch {
+            return Err(Fault::New(
+                "Memory.PacketStale",
                 "Origin revision or epoch moved backwards",
             ));
         }
-        same = origin.revision == previous.revision;
-        if same && (origin != &previous || old.get::<String, _>("RecordDigest") != recordDigest) {
-            return Err(conflict("An immutable origin revision changed"));
+        Same = Origin.Revision == Previous.Revision;
+        if Same && (Origin != &Previous || Old.get::<String, _>("RecordDigest") != RecordDigest) {
+            return Err(Conflict("An immutable origin revision changed"));
         }
-        withdrawn = old.get::<i64, _>("Withdrawn") != 0;
+        Withdrawn = Old.get::<i64, _>("Withdrawn") != 0;
     }
-    withdrawn |= matches!(record, MemoryTransferRecord::Deleted(_));
+    Withdrawn |= matches!(Record, MemoryTransferRecord::Deleted(_));
     // Register the exact origin mapping before the shared withdrawal path.
     sqlx::query("INSERT INTO MemoryFederationSources(GrantId,OriginId,Origin,RecordDigest,Authority,SpaceId,SourceId,Withdrawn) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(GrantId,OriginId) DO UPDATE SET Origin=excluded.Origin,RecordDigest=excluded.RecordDigest,Withdrawn=excluded.Withdrawn")
-        .bind(&grant.id).bind(&origin.sourceId).bind(encode(origin)?).bind(recordDigest).bind(&archive.identity.authority).bind(&archive.identity.spaceId).bind(&sourceId).bind(withdrawn).execute(&mut **transaction).await.map_err(database)?;
-    let mut target = None;
-    let operation = format!(
+        .bind(&Grant.Id).bind(&Origin.SourceId).bind(Encode(Origin)?).bind(RecordDigest).bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).bind(&SourceId).bind(Withdrawn).execute(&mut **Transaction).await.map_err(Database)?;
+    let mut Target = None;
+    let Operation = format!(
         "transfer:{}",
-        ArmillaryCore::StableJson::digest(&json!([grant.id, sequence, origin]))
+        ArmillaryCore::StableJson::Digest(&json!([Grant.Id, Sequence, Origin]))
     );
-    if grant.definition.mode == "durable" {
-        let previous = MemoryArchive::head(transaction, &archive.identity, &sourceId).await?;
-        target = if withdrawn {
-            MemoryArchive::retractImportTransaction(
-                transaction,
-                archive,
-                &grant.workspaceId,
-                &sourceId,
-                &operation,
+    if Grant.Definition.Mode == "Durable" {
+        let Previous = MemoryArchive::Head(Transaction, &Archive.Identity, &SourceId).await?;
+        Target = if Withdrawn {
+            MemoryArchive::RetractImportTransaction(
+                Transaction,
+                Archive,
+                &Grant.WorkspaceId,
+                &SourceId,
+                &Operation,
             )
             .await?
-        } else if same {
-            previous
-        } else if let MemoryTransferRecord::Active(record) = record {
+        } else if Same {
+            Previous
+        } else if let MemoryTransferRecord::Active(Record) = Record {
             Some(
-                MemoryArchive::writeTransaction(
-                    transaction,
-                    archive,
-                    &grant.workspaceId,
+                MemoryArchive::WriteTransaction(
+                    Transaction,
+                    Archive,
+                    &Grant.WorkspaceId,
                     &MemorySourceWrite {
-                        operationId: operation,
-                        sourceId: sourceId.clone(),
-                        expectedRevision: previous
+                        OperationId: Operation,
+                        SourceId: SourceId.clone(),
+                        ExpectedRevision: Previous
                             .as_ref()
-                            .map_or(0, |value| value.source.revision),
-                        actor: MemorySourceActor::External,
-                        provenance: MemorySourceProvenance {
-                            web: record.document.version.provenance.web.clone(),
-                            kind: MemorySourceKind::Document,
-                            recordId: format!("transfer:{}", grant.id),
-                            origin: Some(origin.space.clone()),
-                            sessionId: None,
-                            runId: None,
-                            callId: None,
-                            blockIndex: None,
-                            execution: None,
+                            .map_or(0, |Value| Value.Source.Revision),
+                        Actor: MemorySourceActor::External,
+                        Provenance: MemorySourceProvenance {
+                            Web: Record.Document.Version.Provenance.Web.clone(),
+                            Kind: MemorySourceKind::Document,
+                            RecordId: format!("transfer:{}", Grant.Id),
+                            Origin: Some(Origin.Space.clone()),
+                            SessionId: None,
+                            RunId: None,
+                            CallId: None,
+                            BlockIndex: None,
+                            Execution: None,
                         },
-                        mediaType: record.document.version.mediaType.clone(),
-                        content: record.document.content.clone(),
+                        MediaType: Record.Document.Version.MediaType.clone(),
+                        Content: Record.Document.Content.clone(),
                     },
                 )
                 .await?,
@@ -746,16 +746,16 @@ async fn receiveRecord(
         };
     }
     Ok(MemoryTransferReceiptItem {
-        origin: origin.clone(),
-        source: target.as_ref().map(|value| value.source.clone()),
-        state: if withdrawn
-            || target
+        Origin: Origin.clone(),
+        Source: Target.as_ref().map(|Value| Value.Source.clone()),
+        State: if Withdrawn
+            || Target
                 .as_ref()
-                .is_some_and(|value| value.state == MemorySourceState::Deleted)
+                .is_some_and(|Value| Value.State == MemorySourceState::Deleted)
         {
-            "deleted"
+            "Deleted"
         } else {
-            "active"
+            "Active"
         }
         .into(),
     })
@@ -763,183 +763,183 @@ async fn receiveRecord(
 
 /// Metadata only: the Host owns transient original bytes, while this transaction
 /// owns admission and immutable Run bindings.
-pub(super) async fn attachContributions(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    key: &str,
-    run: &str,
-    request: &RunRequest,
-    snapshot: &mut SessionSnapshot,
+pub(super) async fn AttachContributions(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Key: &str,
+    Run: &str,
+    Request: &RunRequest,
+    Snapshot: &mut SessionSnapshot,
 ) -> Result<()> {
-    let rows = sqlx::query("SELECT g.* FROM MemoryFederationGrants g JOIN Sessions s ON s.Id=g.SessionId AND s.WorkspaceId=g.WorkspaceId WHERE g.SessionId=? AND g.SubmissionKey=? AND g.Kind='receive' AND g.Mode='transient' AND g.State!='revoked' ORDER BY g.Id LIMIT 9")
-        .bind(session).bind(key).fetch_all(&mut **transaction).await.map_err(database)?;
-    snapshot.sourceMemoryContributions = None;
-    if rows.is_empty() {
+    let Rows = sqlx::query("SELECT g.* FROM MemoryFederationGrants g JOIN Sessions s ON s.Id=g.SessionId AND s.WorkspaceId=g.WorkspaceId WHERE g.SessionId=? AND g.SubmissionKey=? AND g.Kind='Receive' AND g.Mode='Transient' AND g.State!='Revoked' ORDER BY g.Id LIMIT 9")
+        .bind(Session).bind(Key).fetch_all(&mut **Transaction).await.map_err(Database)?;
+    Snapshot.SourceMemoryContributions = None;
+    if Rows.is_empty() {
         return Ok(());
     }
-    if rows.len() > 8 {
-        return Err(Fault::new(
-            "memory.quota",
+    if Rows.len() > 8 {
+        return Err(Fault::New(
+            "Memory.Quota",
             "A Run can accept at most eight contribution grants",
         ));
     }
-    if request.workflow.is_some() || request.compaction.is_some() {
-        return Err(Fault::new(
-            "memory.contributionScope",
+    if Request.Workflow.is_some() || Request.Compaction.is_some() {
+        return Err(Fault::New(
+            "Memory.ContributionScope",
             "Transient contributions require a main conversational Run",
         ));
     }
-    ArmillaryCore::SourceContext::policy(snapshot)?;
-    let policy = snapshot
-        .recipe
-        .sourceMemory
+    ArmillaryCore::SourceContext::Policy(Snapshot)?;
+    let Policy = Snapshot
+        .Recipe
+        .SourceMemory
         .as_ref()
-        .and_then(|policy| policy.contributions.as_ref())
+        .and_then(|Policy| Policy.Contributions.as_ref())
         .ok_or_else(|| {
-            Fault::new(
-                "memory.contributionScope",
+            Fault::New(
+                "Memory.ContributionScope",
                 "Recipe does not authorize transient contributions",
             )
         })?;
-    let mut references = vec![];
-    let mut bytes = 0_u64;
-    let mut count = 0_u64;
-    for row in rows {
-        let mut grant = view(&row)?;
-        if grant.runId.is_some() {
-            return Err(conflict("Contribution already belongs to a Run"));
+    let mut References = vec![];
+    let mut Bytes = 0_u64;
+    let mut Count = 0_u64;
+    for Row in Rows {
+        let mut Grant = View(&Row)?;
+        if Grant.RunId.is_some() {
+            return Err(Conflict("Contribution already belongs to a Run"));
         }
-        if grant.definition.disconnect != policy.onUnavailable {
-            return Err(Fault::new(
-                "memory.contributionScope",
+        if Grant.Definition.Disconnect != Policy.OnUnavailable {
+            return Err(Fault::New(
+                "Memory.ContributionScope",
                 "Grant disconnect policy differs from the recipe",
             ));
         }
-        let archive: MemoryArchiveDefinition = decode(row.get("Archive"))?;
-        MemoryArchive::authorizeCurrent(transaction, &archive, &grant.workspaceId).await?;
-        let receipt = grant.latestReceipt.as_ref();
-        let ready = grant.state == "ready"
-            && receipt.is_some_and(|receipt| {
-                receipt.state == "ready" && receipt.expiresAtUnixMs > nowMs()
+        let Archive: MemoryArchiveDefinition = Decode(Row.get("Archive"))?;
+        MemoryArchive::AuthorizeCurrent(Transaction, &Archive, &Grant.WorkspaceId).await?;
+        let Receipt = Grant.LatestReceipt.as_ref();
+        let Ready = Grant.State == "Ready"
+            && Receipt.is_some_and(|Receipt| {
+                Receipt.State == "Ready" && Receipt.ExpiresAtUnixMs > NowMs()
             });
-        if !ready && policy.onUnavailable == "error" {
-            return Err(Fault::new(
-                "memory.contributionUnavailable",
+        if !Ready && Policy.OnUnavailable == "Error" {
+            return Err(Fault::New(
+                "Memory.ContributionUnavailable",
                 "Contribution is not ready at Run acceptance",
             ));
         }
-        if let Some(receipt) = receipt {
-            let sources: Vec<_> = receipt
-                .items
+        if let Some(Receipt) = Receipt {
+            let Sources: Vec<_> = Receipt
+                .Items
                 .iter()
-                .filter(|item| item.state == "active")
-                .map(|item| item.origin.clone())
+                .filter(|Item| Item.State == "Active")
+                .map(|Item| Item.Origin.clone())
                 .collect();
-            if !sources.is_empty() {
+            if !Sources.is_empty() {
                 // Reserve each bilateral grant's maximum: another packet cannot
                 // enlarge the accepted context through a concurrent refresh.
-                bytes += grant.definition.maxBytes;
-                count += sources.len() as u64;
-                references.push(MemoryContributionRef {
-                    grantId: grant.id.clone(),
-                    exportId: receipt.exportId.clone(),
-                    evidenceDigest: receipt.evidenceDigest.clone(),
-                    acceptedSequence: receipt.sequence,
-                    sources,
-                    disconnect: grant.definition.disconnect.clone(),
+                Bytes += Grant.Definition.MaxBytes;
+                Count += Sources.len() as u64;
+                References.push(MemoryContributionRef {
+                    GrantId: Grant.Id.clone(),
+                    ExportId: Receipt.ExportId.clone(),
+                    EvidenceDigest: Receipt.EvidenceDigest.clone(),
+                    AcceptedSequence: Receipt.Sequence,
+                    Sources,
+                    Disconnect: Grant.Definition.Disconnect.clone(),
                 });
             }
         }
-        grant.runId = Some(run.into());
-        saveGrant(transaction, &mut grant).await?;
+        Grant.RunId = Some(Run.into());
+        SaveGrant(Transaction, &mut Grant).await?;
     }
-    if bytes > policy.maxBytes || count > policy.maxSources {
-        return Err(Fault::new(
-            "memory.quota",
+    if Bytes > Policy.MaxBytes || Count > Policy.MaxSources {
+        return Err(Fault::New(
+            "Memory.Quota",
             "Accepted contribution grants exceed recipe byte/source reservations",
         ));
     }
-    if !references.is_empty() {
-        snapshot.sourceMemoryContributions = Some(references);
+    if !References.is_empty() {
+        Snapshot.SourceMemoryContributions = Some(References);
     }
     Ok(())
 }
 /// A transient contribution lives only while its Run executes in this Host
 /// process. This ends the live contributions of `run`, or of every Run when
 /// the process that owned them is gone.
-async fn endContributions(
-    transaction: &mut Transaction<'_, Sqlite>,
-    run: Option<&str>,
+async fn EndContributions(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Run: Option<&str>,
 ) -> Result<()> {
-    let rows = sqlx::query("SELECT * FROM MemoryFederationGrants WHERE (?1 IS NULL OR RunId=?1) AND Mode='transient' AND Kind='receive' AND State IN ('active','ready')")
-        .bind(run).fetch_all(&mut **transaction).await.map_err(database)?;
-    for row in rows {
-        let mut grant = view(&row)?;
-        grant.state = "unavailable".into();
-        if let Some(receipt) = &mut grant.latestReceipt {
-            receipt.state = "unavailable".into();
+    let Rows = sqlx::query("SELECT * FROM MemoryFederationGrants WHERE (?1 IS NULL OR RunId=?1) AND Mode='Transient' AND Kind='Receive' AND State IN ('Active','Ready')")
+        .bind(Run).fetch_all(&mut **Transaction).await.map_err(Database)?;
+    for Row in Rows {
+        let mut Grant = View(&Row)?;
+        Grant.State = "Unavailable".into();
+        if let Some(Receipt) = &mut Grant.LatestReceipt {
+            Receipt.State = "Unavailable".into();
         }
-        saveGrant(transaction, &mut grant).await?;
+        SaveGrant(Transaction, &mut Grant).await?;
     }
     Ok(())
 }
 impl Store {
-    pub async fn pendingMemoryContributions(
+    pub async fn PendingMemoryContributions(
         &self,
-        session: &str,
-        key: &str,
+        Session: &str,
+        Key: &str,
     ) -> Result<Vec<MemoryFederationGrantView>> {
-        let rows = sqlx::query("SELECT g.* FROM MemoryFederationGrants g JOIN Sessions s ON s.Id=g.SessionId AND s.WorkspaceId=g.WorkspaceId WHERE g.SessionId=? AND g.SubmissionKey=? AND g.Kind='receive' AND g.Mode='transient' AND g.State!='revoked' ORDER BY g.Id LIMIT 9")
-            .bind(session).bind(key).fetch_all(&self.pool).await.map_err(database)?;
-        rows.iter().map(view).collect()
+        let Rows = sqlx::query("SELECT g.* FROM MemoryFederationGrants g JOIN Sessions s ON s.Id=g.SessionId AND s.WorkspaceId=g.WorkspaceId WHERE g.SessionId=? AND g.SubmissionKey=? AND g.Kind='Receive' AND g.Mode='Transient' AND g.State!='Revoked' ORDER BY g.Id LIMIT 9")
+            .bind(Session).bind(Key).fetch_all(&self.Pool).await.map_err(Database)?;
+        Rows.iter().map(View).collect()
     }
     /// Validate every projection against current grant/ACL/lease state. Frozen
     /// references never grant permission by themselves.
-    pub async fn validateMemoryContribution(
+    pub async fn ValidateMemoryContribution(
         &self,
-        session: &str,
-        run: &str,
-        workspace: &str,
-        reference: &MemoryContributionRef,
+        Session: &str,
+        Run: &str,
+        Workspace: &str,
+        Reference: &MemoryContributionRef,
     ) -> Result<MemoryFederationGrantView> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        let row = sqlx::query("SELECT g.* FROM MemoryFederationGrants g JOIN Sessions s ON s.Id=g.SessionId WHERE g.Id=? AND g.SessionId=? AND g.RunId=? AND g.WorkspaceId=? AND s.State!='closed' AND g.Mode='transient' AND g.Kind='receive'")
-            .bind(&reference.grantId).bind(session).bind(run).bind(workspace).fetch_optional(&mut *transaction).await.map_err(database)?
-            .ok_or_else(||Fault::new("memory.contributionScope","Contribution is not owned by this Run"))?;
-        let grant = view(&row)?;
-        let archive: MemoryArchiveDefinition = decode(row.get("Archive"))?;
-        MemoryArchive::authorizeCurrent(&mut transaction, &archive, workspace).await?;
-        let valid = grant.latestReceipt.as_ref().is_some_and(|receipt| {
-            receipt.state == "ready"
-                && receipt.expiresAtUnixMs > nowMs()
-                && receipt.exportId == reference.exportId
-                && receipt.evidenceDigest == reference.evidenceDigest
-                && receipt.sequence >= reference.acceptedSequence
-                && receipt.items.len() == reference.sources.len()
-                && receipt
-                    .items
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Row = sqlx::query("SELECT g.* FROM MemoryFederationGrants g JOIN Sessions s ON s.Id=g.SessionId WHERE g.Id=? AND g.SessionId=? AND g.RunId=? AND g.WorkspaceId=? AND s.State!='Closed' AND g.Mode='Transient' AND g.Kind='Receive'")
+            .bind(&Reference.GrantId).bind(Session).bind(Run).bind(Workspace).fetch_optional(&mut *Transaction).await.map_err(Database)?
+            .ok_or_else(||Fault::New("Memory.ContributionScope","Contribution is not owned by this Run"))?;
+        let Grant = View(&Row)?;
+        let Archive: MemoryArchiveDefinition = Decode(Row.get("Archive"))?;
+        MemoryArchive::AuthorizeCurrent(&mut Transaction, &Archive, Workspace).await?;
+        let Valid = Grant.LatestReceipt.as_ref().is_some_and(|Receipt| {
+            Receipt.State == "Ready"
+                && Receipt.ExpiresAtUnixMs > NowMs()
+                && Receipt.ExportId == Reference.ExportId
+                && Receipt.EvidenceDigest == Reference.EvidenceDigest
+                && Receipt.Sequence >= Reference.AcceptedSequence
+                && Receipt.Items.len() == Reference.Sources.len()
+                && Receipt
+                    .Items
                     .iter()
-                    .zip(&reference.sources)
-                    .all(|(item, source)| item.state == "active" && &item.origin == source)
+                    .zip(&Reference.Sources)
+                    .all(|(Item, Source)| Item.State == "Active" && &Item.Origin == Source)
         });
-        if grant.state != "ready" || !valid || grant.definition.disconnect != reference.disconnect {
-            return Err(Fault::new(
-                "memory.contributionUnavailable",
+        if Grant.State != "Ready" || !Valid || Grant.Definition.Disconnect != Reference.Disconnect {
+            return Err(Fault::New(
+                "Memory.ContributionUnavailable",
                 "Contribution expired, changed or was withdrawn",
             ));
         }
-        Ok(grant)
+        Ok(Grant)
     }
-    pub(crate) async fn recoverMemoryContributions(&self) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        endContributions(&mut transaction, None).await?;
-        transaction.commit().await.map_err(database)?;
+    pub(crate) async fn RecoverMemoryContributions(&self) -> Result<()> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        EndContributions(&mut Transaction, None).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    pub async fn finishMemoryContributions(&self, run: &str) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        endContributions(&mut transaction, Some(run)).await?;
-        transaction.commit().await.map_err(database)?;
+    pub async fn FinishMemoryContributions(&self, Run: &str) -> Result<()> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        EndContributions(&mut Transaction, Some(Run)).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }

@@ -3,263 +3,263 @@ use ArmillaryCore::{Calendar, SessionCron};
 mod Dispatch;
 mod Recovery;
 
-fn rowView(row: &SqliteRow) -> Result<SessionCronView> {
+fn RowView(Row: &SqliteRow) -> Result<SessionCronView> {
     Ok(SessionCronView {
-        id: row.get("Id"),
-        sessionId: row.get("SessionId"),
-        request: decode(&row.get::<String, _>("Request"))?,
-        state: row.get("State"),
-        recurring: row.get::<i64, _>("Recurring") != 0,
-        durable: row.get::<i64, _>("Durable") != 0,
-        fold: row.get("Fold"),
-        expiresAtUnixMs: row.get::<i64, _>("ExpiresMs") as u64,
-        createdAtUnixMs: row.get::<i64, _>("CreatedMs") as u64,
-        timezoneDatabaseVersion: row.get("TzdbVersion"),
-        nextDueUnixMs: row
+        Id: Row.get("Id"),
+        SessionId: Row.get("SessionId"),
+        Request: Decode(&Row.get::<String, _>("Request"))?,
+        State: Row.get("State"),
+        Recurring: Row.get::<i64, _>("Recurring") != 0,
+        Durable: Row.get::<i64, _>("Durable") != 0,
+        Fold: Row.get("Fold"),
+        ExpiresAtUnixMs: Row.get::<i64, _>("ExpiresMs") as u64,
+        CreatedAtUnixMs: Row.get::<i64, _>("CreatedMs") as u64,
+        TimezoneDatabaseVersion: Row.get("TzdbVersion"),
+        NextDueUnixMs: Row
             .get::<Option<i64>, _>("NextMs")
-            .map(|number| number as u64),
-        lastFiredAtUnixMs: row
+            .map(|Number| Number as u64),
+        LastFiredAtUnixMs: Row
             .get::<Option<i64>, _>("LastFiredMs")
-            .map(|number| number as u64),
-        lastInputId: row.get("LastInputId"),
-        decision: row.get("Decision"),
-        error: row
+            .map(|Number| Number as u64),
+        LastInputId: Row.get("LastInputId"),
+        Decision: Row.get("Decision"),
+        Error: Row
             .get::<Option<String>, _>("Error")
-            .map(|encoded| decode(&encoded))
+            .map(|Encoded| Decode(&Encoded))
             .transpose()?,
     })
 }
-async fn stateEvent(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    task: &str,
-    state: &str,
+async fn StateEvent(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Task: &str,
+    State: &str,
 ) -> Result<()> {
-    eventTransaction(
-        transaction,
-        session,
+    EventTransaction(
+        Transaction,
+        Session,
         None,
         None,
-        "extension.cron.state",
-        json!({"taskId":task,"state":state}),
+        "Extension.Cron.State",
+        json!({"TaskId":Task,"State":State}),
     )
     .await
 }
 impl Store {
-    pub async fn cron(&self, session: &str, task: &str) -> Result<SessionCronView> {
-        let row = sqlx::query("SELECT * FROM SessionCrons WHERE SessionId=? AND Id=?")
-            .bind(session)
-            .bind(task)
-            .fetch_optional(&self.pool)
+    pub async fn Cron(&self, Session: &str, Task: &str) -> Result<SessionCronView> {
+        let Row = sqlx::query("SELECT * FROM SessionCrons WHERE SessionId=? AND Id=?")
+            .bind(Session)
+            .bind(Task)
+            .fetch_optional(&self.Pool)
             .await
-            .map_err(database)?
-            .ok_or_else(|| Fault::new("cron.notFound", "Task does not exist in this Session"))?;
-        rowView(&row)
+            .map_err(Database)?
+            .ok_or_else(|| Fault::New("Cron.NotFound", "Task does not exist in this Session"))?;
+        RowView(&Row)
     }
-    pub async fn crons(&self, session: &str) -> Result<SessionCronList> {
-        self.session(session).await?;
-        let items=sqlx::query("SELECT * FROM SessionCrons WHERE SessionId=? AND State IN ('scheduled','missed','blocked') ORDER BY Ordinal")
-            .bind(session).fetch_all(&self.pool).await.map_err(database)?.iter().map(rowView).collect::<Result<_>>()?;
-        let recent=sqlx::query("SELECT * FROM SessionCrons WHERE SessionId=? AND State NOT IN ('scheduled','missed','blocked') ORDER BY Ordinal DESC LIMIT 50")
-            .bind(session).fetch_all(&self.pool).await.map_err(database)?.iter().map(rowView).collect::<Result<_>>()?;
-        Ok(SessionCronList { items, recent })
+    pub async fn Crons(&self, Session: &str) -> Result<SessionCronList> {
+        self.Session(Session).await?;
+        let Items=sqlx::query("SELECT * FROM SessionCrons WHERE SessionId=? AND State IN ('Scheduled','Missed','Blocked') ORDER BY Ordinal")
+            .bind(Session).fetch_all(&self.Pool).await.map_err(Database)?.iter().map(RowView).collect::<Result<_>>()?;
+        let Recent=sqlx::query("SELECT * FROM SessionCrons WHERE SessionId=? AND State NOT IN ('Scheduled','Missed','Blocked') ORDER BY Ordinal DESC LIMIT 50")
+            .bind(Session).fetch_all(&self.Pool).await.map_err(Database)?.iter().map(RowView).collect::<Result<_>>()?;
+        Ok(SessionCronList { Items, Recent })
     }
-    pub async fn lookupCron(
+    pub async fn LookupCron(
         &self,
-        session: &str,
-        key: &str,
-        request: &SessionCronRequest,
+        Session: &str,
+        Key: &str,
+        Request: &SessionCronRequest,
     ) -> Result<Option<SessionCronView>> {
-        crate::requireIdempotencyKey(key)?;
+        crate::RequireIdempotencyKey(Key)?;
         sqlx::query("SELECT * FROM SessionCrons WHERE SessionId=? AND IdemKey=?")
-            .bind(session)
-            .bind(key)
-            .fetch_optional(&self.pool)
+            .bind(Session)
+            .bind(Key)
+            .fetch_optional(&self.Pool)
             .await
-            .map_err(database)?
-            .map(|row| {
-                let view = rowView(&row)?;
-                if &view.request != request {
-                    return Err(Fault::new(
-                        "idempotency.conflict",
+            .map_err(Database)?
+            .map(|Row| {
+                let View = RowView(&Row)?;
+                if &View.Request != Request {
+                    return Err(Fault::New(
+                        "Idempotency.Conflict",
                         "Cron key already belongs to another request",
                     ));
                 }
-                Ok(view)
+                Ok(View)
             })
             .transpose()
     }
-    pub async fn createCron(
+    pub async fn CreateCron(
         &self,
-        session: &str,
-        key: &str,
-        request: &SessionCronRequest,
-        now: u64,
-        run: Option<&str>,
+        Session: &str,
+        Key: &str,
+        Request: &SessionCronRequest,
+        Now: u64,
+        Run: Option<&str>,
     ) -> Result<SessionCronView> {
-        self.createCronFrom(session, key, request, now, run, None)
+        self.CreateCronFrom(Session, Key, Request, Now, Run, None)
             .await
     }
-    pub async fn createCronFrom(
+    pub async fn CreateCronFrom(
         &self,
-        session: &str,
-        key: &str,
-        request: &SessionCronRequest,
-        now: u64,
-        run: Option<&str>,
-        caller: Option<&ArmillaryCore::Principals::Caller>,
+        Session: &str,
+        Key: &str,
+        Request: &SessionCronRequest,
+        Now: u64,
+        Run: Option<&str>,
+        Caller: Option<&ArmillaryCore::Principals::Caller>,
     ) -> Result<SessionCronView> {
-        let guard = self.write.lock().await;
-        if self.anonymousSession(session).await? {
-            return Err(crate::SessionRemoval::anonymousRefusal());
+        let Guard = self.Write.Lock().await;
+        if self.AnonymousSession(Session).await? {
+            return Err(crate::SessionRemoval::AnonymousRefusal());
         }
-        if let Some(view) = self.lookupCron(session, key, request).await? {
-            return Ok(view);
+        if let Some(View) = self.LookupCron(Session, Key, Request).await? {
+            return Ok(View);
         }
-        let snapshot = self.sessionSnapshot(session).await?;
-        ArmillaryCore::Skills::selected(
-            &snapshot,
-            &request.prompt,
-            request.skill.as_ref(),
-            session,
+        let Snapshot = self.SessionSnapshot(Session).await?;
+        ArmillaryCore::Skills::Selected(
+            &Snapshot,
+            &Request.Prompt,
+            Request.Skill.as_ref(),
+            Session,
             true,
         )?;
-        let timing = SessionCron::resolve(request, now)?;
-        if timing.expires > i64::MAX as u64 {
-            return Err(Fault::new("cron.time", "Expiry is outside storage bounds"));
+        let Timing = SessionCron::Resolve(Request, Now)?;
+        if Timing.Expires > i64::MAX as u64 {
+            return Err(Fault::New("Cron.Time", "Expiry is outside storage bounds"));
         }
-        let mut transaction = guard.begin(&self.pool).await.map_err(database)?;
-        let state: Option<String> = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
-            .bind(session)
-            .fetch_optional(&mut **transaction)
+        let mut Transaction = Guard.Begin(&self.Pool).await.map_err(Database)?;
+        let State: Option<String> = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
+            .bind(Session)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-        match state.as_deref() {
-            None => return Err(Fault::new("session.notFound", "Session does not exist")),
-            Some("active" | "paused" | "pausing") => (),
+            .map_err(Database)?;
+        match State.as_deref() {
+            None => return Err(Fault::New("Session.NotFound", "Session does not exist")),
+            Some("Active" | "Paused" | "Pausing") => (),
             _ => {
-                return Err(Fault::new(
-                    "session.notActive",
+                return Err(Fault::New(
+                    "Session.NotActive",
                     "Session is closing or closed",
                 ));
             }
         }
-        if let Some(run) = run {
-            activeRun(&mut transaction, session, run).await?;
+        if let Some(Run) = Run {
+            ActiveRun(&mut Transaction, Session, Run).await?;
         }
-        let count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM SessionCrons WHERE SessionId=? AND State IN ('scheduled','missed','blocked')")
-            .bind(session).fetch_one(&mut **transaction).await.map_err(database)?;
-        if count >= 50 {
-            return Err(Fault::new(
-                "cron.capacity",
+        let Count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM SessionCrons WHERE SessionId=? AND State IN ('Scheduled','Missed','Blocked')")
+            .bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if Count >= 50 {
+            return Err(Fault::New(
+                "Cron.Capacity",
                 "Session already has 50 live Cron tasks",
             ));
         }
-        let (authority, access) = if let Some(run) = run {
-            let row =
+        let (Authority, Access) = if let Some(Run) = Run {
+            let Row =
                 sqlx::query("SELECT Authority,AdmittedAccess FROM Runs WHERE Id=? AND SessionId=?")
-                    .bind(run)
-                    .bind(session)
-                    .fetch_one(&mut **transaction)
+                    .bind(Run)
+                    .bind(Session)
+                    .fetch_one(&mut **Transaction)
                     .await
-                    .map_err(database)?;
-            (row.get("Authority"), row.get("AdmittedAccess"))
+                    .map_err(Database)?;
+            (Row.get("Authority"), Row.get("AdmittedAccess"))
         } else {
             (
-                caller.map(|c| encode(&c.actor())).transpose()?,
-                caller.and_then(|c| c.access()).map(encode).transpose()?,
+                Caller.map(|C| Encode(&C.Actor())).transpose()?,
+                Caller.and_then(|C| C.Access()).map(Encode).transpose()?,
             )
         };
-        let id = id();
-        sqlx::query("INSERT INTO SessionCrons(Id,SessionId,IdemKey,Request,State,Recurring,Durable,Fold,ExpiresMs,CreatedMs,NextMs,TzdbVersion,Authority,AdmittedAccess) VALUES(?,?,?,?,'scheduled',?,?,?,?,?,?,?,?,?)")
-            .bind(&id).bind(session).bind(key).bind(encode(request)?).bind(timing.recurring).bind(timing.durable).bind(&timing.fold)
-            .bind(timing.expires as i64).bind(now as i64).bind(timing.next as i64).bind(Calendar::TZDB_VERSION).bind(authority).bind(access)
-            .execute(&mut **transaction).await.map_err(database)?;
-        stateEvent(&mut transaction, session, &id, "scheduled").await?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.cron(session, &id).await
+        let Id = Id();
+        sqlx::query("INSERT INTO SessionCrons(Id,SessionId,IdemKey,Request,State,Recurring,Durable,Fold,ExpiresMs,CreatedMs,NextMs,TzdbVersion,Authority,AdmittedAccess) VALUES(?,?,?,?,'Scheduled',?,?,?,?,?,?,?,?,?)")
+            .bind(&Id).bind(Session).bind(Key).bind(Encode(Request)?).bind(Timing.Recurring).bind(Timing.Durable).bind(&Timing.Fold)
+            .bind(Timing.Expires as i64).bind(Now as i64).bind(Timing.Next as i64).bind(Calendar::TzdbVersion).bind(Authority).bind(Access)
+            .execute(&mut **Transaction).await.map_err(Database)?;
+        StateEvent(&mut Transaction, Session, &Id, "Scheduled").await?;
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Cron(Session, &Id).await
     }
-    pub async fn deleteCron(
+    pub async fn DeleteCron(
         &self,
-        session: &str,
-        task: &str,
-        run: Option<&str>,
+        Session: &str,
+        Task: &str,
+        Run: Option<&str>,
     ) -> Result<SessionCronView> {
-        let guard = self.write.lock().await;
-        let view = self.cron(session, task).await?;
-        if !matches!(view.state.as_str(), "scheduled" | "missed" | "blocked") {
-            return Ok(view);
+        let Guard = self.Write.Lock().await;
+        let View = self.Cron(Session, Task).await?;
+        if !matches!(View.State.as_str(), "Scheduled" | "Missed" | "Blocked") {
+            return Ok(View);
         }
-        let mut transaction = guard.begin(&self.pool).await.map_err(database)?;
-        if let Some(run) = run {
-            activeRun(&mut transaction, session, run).await?;
+        let mut Transaction = Guard.Begin(&self.Pool).await.map_err(Database)?;
+        if let Some(Run) = Run {
+            ActiveRun(&mut Transaction, Session, Run).await?;
         }
-        sqlx::query("UPDATE SessionCrons SET State='deleted',NextMs=NULL WHERE Id=?")
-            .bind(task)
-            .execute(&mut **transaction)
+        sqlx::query("UPDATE SessionCrons SET State='Deleted',NextMs=NULL WHERE Id=?")
+            .bind(Task)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        stateEvent(&mut transaction, session, task, "deleted").await?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.cron(session, task).await
+            .map_err(Database)?;
+        StateEvent(&mut Transaction, Session, Task, "Deleted").await?;
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Cron(Session, Task).await
     }
-    pub async fn cronFires(
+    pub async fn CronFires(
         &self,
-        session: &str,
-        task: &str,
-        before: Option<u64>,
+        Session: &str,
+        Task: &str,
+        Before: Option<u64>,
     ) -> Result<SessionCronFirePage> {
-        self.cron(session, task).await?;
-        let before = beforeBound(before);
-        let rows=sqlx::query("SELECT * FROM SessionCronFires WHERE SessionId=? AND TaskId=? AND Ordinal<? ORDER BY Ordinal DESC LIMIT ?")
-            .bind(session).bind(task).bind(before).bind(crate::Limits::HISTORY_PAGE as i64 + 1).fetch_all(&self.pool).await.map_err(database)?;
-        let more = rows.len() > crate::Limits::HISTORY_PAGE;
-        let items: Vec<SessionCronFire> = rows
+        self.Cron(Session, Task).await?;
+        let Before = BeforeBound(Before);
+        let Rows=sqlx::query("SELECT * FROM SessionCronFires WHERE SessionId=? AND TaskId=? AND Ordinal<? ORDER BY Ordinal DESC LIMIT ?")
+            .bind(Session).bind(Task).bind(Before).bind(crate::Limits::HistoryPage as i64 + 1).fetch_all(&self.Pool).await.map_err(Database)?;
+        let More = Rows.len() > crate::Limits::HistoryPage;
+        let Items: Vec<SessionCronFire> = Rows
             .iter()
-            .take(crate::Limits::HISTORY_PAGE)
-            .map(|row| SessionCronFire {
-                id: row.get("Id"),
-                sessionId: row.get("SessionId"),
-                taskId: row.get("TaskId"),
-                nominalUnixMs: row.get::<i64, _>("NominalMs") as u64,
-                acceptedAtUnixMs: row.get::<i64, _>("AcceptedMs") as u64,
-                inputId: row.get("InputId"),
-                cursor: row.get::<i64, _>("Ordinal").to_string(),
+            .take(crate::Limits::HistoryPage)
+            .map(|Row| SessionCronFire {
+                Id: Row.get("Id"),
+                SessionId: Row.get("SessionId"),
+                TaskId: Row.get("TaskId"),
+                NominalUnixMs: Row.get::<i64, _>("NominalMs") as u64,
+                AcceptedAtUnixMs: Row.get::<i64, _>("AcceptedMs") as u64,
+                InputId: Row.get("InputId"),
+                Cursor: Row.get::<i64, _>("Ordinal").to_string(),
             })
             .collect();
-        let before = if more {
-            items.last().map(|value| value.cursor.clone())
+        let Before = if More {
+            Items.last().map(|Value| Value.Cursor.clone())
         } else {
             None
         };
-        Ok(SessionCronFirePage { items, before })
+        Ok(SessionCronFirePage { Items, Before })
     }
 }
-async fn activeRun(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    run: &str,
+async fn ActiveRun(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Run: &str,
 ) -> Result<()> {
-    let valid:i64=sqlx::query_scalar("SELECT COUNT(*) FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.SessionId=? AND r.State='running' AND s.State='active' AND NOT EXISTS(SELECT 1 FROM RunCancelIntents ci WHERE ci.RunId=r.Id)")
-        .bind(run).bind(session).fetch_one(&mut **transaction).await.map_err(database)?;
-    if valid == 0 {
-        return Err(Fault::new(
-            "cron.ownerInactive",
+    let Valid:i64=sqlx::query_scalar("SELECT COUNT(*) FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.SessionId=? AND r.State='Running' AND s.State='Active' AND NOT EXISTS(SELECT 1 FROM RunCancelIntents ci WHERE ci.RunId=r.Id)")
+        .bind(Run).bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
+    if Valid == 0 {
+        return Err(Fault::New(
+            "Cron.OwnerInactive",
             "Cron mutation requires its active main Run",
         ));
     }
     Ok(())
 }
-pub(super) async fn closeCronsTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
+pub(super) async fn CloseCronsTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
 ) -> Result<()> {
-    let tasks:Vec<String>=sqlx::query_scalar("SELECT Id FROM SessionCrons WHERE SessionId=? AND State IN ('scheduled','missed','blocked')")
-        .bind(session).fetch_all(&mut **transaction).await.map_err(database)?;
-    sqlx::query("UPDATE SessionCrons SET State='deleted',NextMs=NULL WHERE SessionId=? AND State IN ('scheduled','missed','blocked')")
-        .bind(session).execute(&mut **transaction).await.map_err(database)?;
-    for task in tasks {
-        stateEvent(transaction, session, &task, "deleted").await?;
+    let Tasks:Vec<String>=sqlx::query_scalar("SELECT Id FROM SessionCrons WHERE SessionId=? AND State IN ('Scheduled','Missed','Blocked')")
+        .bind(Session).fetch_all(&mut **Transaction).await.map_err(Database)?;
+    sqlx::query("UPDATE SessionCrons SET State='Deleted',NextMs=NULL WHERE SessionId=? AND State IN ('Scheduled','Missed','Blocked')")
+        .bind(Session).execute(&mut **Transaction).await.map_err(Database)?;
+    for Task in Tasks {
+        StateEvent(Transaction, Session, &Task, "Deleted").await?;
     }
     Ok(())
 }
@@ -267,12 +267,12 @@ pub(super) async fn closeCronsTransaction(
 /// Records a cancel intent for every Run matched by `$scope` that can still
 /// act: an active Run, or an interrupted or failed Run that still owns a
 /// provider attempt or summary program which may be executing.
-macro_rules! cancelRuns {
-    ($scope:literal) => {
+macro_rules! CancelRuns {
+    ($Scope:literal) => {
         concat!(
             "INSERT OR IGNORE INTO RunCancelIntents(RunId) SELECT Id FROM Runs WHERE ",
-            $scope,
-            "=? AND (State IN ('queued','running','awaitingPermission') OR (State IN ('interrupted','failed') AND (EXISTS(SELECT 1 FROM GatewayCalls c JOIN GatewayAttempts a ON a.CallId=c.Id WHERE c.OwnerRun=Runs.Id AND a.State IN ('dispatched','streaming','uncertain')) OR EXISTS(SELECT 1 FROM SummaryPrograms p WHERE p.RunId=Runs.Id AND p.State='active'))))"
+            $Scope,
+            "=? AND (State IN ('Queued','Running','AwaitingPermission') OR (State IN ('Interrupted','Failed') AND (EXISTS(SELECT 1 FROM GatewayCalls c JOIN GatewayAttempts a ON a.CallId=c.Id WHERE c.OwnerRun=Runs.Id AND a.State IN ('Dispatched','Streaming','Uncertain')) OR EXISTS(SELECT 1 FROM SummaryPrograms p WHERE p.RunId=Runs.Id AND p.State='Active'))))"
         )
     };
 }
@@ -280,36 +280,36 @@ macro_rules! cancelRuns {
 impl Store {
     /// Serialize cancellation with schedules and remote inference recovery.
     /// An interrupted/failed Run can still own a possibly executing provider job.
-    pub async fn requestRunCancel(&self, run: &str) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let view = self.run(run).await?;
-        let changed = sqlx::query(cancelRuns!("id"))
-            .bind(run)
-            .execute(&mut **transaction)
+    pub async fn RequestRunCancel(&self, Run: &str) -> Result<()> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let View = self.Run(Run).await?;
+        let Changed = sqlx::query(CancelRuns!("Id"))
+            .bind(Run)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if changed.rows_affected() == 1 {
-            eventTransaction(
-                &mut transaction,
-                &view.sessionId,
-                Some(run),
+            .map_err(Database)?;
+        if Changed.rows_affected() == 1 {
+            EventTransaction(
+                &mut Transaction,
+                &View.SessionId,
+                Some(Run),
                 None,
-                "extension.run.cancelRequested",
+                "Extension.Run.CancelRequested",
                 json!({}),
             )
             .await?;
         }
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    pub async fn requestSessionRunCancel(&self, session: &str) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        sqlx::query(cancelRuns!("sessionId"))
-            .bind(session)
-            .execute(&mut **transaction)
+    pub async fn RequestSessionRunCancel(&self, Session: &str) -> Result<()> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        sqlx::query(CancelRuns!("SessionId"))
+            .bind(Session)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }

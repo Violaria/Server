@@ -3,33 +3,33 @@ use super::*;
 use ArmillaryProtocol::{HookNotice, HookRecord};
 
 /// The hook that asked for an approval; absent for one the Recipe requires.
-pub(crate) fn rowNotice(row: &SqliteRow) -> Result<Option<HookNotice>> {
-    row.try_get::<Option<String>, _>("Hook")
-        .map_err(database)?
-        .map(|body| decode(&body))
+pub(crate) fn RowNotice(Row: &SqliteRow) -> Result<Option<HookNotice>> {
+    Row.try_get::<Option<String>, _>("Hook")
+        .map_err(Database)?
+        .map(|Body| Decode(&Body))
         .transpose()
 }
 
 impl Store {
     /// Records a hook's decision or failure. `run` is the main Run it belongs
     /// to; a sub-agent or workflow is named only by the record's `executionId`.
-    pub async fn recordHook(
+    pub async fn RecordHook(
         &self,
-        session: &str,
-        run: Option<&str>,
-        record: &HookRecord,
+        Session: &str,
+        Run: Option<&str>,
+        Record: &HookRecord,
     ) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            session,
-            run,
-            run.and(record.callId.as_deref()),
-            "extension.hook",
-            json!(record),
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            Session,
+            Run,
+            Run.and(Record.CallId.as_deref()),
+            "Extension.Hook",
+            json!(Record),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }

@@ -11,519 +11,519 @@ use std::sync::{
 struct Tools;
 #[async_trait]
 impl ToolHost for Tools {
-    fn describe(&self) -> Vec<ToolSpec> {
+    fn Describe(&self) -> Vec<ToolSpec> {
         vec![ToolSpec {
-            attributes: ArmillaryCore::ToolAttributePolicy::plain("Read"),
-            name: "Read".into(),
-            description: "Read fixture".into(),
-            inputSchema: json!({"type":"object"}),
-            outputSchema: json!({}),
-            implementationDigest: "fixture".into(),
-            sideEffect: SideEffect::None,
+            Attributes: ArmillaryCore::ToolAttributePolicy::Plain("Read"),
+            Name: "Read".into(),
+            Description: "Read fixture".into(),
+            InputSchema: json!({"type":"object"}),
+            OutputSchema: json!({}),
+            ImplementationDigest: "Fixture".into(),
+            SideEffect: SideEffect::None,
         }]
     }
-    fn validate(&self, _: &ToolCall) -> Result<ToolSpec> {
-        Ok(self.describe().remove(0))
+    fn Validate(&self, _: &ToolCall) -> Result<ToolSpec> {
+        Ok(self.Describe().remove(0))
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
         _: &SessionContext,
-        call: &ToolCall,
+        Call: &ToolCall,
         _: &dyn EventSink,
     ) -> Result<ToolResult> {
-        Ok(serde_json::from_value(json!({"callId":call.id,"name":call.name,"isError":false,"artifacts":[],"content":"tool detail ".repeat(180)})).unwrap())
+        Ok(serde_json::from_value(json!({"CallId":Call.Id,"Name":Call.Name,"IsError":false,"Artifacts":[],"Content":"tool detail ".repeat(180)})).unwrap())
     }
 }
-async fn seed(store: &Store, automatic: bool, budget: u64, headroom: u64) -> SessionSnapshot {
-    let mut value = json!({
-        "recipe":{"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"},"compact":{"mode":"reference","reference":{"id":"summary","revision":1}}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":6,"maxOutputTokens":budget,"timeoutSeconds":10},"compaction":{"keepRecentRounds":1,"maxSummaryTokens":256}},
-        "binding":{"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"m","contextTokens":8000,"maxOutputTokens":500,"capabilities":["chat","tools"],"parameters":{},"recipe":{"version":"1","profile":"agent"}},
-        "instance":{"id":"i","revision":1,"driver":"vLLM","endpoint":"http://localhost:1","resourceGroup":"g","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}},
-        "prompts":{"compact":{"reference":{"id":"summary","revision":1},"sha256":digest(b"External summary instruction"),"content":"External summary instruction","variables":{}}},"toolDefinitions":Tools.describe(),"configurationDigest":"fixture"
+async fn Seed(Store: &Store, Automatic: bool, Budget: u64, Headroom: u64) -> SessionSnapshot {
+    let mut Value = json!({
+        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":6,"MaxOutputTokens":Budget,"TimeoutSeconds":10},"Compaction":{"KeepRecentRounds":1,"MaxSummaryTokens":256}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":8000,"MaxOutputTokens":500,"Capabilities":["Chat","Tools"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},
+        "Prompts":{"Compact":{"Reference":{"Id":"Summary","Revision":1},"Sha256":Digest(b"External summary instruction"),"Content":"External summary instruction","Variables":{}}},"ToolDefinitions":Tools.Describe(),"ConfigurationDigest":"Fixture"
     });
-    if automatic {
-        value["recipe"]["compaction"]["automatic"] =
-            json!({"headroomTokens":headroom,"maxAttemptsPerRun":2,"maxConsecutiveFailures":3});
+    if Automatic {
+        Value["Recipe"]["Compaction"]["Automatic"] =
+            json!({"HeadroomTokens":Headroom,"MaxAttemptsPerRun":2,"MaxConsecutiveFailures":3});
     }
-    let snapshot: SessionSnapshot = serde_json::from_value(value).unwrap();
-    store
-        .createSession(
+    let Snapshot: SessionSnapshot = serde_json::from_value(Value).unwrap();
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let request = serde_json::from_value(json!({"input":"old detail ".repeat(220)})).unwrap();
-    let (run, _) = store.acceptRun("s", "seed", &request).await.unwrap();
-    let journal = store.journal("s", &run.id);
-    journal
-        .appendMessage(&textMessage("assistant", "old answer"))
+    let Request = serde_json::from_value(json!({"Input":"old detail ".repeat(220)})).unwrap();
+    let (Run, _) = Store.AcceptRun("s", "seed", &Request).await.unwrap();
+    let Journal = Store.Journal("s", &Run.Id);
+    Journal
+        .AppendMessage(&TextMessage("Assistant", "old answer"))
         .await
         .unwrap();
-    journal.transition(RunState::Completed, None).await.unwrap();
-    snapshot
+    Journal.Transition(RunState::Completed, None).await.unwrap();
+    Snapshot
 }
 struct Model {
-    store: Store,
-    mode: &'static str,
-    summaries: AtomicUsize,
-    main: AtomicUsize,
-    budgets: Mutex<Vec<u64>>,
-    entered: tokio::sync::Notify,
+    Store: Store,
+    Mode: &'static str,
+    Summaries: AtomicUsize,
+    Main: AtomicUsize,
+    Budgets: Mutex<Vec<u64>>,
+    Entered: tokio::sync::Notify,
 }
 impl Model {
-    fn new(store: &Store, mode: &'static str) -> Arc<Self> {
+    fn New(Store: &Store, Mode: &'static str) -> Arc<Self> {
         Arc::new(Self {
-            store: store.clone(),
-            mode,
-            summaries: AtomicUsize::new(0),
-            main: AtomicUsize::new(0),
-            budgets: Mutex::new(vec![]),
-            entered: tokio::sync::Notify::new(),
+            Store: Store.clone(),
+            Mode,
+            Summaries: AtomicUsize::new(0),
+            Main: AtomicUsize::new(0),
+            Budgets: Mutex::new(vec![]),
+            Entered: tokio::sync::Notify::new(),
         })
     }
 }
 #[async_trait]
 impl LanguageModel for Model {
-    async fn measureContext(
+    async fn MeasureContext(
         &self,
-        context: &SessionContext,
-        messages: &[Message],
+        Context: &SessionContext,
+        Messages: &[Message],
         _: &[ToolSpec],
-        budget: u64,
+        Budget: u64,
     ) -> Result<ContextMeasurement> {
-        let size = messages
+        let Size = Messages
             .iter()
-            .flat_map(|message| &message.blocks)
-            .map(|block| {
-                block.text.as_ref().map_or(0, |text| text.len())
-                    + block
-                        .toolResult
+            .flat_map(|Message| &Message.Blocks)
+            .map(|Block| {
+                Block.Text.as_ref().map_or(0, |Text| Text.len())
+                    + Block
+                        .ToolResult
                         .as_ref()
-                        .map_or(0, |result| result.content.to_string().len())
+                        .map_or(0, |Result| Result.Content.to_string().len())
             })
             .sum::<usize>() as u64;
-        Context::measurement(
-            &context.snapshot.binding,
-            "utf8Estimate",
-            size,
+        Context::Measurement(
+            &Context.Snapshot.Binding,
+            "Utf8Estimate",
+            Size,
             None,
-            budget,
+            Budget,
         )
     }
-    async fn generate(
+    async fn Generate(
         &self,
-        context: &SessionContext,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        budget: u64,
+        Context: &SessionContext,
+        Messages: &[Message],
+        Toolset: &[ToolSpec],
+        Budget: u64,
         _: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        if context
-            .snapshot
-            .prompts
-            .get("system")
-            .is_some_and(|prompts| prompts.content == "External summary instruction")
+        if Context
+            .Snapshot
+            .Prompts
+            .get("System")
+            .is_some_and(|Prompts| Prompts.Content == "External summary instruction")
         {
-            self.summaries.fetch_add(1, Ordering::SeqCst);
-            assert!(tools.is_empty());
+            self.Summaries.fetch_add(1, Ordering::SeqCst);
+            assert!(Toolset.is_empty());
             assert_eq!(
-                messages.last().unwrap().blocks[0].text.as_deref(),
+                Messages.last().unwrap().Blocks[0].Text.as_deref(),
                 Some("External summary instruction")
             );
-            assert!(budget <= 256);
-            match self.mode {
+            assert!(Budget <= 256);
+            match self.Mode {
                 "crash-before" => std::process::exit(77),
-                "cancel" => {
-                    self.store.requestRunCancel(&context.runId).await?;
-                    context.control.cancel.cancel();
+                "Cancel" => {
+                    self.Store.RequestRunCancel(&Context.RunId).await?;
+                    Context.Control.Cancel.cancel();
                 }
-                "timeout" => std::future::pending::<()>().await,
+                "Timeout" => std::future::pending::<()>().await,
                 "pause" => {
-                    self.store
-                        .setSessionState("s", SessionState::Pausing)
+                    self.Store
+                        .SetSessionState("s", SessionState::Pausing)
                         .await?;
-                    context.control.pause();
-                    self.entered.notify_one();
+                    Context.Control.Pause();
+                    self.Entered.notify_one();
                 }
-                "fail" => return Err(Fault::new("fixture.summary", "Summary unavailable")),
+                "fail" => return Err(Fault::New("Fixture.Summary", "Summary unavailable")),
                 _ => (),
             }
             return Ok(ModelOutput {
-                message: textMessage("assistant", "Summary."),
-                outputTokens: 20,
+                Message: TextMessage("Assistant", "Summary."),
+                OutputTokens: 20,
             });
         }
-        if self.mode == "crash-after" {
+        if self.Mode == "crash-after" {
             std::process::exit(78);
         }
-        let turn = self.main.fetch_add(1, Ordering::SeqCst);
-        self.budgets.lock().unwrap().push(budget);
+        let Turn = self.Main.fetch_add(1, Ordering::SeqCst);
+        self.Budgets.lock().unwrap().push(Budget);
         assert_eq!(
-            self.store.run(&context.runId).await?.state,
+            self.Store.Run(&Context.RunId).await?.State,
             RunState::Running
         );
         // Every projection must still have valid, complete call/result groups.
-        let _ = Compaction::split(messages, 0)?;
-        if turn == 0 {
+        let _ = Compaction::Split(Messages, 0)?;
+        if Turn == 0 {
             assert!(
-                messages
+                Messages
                     .iter()
-                    .flat_map(|message| &message.blocks)
-                    .any(|block| block.text.as_deref() == Some("current task"))
+                    .flat_map(|Message| &Message.Blocks)
+                    .any(|Block| Block.Text.as_deref() == Some("current task"))
             );
         }
-        let mut message = textMessage("assistant", "done");
-        if self.mode == "tools" && turn < 3 {
-            message.blocks.push(serde_json::from_value(json!({"kind":"toolCall","toolCall":{"id":format!("call-{turn}"),"name":"Read","arguments":{}}})).unwrap());
+        let mut Message = TextMessage("Assistant", "Done");
+        if self.Mode == "Tools" && Turn < 3 {
+            Message.Blocks.push(serde_json::from_value(json!({"Kind":"ToolCall","ToolCall":{"Id":format!("call-{Turn}"),"Name":"Read","Arguments":{}}})).unwrap());
         }
         Ok(ModelOutput {
-            message,
-            outputTokens: 1,
+            Message,
+            OutputTokens: 1,
         })
     }
 }
-async fn run(
-    store: &Store,
-    snapshot: SessionSnapshot,
-    model: Arc<Model>,
-    key: &str,
+async fn Run(
+    Store: &Store,
+    Snapshot: SessionSnapshot,
+    Model: Arc<Model>,
+    Key: &str,
 ) -> (RunView, Result<()>) {
-    let request = serde_json::from_value(json!({"input":"current task"})).unwrap();
-    let (run, _) = store.acceptRun("s", key, &request).await.unwrap();
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: "s".into(),
-        runId: run.id.clone(),
-        workspaceId: "w".into(),
-        snapshot,
-        control: Arc::new(Control::default()),
+    let Request = serde_json::from_value(json!({"Input":"current task"})).unwrap();
+    let (Run, _) = Store.AcceptRun("s", Key, &Request).await.unwrap();
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: "s".into(),
+        RunId: Run.Id.clone(),
+        WorkspaceId: "w".into(),
+        Snapshot,
+        Control: Arc::new(Control::default()),
     };
-    let result = Runtime {
-        model,
-        tools: Arc::new(Tools),
-        hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+    let Result = Runtime {
+        Model,
+        Tools: Arc::new(Tools),
+        Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
     }
-    .run(context, store.journal("s", &run.id))
+    .Run(Context, Store.Journal("s", &Run.Id))
     .await;
-    (store.run(&run.id).await.unwrap(), result)
+    (Store.Run(&Run.Id).await.unwrap(), Result)
 }
 #[tokio::test]
-async fn automaticCheckpointsPreserveToolPairsAndRunWithActualBudgetAndRestore() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("data")).await.unwrap();
-    let snapshot = seed(&store, true, 5000, 6500).await;
-    let original = store.snapshot("s").await.unwrap()["messages"]
+async fn AutomaticCheckpointsPreserveToolPairsAndRunWithActualBudgetAndRestore() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(&Dir.path().join("data")).await.unwrap();
+    let Snapshot = Seed(&Store, true, 5000, 6500).await;
+    let Original = Store.Snapshot("s").await.unwrap()["Messages"]
         .as_array()
         .unwrap()
         .clone();
-    let model = Model::new(&store, "tools");
-    let (run, result) = run(&store, snapshot, model.clone(), "work").await;
-    result.unwrap();
-    assert_eq!(run.state, RunState::Completed);
-    assert_eq!(model.summaries.load(Ordering::SeqCst), 2);
-    assert_eq!(*model.budgets.lock().unwrap(), [500, 500, 500, 500]);
-    let budget = store.journal("s", &run.id).budgetState().await.unwrap();
+    let Model = Model::New(&Store, "Tools");
+    let (Run, Result) = Run(&Store, Snapshot, Model.clone(), "work").await;
+    Result.unwrap();
+    assert_eq!(Run.State, RunState::Completed);
+    assert_eq!(Model.Summaries.load(Ordering::SeqCst), 2);
+    assert_eq!(*Model.Budgets.lock().unwrap(), [500, 500, 500, 500]);
+    let Budget = Store.Journal("s", &Run.Id).BudgetState().await.unwrap();
     assert_eq!(
         (
-            budget.ownTokens,
-            budget.delegatedTokens,
-            budget.reservedTokens
+            Budget.OwnTokens,
+            Budget.DelegatedTokens,
+            Budget.ReservedTokens
         ),
         (4, 40, 0)
     );
-    assert_eq!(budget.remainingTokens(), 4956);
-    let full = store.snapshot("s").await.unwrap();
+    assert_eq!(Budget.RemainingTokens(), 4956);
+    let Full = Store.Snapshot("s").await.unwrap();
     assert_eq!(
-        &full["messages"].as_array().unwrap()[..original.len()],
-        original
+        &Full["Messages"].as_array().unwrap()[..Original.len()],
+        Original
     );
-    assert_eq!(full["compaction"]["trigger"], "automatic");
+    assert_eq!(Full["Compaction"]["Trigger"], "Automatic");
     assert_eq!(
-        full["automaticCompaction"]["lastAttempt"]["chargedOutputTokens"],
+        Full["AutomaticCompaction"]["LastAttempt"]["ChargedOutputTokens"],
         20
     );
-    assert_eq!(full["automaticCompaction"]["consecutiveFailures"], 0);
-    let events = store.events("s", 0, 256).await.unwrap();
-    let commits: Vec<_> = events
+    assert_eq!(Full["AutomaticCompaction"]["ConsecutiveFailures"], 0);
+    let Events = Store.Events("s", 0, 256).await.unwrap();
+    let Commits: Vec<_> = Events
         .iter()
-        .filter(|event| event.r#type == "extension.compaction.committed")
+        .filter(|Event| Event.Type == "Extension.Compaction.Committed")
         .collect();
-    assert_eq!(commits.len(), 2);
-    assert_eq!(commits[1].payload["parentId"], commits[0].payload["id"]);
+    assert_eq!(Commits.len(), 2);
+    assert_eq!(Commits[1].Payload["ParentId"], Commits[0].Payload["Id"]);
     assert_eq!(
-        events
+        Events
             .iter()
-            .filter(|event| event.r#type == "run.state"
-                && event.runId.as_ref() == Some(&run.id)
-                && event.payload["state"] == "completed")
+            .filter(|Event| Event.Type == "Run.State"
+                && Event.RunId.as_ref() == Some(&Run.Id)
+                && Event.Payload["State"] == "Completed")
             .count(),
         1
     );
-    store.backup(&dir.path().join("backup")).await.unwrap();
-    Store::restore(&dir.path().join("backup"), &dir.path().join("restored"))
+    Store.Backup(&Dir.path().join("backup")).await.unwrap();
+    Store::Restore(&Dir.path().join("backup"), &Dir.path().join("restored"))
         .await
         .unwrap();
-    let restored = Store::open(&dir.path().join("restored")).await.unwrap();
-    assert_eq!(restored.snapshot("s").await.unwrap(), full);
+    let Restored = Store::Open(&Dir.path().join("restored")).await.unwrap();
+    assert_eq!(Restored.Snapshot("s").await.unwrap(), Full);
 }
 #[tokio::test]
-async fn failureChargesReservationAndCircuitSurvivesRestartUntilManualSuccess() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store, true, 5000, 6500).await;
-    for index in 1..=3 {
-        let model = Model::new(&store, "fail");
-        run(
-            &store,
-            snapshot.clone(),
-            model.clone(),
-            &format!("failure-{index}"),
+async fn FailureChargesReservationAndCircuitSurvivesRestartUntilManualSuccess() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store, true, 5000, 6500).await;
+    for Index in 1..=3 {
+        let Model = Model::New(&Store, "fail");
+        Run(
+            &Store,
+            Snapshot.clone(),
+            Model.clone(),
+            &format!("failure-{Index}"),
         )
         .await
         .1
         .unwrap();
-        assert_eq!(*model.budgets.lock().unwrap(), [500]);
-        let state = store.snapshot("s").await.unwrap();
-        assert!(state.get("compaction").is_none());
-        assert_eq!(state["automaticCompaction"]["consecutiveFailures"], index);
+        assert_eq!(*Model.Budgets.lock().unwrap(), [500]);
+        let State = Store.Snapshot("s").await.unwrap();
+        assert!(State.get("Compaction").is_none());
+        assert_eq!(State["AutomaticCompaction"]["ConsecutiveFailures"], Index);
         assert_eq!(
-            state["automaticCompaction"]["lastAttempt"]["chargedOutputTokens"],
+            State["AutomaticCompaction"]["LastAttempt"]["ChargedOutputTokens"],
             256
         );
     }
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    store.recover().await.unwrap();
-    store
-        .setSessionState("s", SessionState::Active)
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store.Recover().await.unwrap();
+    Store
+        .SetSessionState("s", SessionState::Active)
         .await
         .unwrap();
-    let model = Model::new(&store, "ok");
-    run(&store, snapshot.clone(), model.clone(), "circuit")
+    let Model = Model::New(&Store, "Ok");
+    Run(&Store, Snapshot.clone(), Model.clone(), "Circuit")
         .await
         .1
         .unwrap();
-    assert_eq!(model.summaries.load(Ordering::SeqCst), 0);
-    assert_eq!(*model.budgets.lock().unwrap(), [500]);
-    let request: RunRequest =
-        serde_json::from_value(json!({"input":"/compact","compaction":{}})).unwrap();
-    let (manual, _) = store.acceptRun("s", "reset", &request).await.unwrap();
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: "s".into(),
-        runId: manual.id.clone(),
-        workspaceId: "w".into(),
-        snapshot: snapshot.clone(),
-        control: Arc::new(Control::default()),
+    assert_eq!(Model.Summaries.load(Ordering::SeqCst), 0);
+    assert_eq!(*Model.Budgets.lock().unwrap(), [500]);
+    let Request: RunRequest =
+        serde_json::from_value(json!({"Input":"/compact","Compaction":{}})).unwrap();
+    let (Manual, _) = Store.AcceptRun("s", "reset", &Request).await.unwrap();
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: "s".into(),
+        RunId: Manual.Id.clone(),
+        WorkspaceId: "w".into(),
+        Snapshot: Snapshot.clone(),
+        Control: Arc::new(Control::default()),
     };
     Runtime {
-        model: Model::new(&store, "ok"),
-        tools: Arc::new(Tools),
-        hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+        Model: Model::New(&Store, "Ok"),
+        Tools: Arc::new(Tools),
+        Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
     }
-    .runCompaction(
-        context,
-        store.journal("s", &manual.id),
-        request.compaction.as_ref().unwrap(),
+    .RunCompaction(
+        Context,
+        Store.Journal("s", &Manual.Id),
+        Request.Compaction.as_ref().unwrap(),
     )
     .await
     .unwrap();
     assert_eq!(
-        store.snapshot("s").await.unwrap()["automaticCompaction"]["consecutiveFailures"],
+        Store.Snapshot("s").await.unwrap()["AutomaticCompaction"]["ConsecutiveFailures"],
         0
     );
     // New raw history permits a later automatic checkpoint after the manual reset.
-    store
-        .journal("s", &manual.id)
-        .appendMessage(&textMessage("assistant", "detail ".repeat(400)))
+    Store
+        .Journal("s", &Manual.Id)
+        .AppendMessage(&TextMessage("Assistant", "detail ".repeat(400)))
         .await
         .unwrap();
-    let model = Model::new(&store, "ok");
-    run(&store, snapshot, model.clone(), "after-reset")
+    let Model = Model::New(&Store, "Ok");
+    Run(&Store, Snapshot, Model.clone(), "after-reset")
         .await
         .1
         .unwrap();
-    assert_eq!(model.summaries.load(Ordering::SeqCst), 1);
+    assert_eq!(Model.Summaries.load(Ordering::SeqCst), 1);
 }
 #[tokio::test]
-async fn absentPolicyBelowThresholdAndLastOutputTokenDoNotSample() {
-    for (automatic, budget, headroom) in [(false, 5000, 6500), (true, 5000, 100), (true, 1, 6500)] {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).await.unwrap();
-        let snapshot = seed(&store, automatic, budget, headroom).await;
-        let model = Model::new(&store, "ok");
-        run(&store, snapshot, model.clone(), "work")
+async fn AbsentPolicyBelowThresholdAndLastOutputTokenDoNotSample() {
+    for (Automatic, Budget, Headroom) in [(false, 5000, 6500), (true, 5000, 100), (true, 1, 6500)] {
+        let Dir = tempfile::tempdir().unwrap();
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        let Snapshot = Seed(&Store, Automatic, Budget, Headroom).await;
+        let Model = Model::New(&Store, "Ok");
+        Run(&Store, Snapshot, Model.clone(), "work")
             .await
             .1
             .unwrap();
-        assert_eq!(model.summaries.load(Ordering::SeqCst), 0);
+        assert_eq!(Model.Summaries.load(Ordering::SeqCst), 0);
         assert!(
-            store
-                .snapshot("s")
+            Store
+                .Snapshot("s")
                 .await
                 .unwrap()
-                .get("automaticCompaction")
+                .get("AutomaticCompaction")
                 .is_none()
         );
     }
 }
 #[tokio::test]
-async fn cancelAndAbsoluteTimeoutSettleReservationWithoutProjection() {
-    for mode in ["cancel", "timeout"] {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).await.unwrap();
-        let mut snapshot = seed(&store, true, 5000, 6500).await;
-        snapshot.recipe.budget.timeoutSeconds = 1;
-        let model = Model::new(&store, mode);
-        let (run, result) = run(&store, snapshot, model.clone(), "work").await;
+async fn CancelAndAbsoluteTimeoutSettleReservationWithoutProjection() {
+    for Mode in ["Cancel", "Timeout"] {
+        let Dir = tempfile::tempdir().unwrap();
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        let mut Snapshot = Seed(&Store, true, 5000, 6500).await;
+        Snapshot.Recipe.Budget.TimeoutSeconds = 1;
+        let Model = Model::New(&Store, Mode);
+        let (Run, Result) = Run(&Store, Snapshot, Model.clone(), "work").await;
         assert_eq!(
-            result.unwrap_err().code,
-            if mode == "cancel" {
-                "run.cancelled"
+            Result.unwrap_err().Code,
+            if Mode == "Cancel" {
+                "Run.Cancelled"
             } else {
-                "budget.timeout"
+                "Budget.Timeout"
             }
         );
         assert_eq!(
-            run.state,
-            if mode == "cancel" {
+            Run.State,
+            if Mode == "Cancel" {
                 RunState::Cancelled
             } else {
                 RunState::Failed
             }
         );
-        assert_eq!(model.main.load(Ordering::SeqCst), 0);
-        let full = store.snapshot("s").await.unwrap();
-        assert!(full.get("compaction").is_none());
+        assert_eq!(Model.Main.load(Ordering::SeqCst), 0);
+        let Full = Store.Snapshot("s").await.unwrap();
+        assert!(Full.get("Compaction").is_none());
         assert_eq!(
-            full["automaticCompaction"]["lastAttempt"]["state"],
-            "failed"
+            Full["AutomaticCompaction"]["LastAttempt"]["State"],
+            "Failed"
         );
         assert_eq!(
-            full["automaticCompaction"]["lastAttempt"]["chargedOutputTokens"],
-            if mode == "cancel" { 20 } else { 256 }
+            Full["AutomaticCompaction"]["LastAttempt"]["ChargedOutputTokens"],
+            if Mode == "Cancel" { 20 } else { 256 }
         );
     }
 }
 #[tokio::test]
-async fn pauseBetweenSamplingAndCommitWaitsThenContinuesSameRun() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store, true, 5000, 6500).await;
-    let request = serde_json::from_value(json!({"input":"current task"})).unwrap();
-    let (run, _) = store.acceptRun("s", "work", &request).await.unwrap();
-    let control = Arc::new(Control::default());
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: "s".into(),
-        runId: run.id.clone(),
-        workspaceId: "w".into(),
-        snapshot,
-        control: control.clone(),
+async fn PauseBetweenSamplingAndCommitWaitsThenContinuesSameRun() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store, true, 5000, 6500).await;
+    let Request = serde_json::from_value(json!({"Input":"current task"})).unwrap();
+    let (Run, _) = Store.AcceptRun("s", "work", &Request).await.unwrap();
+    let Control = Arc::new(Control::default());
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: "s".into(),
+        RunId: Run.Id.clone(),
+        WorkspaceId: "w".into(),
+        Snapshot,
+        Control: Control.clone(),
     };
-    let model = Model::new(&store, "pause");
-    let runtime = Runtime {
-        model: model.clone(),
-        tools: Arc::new(Tools),
-        hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+    let Model = Model::New(&Store, "pause");
+    let Runtime = Runtime {
+        Model: Model.clone(),
+        Tools: Arc::new(Tools),
+        Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
     };
-    let journal = store.journal("s", &run.id);
-    let task = tokio::spawn(async move { runtime.run(context, journal).await });
-    tokio::time::timeout(std::time::Duration::from_secs(2), model.entered.notified())
+    let Journal = Store.Journal("s", &Run.Id);
+    let Task = tokio::spawn(async move { Runtime.Run(Context, Journal).await });
+    tokio::time::timeout(std::time::Duration::from_secs(2), Model.Entered.notified())
         .await
         .unwrap();
-    let full = store.snapshot("s").await.unwrap();
-    assert!(full.get("compaction").is_none());
+    let Full = Store.Snapshot("s").await.unwrap();
+    assert!(Full.get("Compaction").is_none());
     assert_eq!(
-        full["automaticCompaction"]["lastAttempt"]["state"],
-        "started"
+        Full["AutomaticCompaction"]["LastAttempt"]["State"],
+        "Started"
     );
-    store
-        .setSessionState("s", SessionState::Active)
+    Store
+        .SetSessionState("s", SessionState::Active)
         .await
         .unwrap();
-    control.resume();
-    task.await.unwrap().unwrap();
-    assert_eq!(store.run(&run.id).await.unwrap().state, RunState::Completed);
+    Control.Resume();
+    Task.await.unwrap().unwrap();
+    assert_eq!(Store.Run(&Run.Id).await.unwrap().State, RunState::Completed);
 }
 #[tokio::test]
-async fn crashChild() {
-    let Ok(path) = std::env::var("ARMILLARY_AUTO_CRASH_PATH") else {
+async fn CrashChild() {
+    let Ok(Path) = std::env::var("ARMILLARY_AUTO_CRASH_PATH") else {
         return;
     };
-    let store = Store::open(std::path::Path::new(&path)).await.unwrap();
-    let snapshot = seed(&store, true, 5000, 6500).await;
-    let mode = if std::env::var("ARMILLARY_AUTO_CRASH_MODE").unwrap() == "before" {
+    let Store = Store::Open(std::path::Path::new(&Path)).await.unwrap();
+    let Snapshot = Seed(&Store, true, 5000, 6500).await;
+    let Mode = if std::env::var("ARMILLARY_AUTO_CRASH_MODE").unwrap() == "before" {
         "crash-before"
     } else {
         "crash-after"
     };
-    run(&store, snapshot, Model::new(&store, mode), "work")
+    Run(&Store, Snapshot, Model::New(&Store, Mode), "work")
         .await
         .1
         .unwrap();
     panic!("child must exit at requested durable boundary");
 }
 #[tokio::test]
-async fn actualProcessExitRecoversBothSidesOfCheckpointCommitWithoutReplay() {
-    for (mode, code) in [("before", 77), ("after", 78)] {
-        let dir = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "crashChild", "--nocapture"])
-            .env("ARMILLARY_AUTO_CRASH_PATH", dir.path())
-            .env("ARMILLARY_AUTO_CRASH_MODE", mode)
+async fn ActualProcessExitRecoversBothSidesOfCheckpointCommitWithoutReplay() {
+    for (Mode, Code) in [("before", 77), ("after", 78)] {
+        let Dir = tempfile::tempdir().unwrap();
+        let Status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "CrashChild", "--nocapture"])
+            .env("ARMILLARY_AUTO_CRASH_PATH", Dir.path())
+            .env("ARMILLARY_AUTO_CRASH_MODE", Mode)
             .status()
             .unwrap();
-        assert_eq!(status.code(), Some(code));
-        let store = Store::open(dir.path()).await.unwrap();
-        store.recover().await.unwrap();
-        let full = store.snapshot("s").await.unwrap();
-        let attempt = &full["automaticCompaction"]["lastAttempt"];
+        assert_eq!(Status.code(), Some(Code));
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        Store.Recover().await.unwrap();
+        let Full = Store.Snapshot("s").await.unwrap();
+        let Attempt = &Full["AutomaticCompaction"]["LastAttempt"];
         assert_eq!(
-            store
-                .run(attempt["runId"].as_str().unwrap())
+            Store
+                .Run(Attempt["RunId"].as_str().unwrap())
                 .await
                 .unwrap()
-                .state,
+                .State,
             RunState::Interrupted
         );
         assert_eq!(
-            attempt["state"],
-            if mode == "before" {
-                "interrupted"
+            Attempt["State"],
+            if Mode == "before" {
+                "Interrupted"
             } else {
-                "committed"
+                "Committed"
             }
         );
         assert_eq!(
-            attempt["chargedOutputTokens"],
-            if mode == "before" { 256 } else { 20 }
+            Attempt["ChargedOutputTokens"],
+            if Mode == "before" { 256 } else { 20 }
         );
         assert_eq!(
-            full["automaticCompaction"]["consecutiveFailures"],
-            if mode == "before" { 1 } else { 0 }
+            Full["AutomaticCompaction"]["ConsecutiveFailures"],
+            if Mode == "before" { 1 } else { 0 }
         );
-        assert_eq!(full.get("compaction").is_some(), mode == "after");
-        let recovered = full.clone();
-        store.recover().await.unwrap();
-        assert_eq!(store.snapshot("s").await.unwrap(), recovered);
-        assert_eq!(full["messages"].as_array().unwrap().len(), 3);
+        assert_eq!(Full.get("Compaction").is_some(), Mode == "after");
+        let Recovered = Full.clone();
+        Store.Recover().await.unwrap();
+        assert_eq!(Store.Snapshot("s").await.unwrap(), Recovered);
+        assert_eq!(Full["Messages"].as_array().unwrap().len(), 3);
         assert!(
-            store
-                .journal("s", attempt["runId"].as_str().unwrap())
-                .messages()
+            Store
+                .Journal("s", Attempt["RunId"].as_str().unwrap())
+                .Messages()
                 .await
                 .unwrap()
                 .len()
@@ -532,23 +532,23 @@ async fn actualProcessExitRecoversBothSidesOfCheckpointCommitWithoutReplay() {
     }
 }
 #[test]
-fn thresholdIsInclusiveAndSaturatesForEffectiveWindowChanges() {
-    let measurement:ContextMeasurement=serde_json::from_value(json!({"requestId":"r","binding":{"id":"b","revision":1},"source":"utf8Estimate","fits":true,"inputTokens":1000,"configuredContextTokens":8000,"effectiveContextTokens":8000,"reservedOutputTokens":500,"remainingInputTokens":6500})).unwrap();
-    assert_eq!(AutomaticCompaction::threshold(&measurement, 6500), 1000);
-    assert_eq!(AutomaticCompaction::threshold(&measurement, 9000), 0);
+fn ThresholdIsInclusiveAndSaturatesForEffectiveWindowChanges() {
+    let Measurement:ContextMeasurement=serde_json::from_value(json!({"RequestId":"r","Binding":{"Id":"b","Revision":1},"Source":"Utf8Estimate","Fits":true,"InputTokens":1000,"ConfiguredContextTokens":8000,"EffectiveContextTokens":8000,"ReservedOutputTokens":500,"RemainingInputTokens":6500})).unwrap();
+    assert_eq!(AutomaticCompaction::Threshold(&Measurement, 6500), 1000);
+    assert_eq!(AutomaticCompaction::Threshold(&Measurement, 9000), 0);
 }
 
 #[tokio::test]
-async fn equalityTriggersButOneTokenBelowDoesNot() {
-    for (headroom, expected) in [(5058, 1), (5057, 0)] {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).await.unwrap();
-        let snapshot = seed(&store, true, 5000, headroom).await;
-        let model = Model::new(&store, "ok");
-        run(&store, snapshot, model.clone(), "work")
+async fn EqualityTriggersButOneTokenBelowDoesNot() {
+    for (Headroom, Expected) in [(5058, 1), (5057, 0)] {
+        let Dir = tempfile::tempdir().unwrap();
+        let Store = Store::Open(Dir.path()).await.unwrap();
+        let Snapshot = Seed(&Store, true, 5000, Headroom).await;
+        let Model = Model::New(&Store, "Ok");
+        Run(&Store, Snapshot, Model.clone(), "work")
             .await
             .1
             .unwrap();
-        assert_eq!(model.summaries.load(Ordering::SeqCst), expected);
+        assert_eq!(Model.Summaries.load(Ordering::SeqCst), Expected);
     }
 }

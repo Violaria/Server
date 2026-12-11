@@ -1,8 +1,8 @@
 //! One capability provider is one `CapabilityDriver`. Each owns its endpoint,
 //! request body, response shape, usage fields and refusals; the HTTP exchange
 //! and the binding checks they share are written once here.
-use crate::{HttpTransport, boundedBody};
-use ArmillaryCore::{CapabilityDriver, CapabilityOutput, Fault, Result, digest};
+use crate::{BoundedBody, HttpTransport};
+use ArmillaryCore::{CapabilityDriver, CapabilityOutput, Digest, Fault, Result};
 use ArmillaryProtocol::{BackendInstance, DriverManifest, ResolvedCapability, SideEffect};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -24,23 +24,23 @@ mod OpenAIRealtimeSpeech;
 mod RAGFlowSearch;
 mod SeedImageGeneration;
 mod SeedVideoGeneration;
-mod VoiceSynthesis;
 mod Transcribe;
+mod VoiceSynthesis;
 mod WikiText;
 pub use CohereRerankDriver::CohereRerank;
 pub use ComfyVideo::ComfyUiVideo;
 pub use ConfluenceSource::Confluence;
 pub use ElasticsearchSearch::Elasticsearch;
 pub use GeminiMedia::{
-    GeminiSpeech, GeminiVideo, Speech, Video, geminiAudio, interactionVideo, speech, video,
-    videoTokensPerSecond,
+    GeminiAudio, GeminiSpeech, GeminiVideo, InteractionVideo, ParseSpeech, ParseVideo, Speech,
+    Video, VideoTokensPerSecond,
 };
 pub use Images::{
-    GEMINI_IMAGE_TOKENS, GeminiImages, Generation, OpenAiImages, geminiImage, geminiImageConfig,
-    generation, openAiImageTokens,
+    GeminiImage, GeminiImageConfig, GeminiImageTokens, GeminiImages, Generation, OpenAiImageTokens,
+    OpenAiImages, ParseGeneration,
 };
 pub use MarkdownSources::{
-    Markdown, NoteDriver, NoteFolders, NotePassage, NoteSelection, NoteSource, noteRoot,
+    Markdown, NoteDriver, NoteFolders, NotePassage, NoteRoot, NoteSelection, NoteSource,
 };
 pub use MediaChat::{QwenAsr, VllmVision};
 pub use MediaWikiSource::MediaWiki;
@@ -48,542 +48,542 @@ pub use MiniCPMOcrDriver::MiniCpmOcr;
 pub use NotionPages::{Notion, NotionEntry, NotionParent};
 pub use OllamaEmbeddingDriver::OllamaEmbed;
 pub use OpenAIEmbeddingDriver::OpenAiEmbeddings;
-pub use OpenAIRealtimeSpeech::{OpenAiSpeech, realtimeUrl};
+pub use OpenAIRealtimeSpeech::{OpenAiSpeech, RealtimeUrl};
 pub use RAGFlowSearch::RagFlow;
 pub use SeedImageGeneration::SeedImages;
 pub use SeedVideoGeneration::SeedVideo;
+pub use Transcribe::{GeminiTranscribe, OpenAiTranscribe, WaveSeconds};
 pub use VoiceSynthesis::{GptSoVits, RvcVoice};
-pub use Transcribe::{GeminiTranscribe, OpenAiTranscribe, waveSeconds};
 
 /// Every capability driver built into this crate, for one transport.
-pub fn builtIn(transport: &Arc<HttpTransport>) -> Vec<Arc<dyn CapabilityDriver>> {
+pub fn BuiltIn(Transport: &Arc<HttpTransport>) -> Vec<Arc<dyn CapabilityDriver>> {
     vec![
         Arc::new(OpenAiEmbeddings {
-            transport: transport.clone(),
+            Transport: Transport.clone(),
         }),
         Arc::new(CohereRerank {
-            transport: transport.clone(),
+            Transport: Transport.clone(),
         }),
         Arc::new(OllamaEmbed {
-            transport: transport.clone(),
+            Transport: Transport.clone(),
         }),
         Arc::new(RagFlow {
-            transport: transport.clone(),
+            Transport: Transport.clone(),
         }),
         Arc::new(Elasticsearch {
-            transport: transport.clone(),
+            Transport: Transport.clone(),
         }),
         Arc::new(MediaWiki {
-            transport: transport.clone(),
+            Transport: Transport.clone(),
         }),
         Arc::new(Confluence {
-            transport: transport.clone(),
+            Transport: Transport.clone(),
         }),
     ]
 }
 
 /// What one provider decides about its HTTP capability.
 trait Provider: Send + Sync {
-    const ID: &'static str;
-    const CAPABILITY: &'static str;
+    const Id: &'static str;
+    const Capability: &'static str;
     /// Server family: drivers of one family share the instance's endpoint and credential.
-    const FAMILY: &'static str = "openaiCompatible";
+    const Family: &'static str = "OpenAICompatible";
     /// Statuses with which this provider documents that it did not run the request.
-    const REFUSALS: &'static [u16];
+    const Refusals: &'static [u16];
     /// Instance parameters this provider reads.
-    const INSTANCE_PARAMETERS: &'static [&'static str] = &[];
+    const InstanceParameters: &'static [&'static str] = &[];
     /// Binding parameters this provider reads.
-    const BINDING_PARAMETERS: &'static [&'static str] = &[];
+    const BindingParameters: &'static [&'static str] = &[];
     /// Whether its requests are reads of an address, without a body.
-    const READS: bool = false;
+    const Reads: bool = false;
     /// Whether a binding names the model that serves it.
-    const MODEL: bool = true;
-    fn transport(&self) -> &HttpTransport;
+    const Model: bool = true;
+    fn Transport(&self) -> &HttpTransport;
     /// Checks the parameters of a binding.
-    fn parameters(&self, parameters: &serde_json::Map<String, Value>) -> Result<()> {
-        for (key, value) in parameters {
-            if !Self::BINDING_PARAMETERS.contains(&key.as_str())
-                || !value
+    fn Parameters(&self, Parameters: &serde_json::Map<String, Value>) -> Result<()> {
+        for (Key, Value) in Parameters {
+            if !Self::BindingParameters.contains(&Key.as_str())
+                || !Value
                     .as_u64()
-                    .is_some_and(|number| (1..=16384).contains(&number))
+                    .is_some_and(|Number| (1..=16384).contains(&Number))
             {
-                return Err(unsupportedParameter(key));
+                return Err(UnsupportedParameter(Key));
             }
         }
         Ok(())
     }
     /// Adds the instance's credential to a request.
-    fn authorize(
+    fn Authorize(
         &self,
-        request: reqwest::RequestBuilder,
-        secret: String,
+        Request: reqwest::RequestBuilder,
+        Secret: String,
     ) -> reqwest::RequestBuilder {
-        request.bearer_auth(secret)
+        Request.bearer_auth(Secret)
     }
     /// A read by which a service that lists no models answers that it is up.
-    fn probeEndpoint(&self, _instance: &BackendInstance) -> Option<String> {
+    fn ProbeEndpoint(&self, _Instance: &BackendInstance) -> Option<String> {
         None
     }
     /// The collections of documents a service has, as its probe lists them.
-    fn collections(&self, _body: &Value) -> Vec<Value> {
+    fn Collections(&self, _Body: &Value) -> Vec<Value> {
         vec![]
     }
     /// Endpoint and body of the native request for a validated binding.
-    fn request(
+    fn Request(
         &self,
-        resolved: &ResolvedCapability,
-        model: &str,
-        input: &Value,
+        Resolved: &ResolvedCapability,
+        Model: &str,
+        Input: &Value,
     ) -> Result<(String, Value)>;
     /// The request after those already answered, for a provider whose result
     /// takes more than one; all their answers then make its output.
-    fn next(
+    fn Next(
         &self,
-        _resolved: &ResolvedCapability,
-        _input: &Value,
-        _answers: &[Value],
+        _Resolved: &ResolvedCapability,
+        _Input: &Value,
+        _Answers: &[Value],
     ) -> Result<Option<(String, Value)>> {
         Ok(None)
     }
     /// Refuses an answer that reports a failure under a successful status.
-    fn accepted(&self, _body: &Value) -> Result<()> {
+    fn Accepted(&self, _Body: &Value) -> Result<()> {
         Ok(())
     }
     /// The provider's usage fields as they appear in its response.
-    fn usage(&self, body: &Value) -> Value;
+    fn Usage(&self, Body: &Value) -> Value;
     /// Normalized data and summary of an accepted response.
-    fn output(
+    fn Output(
         &self,
-        resolved: &ResolvedCapability,
-        input: &Value,
-        body: &Value,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
+        Body: &Value,
     ) -> Result<(Value, Value)>;
 }
 
-fn invalidInput(message: &str) -> Fault {
-    Fault::new("capability.input", message)
+fn InvalidInput(Message: &str) -> Fault {
+    Fault::New("Capability.Input", Message)
 }
-fn invalidOutput(message: &str) -> Fault {
-    Fault::new("capability.output", message)
+fn InvalidOutput(Message: &str) -> Fault {
+    Fault::New("Capability.Output", Message)
 }
-fn text(value: &Value) -> Result<&str> {
-    value
+fn Text(Value: &Value) -> Result<&str> {
+    Value
         .as_str()
-        .filter(|text| {
-            !text.is_empty() && text.chars().count() <= crate::Limits::CAPABILITY_TEXT_CHARACTERS
+        .filter(|Text| {
+            !Text.is_empty() && Text.chars().count() <= crate::Limits::CapabilityTextCharacters
         })
         .ok_or_else(|| {
-            invalidInput(&format!(
+            InvalidInput(&format!(
                 "Expected nonempty text within {} characters",
-                crate::Limits::CAPABILITY_TEXT_CHARACTERS
+                crate::Limits::CapabilityTextCharacters
             ))
         })
 }
-fn textArray(value: &Value) -> Result<Vec<&str>> {
-    value
+fn TextArray(Value: &Value) -> Result<Vec<&str>> {
+    Value
         .as_array()
-        .filter(|items| !items.is_empty() && items.len() <= crate::Limits::CAPABILITY_TEXTS)
+        .filter(|Items| !Items.is_empty() && Items.len() <= crate::Limits::CapabilityTexts)
         .ok_or_else(|| {
-            invalidInput(&format!(
+            InvalidInput(&format!(
                 "Expected 1..{} texts",
-                crate::Limits::CAPABILITY_TEXTS
+                crate::Limits::CapabilityTexts
             ))
         })?
         .iter()
-        .map(text)
+        .map(Text)
         .collect()
 }
 
-fn manifest<P: Provider>() -> DriverManifest {
+fn Manifest<P: Provider>() -> DriverManifest {
     DriverManifest {
-        promptCacheSeconds: None,
-        nativeTools: None,
-        modelRecipes: None,
-        id: P::ID.into(),
-        family: Some(P::FAMILY.into()),
-        version: "1.0.0".into(),
-        protocol: P::ID.into(),
-        capabilities: vec![P::CAPABILITY.into()],
-        remoteCancellation: false,
-        instanceParametersSchema: Some(crate::Configuration::instanceParameters(
-            P::INSTANCE_PARAMETERS,
+        PromptCacheSeconds: None,
+        NativeTools: None,
+        ModelRecipes: None,
+        Id: P::Id.into(),
+        Family: Some(P::Family.into()),
+        Version: "1.0.0".into(),
+        Protocol: P::Id.into(),
+        Capabilities: vec![P::Capability.into()],
+        RemoteCancellation: false,
+        InstanceParametersSchema: Some(crate::Configuration::InstanceParameters(
+            P::InstanceParameters,
         )),
-        modelParametersSchema: None,
+        ModelParametersSchema: None,
     }
 }
-fn implementationDigest<P: Provider>() -> String {
-    digest(format!("{}:armillaryCapabilities", P::ID).as_bytes())
+fn ImplementationDigest<P: Provider>() -> String {
+    Digest(format!("{}:armillaryCapabilities", P::Id).as_bytes())
 }
-fn validateInstance<P: Provider>(provider: &P, instance: &BackendInstance) -> Result<()> {
-    if instance.driver != P::ID {
-        return Err(Fault::new(
-            "driver.missing",
+fn ValidateInstance<P: Provider>(Provider: &P, Instance: &BackendInstance) -> Result<()> {
+    if Instance.Driver != P::Id {
+        return Err(Fault::New(
+            "Driver.Missing",
             "Instance selects a different driver",
         ));
     }
-    provider
-        .transport()
-        .validateInstance(instance, P::INSTANCE_PARAMETERS)
+    Provider
+        .Transport()
+        .ValidateInstance(Instance, P::InstanceParameters)
 }
-fn validate<P: Provider>(provider: &P, resolved: &ResolvedCapability) -> Result<()> {
-    validateInstance(provider, &resolved.instance)?;
-    if resolved.capability.id != P::CAPABILITY
-        || resolved.capability.version != "1.0.0"
-        || resolved.capability.streaming
-        || resolved.capability.sideEffect != SideEffect::None
+fn Validate<P: Provider>(Provider: &P, Resolved: &ResolvedCapability) -> Result<()> {
+    ValidateInstance(Provider, &Resolved.Instance)?;
+    if Resolved.Capability.Id != P::Capability
+        || Resolved.Capability.Version != "1.0.0"
+        || Resolved.Capability.Streaming
+        || Resolved.Capability.SideEffect != SideEffect::None
     {
-        return Err(Fault::new(
-            "capability.unsupported",
+        return Err(Fault::New(
+            "Capability.Unsupported",
             "Driver does not implement this capability version or effect",
         ));
     }
-    if P::MODEL && resolved.binding.model.as_deref().is_none_or(str::is_empty) {
-        return Err(Fault::new("binding.model", "This driver requires a model"));
+    if P::Model && Resolved.Binding.Model.as_deref().is_none_or(str::is_empty) {
+        return Err(Fault::New("Binding.Model", "This driver requires a model"));
     }
-    let parameters = resolved
-        .binding
-        .parameters
+    let Parameters = Resolved
+        .Binding
+        .Parameters
         .as_object()
-        .ok_or_else(|| Fault::new("binding.parameters", "Parameters must be an object"))?;
-    provider.parameters(parameters)
+        .ok_or_else(|| Fault::New("Binding.Parameters", "Parameters must be an object"))?;
+    Provider.Parameters(Parameters)
 }
-fn unsupportedParameter(key: &str) -> Fault {
-    Fault::new("binding.parameters", "Unsupported capability parameter").param("parameter", key)
+fn UnsupportedParameter(Key: &str) -> Fault {
+    Fault::New("Binding.Parameters", "Unsupported capability parameter").Param("Parameter", Key)
 }
-fn request<P: Provider>(
-    provider: &P,
-    resolved: &ResolvedCapability,
-    input: &Value,
+fn Request<P: Provider>(
+    Provider: &P,
+    Resolved: &ResolvedCapability,
+    Input: &Value,
 ) -> Result<(String, Value)> {
-    validate(provider, resolved)?;
-    let model = resolved.binding.model.as_deref().unwrap_or_default();
-    provider.request(resolved, model, input)
+    Validate(Provider, Resolved)?;
+    let Model = Resolved.Binding.Model.as_deref().unwrap_or_default();
+    Provider.Request(Resolved, Model, Input)
 }
-fn preflight<P: Provider>(
-    provider: &P,
-    resolved: &ResolvedCapability,
-    input: &Value,
+fn Preflight<P: Provider>(
+    Provider: &P,
+    Resolved: &ResolvedCapability,
+    Input: &Value,
 ) -> Result<String> {
-    let (endpoint, body) = request(provider, resolved, input)?;
-    Ok(ArmillaryCore::StableJson::digest(
-        &json!({"endpoint":endpoint,"body":body}),
+    let (Endpoint, Body) = Request(Provider, Resolved, Input)?;
+    Ok(ArmillaryCore::StableJson::Digest(
+        &json!({"Endpoint":Endpoint,"Body":Body}),
     ))
 }
 /// One call. The Host owns the resource permit and the whole call deadline.
-async fn invoke<P: Provider>(
-    provider: &P,
-    cancel: &tokio_util::sync::CancellationToken,
-    resolved: &ResolvedCapability,
-    input: &Value,
+async fn Invoke<P: Provider>(
+    Provider: &P,
+    Cancel: &tokio_util::sync::CancellationToken,
+    Resolved: &ResolvedCapability,
+    Input: &Value,
 ) -> Result<CapabilityOutput> {
-    if cancel.is_cancelled() {
-        return Err(Fault::cancelled());
+    if Cancel.is_cancelled() {
+        return Err(Fault::Cancelled());
     }
-    let (endpoint, body) = request(provider, resolved, input)?;
-    let mut answers = vec![answer(provider, resolved, endpoint, body).await?];
-    while let Some((endpoint, body)) = provider.next(resolved, input, &answers)? {
-        if cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+    let (Endpoint, Body) = Request(Provider, Resolved, Input)?;
+    let mut Answers = vec![Answer(Provider, Resolved, Endpoint, Body).await?];
+    while let Some((Endpoint, Body)) = Provider.Next(Resolved, Input, &Answers)? {
+        if Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        answers.push(answer(provider, resolved, endpoint, body).await?);
+        Answers.push(Answer(Provider, Resolved, Endpoint, Body).await?);
     }
-    let body = match answers.len() {
-        1 => answers.remove(0),
-        _ => Value::Array(answers),
+    let Body = match Answers.len() {
+        1 => Answers.remove(0),
+        _ => Value::Array(Answers),
     };
-    conclude(provider, resolved, input, &body)
+    Conclude(Provider, Resolved, Input, &Body)
 }
 
 /// One request whose answer is the whole call.
-async fn exchange<P: Provider>(
-    provider: &P,
-    resolved: &ResolvedCapability,
-    endpoint: String,
-    body: Value,
-    input: &Value,
+async fn Exchange<P: Provider>(
+    Provider: &P,
+    Resolved: &ResolvedCapability,
+    Endpoint: String,
+    Body: Value,
+    Input: &Value,
 ) -> Result<CapabilityOutput> {
-    let body = answer(provider, resolved, endpoint, body).await?;
-    conclude(provider, resolved, input, &body)
+    let Body = Answer(Provider, Resolved, Endpoint, Body).await?;
+    Conclude(Provider, Resolved, Input, &Body)
 }
 
-fn conclude<P: Provider>(
-    provider: &P,
-    resolved: &ResolvedCapability,
-    input: &Value,
-    body: &Value,
+fn Conclude<P: Provider>(
+    Provider: &P,
+    Resolved: &ResolvedCapability,
+    Input: &Value,
+    Body: &Value,
 ) -> Result<CapabilityOutput> {
-    let usage = provider.usage(body);
-    if ArmillaryCore::StableJson::toVec(&usage)
-        .map_err(|_| invalidOutput("Invalid usage"))?
+    let Usage = Provider.Usage(Body);
+    if ArmillaryCore::StableJson::ToVec(&Usage)
+        .map_err(|_| InvalidOutput("Invalid usage"))?
         .len()
         > 4096
     {
-        return Err(invalidOutput("Usage exceeds its byte limit"));
+        return Err(InvalidOutput("Usage exceeds its byte limit"));
     }
-    let (data, summary) = provider.output(resolved, input, body)?;
+    let (Data, Summary) = Provider.Output(Resolved, Input, Body)?;
     Ok(CapabilityOutput {
-        data,
-        summary,
-        usage,
-        artifacts: vec![],
+        Data,
+        Summary,
+        Usage,
+        Artifacts: vec![],
     })
 }
 
 /// One request and its accepted answer.
-async fn answer<P: Provider>(
-    provider: &P,
-    resolved: &ResolvedCapability,
-    endpoint: String,
-    body: Value,
+async fn Answer<P: Provider>(
+    Provider: &P,
+    Resolved: &ResolvedCapability,
+    Endpoint: String,
+    Body: Value,
 ) -> Result<Value> {
-    let transport = provider.transport();
-    let client = transport.clientFor(&endpoint);
-    let mut request = if P::READS {
-        client.get(endpoint)
+    let Transport = Provider.Transport();
+    let Client = Transport.ClientFor(&Endpoint);
+    let mut Request = if P::Reads {
+        Client.get(Endpoint)
     } else {
-        client.post(endpoint).json(&body)
+        Client.post(Endpoint).json(&Body)
     };
-    if let Some(secret) = transport.secret(&resolved.instance).await? {
-        request = provider.authorize(request, secret);
+    if let Some(Secret) = Transport.Secret(&Resolved.Instance).await? {
+        Request = Provider.Authorize(Request, Secret);
     }
-    let response = request.send().await.map_err(|error| {
-        crate::Transport::requestFailure(
-            error,
-            "capability.unavailable",
+    let Response = Request.send().await.map_err(|Error| {
+        crate::Transport::RequestFailure(
+            Error,
+            "Capability.Unavailable",
             "Capability endpoint could not be reached",
         )
     })?;
-    if !response.status().is_success() {
-        return Err(crate::Transport::responseFailure(
-            &response,
-            P::REFUSALS,
-            "capability.http",
+    if !Response.status().is_success() {
+        return Err(crate::Transport::ResponseFailure(
+            &Response,
+            P::Refusals,
+            "Capability.Http",
             "Capability endpoint rejected the request",
         ));
     }
-    let bytes = boundedBody(response, resolved.binding.maxOutputBytes as usize).await?;
-    let body: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| invalidOutput("Backend returned invalid JSON"))?;
-    if let Some(model) = body.get("model")
-        && model.as_str() != resolved.binding.model.as_deref()
+    let Bytes = BoundedBody(Response, Resolved.Binding.MaxOutputBytes as usize).await?;
+    let Body: Value = serde_json::from_slice(&Bytes)
+        .map_err(|_| InvalidOutput("Backend returned invalid JSON"))?;
+    if let Some(Model) = Body.get("model")
+        && Model.as_str() != Resolved.Binding.Model.as_deref()
     {
-        return Err(invalidOutput("Backend returned a different model identity"));
+        return Err(InvalidOutput("Backend returned a different model identity"));
     }
-    provider.accepted(&body)?;
-    Ok(body)
+    Provider.Accepted(&Body)?;
+    Ok(Body)
 }
 
 /// Asks the service whether it is up.
-async fn probe<P: Provider>(provider: &P, instance: &BackendInstance) -> Result<Value> {
-    validateInstance(provider, instance)?;
-    let transport = provider.transport();
-    let Some(endpoint) = provider.probeEndpoint(instance) else {
-        return transport.probe(instance).await;
+async fn Probe<P: Provider>(Provider: &P, Instance: &BackendInstance) -> Result<Value> {
+    ValidateInstance(Provider, Instance)?;
+    let Transport = Provider.Transport();
+    let Some(Endpoint) = Provider.ProbeEndpoint(Instance) else {
+        return Transport.Probe(Instance).await;
     };
-    let mut request = transport
-        .clientFor(&endpoint)
-        .get(&endpoint)
-        .timeout(crate::Transport::PROBE_LIMIT);
-    if let Some(secret) = transport.secret(instance).await? {
-        request = provider.authorize(request, secret);
+    let mut Request = Transport
+        .ClientFor(&Endpoint)
+        .get(&Endpoint)
+        .timeout(crate::Transport::ProbeLimit);
+    if let Some(Secret) = Transport.Secret(Instance).await? {
+        Request = Provider.Authorize(Request, Secret);
     }
-    let response = request.send().await.map_err(|_| {
-        Fault::new(
-            "capability.unavailable",
+    let Response = Request.send().await.map_err(|_| {
+        Fault::New(
+            "Capability.Unavailable",
             "Capability endpoint is unavailable",
         )
     })?;
-    if !response.status().is_success() {
+    if !Response.status().is_success() {
         return Err(
-            Fault::new("capability.http", "Capability endpoint rejected the probe")
-                .param("status", response.status().as_u16() as u64),
+            Fault::New("Capability.Http", "Capability endpoint rejected the probe")
+                .Param("Status", Response.status().as_u16() as u64),
         );
     }
-    let bytes = boundedBody(response, crate::Limits::PROBE_BYTES).await?;
-    let body: Value =
-        serde_json::from_slice(&bytes).map_err(|_| invalidOutput("Probe returned invalid JSON"))?;
-    provider.accepted(&body)?;
-    let mut observation =
-        json!({"reachable":true,"models":[],"capabilitiesVerified":false,"driver":instance.driver});
-    let collections = provider.collections(&body);
-    if !collections.is_empty() {
-        observation["collections"] = json!(collections);
+    let Bytes = BoundedBody(Response, crate::Limits::ProbeBytes).await?;
+    let Body: Value =
+        serde_json::from_slice(&Bytes).map_err(|_| InvalidOutput("Probe returned invalid JSON"))?;
+    Provider.Accepted(&Body)?;
+    let mut Observation =
+        json!({"Reachable":true,"Models":[],"CapabilitiesVerified":false,"Driver":Instance.Driver});
+    let Collections = Provider.Collections(&Body);
+    if !Collections.is_empty() {
+        Observation["Collections"] = json!(Collections);
     }
-    Ok(observation)
+    Ok(Observation)
 }
 
 /// The query of a retrieval and how many passages it returns.
-fn retrieval<'a>(input: &'a Value, parameters: &Value) -> Result<(&'a str, u64)> {
-    if input.as_object().is_none_or(|object| {
-        object
+fn Retrieval<'a>(Input: &'a Value, Parameters: &Value) -> Result<(&'a str, u64)> {
+    if Input.as_object().is_none_or(|Object| {
+        Object
             .keys()
-            .any(|key| !["query", "limit"].contains(&key.as_str()))
+            .any(|Key| !["Query", "Limit"].contains(&Key.as_str()))
     }) {
-        return Err(invalidInput("Retrieval accepts a query and a limit"));
+        return Err(InvalidInput("Retrieval accepts a query and a limit"));
     }
-    let query = text(&input["query"])?;
-    let limit = input
-        .get("limit")
-        .or_else(|| parameters.get("limit"))
-        .map_or(Some(DEFAULT_PASSAGES), Value::as_u64)
-        .filter(|limit| (1..=crate::Limits::PASSAGES).contains(limit))
-        .ok_or_else(|| invalidInput(&format!("limit must be 1..{}", crate::Limits::PASSAGES)))?;
-    Ok((query, limit))
+    let Query = Text(&Input["Query"])?;
+    let Limit = Input
+        .get("Limit")
+        .or_else(|| Parameters.get("Limit"))
+        .map_or(Some(DefaultPassages), Value::as_u64)
+        .filter(|Limit| (1..=crate::Limits::Passages).contains(Limit))
+        .ok_or_else(|| InvalidInput(&format!("limit must be 1..{}", crate::Limits::Passages)))?;
+    Ok((Query, Limit))
 }
 /// Passages a retrieval returns when neither its call nor its binding states a count.
-const DEFAULT_PASSAGES: u64 = 5;
+const DefaultPassages: u64 = 5;
 /// Binding parameters of every knowledge base: what it holds and how many
 /// passages it returns.
-fn knowledgeParameter(key: &str, value: &Value) -> bool {
-    match key {
-        "description" => value
+fn KnowledgeParameter(Key: &str, Value: &Value) -> bool {
+    match Key {
+        "Description" => Value
             .as_str()
-            .is_some_and(|text| !text.trim().is_empty() && text.chars().count() <= 1024),
-        "limit" => value
+            .is_some_and(|Text| !Text.trim().is_empty() && Text.chars().count() <= 1024),
+        "Limit" => Value
             .as_u64()
-            .is_some_and(|limit| (1..=crate::Limits::PASSAGES).contains(&limit)),
+            .is_some_and(|Limit| (1..=crate::Limits::Passages).contains(&Limit)),
         _ => false,
     }
 }
-fn boundedText(value: &Value, characters: usize) -> bool {
-    value
+fn BoundedText(Value: &Value, Characters: usize) -> bool {
+    Value
         .as_str()
-        .is_some_and(|text| !text.is_empty() && text.chars().count() <= characters)
+        .is_some_and(|Text| !Text.is_empty() && Text.chars().count() <= Characters)
 }
 /// One passage of a retrieval: its text is bounded, and what its source does
 /// not state is left out.
-fn passage(
-    content: &str,
-    title: Option<&str>,
-    location: Option<&str>,
-    url: Option<&str>,
-    score: Option<f64>,
+fn Passage(
+    Content: &str,
+    Title: Option<&str>,
+    Location: Option<&str>,
+    Url: Option<&str>,
+    Score: Option<f64>,
 ) -> Option<Value> {
-    let content = content.trim();
-    if content.is_empty() {
+    let Content = Content.trim();
+    if Content.is_empty() {
         return None;
     }
-    let characters = crate::Limits::PASSAGE_CHARACTERS;
-    let mut value = json!({"text":content.chars().take(characters).collect::<String>()});
-    if content.chars().nth(characters).is_some() {
-        value["truncated"] = json!(true);
+    let Characters = crate::Limits::PassageCharacters;
+    let mut Value = json!({"Text":Content.chars().take(Characters).collect::<String>()});
+    if Content.chars().nth(Characters).is_some() {
+        Value["Truncated"] = json!(true);
     }
-    for (key, text) in [("title", title), ("location", location), ("url", url)] {
-        if let Some(text) = text.filter(|text| !text.trim().is_empty()) {
-            value[key] = json!(text.chars().take(1024).collect::<String>());
+    for (Key, Text) in [("Title", Title), ("Location", Location), ("Url", Url)] {
+        if let Some(Text) = Text.filter(|Text| !Text.trim().is_empty()) {
+            Value[Key] = json!(Text.chars().take(1024).collect::<String>());
         }
     }
-    if let Some(score) = score.filter(|score| score.is_finite()) {
-        value["score"] = json!(score);
+    if let Some(Score) = Score.filter(|Score| Score.is_finite()) {
+        Value["Score"] = json!(Score);
     }
-    Some(value)
+    Some(Value)
 }
 
 /// The single text input of an embedding request.
-fn embeddingTexts(input: &Value) -> Result<Vec<&str>> {
-    let texts = textArray(&input["texts"])?;
-    if input.as_object().is_none_or(|object| object.len() != 1) {
-        return Err(invalidInput("Embedding accepts only texts"));
+fn EmbeddingTexts(Input: &Value) -> Result<Vec<&str>> {
+    let Texts = TextArray(&Input["Texts"])?;
+    if Input.as_object().is_none_or(|Object| Object.len() != 1) {
+        return Err(InvalidInput("Embedding accepts only texts"));
     }
-    Ok(texts)
+    Ok(Texts)
 }
 /// Vectors in input order become the normalized embedding result.
-fn embeddingOutput(resolved: &ResolvedCapability, vectors: Vec<Value>) -> Result<(Value, Value)> {
-    let mut dimensions = None;
-    for vector in &vectors {
-        let values = vector
+fn EmbeddingOutput(Resolved: &ResolvedCapability, Vectors: Vec<Value>) -> Result<(Value, Value)> {
+    let mut Dimensions = None;
+    for Vector in &Vectors {
+        let Values = Vector
             .as_array()
-            .filter(|vector| !vector.is_empty() && vector.len() <= 16384)
-            .ok_or_else(|| invalidOutput("Invalid vector dimensions"))?;
-        if dimensions.is_some_and(|expected| expected != values.len())
-            || values.iter().any(|value| {
-                value
+            .filter(|Vector| !Vector.is_empty() && Vector.len() <= 16384)
+            .ok_or_else(|| InvalidOutput("Invalid vector dimensions"))?;
+        if Dimensions.is_some_and(|Expected| Expected != Values.len())
+            || Values.iter().any(|Value| {
+                Value
                     .as_f64()
-                    .is_none_or(|component| !component.is_finite())
+                    .is_none_or(|Component| !Component.is_finite())
             })
         {
-            return Err(invalidOutput(
+            return Err(InvalidOutput(
                 "Embedding dimensions or values are inconsistent",
             ));
         }
-        dimensions = Some(values.len());
+        Dimensions = Some(Values.len());
     }
-    if resolved.binding.parameters["dimensions"]
+    if Resolved.Binding.Parameters["Dimensions"]
         .as_u64()
-        .is_some_and(|count| Some(count as usize) != dimensions)
+        .is_some_and(|Count| Some(Count as usize) != Dimensions)
     {
-        return Err(invalidOutput("Backend did not honor requested dimensions"));
+        return Err(InvalidOutput("Backend did not honor requested dimensions"));
     }
-    let count = vectors.len();
+    let Count = Vectors.len();
     Ok((
-        json!({"vectors":vectors,"dimensions":dimensions}),
-        json!({"count":count,"dimensions":dimensions}),
+        json!({"Vectors":Vectors,"Dimensions":Dimensions}),
+        json!({"Count":Count,"Dimensions":Dimensions}),
     ))
 }
 
 /// `CapabilityDriver` for one provider. The trait belongs to the core crate,
 /// so every provider states its own implementation; each method is the shared
 /// function applied to that provider.
-macro_rules! capabilityDriver {
-    ($provider:ty, $usage:path) => {
+macro_rules! ImplementCapabilityDriver {
+    ($Provider:ty, $Usage:path) => {
         #[async_trait::async_trait]
-        impl ArmillaryCore::CapabilityDriver for $provider {
-            fn manifest(&self) -> ArmillaryProtocol::DriverManifest {
-                super::manifest::<Self>()
+        impl ArmillaryCore::CapabilityDriver for $Provider {
+            fn Manifest(&self) -> ArmillaryProtocol::DriverManifest {
+                super::Manifest::<Self>()
             }
-            fn implementationDigest(&self) -> String {
-                super::implementationDigest::<Self>()
+            fn ImplementationDigest(&self) -> String {
+                super::ImplementationDigest::<Self>()
             }
-            fn validateInstance(
+            fn ValidateInstance(
                 &self,
-                instance: &ArmillaryProtocol::BackendInstance,
+                Instance: &ArmillaryProtocol::BackendInstance,
             ) -> ArmillaryCore::Result<()> {
-                super::validateInstance(self, instance)
+                super::ValidateInstance(self, Instance)
             }
-            async fn probe(
+            async fn Probe(
                 &self,
-                instance: &ArmillaryProtocol::BackendInstance,
+                Instance: &ArmillaryProtocol::BackendInstance,
             ) -> ArmillaryCore::Result<serde_json::Value> {
-                super::probe(self, instance).await
+                super::Probe(self, Instance).await
             }
-            fn validate(
+            fn Validate(
                 &self,
-                resolved: &ArmillaryProtocol::ResolvedCapability,
+                Resolved: &ArmillaryProtocol::ResolvedCapability,
             ) -> ArmillaryCore::Result<()> {
-                super::validate(self, resolved)
+                super::Validate(self, Resolved)
             }
-            fn preflight(
+            fn Preflight(
                 &self,
-                resolved: &ArmillaryProtocol::ResolvedCapability,
-                input: &serde_json::Value,
+                Resolved: &ArmillaryProtocol::ResolvedCapability,
+                Input: &serde_json::Value,
             ) -> ArmillaryCore::Result<String> {
-                super::preflight(self, resolved, input)
+                super::Preflight(self, Resolved, Input)
             }
-            fn nativeUsage(&self, usage: &serde_json::Value) -> ArmillaryProtocol::GatewayUsage {
-                $usage(usage)
+            fn NativeUsage(&self, Usage: &serde_json::Value) -> ArmillaryProtocol::GatewayUsage {
+                $Usage(Usage)
             }
-            fn supportsService(&self) -> bool {
+            fn SupportsService(&self) -> bool {
                 true
             }
-            async fn invoke(
+            async fn Invoke(
                 &self,
-                context: &ArmillaryCore::SessionContext,
-                resolved: &ArmillaryProtocol::ResolvedCapability,
-                _callId: &str,
-                input: &serde_json::Value,
+                Context: &ArmillaryCore::SessionContext,
+                Resolved: &ArmillaryProtocol::ResolvedCapability,
+                _CallId: &str,
+                Input: &serde_json::Value,
             ) -> ArmillaryCore::Result<ArmillaryCore::CapabilityOutput> {
-                super::invoke(self, &context.control.cancel, resolved, input).await
+                super::Invoke(self, &Context.Control.Cancel, Resolved, Input).await
             }
-            async fn invokeService(
+            async fn InvokeService(
                 &self,
-                cancel: &tokio_util::sync::CancellationToken,
-                resolved: &ArmillaryProtocol::ResolvedCapability,
-                _workId: &str,
-                input: &serde_json::Value,
+                Cancel: &tokio_util::sync::CancellationToken,
+                Resolved: &ArmillaryProtocol::ResolvedCapability,
+                _WorkId: &str,
+                Input: &serde_json::Value,
             ) -> ArmillaryCore::Result<ArmillaryCore::CapabilityOutput> {
-                super::invoke(self, cancel, resolved, input).await
+                super::Invoke(self, Cancel, Resolved, Input).await
             }
         }
     };
 }
-use capabilityDriver;
+use ImplementCapabilityDriver;

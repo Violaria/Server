@@ -11,15 +11,15 @@ mod Supervisor;
 mod Transport;
 
 pub use Client::PtyClient;
-pub use Holder::{run, runReady};
+pub use Holder::{Run, RunReady};
 // Startup verifies executable digests before the holder can signal readiness.
-const HOLDER_STARTUP: std::time::Duration = std::time::Duration::from_secs(15);
+const HolderStartup: std::time::Duration = std::time::Duration::from_secs(15);
 
 pub use Jobs::{TerminalConfig, TerminalJobExecutor};
-pub use Supervisor::supervise;
+pub use Supervisor::Supervise;
 
-use crate::{Executable, ExecutionConfig, Workspace, Execution::Execution};
-use ArmillaryCore::{Fault, Result, digest};
+use crate::{Executable, Execution::Execution, ExecutionConfig, Workspace};
+use ArmillaryCore::{Digest, Fault, Result};
 use ArmillaryProtocol::{PtyIdentity, PtyLaunchTicket, PtySize, ToolCall, ToolPreview};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -27,187 +27,188 @@ use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PtyLaunchConfig {
-    pub workspace: PathBuf,
-    pub workspaceId: String,
-    pub sessionId: String,
-    pub jobId: String,
-    pub execution: ExecutionConfig,
-    pub setsid: Executable,
-    pub call: ToolCall,
-    pub preview: ToolPreview,
-    pub size: PtySize,
+    pub Workspace: PathBuf,
+    pub WorkspaceId: String,
+    pub SessionId: String,
+    pub JobId: String,
+    pub Execution: ExecutionConfig,
+    pub Setsid: Executable,
+    pub Call: ToolCall,
+    pub Preview: ToolPreview,
+    pub Size: PtySize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ticket: Option<PtyLaunchTicket>,
+    pub Ticket: Option<PtyLaunchTicket>,
     /// The worktree that `workspace` names, with the base git directory its
     /// sandbox binds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worktree: Option<PtyWorktree>,
+    pub Worktree: Option<PtyWorktree>,
 }
 /// A worktree directory as it was opened for the Session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PtyWorktree {
-    pub device: u64,
-    pub inode: u64,
-    pub git: crate::GitDirectory,
+    pub Device: u64,
+    pub Inode: u64,
+    pub Git: crate::GitDirectory,
 }
 impl PtyWorktree {
-    pub fn of(workspace: &Workspace) -> Result<Option<Self>> {
-        let Some(git) = &workspace.git else {
+    pub fn Of(Workspace: &Workspace) -> Result<Option<Self>> {
+        let Some(Git) = &Workspace.Git else {
             return Ok(None);
         };
-        let (device, inode) = workspace.identity()?;
+        let (Device, Inode) = Workspace.Identity()?;
         Ok(Some(Self {
-            device,
-            inode,
-            git: (**git).clone(),
+            Device,
+            Inode,
+            Git: (**Git).clone(),
         }))
     }
-    pub fn open(worktree: Option<&Self>, path: &std::path::Path) -> Result<Workspace> {
-        match worktree {
-            Some(worktree) => Workspace::openWorktree(
-                path,
-                (worktree.device, worktree.inode),
-                worktree.git.clone(),
+    pub fn Open(Worktree: Option<&Self>, Path: &std::path::Path) -> Result<Workspace> {
+        match Worktree {
+            Some(Worktree) => Workspace::OpenWorktree(
+                Path,
+                (Worktree.Device, Worktree.Inode),
+                Worktree.Git.clone(),
             ),
-            None => Workspace::open(path),
+            None => Workspace::Open(Path),
         }
     }
 }
 
 impl PtyLaunchConfig {
     /// Preparation performs filesystem I/O. Async callers use their blocking pool.
-    pub fn prepare(
-        opened: Workspace,
-        workspaceId: String,
-        sessionId: String,
-        jobId: String,
-        execution: ExecutionConfig,
-        call: ToolCall,
-        size: PtySize,
+    pub fn Prepare(
+        Opened: Workspace,
+        WorkspaceId: String,
+        SessionId: String,
+        JobId: String,
+        Execution: ExecutionConfig,
+        Call: ToolCall,
+        Size: PtySize,
     ) -> Result<Self> {
-        let tools = Execution::new(execution.clone(), &Default::default())?;
-        let worktree = PtyWorktree::of(&opened)?;
-        let workspace = opened.path.clone();
+        let Tools = Execution::New(Execution.clone(), &Default::default())?;
+        let Worktree = PtyWorktree::Of(&Opened)?;
+        let Workspace = Opened.Path.clone();
         // The holder reopens the directory by path; it must be the same one.
-        let preview = tools.prepare(
-            &PtyWorktree::open(worktree.as_ref(), &workspace)?,
-            &workspaceId,
-            &call,
+        let Preview = Tools.Prepare(
+            &PtyWorktree::Open(Worktree.as_ref(), &Workspace)?,
+            &WorkspaceId,
+            &Call,
         )?;
-        let path = PathBuf::from("/usr/bin/setsid");
-        let sha256 = digest(&std::fs::read(&path).map_err(|_| fault("pty.config"))?);
-        let config = Self {
-            workspace,
-            workspaceId,
-            sessionId,
-            jobId,
-            execution,
-            setsid: Executable { path, sha256 },
-            call,
-            preview,
-            size,
-            ticket: None,
-            worktree,
+        let Path = PathBuf::from("/usr/bin/setsid");
+        let Sha256 = Digest(&std::fs::read(&Path).map_err(|_| Fault("Pty.Config"))?);
+        let Config = Self {
+            Workspace,
+            WorkspaceId,
+            SessionId,
+            JobId,
+            Execution,
+            Setsid: Executable { Path, Sha256 },
+            Call,
+            Preview,
+            Size,
+            Ticket: None,
+            Worktree,
         };
-        config.validate()?;
-        Ok(config)
+        Config.Validate()?;
+        Ok(Config)
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() > ArmillaryProtocol::LimitPtyFrameBytes as usize {
-            return Err(fault("pty.frame"));
+    pub fn Decode(Bytes: &[u8]) -> Result<Self> {
+        if Bytes.len() > ArmillaryProtocol::LimitPtyFrameBytes as usize {
+            return Err(Fault("Pty.Frame"));
         }
-        let value: serde_json::Value =
-            serde_json::from_slice(bytes).map_err(|_| fault("pty.config"))?;
-        for (field, name) in [
-            ("call", "ToolCall"),
-            ("preview", "ToolPreview"),
-            ("size", "PtySize"),
+        let Value: serde_json::Value =
+            serde_json::from_slice(Bytes).map_err(|_| Fault("Pty.Config"))?;
+        for (Field, Name) in [
+            ("Call", "ToolCall"),
+            ("Preview", "ToolPreview"),
+            ("Size", "PtySize"),
         ] {
-            ArmillaryProtocol::ValidateDocument(name, &value[field]).map_err(|_| fault("pty.config"))?;
+            ArmillaryProtocol::ValidateDocument(Name, &Value[Field])
+                .map_err(|_| Fault("Pty.Config"))?;
         }
-        if let Some(ticket) = value.get("ticket") {
-            ArmillaryProtocol::ValidateDocument("PtyLaunchTicket", ticket)
-                .map_err(|_| fault("pty.config"))?;
+        if let Some(Ticket) = Value.get("Ticket") {
+            ArmillaryProtocol::ValidateDocument("PtyLaunchTicket", Ticket)
+                .map_err(|_| Fault("Pty.Config"))?;
         }
-        let config: Self = serde_json::from_value(value).map_err(|_| fault("pty.config"))?;
-        config.validate()?;
-        Ok(config)
+        let Config: Self = serde_json::from_value(Value).map_err(|_| Fault("Pty.Config"))?;
+        Config.Validate()?;
+        Ok(Config)
     }
 
-    fn validate(&self) -> Result<()> {
-        ArmillaryProtocol::ValidateDocument("PtySize", &serde_json::json!(self.size))
-            .map_err(|_| fault("pty.size"))?;
-        if !self.workspace.is_absolute()
-            || self.call.name != "Exec"
-            || self.setsid.path != std::path::Path::new("/usr/bin/setsid")
+    fn Validate(&self) -> Result<()> {
+        ArmillaryProtocol::ValidateDocument("PtySize", &serde_json::json!(self.Size))
+            .map_err(|_| Fault("Pty.Size"))?;
+        if !self.Workspace.is_absolute()
+            || self.Call.Name != "Exec"
+            || self.Setsid.Path != std::path::Path::new("/usr/bin/setsid")
         {
-            return Err(fault("pty.config"));
+            return Err(Fault("Pty.Config"));
         }
-        ArmillaryCore::validatePreview(&self.preview)?;
-        ArmillaryProtocol::ValidateDocument("PtyIdentity", &serde_json::json!(self.identity()?))
-            .map_err(|_| fault("pty.config"))?;
-        if let Some(ticket) = &self.ticket {
-            ArmillaryProtocol::ValidateDocument("PtyLaunchTicket", &serde_json::json!(ticket))
-                .map_err(|_| fault("pty.config"))?;
-            if ticket.identity.sessionId != self.sessionId
-                || ticket.identity.jobId != self.jobId
-                || ticket.identity.launchDigest != self.launchDigest()?
+        ArmillaryCore::ValidatePreview(&self.Preview)?;
+        ArmillaryProtocol::ValidateDocument("PtyIdentity", &serde_json::json!(self.Identity()?))
+            .map_err(|_| Fault("Pty.Config"))?;
+        if let Some(Ticket) = &self.Ticket {
+            ArmillaryProtocol::ValidateDocument("PtyLaunchTicket", &serde_json::json!(Ticket))
+                .map_err(|_| Fault("Pty.Config"))?;
+            if Ticket.Identity.SessionId != self.SessionId
+                || Ticket.Identity.JobId != self.JobId
+                || Ticket.Identity.LaunchDigest != self.LaunchDigest()?
             {
-                return Err(fault("pty.identity"));
+                return Err(Fault("Pty.Identity"));
             }
         }
         Ok(())
     }
 
-    pub fn ticket(&mut self) -> Result<PtyLaunchTicket> {
-        if self.ticket.is_some() {
-            return Err(fault("pty.config"));
+    pub fn Ticket(&mut self) -> Result<PtyLaunchTicket> {
+        if self.Ticket.is_some() {
+            return Err(Fault("Pty.Config"));
         }
-        let ToolPreview::Command(preview) = &self.preview else {
-            return Err(fault("pty.config"));
+        let ToolPreview::Command(Preview) = &self.Preview else {
+            return Err(Fault("Pty.Config"));
         };
-        let ticket = PtyLaunchTicket {
-            identity: self.identity()?,
-            expiresAt: now()? + preview.command.timeoutSeconds * 1000,
+        let Ticket = PtyLaunchTicket {
+            Identity: self.Identity()?,
+            ExpiresAt: Now()? + Preview.Command.TimeoutSeconds * 1000,
         };
-        self.ticket = Some(ticket.clone());
-        Ok(ticket)
+        self.Ticket = Some(Ticket.clone());
+        Ok(Ticket)
     }
 
-    fn launchDigest(&self) -> Result<String> {
-        let mut config = self.clone();
-        config.ticket = None;
-        Ok(digest(
-            &ArmillaryCore::StableJson::toVec(&serde_json::json!(config))
-                .map_err(|_| fault("pty.config"))?,
+    fn LaunchDigest(&self) -> Result<String> {
+        let mut Config = self.clone();
+        Config.Ticket = None;
+        Ok(Digest(
+            &ArmillaryCore::StableJson::ToVec(&serde_json::json!(Config))
+                .map_err(|_| Fault("Pty.Config"))?,
         ))
     }
 
-    fn identity(&self) -> Result<PtyIdentity> {
-        if let Some(ticket) = &self.ticket {
-            return Ok(ticket.identity.clone());
+    fn Identity(&self) -> Result<PtyIdentity> {
+        if let Some(Ticket) = &self.Ticket {
+            return Ok(Ticket.Identity.clone());
         }
         Ok(PtyIdentity {
-            version: "1".into(),
-            instanceId: uuid::Uuid::new_v4().to_string(),
-            sessionId: self.sessionId.clone(),
-            jobId: self.jobId.clone(),
-            launchDigest: self.launchDigest()?,
+            Version: "1".into(),
+            InstanceId: uuid::Uuid::new_v4().to_string(),
+            SessionId: self.SessionId.clone(),
+            JobId: self.JobId.clone(),
+            LaunchDigest: self.LaunchDigest()?,
         })
     }
 }
 
-pub(crate) fn now() -> Result<u64> {
+pub(crate) fn Now() -> Result<u64> {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|_| fault("pty.config"))?
+        .map_err(|_| Fault("Pty.Config"))?
         .as_millis()
         .try_into()
-        .map_err(|_| fault("pty.config"))
+        .map_err(|_| Fault("Pty.Config"))
 }
 
-fn fault(code: &str) -> Fault {
-    Fault::new(code, "PTY operation could not be completed")
+fn Fault(Code: &str) -> Fault {
+    Fault::New(Code, "PTY operation could not be completed")
 }

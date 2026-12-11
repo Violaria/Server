@@ -5,7 +5,7 @@ use crate::{
     Recipes::{FieldConstraint, OutputBudget},
 };
 use ArmillaryCore::ModelControls::ControlValues;
-use ArmillaryCore::{ModelOutcome, ModelOutput, ToolSpec, Native::NativeResponses};
+use ArmillaryCore::{ModelOutcome, ModelOutput, Native::NativeResponses, ToolSpec};
 use ArmillaryProtocol::{Message, ModelBinding};
 use async_trait::async_trait;
 use std::{
@@ -14,204 +14,209 @@ use std::{
 };
 
 pub struct GeminiDriver {
-    pub transport: Arc<HttpTransport>,
-    pub responses: Arc<NativeResponses>,
+    pub Transport: Arc<HttpTransport>,
+    pub Responses: Arc<NativeResponses>,
 }
-fn base(endpoint: &str) -> String {
-    let trimmed = endpoint.trim_end_matches('/');
-    if trimmed.ends_with("/v1beta") || trimmed.ends_with("/v1") {
-        trimmed.into()
+pub(super) fn Base(Endpoint: &str) -> String {
+    let Trimmed = Endpoint.trim_end_matches('/');
+    if Trimmed.ends_with("/v1beta") || Trimmed.ends_with("/v1") {
+        Trimmed.into()
     } else {
-        format!("{trimmed}/v1beta")
+        format!("{Trimmed}/v1beta")
     }
 }
-fn endpoint(instance: &BackendInstance, binding: &ModelBinding) -> Result<String> {
+fn Endpoint(Instance: &BackendInstance, Binding: &ModelBinding) -> Result<String> {
     // A model may be bound with or without the `models/` resource prefix.
-    let name = binding
-        .providerModel
+    let Name = Binding
+        .ProviderModel
         .strip_prefix("models/")
-        .unwrap_or(&binding.providerModel);
-    if name.is_empty()
-        || !name
+        .unwrap_or(&Binding.ProviderModel);
+    if Name.is_empty()
+        || !Name
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
-        || name == "."
-        || name == ".."
+            .all(|Byte| Byte.is_ascii_alphanumeric() || b"-_.".contains(&Byte))
+        || Name == "."
+        || Name == ".."
     {
-        return Err(Fault::new(
-            "model.identity",
+        return Err(Fault::New(
+            "Model.Identity",
             "GenerateContent requires a model ID, not an arbitrary URL path",
         ));
     }
-    let action = if instance.parameters["stream"] == false {
+    let Action = if Instance.Parameters["Stream"] == false {
         "generateContent"
     } else {
         "streamGenerateContent"
     };
     Ok(format!(
-        "{}/models/{name}:{action}{}",
-        base(&instance.endpoint),
-        if action == "streamGenerateContent" {
+        "{}/models/{Name}:{Action}{}",
+        Base(&Instance.Endpoint),
+        if Action == "streamGenerateContent" {
             "?alt=sse"
         } else {
             ""
         }
     ))
 }
-fn assemble(parameterPlan: ParameterPlan) -> Result<ParameterLayer> {
-    let mut used = BTreeSet::new();
-    let mut safety = vec![];
-    for (key, value) in &parameterPlan.adapterParameters {
-        if let Some(category) = key.strip_prefix("safety_") {
-            let threshold = match value.as_str() {
+fn Assemble(ParameterPlan: ParameterPlan) -> Result<ParameterLayer> {
+    let mut Used = BTreeSet::new();
+    let mut Safety = vec![];
+    for (Key, Value) in &ParameterPlan.AdapterParameters {
+        if let Some(Category) = Key.strip_prefix("safety_") {
+            let Threshold = match Value.as_str() {
                 Some("off") => "OFF",
                 Some("none") => "BLOCK_NONE",
                 Some("only_high") => "BLOCK_ONLY_HIGH",
                 Some("medium_and_above") => "BLOCK_MEDIUM_AND_ABOVE",
                 Some("low_and_above") => "BLOCK_LOW_AND_ABOVE",
                 _ => {
-                    return Err(Fault::new(
-                        "model.parameter",
+                    return Err(Fault::New(
+                        "Model.Parameter",
                         "Unknown safety form value; use native JSON for new provider values",
                     ));
                 }
             };
-            safety.push(json!({"category":format!("HARM_CATEGORY_{}",category.to_ascii_uppercase()),"threshold":threshold}));
-            used.insert(key.clone());
+            Safety.push(json!({"category":format!("HARM_CATEGORY_{}",Category.to_ascii_uppercase()),"threshold":Threshold}));
+            Used.insert(Key.clone());
         }
     }
-    let fields = if safety.is_empty() {
+    let Fields = if Safety.is_empty() {
         json!({})
     } else {
-        json!({"safetySettings":safety})
+        json!({"safetySettings":Safety})
     };
-    parameterPlan.finish(&used, fields, vec![])
+    ParameterPlan.Finish(&Used, Fields, vec![])
 }
-fn validate(context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> {
-    for message in messages {
-        ArmillaryCore::Native::validateReplay(context, message, GeminiDriver::FORMAT)?;
-        if !["user", "assistant", "tool"].contains(&message.role.as_str()) {
-            return Err(error("Unsupported GenerateContent history role"));
+fn Validate(Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()> {
+    for Message in Messages {
+        ArmillaryCore::Native::ValidateReplay(Context, Message, GeminiDriver::Format)?;
+        if !["User", "Assistant", "Tool"].contains(&Message.Role.as_str()) {
+            return Err(Error("Unsupported GenerateContent history role"));
         }
-        for block in &message.blocks {
-            let allowed = match block.kind.as_str() {
-                "artifact" => message.role == "user",
-                "nativeTool" => message.role == "assistant",
+        for Block in &Message.Blocks {
+            let Allowed = match Block.Kind.as_str() {
+                "Artifact" => Message.Role == "User",
+                "NativeTool" => Message.Role == "Assistant",
                 _ => true,
             };
-            if !allowed {
-                return Err(error("Unsupported GenerateContent history block"));
+            if !Allowed {
+                return Err(Error("Unsupported GenerateContent history block"));
             }
         }
     }
     Ok(())
 }
 /// The grant name of a built-in tool declaration such as `{"googleSearch":{}}`.
-fn builtInTool(tool: &Value) -> Option<String> {
-    let fields = tool.as_object().filter(|fields| fields.len() == 1)?;
-    let (name, settings) = fields.iter().next()?;
-    (ProviderTools::known("Gemini", name) && settings.is_object()).then(|| name.clone())
+fn BuiltInTool(Tool: &Value) -> Option<String> {
+    let Fields = Tool.as_object().filter(|Fields| Fields.len() == 1)?;
+    let (Name, Settings) = Fields.iter().next()?;
+    (ProviderTools::Known("Gemini", Name) && Settings.is_object()).then(|| Name.clone())
 }
 /// Gemini refuses audio and PDFs in a request that declares code execution
 /// ("The mime type: application/pdf is not supported for code execution"), so
 /// such a request leaves that tool out.
-fn withoutCodeExecution(body: &mut Value) {
-    let Some(tools) = body["tools"].as_array_mut() else {
+fn WithoutCodeExecution(Body: &mut Value) {
+    let Some(Tools) = Body["tools"].as_array_mut() else {
         return;
     };
-    tools.retain(|tool| tool.get("codeExecution").is_none());
-    let hosted = tools
+    Tools.retain(|Tool| Tool.get("codeExecution").is_none());
+    let Hosted = Tools
         .iter()
-        .any(|tool| tool.get("functionDeclarations").is_none());
-    let functions = tools
+        .any(|Tool| Tool.get("functionDeclarations").is_none());
+    let Functions = Tools
         .iter()
-        .any(|tool| tool.get("functionDeclarations").is_some());
-    if !(hosted && functions)
-        && let Some(config) = body["toolConfig"].as_object_mut()
+        .any(|Tool| Tool.get("functionDeclarations").is_some());
+    if !(Hosted && Functions)
+        && let Some(Config) = Body["toolConfig"].as_object_mut()
     {
-        config.remove("includeServerSideToolInvocations");
-        if config.is_empty() {
-            body.as_object_mut()
+        Config.remove("includeServerSideToolInvocations");
+        if Config.is_empty() {
+            Body.as_object_mut()
                 .expect("request object")
                 .remove("toolConfig");
         }
     }
-    if body["tools"].as_array().is_some_and(Vec::is_empty) {
-        body.as_object_mut()
+    if Body["tools"].as_array().is_some_and(Vec::is_empty) {
+        Body.as_object_mut()
             .expect("request object")
             .remove("tools");
     }
 }
 #[async_trait]
 impl NativeApi for GeminiDriver {
-    fn outputSchema(&self, schema: &Value) -> Option<Vec<(&'static str, Value)>> {
+    fn OutputSchema(&self, Schema: &Value) -> Option<Vec<(&'static str, Value)>> {
         Some(vec![
             (
                 "/generationConfig/responseMimeType",
                 json!("application/json"),
             ),
-            ("/generationConfig/responseJsonSchema", schema.clone()),
+            ("/generationConfig/responseJsonSchema", Schema.clone()),
         ])
     }
-    const ID: &'static str = "Gemini";
-    const FAMILY: &'static str = "gemini";
+    const Id: &'static str = "Gemini";
+    const Family: &'static str = "Gemini";
     /// Implicit caching keeps a prefix for minutes.
-    const PROMPT_CACHE_SECONDS: Option<u64> = Some(300);
-    const IMPLEMENTATION_DIGEST: &'static str =
+    const PromptCacheSeconds: Option<u64> = Some(300);
+    const ImplementationDigest: &'static str =
         "16686183c00fce21acf03a81fd2fc348a54224b5d07f9f891726ef685dece6b6";
-    const FORMAT: &'static str = "gemini.generateContent";
-    const PROTOCOL: &'static str = "generateContent";
+    const Format: &'static str = "gemini.generateContent";
+    const Protocol: &'static str = "generateContent";
     /// Gemini API "Troubleshooting guide", backend error codes: 403
     /// PERMISSION_DENIED, 404 NOT_FOUND, 429 RESOURCE_EXHAUSTED and 503
     /// UNAVAILABLE (the service is overloaded). Each rejects the request before
     /// generation, so a route may try its next candidate.
-    const REFUSALS: &'static [u16] = &[403, 404, 429, 503];
-    const MEDIA: &'static [&'static str] = &["imageInput", "documentInput", "audioInput"];
-    const PROFILES: &'static [&'static str] = &[HostedTools::PROFILE];
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Refusals: &'static [u16] = &[403, 404, 429, 503];
+    const Media: &'static [&'static str] = &["ImageInput", "DocumentInput", "AudioInput"];
+    const Profiles: &'static [&'static str] = &[HostedTools::Profile];
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn responses(&self) -> &NativeResponses {
-        &self.responses
+    fn Responses(&self) -> &NativeResponses {
+        &self.Responses
     }
-    /// The stream mode selects the endpoint, so it is an instance parameter here.
-    fn manifest(&self) -> DriverManifest {
-        let mut manifest = manifest(
-            Self::ID,
-            Self::FAMILY,
-            Self::PROTOCOL,
-            Self::VERSION,
-            Self::METERS,
-            Self::PROFILES,
-            Self::MEDIA,
+    /// The stream mode selects the endpoint, so it is an instance parameter here,
+    /// as is the cached content kept for each Session.
+    fn Manifest(&self) -> DriverManifest {
+        let mut Manifest = Manifest(
+            Self::Id,
+            Self::Family,
+            Self::Protocol,
+            Self::Version,
+            Self::Meters,
+            Self::Profiles,
+            Self::Media,
         );
-        manifest
-            .instanceParametersSchema
+        let Properties = &mut Manifest
+            .InstanceParametersSchema
             .as_mut()
-            .expect("native schema")["properties"]["stream"] = json!({"type":"boolean"});
-        manifest.promptCacheSeconds = Self::PROMPT_CACHE_SECONDS;
-        manifest
-    }
-    fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        let mut index = instance.clone();
-        if let Some(value) = index
-            .parameters
-            .as_object_mut()
-            .and_then(|object| object.remove("stream"))
-            && !value.is_boolean()
-        {
-            return Err(Fault::new("instance.parameters", "stream must be boolean"));
+            .expect("native schema")["properties"];
+        Properties["Stream"] = json!({"type":"boolean"});
+        for (Name, Schema) in super::GeminiCache::ParameterSchemas() {
+            Properties[Name] = Schema;
         }
-        validateInstance(&self.transport, &index, Self::ID, Self::METERS)
+        Manifest.PromptCacheSeconds = Self::PromptCacheSeconds;
+        Manifest
     }
-    fn namedTools(
+    fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        let mut Index = Instance.clone();
+        if let Some(Parameters) = Index.Parameters.as_object_mut() {
+            if let Some(Value) = Parameters.remove("Stream")
+                && !Value.is_boolean()
+            {
+                return Err(Fault::New("Instance.Parameters", "Stream must be boolean"));
+            }
+            super::GeminiCache::TakeParameters(Parameters)?;
+        }
+        ValidateInstance(&self.Transport, &Index, Self::Id, Self::Meters)
+    }
+    fn NamedTools(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
     ) -> Result<Vec<String>> {
-        let recipe = crate::Recipes::resolve(&self.manifest(), instance, binding, None, assemble)?;
+        let Recipe = crate::Recipes::Resolve(&self.Manifest(), Instance, Binding, None, Assemble)?;
         Ok(
-            recipe.parameters["toolConfig"]["functionCallingConfig"]["allowedFunctionNames"]
+            Recipe.Parameters["toolConfig"]["functionCallingConfig"]["allowedFunctionNames"]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -220,28 +225,28 @@ impl NativeApi for GeminiDriver {
                 .collect(),
         )
     }
-    fn prepare(
+    fn Prepare(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
-        controls: Option<&ControlValues>,
-        tools: &[ToolSpec],
-        remaining: u64,
-        context: Option<&InferenceContext<'_>>,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
+        Controls: Option<&ControlValues>,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Context: Option<&InferenceContext<'_>>,
     ) -> Result<EffectiveRequest> {
-        self.validateInstance(instance)?;
-        endpoint(instance, binding)?;
-        let mut recipe =
-            crate::Recipes::resolve(&self.manifest(), instance, binding, controls, assemble)?;
-        let hosted = HostedTools::declarations(
-            &mut recipe.parameters,
-            binding,
-            controls,
-            context,
-            Self::ID,
-            builtInTool,
+        self.ValidateInstance(Instance)?;
+        Endpoint(Instance, Binding)?;
+        let mut Recipe =
+            crate::Recipes::Resolve(&self.Manifest(), Instance, Binding, Controls, Assemble)?;
+        let Hosted = HostedTools::Declarations(
+            &mut Recipe.Parameters,
+            Binding,
+            Controls,
+            Context,
+            Self::Id,
+            BuiltInTool,
         )?;
-        for name in [
+        for Name in [
             "model",
             "contents",
             "systemInstruction",
@@ -249,353 +254,385 @@ impl NativeApi for GeminiDriver {
             "stream",
             "cachedContent",
         ] {
-            if recipe.parameters.get(name).is_some() {
-                return Err(Fault::new(
-                    "model.parameterOwned",
+            if Recipe.Parameters.get(Name).is_some() {
+                return Err(Fault::New(
+                    "Model.ParameterOwned",
                     "GenerateContent context, identity and transport belong to Runtime",
                 )
-                .param("path", name));
+                .Param("Path", Name));
             }
         }
-        if recipe.query.iter().any(|query| query.name == "alt") {
-            return Err(Fault::new(
-                "model.requestQuery",
+        if Recipe.Query.iter().any(|Query| Query.Name == "alt") {
+            return Err(Fault::New(
+                "Model.RequestQuery",
                 "GenerateContent transport owns the alt query option",
             ));
         }
-        let generation = &recipe.parameters["generationConfig"];
-        if generation
+        let Generation = &Recipe.Parameters["generationConfig"];
+        if Generation
             .get("candidateCount")
-            .is_some_and(|value| value != 1)
-            || generation
+            .is_some_and(|Value| Value != 1)
+            || Generation
                 .get("responseModalities")
-                .is_some_and(|value| value != &json!(["TEXT"]))
+                .is_some_and(|Value| Value != &json!(["TEXT"]))
         {
-            return Err(Fault::new(
-                "model.profileUnsupported",
+            return Err(Fault::New(
+                "Model.ProfileUnsupported",
                 "GenerateContent candidates or media require another profile",
             ));
         }
-        let config = &recipe.parameters["toolConfig"]["functionCallingConfig"];
-        if config["streamFunctionCallArguments"] == true {
-            return Err(Fault::new(
-                "model.profileUnsupported",
+        let Config = &Recipe.Parameters["toolConfig"]["functionCallingConfig"];
+        if Config["streamFunctionCallArguments"] == true {
+            return Err(Fault::New(
+                "Model.ProfileUnsupported",
                 "Partial function arguments require another GenerateContent profile",
             ));
         }
-        if let Some(names) = config.get("allowedFunctionNames")
-            && !names.as_array().is_some_and(|names| {
-                names.iter().all(|value| {
-                    value
+        if let Some(Names) = Config.get("allowedFunctionNames")
+            && !Names.as_array().is_some_and(|Names| {
+                Names.iter().all(|Value| {
+                    Value
                         .as_str()
-                        .is_some_and(|name| tools.iter().any(|tool| tool.name == name))
+                        .is_some_and(|Name| Tools.iter().any(|Tool| Tool.Name == Name))
                 })
             })
         {
-            return Err(Fault::new(
-                "model.toolAuthority",
+            return Err(Fault::New(
+                "Model.ToolAuthority",
                 "GenerateContent tool choice is outside supplied tools",
             ));
         }
-        let mut owned = json!({"contents":[]});
-        let mut declarations = vec![];
-        if !tools.is_empty() {
-            declarations.push(json!({"functionDeclarations":tools.iter().map(|tool|json!({"name":tool.name,"description":tool.description,"parametersJsonSchema":tool.inputSchema})).collect::<Vec<_>>()}));
+        let mut Owned = json!({"contents":[]});
+        let mut Declarations = vec![];
+        if !Tools.is_empty() {
+            Declarations.push(json!({"functionDeclarations":Tools.iter().map(|Tool|json!({"name":Tool.Name,"description":Tool.Description,"parametersJsonSchema":Tool.InputSchema})).collect::<Vec<_>>()}));
         }
         // Built-in tools next to function calling report their calls as parts.
-        if !hosted.is_empty() && !declarations.is_empty() {
-            recipe.parameters["toolConfig"]["includeServerSideToolInvocations"] = json!(true);
+        if !Hosted.is_empty() && !Declarations.is_empty() {
+            Recipe.Parameters["toolConfig"]["includeServerSideToolInvocations"] = json!(true);
         }
-        declarations.extend(hosted);
-        if !declarations.is_empty() {
-            owned["tools"] = json!(declarations);
+        Declarations.extend(Hosted);
+        if !Declarations.is_empty() {
+            Owned["tools"] = json!(Declarations);
         }
-        let schema = schemaConstraints(self, context)?;
-        let constraints: Vec<_> = schema
+        let Schema = SchemaConstraints(self, Context)?;
+        let Constraints: Vec<_> = Schema
             .iter()
-            .map(|(pointer, value)| FieldConstraint {
-                pointer,
-                value: value.clone(),
+            .map(|(Pointer, Value)| FieldConstraint {
+                Pointer,
+                Value: Value.clone(),
             })
             .collect();
-        recipe.finish(
-            owned,
-            &constraints,
+        Recipe.Finish(
+            Owned,
+            &Constraints,
             OutputBudget {
-                pointer: "/generationConfig/maxOutputTokens",
-                maximum: binding.maxOutputTokens,
-                remaining,
+                Pointer: "/generationConfig/maxOutputTokens",
+                Maximum: Binding.MaxOutputTokens,
+                Remaining,
             },
         )
     }
-    fn validateHistory(&self, context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> {
-        validate(context, messages)
+    fn ValidateHistory(&self, Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()> {
+        Validate(Context, Messages)
     }
-    async fn encode(
+    async fn Encode(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        request: &mut EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Request: &mut EffectiveRequest,
     ) -> Result<()> {
-        let media =
-            Media::Media::load(context, &self.responses, messages, Self::MEDIA, true).await?;
-        let mut items = vec![];
-        let mut calls = BTreeMap::<String, (String, Option<String>)>::new();
-        for entry in History::prefix(context)? {
-            if entry["role"] == "system" {
-                request.body["systemInstruction"] = json!({"parts":[{"text":entry["content"]}]});
+        let Media =
+            Media::Media::Load(Context, &self.Responses, Messages, Self::Media, true).await?;
+        let mut Items = vec![];
+        let mut Calls = BTreeMap::<String, (String, Option<String>)>::new();
+        for Entry in History::Prefix(Context, Messages)? {
+            if Entry["role"] == "system" {
+                Request.Body["systemInstruction"] = json!({"parts":[{"text":Entry["content"]}]});
             } else {
-                items.push(json!({"role":"user","parts":[{"text":entry["content"]}]}));
+                Items.push(json!({"role":"user","parts":[{"text":Entry["content"]}]}));
             }
         }
-        for message in messages {
-            if let Some(payload) = self
-                .responses
-                .replay(context, message, Self::FORMAT)
+        for Message in Messages {
+            if let Some(Payload) = self
+                .Responses
+                .Replay(Context, Message, Self::Format)
                 .await?
             {
-                let content = &payload.continuation["content"];
-                if content["role"] != "model" || !content["parts"].is_array() {
-                    return Err(error("GenerateContent continuation is missing model parts"));
+                let Content = &Payload.Continuation["content"];
+                if Content["role"] != "model" || !Content["parts"].is_array() {
+                    return Err(Error("GenerateContent continuation is missing model parts"));
                 }
-                for call in payload.continuation["toolCalls"]
+                for Call in Payload.Continuation["toolCalls"]
                     .as_array()
-                    .ok_or_else(|| error("GenerateContent continuation call mapping missing"))?
+                    .ok_or_else(|| Error("GenerateContent continuation call mapping missing"))?
                 {
-                    let id = call["callId"]
+                    let Id = Call["callId"]
                         .as_str()
-                        .ok_or_else(|| error("Invalid continuation call ID"))?;
-                    let name = call["name"]
+                        .ok_or_else(|| Error("Invalid continuation call ID"))?;
+                    let Name = Call["name"]
                         .as_str()
-                        .ok_or_else(|| error("Invalid continuation function name"))?;
-                    calls.insert(
-                        id.into(),
-                        (name.into(), call["nativeId"].as_str().map(str::to_owned)),
+                        .ok_or_else(|| Error("Invalid continuation function name"))?;
+                    Calls.insert(
+                        Id.into(),
+                        (Name.into(), Call["nativeId"].as_str().map(str::to_owned)),
                     );
                 }
-                items.push(content.clone());
+                Items.push(Content.clone());
                 continue;
             }
-            let (mut attached, mut parts) = (vec![], vec![]);
-            for block in &message.blocks {
-                match block.kind.as_str() {
-                    "artifact" => {
-                        let reference = block
-                            .artifact
+            let (mut Attached, mut Parts) = (vec![], vec![]);
+            for Block in &Message.Blocks {
+                match Block.Kind.as_str() {
+                    "Artifact" => {
+                        let Reference = Block
+                            .Artifact
                             .as_ref()
-                            .ok_or_else(|| error("Missing artifact"))?;
-                        match media.base64(reference) {
-                            Some(data) => attached.push(
-                                json!({"inlineData":{"mimeType":reference.mediaType,"data":data}}),
+                            .ok_or_else(|| Error("Missing artifact"))?;
+                        match Media.Base64(Reference) {
+                            Some(Data) => Attached.push(
+                                json!({"inlineData":{"mimeType":Reference.MediaType,"data":Data}}),
                             ),
-                            None => parts.push(json!({"text":Media::descriptor(reference)})),
+                            None => Parts.push(json!({"text":Media::Descriptor(Reference)})),
                         }
                     }
-                    "nativeTool" => {
-                        let activity = block
-                            .nativeTool
+                    "NativeTool" => {
+                        let Activity = Block
+                            .NativeTool
                             .as_ref()
-                            .ok_or_else(|| error("Missing provider tool activity"))?;
-                        parts.push(json!({"text":Media::activityText(activity)}));
+                            .ok_or_else(|| Error("Missing provider tool activity"))?;
+                        Parts.push(json!({"text":Media::ActivityText(Activity)}));
                     }
-                    "text" => parts.push(
-                        json!({"text":block.text.as_deref().ok_or_else(||error("Missing text"))?}),
+                    "Text" => Parts.push(
+                        json!({"text":Block.Text.as_deref().ok_or_else(||Error("Missing text"))?}),
                     ),
-                    "reasoning" => {}
-                    "toolCall" => {
-                        let call = block
-                            .toolCall
+                    "Reasoning" => {}
+                    "ToolCall" => {
+                        let Call = Block
+                            .ToolCall
                             .as_ref()
-                            .ok_or_else(|| error("Missing function call"))?;
-                        calls.insert(call.id.clone(), (call.name.clone(), None));
-                        parts
-                            .push(json!({"functionCall":{"name":call.name,"args":call.arguments}}));
+                            .ok_or_else(|| Error("Missing function call"))?;
+                        Calls.insert(Call.Id.clone(), (Call.Name.clone(), None));
+                        Parts
+                            .push(json!({"functionCall":{"name":Call.Name,"args":Call.Arguments}}));
                     }
-                    "toolResult" => {
-                        let result = block
-                            .toolResult
+                    "ToolResult" => {
+                        let Result = Block
+                            .ToolResult
                             .as_ref()
-                            .ok_or_else(|| error("Missing function result"))?;
-                        let (name, id) = calls
-                            .get(&result.callId)
-                            .filter(|(name, _)| name == &result.name)
+                            .ok_or_else(|| Error("Missing function result"))?;
+                        let (Name, Id) = Calls
+                            .get(&Result.CallId)
+                            .filter(|(Name, _)| Name == &Result.Name)
                             .ok_or_else(|| {
-                                error("Function result has no matching GenerateContent call")
+                                Error("Function result has no matching GenerateContent call")
                             })?;
-                        let body = if result.content.is_object() {
-                            result.content.clone()
+                        let Body = if Result.Content.is_object() {
+                            Result.Content.clone()
                         } else {
-                            json!({"output":result.content})
+                            json!({"output":Result.Content})
                         };
-                        let mut part = json!({"functionResponse":{"name":name,"response":if result.isError{json!({"error":body})}else{body}}});
-                        if let Some(id) = id {
-                            part["functionResponse"]["id"] = json!(id);
+                        let mut Part = json!({"functionResponse":{"name":Name,"response":if Result.IsError{json!({"error":Body})}else{Body}}});
+                        if let Some(Id) = Id {
+                            Part["functionResponse"]["id"] = json!(Id);
                         }
-                        let images = media.toolImages(&result.artifacts);
-                        if !images.is_empty() {
-                            part["functionResponse"]["parts"] = json!(images.into_iter().map(|reference| json!({"inlineData":{"mimeType":reference.mediaType,"displayName":reference.id,"data":media.base64(reference).expect("loaded image")}})).collect::<Vec<_>>());
+                        let Images = Media.ToolImages(&Result.Artifacts);
+                        if !Images.is_empty() {
+                            Part["functionResponse"]["parts"] = json!(Images.into_iter().map(|Reference| json!({"inlineData":{"mimeType":Reference.MediaType,"displayName":Reference.Id,"data":Media.Base64(Reference).expect("loaded image")}})).collect::<Vec<_>>());
                         }
-                        parts.push(part);
+                        Parts.push(Part);
                     }
-                    _ => return Err(error("Unsupported GenerateContent history block")),
+                    _ => return Err(Error("Unsupported GenerateContent history block")),
                 }
             }
-            attached.extend(parts);
-            let parts = attached;
-            if !parts.is_empty() {
-                items.push(
-                    json!({"role":if message.role=="assistant"{"model"}else{"user"},"parts":parts}),
+            Attached.extend(Parts);
+            let Parts = Attached;
+            if !Parts.is_empty() {
+                Items.push(
+                    json!({"role":if Message.Role=="Assistant"{"model"}else{"user"},"parts":Parts}),
                 );
             }
         }
-        if items.iter().any(|item| {
-            item["parts"].as_array().is_some_and(|parts| {
-                parts.iter().any(|part| {
-                    part["inlineData"]["mimeType"]
+        if Items.iter().any(|Item| {
+            Item["parts"].as_array().is_some_and(|Parts| {
+                Parts.iter().any(|Part| {
+                    Part["inlineData"]["mimeType"]
                         .as_str()
-                        .is_some_and(|kind| kind.starts_with("audio/") || kind == "application/pdf")
+                        .is_some_and(|Kind| Kind.starts_with("audio/") || Kind == "application/pdf")
                 })
             })
         }) {
-            withoutCodeExecution(&mut request.body);
+            WithoutCodeExecution(&mut Request.Body);
         }
-        request.body["contents"] = json!(items);
+        Request.Body["contents"] = json!(Items);
         Ok(())
     }
     /// `countTokens` with the whole GenerateContent request, so the system instruction and
     /// tools are counted too.
-    async fn measure(
+    async fn Measure(
         &self,
-        context: &InferenceContext<'_>,
-        request: &EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Request: &EffectiveRequest,
     ) -> Result<ArmillaryProtocol::ContextMeasurement> {
-        endpoint(context.instance, context.binding)?;
-        let name = context
-            .binding
-            .providerModel
+        Endpoint(Context.Instance, Context.Binding)?;
+        let Name = Context
+            .Binding
+            .ProviderModel
             .strip_prefix("models/")
-            .unwrap_or(&context.binding.providerModel);
-        let mut inner = request.body.clone();
-        inner["model"] = json!(format!("models/{name}"));
-        let url = format!(
-            "{}/models/{name}:countTokens",
-            base(&context.instance.endpoint)
+            .unwrap_or(&Context.Binding.ProviderModel);
+        let mut Inner = Request.Body.clone();
+        Inner["model"] = json!(format!("models/{Name}"));
+        let Url = format!(
+            "{}/models/{Name}:countTokens",
+            Base(&Context.Instance.Endpoint)
         );
-        let count = providerCount(
-            &self.transport,
-            context,
-            &url,
-            request,
-            json!({ "generateContentRequest": inner }),
+        let Count = ProviderCount(
+            &self.Transport,
+            Context,
+            &Url,
+            Request,
+            json!({ "generateContentRequest": Inner }),
             Some("x-goog-api-key"),
             "/totalTokens",
         )
         .await;
-        counted(context, request, count)
+        Counted(Context, Request, Count)
     }
-    async fn send(
+    /// With a cached content of the Session, the request names it in place of
+    /// its system instruction and tools; one the provider no longer has is
+    /// created again and the request sent once more.
+    async fn Send(
         &self,
-        context: &InferenceContext<'_>,
-        request: EffectiveRequest,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        mut Request: EffectiveRequest,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        sink.emit("extension.model.request", request.evidence.clone())
+        let Url = Endpoint(Context.Instance, Context.Binding)?;
+        let Streaming = Context.Instance.Parameters["Stream"] != false;
+        let Cache = super::GeminiCache::Cache::Open(
+            self.Responses.CachedContents(),
+            &self.Transport,
+            Context,
+            &Request,
+        );
+        let mut Applied = match &Cache {
+            Some(Cache) => Cache.Apply(&mut Request.Body, false, Sink).await?,
+            None => None,
+        };
+        Sink.Emit("Extension.Model.Request", Request.Evidence.clone())
             .await?;
-        let url = endpoint(context.instance, context.binding)?;
-        let streaming = context.instance.parameters["stream"] != false;
-        let response = requestWithAuth(
-            &self.transport,
-            context,
-            &url,
-            &request,
-            Some("x-goog-api-key"),
-            inferenceWait(streaming, &request),
-        )
-        .await?;
-        if !response.status().is_success() {
-            return Err(crate::Transport::responseFailure(
-                &response,
-                Self::REFUSALS,
-                "model.http",
+        let mut Retried = false;
+        let Response = loop {
+            let Response = RequestWithAuth(
+                &self.Transport,
+                Context,
+                &Url,
+                &Request,
+                Some("x-goog-api-key"),
+                InferenceWait(Streaming, &Request),
+            )
+            .await?;
+            if Response.status().is_success() {
+                break Response;
+            }
+            let Fault = crate::Transport::ResponseFailure(
+                &Response,
+                Self::Refusals,
+                "Model.Http",
                 "GenerateContent endpoint rejected the request",
-            ));
-        }
-        let mut parser = super::GeminiStream::Gemini::default();
-        if streaming {
-            let mut frames = Frames::new(context, response, MAX_FRAME);
-            while let Some(events) = frames.next().await? {
-                for event in events {
-                    parser.event(event, sink).await?;
+            );
+            let Some(Cache) = Cache.as_ref().filter(|_| Applied.is_some() && !Retried) else {
+                return Err(Fault);
+            };
+            if !super::GeminiCache::Missing(Response).await {
+                return Err(Fault);
+            }
+            Retried = true;
+            super::GeminiCache::Emit(
+                Sink,
+                json!({"Action":"Lost","Name":Request.Body["cachedContent"]}),
+            )
+            .await?;
+            Cache.Restore(&mut Request.Body);
+            Applied = Cache.Apply(&mut Request.Body, true, Sink).await?;
+        };
+        let mut Parser = super::GeminiStream::Gemini::default();
+        Parser.CacheStorage = Applied.and_then(|Applied| Applied.Storage);
+        if Streaming {
+            let mut Frames = Frames::New(Context, Response, MaxFrame);
+            while let Some(Events) = Frames.Next().await? {
+                for Event in Events {
+                    Parser.Event(Event, Sink).await?;
                 }
             }
-            frames.finish()?;
+            Frames.Finish()?;
         } else {
-            parser
-                .response(Wire::new(context, response).text().await?, sink)
+            Parser
+                .Response(Wire::New(Context, Response).Text().await?, Sink)
                 .await?;
         }
-        let (message, outputTokens, payload) = parser.finish()?;
-        let message = self
-            .responses
-            .capture(context, message, Self::FORMAT, &payload)
+        let (Message, OutputTokens, Payload) = Parser.Finish()?;
+        let Message = self
+            .Responses
+            .Capture(Context, Message, Self::Format, &Payload)
             .await?;
         Ok(ModelOutput {
-            message,
-            outputTokens,
+            Message,
+            OutputTokens,
         }
         .into())
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        let url = format!("{}/models", base(&instance.endpoint));
-        let key = self.transport.secret(instance).await?;
-        let mut models = Vec::new();
-        let mut token: Option<String> = None;
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        let Url = format!("{}/models", Base(&Instance.Endpoint));
+        let Key = self.Transport.Secret(Instance).await?;
+        let mut Models = Vec::new();
+        let mut Token: Option<String> = None;
         // The roster is paged: `nextPageToken` names the following page.
-        for _ in 0..crate::Transport::MODEL_LIST_PAGES {
-            let mut request = self
-                .transport
-                .clientFor(&url)
-                .get(&url)
+        for _ in 0..crate::Transport::ModelListPages {
+            let mut Request = self
+                .Transport
+                .ClientFor(&Url)
+                .get(&Url)
                 .query(&[("pageSize", "1000")])
-                .timeout(crate::Transport::PROBE_LIMIT);
-            if let Some(token) = &token {
-                request = request.query(&[("pageToken", token)]);
+                .timeout(crate::Transport::ProbeLimit);
+            if let Some(Token) = &Token {
+                Request = Request.query(&[("pageToken", Token)]);
             }
-            if let Some(key) = &key {
-                request = request.header("x-goog-api-key", secretHeader(key)?);
+            if let Some(Key) = &Key {
+                Request = Request.header("x-goog-api-key", SecretHeader(Key)?);
             }
-            let response = request
+            let Response = Request
                 .send()
                 .await
-                .map_err(|_| error("GenerateContent roster is unavailable"))?;
-            if !response.status().is_success() {
-                return Err(crate::Transport::responseFailure(
-                    &response,
-                    Self::REFUSALS,
-                    "model.http",
+                .map_err(|_| Error("GenerateContent roster is unavailable"))?;
+            if !Response.status().is_success() {
+                return Err(crate::Transport::ResponseFailure(
+                    &Response,
+                    Self::Refusals,
+                    "Model.Http",
                     "GenerateContent model probe failed",
                 ));
             }
-            let value: Value =
-                serde_json::from_slice(&crate::boundedBody(response, MAX_FRAME).await?)
-                    .map_err(|_| error("Invalid GenerateContent roster"))?;
+            let Value: Value =
+                serde_json::from_slice(&crate::BoundedBody(Response, MaxFrame).await?)
+                    .map_err(|_| Error("Invalid GenerateContent roster"))?;
             // A model is bound by its ID; the `models/` resource prefix is optional.
-            models.extend(
-                value["models"]
+            Models.extend(
+                Value["models"]
                     .as_array()
-                    .ok_or_else(|| error("Missing GenerateContent roster"))?
+                    .ok_or_else(|| Error("Missing GenerateContent roster"))?
                     .iter()
-                    .filter_map(|model| model["name"].as_str())
-                    .map(|name| name.strip_prefix("models/").unwrap_or(name).to_owned()),
+                    .filter_map(|Model| Model["name"].as_str())
+                    .map(|Name| Name.strip_prefix("models/").unwrap_or(Name).to_owned()),
             );
-            token = value["nextPageToken"]
+            Token = Value["nextPageToken"]
                 .as_str()
-                .filter(|next| !next.is_empty())
+                .filter(|Next| !Next.is_empty())
                 .map(String::from);
-            if token.is_none() {
+            if Token.is_none() {
                 break;
             }
         }
-        Ok(json!({"reachable":true,"models":models,"driver":Self::ID,"capabilitiesVerified":false}))
+        Ok(json!({"Reachable":true,"Models":Models,"Driver":Self::Id,"CapabilitiesVerified":false}))
     }
 }

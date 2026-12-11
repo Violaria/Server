@@ -1,419 +1,419 @@
 use super::*;
 use crate::Recipes::{FieldConstraint, OutputBudget};
 use ArmillaryCore::ModelControls::ControlValues;
-use ArmillaryCore::{ModelOutcome, ToolSpec, Native::NativeResponses};
+use ArmillaryCore::{ModelOutcome, Native::NativeResponses, ToolSpec};
 use ArmillaryProtocol::{ContextMeasurement, Message, ModelBinding};
 use async_trait::async_trait;
 use std::sync::Arc;
 
 pub struct VllmDriver {
-    pub transport: Arc<HttpTransport>,
-    pub responses: Arc<NativeResponses>,
+    pub Transport: Arc<HttpTransport>,
+    pub Responses: Arc<NativeResponses>,
 }
-pub(super) const WIRE: History::ChatWire = History::ChatWire {
-    reasoning: "reasoning",
-    responseReasoning: "reasoning",
-    calls: History::CallWire::Identified,
+pub(super) const Wire: History::ChatWire = History::ChatWire {
+    Reasoning: "reasoning",
+    ResponseReasoning: "reasoning",
+    Calls: History::CallWire::Identified,
 };
 #[async_trait]
 impl NativeApi for VllmDriver {
-    fn outputSchema(&self, schema: &Value) -> Option<Vec<(&'static str, Value)>> {
+    fn OutputSchema(&self, Schema: &Value) -> Option<Vec<(&'static str, Value)>> {
         Some(vec![(
             "/response_format",
-            json!({"type":"json_schema","json_schema":{"name":"output","schema":schema}}),
+            json!({"type":"json_schema","json_schema":{"name":"output","schema":Schema}}),
         )])
     }
-    const ID: &'static str = "vLLM";
-    const FAMILY: &'static str = "openaiCompatible";
-    const IMPLEMENTATION_DIGEST: &'static str =
+    const Id: &'static str = "vLLM";
+    const Family: &'static str = "OpenAICompatible";
+    const ImplementationDigest: &'static str =
         "0b70239fc9791ea3b0b46ed7c9e5908b5fd1044278620d4615ed63d90e12173c";
-    const FORMAT: &'static str = "vllm.chat";
-    const PROTOCOL: &'static str = "chatCompletions";
-    const METERS: &'static [&'static str] = &["utf8Estimate", "vllmRender"];
-    const MEDIA: &'static [&'static str] = &["imageInput"];
-    const PROFILES: &'static [&'static str] = &["candidates"];
+    const Format: &'static str = "vllm.chat";
+    const Protocol: &'static str = "chatCompletions";
+    const Meters: &'static [&'static str] = &["Utf8Estimate", "VllmRender"];
+    const Media: &'static [&'static str] = &["ImageInput"];
+    const Profiles: &'static [&'static str] = &["Candidates"];
     /// vLLM OpenAI-compatible server: its `--api-key` check answers 401 and its
     /// served-model lookup answers 404, both before a request reaches the engine.
-    const REFUSALS: &'static [u16] = &[401, 404];
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Refusals: &'static [u16] = &[401, 404];
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn responses(&self) -> &NativeResponses {
-        &self.responses
+    fn Responses(&self) -> &NativeResponses {
+        &self.Responses
     }
     /// Tool-choice authority is checked with actual tools at call preflight.
-    fn namedTools(
+    fn NamedTools(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
     ) -> Result<Vec<String>> {
-        ChatApi::namedTools(self, instance, binding)
+        ChatApi::NamedTools(self, Instance, Binding)
     }
-    fn prepare(
+    fn Prepare(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
-        controls: Option<&ControlValues>,
-        tools: &[ToolSpec],
-        remaining: u64,
-        context: Option<&InferenceContext<'_>>,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
+        Controls: Option<&ControlValues>,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        Context: Option<&InferenceContext<'_>>,
     ) -> Result<EffectiveRequest> {
-        self.validateInstance(instance)?;
-        let mut resolved =
-            crate::Recipes::resolve(&self.manifest(), instance, binding, controls, |plan| {
-                plan.finish(&Default::default(), json!({}), vec![])
+        self.ValidateInstance(Instance)?;
+        let mut Resolved =
+            crate::Recipes::Resolve(&self.Manifest(), Instance, Binding, Controls, |Plan| {
+                Plan.Finish(&Default::default(), json!({}), vec![])
             })?;
-        requestStreamUsage(&mut resolved.parameters);
-        let candidates = binding
-            .recipe
+        RequestStreamUsage(&mut Resolved.Parameters);
+        let Candidates = Binding
+            .Recipe
             .as_ref()
-            .is_some_and(|recipe| recipe.profile == "candidates");
-        let count = if candidates {
-            resolved.parameters["n"]
+            .is_some_and(|Recipe| Recipe.Profile == "Candidates");
+        let Count = if Candidates {
+            Resolved.Parameters["n"]
                 .as_u64()
-                .filter(|number| (1..=32).contains(number))
+                .filter(|Number| (1..=32).contains(Number))
                 .ok_or_else(|| {
-                    Fault::new(
-                        "model.parameter",
+                    Fault::New(
+                        "Model.Parameter",
                         "Candidates require explicit n within 1..32",
                     )
                 })?
         } else {
             1
         };
-        if candidates
-            && let Some(ArmillaryProtocol::ModelCandidateSelection::Index(policy)) = binding
-                .recipe
+        if Candidates
+            && let Some(ArmillaryProtocol::ModelCandidateSelection::Index(Policy)) = Binding
+                .Recipe
                 .as_ref()
-                .and_then(|recipe| recipe.candidateSelection.as_ref())
-            && policy.index >= count
+                .and_then(|Recipe| Recipe.CandidateSelection.as_ref())
+            && Policy.Index >= Count
         {
-            return Err(Fault::new(
-                "model.selectionIndex",
+            return Err(Fault::New(
+                "Model.SelectionIndex",
                 "Selection index exceeds the requested candidate count",
             ));
         }
-        let perSequence = remaining.min(binding.maxOutputTokens) / count;
-        if perSequence == 0 {
-            return Err(Fault::new(
-                "model.budgetConflict",
+        let PerSequence = Remaining.min(Binding.MaxOutputTokens) / Count;
+        if PerSequence == 0 {
+            return Err(Fault::New(
+                "Model.BudgetConflict",
                 "Candidate count exceeds aggregate output allowance",
             ));
         }
-        let parameters = &resolved.parameters;
-        if parameters.get("messages").is_some()
-            || parameters.get("tools").is_some()
-            || parameters.get("model").is_some()
+        let Parameters = &Resolved.Parameters;
+        if Parameters.get("messages").is_some()
+            || Parameters.get("tools").is_some()
+            || Parameters.get("model").is_some()
         {
-            return Err(Fault::new(
-                "model.parameterOwned",
+            return Err(Fault::New(
+                "Model.ParameterOwned",
                 "Model, messages and tools belong to the Runtime",
             ));
         }
-        if parameters
+        if Parameters
             .get("stream")
-            .is_some_and(|value| !value.is_boolean())
+            .is_some_and(|Value| !Value.is_boolean())
         {
-            return Err(Fault::new("model.parameter", "stream must be boolean"));
+            return Err(Fault::New("Model.Parameter", "stream must be boolean"));
         }
-        for field in ["prompt_embeds", "multi_modal_data", "mm_processor_kwargs"] {
-            if parameters.get(field).is_some_and(|value| !value.is_null()) {
-                return Err(Fault::new(
-                    "model.profileUnsupported",
+        for Field in ["prompt_embeds", "multi_modal_data", "mm_processor_kwargs"] {
+            if Parameters.get(Field).is_some_and(|Value| !Value.is_null()) {
+                return Err(Fault::New(
+                    "Model.ProfileUnsupported",
                     "Media input requires an implemented native profile",
                 )
-                .param("path", field));
+                .Param("Path", Field));
             }
         }
-        if parameters["chat_template_kwargs"]
+        if Parameters["chat_template_kwargs"]
             .as_object()
-            .is_some_and(|object| object.contains_key("messages") || object.contains_key("tools"))
+            .is_some_and(|Object| Object.contains_key("messages") || Object.contains_key("tools"))
         {
-            return Err(Fault::new(
-                "model.parameterOwned",
+            return Err(Fault::New(
+                "Model.ParameterOwned",
                 "Template arguments cannot replace authorized history or tools",
             ));
         }
-        if let Some(choice) = parameters
+        if let Some(Choice) = Parameters
             .get("tool_choice")
-            .filter(|value| value.is_object())
+            .filter(|Value| Value.is_object())
         {
-            let name = choice["function"]["name"]
+            let Name = Choice["function"]["name"]
                 .as_str()
-                .ok_or_else(|| error("Invalid named tool choice"))?;
-            if choice["type"] != "function" || !tools.iter().any(|tool| tool.name == name) {
-                return Err(Fault::new(
-                    "model.toolAuthority",
+                .ok_or_else(|| Error("Invalid named tool choice"))?;
+            if Choice["type"] != "function" || !Tools.iter().any(|Tool| Tool.Name == Name) {
+                return Err(Fault::New(
+                    "Model.ToolAuthority",
                     "Named tool choice is outside the supplied tools",
                 ));
             }
         }
-        let path = if parameters
+        let Path = if Parameters
             .get("max_completion_tokens")
-            .is_some_and(|value| !value.is_null())
+            .is_some_and(|Value| !Value.is_null())
         {
             "/max_completion_tokens"
         } else {
             "/max_tokens"
         };
-        if path == "/max_completion_tokens"
-            && let Some(max) = parameters
+        if Path == "/max_completion_tokens"
+            && let Some(Max) = Parameters
                 .get("max_tokens")
-                .filter(|value| !value.is_null())
-            && !max
+                .filter(|Value| !Value.is_null())
+            && !Max
                 .as_u64()
-                .is_some_and(|number| number > 0 && number <= perSequence)
+                .is_some_and(|Number| Number > 0 && Number <= PerSequence)
         {
-            return Err(Fault::new(
-                "model.budgetConflict",
+            return Err(Fault::New(
+                "Model.BudgetConflict",
                 "Conflicting native output budget",
             ));
         }
-        let schema = schemaConstraints(self, context)?;
-        let stream = streamParameter(parameters);
-        let mut owned = json!({"model":binding.providerModel,"messages":[]});
+        let Schema = SchemaConstraints(self, Context)?;
+        let Stream = StreamParameter(Parameters);
+        let mut Owned = json!({"model":Binding.ProviderModel,"messages":[]});
         // vLLM rejects an explicit empty tool array even for text-only calls.
-        if !tools.is_empty() {
-            owned["tools"] = History::tools(tools);
+        if !Tools.is_empty() {
+            Owned["tools"] = History::Tools(Tools);
         }
-        let mut constraints = vec![
+        let mut Constraints = vec![
             FieldConstraint {
-                pointer: "/n",
-                value: json!(count),
+                Pointer: "/n",
+                Value: json!(Count),
             },
             FieldConstraint {
-                pointer: "/stream",
-                value: stream,
+                Pointer: "/stream",
+                Value: Stream,
             },
             FieldConstraint {
-                pointer: "/use_beam_search",
-                value: json!(false),
+                Pointer: "/use_beam_search",
+                Value: json!(false),
             },
         ];
-        for (pointer, value) in &schema {
-            constraints.push(FieldConstraint {
-                pointer,
-                value: value.clone(),
+        for (Pointer, Value) in &Schema {
+            Constraints.push(FieldConstraint {
+                Pointer,
+                Value: Value.clone(),
             });
         }
-        let mut effective = resolved.finish(
-            owned,
-            &constraints,
+        let mut Effective = Resolved.Finish(
+            Owned,
+            &Constraints,
             OutputBudget {
-                pointer: path,
-                maximum: binding.maxOutputTokens / count,
-                remaining: remaining / count,
+                Pointer: Path,
+                Maximum: Binding.MaxOutputTokens / Count,
+                Remaining: Remaining / Count,
             },
         )?;
-        if effective
-            .body
+        if Effective
+            .Body
             .get("best_of")
-            .is_some_and(|value| !value.is_null() && value != count)
+            .is_some_and(|Value| !Value.is_null() && Value != Count)
         {
-            return Err(Fault::new(
-                "model.profileUnsupported",
+            return Err(Fault::New(
+                "Model.ProfileUnsupported",
                 "Best-of sampling requires a different profile",
             ));
         }
-        if !effective.betas.is_empty() {
-            return Err(Fault::new(
-                "model.parameter",
+        if !Effective.Betas.is_empty() {
+            return Err(Fault::New(
+                "Model.Parameter",
                 "Unexpected beta requirements for vLLM",
             ));
         }
-        if candidates {
-            let single = output(&effective);
-            effective.evidence["outputBudget"]["sequence"] = json!(single);
-            effective.evidence["outputBudget"]["count"] = json!(count);
-            effective.evidence["outputBudget"]["effective"] = json!(single * count);
-            effective.evidence["outputBudget"]["maximum"] = json!(binding.maxOutputTokens);
-            effective.evidence["outputBudget"]["remaining"] = json!(remaining);
+        if Candidates {
+            let Single = Output(&Effective);
+            Effective.Evidence["OutputBudget"]["Sequence"] = json!(Single);
+            Effective.Evidence["OutputBudget"]["Count"] = json!(Count);
+            Effective.Evidence["OutputBudget"]["Effective"] = json!(Single * Count);
+            Effective.Evidence["OutputBudget"]["Maximum"] = json!(Binding.MaxOutputTokens);
+            Effective.Evidence["OutputBudget"]["Remaining"] = json!(Remaining);
         }
-        Ok(effective)
+        Ok(Effective)
     }
-    fn validateHistory(&self, context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> {
-        History::validate(context, messages, Self::FORMAT, &WIRE)
+    fn ValidateHistory(&self, Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()> {
+        History::Validate(Context, Messages, Self::Format, &Wire)
     }
-    async fn encode(
+    async fn Encode(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        request: &mut EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Request: &mut EffectiveRequest,
     ) -> Result<()> {
-        ChatApi::encode(self, context, messages, &WIRE, request).await
+        ChatApi::Encode(self, Context, Messages, &Wire, Request).await
     }
-    async fn measure(
+    async fn Measure(
         &self,
-        context: &InferenceContext<'_>,
-        request: &EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Request: &EffectiveRequest,
     ) -> Result<ContextMeasurement> {
-        let output = sequenceOutput(request);
-        if context.instance.parameters["contextMeter"] == "utf8Estimate" {
-            return measured(request, estimate(context, request, output)?);
+        let Output = SequenceOutput(Request);
+        if Context.Instance.Parameters["ContextMeter"] == "Utf8Estimate" {
+            return Measured(Request, Estimate(Context, Request, Output)?);
         }
-        let endpoint = crate::apiUrl(&context.instance.endpoint, "chat/completions/render");
-        let response = super::request(
-            &self.transport,
-            context,
-            &endpoint,
-            request,
+        let Endpoint = crate::ApiUrl(&Context.Instance.Endpoint, "chat/completions/render");
+        let Response = super::Request(
+            &self.Transport,
+            Context,
+            &Endpoint,
+            Request,
             HeaderWait::Idle,
         )
         .await?;
-        let status = response.status();
-        let failure = crate::Transport::responseFailure(
-            &response,
-            Self::REFUSALS,
-            "model.renderHttp",
+        let Status = Response.status();
+        let Failure = crate::Transport::ResponseFailure(
+            &Response,
+            Self::Refusals,
+            "Model.RenderHttp",
             "Native renderer rejected the request",
         );
-        let raw = Wire::new(context, response).text().await?;
-        let value: Value =
-            serde_json::from_str(&raw).map_err(|_| error("Invalid render response"))?;
-        if !status.is_success() {
-            if status == reqwest::StatusCode::BAD_REQUEST
-                && let Some((input, window)) = overflow(&value)
+        let Raw = Wire::New(Context, Response).Text().await?;
+        let Value: Value =
+            serde_json::from_str(&Raw).map_err(|_| Error("Invalid render response"))?;
+        if !Status.is_success() {
+            if Status == reqwest::StatusCode::BAD_REQUEST
+                && let Some((Input, Window)) = Overflow(&Value)
             {
-                return measured(
-                    request,
-                    ArmillaryCore::Context::measurement(
-                        context.binding,
-                        "vllmRenderLowerBound",
-                        input,
-                        Some(window),
-                        output,
+                return Measured(
+                    Request,
+                    ArmillaryCore::Context::Measurement(
+                        Context.Binding,
+                        "VllmRenderLowerBound",
+                        Input,
+                        Some(Window),
+                        Output,
                     )?,
                 );
             }
-            return Err(failure);
+            return Err(Failure);
         }
-        let tokens = value["token_ids"]
+        let Tokens = Value["token_ids"]
             .as_array()
-            .filter(|items| !items.is_empty() && items.iter().all(|value| value.as_u64().is_some()))
-            .ok_or_else(|| error("Renderer omitted valid token IDs"))?;
-        let renderedOutput = value["sampling_params"]["max_tokens"]
+            .filter(|Items| !Items.is_empty() && Items.iter().all(|Value| Value.as_u64().is_some()))
+            .ok_or_else(|| Error("Renderer omitted valid token IDs"))?;
+        let RenderedOutput = Value["sampling_params"]["max_tokens"]
             .as_u64()
-            .filter(|number| *number > 0)
-            .ok_or_else(|| error("Renderer omitted its output limit"))?;
+            .filter(|Number| *Number > 0)
+            .ok_or_else(|| Error("Renderer omitted its output limit"))?;
         // The backend can reserve less output because of its actual window. Never
         // present such a request as fitting the larger configured output reservation.
-        let window = (renderedOutput < output).then_some(tokens.len() as u64 + renderedOutput);
-        measured(
-            request,
-            ArmillaryCore::Context::measurement(
-                context.binding,
-                "vllmRender",
-                tokens.len() as u64,
-                window,
-                output,
+        let Window = (RenderedOutput < Output).then_some(Tokens.len() as u64 + RenderedOutput);
+        Measured(
+            Request,
+            ArmillaryCore::Context::Measurement(
+                Context.Binding,
+                "VllmRender",
+                Tokens.len() as u64,
+                Window,
+                Output,
             )?,
         )
     }
-    fn singleMessage(&self, context: &InferenceContext<'_>) -> Result<()> {
-        if context
-            .binding
-            .recipe
+    fn SingleMessage(&self, Context: &InferenceContext<'_>) -> Result<()> {
+        if Context
+            .Binding
+            .Recipe
             .as_ref()
-            .is_some_and(|recipe| recipe.profile == "candidates")
+            .is_some_and(|Recipe| Recipe.Profile == "Candidates")
         {
-            return Err(Fault::new(
-                "model.selectionRequired",
+            return Err(Fault::New(
+                "Model.SelectionRequired",
                 "Use the candidate result execution path",
             ));
         }
         Ok(())
     }
-    async fn send(
+    async fn Send(
         &self,
-        context: &InferenceContext<'_>,
-        request: EffectiveRequest,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Request: EffectiveRequest,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        let url = crate::apiUrl(&context.instance.endpoint, "chat/completions");
-        if request.evidence["outputBudget"].get("count").is_none() {
-            return ChatApi::send(
+        let Url = crate::ApiUrl(&Context.Instance.Endpoint, "chat/completions");
+        if Request.Evidence["OutputBudget"].get("Count").is_none() {
+            return ChatApi::Send(
                 self,
-                context,
-                &url,
-                &request,
-                crate::Usage::chat,
-                &WIRE,
-                sink,
+                Context,
+                &Url,
+                &Request,
+                crate::Usage::Chat,
+                &Wire,
+                Sink,
             )
             .await;
         }
-        let response = ChatApi::dispatch(self, context, &url, &request, sink).await?;
-        let mut parser = super::VllmCandidates::Candidates::new(
-            context.binding,
-            request.body["n"].as_u64().expect("checked count"),
-            super::Stream::namedChoice(&request.body),
+        let Response = ChatApi::Dispatch(self, Context, &Url, &Request, Sink).await?;
+        let mut Parser = super::VllmCandidates::Candidates::New(
+            Context.Binding,
+            Request.Body["n"].as_u64().expect("checked count"),
+            super::Stream::NamedChoice(&Request.Body),
         );
-        if request.body["stream"] == true {
-            parser.read(context, response, sink).await?;
+        if Request.Body["stream"] == true {
+            Parser.Read(Context, Response, Sink).await?;
         } else {
-            parser
-                .response(Wire::new(context, response).text().await?, sink)
+            Parser
+                .Response(Wire::New(Context, Response).Text().await?, Sink)
                 .await?;
         }
-        parser.finish(context, &self.responses).await
+        Parser.Finish(Context, &self.Responses).await
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.transport.probe(instance).await
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.Transport.Probe(Instance).await
     }
 }
 /// Output tokens one sequence may produce: the per-sequence budget of a
 /// request that samples several candidates, else the whole output budget.
-fn sequenceOutput(request: &EffectiveRequest) -> u64 {
-    request.evidence["outputBudget"]["sequence"]
+fn SequenceOutput(Request: &EffectiveRequest) -> u64 {
+    Request.Evidence["OutputBudget"]["Sequence"]
         .as_u64()
-        .unwrap_or_else(|| output(request))
+        .unwrap_or_else(|| Output(Request))
 }
-fn measured(request: &EffectiveRequest, value: ContextMeasurement) -> Result<ContextMeasurement> {
-    if request.evidence["outputBudget"].get("count").is_some() {
-        ArmillaryCore::Context::sequences(value, sequenceOutput(request), output(request))
+fn Measured(Request: &EffectiveRequest, Value: ContextMeasurement) -> Result<ContextMeasurement> {
+    if Request.Evidence["OutputBudget"].get("Count").is_some() {
+        ArmillaryCore::Context::Sequences(Value, SequenceOutput(Request), Output(Request))
     } else {
-        Ok(value)
+        Ok(Value)
     }
 }
 
 /// vLLM 0.32 TokenizeParams intentionally bounds tokenization to window+1.
 /// Accept only its exact overflow grammar, label the count as a lower bound,
 /// and keep other backend errors out of the automatic-compaction path.
-fn overflow(value: &Value) -> Option<(u64, u64)> {
-    let error = &value["error"];
-    if ![Some("input_tokens"), Some("input_text")].contains(&error["param"].as_str()) {
+fn Overflow(Value: &Value) -> Option<(u64, u64)> {
+    let Error = &Value["error"];
+    if ![Some("input_tokens"), Some("input_text")].contains(&Error["param"].as_str()) {
         return None;
     }
-    let message = error["message"].as_str()?;
-    let rest = message.strip_prefix("This model's maximum context length is ")?;
-    let (window, rest) = rest.split_once(" tokens. However, your prompt contains ")?;
-    let window: u64 = window.parse().ok()?;
-    if window == 0 || window > 9_007_199_254_740_000 {
+    let Message = Error["message"].as_str()?;
+    let Rest = Message.strip_prefix("This model's maximum context length is ")?;
+    let (Window, Rest) = Rest.split_once(" tokens. However, your prompt contains ")?;
+    let Window: u64 = Window.parse().ok()?;
+    if Window == 0 || Window > 9_007_199_254_740_000 {
         return None;
     }
-    if error["param"] == "input_tokens" {
+    if Error["param"] == "input_tokens" {
         // vLLM words the lower bound with an optional `at least`.
-        let rest = rest.strip_prefix("at least ").unwrap_or(rest);
-        let (count, suffix) = rest.split_once(
+        let Rest = Rest.strip_prefix("at least ").unwrap_or(Rest);
+        let (Count, Suffix) = Rest.split_once(
             " input tokens, which exceeds this limit even without any output tokens. ",
         )?;
-        if suffix != "Please reduce the length of the input prompt." {
+        if Suffix != "Please reduce the length of the input prompt." {
             return None;
         }
-        let count: u64 = count.parse().ok()?;
-        if count <= window || count > ArmillaryCore::Limits::EXACT_INTEGER {
+        let Count: u64 = Count.parse().ok()?;
+        if Count <= Window || Count > ArmillaryCore::Limits::ExactInteger {
             return None;
         }
-        Some((count, window))
+        Some((Count, Window))
     } else {
-        let (count, rest) = rest.split_once(" characters (more than ")?;
-        count.parse::<u64>().ok()?;
-        let (bound, rest) = rest.split_once(" characters, which is the upper bound for ")?;
-        bound.parse::<u64>().ok()?;
-        let tokens = rest
+        let (Count, Rest) = Rest.split_once(" characters (more than ")?;
+        Count.parse::<u64>().ok()?;
+        let (Bound, Rest) = Rest.split_once(" characters, which is the upper bound for ")?;
+        Bound.parse::<u64>().ok()?;
+        let Tokens = Rest
             .strip_suffix(" input tokens). Please reduce the length of the input prompt.")?
             .parse::<u64>()
             .ok()?;
-        (tokens == window).then_some((window + 1, window))
+        (Tokens == Window).then_some((Window + 1, Window))
     }
 }

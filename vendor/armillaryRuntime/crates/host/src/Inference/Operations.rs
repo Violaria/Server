@@ -1,151 +1,151 @@
 //! Both Hosts use the same original sampling request for remote inference.
 use super::*;
-use ArmillaryCore::Gateway::Operations::{DEADLINE_ELAPSED, OWNER_CANCELLED};
+use ArmillaryCore::Gateway::Operations::{DeadlineElapsed, OwnerCancelledReason};
 use std::sync::atomic::Ordering;
 impl GovernedModel {
-    pub(crate) async fn cleanupOperation(&self, id: &str) -> Result<bool> {
+    pub(crate) async fn CleanupOperation(&self, Id: &str) -> Result<bool> {
         if self
-            .store
-            .authorizeGatewayCleanup(id, now())
+            .Store
+            .AuthorizeGatewayCleanup(Id, Now())
             .await?
             .is_none()
         {
             return Ok(true);
         }
-        let attempt = self.store.gatewayAttempt(id).await?;
-        let call = self.store.gatewayCall(&attempt.callId).await?;
-        let saved = self.store.gatewayOperationRequest(id).await?;
-        let prepared = PreparedModel::restoreRemote(
-            self.drivers.clone(),
-            &saved,
-            &call,
-            &attempt,
+        let Attempt = self.Store.GatewayAttempt(Id).await?;
+        let Call = self.Store.GatewayCall(&Attempt.CallId).await?;
+        let Saved = self.Store.GatewayOperationRequest(Id).await?;
+        let Prepared = PreparedModel::RestoreRemote(
+            self.Drivers.clone(),
+            &Saved,
+            &Call,
+            &Attempt,
             Arc::new(Control::default()),
         )?;
-        prepared
-            .cleanupOperation(Arc::new(self.store.clone()), id)
+        Prepared
+            .CleanupOperation(Arc::new(self.Store.clone()), Id)
             .await
     }
 
-    pub(super) async fn resumeOperation(
+    pub(super) async fn ResumeOperation(
         &self,
-        current: &SessionContext,
-        journal: &dyn Journal,
-        execution: &ExecutionReservation,
-        id: &str,
-        events: &dyn EventSink,
+        Current: &SessionContext,
+        Journal: &dyn Journal,
+        Execution: &ExecutionReservation,
+        Id: &str,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        let authority = journal.inferenceAuthority()?;
-        let attempt = self.store.gatewayAttempt(id).await?;
-        let call = self.store.gatewayCall(&attempt.callId).await?;
-        let sameBudget = match execution {
-            ExecutionReservation::Account(reservation) => {
-                attempt.executionBudget.as_ref() == Some(reservation)
+        let Authority = Journal.InferenceAuthority()?;
+        let Attempt = self.Store.GatewayAttempt(Id).await?;
+        let Call = self.Store.GatewayCall(&Attempt.CallId).await?;
+        let SameBudget = match Execution {
+            ExecutionReservation::Account(Reservation) => {
+                Attempt.ExecutionBudget.as_ref() == Some(Reservation)
             }
-            ExecutionReservation::Workflow(reservation) => {
-                attempt.workflowBudget.as_ref() == Some(reservation)
+            ExecutionReservation::Workflow(Reservation) => {
+                Attempt.WorkflowBudget.as_ref() == Some(Reservation)
             }
             _ => false,
         };
-        if authority.owner != call.spec.intent.owner || !sameBudget {
-            return Err(Fault::new(
-                "gateway.owner",
+        if Authority.Owner != Call.Spec.Intent.Owner || !SameBudget {
+            return Err(Fault::New(
+                "Gateway.Owner",
                 "Remote inference belongs to another sampling reservation",
             ));
         }
-        let saved = self.store.gatewayOperationRequest(id).await?;
-        if saved.sessionId != current.sessionId || saved.workspaceId != current.workspaceId {
-            return Err(Fault::new(
-                "gateway.owner",
+        let Saved = self.Store.GatewayOperationRequest(Id).await?;
+        if Saved.SessionId != Current.SessionId || Saved.WorkspaceId != Current.WorkspaceId {
+            return Err(Fault::New(
+                "Gateway.Owner",
                 "Remote inference belongs to another Session",
             ));
         }
-        let context = saved.context(current.control.clone());
-        let prepared = PreparedModel::restoreRemote(
-            self.drivers.clone(),
-            &saved,
-            &call,
-            &attempt,
-            current.control.clone(),
+        let Context = Saved.Context(Current.Control.clone());
+        let Prepared = PreparedModel::RestoreRemote(
+            self.Drivers.clone(),
+            &Saved,
+            &Call,
+            &Attempt,
+            Current.Control.clone(),
         )?;
-        if let Some(response) = self.store.gatewayResponse(id).await? {
-            self.store.authorizeRemoteReplay(id, &authority).await?;
-            let output = ModelOutcome::fromReceipt(&response.payload)?;
-            output.validate(&context.inference(), prepared.outputTokens())?;
-            return Ok(output);
+        if let Some(Response) = self.Store.GatewayResponse(Id).await? {
+            self.Store.AuthorizeRemoteReplay(Id, &Authority).await?;
+            let Output = ModelOutcome::FromReceipt(&Response.Payload)?;
+            Output.Validate(&Context.Inference(), Prepared.OutputTokens())?;
+            return Ok(Output);
         }
-        self.pollOperation(&prepared, &context, journal, id, events)
+        self.PollOperation(&Prepared, &Context, Journal, Id, Events)
             .await
     }
-    pub(super) async fn pollOperation(
+    pub(super) async fn PollOperation(
         &self,
-        prepared: &PreparedModel,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        id: &str,
-        events: &dyn EventSink,
+        Prepared: &PreparedModel,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Id: &str,
+        Events: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        let result = async {
-            let mut failures = 0_u32;
+        let Result = async {
+            let mut Failures = 0_u32;
             loop {
-                context.control.safePoint(journal).await?;
-                let authority = journal.inferenceAuthority()?;
-                let delay = match prepared
-                    .retrieveOperation(Arc::new(self.store.clone()), id, &authority, events)
+                Context.Control.SafePoint(Journal).await?;
+                let Authority = Journal.InferenceAuthority()?;
+                let Delay = match Prepared
+                    .RetrieveOperation(Arc::new(self.Store.clone()), Id, &Authority, Events)
                     .await
                 {
-                    Ok(Some(output)) => return Ok(output),
+                    Ok(Some(Output)) => return Ok(Output),
                     Ok(None) => {
-                        failures = 0;
+                        Failures = 0;
                         500
                     }
-                    Err(error) if retryableLookup(&error) => {
-                        failures = failures.saturating_add(1);
-                        let backoff = 500_u64 << failures.min(5);
-                        let delay = error
-                            .inference
+                    Err(Error) if RetryableLookup(&Error) => {
+                        Failures = Failures.saturating_add(1);
+                        let Backoff = 500_u64 << Failures.min(5);
+                        let Delay = Error
+                            .Inference
                             .as_ref()
-                            .and_then(|failure| failure.retryAfterMs)
+                            .and_then(|Failure| Failure.RetryAfterMs)
                             // A lookup failure without a provider hint waits the local backoff alone.
                             .unwrap_or(0)
-                            .max(backoff);
-                        let access = self.store.authorizeGatewayOperation(id, &authority).await?;
-                        delay.min(access.deadlineUnixMs.saturating_sub(now()))
+                            .max(Backoff);
+                        let Access = self.Store.AuthorizeGatewayOperation(Id, &Authority).await?;
+                        Delay.min(Access.DeadlineUnixMs.saturating_sub(Now()))
                     }
-                    Err(error) => return Err(error),
+                    Err(Error) => return Err(Error),
                 };
                 // Only idempotent lookup is repeated. No native creation, target
                 // fallback, measurement or sampling admission occurs in this loop.
                 tokio::select! {
                     biased;
-                    _ = context.control.cancel.cancelled() => return Err(Fault::cancelled()),
-                    _ = tokio::time::sleep(Duration::from_millis(delay)) => {}
+                    _ = Context.Control.Cancel.cancelled() => return Err(Fault::Cancelled()),
+                    _ = tokio::time::sleep(Duration::from_millis(Delay)) => {}
                 }
             }
         }
         .await;
-        if let Err(error) = &result {
-            if error.code == "budget.timeout" {
-                self.store
-                    .cancelGatewayOperation(id, DEADLINE_ELAPSED, now())
+        if let Err(Error) = &Result {
+            if Error.Code == "Budget.Timeout" {
+                self.Store
+                    .CancelGatewayOperation(Id, DeadlineElapsed, Now())
                     .await?;
-            } else if error.code == "run.cancelled"
-                && !context.control.stopping.load(Ordering::SeqCst)
+            } else if Error.Code == "Run.Cancelled"
+                && !Context.Control.Stopping.load(Ordering::SeqCst)
             {
-                self.store
-                    .cancelGatewayOperation(id, OWNER_CANCELLED, now())
+                self.Store
+                    .CancelGatewayOperation(Id, OwnerCancelledReason, Now())
                     .await?;
             }
         }
-        result
+        Result
     }
 }
-fn retryableLookup(error: &Fault) -> bool {
+fn RetryableLookup(Error: &Fault) -> bool {
     matches!(
-        error.code.as_str(),
-        "model.unavailable" | "model.idleTimeout" | "model.transport"
-    ) || (error.code == "model.http"
-        && error.params["status"]
+        Error.Code.as_str(),
+        "Model.Unavailable" | "Model.IdleTimeout" | "Model.Transport"
+    ) || (Error.Code == "Model.Http"
+        && Error.Params["Status"]
             .as_u64()
-            .is_some_and(|status| status == 408 || status == 429 || (500..=599).contains(&status)))
+            .is_some_and(|Status| Status == 408 || Status == 429 || (500..=599).contains(&Status)))
 }

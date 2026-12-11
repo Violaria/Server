@@ -1,96 +1,96 @@
 use super::*;
 
 #[tokio::test]
-async fn managedCredentialsUseAuthenticatedPrivateReceiptsAndConditionalRotation() {
-    let fixture = Fixture::new(false).await;
-    let path = "/api/v2/gateway/credentials/write";
-    let first = json!({"secretRef":"managed:http-account","expectedRevision":0,"operationId":"create","value":"http-key-never-returned"});
+async fn ManagedCredentialsUseAuthenticatedPrivateReceiptsAndConditionalRotation() {
+    let Fixture = Fixture::New(false).await;
+    let Path = "/Api/V3/Gateway/Credentials/Write";
+    let First = json!({"SecretRef":"managed:http-account","ExpectedRevision":0,"OperationId":"Create","Value":"http-key-never-returned"});
     for _ in 0..2 {
-        let response = fixture
-            .request(reqwest::Method::POST, path)
-            .json(&first)
+        let Response = Fixture
+            .Request(reqwest::Method::POST, Path)
+            .json(&First)
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        let result: Value = response.json().await.unwrap();
-        ValidateDocument("GatewayCredentialReceipt", &result).unwrap();
-        assert_eq!(result["appliedRevision"], 1);
-        assert!(!result.to_string().contains("http-key-never-returned"));
+        assert_eq!(Response.status(), StatusCode::OK);
+        assert_eq!(Response.headers()[header::CACHE_CONTROL], "no-store");
+        let Result: Value = Response.json().await.unwrap();
+        ValidateDocument("GatewayCredentialReceipt", &Result).unwrap();
+        assert_eq!(Result["AppliedRevision"], 1);
+        assert!(!Result.to_string().contains("http-key-never-returned"));
     }
-    let second = json!({"secretRef":"managed:http-account","expectedRevision":1,"operationId":"rotate","value":"rotated-key-never-returned"});
+    let Second = json!({"SecretRef":"managed:http-account","ExpectedRevision":1,"OperationId":"rotate","Value":"rotated-key-never-returned"});
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, path)
-            .json(&second)
+        Fixture
+            .Request(reqwest::Method::POST, Path)
+            .json(&Second)
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::OK
     );
-    let old: Value = fixture
-        .request(reqwest::Method::POST, path)
-        .json(&first)
+    let Old: Value = Fixture
+        .Request(reqwest::Method::POST, Path)
+        .json(&First)
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(old["appliedRevision"], 1);
-    assert_eq!(old["status"]["revision"], 2);
-    let mut stale = first.clone();
-    stale["operationId"] = json!("different");
+    assert_eq!(Old["AppliedRevision"], 1);
+    assert_eq!(Old["Status"]["Revision"], 2);
+    let mut Stale = First.clone();
+    Stale["OperationId"] = json!("different");
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, path)
-            .json(&stale)
+        Fixture
+            .Request(reqwest::Method::POST, Path)
+            .json(&Stale)
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::CONFLICT
     );
-    let mut invalid = first;
-    invalid["unexpected"] = json!("key-must-not-be-echoed");
-    let response = fixture
-        .request(reqwest::Method::POST, path)
-        .json(&invalid)
+    let mut Invalid = First;
+    Invalid["unexpected"] = json!("key-must-not-be-echoed");
+    let Response = Fixture
+        .Request(reqwest::Method::POST, Path)
+        .json(&Invalid)
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let error = response.text().await.unwrap();
-    assert!(!error.contains("key-must-not-be-echoed"));
-    assert!(!error.contains("http-key-never-returned"));
-    assert!(fixture.model.requests.lock().await.is_empty());
-    fixture.stop().await;
+    assert_eq!(Response.status(), StatusCode::BAD_REQUEST);
+    let Error = Response.text().await.unwrap();
+    assert!(!Error.contains("key-must-not-be-echoed"));
+    assert!(!Error.contains("http-key-never-returned"));
+    assert!(Fixture.Model.Requests.lock().await.is_empty());
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn gatewayManagementAuthenticatesEveryOperationAndMatchesEmbeddedResults() {
-    let fixture = Fixture::new(false).await;
+async fn GatewayManagementAuthenticatesEveryOperationAndMatchesEmbeddedResults() {
+    let Fixture = Fixture::New(false).await;
     // A browser session without its CSRF token is refused on every operation.
-    let login = fixture
-        .request(reqwest::Method::POST, "/api/v2/auth")
+    let Login = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Auth")
         .send()
         .await
         .unwrap();
-    let cookie = login.headers()[header::SET_COOKIE]
+    let Cookie = Login.headers()[header::SET_COOKIE]
         .to_str()
         .unwrap()
         .split(';')
         .next()
         .unwrap()
         .to_string();
-    for (operation, _, _, _) in GatewayOperations {
-        let path = format!("/api/v2/gateway/{operation}");
+    for (Operation, _, _, _) in GatewayOperations {
+        let Path = format!("/Api/V3/Gateway/{Operation}");
         assert_eq!(
-            fixture
-                .client
-                .post(format!("{}{path}", fixture.url))
+            Fixture
+                .Client
+                .post(format!("{}{Path}", Fixture.Url))
                 .json(&json!({}))
                 .send()
                 .await
@@ -99,10 +99,10 @@ async fn gatewayManagementAuthenticatesEveryOperationAndMatchesEmbeddedResults()
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
-            fixture
-                .client
-                .post(format!("{}{path}", fixture.url))
-                .bearer_auth(&fixture.token)
+            Fixture
+                .Client
+                .post(format!("{}{Path}", Fixture.Url))
+                .bearer_auth(&Fixture.Token)
                 .json(&json!({}))
                 .send()
                 .await
@@ -111,10 +111,10 @@ async fn gatewayManagementAuthenticatesEveryOperationAndMatchesEmbeddedResults()
             StatusCode::NOT_IMPLEMENTED
         );
         assert_eq!(
-            fixture
-                .client
-                .post(format!("{}{path}", fixture.url))
-                .header(header::COOKIE, &cookie)
+            Fixture
+                .Client
+                .post(format!("{}{Path}", Fixture.Url))
+                .header(header::COOKIE, &Cookie)
                 .header("Armillary-Protocol", "2.0")
                 .json(&json!({}))
                 .send()
@@ -124,147 +124,147 @@ async fn gatewayManagementAuthenticatesEveryOperationAndMatchesEmbeddedResults()
             StatusCode::FORBIDDEN
         );
     }
-    for (operation, input, schema) in [
+    for (Operation, Input, Schema) in [
         (
             "catalog/list",
-            json!({"kind":"instances","limit":1}),
+            json!({"Kind":"Instances","Limit":1}),
             "GatewayCatalogPage",
         ),
         (
             "rosters/list",
-            json!({"instance":{"id":"local","revision":1},"limit":1}),
+            json!({"Instance":{"Id":"local","Revision":1},"Limit":1}),
             "GatewayCatalogPage",
         ),
         (
             "instances/status",
-            json!({"instance":{"id":"local","revision":1}}),
+            json!({"Instance":{"Id":"local","Revision":1}}),
             "GatewayInstanceStatus",
         ),
         (
             "credentials/status",
-            json!({"secretRef":"unconfigured"}),
+            json!({"SecretRef":"unconfigured"}),
             "GatewayCredentialStatus",
         ),
         (
             "configurations/list",
-            json!({"kind":"routes","limit":2}),
+            json!({"Kind":"Routes","Limit":2}),
             "GatewayConfigPage",
         ),
         (
             "usage/query",
-            json!({"fromUnixMs":0,"untilUnixMs":100,"limit":2}),
+            json!({"FromUnixMs":0,"UntilUnixMs":100,"Limit":2}),
             "GatewayUsagePage",
         ),
     ] {
-        let response = fixture
-            .request(
+        let Response = Fixture
+            .Request(
                 reqwest::Method::POST,
-                &format!("/api/v2/gateway/{operation}"),
+                &format!("/Api/V3/Gateway/{Operation}"),
             )
-            .json(&input)
+            .json(&Input)
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK, "{operation}");
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        let value: Value = response.json().await.unwrap();
-        ValidateDocument(schema, &value).unwrap();
+        assert_eq!(Response.status(), StatusCode::OK, "{Operation}");
+        assert_eq!(Response.headers()[header::CACHE_CONTROL], "no-store");
+        let Value: Value = Response.json().await.unwrap();
+        ValidateDocument(Schema, &Value).unwrap();
         assert_eq!(
-            value,
-            fixture
-                .service
-                .host
-                .gatewayOperation(&ArmillaryHost::Caller::LocalOwner, operation, input)
+            Value,
+            Fixture
+                .Service
+                .Host
+                .GatewayOperation(&ArmillaryHost::Caller::LocalOwner, Operation, Input)
                 .await
                 .unwrap()
         );
     }
-    assert!(fixture.model.requests.lock().await.is_empty());
-    fixture.stop().await;
+    assert!(Fixture.Model.Requests.lock().await.is_empty());
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn gatewayPublicationErrorsLimitsAndNativeReadbackUseSharedContract() {
-    let fixture = Fixture::new(false).await;
-    let body = json!({"operationId":"policy","expectedRevision":0,"configuration":{"kind":"policies","value":{
-        "id":"local-policy","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":30000,"maxQueued":32}}});
-    let path = "/api/v2/gateway/configurations/publish";
+async fn GatewayPublicationErrorsLimitsAndNativeReadbackUseSharedContract() {
+    let Fixture = Fixture::New(false).await;
+    let Body = json!({"OperationId":"policy","ExpectedRevision":0,"Configuration":{"Kind":"Policies","Value":{
+        "Id":"local-policy","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":30000,"MaxQueued":32}}});
+    let Path = "/Api/V3/Gateway/Configurations/Publish";
     for _ in 0..2 {
-        let response = fixture
-            .request(reqwest::Method::POST, path)
-            .json(&body)
+        let Response = Fixture
+            .Request(reqwest::Method::POST, Path)
+            .json(&Body)
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(Response.status(), StatusCode::OK);
         assert_eq!(
-            response.json::<Value>().await.unwrap(),
-            body["configuration"]
+            Response.json::<Value>().await.unwrap(),
+            Body["Configuration"]
         );
     }
-    let mut conflict = body;
-    conflict["configuration"]["value"]["maxQueued"] = json!(1);
-    let response = fixture
-        .request(reqwest::Method::POST, path)
-        .json(&conflict)
+    let mut Conflict = Body;
+    Conflict["Configuration"]["Value"]["MaxQueued"] = json!(1);
+    let Response = Fixture
+        .Request(reqwest::Method::POST, Path)
+        .json(&Conflict)
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(Response.status(), StatusCode::CONFLICT);
     assert_eq!(
-        response.json::<Value>().await.unwrap()["error"]["code"],
-        "gateway.operationConflict"
+        Response.json::<Value>().await.unwrap()["Error"]["Code"],
+        "Gateway.OperationConflict"
     );
-    let missing = fixture
-        .request(reqwest::Method::POST, "/api/v2/gateway/configurations/read")
-        .json(&json!({"kind":"routes","reference":{"id":"missing","revision":1}}))
+    let Missing = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Gateway/Configurations/Read")
+        .json(&json!({"Kind":"Routes","Reference":{"Id":"missing","Revision":1}}))
         .send()
         .await
         .unwrap();
-    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
-    let invalid = fixture
-        .request(reqwest::Method::POST, "/api/v2/gateway/catalog/list")
-        .json(&json!({"kind":"instances","limit":201}))
+    assert_eq!(Missing.status(), StatusCode::NOT_FOUND);
+    let Invalid = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Gateway/Catalog/List")
+        .json(&json!({"Kind":"Instances","Limit":201}))
         .send()
         .await
         .unwrap();
-    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
-    let oversized = fixture
-        .request(reqwest::Method::POST, path)
+    assert_eq!(Invalid.status(), StatusCode::BAD_REQUEST);
+    let Oversized = Fixture
+        .Request(reqwest::Method::POST, Path)
         .json(&json!({"padding":"x".repeat(1_048_577)}))
         .send()
         .await
         .unwrap();
-    assert_eq!(oversized.status(), StatusCode::PAYLOAD_TOO_LARGE);
-    let origin = fixture
-        .request(reqwest::Method::POST, path)
+    assert_eq!(Oversized.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let Origin = Fixture
+        .Request(reqwest::Method::POST, Path)
         .header(header::ORIGIN, "https://untrusted.example")
         .json(&json!({}))
         .send()
         .await
         .unwrap();
-    assert_eq!(origin.status(), StatusCode::FORBIDDEN);
-    let mut binding = fixture
-        .service
-        .host
-        .config("bindings", "brain", 1)
+    assert_eq!(Origin.status(), StatusCode::FORBIDDEN);
+    let mut Binding = Fixture
+        .Service
+        .Host
+        .Config("Bindings", "brain", 1)
         .await
         .unwrap();
-    binding["revision"] = json!(2);
-    binding["parameters"] = json!({"temperature":0.3,"stop":["end","finish"]});
-    let published = fixture
-        .request(reqwest::Method::POST, "/api/v2/gateway/catalog/publish")
-        .json(&json!({"expectedRevision":1,"configuration":{"kind":"bindings","value":binding}}))
+    Binding["Revision"] = json!(2);
+    Binding["Parameters"] = json!({"temperature":0.3,"Stop":["end","finish"]});
+    let Published = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Gateway/Catalog/Publish")
+        .json(&json!({"ExpectedRevision":1,"Configuration":{"Kind":"Bindings","Value":Binding}}))
         .send()
         .await
         .unwrap();
-    assert_eq!(published.status(), StatusCode::OK);
-    let read = fixture
-        .request(reqwest::Method::POST, "/api/v2/gateway/catalog/read")
-        .json(&json!({"kind":"bindings","reference":{"id":"brain","revision":2}}))
+    assert_eq!(Published.status(), StatusCode::OK);
+    let Read = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Gateway/Catalog/Read")
+        .json(&json!({"Kind":"Bindings","Reference":{"Id":"brain","Revision":2}}))
         .send()
         .await
         .unwrap();
-    assert_eq!(read.json::<Value>().await.unwrap()["value"], binding);
-    fixture.stop().await;
+    assert_eq!(Read.json::<Value>().await.unwrap()["Value"], Binding);
+    Fixture.Stop().await;
 }

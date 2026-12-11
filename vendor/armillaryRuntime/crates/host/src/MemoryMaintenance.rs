@@ -1,70 +1,70 @@
-use crate::MemoryIndexMaintenance::now;
+use crate::MemoryIndexMaintenance::Now;
 use crate::*;
 use ArmillaryCore::MemoryGeneration::GenerationBuild;
 
 impl Host {
-    pub async fn inspectMemoryIndex(
+    pub async fn InspectMemoryIndex(
         &self,
-        archive: &VersionRef,
-        workspace: &str,
+        Archive: &VersionRef,
+        Workspace: &str,
     ) -> Result<Option<GenerationBuild>> {
-        let archive = self.memoryArchiveConfig(archive, workspace).await?;
-        let Some(build) = self
-            .store
-            .publishedMemoryGeneration(&archive, workspace)
+        let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
+        let Some(Build) = self
+            .Store
+            .PublishedMemoryGeneration(&Archive, Workspace)
             .await?
         else {
             return Ok(None);
         };
-        if let Some(snapshot) = &build.snapshot
-            && let Err(error) = self.memoryIndexEngine().await?.verify(snapshot).await
+        if let Some(Snapshot) = &Build.Snapshot
+            && let Err(Error) = self.MemoryIndexEngine().await?.Verify(Snapshot).await
         {
-            self.memoryVerified
+            self.MemoryVerified
                 .lock()
                 .await
-                .remove(&snapshot.target.generation);
-            self.store.invalidateMemoryIndex(snapshot).await?;
-            return Err(Fault::new(
-                "memory.indexCorrupt",
+                .remove(&Snapshot.Target.Generation);
+            self.Store.InvalidateMemoryIndex(Snapshot).await?;
+            return Err(Fault::New(
+                "Memory.IndexCorrupt",
                 "Derived index is unavailable or corrupt; originals remain archived",
             )
-            .param("cause", error.code));
+            .Param("Cause", Error.Code));
         }
-        Ok(Some(build))
+        Ok(Some(Build))
     }
-    pub async fn cleanupMemoryIndexes(&self, archive: &VersionRef, workspace: &str) -> Result<u64> {
-        let archive = self.memoryArchiveConfig(archive, workspace).await?;
-        self.store
-            .requestMemoryIndexCleanup(&archive, workspace)
+    pub async fn CleanupMemoryIndexes(&self, Archive: &VersionRef, Workspace: &str) -> Result<u64> {
+        let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
+        self.Store
+            .RequestMemoryIndexCleanup(&Archive, Workspace)
             .await
     }
-    pub(crate) fn startMemoryCleanup(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        let intervals = self.config.intervals;
-        let store = self.store.clone();
-        self.tasks.spawn(async move {
+    pub(crate) fn StartMemoryCleanup(self: &Arc<Self>) {
+        let Weak = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        let Intervals = self.Config.Intervals;
+        let Store = self.Store.clone();
+        self.Tasks.spawn(async move {
             // New work arrives as a change; an expired lease or a due retry of
             // other work arrives only with the clock.
-            let mut work = match store.subscribe(Topic::MemoryWork).await {
-                Ok(work) => work,
-                Err(error) => {
-                    eprintln!("Memory cleanup dispatcher: {}", error.code);
+            let mut Work = match Store.Subscribe(Topic::MemoryWork).await {
+                Ok(Work) => Work,
+                Err(Error) => {
+                    eprintln!("Memory cleanup dispatcher: {}", Error.Code);
                     return;
                 }
             };
-            let mut timer=tokio::time::interval(crate::WakeTimers::period(intervals.memoryLeaseScanMs));timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut Timer=tokio::time::interval(crate::WakeTimers::Period(Intervals.MemoryLeaseScanMs));Timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                tokio::select!{biased;_=shutdown.cancelled()=>return,_=timer.tick()=>{},_=work.changed()=>{}}
-                let Some(host)=weak.upgrade() else{return};
-                let (lease,target)=match host.store.claimMemoryIndexCleanup(now()).await {Ok(Some(claimed))=>claimed,Ok(None)=>continue,Err(error)=>{eprintln!("Memory cleanup dispatcher: {}",error.code);continue;}};
-                let renew=async {
-                    let mut timer=tokio::time::interval(crate::WakeTimers::period(intervals.leaseRenewalMs));
-                    loop {timer.tick().await;if let Err(error)=host.store.renewMemoryIndexCleanup(&lease,now()).await {break Err(error);}}
+                tokio::select!{biased;_=Shutdown.cancelled()=>return,_=Timer.tick()=>{},_=Work.Changed()=>{}}
+                let Some(Host)=Weak.upgrade() else{return};
+                let (Lease,Target)=match Host.Store.ClaimMemoryIndexCleanup(Now()).await {Ok(Some(Claimed))=>Claimed,Ok(None)=>continue,Err(Error)=>{eprintln!("Memory cleanup dispatcher: {}",Error.Code);continue;}};
+                let Renew=async {
+                    let mut Timer=tokio::time::interval(crate::WakeTimers::Period(Intervals.LeaseRenewalMs));
+                    loop {Timer.tick().await;if let Err(Error)=Host.Store.RenewMemoryIndexCleanup(&Lease,Now()).await {break Err(Error);}}
                 };
-                let remove=async {match &target {Some(target)=>host.memoryIndexEngine().await?.remove(target).await,None=>Ok(())}};
-                let result=tokio::select!{biased;_=shutdown.cancelled()=>return,result=renew=>result,result=remove=>result};
-                if let Err(error)=host.store.finishMemoryIndexCleanup(&lease,now(),result.as_ref().err().map(|error|error.code.as_str())).await {eprintln!("Memory cleanup receipt: {}",error.code);}
+                let Remove=async {match &Target {Some(Target)=>Host.MemoryIndexEngine().await?.Remove(Target).await,None=>Ok(())}};
+                let Result=tokio::select!{biased;_=Shutdown.cancelled()=>return,Result=Renew=>Result,Result=Remove=>Result};
+                if let Err(Error)=Host.Store.FinishMemoryIndexCleanup(&Lease,Now(),Result.as_ref().err().map(|Error|Error.Code.as_str())).await {eprintln!("Memory cleanup receipt: {}",Error.Code);}
             }
         });
     }

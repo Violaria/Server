@@ -19,9 +19,9 @@ MAX_FRAME = 524288
 MAX_DOCUMENT = 98304
 MAX_REQUEST = 1048576
 METHODS = {
-    'hover': 'textDocument/hover',
-    'definition': 'textDocument/definition',
-    'documentSymbols': 'textDocument/documentSymbol',
+    'Hover': 'textDocument/hover',
+    'Definition': 'textDocument/definition',
+    'DocumentSymbols': 'textDocument/documentSymbol',
 }
 CAPABILITY = json.loads(Path(__file__).with_name('capability.json').read_text())
 
@@ -31,36 +31,36 @@ def read_config(path):
     if path.stat().st_size > 16384:
         raise ValueError('Configuration exceeds its limit')
     data = json.loads(path.read_text())
-    if set(data) != {'program', 'sha256', 'arguments', 'extensions', 'timeoutSeconds'}:
+    if set(data) != {'Program', 'Sha256', 'Arguments', 'Extensions', 'TimeoutSeconds'}:
         raise ValueError('Invalid language server configuration')
     if (
-        not Path(data['program']).is_absolute()
-        or not re.fullmatch(r'[0-9a-f]{64}', data['sha256'])
-        or not isinstance(data['arguments'], list)
-        or len(data['arguments']) > 32
-        or any(not isinstance(arg, str) or len(arg) > 4096 or '\0' in arg for arg in data['arguments'])
-        or not isinstance(data['extensions'], dict)
-        or not 1 <= len(data['extensions']) <= 32
+        not Path(data['Program']).is_absolute()
+        or not re.fullmatch(r'[0-9a-f]{64}', data['Sha256'])
+        or not isinstance(data['Arguments'], list)
+        or len(data['Arguments']) > 32
+        or any(not isinstance(arg, str) or len(arg) > 4096 or '\0' in arg for arg in data['Arguments'])
+        or not isinstance(data['Extensions'], dict)
+        or not 1 <= len(data['Extensions']) <= 32
         or any(
             not re.fullmatch(r'\.[A-Za-z0-9]{1,16}', suffix)
             or not isinstance(language, str)
             or not re.fullmatch(r'[a-zA-Z0-9_-]{1,48}', language)
-            for suffix, language in data['extensions'].items()
+            for suffix, language in data['Extensions'].items()
         )
-        or type(data['timeoutSeconds']) is not int
-        or not 1 <= data['timeoutSeconds'] <= 20
+        or type(data['TimeoutSeconds']) is not int
+        or not 1 <= data['TimeoutSeconds'] <= 20
     ):
         raise ValueError('Invalid language server configuration')
     return data
 
 
 def verify_program(config):
-    with os.fdopen(os.open(config['program'], os.O_RDONLY | os.O_NONBLOCK), 'rb') as source:
+    with os.fdopen(os.open(config['Program'], os.O_RDONLY | os.O_NONBLOCK), 'rb') as source:
         metadata = os.fstat(source.fileno())
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 128 * 1024 * 1024:
             raise ValueError('Language server program has invalid type or size')
         digest = hashlib.file_digest(source, 'sha256').hexdigest()
-    if digest != config['sha256']:
+    if digest != config['Sha256']:
         raise ValueError('The language server executable changed')
 
 
@@ -185,20 +185,20 @@ def scoped_result(result, root):
 
 
 def observe(config, payload):
-    meta = payload['context']
-    if 'workspace' not in meta or not Path(meta['workspace']).is_absolute():
+    meta = payload['Context']
+    if 'Workspace' not in meta or not Path(meta['Workspace']).is_absolute():
         raise ValueError('A sandboxed workspace is required')
-    root = Path(meta['workspace']).resolve(strict=True)
-    arguments = payload['input']
-    document, text = read_document(root, arguments['path'])
-    language = config['extensions'].get(document.suffix)
+    root = Path(meta['Workspace']).resolve(strict=True)
+    arguments = payload['Input']
+    document, text = read_document(root, arguments['Path'])
+    language = config['Extensions'].get(document.suffix)
     if language is None:
         raise ValueError('No configured language for the document')
-    method = METHODS[arguments['kind']]
+    method = METHODS[arguments['Kind']]
     verify_program(config)
-    deadline = time.monotonic() + config['timeoutSeconds']
+    deadline = time.monotonic() + config['TimeoutSeconds']
     with subprocess.Popen(
-        [config['program'], *config['arguments']],
+        [config['Program'], *config['Arguments']],
         cwd=root,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -225,8 +225,8 @@ def observe(config, payload):
                 },
             )
             params = {'textDocument': document_id}
-            if arguments['kind'] != 'documentSymbols':
-                params['position'] = {'line': arguments['line'], 'character': arguments['character']}
+            if arguments['Kind'] != 'DocumentSymbols':
+                params['position'] = {'line': arguments['Line'], 'character': arguments['Character']}
             result = wire.request(method, params)
             wire.notify('textDocument/didClose', {'textDocument': document_id})
             wire.request('shutdown')
@@ -235,9 +235,9 @@ def observe(config, payload):
         finally:
             if process.poll() is None:
                 process.kill()
-        if arguments['kind'] == 'definition':
+        if arguments['Kind'] == 'Definition':
             result = scoped_result(result, root)
-    return {'path': arguments['path'], 'kind': arguments['kind'], 'result': result}
+    return {'Path': arguments['Path'], 'Kind': arguments['Kind'], 'Result': result}
 
 
 def serve(config):
@@ -245,18 +245,18 @@ def serve(config):
         if len(line) > MAX_REQUEST or not line.endswith(b'\n'):
             return
         request = json.loads(line)
-        if request.get('protocolVersion') != '1.0':
+        if request.get('ProtocolVersion') != '1.0':
             return
-        method = request.get('method')
-        if method == 'hello':
-            result = {'protocolVersion': '1.0'}
-        elif method == 'describe':
-            result = {'capabilities': [CAPABILITY]}
-        elif method == 'invoke' and request['params']['capability'] == CAPABILITY['id']:
-            result = observe(config, request['params'])
+        method = request.get('Method')
+        if method == 'Hello':
+            result = {'ProtocolVersion': '1.0'}
+        elif method == 'Describe':
+            result = {'Capabilities': [CAPABILITY]}
+        elif method == 'Invoke' and request['Params']['Capability'] == CAPABILITY['Id']:
+            result = observe(config, request['Params'])
         else:
             return
-        reply = json.dumps({'protocolVersion': '1.0', 'id': request['id'], 'result': result}, ensure_ascii=False)
+        reply = json.dumps({'ProtocolVersion': '1.0', 'Id': request['Id'], 'Result': result}, ensure_ascii=False)
         if len(reply.encode()) > MAX_REQUEST:
             return
         print(reply, flush=True)

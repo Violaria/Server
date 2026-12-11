@@ -421,11 +421,6 @@
           "initial": [],
           "at": false
         },
-        "prompt_cache_key": {
-          "kind": "text",
-          "max": 256,
-          "initial": ""
-        },
         "prompt_cache_mode": {
           "kind": "enum",
           "values": [
@@ -442,14 +437,6 @@
           ],
           "initial": "30m",
           "at": "prompt_cache_options.ttl"
-        },
-        "prompt_cache_retention": {
-          "kind": "enum",
-          "values": [
-            "in_memory",
-            "24h"
-          ],
-          "initial": "24h"
         },
         "safety_identifier": {
           "kind": "text",

@@ -6,94 +6,94 @@ use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
 
 pub(super) struct State {
-    pub identity: PtyIdentity,
-    pub terminal: PtyState,
-    pub size: PtySize,
-    pub bytes: VecDeque<u8>,
-    externalStatus: ExternalStatus,
-    pub end: u64,
-    pub limit: usize,
-    pub applied: u64,
-    pub last: Option<(String, Result<PtyView>)>,
-    pub cancelRequested: bool,
-    pub exitCode: Option<u64>,
-    pub signal: Option<u64>,
-    pub faultCode: Option<String>,
+    pub Identity: PtyIdentity,
+    pub Terminal: PtyState,
+    pub Size: PtySize,
+    pub Bytes: VecDeque<u8>,
+    ExternalStatus: ExternalStatus,
+    pub End: u64,
+    pub Limit: usize,
+    pub Applied: u64,
+    pub Last: Option<(String, Result<PtyView>)>,
+    pub CancelRequested: bool,
+    pub ExitCode: Option<u64>,
+    pub Signal: Option<u64>,
+    pub FaultCode: Option<String>,
 }
 
 pub(super) struct Shared {
-    pub state: Mutex<State>,
-    pub mutations: Mutex<()>,
-    pub changed: Notify,
-    pub cancel: CancellationToken,
-    pub finished: CancellationToken,
+    pub State: Mutex<State>,
+    pub Mutations: Mutex<()>,
+    pub Changed: Notify,
+    pub Cancel: CancellationToken,
+    pub Finished: CancellationToken,
 }
 
 impl Shared {
-    pub fn new(identity: PtyIdentity, size: PtySize, limit: usize) -> Arc<Self> {
+    pub fn New(Identity: PtyIdentity, Size: PtySize, Limit: usize) -> Arc<Self> {
         Arc::new(Self {
-            state: Mutex::new(State {
-                identity,
-                terminal: PtyState::Running,
-                size,
-                bytes: VecDeque::new(),
-                externalStatus: ExternalStatus::default(),
-                end: 0,
-                limit,
-                applied: 0,
-                last: None,
-                cancelRequested: false,
-                exitCode: None,
-                signal: None,
-                faultCode: None,
+            State: Mutex::new(State {
+                Identity,
+                Terminal: PtyState::Running,
+                Size,
+                Bytes: VecDeque::new(),
+                ExternalStatus: ExternalStatus::default(),
+                End: 0,
+                Limit,
+                Applied: 0,
+                Last: None,
+                CancelRequested: false,
+                ExitCode: None,
+                Signal: None,
+                FaultCode: None,
             }),
-            mutations: Mutex::new(()),
-            changed: Notify::new(),
-            cancel: CancellationToken::new(),
-            finished: CancellationToken::new(),
+            Mutations: Mutex::new(()),
+            Changed: Notify::new(),
+            Cancel: CancellationToken::new(),
+            Finished: CancellationToken::new(),
         })
     }
 }
 
 impl State {
-    pub fn append(&mut self, bytes: &[u8]) -> Result<()> {
-        self.end = self
-            .end
-            .checked_add(bytes.len() as u64)
-            .ok_or_else(|| fault("pty.output"))?;
-        self.externalStatus.consume(bytes);
-        self.bytes.extend(bytes);
-        let evicted = self.bytes.len().saturating_sub(self.limit);
-        self.bytes.drain(..evicted);
+    pub fn Append(&mut self, Bytes: &[u8]) -> Result<()> {
+        self.End = self
+            .End
+            .checked_add(Bytes.len() as u64)
+            .ok_or_else(|| Fault("Pty.Output"))?;
+        self.ExternalStatus.Consume(Bytes);
+        self.Bytes.extend(Bytes);
+        let Evicted = self.Bytes.len().saturating_sub(self.Limit);
+        self.Bytes.drain(..Evicted);
         Ok(())
     }
 
-    pub fn view(&self, after: u64) -> Result<PtyView> {
-        if after > self.end {
-            return Err(fault("pty.cursor"));
+    pub fn View(&self, After: u64) -> Result<PtyView> {
+        if After > self.End {
+            return Err(Fault("Pty.Cursor"));
         }
-        let oldest = self.end - self.bytes.len() as u64;
-        let first = after.max(oldest);
-        let bytes: Vec<u8> = self
-            .bytes
+        let Oldest = self.End - self.Bytes.len() as u64;
+        let First = After.max(Oldest);
+        let Bytes: Vec<u8> = self
+            .Bytes
             .iter()
-            .skip((first - oldest) as usize)
+            .skip((First - Oldest) as usize)
             .copied()
             .collect();
         Ok(PtyView {
-            identity: self.identity.clone(),
-            state: self.terminal.clone(),
-            size: self.size.clone(),
-            firstCursor: first.to_string(),
-            nextCursor: self.end.to_string(),
-            data: STANDARD.encode(bytes),
-            gap: after < oldest,
-            appliedSequence: self.applied.to_string(),
-            cancelRequested: self.cancelRequested,
-            exitCode: self.exitCode,
-            signal: self.signal,
-            faultCode: self.faultCode.clone(),
-            externalStatus: self.externalStatus.report.clone(),
+            Identity: self.Identity.clone(),
+            State: self.Terminal.clone(),
+            Size: self.Size.clone(),
+            FirstCursor: First.to_string(),
+            NextCursor: self.End.to_string(),
+            Data: STANDARD.encode(Bytes),
+            Gap: After < Oldest,
+            AppliedSequence: self.Applied.to_string(),
+            CancelRequested: self.CancelRequested,
+            ExitCode: self.ExitCode,
+            Signal: self.Signal,
+            FaultCode: self.FaultCode.clone(),
+            ExternalStatus: self.ExternalStatus.Report.clone(),
         })
     }
 }

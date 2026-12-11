@@ -2,271 +2,270 @@
 use super::*;
 use serde::Serialize;
 
-fn bounded<T: Serialize>(name: &str, value: &T, limit: u64) -> Result<String> {
-    let encoded = encode(value)?;
-    if encoded.len() > limit as usize {
-        return Err(Fault::new(
-            "job.bindingLimit",
+fn Bounded<T: Serialize>(Name: &str, Value: &T, Limit: u64) -> Result<String> {
+    let Encoded = Encode(Value)?;
+    if Encoded.len() > Limit as usize {
+        return Err(Fault::New(
+            "Job.BindingLimit",
             "Job checkpoint exceeds its limit",
         ));
     }
-    ValidateDocument(name, &serde_json::from_str(&encoded).map_err(database)?)
-        .map_err(|error| Fault::new("job.binding", error))?;
-    Ok(encoded)
+    ValidateDocument(Name, &serde_json::from_str(&Encoded).map_err(Database)?)
+        .map_err(|Error| Fault::New("Job.Binding", Error))?;
+    Ok(Encoded)
 }
 
-fn admitsInput(job: &SqliteRow) -> bool {
-    job.get::<String, _>("State") == "running"
-        && job.get::<i64, _>("CancelRequested") == 0
-        && job.get::<String, _>("OwnerState") == "active"
+fn AdmitsInput(Job: &SqliteRow) -> bool {
+    Job.get::<String, _>("State") == "Running"
+        && Job.get::<i64, _>("CancelRequested") == 0
+        && Job.get::<String, _>("OwnerState") == "Active"
         && !matches!(
-            job.get::<String, _>("ParentState").as_str(),
-            "failed" | "cancelled"
+            Job.get::<String, _>("ParentState").as_str(),
+            "Failed" | "Cancelled"
         )
 }
 
-fn interactionReceipt(encoded: &str) -> Result<JobInteractionReceipt> {
-    if encoded.len() > LimitJobObservationBytes as usize {
-        return Err(Fault::new(
-            "job.bindingLimit",
+fn InteractionReceipt(Encoded: &str) -> Result<JobInteractionReceipt> {
+    if Encoded.len() > LimitJobObservationBytes as usize {
+        return Err(Fault::New(
+            "Job.BindingLimit",
             "Stored receipt exceeds its limit",
         ));
     }
-    let value: Value = decode(encoded)?;
-    ValidateDocument("JobInteractionReceipt", &value).map_err(|error| Fault::new("job.binding", error))?;
-    serde_json::from_value(value).map_err(database)
+    let Value: Value = Decode(Encoded)?;
+    ValidateDocument("JobInteractionReceipt", &Value)
+        .map_err(|Error| Fault::New("Job.Binding", Error))?;
+    serde_json::from_value(Value).map_err(Database)
 }
 
 impl Store {
-    pub async fn bindJob(&self, session: &str, id: &str, binding: &JobBinding) -> Result<()> {
-        let encoded = bounded("JobBinding", binding, LimitJobBindingBytes)?;
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = sqlx::query("SELECT Preview FROM Jobs WHERE SessionId=? AND Id=? AND State='running' AND CancelRequested=0 AND EXISTS(SELECT 1 FROM Sessions WHERE Id=Jobs.SessionId AND State='active') AND EXISTS(SELECT 1 FROM Runs WHERE Id=Jobs.RunId AND State IN ('running','awaitingPermission','completed'))")
-            .bind(session).bind(id).fetch_optional(&mut **transaction).await.map_err(database)?
-            .ok_or_else(|| Fault::new("job.bindingConflict", "Only a running Job can bind its first execution"))?;
-        let preview: JobToolPreview = decode(row.get("Preview"))?;
-        let now = MemoryFederation::nowMs();
-        if binding.executorDigest != preview.job.executorDigest
-            || binding.expiresAt <= now
-            || binding.expiresAt > now + preview.job.timeoutSeconds * 1000
+    pub async fn BindJob(&self, Session: &str, Id: &str, Binding: &JobBinding) -> Result<()> {
+        let Encoded = Bounded("JobBinding", Binding, LimitJobBindingBytes)?;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Row = sqlx::query("SELECT Preview FROM Jobs WHERE SessionId=? AND Id=? AND State='Running' AND CancelRequested=0 AND EXISTS(SELECT 1 FROM Sessions WHERE Id=Jobs.SessionId AND State='Active') AND EXISTS(SELECT 1 FROM Runs WHERE Id=Jobs.RunId AND State IN ('Running','AwaitingPermission','Completed'))")
+            .bind(Session).bind(Id).fetch_optional(&mut **Transaction).await.map_err(Database)?
+            .ok_or_else(|| Fault::New("Job.BindingConflict", "Only a running Job can bind its first execution"))?;
+        let Preview: JobToolPreview = Decode(Row.get("Preview"))?;
+        let Now = MemoryFederation::NowMs();
+        if Binding.ExecutorDigest != Preview.Job.ExecutorDigest
+            || Binding.ExpiresAt <= Now
+            || Binding.ExpiresAt > Now + Preview.Job.TimeoutSeconds * 1000
         {
-            return Err(Fault::new(
-                "job.bindingConflict",
+            return Err(Fault::New(
+                "Job.BindingConflict",
                 "Binding does not match the approved executor",
             ));
         }
-        let inserted = sqlx::query(
+        let Inserted = sqlx::query(
             "INSERT INTO JobBindings(JobId,Binding) VALUES(?,?) ON CONFLICT DO NOTHING",
         )
-        .bind(id)
-        .bind(encoded)
-        .execute(&mut **transaction)
+        .bind(Id)
+        .bind(Encoded)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?
+        .map_err(Database)?
         .rows_affected();
-        if inserted != 1 {
-            return Err(Fault::new(
-                "job.bindingConflict",
+        if Inserted != 1 {
+            return Err(Fault::New(
+                "Job.BindingConflict",
                 "An execution is already bound",
             ));
         }
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 
-    pub async fn jobBinding(&self, session: &str, id: &str) -> Result<Option<JobBinding>> {
-        self.job(session, id).await?;
-        let encoded: Option<String> =
+    pub async fn JobBinding(&self, Session: &str, Id: &str) -> Result<Option<JobBinding>> {
+        self.Job(Session, Id).await?;
+        let Encoded: Option<String> =
             sqlx::query_scalar("SELECT Binding FROM JobBindings WHERE JobId=?")
-                .bind(id)
-                .fetch_optional(&self.pool)
+                .bind(Id)
+                .fetch_optional(&self.Pool)
                 .await
-                .map_err(database)?;
-        encoded
-            .map(|encoded| {
-                if encoded.len() > LimitJobBindingBytes as usize {
-                    return Err(Fault::new(
-                        "job.bindingLimit",
+                .map_err(Database)?;
+        Encoded
+            .map(|Encoded| {
+                if Encoded.len() > LimitJobBindingBytes as usize {
+                    return Err(Fault::New(
+                        "Job.BindingLimit",
                         "Stored binding exceeds its limit",
                     ));
                 }
-                let value: Value = decode(&encoded)?;
-                ValidateDocument("JobBinding", &value).map_err(|error| Fault::new("job.binding", error))?;
-                serde_json::from_value(value).map_err(database)
+                let Value: Value = Decode(&Encoded)?;
+                ValidateDocument("JobBinding", &Value)
+                    .map_err(|Error| Fault::New("Job.Binding", Error))?;
+                serde_json::from_value(Value).map_err(Database)
             })
             .transpose()
     }
 
-    pub async fn boundJobs(&self) -> Result<Vec<JobSummary>> {
-        let rows = sqlx::query("SELECT Jobs.* FROM Jobs JOIN JobBindings ON JobBindings.JobId=Jobs.Id WHERE State='reconcileRequired' ORDER BY Ordinal")
-            .fetch_all(&self.pool).await.map_err(database)?;
-        rows.iter().map(Jobs::summary).collect()
+    pub async fn BoundJobs(&self) -> Result<Vec<JobSummary>> {
+        let Rows = sqlx::query("SELECT Jobs.* FROM Jobs JOIN JobBindings ON JobBindings.JobId=Jobs.Id WHERE State='ReconcileRequired' ORDER BY Ordinal")
+            .fetch_all(&self.Pool).await.map_err(Database)?;
+        Rows.iter().map(Jobs::Summary).collect()
     }
 
-    pub async fn adoptJob(&self, session: &str, id: &str) -> Result<JobView> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let updated = sqlx::query("UPDATE Jobs SET State='running',Error=NULL,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=? AND SessionId=? AND State='reconcileRequired' AND EXISTS(SELECT 1 FROM JobBindings WHERE JobId=Jobs.Id) AND EXISTS(SELECT 1 FROM JobExecutionPermits WHERE JobId=Jobs.Id)")
-            .bind(id).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
-        if updated != 1 {
-            return Err(Fault::new("job.adoption", "Job cannot be adopted"));
+    pub async fn AdoptJob(&self, Session: &str, Id: &str) -> Result<JobView> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Updated = sqlx::query("UPDATE Jobs SET State='Running',Error=NULL,UpdatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=? AND SessionId=? AND State='ReconcileRequired' AND EXISTS(SELECT 1 FROM JobBindings WHERE JobId=Jobs.Id) AND EXISTS(SELECT 1 FROM JobExecutionPermits WHERE JobId=Jobs.Id)")
+            .bind(Id).bind(Session).execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+        if Updated != 1 {
+            return Err(Fault::New("Job.Adoption", "Job cannot be adopted"));
         }
-        let view = Jobs::stateEvent(&mut transaction, id).await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(view)
+        let View = Jobs::StateEvent(&mut Transaction, Id).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(View)
     }
 
     /// Reserve before sending. Exact pending retries may recover the executor's retained receipt.
-    pub async fn beginJobInteraction(
+    pub async fn BeginJobInteraction(
         &self,
-        session: &str,
-        actor: &str,
-        preview: &JobInteractionToolPreview,
+        Session: &str,
+        Actor: &str,
+        Preview: &JobInteractionToolPreview,
     ) -> Result<Option<JobInteractionReceipt>> {
-        ArmillaryCore::validatePreview(&ToolPreview::JobInteraction(preview.clone()))?;
-        let encoded = bounded(
+        ArmillaryCore::ValidatePreview(&ToolPreview::JobInteraction(Preview.clone()))?;
+        let Encoded = Bounded(
             "JobInteractionToolPreview",
-            preview,
+            Preview,
             LimitJobInteractionBytes,
         )?;
-        let plan = &preview.jobInteraction;
-        let sequence: i64 = plan
-            .request
-            .sequence
+        let Plan = &Preview.JobInteraction;
+        let Sequence: i64 = Plan
+            .Request
+            .Sequence
             .parse()
-            .map_err(|_| Fault::new("job.interactionConflict", "Invalid sequence"))?;
-        if sequence > LimitJobInteractions as i64 {
-            return Err(Fault::new(
-                "job.interactionConflict",
+            .map_err(|_| Fault::New("Job.InteractionConflict", "Invalid sequence"))?;
+        if Sequence > LimitJobInteractions as i64 {
+            return Err(Fault::New(
+                "Job.InteractionConflict",
                 "Job interaction limit reached",
             ));
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let job = sqlx::query("SELECT Jobs.State,Jobs.CancelRequested,JobBindings.Binding,Sessions.State AS OwnerState,Runs.State AS ParentState FROM Jobs JOIN JobBindings ON JobBindings.JobId=Jobs.Id JOIN Sessions ON Sessions.Id=Jobs.SessionId JOIN Runs ON Runs.Id=Jobs.RunId WHERE Jobs.Id=? AND Jobs.SessionId=?")
-            .bind(&plan.jobId).bind(session).fetch_optional(&mut **transaction).await.map_err(database)?
-            .ok_or_else(|| Fault::new("job.bindingMissing", "Job has no execution binding"))?;
-        let binding: Value = decode(job.get("Binding"))?;
-        ValidateDocument("JobBinding", &binding).map_err(|error| Fault::new("job.binding", error))?;
-        if digest(&ArmillaryCore::StableJson::toVec(&binding).map_err(database)?)
-            != plan.bindingDigest
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Job = sqlx::query("SELECT Jobs.State,Jobs.CancelRequested,JobBindings.Binding,Sessions.State AS OwnerState,Runs.State AS ParentState FROM Jobs JOIN JobBindings ON JobBindings.JobId=Jobs.Id JOIN Sessions ON Sessions.Id=Jobs.SessionId JOIN Runs ON Runs.Id=Jobs.RunId WHERE Jobs.Id=? AND Jobs.SessionId=?")
+            .bind(&Plan.JobId).bind(Session).fetch_optional(&mut **Transaction).await.map_err(Database)?
+            .ok_or_else(|| Fault::New("Job.BindingMissing", "Job has no execution binding"))?;
+        let Binding: Value = Decode(Job.get("Binding"))?;
+        ValidateDocument("JobBinding", &Binding)
+            .map_err(|Error| Fault::New("Job.Binding", Error))?;
+        if Digest(&ArmillaryCore::StableJson::ToVec(&Binding).map_err(Database)?)
+            != Plan.BindingDigest
         {
-            return Err(Fault::new(
-                "job.bindingConflict",
+            return Err(Fault::New(
+                "Job.BindingConflict",
                 "Execution changed since preparation",
             ));
         }
-        let previous = sqlx::query("SELECT * FROM JobInteractions WHERE JobId=?")
-            .bind(&plan.jobId)
-            .fetch_optional(&mut **transaction)
+        let Previous = sqlx::query("SELECT * FROM JobInteractions WHERE JobId=?")
+            .bind(&Plan.JobId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let last = if let Some(previous) = &previous {
-            let last: i64 = previous.get("Sequence");
-            if last == sequence {
-                if previous.get::<String, _>("Actor") != actor
-                    || previous.get::<String, _>("Preview") != encoded
+            .map_err(Database)?;
+        let Last = if let Some(Previous) = &Previous {
+            let Last: i64 = Previous.get("Sequence");
+            if Last == Sequence {
+                if Previous.get::<String, _>("Actor") != Actor
+                    || Previous.get::<String, _>("Preview") != Encoded
                 {
-                    return Err(Fault::new(
-                        "job.interactionConflict",
+                    return Err(Fault::New(
+                        "Job.InteractionConflict",
                         "Sequence belongs to another intent",
                     ));
                 }
-                if let Some(value) = previous.get::<Option<String>, _>("Receipt") {
-                    let receipt = interactionReceipt(&value)?;
-                    if receipt.preview != ToolPreview::JobInteraction(preview.clone()) {
-                        return Err(Fault::new(
-                            "job.interactionConflict",
+                if let Some(Value) = Previous.get::<Option<String>, _>("Receipt") {
+                    let Receipt = InteractionReceipt(&Value)?;
+                    if Receipt.Preview != ToolPreview::JobInteraction(Preview.clone()) {
+                        return Err(Fault::New(
+                            "Job.InteractionConflict",
                             "Stored receipt names another intent",
                         ));
                     }
-                    return Ok(Some(receipt));
+                    return Ok(Some(Receipt));
                 }
-                if !admitsInput(&job) {
-                    return Err(Fault::new(
-                        "job.interactionPending",
+                if !AdmitsInput(&Job) {
+                    return Err(Fault::New(
+                        "Job.InteractionPending",
                         "Stopped owner cannot retry an unresolved input",
                     ));
                 }
                 return Ok(None);
             }
-            if previous.get::<Option<String>, _>("Receipt").is_none() {
-                return Err(Fault::new(
-                    "job.interactionPending",
+            if Previous.get::<Option<String>, _>("Receipt").is_none() {
+                return Err(Fault::New(
+                    "Job.InteractionPending",
                     "Previous input has no durable receipt",
                 ));
             }
-            last
+            Last
         } else {
             0
         };
-        if sequence != last + 1 || !admitsInput(&job) {
-            return Err(Fault::new(
-                "job.interactionConflict",
+        if Sequence != Last + 1 || !AdmitsInput(&Job) {
+            return Err(Fault::New(
+                "Job.InteractionConflict",
                 "Job state or sequence does not admit input",
             ));
         }
         sqlx::query("INSERT INTO JobInteractions(JobId,Sequence,Actor,Preview,DirectActor) VALUES(?,?,?,?,?) ON CONFLICT(JobId) DO UPDATE SET Sequence=excluded.Sequence,Actor=excluded.Actor,Preview=excluded.Preview,DirectActor=excluded.DirectActor,Receipt=NULL")
-            .bind(&plan.jobId).bind(sequence).bind(actor).bind(encoded).bind(commandActor().as_ref().map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            session,
+            .bind(&Plan.JobId).bind(Sequence).bind(Actor).bind(Encoded).bind(CommandActor().as_ref().map(Encode).transpose()?).execute(&mut **Transaction).await.map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            Session,
             None,
             None,
-            "extension.job.interactionRequested",
-            json!({"jobId":plan.jobId,"sequence":plan.request.sequence}),
+            "Extension.Job.InteractionRequested",
+            json!({"JobId":Plan.JobId,"Sequence":Plan.Request.Sequence}),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(None)
     }
 
-    pub async fn finishJobInteraction(
+    pub async fn FinishJobInteraction(
         &self,
-        actor: &str,
-        receipt: &JobInteractionReceipt,
-        origin: Option<(&ArmillaryCore::SessionContext, &ToolCall)>,
+        Actor: &str,
+        Receipt: &JobInteractionReceipt,
+        Origin: Option<(&ArmillaryCore::SessionContext, &ToolCall)>,
     ) -> Result<()> {
-        let encoded = bounded(
-            "JobInteractionReceipt",
-            receipt,
-            LimitJobObservationBytes,
-        )?;
-        let ToolPreview::JobInteraction(preview) = &receipt.preview else {
-            return Err(Fault::new(
-                "job.interactionConflict",
+        let Encoded = Bounded("JobInteractionReceipt", Receipt, LimitJobObservationBytes)?;
+        let ToolPreview::JobInteraction(Preview) = &Receipt.Preview else {
+            return Err(Fault::New(
+                "Job.InteractionConflict",
                 "Expected an interaction receipt",
             ));
         };
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let updated = sqlx::query("UPDATE JobInteractions SET Receipt=? WHERE JobId=? AND Actor=? AND Preview=? AND (Receipt IS NULL OR Receipt=?)")
-            .bind(&encoded).bind(&preview.jobInteraction.jobId).bind(actor).bind(encode(preview)?).bind(&encoded)
-            .execute(&mut **transaction).await.map_err(database)?.rows_affected();
-        if updated != 1 {
-            return Err(Fault::new(
-                "job.interactionConflict",
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Updated = sqlx::query("UPDATE JobInteractions SET Receipt=? WHERE JobId=? AND Actor=? AND Preview=? AND (Receipt IS NULL OR Receipt=?)")
+            .bind(&Encoded).bind(&Preview.JobInteraction.JobId).bind(Actor).bind(Encode(Preview)?).bind(&Encoded)
+            .execute(&mut **Transaction).await.map_err(Database)?.rows_affected();
+        if Updated != 1 {
+            return Err(Fault::New(
+                "Job.InteractionConflict",
                 "Interaction receipt does not match the retained intent",
             ));
         }
-        if let Some((context, call)) = origin {
-            let session: String = sqlx::query_scalar("SELECT SessionId FROM Jobs WHERE Id=?")
-                .bind(&preview.jobInteraction.jobId)
-                .fetch_one(&mut **transaction)
+        if let Some((Context, Call)) = Origin {
+            let Session: String = sqlx::query_scalar("SELECT SessionId FROM Jobs WHERE Id=?")
+                .bind(&Preview.JobInteraction.JobId)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-            if session != context.sessionId {
-                return Err(Fault::new(
-                    "job.interactionConflict",
+                .map_err(Database)?;
+            if Session != Context.SessionId {
+                return Err(Fault::New(
+                    "Job.InteractionConflict",
                     "Tool result belongs to another Session",
                 ));
             }
-            saveResultTransaction(
-                &mut transaction,
-                &context.sessionId,
-                &context.runId,
-                &ArmillaryCore::jobInteractionResult(call, receipt.clone()),
+            SaveResultTransaction(
+                &mut Transaction,
+                &Context.SessionId,
+                &Context.RunId,
+                &ArmillaryCore::JobInteractionResult(Call, Receipt.clone()),
             )
             .await?;
         }
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }
@@ -276,14 +275,14 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn storedReceiptRejectsUnknownFieldsBeforeTypedDecode() {
-        let value = json!({"preview":{"kind":"jobInteraction","digest":"a".repeat(64),"jobInteraction":{"jobId":"job","bindingDigest":"b".repeat(64),"request":{"sequence":"1","operation":{"kind":"input","data":"YQ=="}}}},"value":{"sequence":"1"}});
-        assert!(interactionReceipt(&value.to_string()).is_ok());
-        let mut extra = value.clone();
-        extra["unexpected"] = json!(true);
-        assert!(interactionReceipt(&extra.to_string()).is_err());
-        let mut nested = value;
-        nested["preview"]["jobInteraction"]["request"]["unexpected"] = json!(true);
-        assert!(interactionReceipt(&nested.to_string()).is_err());
+    fn StoredReceiptRejectsUnknownFieldsBeforeTypedDecode() {
+        let Value = json!({"Preview":{"Kind":"JobInteraction","Digest":"a".repeat(64),"JobInteraction":{"JobId":"Job","BindingDigest":"b".repeat(64),"Request":{"Sequence":"1","Operation":{"Kind":"Input","Data":"YQ=="}}}},"Value":{"Sequence":"1"}});
+        assert!(InteractionReceipt(&Value.to_string()).is_ok());
+        let mut Extra = Value.clone();
+        Extra["unexpected"] = json!(true);
+        assert!(InteractionReceipt(&Extra.to_string()).is_err());
+        let mut Nested = Value;
+        Nested["Preview"]["JobInteraction"]["Request"]["unexpected"] = json!(true);
+        assert!(InteractionReceipt(&Nested.to_string()).is_err());
     }
 }

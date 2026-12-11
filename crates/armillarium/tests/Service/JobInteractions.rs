@@ -2,53 +2,53 @@ use super::*;
 use reqwest::Method;
 
 #[tokio::test]
-async fn interactionRoutesEnforceTheirIndependentScopeAndSessionGrants() {
-    let fixture = Fixture::new(false).await;
-    let session = fixture.session("a").await;
-    let path = format!("/api/v2/sessions/{}/jobs/job/interactions", session.id);
-    for (principal, scopes, grants, expected) in [
+async fn InteractionRoutesEnforceTheirIndependentScopeAndSessionGrants() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session("a").await;
+    let Path = format!("/Api/V3/Sessions/{}/Jobs/Job/Interactions", Session.Id);
+    for (Principal, Granted, Grants, Expected) in [
         (
             "writer",
-            json!(["sessions:read", "sessions:write"]),
-            json!({"kind":"all"}),
+            json!(["Sessions:Read", "Sessions:Write"]),
+            json!({"Kind":"All"}),
             403,
         ),
         (
-            "operator",
-            json!(["jobs:interact"]),
-            json!({"kind":"ids","ids":[]}),
+            "Operator",
+            json!(["Jobs:Interact"]),
+            json!({"Kind":"Ids","Ids":[]}),
             404,
         ),
     ] {
-        let access = json!({"scopes":scopes,"grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":grants}});
-        fixture
-            .request(Method::POST, "/api/v2/principals")
-            .json(&json!({"id":principal,"name":principal,"access":access}))
+        let Access = json!({"Scopes":Granted,"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":Grants}});
+        Fixture
+            .Request(Method::POST, "/Api/V3/Principals")
+            .json(&json!({"Id":Principal,"Name":Principal,"Access":Access}))
             .send()
             .await
             .unwrap()
             .error_for_status()
             .unwrap();
-        let key = fixture.issue(principal, &access).await;
-        let response = fixture
-            .with(&key, Method::POST, &path)
-            .json(&json!({"sequence":"1","operation":{"kind":"input","data":"YQ=="}}))
+        let Key = Fixture.Issue(Principal, &Access).await;
+        let Response = Fixture
+            .With(&Key, Method::POST, &Path)
+            .json(&json!({"Sequence":"1","Operation":{"Kind":"Input","Data":"YQ=="}}))
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status().as_u16(), expected);
+        assert_eq!(Response.status().as_u16(), Expected);
     }
-    let observation = fixture
-        .request(
+    let Observation = Fixture
+        .Request(
             Method::GET,
             &format!(
-                "/api/v2/sessions/{}/jobs/job/observation?after=-1",
-                session.id
+                "/Api/V3/Sessions/{}/Jobs/Job/Observation?after=-1",
+                Session.Id
             ),
         )
         .send()
         .await
         .unwrap();
-    assert_eq!(observation.status().as_u16(), 400);
-    fixture.stop().await;
+    assert_eq!(Observation.status().as_u16(), 400);
+    Fixture.Stop().await;
 }

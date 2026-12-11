@@ -2,411 +2,412 @@
 //! only the outer transport authenticates a remote Host token.
 use crate::*;
 
-fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T> {
-    serde_json::from_value(value).map_err(|error| Fault::new("request.invalid", error.to_string()))
+fn Decode<T: serde::de::DeserializeOwned>(Value: Value) -> Result<T> {
+    serde_json::from_value(Value).map_err(|Error| Fault::New("Request.Invalid", Error.to_string()))
 }
 
 impl Host {
     /// One memory operation of an archive in a workspace the caller holds a
     /// grant for; another workspace reads as absent.
-    pub async fn memoryOperation(
+    pub async fn MemoryOperation(
         &self,
-        caller: &Caller,
-        operation: &str,
-        input: Value,
+        Caller: &Caller,
+        Operation: &str,
+        Input: Value,
     ) -> Result<Value> {
-        let (_, requestSchema, responseSchema, _) = MemoryOperations
+        let (_, RequestSchema, ResponseSchema, _) = MemoryOperations
             .iter()
-            .find(|(path, ..)| *path == operation)
-            .ok_or_else(|| Fault::new("memory.operationNotFound", "Unknown memory operation"))?;
-        if ArmillaryCore::StableJson::toVec(&input)
-            .map_err(|error| Fault::new("request.invalid", error.to_string()))?
+            .find(|(Path, ..)| *Path == Operation)
+            .ok_or_else(|| Fault::New("Memory.OperationNotFound", "Unknown memory operation"))?;
+        if ArmillaryCore::StableJson::ToVec(&Input)
+            .map_err(|Error| Fault::New("Request.Invalid", Error.to_string()))?
             .len()
-            > crate::Limits::MEMORY_REQUEST_BYTES
+            > crate::Limits::MemoryRequestBytes
         {
-            return Err(Fault::new(
-                "request.tooLarge",
+            return Err(Fault::New(
+                "Request.TooLarge",
                 format!(
                     "Memory request exceeds {}",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::MEMORY_REQUEST_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::MemoryRequestBytes)
                 ),
             ));
         }
-        ValidateDocument(requestSchema, &input).map_err(|error| Fault::new("request.invalid", error))?;
-        let access: MemoryArchiveAccess = decode(input.clone())?;
-        caller.require(
+        ValidateDocument(RequestSchema, &Input)
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        let Access: MemoryArchiveAccess = Decode(Input.clone())?;
+        Caller.Require(
             ArmillaryCore::Principals::Resource::Workspaces,
-            &access.workspaceId,
-            || Fault::new("workspace.notFound", "Workspace does not exist"),
+            &Access.WorkspaceId,
+            || Fault::New("Workspace.NotFound", "Workspace does not exist"),
         )?;
-        let archive = self
-            .memoryArchiveConfig(&access.archive, &access.workspaceId)
+        let Archive = self
+            .MemoryArchiveConfig(&Access.Archive, &Access.WorkspaceId)
             .await?;
         // Revocations can only remove copies; an old authorized archive scope
         // must still be usable for withdrawal after its current ACL was removed.
         if !matches!(
-            operation,
-            "federation/export" | "federation/receive" | "federation/grants/revoke"
+            Operation,
+            "Federation/Export" | "Federation/Receive" | "Federation/Grants/Revoke"
         ) {
-            self.store
-                .authorizeMemoryArchive(&archive, &access.workspaceId)
+            self.Store
+                .AuthorizeMemoryArchive(&Archive, &Access.WorkspaceId)
                 .await?;
         }
-        let result = match operation.split('/').next() {
-            Some("federation") => {
-                self.federationOperation(operation, input, archive, &access)
+        let Result = match Operation.split('/').next() {
+            Some("Federation") => {
+                self.FederationOperation(Operation, Input, Archive, &Access)
                     .await?
             }
-            Some("sources" | "backfill" | "captures") => {
-                self.sourceOperation(operation, input, archive, &access)
+            Some("Sources" | "Backfill" | "Captures") => {
+                self.SourceOperation(Operation, Input, Archive, &Access)
                     .await?
             }
-            Some("indexes") => {
-                self.indexOperation(operation, input, archive, &access)
+            Some("Indexes") => {
+                self.IndexOperation(Operation, Input, Archive, &Access)
                     .await?
             }
-            Some("queries" | "citations") => {
-                self.queryOperation(operation, input, archive, &access)
+            Some("Queries" | "Citations") => {
+                self.QueryOperation(Operation, Input, Archive, &Access)
                     .await?
             }
             _ => {
-                return Err(Fault::new(
-                    "memory.operationNotFound",
+                return Err(Fault::New(
+                    "Memory.OperationNotFound",
                     "Unimplemented memory operation",
                 ));
             }
         };
-        ValidateDocument(responseSchema, &result)
-            .map_err(|error| Fault::new("memory.responseInvalid", error))?;
-        Ok(result)
+        ValidateDocument(ResponseSchema, &Result)
+            .map_err(|Error| Fault::New("Memory.ResponseInvalid", Error))?;
+        Ok(Result)
     }
     /// Grants, exports and receipts of the federation of one archive.
-    async fn federationOperation(
+    async fn FederationOperation(
         &self,
-        operation: &str,
-        input: Value,
-        archive: MemoryArchiveDefinition,
-        access: &MemoryArchiveAccess,
+        Operation: &str,
+        Input: Value,
+        Archive: MemoryArchiveDefinition,
+        Access: &MemoryArchiveAccess,
     ) -> Result<Value> {
-        let workspace = &access.workspaceId;
-        Ok(match operation {
-            "federation/identity" => {
-                json!(self.store.memoryFederationIdentity(&self.hostId).await?)
+        let Workspace = &Access.WorkspaceId;
+        Ok(match Operation {
+            "Federation/Identity" => {
+                json!(self.Store.MemoryFederationIdentity(&self.HostId).await?)
             }
-            "federation/grants/create" => {
-                let request: MemoryGrantCreateOperation = decode(input)?;
-                let _buffers = self.memoryContributions.lock().await;
+            "Federation/Grants/Create" => {
+                let Request: MemoryGrantCreateOperation = Decode(Input)?;
+                let _Buffers = self.MemoryContributions.lock().await;
                 json!(
-                    self.store
-                        .createMemoryGrant(
-                            &archive,
-                            workspace,
-                            &request.grant,
-                            crate::MemoryFederation::nowMs()
+                    self.Store
+                        .CreateMemoryGrant(
+                            &Archive,
+                            Workspace,
+                            &Request.Grant,
+                            crate::MemoryFederation::NowMs()
                         )
                         .await?
                 )
             }
-            "federation/grants/list" => json!(self.store.memoryGrants(&archive, workspace).await?),
-            "federation/grants/status" => {
-                let request: MemoryGrantOperation = decode(input)?;
+            "Federation/Grants/List" => json!(self.Store.MemoryGrants(&Archive, Workspace).await?),
+            "Federation/Grants/Status" => {
+                let Request: MemoryGrantOperation = Decode(Input)?;
                 json!(
-                    self.store
-                        .memoryGrant(&archive, workspace, &request.grantId)
+                    self.Store
+                        .MemoryGrant(&Archive, Workspace, &Request.GrantId)
                         .await?
                 )
             }
-            "federation/grants/revoke" => {
-                let request: MemoryGrantControlOperation = decode(input)?;
-                let mut buffers = self.memoryContributions.lock().await;
-                let grant = self
-                    .store
-                    .revokeMemoryGrant(
-                        &archive,
-                        workspace,
-                        &request.grantId,
-                        request.expectedRevision,
+            "Federation/Grants/Revoke" => {
+                let Request: MemoryGrantControlOperation = Decode(Input)?;
+                let mut Buffers = self.MemoryContributions.lock().await;
+                let Grant = self
+                    .Store
+                    .RevokeMemoryGrant(
+                        &Archive,
+                        Workspace,
+                        &Request.GrantId,
+                        Request.ExpectedRevision,
                     )
                     .await?;
-                buffers.remove(&request.grantId);
-                json!(grant)
+                Buffers.remove(&Request.GrantId);
+                json!(Grant)
             }
-            "federation/export" => {
-                let request: MemoryExportOperation = decode(input)?;
+            "Federation/Export" => {
+                let Request: MemoryExportOperation = Decode(Input)?;
                 json!(
-                    self.store
-                        .exportMemoryPacket(
-                            &archive,
-                            workspace,
-                            &request.grantId,
-                            &request.operationId,
-                            crate::MemoryFederation::nowMs()
+                    self.Store
+                        .ExportMemoryPacket(
+                            &Archive,
+                            Workspace,
+                            &Request.GrantId,
+                            &Request.OperationId,
+                            crate::MemoryFederation::NowMs()
                         )
                         .await?
                 )
             }
-            "federation/receive" => {
-                let request: MemoryReceiveOperation = decode(input)?;
+            "Federation/Receive" => {
+                let Request: MemoryReceiveOperation = Decode(Input)?;
                 json!(
-                    self.receiveMemoryTransfer(&archive, workspace, request.packet)
+                    self.ReceiveMemoryTransfer(&Archive, Workspace, Request.Packet)
                         .await?
                 )
             }
             _ => {
-                return Err(Fault::new(
-                    "memory.operationNotFound",
+                return Err(Fault::New(
+                    "Memory.OperationNotFound",
                     "Unimplemented memory operation",
                 ));
             }
         })
     }
     /// Sources, backfill and captures of one archive.
-    async fn sourceOperation(
+    async fn SourceOperation(
         &self,
-        operation: &str,
-        input: Value,
-        archive: MemoryArchiveDefinition,
-        access: &MemoryArchiveAccess,
+        Operation: &str,
+        Input: Value,
+        Archive: MemoryArchiveDefinition,
+        Access: &MemoryArchiveAccess,
     ) -> Result<Value> {
-        let archiveRef = &access.archive;
-        let workspace = &access.workspaceId;
-        Ok(match operation {
-            "sources/list" => {
-                let request: MemorySourceListOperation = decode(input)?;
+        let ArchiveRef = &Access.Archive;
+        let Workspace = &Access.WorkspaceId;
+        Ok(match Operation {
+            "Sources/List" => {
+                let Request: MemorySourceListOperation = Decode(Input)?;
                 json!(
-                    self.store
-                        .memorySourceList(&archive, workspace, &request.page)
+                    self.Store
+                        .MemorySourceList(&Archive, Workspace, &Request.Page)
                         .await?
                 )
             }
-            "sources/import" => {
-                let request: MemoryImportOperation = decode(input)?;
+            "Sources/Import" => {
+                let Request: MemoryImportOperation = Decode(Input)?;
                 json!(
-                    self.importMemorySource(archiveRef, workspace, request.source)
+                    self.ImportMemorySource(ArchiveRef, Workspace, Request.Source)
                         .await?
                 )
             }
-            "sources/read" => {
-                let request: MemorySourceReadOperation = decode(input)?;
+            "Sources/Read" => {
+                let Request: MemorySourceReadOperation = Decode(Input)?;
                 json!(MemorySourceReadResult {
-                    space: archive.identity,
-                    document: self
-                        .readMemorySource(archiveRef, workspace, &request.source)
+                    Space: Archive.Identity,
+                    Document: self
+                        .ReadMemorySource(ArchiveRef, Workspace, &Request.Source)
                         .await?
                 })
             }
-            "sources/delete" => {
-                let request: MemoryDeleteOperation = decode(input)?;
+            "Sources/Delete" => {
+                let Request: MemoryDeleteOperation = Decode(Input)?;
                 json!(
-                    self.deleteMemorySource(archiveRef, workspace, request.source)
+                    self.DeleteMemorySource(ArchiveRef, Workspace, Request.Source)
                         .await?
                 )
             }
-            "backfill" => {
-                let request: MemoryBackfillOperation = decode(input)?;
+            "Backfill" => {
+                let Request: MemoryBackfillOperation = Decode(Input)?;
                 json!(
-                    self.backfillMemory(archiveRef, workspace, request.backfill)
+                    self.BackfillMemory(ArchiveRef, Workspace, Request.Backfill)
                         .await?
                 )
             }
-            "captures/list" => json!(self.memoryCaptures(archiveRef, workspace).await?),
-            "captures/retry" | "captures/cancel" => {
-                let request: MemoryLeaseOperation = decode(input)?;
-                json!(if operation == "captures/retry" {
-                    self.retryMemoryCapture(
-                        archiveRef,
-                        workspace,
-                        &request.lease.id,
-                        request.lease.leaseEpoch,
+            "Captures/List" => json!(self.MemoryCaptures(ArchiveRef, Workspace).await?),
+            "Captures/Retry" | "Captures/Cancel" => {
+                let Request: MemoryLeaseOperation = Decode(Input)?;
+                json!(if Operation == "Captures/Retry" {
+                    self.RetryMemoryCapture(
+                        ArchiveRef,
+                        Workspace,
+                        &Request.Lease.Id,
+                        Request.Lease.LeaseEpoch,
                     )
                     .await?
                 } else {
-                    self.cancelMemoryCapture(
-                        archiveRef,
-                        workspace,
-                        &request.lease.id,
-                        request.lease.leaseEpoch,
+                    self.CancelMemoryCapture(
+                        ArchiveRef,
+                        Workspace,
+                        &Request.Lease.Id,
+                        Request.Lease.LeaseEpoch,
                     )
                     .await?
                 })
             }
             _ => {
-                return Err(Fault::new(
-                    "memory.operationNotFound",
+                return Err(Fault::New(
+                    "Memory.OperationNotFound",
                     "Unimplemented memory operation",
                 ));
             }
         })
     }
     /// Index generations of one archive.
-    async fn indexOperation(
+    async fn IndexOperation(
         &self,
-        operation: &str,
-        input: Value,
-        archive: MemoryArchiveDefinition,
-        access: &MemoryArchiveAccess,
+        Operation: &str,
+        Input: Value,
+        Archive: MemoryArchiveDefinition,
+        Access: &MemoryArchiveAccess,
     ) -> Result<Value> {
-        let archiveRef = &access.archive;
-        let workspace = &access.workspaceId;
-        Ok(match operation {
-            "indexes/list" | "indexes/inspect" => {
-                if operation == "indexes/inspect" {
-                    self.inspectMemoryIndex(archiveRef, workspace).await?;
+        let ArchiveRef = &Access.Archive;
+        let Workspace = &Access.WorkspaceId;
+        Ok(match Operation {
+            "Indexes/List" | "Indexes/Inspect" => {
+                if Operation == "Indexes/Inspect" {
+                    self.InspectMemoryIndex(ArchiveRef, Workspace).await?;
                 }
-                let engine = self.memoryIndexEngine().await?.identity();
+                let Engine = self.MemoryIndexEngine().await?.Identity();
                 json!(
-                    self.store
-                        .memoryGenerationViews(&archive, workspace, None, &engine)
+                    self.Store
+                        .MemoryGenerationViews(&Archive, Workspace, None, &Engine)
                         .await?
                 )
             }
-            "indexes/rebuild" => {
-                let request: MemoryRebuildOperation = decode(input)?;
-                let build = self
-                    .rebuildMemoryIndex(
-                        archiveRef,
-                        workspace,
-                        &request.rebuild.operationId,
-                        request
-                            .rebuild
-                            .chunking
+            "Indexes/Rebuild" => {
+                let Request: MemoryRebuildOperation = Decode(Input)?;
+                let Build = self
+                    .RebuildMemoryIndex(
+                        ArchiveRef,
+                        Workspace,
+                        &Request.Rebuild.OperationId,
+                        Request
+                            .Rebuild
+                            .Chunking
                             .as_ref()
-                            .map(crate::MemoryIndexMaintenance::chunking),
-                        request
-                            .rebuild
-                            .embedding
+                            .map(crate::MemoryIndexMaintenance::Chunking),
+                        Request
+                            .Rebuild
+                            .Embedding
                             .as_ref()
-                            .map(|embedding| (&embedding.binding, embedding.dimensions as usize)),
+                            .map(|Embedding| (&Embedding.Binding, Embedding.Dimensions as usize)),
                     )
                     .await?;
                 json!(
-                    self.publicMemoryGeneration(&archive, workspace, &build.target.generation)
+                    self.PublicMemoryGeneration(&Archive, Workspace, &Build.Target.Generation)
                         .await?
                 )
             }
-            "indexes/retry" | "indexes/cancel" => {
-                let request: MemoryLeaseOperation = decode(input)?;
-                let build = if operation == "indexes/retry" {
-                    self.store
-                        .retryMemoryGeneration(
-                            &archive,
-                            workspace,
-                            &request.lease.id,
-                            request.lease.leaseEpoch,
+            "Indexes/Retry" | "Indexes/Cancel" => {
+                let Request: MemoryLeaseOperation = Decode(Input)?;
+                let Build = if Operation == "Indexes/Retry" {
+                    self.Store
+                        .RetryMemoryGeneration(
+                            &Archive,
+                            Workspace,
+                            &Request.Lease.Id,
+                            Request.Lease.LeaseEpoch,
                         )
                         .await?
                 } else {
-                    self.store
-                        .cancelMemoryGeneration(
-                            &archive,
-                            workspace,
-                            &request.lease.id,
-                            request.lease.leaseEpoch,
+                    self.Store
+                        .CancelMemoryGeneration(
+                            &Archive,
+                            Workspace,
+                            &Request.Lease.Id,
+                            Request.Lease.LeaseEpoch,
                         )
                         .await?
                 };
                 json!(
-                    self.publicMemoryGeneration(&archive, workspace, &build.target.generation)
+                    self.PublicMemoryGeneration(&Archive, Workspace, &Build.Target.Generation)
                         .await?
                 )
             }
-            "indexes/cleanup" => json!(MemoryCleanupResult {
-                space: archive.identity,
-                scheduled: self.cleanupMemoryIndexes(archiveRef, workspace).await?
+            "Indexes/Cleanup" => json!(MemoryCleanupResult {
+                Space: Archive.Identity,
+                Scheduled: self.CleanupMemoryIndexes(ArchiveRef, Workspace).await?
             }),
             _ => {
-                return Err(Fault::new(
-                    "memory.operationNotFound",
+                return Err(Fault::New(
+                    "Memory.OperationNotFound",
                     "Unimplemented memory operation",
                 ));
             }
         })
     }
     /// Recall queries and citations of one archive.
-    async fn queryOperation(
+    async fn QueryOperation(
         &self,
-        operation: &str,
-        input: Value,
-        archive: MemoryArchiveDefinition,
-        access: &MemoryArchiveAccess,
+        Operation: &str,
+        Input: Value,
+        Archive: MemoryArchiveDefinition,
+        Access: &MemoryArchiveAccess,
     ) -> Result<Value> {
-        let archiveRef = &access.archive;
-        let workspace = &access.workspaceId;
-        Ok(match operation {
-            "queries/recall" => {
-                let request: MemoryRecallOperation = decode(input)?;
+        let ArchiveRef = &Access.Archive;
+        let Workspace = &Access.WorkspaceId;
+        Ok(match Operation {
+            "Queries/Recall" => {
+                let Request: MemoryRecallOperation = Decode(Input)?;
                 json!(
-                    self.recallMemory(archiveRef, workspace, request.recall)
+                    self.RecallMemory(ArchiveRef, Workspace, Request.Recall)
                         .await?
                 )
             }
-            "queries/status" => {
-                let request: MemoryQueryStatusOperation = decode(input)?;
+            "Queries/Status" => {
+                let Request: MemoryQueryStatusOperation = Decode(Input)?;
                 json!(
-                    self.memoryQuery(archiveRef, workspace, &request.queryId)
+                    self.MemoryQuery(ArchiveRef, Workspace, &Request.QueryId)
                         .await?
                 )
             }
-            "queries/page" => {
-                let request: MemoryPageOperation = decode(input)?;
+            "Queries/Page" => {
+                let Request: MemoryPageOperation = Decode(Input)?;
                 json!(
-                    self.memoryQueryPage(archiveRef, workspace, request.page)
+                    self.MemoryQueryPage(ArchiveRef, Workspace, Request.Page)
                         .await?
                 )
             }
-            "queries/retry" | "queries/cancel" => {
-                let request: MemoryLeaseOperation = decode(input)?;
-                json!(if operation == "queries/retry" {
-                    self.retryMemoryQuery(
-                        archiveRef,
-                        workspace,
-                        &request.lease.id,
-                        request.lease.leaseEpoch,
+            "Queries/Retry" | "Queries/Cancel" => {
+                let Request: MemoryLeaseOperation = Decode(Input)?;
+                json!(if Operation == "Queries/Retry" {
+                    self.RetryMemoryQuery(
+                        ArchiveRef,
+                        Workspace,
+                        &Request.Lease.Id,
+                        Request.Lease.LeaseEpoch,
                     )
                     .await?
                 } else {
-                    self.cancelMemoryQuery(
-                        archiveRef,
-                        workspace,
-                        &request.lease.id,
-                        request.lease.leaseEpoch,
+                    self.CancelMemoryQuery(
+                        ArchiveRef,
+                        Workspace,
+                        &Request.Lease.Id,
+                        Request.Lease.LeaseEpoch,
                     )
                     .await?
                 })
             }
-            "citations/read" => {
-                let request: MemoryReadOperation = decode(input)?;
+            "Citations/Read" => {
+                let Request: MemoryReadOperation = Decode(Input)?;
                 json!(MemoryCitationResult {
-                    space: archive.identity,
-                    evidence: self
-                        .readMemoryCitation(archiveRef, workspace, request.read)
+                    Space: Archive.Identity,
+                    Evidence: self
+                        .ReadMemoryCitation(ArchiveRef, Workspace, Request.Read)
                         .await?
                 })
             }
             _ => {
-                return Err(Fault::new(
-                    "memory.operationNotFound",
+                return Err(Fault::New(
+                    "Memory.OperationNotFound",
                     "Unimplemented memory operation",
                 ));
             }
         })
     }
-    async fn publicMemoryGeneration(
+    async fn PublicMemoryGeneration(
         &self,
-        archive: &MemoryArchiveDefinition,
-        workspace: &str,
-        id: &str,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        Id: &str,
     ) -> Result<MemoryGenerationView> {
-        let engine = self.memoryIndexEngine().await?.identity();
-        self.store
-            .memoryGenerationViews(archive, workspace, Some(id), &engine)
+        let Engine = self.MemoryIndexEngine().await?.Identity();
+        self.Store
+            .MemoryGenerationViews(Archive, Workspace, Some(Id), &Engine)
             .await?
-            .items
+            .Items
             .into_iter()
             .next()
             .ok_or_else(|| {
-                Fault::new(
-                    "memory.generationNotFound",
+                Fault::New(
+                    "Memory.GenerationNotFound",
                     "Index generation is unavailable",
                 )
             })

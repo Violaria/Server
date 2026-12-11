@@ -1,166 +1,166 @@
 use super::*;
-const TRANSIENT: &str =
+const Transient: &str =
     "Original transient observation 98261: memoria extra hospitem non servatur.";
 struct Relay {
-    _dir: tempfile::TempDir,
-    source: Arc<Host>,
-    archive: VersionRef,
-    export: MemoryFederationGrantView,
-    receive: MemoryFederationGrantView,
+    _Dir: tempfile::TempDir,
+    Source: Arc<Host>,
+    Archive: VersionRef,
+    Export: MemoryFederationGrantView,
+    Receive: MemoryFederationGrantView,
 }
-async fn op(host: &Host, archive: &VersionRef, operation: &str, extra: Value) -> Value {
-    let mut input = json!({"archive":archive,"workspaceId":"w"});
-    input
+async fn Op(Host: &Host, Archive: &VersionRef, Operation: &str, Extra: Value) -> Value {
+    let mut Input = json!({"Archive":Archive,"WorkspaceId":"w"});
+    Input
         .as_object_mut()
         .unwrap()
-        .extend(extra.as_object().unwrap().clone());
-    host.memoryOperation(&ArmillaryHost::Caller::LocalOwner, operation, input)
+        .extend(Extra.as_object().unwrap().clone());
+    Host.MemoryOperation(&ArmillaryHost::Caller::LocalOwner, Operation, Input)
         .await
         .unwrap()
 }
 impl Relay {
-    async fn new(fixture: &Fixture, session: &str, key: &str, disconnect: &str) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let config: HostConfig = serde_json::from_value(
-            json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path()}}),
+    async fn New(Fixture: &Fixture, Session: &str, Key: &str, Disconnect: &str) -> Self {
+        let Dir = tempfile::tempdir().unwrap();
+        let Config: HostConfig = serde_json::from_value(
+            json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()}}),
         )
         .unwrap();
-        let source = Host::open(config, ArmillaryHost::HostExtensions::default())
+        let Source = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        source.publishConfig(&ArmillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":"archive","revision":1,"identity":{"authority":source.hostId,"spaceId":"personal"},"scope":{"kind":"personal","key":"owner"},"workspaceIds":["w"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":100})).await.unwrap();
-        let archive = VersionRef {
-            id: "archive".into(),
-            revision: 1,
+        Source.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "MemoryArchives",0,json!({"Id":"archive","Revision":1,"Identity":{"Authority":Source.HostId,"SpaceId":"Personal"},"Scope":{"Kind":"Personal","Key":"owner"},"WorkspaceIds":["w"],"MaxSourceBytes":4096,"MaxTotalBytes":65536,"MaxVersions":100})).await.unwrap();
+        let Archive = VersionRef {
+            Id: "archive".into(),
+            Revision: 1,
         };
-        op(&source,&archive,"sources/import",json!({"source":{"operationId":"import","sourceId":"transient","expectedRevision":0,"actor":"user","provenance":{"kind":"document","recordId":"observation"},"mediaType":"text/plain","content":TRANSIENT}})).await;
-        let left = op(&source, &archive, "federation/identity", json!({})).await;
-        let right = op(
-            &fixture.host,
-            &fixture.archive,
+        Op(&Source,&Archive,"sources/import",json!({"Source":{"OperationId":"Import","SourceId":"Transient","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observation"},"MediaType":"text/plain","Content":Transient}})).await;
+        let Left = Op(&Source, &Archive, "federation/identity", json!({})).await;
+        let Right = Op(
+            &Fixture.Host,
+            &Fixture.Archive,
             "federation/identity",
             json!({}),
         )
         .await;
-        let now = chrono::Utc::now().timestamp_millis() as u64;
-        let mut grant = json!({"operationId":format!("receive-{key}"),"kind":"receive","peer":left,"sourceSpace":{"authority":source.hostId,"spaceId":"personal"},"destinationSpace":{"authority":fixture.host.hostId,"spaceId":"project"},"mode":"transient","sourceIds":["transient"],"sessionId":session,"submissionKey":key,"maxBytes":4096,"expiresAtUnixMs":now+3600000,"leaseSeconds":60,"disconnect":disconnect});
-        let receive: MemoryFederationGrantView = serde_json::from_value(
-            op(
-                &fixture.host,
-                &fixture.archive,
+        let Now = chrono::Utc::now().timestamp_millis() as u64;
+        let mut Grant = json!({"OperationId":format!("receive-{Key}"),"Kind":"Receive","Peer":Left,"SourceSpace":{"Authority":Source.HostId,"SpaceId":"Personal"},"DestinationSpace":{"Authority":Fixture.Host.HostId,"SpaceId":"Project"},"Mode":"Transient","SourceIds":["Transient"],"SessionId":Session,"SubmissionKey":Key,"MaxBytes":4096,"ExpiresAtUnixMs":Now+3600000,"LeaseSeconds":60,"Disconnect":Disconnect});
+        let Receive: MemoryFederationGrantView = serde_json::from_value(
+            Op(
+                &Fixture.Host,
+                &Fixture.Archive,
                 "federation/grants/create",
-                json!({"grant":grant}),
+                json!({"Grant":Grant}),
             )
             .await,
         )
         .unwrap();
-        grant["operationId"] = json!(format!("export-{key}"));
-        grant["kind"] = json!("export");
-        grant["peer"] = right;
-        grant["destinationGrantId"] = json!(receive.id);
-        let export = serde_json::from_value(
-            op(
-                &source,
-                &archive,
+        Grant["OperationId"] = json!(format!("export-{Key}"));
+        Grant["Kind"] = json!("Export");
+        Grant["Peer"] = Right;
+        Grant["DestinationGrantId"] = json!(Receive.Id);
+        let Export = serde_json::from_value(
+            Op(
+                &Source,
+                &Archive,
                 "federation/grants/create",
-                json!({"grant":grant}),
+                json!({"Grant":Grant}),
             )
             .await,
         )
         .unwrap();
         Self {
-            _dir: dir,
-            source,
-            archive,
-            export,
-            receive,
+            _Dir: Dir,
+            Source,
+            Archive,
+            Export,
+            Receive,
         }
     }
-    async fn packet(&self, operation: &str) -> Value {
-        op(
-            &self.source,
-            &self.archive,
+    async fn Packet(&self, Operation: &str) -> Value {
+        Op(
+            &self.Source,
+            &self.Archive,
             "federation/export",
-            json!({"grantId":self.export.id,"operationId":operation}),
+            json!({"GrantId":self.Export.Id,"OperationId":Operation}),
         )
         .await
     }
-    async fn send(&self, target: &Host, archive: &VersionRef, operation: &str) -> Value {
-        let packet = self.packet(operation).await;
-        op(
-            target,
-            archive,
+    async fn Send(&self, Target: &Host, Archive: &VersionRef, Operation: &str) -> Value {
+        let Packet = self.Packet(Operation).await;
+        Op(
+            Target,
+            Archive,
             "federation/receive",
-            json!({"packet":packet}),
+            json!({"Packet":Packet}),
         )
         .await
     }
-    async fn change(&self) {
-        op(&self.source,&self.archive,"sources/import",json!({"source":{"operationId":"changed","sourceId":"transient","expectedRevision":1,"actor":"user","provenance":{"kind":"document","recordId":"observation"},"mediaType":"text/plain","content":"replacement must never substitute accepted evidence"}})).await;
+    async fn Change(&self) {
+        Op(&self.Source,&self.Archive,"sources/import",json!({"Source":{"OperationId":"changed","SourceId":"Transient","ExpectedRevision":1,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observation"},"MediaType":"text/plain","Content":"replacement must never substitute accepted evidence"}})).await;
     }
 }
-async fn session(fixture: &Fixture, policy: &str) -> String {
-    let mut recipe = fixture.host.config("recipes", "agent", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    recipe["sourceMemory"]["bindings"] = json!({});
-    recipe["sourceMemory"]["contributions"] =
-        json!({"maxBytes":4096,"maxSources":4,"onUnavailable":policy});
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+async fn Session(Fixture: &Fixture, Policy: &str) -> String {
+    let mut Recipe = Fixture.Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    Recipe["SourceMemory"]["Bindings"] = json!({});
+    Recipe["SourceMemory"]["Contributions"] =
+        json!({"MaxBytes":4096,"MaxSources":4,"OnUnavailable":Policy});
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
-    fixture
-        .host
-        .createSession(
+    Fixture
+        .Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 2,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 2,
                 }
                 .into(),
-                workspaceId: "w".into(),
+                WorkspaceId: "w".into(),
             },
         )
         .await
         .unwrap()
-        .id
+        .Id
 }
-fn runRequest() -> RunRequest {
-    serde_json::from_value(json!({"input":"Examine external observation two-turn"})).unwrap()
+fn RunRequest() -> RunRequest {
+    serde_json::from_value(json!({"Input":"Examine external observation two-turn"})).unwrap()
 }
-async fn startHeld(fixture: &Fixture, session: &str) -> RunView {
-    fixture.backend.hold.store(true, Ordering::SeqCst);
-    let run = fixture
-        .host
-        .startRun(
+async fn StartHeld(Fixture: &Fixture, Session: &str) -> RunView {
+    Fixture.Backend.Hold.store(true, Ordering::SeqCst);
+    let Run = Fixture
+        .Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            session,
+            Session,
             "contribution",
-            runRequest(),
+            RunRequest(),
         )
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(10), fixture.backend.started.notified())
+    tokio::time::timeout(Duration::from_secs(10), Fixture.Backend.Started.notified())
         .await
         .unwrap();
-    run
+    Run
 }
-async fn terminal(fixture: &Fixture, run: &str) -> RunView {
+async fn Terminal(Fixture: &Fixture, Run: &str) -> RunView {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let view = fixture.host.store.run(run).await.unwrap();
+            let View = Fixture.Host.Store.Run(Run).await.unwrap();
             if matches!(
-                view.state,
+                View.State,
                 RunState::Completed | RunState::Failed | RunState::Cancelled
             ) {
-                break view;
+                break View;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -170,272 +170,272 @@ async fn terminal(fixture: &Fixture, run: &str) -> RunView {
 }
 
 #[tokio::test]
-async fn transientOriginalsAreMeasuredOutsideJournalAndSameEvidenceRenews() {
-    let fixture = Fixture::new(false).await;
-    let session = session(&fixture, "error").await;
-    let relay = Relay::new(&fixture, &session, "contribution", "error").await;
-    let first = relay.send(&fixture.host, &fixture.archive, "first").await;
-    assert_eq!(first["state"], "ready");
-    let run = startHeld(&fixture, &session).await;
-    let frozen = fixture.host.store.runSnapshot(&run.id).await.unwrap();
-    assert!(frozen.sourceMemoryContributions.is_some());
-    assert!(!serde_json::to_string(&frozen).unwrap().contains(TRANSIENT));
-    let renewed = relay.send(&fixture.host, &fixture.archive, "renew").await;
-    assert_eq!(renewed["evidenceDigest"], first["evidenceDigest"]);
-    assert_ne!(renewed["sequence"], first["sequence"]);
-    fixture.backend.release.notify_one();
-    assert_eq!(terminal(&fixture, &run.id).await.state, RunState::Completed);
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 2);
-    for request in requests.iter() {
-        let frame = evidence(request);
-        assert!(frame["items"].as_array().unwrap().is_empty());
+async fn TransientOriginalsAreMeasuredOutsideJournalAndSameEvidenceRenews() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Session(&Fixture, "Error").await;
+    let Relay = Relay::New(&Fixture, &Session, "contribution", "Error").await;
+    let First = Relay.Send(&Fixture.Host, &Fixture.Archive, "First").await;
+    assert_eq!(First["State"], "Ready");
+    let Run = StartHeld(&Fixture, &Session).await;
+    let Frozen = Fixture.Host.Store.RunSnapshot(&Run.Id).await.unwrap();
+    assert!(Frozen.SourceMemoryContributions.is_some());
+    assert!(!serde_json::to_string(&Frozen).unwrap().contains(Transient));
+    let Renewed = Relay.Send(&Fixture.Host, &Fixture.Archive, "renew").await;
+    assert_eq!(Renewed["EvidenceDigest"], First["EvidenceDigest"]);
+    assert_ne!(Renewed["Sequence"], First["Sequence"]);
+    Fixture.Backend.Release.notify_one();
+    assert_eq!(Terminal(&Fixture, &Run.Id).await.State, RunState::Completed);
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 2);
+    for Request in Requests.iter() {
+        let Frame = Evidence(Request);
+        assert!(Frame["Items"].as_array().unwrap().is_empty());
         assert_eq!(
-            frame["contributions"][0]["documents"][0]["content"],
-            TRANSIENT
+            Frame["Contributions"][0]["Documents"][0]["Content"],
+            Transient
         );
         assert_eq!(
-            frame["contributions"][0]["reference"]["acceptedSequence"],
-            first["sequence"]
+            Frame["Contributions"][0]["Reference"]["AcceptedSequence"],
+            First["Sequence"]
         );
     }
-    drop(requests);
-    let target = fixture
-        .host
-        .snapshot(&ArmillaryHost::Caller::LocalOwner, &session)
+    drop(Requests);
+    let Target = Fixture
+        .Host
+        .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session)
         .await
         .unwrap();
-    assert!(!target.to_string().contains(TRANSIENT));
-    assert_eq!(target["sourceMemoryContext"]["runId"], run.id);
+    assert!(!Target.to_string().contains(Transient));
+    assert_eq!(Target["SourceMemoryContext"]["RunId"], Run.Id);
     assert_eq!(
-        target["sourceMemoryContext"]["contributions"][0]["evidenceDigest"],
-        first["evidenceDigest"]
+        Target["SourceMemoryContext"]["Contributions"][0]["EvidenceDigest"],
+        First["EvidenceDigest"]
     );
-    let backup = fixture._dir.path().join("contribution-backup");
-    fixture.host.store.backup(&backup).await.unwrap();
-    fn noPlaintext(path: &std::path::Path) {
-        if path.is_dir() {
-            for entry in std::fs::read_dir(path).unwrap() {
-                noPlaintext(&entry.unwrap().path());
+    let Backup = Fixture._Dir.path().join("contribution-backup");
+    Fixture.Host.Store.Backup(&Backup).await.unwrap();
+    fn NoPlaintext(Path: &std::path::Path) {
+        if Path.is_dir() {
+            for Entry in std::fs::read_dir(Path).unwrap() {
+                NoPlaintext(&Entry.unwrap().path());
             }
         } else {
             assert!(
-                !std::fs::read(path)
+                !std::fs::read(Path)
                     .unwrap()
-                    .windows(TRANSIENT.len())
-                    .any(|window| window == TRANSIENT.as_bytes()),
+                    .windows(Transient.len())
+                    .any(|Window| Window == Transient.as_bytes()),
                 "transient bytes in {}",
-                path.display()
+                Path.display()
             );
         }
     }
-    noPlaintext(&backup);
-    let second = fixture
-        .host
-        .startRun(
+    NoPlaintext(&Backup);
+    let Second = Fixture
+        .Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session,
+            &Session,
             "contribution",
-            runRequest(),
+            RunRequest(),
         )
         .await
         .unwrap();
-    assert_eq!(run.id, second.id);
-    let inventory = op(
-        &fixture.host,
-        &fixture.archive,
+    assert_eq!(Run.Id, Second.Id);
+    let Inventory = Op(
+        &Fixture.Host,
+        &Fixture.Archive,
         "sources/list",
-        json!({"page":{"limit":100}}),
+        json!({"Page":{"Limit":100}}),
     )
     .await;
-    assert_eq!(inventory["items"].as_array().unwrap().len(), 1); // only target's original seed
+    assert_eq!(Inventory["Items"].as_array().unwrap().len(), 1); // only target's original seed
 }
 #[tokio::test]
-async fn changedOrRevokedContributionIsNeverSubstitutedOnTheNextModelTurn() {
-    for policy in ["omit", "error"] {
-        let fixture = Fixture::new(false).await;
-        let session = session(&fixture, policy).await;
-        let relay = Relay::new(&fixture, &session, "contribution", policy).await;
-        relay.send(&fixture.host, &fixture.archive, "first").await;
-        let run = startHeld(&fixture, &session).await;
-        relay.change().await;
-        let receipt = relay.send(&fixture.host, &fixture.archive, "changed").await;
-        assert_eq!(receipt["state"], "unavailable");
-        fixture.backend.release.notify_one();
-        let done = terminal(&fixture, &run.id).await;
-        let requests = fixture.backend.requests.lock().await;
-        if policy == "omit" {
-            assert_eq!(done.state, RunState::Completed);
-            let frame = evidence(requests.last().unwrap());
-            assert_eq!(frame["contributions"][0]["state"], "unavailable");
+async fn ChangedOrRevokedContributionIsNeverSubstitutedOnTheNextModelTurn() {
+    for Policy in ["Omit", "Error"] {
+        let Fixture = Fixture::New(false).await;
+        let Session = Session(&Fixture, Policy).await;
+        let Relay = Relay::New(&Fixture, &Session, "contribution", Policy).await;
+        Relay.Send(&Fixture.Host, &Fixture.Archive, "First").await;
+        let Run = StartHeld(&Fixture, &Session).await;
+        Relay.Change().await;
+        let Receipt = Relay.Send(&Fixture.Host, &Fixture.Archive, "changed").await;
+        assert_eq!(Receipt["State"], "Unavailable");
+        Fixture.Backend.Release.notify_one();
+        let Done = Terminal(&Fixture, &Run.Id).await;
+        let Requests = Fixture.Backend.Requests.lock().await;
+        if Policy == "Omit" {
+            assert_eq!(Done.State, RunState::Completed);
+            let Frame = Evidence(Requests.last().unwrap());
+            assert_eq!(Frame["Contributions"][0]["State"], "Unavailable");
             assert!(
-                frame["contributions"][0]["documents"]
+                Frame["Contributions"][0]["Documents"]
                     .as_array()
                     .unwrap()
                     .is_empty()
             );
         } else {
-            assert_eq!(done.state, RunState::Failed);
-            assert_eq!(requests.len(), 1);
+            assert_eq!(Done.State, RunState::Failed);
+            assert_eq!(Requests.len(), 1);
         }
         assert!(
-            !requests
+            !Requests
                 .iter()
-                .any(|request| request.to_string().contains("replacement must never"))
+                .any(|Request| Request.to_string().contains("replacement must never"))
         );
     }
 }
 #[tokio::test]
-async fn missingPayloadCannotBeAcceptedUnderRequiredPolicyOrAddedAfterAcceptance() {
-    let fixture = Fixture::new(false).await;
-    let session = session(&fixture, "error").await;
-    let relay = Relay::new(&fixture, &session, "contribution", "error").await;
+async fn MissingPayloadCannotBeAcceptedUnderRequiredPolicyOrAddedAfterAcceptance() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Session(&Fixture, "Error").await;
+    let Relay = Relay::New(&Fixture, &Session, "contribution", "Error").await;
     // Store acceptance alone is metadata; only the Host receive route can hold bytes.
-    let packet: MemorySignedTransfer = serde_json::from_value(relay.packet("first").await).unwrap();
-    let archive: MemoryArchiveDefinition = serde_json::from_value(
-        fixture
-            .host
-            .config("memoryArchives", "archive", 1)
+    let Packet: MemorySignedTransfer = serde_json::from_value(Relay.Packet("First").await).unwrap();
+    let Archive: MemoryArchiveDefinition = serde_json::from_value(
+        Fixture
+            .Host
+            .Config("MemoryArchives", "archive", 1)
             .await
             .unwrap(),
     )
     .unwrap();
-    fixture
-        .host
-        .store
-        .receiveMemoryPacket(
-            &archive,
+    Fixture
+        .Host
+        .Store
+        .ReceiveMemoryPacket(
+            &Archive,
             "w",
-            &packet,
+            &Packet,
             chrono::Utc::now().timestamp_millis() as u64,
         )
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .host
-            .startRun(
+        Fixture
+            .Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
+                &Session,
                 "contribution",
-                runRequest()
+                RunRequest()
             )
             .await
             .unwrap_err()
-            .code,
-        "memory.contributionUnavailable"
+            .Code,
+        "Memory.ContributionUnavailable"
     );
-    op(
-        &fixture.host,
-        &fixture.archive,
+    Op(
+        &Fixture.Host,
+        &Fixture.Archive,
         "federation/receive",
-        json!({"packet":packet}),
+        json!({"Packet":Packet}),
     )
     .await;
-    let run = startHeld(&fixture, &session).await;
-    let mut definition = relay.receive.definition.clone();
-    definition.operationId = "late".into();
-    let failure = fixture
-        .host
-        .memoryOperation(
+    let Run = StartHeld(&Fixture, &Session).await;
+    let mut Definition = Relay.Receive.Definition.clone();
+    Definition.OperationId = "late".into();
+    let Failure = Fixture
+        .Host
+        .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "federation/grants/create",
-            json!({"archive":fixture.archive,"workspaceId":"w","grant":definition}),
+            json!({"Archive":Fixture.Archive,"WorkspaceId":"w","Grant":Definition}),
         )
         .await
         .unwrap_err();
-    assert_eq!(failure.code, "memory.contributionScope");
-    let wrong = fixture
-        .host
-        .store
-        .validateMemoryContribution(
-            &session,
+    assert_eq!(Failure.Code, "Memory.ContributionScope");
+    let Wrong = Fixture
+        .Host
+        .Store
+        .ValidateMemoryContribution(
+            &Session,
             "different-run",
             "w",
-            &fixture
-                .host
-                .store
-                .runSnapshot(&run.id)
+            &Fixture
+                .Host
+                .Store
+                .RunSnapshot(&Run.Id)
                 .await
                 .unwrap()
-                .sourceMemoryContributions
+                .SourceMemoryContributions
                 .unwrap()[0],
         )
         .await
         .unwrap_err();
-    assert_eq!(wrong.code, "memory.contributionScope");
-    let status = op(
-        &fixture.host,
-        &fixture.archive,
+    assert_eq!(Wrong.Code, "Memory.ContributionScope");
+    let Status = Op(
+        &Fixture.Host,
+        &Fixture.Archive,
         "federation/grants/status",
-        json!({"grantId":relay.receive.id}),
+        json!({"GrantId":Relay.Receive.Id}),
     )
     .await;
-    op(
-        &fixture.host,
-        &fixture.archive,
+    Op(
+        &Fixture.Host,
+        &Fixture.Archive,
         "federation/grants/revoke",
-        json!({"grantId":relay.receive.id,"expectedRevision":status["revision"]}),
+        json!({"GrantId":Relay.Receive.Id,"ExpectedRevision":Status["Revision"]}),
     )
     .await;
-    fixture.backend.release.notify_one();
-    assert_eq!(terminal(&fixture, &run.id).await.state, RunState::Failed);
+    Fixture.Backend.Release.notify_one();
+    assert_eq!(Terminal(&Fixture, &Run.Id).await.State, RunState::Failed);
 }
 
 #[tokio::test]
-async fn restartingHostNeverRestoresTransientOriginalsFromReceipts() {
-    let mut fixture = Fixture::new(false).await;
-    let session = session(&fixture, "error").await;
-    let relay = Relay::new(&fixture, &session, "contribution", "error").await;
-    let packet = relay.packet("first").await;
-    op(
-        &fixture.host,
-        &fixture.archive,
+async fn RestartingHostNeverRestoresTransientOriginalsFromReceipts() {
+    let mut Fixture = Fixture::New(false).await;
+    let Session = Session(&Fixture, "Error").await;
+    let Relay = Relay::New(&Fixture, &Session, "contribution", "Error").await;
+    let Packet = Relay.Packet("First").await;
+    Op(
+        &Fixture.Host,
+        &Fixture.Archive,
         "federation/receive",
-        json!({"packet":packet}),
+        json!({"Packet":Packet}),
     )
     .await;
-    let config = fixture.host.config.clone();
-    fixture.host.stop().await;
+    let Config = Fixture.Host.Config.clone();
+    Fixture.Host.Stop().await;
     // Fixture implements Drop, so replace its Arc before dropping the old Host.
-    let replacement: HostConfig = serde_json::from_value(
-        json!({"dataDir":fixture._dir.path().join("temporary-host"),"workspaces":{"w":fixture._dir.path()}}),
+    let Replacement: HostConfig = serde_json::from_value(
+        json!({"DataDir":Fixture._Dir.path().join("temporary-host"),"Workspaces":{"w":Fixture._Dir.path()}}),
     )
     .unwrap();
-    let old = std::mem::replace(
-        &mut fixture.host,
-        Host::open(replacement, ArmillaryHost::HostExtensions::default())
+    let Old = std::mem::replace(
+        &mut Fixture.Host,
+        Host::Open(Replacement, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap(),
     );
-    drop(old);
-    let restored = Host::open(config, ArmillaryHost::HostExtensions::default())
+    drop(Old);
+    let Restored = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    fixture.host.stop().await;
-    fixture.host = restored;
-    let receipt = op(
-        &fixture.host,
-        &fixture.archive,
+    Fixture.Host.Stop().await;
+    Fixture.Host = Restored;
+    let Receipt = Op(
+        &Fixture.Host,
+        &Fixture.Archive,
         "federation/receive",
-        json!({"packet":packet}),
+        json!({"Packet":Packet}),
     )
     .await;
-    assert_eq!(receipt["state"], "unavailable");
+    assert_eq!(Receipt["State"], "Unavailable");
     assert_eq!(
-        fixture
-            .host
-            .startRun(
+        Fixture
+            .Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &session,
+                &Session,
                 "contribution",
-                runRequest()
+                RunRequest()
             )
             .await
             .unwrap_err()
-            .code,
-        "memory.contributionUnavailable"
+            .Code,
+        "Memory.ContributionUnavailable"
     );
-    assert!(fixture.backend.requests.lock().await.is_empty());
-    fixture.host.stop().await;
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
+    Fixture.Host.Stop().await;
 }

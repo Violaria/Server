@@ -5,254 +5,254 @@ use sqlx::Row;
 
 /// A key as authentication reads it.
 pub struct StoredKey {
-    pub key: KeyView,
-    pub verifier: String,
+    pub Key: KeyView,
+    pub Verifier: String,
 }
 
-const PRINCIPAL_COLUMNS: &str = "Id,Name,Status,Access,CreatedAt,CreatedBy,DisabledAt";
-const KEY_COLUMNS: &str = "KeyId,PrincipalId,Name,Verifier,Access,CreatedAt,CreatedBy,ExpiresAt,RevokedAt,LastUsedAt,\
-CASE WHEN RevokedAt IS NOT NULL THEN 'revoked' WHEN ExpiresAt IS NOT NULL AND julianday(ExpiresAt)<=julianday('now') THEN 'expired' ELSE 'active' END AS KeyStatus";
+const PrincipalColumns: &str = "Id,Name,Status,Access,CreatedAt,CreatedBy,DisabledAt";
+const KeyColumns: &str = "KeyId,PrincipalId,Name,Verifier,Access,CreatedAt,CreatedBy,ExpiresAt,RevokedAt,LastUsedAt,\
+CASE WHEN RevokedAt IS NOT NULL THEN 'Revoked' WHEN ExpiresAt IS NOT NULL AND julianday(ExpiresAt)<=julianday('now') THEN 'Expired' ELSE 'Active' END AS KeyStatus";
 
-fn principalRow(row: &SqliteRow) -> Result<PrincipalView> {
+fn PrincipalRow(Row: &SqliteRow) -> Result<PrincipalView> {
     Ok(PrincipalView {
-        id: row.get("Id"),
-        name: row.get("Name"),
-        status: decode(&encode(&row.get::<String, _>("Status"))?)?,
-        access: decode(row.get("Access"))?,
-        createdAt: row.get("CreatedAt"),
-        createdBy: row.get("CreatedBy"),
-        disabledAt: row.get("DisabledAt"),
+        Id: Row.get("Id"),
+        Name: Row.get("Name"),
+        Status: Decode(&Encode(&Row.get::<String, _>("Status"))?)?,
+        Access: Decode(Row.get("Access"))?,
+        CreatedAt: Row.get("CreatedAt"),
+        CreatedBy: Row.get("CreatedBy"),
+        DisabledAt: Row.get("DisabledAt"),
     })
 }
-fn keyRow(row: &SqliteRow) -> Result<StoredKey> {
+fn KeyRow(Row: &SqliteRow) -> Result<StoredKey> {
     Ok(StoredKey {
-        verifier: row.get("Verifier"),
-        key: KeyView {
-            keyId: row.get("KeyId"),
-            principalId: row.get("PrincipalId"),
-            name: row.get("Name"),
-            status: decode(&encode(&row.get::<String, _>("KeyStatus"))?)?,
-            access: decode(row.get("Access"))?,
-            createdAt: row.get("CreatedAt"),
-            createdBy: row.get("CreatedBy"),
-            expiresAt: row.get("ExpiresAt"),
-            revokedAt: row.get("RevokedAt"),
-            lastUsedAt: row.get("LastUsedAt"),
+        Verifier: Row.get("Verifier"),
+        Key: KeyView {
+            KeyId: Row.get("KeyId"),
+            PrincipalId: Row.get("PrincipalId"),
+            Name: Row.get("Name"),
+            Status: Decode(&Encode(&Row.get::<String, _>("KeyStatus"))?)?,
+            Access: Decode(Row.get("Access"))?,
+            CreatedAt: Row.get("CreatedAt"),
+            CreatedBy: Row.get("CreatedBy"),
+            ExpiresAt: Row.get("ExpiresAt"),
+            RevokedAt: Row.get("RevokedAt"),
+            LastUsedAt: Row.get("LastUsedAt"),
         },
     })
 }
-fn principalMissing() -> Fault {
-    Fault::new("principal.notFound", "Principal does not exist")
+fn PrincipalMissing() -> Fault {
+    Fault::New("Principal.NotFound", "Principal does not exist")
 }
-fn keyMissing() -> Fault {
-    Fault::new("key.notFound", "Key does not exist")
+fn KeyMissing() -> Fault {
+    Fault::New("Key.NotFound", "Key does not exist")
 }
-fn page(limit: u64) -> u64 {
-    limit.clamp(1, ArmillaryProtocol::LimitListPage)
+fn Page(Limit: u64) -> u64 {
+    Limit.clamp(1, ArmillaryProtocol::LimitListPage)
 }
 
 impl Store {
-    pub async fn createPrincipal(
+    pub async fn CreatePrincipal(
         &self,
-        create: &PrincipalCreate,
-        createdBy: Option<&str>,
+        Create: &PrincipalCreate,
+        CreatedBy: Option<&str>,
     ) -> Result<PrincipalView> {
-        ArmillaryProtocol::ValidateDocument("PrincipalCreate", &json!(create))
-            .map_err(|error| Fault::new("request.invalid", error))?;
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let inserted = sqlx::query("INSERT OR IGNORE INTO Principals(Id,Name,Status,Access,CreatedBy) VALUES(?,?,'active',?,?)")
-            .bind(&create.id)
-            .bind(&create.name)
-            .bind(encode(&create.access)?)
-            .bind(createdBy)
-            .execute(&mut **transaction)
+        ArmillaryProtocol::ValidateDocument("PrincipalCreate", &json!(Create))
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Inserted = sqlx::query("INSERT OR IGNORE INTO Principals(Id,Name,Status,Access,CreatedBy) VALUES(?,?,'Active',?,?)")
+            .bind(&Create.Id)
+            .bind(&Create.Name)
+            .bind(Encode(&Create.Access)?)
+            .bind(CreatedBy)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
             .rows_affected();
-        if inserted == 0 {
-            return Err(Fault::new(
-                "principal.idConflict",
+        if Inserted == 0 {
+            return Err(Fault::New(
+                "Principal.IdConflict",
                 "A principal with this ID exists",
             ));
         }
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.principal(&create.id).await
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Principal(&Create.Id).await
     }
-    pub async fn principal(&self, id: &str) -> Result<PrincipalView> {
-        let row = sqlx::query(&format!(
-            "SELECT {PRINCIPAL_COLUMNS} FROM Principals WHERE Id=?"
+    pub async fn Principal(&self, Id: &str) -> Result<PrincipalView> {
+        let Row = sqlx::query(&format!(
+            "SELECT {PrincipalColumns} FROM Principals WHERE Id=?"
         ))
-        .bind(id)
-        .fetch_optional(&self.pool)
+        .bind(Id)
+        .fetch_optional(&self.Pool)
         .await
-        .map_err(database)?
-        .ok_or_else(principalMissing)?;
-        principalRow(&row)
+        .map_err(Database)?
+        .ok_or_else(PrincipalMissing)?;
+        PrincipalRow(&Row)
     }
     /// Principals by ID after the cursor of a previous page.
-    pub async fn principals(&self, after: Option<&str>, limit: u64) -> Result<PrincipalList> {
-        let limit = page(limit);
-        let rows = sqlx::query(&format!(
-            "SELECT {PRINCIPAL_COLUMNS} FROM Principals WHERE (?1 IS NULL OR Id>?1) ORDER BY Id LIMIT ?2"
+    pub async fn Principals(&self, After: Option<&str>, Limit: u64) -> Result<PrincipalList> {
+        let Limit = Page(Limit);
+        let Rows = sqlx::query(&format!(
+            "SELECT {PrincipalColumns} FROM Principals WHERE (?1 IS NULL OR Id>?1) ORDER BY Id LIMIT ?2"
         ))
-        .bind(after)
-        .bind(i64::try_from(limit + 1).map_err(database)?)
-        .fetch_all(&self.pool)
+        .bind(After)
+        .bind(i64::try_from(Limit + 1).map_err(Database)?)
+        .fetch_all(&self.Pool)
         .await
-        .map_err(database)?;
-        let mut items = rows.iter().map(principalRow).collect::<Result<Vec<_>>>()?;
-        let more = items.len() as u64 > limit;
-        items.truncate(limit as usize);
-        let next = match more {
-            true => items.last().map(|principal| principal.id.clone()),
+        .map_err(Database)?;
+        let mut Items = Rows.iter().map(PrincipalRow).collect::<Result<Vec<_>>>()?;
+        let More = Items.len() as u64 > Limit;
+        Items.truncate(Limit as usize);
+        let Next = match More {
+            true => Items.last().map(|Principal| Principal.Id.clone()),
             false => None,
         };
-        Ok(PrincipalList { items, next })
+        Ok(PrincipalList { Items, Next })
     }
-    pub async fn setPrincipalAccess(
+    pub async fn SetPrincipalAccess(
         &self,
-        id: &str,
-        access: &PrincipalAccess,
+        Id: &str,
+        Access: &PrincipalAccess,
     ) -> Result<PrincipalView> {
-        ArmillaryProtocol::ValidateDocument("PrincipalAccess", &json!(access))
-            .map_err(|error| Fault::new("request.invalid", error))?;
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let changed = sqlx::query("UPDATE Principals SET Access=? WHERE Id=?")
-            .bind(encode(access)?)
-            .bind(id)
-            .execute(&mut **transaction)
+        ArmillaryProtocol::ValidateDocument("PrincipalAccess", &json!(Access))
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Changed = sqlx::query("UPDATE Principals SET Access=? WHERE Id=?")
+            .bind(Encode(Access)?)
+            .bind(Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
             .rows_affected();
-        if changed == 0 {
-            return Err(principalMissing());
+        if Changed == 0 {
+            return Err(PrincipalMissing());
         }
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.principal(id).await
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Principal(Id).await
     }
-    pub async fn setPrincipalStatus(
+    pub async fn SetPrincipalStatus(
         &self,
-        id: &str,
-        status: PrincipalStatus,
+        Id: &str,
+        Status: PrincipalStatus,
     ) -> Result<PrincipalView> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let changed = sqlx::query("UPDATE Principals SET Status=?1,DisabledAt=CASE WHEN ?1='disabled' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END WHERE Id=?2")
-            .bind(wire(&status)?)
-            .bind(id)
-            .execute(&mut **transaction)
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Changed = sqlx::query("UPDATE Principals SET Status=?1,DisabledAt=CASE WHEN ?1='Disabled' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END WHERE Id=?2")
+            .bind(Wire(&Status)?)
+            .bind(Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
             .rows_affected();
-        if changed == 0 {
-            return Err(principalMissing());
+        if Changed == 0 {
+            return Err(PrincipalMissing());
         }
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.principal(id).await
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Principal(Id).await
     }
     /// Records a key by its public ID and verifier.
-    pub async fn createKey(
+    pub async fn CreateKey(
         &self,
-        principal: &str,
-        keyId: &str,
-        verifier: &str,
-        create: &KeyCreate,
-        createdBy: Option<&str>,
+        Principal: &str,
+        KeyId: &str,
+        Verifier: &str,
+        Create: &KeyCreate,
+        CreatedBy: Option<&str>,
     ) -> Result<KeyView> {
-        ArmillaryProtocol::ValidateDocument("KeyCreate", &json!(create))
-            .map_err(|error| Fault::new("request.invalid", error))?;
-        self.principal(principal).await?;
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
+        ArmillaryProtocol::ValidateDocument("KeyCreate", &json!(Create))
+            .map_err(|Error| Fault::New("Request.Invalid", Error))?;
+        self.Principal(Principal).await?;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
         sqlx::query("INSERT INTO PrincipalKeys(KeyId,PrincipalId,Name,Verifier,Access,CreatedBy,ExpiresAt) VALUES(?,?,?,?,?,?,?)")
-            .bind(keyId)
-            .bind(principal)
-            .bind(&create.name)
-            .bind(verifier)
-            .bind(encode(&create.access)?)
-            .bind(createdBy)
-            .bind(&create.expiresAt)
-            .execute(&mut **transaction)
+            .bind(KeyId)
+            .bind(Principal)
+            .bind(&Create.Name)
+            .bind(Verifier)
+            .bind(Encode(&Create.Access)?)
+            .bind(CreatedBy)
+            .bind(&Create.ExpiresAt)
+            .execute(&mut **Transaction)
             .await
-            .map_err(|error| match error.as_database_error().map(|error| error.kind()) {
+            .map_err(|Error| match Error.as_database_error().map(|Error| Error.kind()) {
                 Some(sqlx::error::ErrorKind::CheckViolation) => {
-                    Fault::new("request.invalid", "expiresAt is not a timestamp")
+                    Fault::New("Request.Invalid", "ExpiresAt is not a timestamp")
                 }
-                _ => database(error),
+                _ => Database(Error),
             })?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.key(principal, keyId).await
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Key(Principal, KeyId).await
     }
-    pub async fn key(&self, principal: &str, keyId: &str) -> Result<KeyView> {
-        let row = sqlx::query(&format!(
-            "SELECT {KEY_COLUMNS} FROM PrincipalKeys WHERE KeyId=? AND PrincipalId=?"
+    pub async fn Key(&self, Principal: &str, KeyId: &str) -> Result<KeyView> {
+        let Row = sqlx::query(&format!(
+            "SELECT {KeyColumns} FROM PrincipalKeys WHERE KeyId=? AND PrincipalId=?"
         ))
-        .bind(keyId)
-        .bind(principal)
-        .fetch_optional(&self.pool)
+        .bind(KeyId)
+        .bind(Principal)
+        .fetch_optional(&self.Pool)
         .await
-        .map_err(database)?
-        .ok_or_else(keyMissing)?;
-        Ok(keyRow(&row)?.key)
+        .map_err(Database)?
+        .ok_or_else(KeyMissing)?;
+        Ok(KeyRow(&Row)?.Key)
     }
-    pub async fn keys(&self, principal: &str, after: Option<&str>, limit: u64) -> Result<KeyList> {
-        self.principal(principal).await?;
-        let limit = page(limit);
-        let rows = sqlx::query(&format!(
-            "SELECT {KEY_COLUMNS} FROM PrincipalKeys WHERE PrincipalId=?1 AND (?2 IS NULL OR KeyId>?2) ORDER BY KeyId LIMIT ?3"
+    pub async fn Keys(&self, Principal: &str, After: Option<&str>, Limit: u64) -> Result<KeyList> {
+        self.Principal(Principal).await?;
+        let Limit = Page(Limit);
+        let Rows = sqlx::query(&format!(
+            "SELECT {KeyColumns} FROM PrincipalKeys WHERE PrincipalId=?1 AND (?2 IS NULL OR KeyId>?2) ORDER BY KeyId LIMIT ?3"
         ))
-        .bind(principal)
-        .bind(after)
-        .bind(i64::try_from(limit + 1).map_err(database)?)
-        .fetch_all(&self.pool)
+        .bind(Principal)
+        .bind(After)
+        .bind(i64::try_from(Limit + 1).map_err(Database)?)
+        .fetch_all(&self.Pool)
         .await
-        .map_err(database)?;
-        let mut items = rows
+        .map_err(Database)?;
+        let mut Items = Rows
             .iter()
-            .map(|row| keyRow(row).map(|stored| stored.key))
+            .map(|Row| KeyRow(Row).map(|Stored| Stored.Key))
             .collect::<Result<Vec<_>>>()?;
-        let more = items.len() as u64 > limit;
-        items.truncate(limit as usize);
-        let next = match more {
-            true => items.last().map(|key| key.keyId.clone()),
+        let More = Items.len() as u64 > Limit;
+        Items.truncate(Limit as usize);
+        let Next = match More {
+            true => Items.last().map(|Key| Key.KeyId.clone()),
             false => None,
         };
-        Ok(KeyList { items, next })
+        Ok(KeyList { Items, Next })
     }
-    pub async fn revokeKey(&self, principal: &str, keyId: &str) -> Result<KeyView> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let changed = sqlx::query("UPDATE PrincipalKeys SET RevokedAt=COALESCE(RevokedAt,strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE KeyId=? AND PrincipalId=?")
-            .bind(keyId)
-            .bind(principal)
-            .execute(&mut **transaction)
+    pub async fn RevokeKey(&self, Principal: &str, KeyId: &str) -> Result<KeyView> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Changed = sqlx::query("UPDATE PrincipalKeys SET RevokedAt=COALESCE(RevokedAt,strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE KeyId=? AND PrincipalId=?")
+            .bind(KeyId)
+            .bind(Principal)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
             .rows_affected();
-        if changed == 0 {
-            return Err(keyMissing());
+        if Changed == 0 {
+            return Err(KeyMissing());
         }
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.key(principal, keyId).await
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Key(Principal, KeyId).await
     }
     /// A key by its public ID with its verifier, for authentication.
-    pub async fn storedKey(&self, keyId: &str) -> Result<Option<StoredKey>> {
+    pub async fn StoredKey(&self, KeyId: &str) -> Result<Option<StoredKey>> {
         sqlx::query(&format!(
-            "SELECT {KEY_COLUMNS} FROM PrincipalKeys WHERE KeyId=?"
+            "SELECT {KeyColumns} FROM PrincipalKeys WHERE KeyId=?"
         ))
-        .bind(keyId)
-        .fetch_optional(&self.pool)
+        .bind(KeyId)
+        .fetch_optional(&self.Pool)
         .await
-        .map_err(database)?
-        .map(|row| keyRow(&row))
+        .map_err(Database)?
+        .map(|Row| KeyRow(&Row))
         .transpose()
     }
     /// Records that a key authenticated a request.
-    pub async fn touchKey(&self, keyId: &str) -> Result<()> {
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
+    pub async fn TouchKey(&self, KeyId: &str) -> Result<()> {
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
         sqlx::query("UPDATE PrincipalKeys SET LastUsedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE KeyId=?")
-            .bind(keyId)
-            .execute(&mut **transaction)
+            .bind(KeyId)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let _guard = transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }

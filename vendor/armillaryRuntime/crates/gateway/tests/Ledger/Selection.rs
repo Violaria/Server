@@ -2,145 +2,145 @@ use super::*;
 use ArmillaryCore::Gateway::Selection::*;
 
 #[tokio::test]
-async fn turnSelectionSurvivesReopenReusesOneOrdinalAndRejectsForgedAttempt() {
-    let (dir, store, snapshot) = setup("roundRobin", false).await;
-    let authority = DispatchAuthority {
-        owner: spec(&snapshot, "turn").intent.owner,
-        fence: None,
+async fn TurnSelectionSurvivesReopenReusesOneOrdinalAndRejectsForgedAttempt() {
+    let (Dir, Store, Snapshot) = Setup("RoundRobin", false).await;
+    let Authority = DispatchAuthority {
+        Owner: Spec(&Snapshot, "turn").Intent.Owner,
+        Fence: None,
     };
-    let intent = SelectionIntent {
-        id: "selection".into(),
-        owner: authority.owner.clone(),
-        slot: "turn:0".into(),
-        requestDigest: "b".repeat(64),
-        route: snapshot.clone(),
-        createdAtUnixMs: 1000,
+    let Intent = SelectionIntent {
+        Id: "selection".into(),
+        Owner: Authority.Owner.clone(),
+        Slot: "turn:0".into(),
+        RequestDigest: "b".repeat(64),
+        Route: Snapshot.clone(),
+        CreatedAtUnixMs: 1000,
     };
-    let selected = store
-        .acceptModelSelection(&intent, &authority)
+    let Selected = Store
+        .AcceptModelSelection(&Intent, &Authority)
         .await
         .unwrap();
-    let mut concurrent = intent.clone();
-    concurrent.createdAtUnixMs += 1;
+    let mut Concurrent = Intent.clone();
+    Concurrent.CreatedAtUnixMs += 1;
     assert_eq!(
-        store
-            .acceptModelSelection(&concurrent, &authority)
+        Store
+            .AcceptModelSelection(&Concurrent, &Authority)
             .await
             .unwrap(),
-        selected
+        Selected
     );
-    assert_eq!(selected.ordinal, 0);
-    assert!(selected.choice.is_none());
-    let decision = selectTarget(
-        &snapshot,
-        &admissions(),
+    assert_eq!(Selected.Ordinal, 0);
+    assert!(Selected.Choice.is_none());
+    let Decision = SelectTarget(
+        &Snapshot,
+        &Admissions(),
         DecisionContext {
-            callId: "selection",
-            attemptId: "selection",
-            consumer: "modelSelection",
-            ordinal: 0,
-            nowUnixMs: 1000,
+            CallId: "selection",
+            AttemptId: "selection",
+            Consumer: "ModelSelection",
+            Ordinal: 0,
+            NowUnixMs: 1000,
         },
     )
     .unwrap();
-    let choice = ModelChoice {
-        target: decision.target.clone(),
-        candidates: decision.candidates.clone(),
-        decidedAtUnixMs: 1000,
+    let Choice = ModelChoice {
+        Target: Decision.Target.clone(),
+        Candidates: Decision.Candidates.clone(),
+        DecidedAtUnixMs: 1000,
     };
-    let selected = store
-        .freezeModelSelection("selection", &choice, &authority)
+    let Selected = Store
+        .FreezeModelSelection("selection", &Choice, &Authority)
         .await
         .unwrap();
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
     assert_eq!(
-        store
-            .acceptModelSelection(&intent, &authority)
+        Store
+            .AcceptModelSelection(&Intent, &Authority)
             .await
             .unwrap(),
-        selected
+        Selected
     );
-    let mut other = choice.clone();
-    other.target = targetIdentity(&snapshot.targets[1]);
+    let mut Other = Choice.clone();
+    Other.Target = TargetIdentity(&Snapshot.Targets[1]);
     assert_eq!(
-        store
-            .freezeModelSelection("selection", &other, &authority)
+        Store
+            .FreezeModelSelection("selection", &Other, &Authority)
             .await
             .unwrap(),
-        selected
+        Selected
     );
-    for id in ["measure", "summary", "generate"] {
-        let mut call = spec(&snapshot, id);
-        call.selectionId = Some("selection".into());
-        call.intent.owner = authority.owner.clone();
-        let accepted = store.acceptGatewayCall(&call).await.unwrap();
-        assert_eq!(accepted.ordinal, 0);
-        let mut decision = decision.clone();
-        decision.callId = id.into();
-        decision.attemptId = id.into();
-        decision.consumer = call.intent.consumer.clone();
-        decision.selectionId = call.selectionId.clone();
-        if id == "generate" {
-            let mut forged = decision.clone();
-            forged.target = other.target.clone();
-            for candidate in &mut forged.candidates {
-                candidate.state = if candidate.candidateId == "b" {
+    for Id in ["Measure", "Summary", "Generate"] {
+        let mut Call = Spec(&Snapshot, Id);
+        Call.SelectionId = Some("selection".into());
+        Call.Intent.Owner = Authority.Owner.clone();
+        let Accepted = Store.AcceptGatewayCall(&Call).await.unwrap();
+        assert_eq!(Accepted.Ordinal, 0);
+        let mut Decision = Decision.clone();
+        Decision.CallId = Id.into();
+        Decision.AttemptId = Id.into();
+        Decision.Consumer = Call.Intent.Consumer.clone();
+        Decision.SelectionId = Call.SelectionId.clone();
+        if Id == "Generate" {
+            let mut Forged = Decision.clone();
+            Forged.Target = Other.Target.clone();
+            for Candidate in &mut Forged.Candidates {
+                Candidate.State = if Candidate.CandidateId == "b" {
                     GatewayCandidateState::Selected
                 } else {
                     GatewayCandidateState::Eligible
                 };
             }
-            forged.instancePolicy = Some(VersionRef {
-                id: "b".into(),
-                revision: 1,
+            Forged.InstancePolicy = Some(VersionRef {
+                Id: "b".into(),
+                Revision: 1,
             });
             assert_eq!(
-                store
-                    .prepareGatewayAttempt(&Admission {
-                        decision: forged,
-                        estimates: vec![],
-                        bound: None,
-                        execution: None,
-                        effectiveRequestDigest: None
+                Store
+                    .PrepareGatewayAttempt(&Admission {
+                        Decision: Forged,
+                        Estimates: vec![],
+                        Bound: None,
+                        Execution: None,
+                        EffectiveRequestDigest: None
                     })
                     .await
                     .unwrap_err()
-                    .code,
-                "gateway.invalid"
+                    .Code,
+                "Gateway.Invalid"
             );
         }
-        store
-            .prepareGatewayAttempt(&Admission {
-                decision,
-                estimates: vec![],
-                bound: None,
-                execution: None,
-                effectiveRequestDigest: None,
+        Store
+            .PrepareGatewayAttempt(&Admission {
+                Decision,
+                Estimates: vec![],
+                Bound: None,
+                Execution: None,
+                EffectiveRequestDigest: None,
             })
             .await
             .unwrap();
     }
-    let next = store
-        .acceptGatewayCall(&spec(&snapshot, "next"))
+    let Next = Store
+        .AcceptGatewayCall(&Spec(&Snapshot, "Next"))
         .await
         .unwrap();
-    assert_eq!(next.ordinal, 1);
-    let mut changed = intent.clone();
-    changed.requestDigest = "c".repeat(64);
+    assert_eq!(Next.Ordinal, 1);
+    let mut Changed = Intent.clone();
+    Changed.RequestDigest = "c".repeat(64);
     assert_eq!(
-        store
-            .acceptModelSelection(&changed, &authority)
+        Store
+            .AcceptModelSelection(&Changed, &Authority)
             .await
             .unwrap_err()
-            .code,
-        "gateway.selectionConflict"
+            .Code,
+        "Gateway.SelectionConflict"
     );
-    let mut foreign = authority.clone();
-    foreign.owner = spec(&snapshot, "foreign").intent.owner;
+    let mut Foreign = Authority.clone();
+    Foreign.Owner = Spec(&Snapshot, "foreign").Intent.Owner;
     assert!(
-        store
-            .freezeModelSelection("selection", &choice, &foreign)
+        Store
+            .FreezeModelSelection("selection", &Choice, &Foreign)
             .await
             .is_err()
     );

@@ -2,166 +2,166 @@ use super::*;
 
 impl Store {
     /// Scan uses a supplied clock for deterministic scheduling and restart tests.
-    pub async fn tickCrons(&self, now: u64) -> Result<()> {
-        let now = i64::try_from(now)
-            .map_err(|_| Fault::new("cron.time", "Timestamp exceeds storage bounds"))?;
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let expired=sqlx::query("SELECT * FROM SessionCrons WHERE State IN ('scheduled','missed','blocked') AND ExpiresMs>0 AND ExpiresMs<=?")
-            .bind(now).fetch_all(&mut **transaction).await.map_err(database)?;
-        for row in expired {
-            let (id, session): (String, String) = (row.get("Id"), row.get("SessionId"));
-            sqlx::query("UPDATE SessionCrons SET State='expired',NextMs=NULL WHERE Id=?")
-                .bind(&id)
-                .execute(&mut **transaction)
+    pub async fn TickCrons(&self, Now: u64) -> Result<()> {
+        let Now = i64::try_from(Now)
+            .map_err(|_| Fault::New("Cron.Time", "Timestamp exceeds storage bounds"))?;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Expired=sqlx::query("SELECT * FROM SessionCrons WHERE State IN ('Scheduled','Missed','Blocked') AND ExpiresMs>0 AND ExpiresMs<=?")
+            .bind(Now).fetch_all(&mut **Transaction).await.map_err(Database)?;
+        for Row in Expired {
+            let (Id, Session): (String, String) = (Row.get("Id"), Row.get("SessionId"));
+            sqlx::query("UPDATE SessionCrons SET State='Expired',NextMs=NULL WHERE Id=?")
+                .bind(&Id)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
-            stateEvent(&mut transaction, &session, &id, "expired").await?;
+                .map_err(Database)?;
+            StateEvent(&mut Transaction, &Session, &Id, "Expired").await?;
         }
         // Exclude busy owners before LIMIT so they cannot starve other Sessions.
-        let rows=sqlx::query("SELECT c.* FROM SessionCrons c JOIN Sessions s ON s.Id=c.SessionId WHERE c.State='scheduled' AND c.NextMs<=? AND s.State='active' AND NOT EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=s.Id AND r.State IN ('queued','running','awaitingPermission')) AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id) AND NOT EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='pending' AND json_extract(i.Source,'$.taskId')=c.Id) AND (SELECT COUNT(*) FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='pending')<100 ORDER BY c.NextMs,c.Ordinal LIMIT 100")
-            .bind(now).fetch_all(&mut **transaction).await.map_err(database)?;
-        for row in rows {
-            let (id, session): (String, String) = (row.get("Id"), row.get("SessionId"));
+        let Rows=sqlx::query("SELECT c.* FROM SessionCrons c JOIN Sessions s ON s.Id=c.SessionId WHERE c.State='Scheduled' AND c.NextMs<=? AND s.State='Active' AND NOT EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=s.Id AND r.State IN ('Queued','Running','AwaitingPermission')) AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id) AND NOT EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending' AND json_extract(i.Source,'$.TaskId')=c.Id) AND (SELECT COUNT(*) FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending')<100 ORDER BY c.NextMs,c.Ordinal LIMIT 100")
+            .bind(Now).fetch_all(&mut **Transaction).await.map_err(Database)?;
+        for Row in Rows {
+            let (Id, Session): (String, String) = (Row.get("Id"), Row.get("SessionId"));
             // Each task is decided alone: one whose record cannot be read is
             // blocked with that fault and the remaining tasks still fire.
-            let blocked = match rowView(&row) {
-                Err(unreadable) => unreadable,
-                Ok(task) => match fireTransaction(&mut transaction, &task, now as u64).await {
+            let Blocked = match RowView(&Row) {
+                Err(Unreadable) => Unreadable,
+                Ok(Task) => match FireTransaction(&mut Transaction, &Task, Now as u64).await {
                     Ok(()) => continue,
-                    Err(error) if error.code == "input.capacity" => continue,
-                    Err(error) if error.code.starts_with("storage.") => return Err(error),
-                    Err(error) => error,
+                    Err(Error) if Error.Code == "Input.Capacity" => continue,
+                    Err(Error) if Error.Code.starts_with("Storage.") => return Err(Error),
+                    Err(Error) => Error,
                 },
             };
-            sqlx::query("UPDATE SessionCrons SET State='blocked',Error=? WHERE Id=?")
-                .bind(encode(&blocked.errorInfo(&id))?)
-                .bind(&id)
-                .execute(&mut **transaction)
+            sqlx::query("UPDATE SessionCrons SET State='Blocked',Error=? WHERE Id=?")
+                .bind(Encode(&Blocked.ErrorInfo(&Id))?)
+                .bind(&Id)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
-            stateEvent(&mut transaction, &session, &id, "blocked").await?;
+                .map_err(Database)?;
+            StateEvent(&mut Transaction, &Session, &Id, "Blocked").await?;
         }
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    pub async fn decideCron(
+    pub async fn DecideCron(
         &self,
-        session: &str,
-        task: &str,
-        request: &SessionCronDecision,
-        now: u64,
+        Session: &str,
+        Task: &str,
+        Request: &SessionCronDecision,
+        Now: u64,
     ) -> Result<SessionCronView> {
-        ValidateDocument("SessionCronDecision", &json!(request))
-            .map_err(|error| Fault::new("cron.decision", error))?;
-        let guard = self.write.lock().await;
-        let view = self.cron(session, task).await?;
-        if let Some(decision) = &view.decision {
-            if decision == &request.action {
-                return Ok(view);
+        ValidateDocument("SessionCronDecision", &json!(Request))
+            .map_err(|Error| Fault::New("Cron.Decision", Error))?;
+        let Guard = self.Write.Lock().await;
+        let View = self.Cron(Session, Task).await?;
+        if let Some(Decision) = &View.Decision {
+            if Decision == &Request.Action {
+                return Ok(View);
             }
-            return Err(Fault::new(
-                "cron.decisionConflict",
+            return Err(Fault::New(
+                "Cron.DecisionConflict",
                 "Task already has another review decision",
             ));
         }
-        if view.state != "missed" {
-            return Err(Fault::new(
-                "cron.stateConflict",
+        if View.State != "Missed" {
+            return Err(Fault::New(
+                "Cron.StateConflict",
                 "Only missed one-shot tasks accept review",
             ));
         }
-        let mut transaction = guard.begin(&self.pool).await.map_err(database)?;
-        let state: String = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
-            .bind(session)
-            .fetch_one(&mut **transaction)
+        let mut Transaction = Guard.Begin(&self.Pool).await.map_err(Database)?;
+        let State: String = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
+            .bind(Session)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if !matches!(state.as_str(), "active" | "paused" | "pausing") {
-            return Err(Fault::new("session.notActive", "Owner Session is closed"));
+            .map_err(Database)?;
+        if !matches!(State.as_str(), "Active" | "Paused" | "Pausing") {
+            return Err(Fault::New("Session.NotActive", "Owner Session is closed"));
         }
-        if view.expiresAtUnixMs != 0 && view.expiresAtUnixMs <= now {
-            return Err(Fault::new("cron.expired", "Task has expired"));
+        if View.ExpiresAtUnixMs != 0 && View.ExpiresAtUnixMs <= Now {
+            return Err(Fault::New("Cron.Expired", "Task has expired"));
         }
-        if request.action == "run" {
-            fireTransaction(&mut transaction, &view, now).await?;
+        if Request.Action == "Run" {
+            FireTransaction(&mut Transaction, &View, Now).await?;
         } else {
-            sqlx::query("UPDATE SessionCrons SET State='deleted',NextMs=NULL WHERE Id=?")
-                .bind(task)
-                .execute(&mut **transaction)
+            sqlx::query("UPDATE SessionCrons SET State='Deleted',NextMs=NULL WHERE Id=?")
+                .bind(Task)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
-            stateEvent(&mut transaction, session, task, "deleted").await?;
+                .map_err(Database)?;
+            StateEvent(&mut Transaction, Session, Task, "Deleted").await?;
         }
         sqlx::query("UPDATE SessionCrons SET Decision=? WHERE Id=?")
-            .bind(&request.action)
-            .bind(task)
-            .execute(&mut **transaction)
+            .bind(&Request.Action)
+            .bind(Task)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.cron(session, task).await
+            .map_err(Database)?;
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.Cron(Session, Task).await
     }
 }
-async fn fireTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    task: &SessionCronView,
-    now: u64,
+async fn FireTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Task: &SessionCronView,
+    Now: u64,
 ) -> Result<()> {
-    if task.timezoneDatabaseVersion != Calendar::TZDB_VERSION {
-        return Err(Fault::new(
-            "cron.timezoneChanged",
+    if Task.TimezoneDatabaseVersion != Calendar::TzdbVersion {
+        return Err(Fault::New(
+            "Cron.TimezoneChanged",
             "Timezone database changed; review and recreate task",
         ));
     }
-    let nominal = task
-        .nextDueUnixMs
-        .ok_or_else(|| Fault::new("cron.stateConflict", "Task has no pending occurrence"))?;
-    let next = if task.recurring {
-        Calendar::next(&task.request.cron, &task.request.timezone, &task.fold, now)?
+    let Nominal = Task
+        .NextDueUnixMs
+        .ok_or_else(|| Fault::New("Cron.StateConflict", "Task has no pending occurrence"))?;
+    let Next = if Task.Recurring {
+        Calendar::Next(&Task.Request.Cron, &Task.Request.Timezone, &Task.Fold, Now)?
     } else {
         None
     };
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM SessionInputs WHERE SessionId=? AND State='pending'",
+    let Count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM SessionInputs WHERE SessionId=? AND State='Pending'",
     )
-    .bind(&task.sessionId)
-    .fetch_one(&mut **transaction)
+    .bind(&Task.SessionId)
+    .fetch_one(&mut **Transaction)
     .await
-    .map_err(database)?;
-    if count >= crate::Limits::SESSION_PENDING_INPUTS {
-        return Err(crate::Inputs::capacity());
+    .map_err(Database)?;
+    if Count >= crate::Limits::SessionPendingInputs {
+        return Err(crate::Inputs::Capacity());
     }
-    let input = id();
-    let request = SessionInputRequest {
-        skill: task.request.skill.clone(),
-        input: task.request.prompt.clone(),
-        attachments: None,
-        priority: InputPriority::Later,
-        compactionWindow: None,
-        whenOnline: None,
+    let Input = Id();
+    let Request = SessionInputRequest {
+        Skill: Task.Request.Skill.clone(),
+        Input: Task.Request.Prompt.clone(),
+        Attachments: None,
+        Priority: InputPriority::Later,
+        CompactionWindow: None,
+        WhenOnline: None,
     };
-    let source = InputSource {
-        kind: "sessionCron".into(),
-        taskId: task.id.clone(),
-        nominalUnixMs: nominal,
+    let Source = InputSource {
+        Kind: "SessionCron".into(),
+        TaskId: Task.Id.clone(),
+        NominalUnixMs: Nominal,
     };
-    sqlx::query("INSERT INTO SessionInputs(Id,SessionId,IdemKey,Request,State,Source,Actor,Authority,AdmittedAccess) SELECT ?,?,?,?,'pending',?,?,Authority,AdmittedAccess FROM SessionCrons WHERE Id=?")
-        .bind(&input).bind(&task.sessionId).bind(format!("cron:{}:{nominal}",task.id)).bind(encode(&request)?).bind(encode(&source)?).bind(encode(&ExecutionActor::Host(HostActor {kind:"host".into(),task:"sessionCron".into()}))?).bind(&task.id)
-        .execute(&mut **transaction).await.map_err(database)?;
+    sqlx::query("INSERT INTO SessionInputs(Id,SessionId,IdemKey,Request,State,Source,Actor,Authority,AdmittedAccess) SELECT ?,?,?,?,'Pending',?,?,Authority,AdmittedAccess FROM SessionCrons WHERE Id=?")
+        .bind(&Input).bind(&Task.SessionId).bind(format!("cron:{}:{Nominal}",Task.Id)).bind(Encode(&Request)?).bind(Encode(&Source)?).bind(Encode(&ExecutionActor::Host(HostActor {Kind:"Host".into(),Task:"SessionCron".into()}))?).bind(&Task.Id)
+        .execute(&mut **Transaction).await.map_err(Database)?;
     sqlx::query("INSERT INTO SessionCronFires(Id,SessionId,TaskId,NominalMs,AcceptedMs,InputId) VALUES(?,?,?,?,?,?)")
-        .bind(id()).bind(&task.sessionId).bind(&task.id).bind(nominal as i64).bind(now as i64).bind(&input).execute(&mut **transaction).await.map_err(database)?;
-    let (state, error) = if !task.recurring {
-        ("completed", None)
-    } else if next.is_some() {
-        ("scheduled", None)
+        .bind(Id()).bind(&Task.SessionId).bind(&Task.Id).bind(Nominal as i64).bind(Now as i64).bind(&Input).execute(&mut **Transaction).await.map_err(Database)?;
+    let (State, Error) = if !Task.Recurring {
+        ("Completed", None)
+    } else if Next.is_some() {
+        ("Scheduled", None)
     } else {
         (
-            "blocked",
-            Some(Fault::new(
-                "cron.noMatch",
+            "Blocked",
+            Some(Fault::New(
+                "Cron.NoMatch",
                 format!(
                     "No next match within {} elapsed days",
-                    ArmillaryCore::Calendar::HORIZON_DAYS
+                    ArmillaryCore::Calendar::HorizonDays
                 ),
             )),
         )
@@ -169,28 +169,28 @@ async fn fireTransaction(
     sqlx::query(
         "UPDATE SessionCrons SET State=?,NextMs=?,LastFiredMs=?,LastInputId=?,Error=? WHERE Id=?",
     )
-    .bind(state)
-    .bind(next.map(|value| value as i64))
-    .bind(now as i64)
-    .bind(&input)
+    .bind(State)
+    .bind(Next.map(|Value| Value as i64))
+    .bind(Now as i64)
+    .bind(&Input)
     .bind(
-        error
+        Error
             .as_ref()
-            .map(|error| encode(&error.errorInfo(&task.id)))
+            .map(|Error| Encode(&Error.ErrorInfo(&Task.Id)))
             .transpose()?,
     )
-    .bind(&task.id)
-    .execute(&mut **transaction)
+    .bind(&Task.Id)
+    .execute(&mut **Transaction)
     .await
-    .map_err(database)?;
-    eventTransaction(
-        transaction,
-        &task.sessionId,
+    .map_err(Database)?;
+    EventTransaction(
+        Transaction,
+        &Task.SessionId,
         None,
         None,
-        "extension.input.accepted",
-        json!({"inputId":input,"priority":"later","source":source}),
+        "Extension.Input.Accepted",
+        json!({"InputId":Input,"Priority":"Later","Source":Source}),
     )
     .await?;
-    stateEvent(transaction, &task.sessionId, &task.id, state).await
+    StateEvent(Transaction, &Task.SessionId, &Task.Id, State).await
 }

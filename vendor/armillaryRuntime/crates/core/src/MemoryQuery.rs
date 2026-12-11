@@ -1,176 +1,178 @@
 //! Durable retrieval work. Checkpoints freeze model outputs and ranked identities.
-use crate::{Fault, Result, MemoryGeneration::GenerationBuild, MemoryIndexContracts::*, MemoryRetrieval::*};
+use crate::{
+    Fault, MemoryGeneration::GenerationBuild, MemoryIndexContracts::*, MemoryRetrieval::*, Result,
+};
 use ArmillaryProtocol::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub fn fusionPlan(plan: &MemoryRecallPlan) -> FusionPlan {
+pub fn FusionPlan(Plan: &MemoryRecallPlan) -> FusionPlan {
     FusionPlan {
-        lexicalCandidates: plan.lexicalCandidates as usize,
-        denseCandidates: plan.denseCandidates as usize,
-        resultLimit: plan.resultLimit as usize,
-        rankConstant: plan.rankConstant,
-        lexicalWeight: plan.lexicalWeight,
-        denseWeight: plan.denseWeight,
+        LexicalCandidates: Plan.LexicalCandidates as usize,
+        DenseCandidates: Plan.DenseCandidates as usize,
+        ResultLimit: Plan.ResultLimit as usize,
+        RankConstant: Plan.RankConstant,
+        LexicalWeight: Plan.LexicalWeight,
+        DenseWeight: Plan.DenseWeight,
     }
 }
-pub fn validateRequest(request: &MemoryRecallRequest) -> Result<()> {
-    ValidateDocument("MemoryRecallRequest", &serde_json::json!(request)).map_err(invalid)?;
-    fusionPlan(&request.plan).validate()?;
-    let plan = &request.plan;
-    if request.query.trim().is_empty()
-        || request.query.len() > 8192
-        || (plan.vectorFailure == "lexical" && plan.lexicalCandidates == 0)
-        || (plan.rerank.is_none() && plan.rerankCandidates != 0)
-        || (plan.rerank.is_some()
-            && (plan.rerankCandidates == 0 || plan.resultLimit > plan.rerankCandidates))
-        || (plan.minRerankScore.is_some() && plan.rerank.is_none())
-        || (plan.minSimilarity.is_some() && plan.denseCandidates == 0)
+pub fn ValidateRequest(Request: &MemoryRecallRequest) -> Result<()> {
+    ValidateDocument("MemoryRecallRequest", &serde_json::json!(Request)).map_err(Invalid)?;
+    FusionPlan(&Request.Plan).Validate()?;
+    let Plan = &Request.Plan;
+    if Request.Query.trim().is_empty()
+        || Request.Query.len() > 8192
+        || (Plan.VectorFailure == "Lexical" && Plan.LexicalCandidates == 0)
+        || (Plan.Rerank.is_none() && Plan.RerankCandidates != 0)
+        || (Plan.Rerank.is_some()
+            && (Plan.RerankCandidates == 0 || Plan.ResultLimit > Plan.RerankCandidates))
+        || (Plan.MinRerankScore.is_some() && Plan.Rerank.is_none())
+        || (Plan.MinSimilarity.is_some() && Plan.DenseCandidates == 0)
     {
-        return Err(invalid(
+        return Err(Invalid(
             "Query fallback, ranking or byte limits are inconsistent",
         ));
     }
-    candidateFilter(request).validate()
+    CandidateFilter(Request).Validate()
 }
-pub fn candidateFilter(request: &MemoryRecallRequest) -> CandidateFilter {
-    request
-        .filter
+pub fn CandidateFilter(Request: &MemoryRecallRequest) -> CandidateFilter {
+    Request
+        .Filter
         .as_ref()
-        .map_or_else(CandidateFilter::default, |filter| CandidateFilter {
+        .map_or_else(CandidateFilter::default, |Filter| CandidateFilter {
             // A filter that names no sources restricts none.
-            sourceIds: filter.sourceIds.clone().unwrap_or_default(),
-            kind: filter.kind.clone(),
-            actor: filter.actor.clone(),
+            SourceIds: Filter.SourceIds.clone().unwrap_or_default(),
+            Kind: Filter.Kind.clone(),
+            Actor: Filter.Actor.clone(),
         })
 }
-pub fn validateReranker(
-    request: &MemoryRecallRequest,
-    resolved: Option<&ResolvedCapability>,
+pub fn ValidateReranker(
+    Request: &MemoryRecallRequest,
+    Resolved: Option<&ResolvedCapability>,
 ) -> Result<()> {
-    match (&request.plan.rerank, resolved) {
+    match (&Request.Plan.Rerank, Resolved) {
         (None, None) => Ok(()),
-        (Some(reference), Some(resolved))
-            if resolved.binding.id == reference.id
-                && resolved.binding.revision == reference.revision
-                && resolved.capability.id == "text.rerank"
-                && resolved.capability.sideEffect == SideEffect::None =>
+        (Some(Reference), Some(Resolved))
+            if Resolved.Binding.Id == Reference.Id
+                && Resolved.Binding.Revision == Reference.Revision
+                && Resolved.Capability.Id == "Text.Rerank"
+                && Resolved.Capability.SideEffect == SideEffect::None =>
         {
             Ok(())
         }
-        _ => Err(invalid(
+        _ => Err(Invalid(
             "Resolved reranker does not match side-effect-free query binding",
         )),
     }
 }
 #[derive(Clone, Debug)]
 pub struct QueryLease {
-    pub id: String,
-    pub epoch: u64,
+    pub Id: String,
+    pub Epoch: u64,
 }
 #[derive(Clone, Debug)]
 pub struct QueryWork {
-    pub view: MemoryQueryView,
-    pub archive: MemoryArchiveDefinition,
-    pub workspaceId: String,
-    pub request: MemoryRecallRequest,
-    pub generation: GenerationBuild,
-    pub reranker: Option<ResolvedCapability>,
-    pub sourceWatermark: u64,
-    pub checkpoints: BTreeMap<String, serde_json::Value>,
+    pub View: MemoryQueryView,
+    pub Archive: MemoryArchiveDefinition,
+    pub WorkspaceId: String,
+    pub Request: MemoryRecallRequest,
+    pub Generation: GenerationBuild,
+    pub Reranker: Option<ResolvedCapability>,
+    pub SourceWatermark: u64,
+    pub Checkpoints: BTreeMap<String, serde_json::Value>,
 }
 impl QueryWork {
-    pub fn checkpoint<T: serde::de::DeserializeOwned>(&self, stage: &str) -> Result<Option<T>> {
-        self.checkpoints
-            .get(stage)
+    pub fn Checkpoint<T: serde::de::DeserializeOwned>(&self, Stage: &str) -> Result<Option<T>> {
+        self.Checkpoints
+            .get(Stage)
             .cloned()
-            .map(|value| serde_json::from_value(value).map_err(invalid))
+            .map(|Value| serde_json::from_value(Value).map_err(Invalid))
             .transpose()
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct QueryVector {
-    pub vector: Option<Vec<f32>>,
-    pub reason: Option<String>,
+    pub Vector: Option<Vec<f32>>,
+    pub Reason: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct QueryCandidates {
-    pub lexical: Vec<IndexCandidate>,
-    pub dense: Vec<IndexCandidate>,
-    pub vectorReason: Option<String>,
+    pub Lexical: Vec<IndexCandidate>,
+    pub Dense: Vec<IndexCandidate>,
+    pub VectorReason: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct QueryRanking {
-    pub candidates: Vec<FusedCandidate>,
-    pub stages: Vec<MemoryRetrievalStage>,
-    pub discarded: u64,
-    pub truncated: bool,
+    pub Candidates: Vec<FusedCandidate>,
+    pub Stages: Vec<MemoryRetrievalStage>,
+    pub Discarded: u64,
+    pub Truncated: bool,
 }
-pub fn stage(name: &str, count: usize, reason: Option<&str>) -> MemoryRetrievalStage {
+pub fn Stage(Name: &str, Count: usize, Reason: Option<&str>) -> MemoryRetrievalStage {
     MemoryRetrievalStage {
-        name: name.into(),
-        state: if reason.is_some() {
+        Name: Name.into(),
+        State: if Reason.is_some() {
             MemoryIndexStageState::Unavailable
         } else {
             MemoryIndexStageState::Ready
         },
-        candidateCount: count as u64,
-        reason: reason.map(str::to_owned),
+        CandidateCount: Count as u64,
+        Reason: Reason.map(str::to_owned),
     }
 }
-pub fn citation(chunk: &MemoryChunkRef) -> MemorySourceCitation {
+pub fn Citation(Chunk: &MemoryChunkRef) -> MemorySourceCitation {
     MemorySourceCitation {
-        source: chunk.source.clone(),
-        range: chunk.range.clone(),
-        chunkId: Some(chunk.id.clone()),
+        Source: Chunk.Source.clone(),
+        Range: Chunk.Range.clone(),
+        ChunkId: Some(Chunk.Id.clone()),
     }
 }
-pub fn uncertain() -> Fault {
-    Fault::new(
-        "memory.queryUncertain",
+pub fn Uncertain() -> Fault {
+    Fault::New(
+        "Memory.QueryUncertain",
         "A model call has no durable response; submit a new operation to sample again",
     )
 }
 
 /// Rerank a bounded fused prefix. Raw relevance scores never mix with RRF scores.
-pub fn rerank(
-    mut candidates: Vec<FusedCandidate>,
-    output: &serde_json::Value,
+pub fn Rerank(
+    mut Candidates: Vec<FusedCandidate>,
+    Output: &serde_json::Value,
 ) -> Result<Vec<FusedCandidate>> {
-    let rankings = output["rankings"]
+    let Rankings = Output["Rankings"]
         .as_array()
-        .filter(|items| items.len() == candidates.len())
+        .filter(|Items| Items.len() == Candidates.len())
         .ok_or_else(|| {
-            invalid("Ranking output must cover the entire requested candidate prefix")
+            Invalid("Ranking output must cover the entire requested candidate prefix")
         })?;
-    let mut seen = std::collections::BTreeSet::new();
-    for row in rankings {
-        let index = row["index"]
+    let mut Seen = std::collections::BTreeSet::new();
+    for Row in Rankings {
+        let Index = Row["Index"]
             .as_u64()
-            .filter(|index| *index < candidates.len() as u64)
-            .ok_or_else(|| invalid("Invalid ranking index"))? as usize;
-        let score = row["score"]
+            .filter(|Index| *Index < Candidates.len() as u64)
+            .ok_or_else(|| Invalid("Invalid ranking index"))? as usize;
+        let Score = Row["Score"]
             .as_f64()
-            .filter(|score| score.is_finite())
-            .ok_or_else(|| invalid("Invalid ranking score"))?;
-        if !seen.insert(index) {
-            return Err(invalid("Duplicate ranking index"));
+            .filter(|Score| Score.is_finite())
+            .ok_or_else(|| Invalid("Invalid ranking score"))?;
+        if !Seen.insert(Index) {
+            return Err(Invalid("Duplicate ranking index"));
         }
-        let fusionScore = candidates[index].score;
-        candidates[index]
-            .stageScores
-            .insert("fusion".into(), fusionScore);
-        candidates[index].stageScores.insert("rerank".into(), score);
-        candidates[index].score = score;
+        let FusionScore = Candidates[Index].Score;
+        Candidates[Index]
+            .StageScores
+            .insert("Fusion".into(), FusionScore);
+        Candidates[Index].StageScores.insert("Rerank".into(), Score);
+        Candidates[Index].Score = Score;
     }
-    candidates.sort_by(|left, right| {
-        right
-            .score
-            .total_cmp(&left.score)
-            .then_with(|| left.chunk.id.cmp(&right.chunk.id))
+    Candidates.sort_by(|Left, Right| {
+        Right
+            .Score
+            .total_cmp(&Left.Score)
+            .then_with(|| Left.Chunk.Id.cmp(&Right.Chunk.Id))
     });
-    for (index, candidate) in candidates.iter_mut().enumerate() {
-        candidate.ranks.insert("rerank".into(), index as u64 + 1);
+    for (Index, Candidate) in Candidates.iter_mut().enumerate() {
+        Candidate.Ranks.insert("Rerank".into(), Index as u64 + 1);
     }
-    Ok(candidates)
+    Ok(Candidates)
 }

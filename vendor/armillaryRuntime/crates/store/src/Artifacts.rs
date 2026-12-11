@@ -2,7 +2,7 @@
 use super::*;
 
 /// One artifact, as published and as read back.
-const ARTIFACT_BYTES: usize = ArmillaryProtocol::LimitArtifactBytes as usize;
+const ArtifactBytes: usize = ArmillaryProtocol::LimitArtifactBytes as usize;
 
 #[derive(Clone, Copy)]
 enum Reuse {
@@ -13,641 +13,641 @@ enum Reuse {
 
 /// The column of the artifacts table that names an owner of this kind, and
 /// the table the owner is recorded in.
-fn ownerColumns(owner: &ArtifactOwner) -> Result<(&'static str, &'static str)> {
-    match owner.kind.as_str() {
-        "session" => Ok(("sessionId", "sessions")),
-        "call" => Ok(("callId", "modelCalls")),
-        _ => Err(Fault::new("artifact.owner", "Unknown artifact owner kind")),
+fn OwnerColumns(Owner: &ArtifactOwner) -> Result<(&'static str, &'static str)> {
+    match Owner.Kind.as_str() {
+        "Session" => Ok(("SessionId", "Sessions")),
+        "Call" => Ok(("CallId", "ModelCalls")),
+        _ => Err(Fault::New("Artifact.Owner", "Unknown artifact owner kind")),
     }
 }
-fn missingOwner(owner: &ArtifactOwner) -> Fault {
-    match owner.kind.as_str() {
-        "call" => Fault::new("call.notFound", "Model call does not exist"),
-        _ => Fault::new("session.notFound", "Session does not exist"),
+fn MissingOwner(Owner: &ArtifactOwner) -> Fault {
+    match Owner.Kind.as_str() {
+        "Call" => Fault::New("Call.NotFound", "Model call does not exist"),
+        _ => Fault::New("Session.NotFound", "Session does not exist"),
     }
 }
 
 impl Store {
-    pub async fn sessionMedia(
+    pub async fn SessionMedia(
         &self,
-        session: &str,
-        before: Option<i64>,
+        Session: &str,
+        Before: Option<i64>,
     ) -> Result<MediaArtifactPage> {
-        const PAGE: usize = 32;
-        let rows = sqlx::query(
+        const Page: usize = 32;
+        let Rows = sqlx::query(
             "SELECT rowid AS RowId,Body FROM Artifacts WHERE SessionId=?
              AND (? IS NULL OR rowid < ?)
-             AND json_extract(Body, '$.metadata.kind') IN ('imageAttachment','audioAttachment','mediaResult')
+             AND json_extract(Body, '$.Metadata.Kind') IN ('ImageAttachment','AudioAttachment','MediaResult')
              ORDER BY rowid DESC LIMIT ?",
         )
-        .bind(session)
-        .bind(before)
-        .bind(before)
-        .bind(PAGE as i64 + 1)
-        .fetch_all(&self.pool)
+        .bind(Session)
+        .bind(Before)
+        .bind(Before)
+        .bind(Page as i64 + 1)
+        .fetch_all(&self.Pool)
         .await
-        .map_err(database)?;
-        let items = rows
+        .map_err(Database)?;
+        let Items = Rows
             .iter()
-            .take(PAGE)
-            .map(|row| decode(row.get("Body")))
+            .take(Page)
+            .map(|Row| Decode(Row.get("Body")))
             .collect::<Result<_>>()?;
-        let nextBefore =
-            (rows.len() > PAGE).then(|| rows[PAGE - 1].get::<i64, _>("RowId").to_string());
-        Ok(MediaArtifactPage { items, nextBefore })
+        let NextBefore =
+            (Rows.len() > Page).then(|| Rows[Page - 1].get::<i64, _>("RowId").to_string());
+        Ok(MediaArtifactPage { Items, NextBefore })
     }
 
-    pub async fn publishArtifact(
+    pub async fn PublishArtifact(
         &self,
-        session: &str,
-        bytes: &[u8],
-        mediaType: &str,
-        metadata: Value,
+        Session: &str,
+        Bytes: &[u8],
+        MediaType: &str,
+        Metadata: Value,
     ) -> Result<ArtifactRef> {
-        self.publishOwned(
-            &ArmillaryCore::sessionArtifacts(session),
-            bytes,
-            mediaType,
-            metadata,
+        self.PublishOwned(
+            &ArmillaryCore::SessionArtifacts(Session),
+            Bytes,
+            MediaType,
+            Metadata,
         )
         .await
     }
     /// Reuse the reference of an identical document already published in this Session.
-    pub async fn publishArtifactOnce(
+    pub async fn PublishArtifactOnce(
         &self,
-        session: &str,
-        bytes: &[u8],
-        mediaType: &str,
-        metadata: Value,
+        Session: &str,
+        Bytes: &[u8],
+        MediaType: &str,
+        Metadata: Value,
     ) -> Result<ArtifactRef> {
-        self.publish(
-            &ArmillaryCore::sessionArtifacts(session),
-            bytes,
-            mediaType,
-            metadata,
+        self.Publish(
+            &ArmillaryCore::SessionArtifacts(Session),
+            Bytes,
+            MediaType,
+            Metadata,
             Reuse::Content,
         )
         .await
     }
     /// Reimporting identical bytes with matching upload provenance reuses its receipt.
-    pub async fn publishAttachment(
+    pub async fn PublishAttachment(
         &self,
-        session: &str,
-        bytes: &[u8],
-        mediaType: &str,
-        metadata: Value,
+        Session: &str,
+        Bytes: &[u8],
+        MediaType: &str,
+        Metadata: Value,
     ) -> Result<ArtifactRef> {
-        self.publish(
-            &ArmillaryCore::sessionArtifacts(session),
-            bytes,
-            mediaType,
-            metadata,
+        self.Publish(
+            &ArmillaryCore::SessionArtifacts(Session),
+            Bytes,
+            MediaType,
+            Metadata,
             Reuse::Metadata,
         )
         .await
     }
-    pub(crate) async fn publishOwned(
+    pub(crate) async fn PublishOwned(
         &self,
-        owner: &ArtifactOwner,
-        bytes: &[u8],
-        mediaType: &str,
-        metadata: Value,
+        Owner: &ArtifactOwner,
+        Bytes: &[u8],
+        MediaType: &str,
+        Metadata: Value,
     ) -> Result<ArtifactRef> {
-        self.publish(owner, bytes, mediaType, metadata, Reuse::Never)
+        self.Publish(Owner, Bytes, MediaType, Metadata, Reuse::Never)
             .await
     }
-    async fn publish(
+    async fn Publish(
         &self,
-        owner: &ArtifactOwner,
-        bytes: &[u8],
-        mediaType: &str,
-        metadata: Value,
-        reuse: Reuse,
+        Owner: &ArtifactOwner,
+        Bytes: &[u8],
+        MediaType: &str,
+        Metadata: Value,
+        Reuse: Reuse,
     ) -> Result<ArtifactRef> {
-        let (column, parent) = ownerColumns(owner)?;
-        if bytes.len() > ARTIFACT_BYTES {
-            return Err(Fault::new(
-                "artifact.limit",
+        let (Column, Parent) = OwnerColumns(Owner)?;
+        if Bytes.len() > ArtifactBytes {
+            return Err(Fault::New(
+                "Artifact.Limit",
                 format!(
                     "Artifact exceeds the {} publication limit",
-                    ArmillaryCore::Limits::byteSize(ARTIFACT_BYTES)
+                    ArmillaryCore::Limits::ByteSize(ArtifactBytes)
                 ),
             ));
         }
-        let owned: bool =
-            sqlx::query_scalar(&format!("SELECT EXISTS(SELECT 1 FROM {parent} WHERE Id=?)"))
-                .bind(&owner.id)
-                .fetch_one(&self.pool)
+        let Owned: bool =
+            sqlx::query_scalar(&format!("SELECT EXISTS(SELECT 1 FROM {Parent} WHERE Id=?)"))
+                .bind(&Owner.Id)
+                .fetch_one(&self.Pool)
                 .await
-                .map_err(database)?;
-        if !owned {
-            return Err(missingOwner(owner));
+                .map_err(Database)?;
+        if !Owned {
+            return Err(MissingOwner(Owner));
         }
         // Content becomes durable under its digest before any row names it, and
         // no database writer waits on that I/O. Until the row commits the file
         // is an orphan, so the `collect_orphans` grace period must exceed the
         // time a publication can wait for the write lock.
-        let dataDir = self.dataDir.clone();
-        let content = bytes.to_vec();
-        let hash = tokio::task::spawn_blocking(move || -> std::io::Result<String> {
+        let DataDir = self.DataDir.clone();
+        let Content = Bytes.to_vec();
+        let Hash = tokio::task::spawn_blocking(move || -> std::io::Result<String> {
             use std::io::Write;
-            let hash = digest(&content);
-            let mut file = tempfile::NamedTempFile::new_in(dataDir.join("staging"))?;
-            file.write_all(&content)?;
-            file.as_file().sync_all()?;
-            file.persist(dataDir.join("artifacts").join(&hash))
-                .map_err(|error| error.error)?;
-            std::fs::File::open(dataDir.join("artifacts"))?.sync_all()?;
-            Ok(hash)
+            let Hash = Digest(&Content);
+            let mut File = tempfile::NamedTempFile::new_in(DataDir.join("staging"))?;
+            File.write_all(&Content)?;
+            File.as_file().sync_all()?;
+            File.persist(DataDir.join("artifacts").join(&Hash))
+                .map_err(|Error| Error.error)?;
+            std::fs::File::open(DataDir.join("artifacts"))?.sync_all()?;
+            Ok(Hash)
         })
         .await
-        .map_err(database)?
-        .map_err(database)?;
-        let reference = ArtifactRef {
-            id: id(),
-            owner: owner.clone(),
-            sha256: hash.clone(),
-            size: bytes.len().to_string(),
-            mediaType: mediaType.into(),
-            metadata,
+        .map_err(Database)?
+        .map_err(Database)?;
+        let Reference = ArtifactRef {
+            Id: Id(),
+            Owner: Owner.clone(),
+            Sha256: Hash.clone(),
+            Size: Bytes.len().to_string(),
+            MediaType: MediaType.into(),
+            Metadata,
         };
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        if !matches!(reuse, Reuse::Never)
-            && let Some(encoded) = sqlx::query_scalar::<_, String>(&format!(
-                "SELECT Body FROM Artifacts WHERE {column}=? AND Sha256=?
-             AND json_extract(Body,'$.mediaType')=?
-             AND (? OR json_extract(Body,'$.metadata')=json(?)) ORDER BY Id LIMIT 1"
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        if !matches!(Reuse, Reuse::Never)
+            && let Some(Encoded) = sqlx::query_scalar::<_, String>(&format!(
+                "SELECT Body FROM Artifacts WHERE {Column}=? AND Sha256=?
+             AND json_extract(Body,'$.MediaType')=?
+             AND (? OR json_extract(Body,'$.Metadata')=json(?)) ORDER BY Id LIMIT 1"
             ))
-            .bind(&owner.id)
-            .bind(&hash)
-            .bind(mediaType)
-            .bind(matches!(reuse, Reuse::Content))
-            .bind(encode(&reference.metadata)?)
-            .fetch_optional(&mut **transaction)
+            .bind(&Owner.Id)
+            .bind(&Hash)
+            .bind(MediaType)
+            .bind(matches!(Reuse, Reuse::Content))
+            .bind(Encode(&Reference.Metadata)?)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?
+            .map_err(Database)?
         {
-            let reference = decode(&encoded)?;
-            transaction.commit().await.map_err(database)?;
-            return Ok(reference);
+            let Reference = Decode(&Encoded)?;
+            Transaction.Commit().await.map_err(Database)?;
+            return Ok(Reference);
         }
         sqlx::query(&format!(
-            "INSERT INTO Artifacts(Id,{column},Sha256,Size,Body) VALUES(?,?,?,?,?)"
+            "INSERT INTO Artifacts(Id,{Column},Sha256,Size,Body) VALUES(?,?,?,?,?)"
         ))
-        .bind(&reference.id)
-        .bind(&owner.id)
-        .bind(hash)
-        .bind(bytes.len() as i64)
-        .bind(encode(&reference)?)
-        .execute(&mut **transaction)
+        .bind(&Reference.Id)
+        .bind(&Owner.Id)
+        .bind(Hash)
+        .bind(Bytes.len() as i64)
+        .bind(Encode(&Reference)?)
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(reference)
+        .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Reference)
     }
     /// Stored identity of an artifact owned by `session` whose content file
     /// exists with the recorded size. The content itself is not read, so a
     /// same-sized corruption is found only when the artifact is read.
-    pub(crate) async fn storedArtifact<'e>(
+    pub(crate) async fn StoredArtifact<'e>(
         &self,
-        executor: impl sqlx::Executor<'e, Database = Sqlite>,
-        session: &str,
-        key: &str,
+        Executor: impl sqlx::Executor<'e, Database = Sqlite>,
+        Session: &str,
+        Key: &str,
     ) -> Result<ArtifactRef> {
         Ok(self
-            .openStored(executor, &ArmillaryCore::sessionArtifacts(session), key)
+            .OpenStored(Executor, &ArmillaryCore::SessionArtifacts(Session), Key)
             .await?
             .0)
     }
     /// The stored identity of an artifact owned by `session` and its content
     /// file, opened for reading. The size is checked on the opened file; the
     /// content is not read, so the reader verifies the digest as it consumes it.
-    pub async fn openArtifact(
+    pub async fn OpenArtifact(
         &self,
-        session: &str,
-        key: &str,
+        Session: &str,
+        Key: &str,
     ) -> Result<(ArtifactRef, tokio::fs::File)> {
-        self.openStored(&self.pool, &ArmillaryCore::sessionArtifacts(session), key)
+        self.OpenStored(&self.Pool, &ArmillaryCore::SessionArtifacts(Session), Key)
             .await
     }
-    pub(crate) async fn openStored<'e>(
+    pub(crate) async fn OpenStored<'e>(
         &self,
-        executor: impl sqlx::Executor<'e, Database = Sqlite>,
-        owner: &ArtifactOwner,
-        key: &str,
+        Executor: impl sqlx::Executor<'e, Database = Sqlite>,
+        Owner: &ArtifactOwner,
+        Key: &str,
     ) -> Result<(ArtifactRef, tokio::fs::File)> {
-        let reference = artifactReference(executor, owner, key).await?;
-        let missing = |_| Fault::new("artifact.missing", "Artifact content is missing");
-        let file = tokio::fs::File::open(self.dataDir.join("artifacts").join(&reference.sha256))
+        let Reference = ArtifactReference(Executor, Owner, Key).await?;
+        let Missing = |_| Fault::New("Artifact.Missing", "Artifact content is missing");
+        let File = tokio::fs::File::open(self.DataDir.join("artifacts").join(&Reference.Sha256))
             .await
-            .map_err(missing)?;
-        let stored = file.metadata().await.map_err(missing)?;
-        if !stored.is_file() || stored.len().to_string() != reference.size {
-            return Err(Fault::new(
-                "artifact.corrupt",
+            .map_err(Missing)?;
+        let Stored = File.metadata().await.map_err(Missing)?;
+        if !Stored.is_file() || Stored.len().to_string() != Reference.Size {
+            return Err(Fault::New(
+                "Artifact.Corrupt",
                 "Artifact checksum or size is invalid",
             ));
         }
-        Ok((reference, file))
+        Ok((Reference, File))
     }
-    pub async fn artifact(&self, session: &str, key: &str) -> Result<(ArtifactRef, Vec<u8>)> {
-        self.artifactBounded(
-            &ArmillaryCore::sessionArtifacts(session),
-            key,
-            ARTIFACT_BYTES,
+    pub async fn Artifact(&self, Session: &str, Key: &str) -> Result<(ArtifactRef, Vec<u8>)> {
+        self.ArtifactBounded(
+            &ArmillaryCore::SessionArtifacts(Session),
+            Key,
+            ArtifactBytes,
         )
         .await
     }
-    pub(crate) async fn artifactBounded(
+    pub(crate) async fn ArtifactBounded(
         &self,
-        owner: &ArtifactOwner,
-        key: &str,
-        limit: usize,
+        Owner: &ArtifactOwner,
+        Key: &str,
+        Limit: usize,
     ) -> Result<(ArtifactRef, Vec<u8>)> {
-        let limit = limit.min(ARTIFACT_BYTES);
-        let reference = artifactReference(&self.pool, owner, key).await?;
-        if !reference
-            .size
+        let Limit = Limit.min(ArtifactBytes);
+        let Reference = ArtifactReference(&self.Pool, Owner, Key).await?;
+        if !Reference
+            .Size
             .parse::<usize>()
-            .is_ok_and(|size| size <= limit)
+            .is_ok_and(|Size| Size <= Limit)
         {
-            return Err(Fault::new(
-                "artifact.reference",
+            return Err(Fault::New(
+                "Artifact.Reference",
                 "Stored artifact identity or size is invalid",
             ));
         }
         use tokio::io::AsyncReadExt;
-        let mut file =
-            tokio::fs::File::open(self.dataDir.join("artifacts").join(&reference.sha256))
+        let mut File =
+            tokio::fs::File::open(self.DataDir.join("artifacts").join(&Reference.Sha256))
                 .await
-                .map_err(|_| Fault::new("artifact.missing", "Artifact content is missing"))?
-                .take(limit as u64 + 1);
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)
+                .map_err(|_| Fault::New("Artifact.Missing", "Artifact content is missing"))?
+                .take(Limit as u64 + 1);
+        let mut Bytes = Vec::new();
+        File.read_to_end(&mut Bytes)
             .await
-            .map_err(|_| Fault::new("artifact.missing", "Artifact content could not be read"))?;
-        if bytes.len() > limit {
-            return Err(Fault::new(
-                "artifact.limit",
+            .map_err(|_| Fault::New("Artifact.Missing", "Artifact content could not be read"))?;
+        if Bytes.len() > Limit {
+            return Err(Fault::New(
+                "Artifact.Limit",
                 "Artifact content exceeds the read limit",
             ));
         }
-        if digest(&bytes) != reference.sha256 || bytes.len().to_string() != reference.size {
-            return Err(Fault::new(
-                "artifact.corrupt",
+        if Digest(&Bytes) != Reference.Sha256 || Bytes.len().to_string() != Reference.Size {
+            return Err(Fault::New(
+                "Artifact.Corrupt",
                 "Artifact checksum or size is invalid",
             ));
         }
-        Ok((reference, bytes))
+        Ok((Reference, Bytes))
     }
-    pub async fn collectOrphans(&self, grace: Duration) -> Result<usize> {
-        let _guard = self.write.lock().await;
-        let hashes: Vec<String> = sqlx::query_scalar("SELECT DISTINCT Sha256 FROM Artifacts")
-            .fetch_all(&self.pool)
+    pub async fn CollectOrphans(&self, Grace: Duration) -> Result<usize> {
+        let _Guard = self.Write.Lock().await;
+        let Hashes: Vec<String> = sqlx::query_scalar("SELECT DISTINCT Sha256 FROM Artifacts")
+            .fetch_all(&self.Pool)
             .await
-            .map_err(database)?;
-        let mut count = 0;
-        for directory in ["staging", "artifacts"] {
-            let mut entries = tokio::fs::read_dir(self.dataDir.join(directory))
+            .map_err(Database)?;
+        let mut Count = 0;
+        for Directory in ["staging", "artifacts"] {
+            let mut Entries = tokio::fs::read_dir(self.DataDir.join(Directory))
                 .await
-                .map_err(database)?;
-            while let Some(entry) = entries.next_entry().await.map_err(database)? {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if directory == "artifacts" && hashes.contains(&name) {
+                .map_err(Database)?;
+            while let Some(Entry) = Entries.next_entry().await.map_err(Database)? {
+                let Name = Entry.file_name().to_string_lossy().into_owned();
+                if Directory == "artifacts" && Hashes.contains(&Name) {
                     continue;
                 }
-                let meta = entry.metadata().await.map_err(database)?;
-                if meta.is_file()
+                let Meta = Entry.metadata().await.map_err(Database)?;
+                if Meta.is_file()
                     // A modification time in the future has no age yet: the file is kept.
-                    && meta.modified().map_err(database)?.elapsed().unwrap_or_default() >= grace
+                    && Meta.modified().map_err(Database)?.elapsed().unwrap_or_default() >= Grace
                 {
-                    tokio::fs::remove_file(entry.path())
+                    tokio::fs::remove_file(Entry.path())
                         .await
-                        .map_err(database)?;
-                    count += 1;
+                        .map_err(Database)?;
+                    Count += 1;
                 }
             }
         }
-        Ok(count)
+        Ok(Count)
     }
-    pub async fn backup(&self, destination: &Path) -> Result<()> {
-        if destination.exists() {
-            return Err(Fault::new(
-                "backup.exists",
+    pub async fn Backup(&self, Destination: &Path) -> Result<()> {
+        if Destination.exists() {
+            return Err(Fault::New(
+                "Backup.Exists",
                 "Backup destination must not exist",
             ));
         }
-        tokio::fs::create_dir_all(destination.join("artifacts"))
+        tokio::fs::create_dir_all(Destination.join("artifacts"))
             .await
-            .map_err(database)?;
-        let target = destination.join("armillarium.sqlite3");
+            .map_err(Database)?;
+        let Target = Destination.join("armillarium.sqlite3");
         // Writers are excluded only while the database copy and the artifact
         // list are taken, so both describe one state. Artifact rows and the
         // content they name are never removed, so copying needs no lock.
-        let rows = {
-            let _guard = self.write.lock().await;
+        let Rows = {
+            let _Guard = self.Write.Lock().await;
             sqlx::query("VACUUM INTO ?")
-                .bind(target.to_string_lossy().as_ref())
-                .execute(&self.pool)
+                .bind(Target.to_string_lossy().as_ref())
+                .execute(&self.Pool)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
             sqlx::query("SELECT SessionId,CallId,Id FROM Artifacts")
-                .fetch_all(&self.pool)
+                .fetch_all(&self.Pool)
                 .await
-                .map_err(database)?
+                .map_err(Database)?
         };
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            tokio::fs::set_permissions(destination, std::fs::Permissions::from_mode(0o700))
+            tokio::fs::set_permissions(Destination, std::fs::Permissions::from_mode(0o700))
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         }
-        let mut artifacts = BTreeMap::new();
-        for row in rows {
-            let (reference, bytes) = self
-                .artifactBounded(&rowOwner(&row), row.get("Id"), ARTIFACT_BYTES)
+        let mut Artifacts = BTreeMap::new();
+        for Row in Rows {
+            let (Reference, Bytes) = self
+                .ArtifactBounded(&RowOwner(&Row), Row.get("Id"), ArtifactBytes)
                 .await?;
-            artifacts.insert(reference.sha256.clone(), reference.size.clone());
-            tokio::fs::write(destination.join("artifacts").join(reference.sha256), bytes)
+            Artifacts.insert(Reference.Sha256.clone(), Reference.Size.clone());
+            tokio::fs::write(Destination.join("artifacts").join(Reference.Sha256), Bytes)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         }
-        let hostId = match tokio::fs::read_to_string(self.dataDir.join("host-id")).await {
-            Ok(value) => {
-                uuid::Uuid::parse_str(value.trim())
-                    .map_err(|_| Fault::new("backup.identity", "Host identity is invalid"))?;
-                Some(value.trim().to_owned())
+        let HostId = match tokio::fs::read_to_string(self.DataDir.join("host-id")).await {
+            Ok(Value) => {
+                uuid::Uuid::parse_str(Value.trim())
+                    .map_err(|_| Fault::New("Backup.Identity", "Host identity is invalid"))?;
+                Some(Value.trim().to_owned())
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(database(error)),
+            Err(Error) if Error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(Error) => return Err(Database(Error)),
         };
         tokio::fs::write(
-            destination.join("backup.json"),
-            encode(&json!({"schemaVersion":SCHEMA_VERSION,"protocolVersion":"1.0","complete":true,"databaseSha256":digest(&tokio::fs::read(&target).await.map_err(database)?),"artifacts":artifacts,"hostId":hostId,"derivedMemoryIndexes":"rebuildFromStagedSources"}))?,
+            Destination.join("backup.json"),
+            Encode(&json!({"SchemaVersion":SchemaVersion,"ProtocolVersion":"1.0","Complete":true,"DatabaseSha256":Digest(&tokio::fs::read(&Target).await.map_err(Database)?),"Artifacts":Artifacts,"HostId":HostId,"DerivedMemoryIndexes":"rebuildFromStagedSources"}))?,
         )
         .await
-        .map_err(database)?;
+        .map_err(Database)?;
         Ok(())
     }
 }
 impl Store {
-    pub async fn restore(backup: &Path, destination: &Path) -> Result<()> {
-        if destination.exists() {
-            return Err(Fault::new(
-                "backup.exists",
+    pub async fn Restore(Backup: &Path, Destination: &Path) -> Result<()> {
+        if Destination.exists() {
+            return Err(Fault::New(
+                "Backup.Exists",
                 "Restore destination must not exist",
             ));
         }
-        let manifest: Value = decode(
-            &tokio::fs::read_to_string(backup.join("backup.json"))
+        let Manifest: Value = Decode(
+            &tokio::fs::read_to_string(Backup.join("backup.json"))
                 .await
                 .map_err(|_| {
-                    Fault::new("backup.incomplete", "Backup has no completion manifest")
+                    Fault::New("Backup.Incomplete", "Backup has no completion manifest")
                 })?,
         )?;
-        if manifest["complete"] != true
-            || !matches!(manifest["schemaVersion"].as_u64(), Some(1..=SCHEMA_VERSION))
+        if Manifest["Complete"] != true
+            || !matches!(Manifest["SchemaVersion"].as_u64(), Some(crate::OldestSchema..=SchemaVersion))
         {
-            return Err(Fault::new(
-                "backup.incompatible",
+            return Err(Fault::New(
+                "Backup.Incompatible",
                 "Backup is incomplete or has an unsupported schema",
             ));
         }
-        let databaseBytes = tokio::fs::read(backup.join("armillarium.sqlite3"))
+        let DatabaseBytes = tokio::fs::read(Backup.join("armillarium.sqlite3"))
             .await
-            .map_err(database)?;
-        if Some(digest(&databaseBytes).as_str()) != manifest["databaseSha256"].as_str() {
-            return Err(Fault::new(
-                "backup.corrupt",
+            .map_err(Database)?;
+        if Some(Digest(&DatabaseBytes).as_str()) != Manifest["DatabaseSha256"].as_str() {
+            return Err(Fault::New(
+                "Backup.Corrupt",
                 "Backup database checksum mismatch",
             ));
         }
-        let backupPool = SqlitePoolOptions::new()
+        let BackupPool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(
                 SqliteConnectOptions::new()
-                    .filename(backup.join("armillarium.sqlite3"))
+                    .filename(Backup.join("armillarium.sqlite3"))
                     .read_only(true),
             )
             .await
-            .map_err(database)?;
-        let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
-            .fetch_one(&backupPool)
+            .map_err(Database)?;
+        let Schema: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&BackupPool)
             .await
-            .map_err(database)?;
-        backupPool.close().await;
-        if Some(schema as u64) != manifest["schemaVersion"].as_u64() {
-            return Err(Fault::new(
-                "backup.corrupt",
+            .map_err(Database)?;
+        BackupPool.close().await;
+        if Some(Schema as u64) != Manifest["SchemaVersion"].as_u64() {
+            return Err(Fault::New(
+                "Backup.Corrupt",
                 "Database schema disagrees with backup manifest",
             ));
         }
-        let artifacts = manifest["artifacts"]
+        let Artifacts = Manifest["Artifacts"]
             .as_object()
-            .ok_or_else(|| Fault::new("backup.corrupt", "Backup artifact manifest is missing"))?;
-        let parent = destination.parent().ok_or_else(|| {
-            Fault::new(
-                "backup.destination",
+            .ok_or_else(|| Fault::New("Backup.Corrupt", "Backup artifact manifest is missing"))?;
+        let Parent = Destination.parent().ok_or_else(|| {
+            Fault::New(
+                "Backup.Destination",
                 "Restore destination needs a parent directory",
             )
         })?;
-        tokio::fs::create_dir_all(parent).await.map_err(database)?;
-        let staging = tempfile::tempdir_in(parent).map_err(database)?;
-        tokio::fs::create_dir(staging.path().join("artifacts"))
+        tokio::fs::create_dir_all(Parent).await.map_err(Database)?;
+        let Staging = tempfile::tempdir_in(Parent).map_err(Database)?;
+        tokio::fs::create_dir(Staging.path().join("artifacts"))
             .await
-            .map_err(database)?;
-        tokio::fs::write(staging.path().join("armillarium.sqlite3"), databaseBytes)
+            .map_err(Database)?;
+        tokio::fs::write(Staging.path().join("armillarium.sqlite3"), DatabaseBytes)
             .await
-            .map_err(database)?;
-        if let Some(hostId) = manifest.get("hostId").filter(|value| !value.is_null()) {
-            let hostId = hostId.as_str().ok_or_else(|| {
-                Fault::new("backup.corrupt", "Backup Host identity must be a UUID")
+            .map_err(Database)?;
+        if let Some(HostId) = Manifest.get("HostId").filter(|Value| !Value.is_null()) {
+            let HostId = HostId.as_str().ok_or_else(|| {
+                Fault::New("Backup.Corrupt", "Backup Host identity must be a UUID")
             })?;
-            uuid::Uuid::parse_str(hostId)
-                .map_err(|_| Fault::new("backup.corrupt", "Backup Host identity is invalid"))?;
-            let path = staging.path().join("host-id");
-            tokio::fs::write(&path, hostId).await.map_err(database)?;
+            uuid::Uuid::parse_str(HostId)
+                .map_err(|_| Fault::New("Backup.Corrupt", "Backup Host identity is invalid"))?;
+            let Path = Staging.path().join("host-id");
+            tokio::fs::write(&Path, HostId).await.map_err(Database)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                tokio::fs::set_permissions(Path, std::fs::Permissions::from_mode(0o600))
                     .await
-                    .map_err(database)?;
+                    .map_err(Database)?;
             }
         }
-        for (hash, size) in artifacts {
-            if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                return Err(Fault::new("backup.corrupt", "Invalid artifact digest"));
+        for (Hash, Size) in Artifacts {
+            if Hash.len() != 64 || !Hash.bytes().all(|Byte| Byte.is_ascii_hexdigit()) {
+                return Err(Fault::New("Backup.Corrupt", "Invalid artifact digest"));
             }
-            let bytes = tokio::fs::read(backup.join("artifacts").join(hash))
+            let Bytes = tokio::fs::read(Backup.join("artifacts").join(Hash))
                 .await
-                .map_err(|_| Fault::new("artifact.missing", "Backup artifact is missing"))?;
-            if digest(&bytes) != *hash || Some(bytes.len().to_string().as_str()) != size.as_str() {
-                return Err(Fault::new(
-                    "artifact.corrupt",
+                .map_err(|_| Fault::New("Artifact.Missing", "Backup artifact is missing"))?;
+            if Digest(&Bytes) != *Hash || Some(Bytes.len().to_string().as_str()) != Size.as_str() {
+                return Err(Fault::New(
+                    "Artifact.Corrupt",
                     "Backup artifact checksum or size mismatch",
                 ));
             }
-            tokio::fs::write(staging.path().join("artifacts").join(hash), bytes)
+            tokio::fs::write(Staging.path().join("artifacts").join(Hash), Bytes)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         }
-        let restored = Self::open(staging.path()).await?;
-        let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
-            .fetch_one(&restored.pool)
+        let Restored = Self::Open(Staging.path()).await?;
+        let Integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&Restored.Pool)
             .await
-            .map_err(database)?;
-        if integrity != "ok" {
-            return Err(Fault::new(
-                "backup.corrupt",
+            .map_err(Database)?;
+        if Integrity != "Ok" {
+            return Err(Fault::New(
+                "Backup.Corrupt",
                 "Restored database failed integrity check",
             ));
         }
-        let violations = sqlx::query("PRAGMA foreign_key_check")
-            .fetch_all(&restored.pool)
+        let Violations = sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&Restored.Pool)
             .await
-            .map_err(database)?;
-        if !violations.is_empty() {
-            return Err(Fault::new(
-                "backup.corrupt",
+            .map_err(Database)?;
+        if !Violations.is_empty() {
+            return Err(Fault::New(
+                "Backup.Corrupt",
                 "Restored database has broken references",
             ));
         }
-        let rows = sqlx::query("SELECT Id,SessionId,CallId FROM Artifacts")
-            .fetch_all(&restored.pool)
+        let Rows = sqlx::query("SELECT Id,SessionId,CallId FROM Artifacts")
+            .fetch_all(&Restored.Pool)
             .await
-            .map_err(database)?;
-        for row in rows {
-            restored
-                .artifactBounded(&rowOwner(&row), row.get("Id"), ARTIFACT_BYTES)
+            .map_err(Database)?;
+        for Row in Rows {
+            Restored
+                .ArtifactBounded(&RowOwner(&Row), Row.get("Id"), ArtifactBytes)
                 .await?;
         }
-        restored.validateNativeHistory().await?;
+        Restored.ValidateNativeHistory().await?;
         // Backups contain authoritative originals and staged vectors, not Lance
         // files. Explicit restore queues reconstruction and removes stale ready
         // pointers before a Host can observe a nonexistent derived index.
-        restored.restoreMemoryIndexes().await?;
-        restored.close().await;
-        tokio::fs::rename(staging.path(), destination)
+        Restored.RestoreMemoryIndexes().await?;
+        Restored.Close().await;
+        tokio::fs::rename(Staging.path(), Destination)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
         Ok(())
     }
 }
 /// Stored identity of an artifact owned by `session`, with a digest that is
 /// safe to use as its content file name.
-pub(crate) async fn artifactReference<'e>(
-    executor: impl sqlx::Executor<'e, Database = Sqlite>,
-    owner: &ArtifactOwner,
-    key: &str,
+pub(crate) async fn ArtifactReference<'e>(
+    Executor: impl sqlx::Executor<'e, Database = Sqlite>,
+    Owner: &ArtifactOwner,
+    Key: &str,
 ) -> Result<ArtifactRef> {
-    let (column, _) = ownerColumns(owner)?;
-    let body: Option<String> = sqlx::query_scalar(&format!(
-        "SELECT Body FROM Artifacts WHERE Id=? AND {column}=?"
+    let (Column, _) = OwnerColumns(Owner)?;
+    let Body: Option<String> = sqlx::query_scalar(&format!(
+        "SELECT Body FROM Artifacts WHERE Id=? AND {Column}=?"
     ))
-    .bind(key)
-    .bind(&owner.id)
-    .fetch_optional(executor)
+    .bind(Key)
+    .bind(&Owner.Id)
+    .fetch_optional(Executor)
     .await
-    .map_err(database)?;
-    let reference: ArtifactRef = decode(&body.ok_or_else(|| {
-        Fault::new(
-            "artifact.notFound",
+    .map_err(Database)?;
+    let Reference: ArtifactRef = Decode(&Body.ok_or_else(|| {
+        Fault::New(
+            "Artifact.NotFound",
             "Artifact is absent or belongs to another Session",
         )
     })?)?;
-    if reference.id != key
-        || reference.owner != *owner
-        || reference.sha256.len() != 64
-        || !reference
-            .sha256
+    if Reference.Id != Key
+        || Reference.Owner != *Owner
+        || Reference.Sha256.len() != 64
+        || !Reference
+            .Sha256
             .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
+            .all(|Byte| Byte.is_ascii_hexdigit())
     {
-        return Err(Fault::new(
-            "artifact.reference",
+        return Err(Fault::New(
+            "Artifact.Reference",
             "Stored artifact identity or size is invalid",
         ));
     }
-    Ok(reference)
+    Ok(Reference)
 }
 #[async_trait]
 impl ArmillaryCore::ArtifactPublisher for Store {
-    async fn publish(
+    async fn Publish(
         &self,
-        owner: &ArtifactOwner,
-        bytes: &[u8],
-        mediaType: &str,
-        metadata: Value,
+        Owner: &ArtifactOwner,
+        Bytes: &[u8],
+        MediaType: &str,
+        Metadata: Value,
     ) -> Result<ArtifactRef> {
-        self.publishOwned(owner, bytes, mediaType, metadata).await
+        self.PublishOwned(Owner, Bytes, MediaType, Metadata).await
     }
 }
 
 #[async_trait]
 impl ArmillaryCore::SessionMediaPort for Store {
-    async fn describe(&self, session: &str, id: &str) -> Result<ArtifactRef> {
-        self.openArtifact(session, id)
+    async fn Describe(&self, Session: &str, Id: &str) -> Result<ArtifactRef> {
+        self.OpenArtifact(Session, Id)
             .await
-            .map(|(reference, _)| reference)
+            .map(|(Reference, _)| Reference)
     }
 
-    async fn read(&self, session: &str, id: &str, limit: usize) -> Result<(ArtifactRef, Vec<u8>)> {
-        self.artifactBounded(&ArmillaryCore::sessionArtifacts(session), id, limit)
+    async fn Read(&self, Session: &str, Id: &str, Limit: usize) -> Result<(ArtifactRef, Vec<u8>)> {
+        self.ArtifactBounded(&ArmillaryCore::SessionArtifacts(Session), Id, Limit)
             .await
     }
-    async fn publishMedia(
+    async fn PublishMedia(
         &self,
-        session: &str,
-        bytes: &[u8],
-        mediaType: &str,
-        metadata: Value,
+        Session: &str,
+        Bytes: &[u8],
+        MediaType: &str,
+        Metadata: Value,
     ) -> Result<ArtifactRef> {
-        self.publishAttachment(session, bytes, mediaType, metadata)
+        self.PublishAttachment(Session, Bytes, MediaType, Metadata)
             .await
     }
 }
 
 /// The owner an artifacts row names.
-fn rowOwner(row: &SqliteRow) -> ArtifactOwner {
-    match row.get::<Option<String>, _>("CallId") {
-        Some(call) => ArmillaryCore::callArtifacts(&call),
-        None => ArmillaryCore::sessionArtifacts(row.get("SessionId")),
+fn RowOwner(Row: &SqliteRow) -> ArtifactOwner {
+    match Row.get::<Option<String>, _>("CallId") {
+        Some(Call) => ArmillaryCore::CallArtifacts(&Call),
+        None => ArmillaryCore::SessionArtifacts(Row.get("SessionId")),
     }
 }
 
 /// Media types a message may carry as an attachment.
-pub const ATTACHMENT_MEDIA: &[&str] = &["image/png", "image/jpeg", "application/pdf", "audio/wav"];
+pub const AttachmentMedia: &[&str] = &["image/png", "image/jpeg", "application/pdf", "audio/wav"];
 
 /// Artifact blocks for the attachments of a user message, in order: each must
 /// be an artifact of `session` with a media type a model can be sent.
-pub(crate) async fn attachmentBlocks(
-    transaction: &mut sqlx::Transaction<'_, Sqlite>,
-    session: &str,
-    attachments: Option<&Vec<String>>,
+pub(crate) async fn AttachmentBlocks(
+    Transaction: &mut sqlx::Transaction<'_, Sqlite>,
+    Session: &str,
+    Attachments: Option<&Vec<String>>,
 ) -> Result<Vec<ArmillaryProtocol::ContentBlock>> {
-    let owner = ArtifactOwner {
-        kind: "session".into(),
-        id: session.into(),
+    let Owner = ArtifactOwner {
+        Kind: "Session".into(),
+        Id: Session.into(),
     };
-    let mut blocks = Vec::new();
-    for key in attachments.into_iter().flatten() {
-        let reference = artifactReference(&mut **transaction, &owner, key).await?;
-        if !ATTACHMENT_MEDIA.contains(&reference.mediaType.as_str()) {
-            return Err(Fault::new(
-                "attachment.format",
+    let mut Blocks = Vec::new();
+    for Key in Attachments.into_iter().flatten() {
+        let Reference = ArtifactReference(&mut **Transaction, &Owner, Key).await?;
+        if !AttachmentMedia.contains(&Reference.MediaType.as_str()) {
+            return Err(Fault::New(
+                "Attachment.Format",
                 "Attachment must be a PNG, JPEG, PDF or WAV artifact",
             ));
         }
-        blocks.push(ArmillaryProtocol::ContentBlock {
-            kind: "artifact".into(),
-            text: None,
-            toolCall: None,
-            toolResult: None,
-            artifact: Some(reference),
-            nativeTool: None,
+        Blocks.push(ArmillaryProtocol::ContentBlock {
+            Kind: "Artifact".into(),
+            Text: None,
+            ToolCall: None,
+            ToolResult: None,
+            Artifact: Some(Reference),
+            NativeTool: None,
         });
     }
-    Ok(blocks)
+    Ok(Blocks)
 }

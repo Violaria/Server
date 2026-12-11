@@ -1,7 +1,7 @@
 #[path = "Support/ModelRoutes.rs"]
 mod ModelRoutes;
 use ArmillaryCore::Gateway::{GatewayConfigurationStore, Ledger::GatewayLedger};
-use ArmillaryCore::{Control, Journal, Result, SessionContext, id};
+use ArmillaryCore::{Control, Id, Journal, Result, SessionContext};
 use ArmillaryHost::{Host, HostConfig};
 use ArmillaryProtocol::*;
 use axum::{
@@ -17,77 +17,75 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 /// A 16×16 PNG, as bytes and as the base64 the providers return.
-const PNG: &[u8] = &[
+const Png: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x91, 0x68,
     0x36, 0x00, 0x00, 0x00, 0x16, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x90, 0xb3, 0x39, 0x41,
     0x12, 0x62, 0x18, 0xd5, 0x30, 0xaa, 0x61, 0xf8, 0x6a, 0x00, 0x00, 0x83, 0x05, 0x22, 0x10, 0xf6,
     0x3c, 0x33, 0x29, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
-const PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGOQszlBEmIY1TCqYfhqAACDBSIQ9jwzKQAAAABJRU5ErkJggg==";
+const PngBase64: &str = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGOQszlBEmIY1TCqYfhqAACDBSIQ9jwzKQAAAABJRU5ErkJggg==";
 
 #[derive(Default)]
 struct Backend {
-    requests: Mutex<Vec<Value>>,
+    Requests: Mutex<Vec<Value>>,
 }
 
-async fn generations(
-    State(state): State<Arc<Backend>>,
-    Json(body): Json<Value>,
+async fn Generations(
+    State(Shared): State<Arc<Backend>>,
+    Json(Body): Json<Value>,
 ) -> axum::response::Response {
-    state
-        .requests
+    Shared
+        .Requests
         .lock()
         .await
-        .push(json!({"path":"generations","body":body}));
-    if body["prompt"] == "forbidden" {
+        .push(json!({"Path":"generations","Body":Body}));
+    if Body["Prompt"] == "Forbidden" {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({"error":{"code":"moderation_blocked","message":"Your request was rejected by the safety system.","type":"image_generation_user_error"}})),
+            Json(json!({"Error":{"Code":"moderation_blocked","Message":"Your request was rejected by the safety system.","type":"image_generation_user_error"}})),
         )
             .into_response();
     }
-    let count = body["n"].as_u64().unwrap();
-    let data: Vec<_> = (0..count).map(|_| json!({"b64_json":PNG_BASE64})).collect();
-    Json(json!({"created":1,"data":data,"usage":{
+    let Count = Body["n"].as_u64().unwrap();
+    let Data: Vec<_> = (0..Count).map(|_| json!({"b64_json":PngBase64})).collect();
+    Json(json!({"created":1,"Data":Data,"Usage":{
         "input_tokens":20,"input_tokens_details":{"text_tokens":20,"image_tokens":0},
-        "output_tokens":4160*count,"output_tokens_details":{"image_tokens":4160*count,"text_tokens":0}}}))
+        "output_tokens":4160*Count,"output_tokens_details":{"image_tokens":4160*Count,"text_tokens":0}}}))
     .into_response()
 }
 
-async fn edits(State(state): State<Arc<Backend>>, headers: HeaderMap, body: Bytes) -> Json<Value> {
-    let text = String::from_utf8_lossy(&body);
-    state.requests.lock().await.push(json!({
-        "path":"edits",
-        "multipart":headers["content-type"].to_str().unwrap().starts_with("multipart/form-data"),
-        "images":text.matches("name=\"image[]\"").count(),
-        "png":text.contains("Content-Type: image/png"),
-        "prompt":text.contains("a red door"),
+async fn Edits(State(Shared): State<Arc<Backend>>, Headers: HeaderMap, Body: Bytes) -> Json<Value> {
+    let Text = String::from_utf8_lossy(&Body);
+    Shared.Requests.lock().await.push(json!({
+        "Path":"edits",
+        "multipart":Headers["content-type"].to_str().unwrap().starts_with("multipart/form-data"),
+        "Images":Text.matches("name=\"image[]\"").count(),
+        "png":Text.contains("Content-Type: image/png"),
+        "Prompt":Text.contains("a red door"),
     }));
-    Json(
-        json!({"created":1,"data":[{"b64_json":PNG_BASE64}],"usage":{
+    Json(json!({"created":1,"Data":[{"b64_json":PngBase64}],"Usage":{
         "input_tokens":330,"input_tokens_details":{"text_tokens":30,"image_tokens":300},
-        "output_tokens":1056,"output_tokens_details":{"image_tokens":1056,"text_tokens":0}}}),
-    )
+        "output_tokens":1056,"output_tokens_details":{"image_tokens":1056,"text_tokens":0}}}))
 }
 
-async fn gemini(
-    Path(action): Path<String>,
-    State(state): State<Arc<Backend>>,
-    headers: HeaderMap,
-    Json(body): Json<Value>,
+async fn Gemini(
+    Path(Action): Path<String>,
+    State(Shared): State<Arc<Backend>>,
+    Headers: HeaderMap,
+    Json(Body): Json<Value>,
 ) -> Json<Value> {
-    state
-        .requests
+    Shared
+        .Requests
         .lock()
         .await
-        .push(json!({"path":action,"key":headers.contains_key("x-goog-api-key"),"body":body}));
-    if body["contents"][0]["parts"]
+        .push(json!({"Path":Action,"Key":Headers.contains_key("x-goog-api-key"),"Body":Body}));
+    if Body["contents"][0]["parts"]
         .as_array()
         .unwrap()
         .last()
-        .unwrap()["text"]
-        == "forbidden"
+        .unwrap()["Text"]
+        == "Forbidden"
     {
         return Json(
             json!({"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"},"usageMetadata":{"promptTokenCount":3,"totalTokenCount":3}}),
@@ -96,79 +94,79 @@ async fn gemini(
     Json(json!({
         "candidates":[{"content":{"role":"model","parts":[
             {"text":"Composing the scene.","thought":true},
-            {"inlineData":{"mimeType":"image/png","data":PNG_BASE64}}]},"finishReason":"STOP"}],
+            {"inlineData":{"mimeType":"image/png","data":PngBase64}}]},"finishReason":"STOP"}],
         "usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":1120,"thoughtsTokenCount":40,
             "promptTokensDetails":[{"modality":"TEXT","tokenCount":10}],
             "candidatesTokensDetails":[{"modality":"IMAGE","tokenCount":1120}]}
     }))
 }
 
-fn definition() -> Value {
-    let size = json!({"type":"string","pattern":"^(auto|[1-9][0-9]{2,3}x[1-9][0-9]{2,3})$"});
-    let quality = json!({"enum":["auto","low","medium","high"]});
-    let format = json!({"enum":["png","jpeg"]});
-    let artifact = json!({"type":"string","minLength":1,"maxLength":128});
-    json!({"id":"image.generate","revision":1,"version":"1.0.0","streaming":false,"sideEffect":"none",
-        "inputSchema":{"type":"object","properties":{"prompt":{"type":"string","minLength":1,"maxLength":32000},
-            "size":size,"quality":quality,"count":{"type":"integer","minimum":1,"maximum":4},
-            "references":{"type":"array","items":artifact,"minItems":1,"maxItems":14,"uniqueItems":true},
-            "background":{"enum":["auto","opaque","transparent"]},"format":format},
-            "required":["prompt"],"additionalProperties":false},
-        "parametersSchema":{"type":"object","properties":{"size":size,"quality":quality,"format":format},"required":[],"additionalProperties":false},
-        "outputSchema":{"type":"object","properties":{"images":{"type":"array","items":artifact,"minItems":1,"maxItems":4},
-            "revisedPrompt":{"type":"string","maxLength":32000}},"required":["images"],"additionalProperties":false}})
+fn Definition() -> Value {
+    let Size = json!({"type":"string","pattern":"^(auto|[1-9][0-9]{2,3}x[1-9][0-9]{2,3})$"});
+    let Quality = json!({"enum":["Auto","low","medium","high"]});
+    let Format = json!({"enum":["png","jpeg"]});
+    let Artifact = json!({"type":"string","minLength":1,"maxLength":128});
+    json!({"Id":"Image.Generate","Revision":1,"Version":"1.0.0","Streaming":false,"SideEffect":"None",
+        "InputSchema":{"type":"object","properties":{"Prompt":{"type":"string","minLength":1,"maxLength":32000},
+            "Size":Size,"quality":Quality,"Count":{"type":"integer","minimum":1,"maximum":4},
+            "references":{"type":"array","items":Artifact,"minItems":1,"maxItems":14,"uniqueItems":true},
+            "background":{"enum":["Auto","opaque","transparent"]},"Format":Format},
+            "required":["Prompt"],"additionalProperties":false},
+        "ParametersSchema":{"type":"object","properties":{"Size":Size,"quality":Quality,"Format":Format},"required":[],"additionalProperties":false},
+        "OutputSchema":{"type":"object","properties":{"Images":{"type":"array","items":Artifact,"minItems":1,"maxItems":4},
+            "revisedPrompt":{"type":"string","maxLength":32000}},"required":["Images"],"additionalProperties":false}})
 }
 
 struct Fixture {
-    _dir: tempfile::TempDir,
-    host: Arc<Host>,
-    backend: Arc<Backend>,
-    task: tokio::task::JoinHandle<()>,
+    _Dir: tempfile::TempDir,
+    Host: Arc<Host>,
+    Backend: Arc<Backend>,
+    Task: tokio::task::JoinHandle<()>,
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
-        self.task.abort();
+        self.Task.abort();
     }
 }
 
-fn publish(kind: &str, value: Value) -> GatewayPublishRequest {
-    serde_json::from_value(json!({"operationId":format!("{kind}-{}",value["id"].as_str().unwrap()),"expectedRevision":0,"configuration":{"kind":kind,"value":value}})).unwrap()
+fn Publish(Kind: &str, Value: Value) -> GatewayPublishRequest {
+    serde_json::from_value(json!({"OperationId":format!("{Kind}-{}",Value["Id"].as_str().unwrap()),"ExpectedRevision":0,"Configuration":{"Kind":Kind,"Value":Value}})).unwrap()
 }
 
 impl Fixture {
-    async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = Arc::new(Backend::default());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let router = Router::new()
-            .route("/v1/images/generations", post(generations))
-            .route("/v1/images/edits", post(edits))
-            .route("/v1beta/models/{action}", post(gemini))
-            .with_state(backend.clone());
-        let task = tokio::spawn(async move {
-            axum::serve(listener, router).await.unwrap();
+    async fn New() -> Self {
+        let Dir = tempfile::tempdir().unwrap();
+        let Backend = Arc::new(Backend::default());
+        let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+        let Router = Router::new()
+            .route("/v1/images/generations", post(Generations))
+            .route("/v1/images/edits", post(Edits))
+            .route("/v1beta/models/{action}", post(Gemini))
+            .with_state(Backend.clone());
+        let Task = tokio::spawn(async move {
+            axum::serve(Listener, Router).await.unwrap();
         });
-        let config: HostConfig = serde_json::from_value(json!({"dataDir":dir.path().join("data"),"workspaces":{"work":dir.path()},"capabilityDescription":"Call a configured capability by alias and typed input."})).unwrap();
-        let host = Host::open(config, Default::default()).await.unwrap();
-        let cloud = json!({"contextMeter":"utf8Estimate","idleTimeoutSeconds":120});
-        for (name, driver, parameters) in [
-            ("chat", "vLLM", json!({"contextMeter":"utf8Estimate"})),
-            ("openai", "OpenAI", cloud.clone()),
-            ("gemini", "Gemini", cloud),
+        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"capabilityDescription":"Call a configured capability by alias and typed input."})).unwrap();
+        let Host = Host::Open(Config, Default::default()).await.unwrap();
+        let Cloud = json!({"contextMeter":"Utf8Estimate","idleTimeoutSeconds":120});
+        for (Name, Driver, Parameters) in [
+            ("Chat", "vLLM", json!({"contextMeter":"Utf8Estimate"})),
+            ("openai", "OpenAI", Cloud.clone()),
+            ("gemini", "Gemini", Cloud),
         ] {
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":name,"revision":1,"driver":driver,"endpoint":endpoint,"resourceGroup":name,"maxConcurrency":2,"parameters":parameters})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":Name,"Revision":1,"Driver":Driver,"Endpoint":Endpoint,"ResourceGroup":Name,"MaxConcurrency":2,"Parameters":Parameters})).await.unwrap();
         }
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"brain","revision":1,"instance":{"id":"chat","revision":1},"providerModel":"brain","contextTokens":65536,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
-        host.publishConfig(
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"brain","Revision":1,"Instance":{"Id":"Chat","Revision":1},"ProviderModel":"brain","ContextTokens":65536,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+        Host.PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "capabilities",
+            "Capabilities",
             0,
-            definition(),
+            Definition(),
         )
         .await
         .unwrap();
-        for (name, instance, driver, model, parameters) in [
+        for (Name, Instance, Driver, Model, Parameters) in [
             (
                 "draw",
                 "openai",
@@ -184,124 +182,124 @@ impl Fixture {
                 json!({}),
             ),
         ] {
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "capabilityBindings",0,json!({"id":name,"revision":1,"capability":{"id":"image.generate","revision":1},"instance":{"id":instance,"revision":1},"driver":driver,"model":model,"parameters":parameters,"timeoutSeconds":30,"maxOutputBytes":1048576})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":Name,"Revision":1,"Capability":{"Id":"Image.Generate","Revision":1},"Instance":{"Id":Instance,"Revision":1},"Driver":Driver,"Model":Model,"Parameters":Parameters,"TimeoutSeconds":30,"MaxOutputBytes":1048576})).await.unwrap();
         }
-        crate::ModelRoutes::single(&host.store, "brain", 1).await;
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"capabilityBindings":{"draw":{"id":"draw","revision":1},"paint":{"id":"paint","revision":1}},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["CallCapability"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":10}})).await.unwrap();
-        let store = &host.store;
-        store.publishGatewayConfiguration(&publish("quotas", json!({"id":"budget","revision":1,"enabled":true,"limits":[{"id":"monthlyCost","metric":"cost","unit":"currency","limit":"3","periodSeconds":2678400,"periodAnchorUnixMs":0,"timeZone":"UTC","currency":"USD","calendar":"month"}]}))).await.unwrap();
-        store.publishGatewayConfiguration(&publish("instancePolicies", json!({"id":"openai","revision":1,"instance":{"id":"openai","revision":1},"enabled":true,"quotaGroup":{"id":"budget","revision":1}}))).await.unwrap();
-        for (id, metric, rate, exclude) in [
+        crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"CapabilityBindings":{"draw":{"Id":"draw","Revision":1},"paint":{"Id":"paint","Revision":1}},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["CallCapability"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":10}})).await.unwrap();
+        let Store = &Host.Store;
+        Store.PublishGatewayConfiguration(&Publish("Quotas", json!({"Id":"budget","Revision":1,"Enabled":true,"Limits":[{"Id":"monthlyCost","Metric":"Cost","Unit":"Currency","Limit":"3","PeriodSeconds":2678400,"PeriodAnchorUnixMs":0,"TimeZone":"UTC","Currency":"USD","Calendar":"Month"}]}))).await.unwrap();
+        Store.PublishGatewayConfiguration(&Publish("InstancePolicies", json!({"Id":"openai","Revision":1,"Instance":{"Id":"openai","Revision":1},"Enabled":true,"QuotaGroup":{"Id":"budget","Revision":1}}))).await.unwrap();
+        for (Id, Metric, Rate, Exclude) in [
             (
                 "ImageTestInput",
-                "input",
+                "Input",
                 "0.000005",
                 Some("imageInputTokens"),
             ),
             ("ImageTestImageInput", "imageInputTokens", "0.000008", None),
             (
                 "ImageTestOutput",
-                "output",
+                "Output",
                 "0.00003",
                 Some("imageOutputTokens"),
             ),
             ("ImageTestImageOutput", "imageOutputTokens", "0.00003", None),
         ] {
-            let mut price = json!({"id":id,"revision":1,"instance":{"id":"openai","revision":1},"model":"gpt-image-test","metric":metric,"unit":"token","currency":"USD","pricePerUnit":rate,"effectiveFromUnixMs":0});
-            if let Some(exclude) = exclude {
-                price["excludeMetrics"] = json!([exclude]);
+            let mut Price = json!({"Id":Id,"Revision":1,"Instance":{"Id":"openai","Revision":1},"Model":"gpt-image-test","Metric":Metric,"Unit":"Token","Currency":"USD","PricePerUnit":Rate,"EffectiveFromUnixMs":0});
+            if let Some(Exclude) = Exclude {
+                Price["ExcludeMetrics"] = json!([Exclude]);
             }
-            store
-                .publishGatewayConfiguration(&publish("prices", price))
+            Store
+                .PublishGatewayConfiguration(&Publish("Prices", Price))
                 .await
                 .unwrap();
         }
         Self {
-            _dir: dir,
-            host,
-            backend,
-            task,
+            _Dir: Dir,
+            Host,
+            Backend,
+            Task,
         }
     }
-    async fn session(&self) -> SessionContext {
-        let session = self
-            .host
-            .createSession(
+    async fn Session(&self) -> SessionContext {
+        let Session = self
+            .Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
                 SessionCreate {
-                    anonymous: None,
-                    approvalMode: None,
-                    worktree: None,
-                    model: None,
-                    controls: None,
-                    recipe: VersionRef {
-                        id: "agent".into(),
-                        revision: 1,
+                    Anonymous: None,
+                    ApprovalMode: None,
+                    Worktree: None,
+                    Model: None,
+                    Controls: None,
+                    Recipe: VersionRef {
+                        Id: "Agent".into(),
+                        Revision: 1,
                     }
                     .into(),
-                    workspaceId: "work".into(),
+                    WorkspaceId: "work".into(),
                 },
             )
             .await
             .unwrap();
-        let context = SessionContext {
-            worktreeId: None,
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            modelControls: None,
-            snapshot: self.host.store.sessionSnapshot(&session.id).await.unwrap(),
-            sessionId: session.id,
-            runId: id(),
-            workspaceId: "work".into(),
-            control: Arc::new(Control::default()),
+        let Context = SessionContext {
+            WorktreeId: None,
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            ModelControls: None,
+            Snapshot: self.Host.Store.SessionSnapshot(&Session.Id).await.unwrap(),
+            SessionId: Session.Id,
+            RunId: Id(),
+            WorkspaceId: "work".into(),
+            Control: Arc::new(Control::default()),
         };
-        let (run, _) = self
-            .host
-            .store
-            .acceptRun(
-                &context.sessionId,
-                &context.runId,
-                &serde_json::from_value(json!({"input":"image fixture"})).unwrap(),
+        let (Run, _) = self
+            .Host
+            .Store
+            .AcceptRun(
+                &Context.SessionId,
+                &Context.RunId,
+                &serde_json::from_value(json!({"Input":"image fixture"})).unwrap(),
             )
             .await
             .unwrap();
-        self.host
-            .store
-            .journal(&context.sessionId, &run.id)
-            .transition(RunState::Running, None)
+        self.Host
+            .Store
+            .Journal(&Context.SessionId, &Run.Id)
+            .Transition(RunState::Running, None)
             .await
             .unwrap();
         SessionContext {
-            runId: run.id,
-            ..context
+            RunId: Run.Id,
+            ..Context
         }
     }
-    async fn call(
+    async fn Call(
         &self,
-        context: &SessionContext,
-        binding: &str,
-        input: Value,
+        Context: &SessionContext,
+        Binding: &str,
+        Input: Value,
     ) -> Result<CapabilityResult> {
-        self.host
-            .capabilities
-            .call(
-                context,
-                &id(),
+        self.Host
+            .Capabilities
+            .Call(
+                Context,
+                &Id(),
                 &CapabilityCall {
-                    binding: binding.into(),
-                    input,
+                    Binding: Binding.into(),
+                    Input,
                 },
             )
             .await
     }
-    async fn output(&self, result: &CapabilityResult) -> Value {
+    async fn Output(&self, Result: &CapabilityResult) -> Value {
         serde_json::from_slice(
             &self
-                .host
-                .artifact(
+                .Host
+                .Artifact(
                     &ArmillaryHost::Caller::LocalOwner,
-                    &result.output.owner.id,
-                    &result.output.id,
+                    &Result.Output.Owner.Id,
+                    &Result.Output.Id,
                 )
                 .await
                 .unwrap()
@@ -311,181 +309,181 @@ impl Fixture {
     }
 }
 
-fn amount(value: &str) -> f64 {
-    value.parse().unwrap()
+fn Amount(Value: &str) -> f64 {
+    Value.parse().unwrap()
 }
 
 #[tokio::test]
-async fn openAiImagesAreSessionArtifactsReservedByCountAndPricedByImageTokens() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    let result = fixture
-        .call(
-            &session,
+async fn OpenAiImagesAreSessionArtifactsReservedByCountAndPricedByImageTokens() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    let Result = Fixture
+        .Call(
+            &Session,
             "draw",
-            json!({"prompt":"a lighthouse at dusk","count":2}),
+            json!({"Prompt":"a lighthouse at dusk","Count":2}),
         )
         .await
         .unwrap();
-    let images = result.artifacts.clone().unwrap();
-    assert_eq!(images.len(), 2);
-    for image in &images {
-        assert_eq!(image.mediaType, "image/png");
-        assert_eq!(image.metadata["kind"], "mediaResult");
-        assert_eq!(image.metadata["provider"], "OpenAI-Images");
+    let Images = Result.Artifacts.clone().unwrap();
+    assert_eq!(Images.len(), 2);
+    for Image in &Images {
+        assert_eq!(Image.MediaType, "image/png");
+        assert_eq!(Image.Metadata["Kind"], "MediaResult");
+        assert_eq!(Image.Metadata["Provider"], "OpenAI-Images");
     }
-    let output = fixture.output(&result).await;
+    let Output = Fixture.Output(&Result).await;
     assert_eq!(
-        output["images"],
+        Output["Images"],
         json!(
-            images
+            Images
                 .iter()
-                .map(|image| image.id.clone())
+                .map(|Image| Image.Id.clone())
                 .collect::<Vec<_>>()
         )
     );
-    let request = fixture.backend.requests.lock().await[0].clone();
+    let Request = Fixture.Backend.Requests.lock().await[0].clone();
     assert_eq!(
-        request,
-        json!({"path":"generations","body":{"model":"gpt-image-test","prompt":"a lighthouse at dusk","n":2,"size":"auto","quality":"high","output_format":"png"}})
+        Request,
+        json!({"Path":"generations","Body":{"model":"gpt-image-test","prompt":"a lighthouse at dusk","n":2,"size":"auto","quality":"high","output_format":"png"}})
     );
     // Four high-quality images reserve more than the remaining budget; one fits.
     assert_eq!(
-        fixture
-            .call(
-                &session,
+        Fixture
+            .Call(
+                &Session,
                 "draw",
-                json!({"prompt":"a lighthouse at dusk","count":4})
+                json!({"Prompt":"a lighthouse at dusk","Count":4})
             )
             .await
             .unwrap_err()
-            .code,
-        "gateway.quotaExceeded"
+            .Code,
+        "Gateway.QuotaExceeded"
     );
-    assert_eq!(fixture.backend.requests.lock().await.len(), 1);
-    fixture
-        .call(&session, "draw", json!({"prompt":"a lighthouse at dusk"}))
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
+    Fixture
+        .Call(&Session, "draw", json!({"Prompt":"a lighthouse at dusk"}))
         .await
         .unwrap();
-    let ledger = fixture
-        .host
-        .store
-        .gatewayUsage(
+    let Ledger = Fixture
+        .Host
+        .Store
+        .GatewayUsage(
             &serde_json::from_value(
-                json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":100}),
+                json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":100}),
             )
             .unwrap(),
         )
         .await
         .unwrap();
-    let mut settled: Vec<_> = ledger
-        .items
+    let mut Settled: Vec<_> = Ledger
+        .Items
         .iter()
-        .filter(|entry| entry.attempt.state == GatewayAttemptState::Settled)
+        .filter(|Entry| Entry.Attempt.State == GatewayAttemptState::Settled)
         .collect();
-    settled.sort_by_key(|entry| entry.attempt.reservations[0].quantity.len());
-    assert_eq!(settled.len(), 2);
-    let first = settled
+    Settled.sort_by_key(|Entry| Entry.Attempt.Reservations[0].Quantity.len());
+    assert_eq!(Settled.len(), 2);
+    let First = Settled
         .iter()
-        .find(|entry| entry.attempt.reservations[0].quantity.starts_with("1.99"))
+        .find(|Entry| Entry.Attempt.Reservations[0].Quantity.starts_with("1.99"))
         .expect("two images reserve 20 input and 2 × 33280 output tokens");
     // 20 input tokens at the image rate and 66560 output tokens at $30/M.
-    assert!((amount(&first.attempt.reservations[0].quantity) - 1.99696).abs() < 1e-9);
-    let usage = first.attempt.usage.as_ref().unwrap();
-    let quantity = |metric: &str| {
-        usage
-            .quantities
+    assert!((Amount(&First.Attempt.Reservations[0].Quantity) - 1.99696).abs() < 1e-9);
+    let Usage = First.Attempt.Usage.as_ref().unwrap();
+    let Quantity = |Metric: &str| {
+        Usage
+            .Quantities
             .iter()
-            .find(|quantity| quantity.metric == metric)
+            .find(|Quantity| Quantity.Metric == Metric)
             .unwrap()
-            .quantity
+            .Quantity
             .clone()
             .unwrap()
     };
-    assert_eq!(quantity("imageOutputTokens"), "8320");
-    assert_eq!(quantity("imageInputTokens"), "0");
-    let cost = &first.attempt.costs.as_ref().unwrap()[0];
+    assert_eq!(Quantity("imageOutputTokens"), "8320");
+    assert_eq!(Quantity("imageInputTokens"), "0");
+    let Cost = &First.Attempt.Costs.as_ref().unwrap()[0];
     // 20 text input tokens at $5/M and 8320 image output tokens at $30/M.
-    assert!((amount(cost.amount.as_deref().unwrap()) - 0.2497).abs() < 1e-9);
+    assert!((Amount(Cost.Amount.as_deref().unwrap()) - 0.2497).abs() < 1e-9);
 }
 
 #[tokio::test]
-async fn openAiReferencesGoToEditsAndModerationIsARefusal() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    let reference = fixture
-        .host
-        .importSessionAttachment(
+async fn OpenAiReferencesGoToEditsAndModerationIsARefusal() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    let Reference = Fixture
+        .Host
+        .ImportSessionAttachment(
             &ArmillaryHost::Caller::LocalOwner,
-            &session.sessionId,
-            PNG.to_vec(),
+            &Session.SessionId,
+            Png.to_vec(),
         )
         .await
         .unwrap();
-    let result = fixture
-        .call(
-            &session,
+    let Result = Fixture
+        .Call(
+            &Session,
             "draw",
-            json!({"prompt":"a red door","references":[reference.id],"quality":"medium"}),
+            json!({"Prompt":"a red door","references":[Reference.Id],"quality":"medium"}),
         )
         .await
         .unwrap();
-    assert_eq!(result.artifacts.as_ref().unwrap().len(), 1);
-    assert_ne!(result.artifacts.as_ref().unwrap()[0].id, reference.id);
+    assert_eq!(Result.Artifacts.as_ref().unwrap().len(), 1);
+    assert_ne!(Result.Artifacts.as_ref().unwrap()[0].Id, Reference.Id);
     assert_eq!(
-        fixture.backend.requests.lock().await[0],
-        json!({"path":"edits","multipart":true,"images":1,"png":true,"prompt":true})
+        Fixture.Backend.Requests.lock().await[0],
+        json!({"Path":"edits","multipart":true,"Images":1,"png":true,"Prompt":true})
     );
-    let refusal = fixture
-        .call(&session, "draw", json!({"prompt":"forbidden"}))
+    let Refusal = Fixture
+        .Call(&Session, "draw", json!({"Prompt":"Forbidden"}))
         .await
         .unwrap_err();
-    assert_eq!(refusal.code, "image.refused");
-    assert_eq!(refusal.params["reason"], "moderation_blocked");
-    let size = fixture
-        .call(
-            &session,
+    assert_eq!(Refusal.Code, "Image.Refused");
+    assert_eq!(Refusal.Params["Reason"], "moderation_blocked");
+    let Size = Fixture
+        .Call(
+            &Session,
             "draw",
-            json!({"prompt":"wide","size":"1000x1000"}),
+            json!({"Prompt":"wide","Size":"1000x1000"}),
         )
         .await
         .unwrap_err();
-    assert_eq!(size.code, "gateway.candidateRejected");
-    assert_eq!(size.params["cause"], "capability.input");
-    assert_eq!(fixture.backend.requests.lock().await.len(), 2);
+    assert_eq!(Size.Code, "Gateway.CandidateRejected");
+    assert_eq!(Size.Params["cause"], "Capability.Input");
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 2);
 }
 
 #[tokio::test]
-async fn geminiMakesOneRequestPerImageWithAspectAndResolution() {
-    let fixture = Fixture::new().await;
-    let session = fixture.session().await;
-    let result = fixture
-        .call(
-            &session,
+async fn GeminiMakesOneRequestPerImageWithAspectAndResolution() {
+    let Fixture = Fixture::New().await;
+    let Session = Fixture.Session().await;
+    let Result = Fixture
+        .Call(
+            &Session,
             "paint",
-            json!({"prompt":"a harbour","count":2,"size":"1920x1080"}),
+            json!({"Prompt":"a harbour","Count":2,"Size":"1920x1080"}),
         )
         .await
         .unwrap();
-    assert_eq!(result.artifacts.as_ref().unwrap().len(), 2);
-    let requests = fixture.backend.requests.lock().await.clone();
-    assert_eq!(requests.len(), 2);
-    for request in &requests {
-        assert_eq!(request["path"], "gemini-image:generateContent");
+    assert_eq!(Result.Artifacts.as_ref().unwrap().len(), 2);
+    let Requests = Fixture.Backend.Requests.lock().await.clone();
+    assert_eq!(Requests.len(), 2);
+    for Request in &Requests {
+        assert_eq!(Request["Path"], "gemini-image:generateContent");
         assert_eq!(
-            request["body"]["generationConfig"],
+            Request["Body"]["generationConfig"],
             json!({"responseModalities":["IMAGE"],"imageConfig":{"aspectRatio":"16:9","imageSize":"2K"}})
         );
     }
-    assert_eq!(result.usage["promptTokenCount"], 20);
+    assert_eq!(Result.Usage["promptTokenCount"], 20);
     assert_eq!(
-        result.usage["candidatesTokensDetails"],
+        Result.Usage["candidatesTokensDetails"],
         json!([{"modality":"IMAGE","tokenCount":2240}])
     );
-    let refusal = fixture
-        .call(&session, "paint", json!({"prompt":"forbidden"}))
+    let Refusal = Fixture
+        .Call(&Session, "paint", json!({"Prompt":"Forbidden"}))
         .await
         .unwrap_err();
-    assert_eq!(refusal.code, "image.refused");
-    assert_eq!(refusal.params["reason"], "PROHIBITED_CONTENT");
+    assert_eq!(Refusal.Code, "Image.Refused");
+    assert_eq!(Refusal.Params["Reason"], "PROHIBITED_CONTENT");
 }

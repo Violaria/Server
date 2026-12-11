@@ -4,74 +4,74 @@ use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
 use serde_json::json;
 
-async fn session(store: &Store, id: &str, workspace: &str, input: &str) -> String {
-    let snapshot: SessionSnapshot = serde_json::from_value(json!({
-        "recipe":{"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["TaskMemo"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":1024,"timeoutSeconds":10}},
-        "binding":{"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"m","contextTokens":32768,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}},
-        "instance":{"id":"i","revision":1,"driver":"vLLM","endpoint":"http://localhost:1","resourceGroup":"g","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}},
-        "prompts":{},"toolDefinitions":[],"configurationDigest":"fixture"
+async fn Session(Store: &Store, Id: &str, Workspace: &str, Input: &str) -> String {
+    let Snapshot: SessionSnapshot = serde_json::from_value(json!({
+        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["TaskMemo"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},
+        "Prompts":{},"ToolDefinitions":[],"ConfigurationDigest":"Fixture"
     }))
     .unwrap();
-    store
-        .createSession(
-            id,
-            workspace,
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+    Store
+        .CreateSession(
+            Id,
+            Workspace,
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let request: RunRequest = serde_json::from_value(json!({ "input": input })).unwrap();
-    let (run, _) = store.acceptRun(id, "seed", &request).await.unwrap();
-    run.id
+    let Request: RunRequest = serde_json::from_value(json!({ "Input": Input })).unwrap();
+    let (Run, _) = Store.AcceptRun(Id, "seed", &Request).await.unwrap();
+    Run.Id
 }
-fn input(value: serde_json::Value) -> TaskMemoInput {
-    serde_json::from_value(value).unwrap()
+fn Input(Value: serde_json::Value) -> TaskMemoInput {
+    serde_json::from_value(Value).unwrap()
 }
 
 #[tokio::test]
-async fn sessionsOfOneWorkspaceShareTheMemoAndQuotesAreVerbatim() {
-    let root = tempfile::tempdir().unwrap();
-    let store = Store::open(root.path()).await.unwrap();
-    let asked = "先做个小功能，任务备忘录，因为上下文一长，模型经常忘了分配了什么任务";
-    let run = session(&store, "s", "w", asked).await;
-    session(&store, "t", "w", "继续").await;
-    session(&store, "u", "x", "另一个工作区").await;
+async fn SessionsOfOneWorkspaceShareTheMemoAndQuotesAreVerbatim() {
+    let Root = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Root.path()).await.unwrap();
+    let Asked = "先做个小功能，任务备忘录，因为上下文一长，模型经常忘了分配了什么任务";
+    let Run = Session(&Store, "s", "w", Asked).await;
+    Session(&Store, "t", "w", "继续").await;
+    Session(&Store, "u", "x", "另一个工作区").await;
 
-    let memo = store
-        .updateTaskMemo(
+    let Memo = Store
+        .UpdateTaskMemo(
             "s",
-            &run,
-            "call",
-            &input(json!({
-                "operation":"update",
-                "summary":"任务备忘录",
-                "tasks":[{"id":"1","title":"写提案","state":"inProgress"}],
-                "quote":["模型经常忘了"]
+            &Run,
+            "Call",
+            &Input(json!({
+                "Operation":"Update",
+                "Summary":"任务备忘录",
+                "Tasks":[{"Id":"1","Title":"写提案","State":"InProgress"}],
+                "Quote":["模型经常忘了"]
             })),
         )
         .await
         .unwrap();
-    assert_eq!(memo.revision, 1);
-    assert_eq!(memo.quotes[0].text, asked);
-    assert!(!memo.quotes[0].truncated);
+    assert_eq!(Memo.Revision, 1);
+    assert_eq!(Memo.Quotes[0].Text, Asked);
+    assert!(!Memo.Quotes[0].Truncated);
 
     // Another Session of the workspace reads the same memo; another workspace has none.
-    assert_eq!(store.taskMemo("t").await.unwrap(), Some(memo.clone()));
-    assert_eq!(store.taskMemo("u").await.unwrap(), None);
-    let snapshot = store.snapshot("t").await.unwrap();
-    assert_eq!(snapshot["taskMemo"]["revision"], 1);
+    assert_eq!(Store.TaskMemo("t").await.unwrap(), Some(Memo.clone()));
+    assert_eq!(Store.TaskMemo("u").await.unwrap(), None);
+    let Snapshot = Store.Snapshot("t").await.unwrap();
+    assert_eq!(Snapshot["TaskMemo"]["Revision"], 1);
 
     // A quote that names nothing the person wrote is refused.
-    let refused = store
-        .updateTaskMemo(
+    let Refused = Store
+        .UpdateTaskMemo(
             "s",
-            &run,
+            &Run,
             "call2",
-            &input(json!({"operation":"update","quote":["这句话没人说过"]})),
+            &Input(json!({"Operation":"Update","Quote":["这句话没人说过"]})),
         )
         .await
         .unwrap_err();
-    assert_eq!(refused.code, "taskMemo.quote");
-    assert_eq!(store.taskMemo("s").await.unwrap().unwrap().revision, 1);
+    assert_eq!(Refused.Code, "TaskMemo.Quote");
+    assert_eq!(Store.TaskMemo("s").await.unwrap().unwrap().Revision, 1);
 }

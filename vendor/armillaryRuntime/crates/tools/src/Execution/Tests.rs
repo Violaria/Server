@@ -1,470 +1,470 @@
 use super::*;
 use ArmillaryCore::Control;
 use std::sync::Arc;
-fn executable(path: &str) -> Executable {
+fn Executable(Path: &str) -> Executable {
     Executable {
-        path: path.into(),
-        sha256: digest(&std::fs::read(path).unwrap()),
+        Path: Path.into(),
+        Sha256: Digest(&std::fs::read(Path).unwrap()),
     }
 }
-fn config() -> ExecutionConfig {
+fn Config() -> ExecutionConfig {
     ExecutionConfig {
-        driver: "bubblewrap".into(),
-        launcher: executable("/usr/bin/bwrap"),
-        programs: BTreeMap::from([
-            ("bash".into(), executable("/usr/bin/bash")),
-            ("python".into(), executable("/usr/bin/python3")),
+        Driver: "Bubblewrap".into(),
+        Launcher: Executable("/usr/bin/bwrap"),
+        Programs: BTreeMap::from([
+            ("bash".into(), Executable("/usr/bin/bash")),
+            ("python".into(), Executable("/usr/bin/python3")),
         ]),
-        description: "Execute approved commands in an isolated workspace".into(),
-        timeoutSeconds: 3,
-        outputLimitBytes: 4096,
+        Description: "Execute approved commands in an isolated workspace".into(),
+        TimeoutSeconds: 3,
+        OutputLimitBytes: 4096,
     }
 }
-fn context() -> SessionContext {
-    SessionContext{worktreeId: None,modelTools: Default::default(), gatewaySelection: None,modelControls: None,
-sessionId:"s".into(),runId:"r".into(),workspaceId:"work".into(),control:Arc::new(Control::default()),snapshot:serde_json::from_value(json!({
- "recipe":{"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Exec"],"requireApproval":["Exec"]},"budget":{"maxTurns":3,"maxOutputTokens":1024,"timeoutSeconds":20}},
- "binding":{"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"fixture","contextTokens":8192,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{}},
- "instance":{"id":"i","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{}},"prompts":{},"toolDefinitions":[]
+fn Context() -> SessionContext {
+    SessionContext{WorktreeId: None,ModelTools: Default::default(), GatewaySelection: None,ModelControls: None,
+SessionId:"s".into(),RunId:"r".into(),WorkspaceId:"work".into(),Control:Arc::new(Control::default()),Snapshot:serde_json::from_value(json!({
+ "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Exec"],"RequireApproval":["Exec"]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":20}},
+ "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
+ "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]
  })).unwrap()}
 }
-fn call(script: &str) -> ToolCall {
+fn Call(Script: &str) -> ToolCall {
     ToolCall {
-        id: "cmd".into(),
-        name: "Exec".into(),
-        arguments: json!({"program":"bash","arguments":["-c",script]}),
+        Id: "cmd".into(),
+        Name: "Exec".into(),
+        Arguments: json!({"Program":"bash","Arguments":["-c",Script]}),
     }
 }
-async fn run(
-    execution: &Execution,
-    workspace: &Workspace,
-    context: &SessionContext,
-    call: &ToolCall,
+async fn Run(
+    Executor: &Execution,
+    Workspace: &Workspace,
+    Context: &SessionContext,
+    Call: &ToolCall,
 ) -> ToolResult {
-    let preview = execution.prepare(workspace, "work", call).unwrap();
-    execution
-        .invoke(workspace, context, call, &preview)
+    let Preview = Executor.Prepare(Workspace, "work", Call).unwrap();
+    Executor
+        .Invoke(Workspace, Context, Call, &Preview)
         .await
         .unwrap()
 }
 #[tokio::test]
-async fn workspaceMountUnicodeStatusAndNamespaceBoundaries() {
-    let dir = tempfile::tempdir().unwrap();
-    let workspace = Workspace::open(dir.path()).unwrap();
-    let execution = Execution::new(config(), &Default::default()).unwrap();
-    let context = context();
-    let outside = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(outside.path(), "host-only").unwrap();
-    let command = call(&format!(
+async fn WorkspaceMountUnicodeStatusAndNamespaceBoundaries() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Workspace = Workspace::Open(Dir.path()).unwrap();
+    let Executor = Execution::New(Config(), &Default::default()).unwrap();
+    let Context = Context();
+    let Outside = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(Outside.path(), "host-only").unwrap();
+    let Command = Call(&format!(
         "printf '星月 ē' > proof.txt; pwd; printf 'diagnostic' >&2; test ! -e '{}'",
-        outside.path().display()
+        Outside.path().display()
     ));
-    let result = run(&execution, &workspace, &context, &command).await;
-    assert!(!result.isError, "{}", result.content);
+    let Result = Run(&Executor, &Workspace, &Context, &Command).await;
+    assert!(!Result.IsError, "{}", Result.Content);
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("proof.txt")).unwrap(),
+        std::fs::read_to_string(Dir.path().join("proof.txt")).unwrap(),
         "星月 ē"
     );
-    assert_eq!(result.content["stdout"], "/workspace\n");
-    assert_eq!(result.content["stderr"], "diagnostic");
-    ArmillaryProtocol::ValidateDocument("ToolResult", &json!(result)).unwrap();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let command = ToolCall {
-        id: "net".into(),
-        name: "Exec".into(),
-        arguments: json!({"program":"python","arguments":["-c",format!("import socket\ns=socket.socket();s.settimeout(0.2)\ntry: s.connect(('127.0.0.1',{port}))\nexcept OSError: print('isolated')\nelse: raise RuntimeError('host network reached')")]}),
+    assert_eq!(Result.Content["Stdout"], "/workspace\n");
+    assert_eq!(Result.Content["Stderr"], "diagnostic");
+    ArmillaryProtocol::ValidateDocument("ToolResult", &json!(Result)).unwrap();
+    let Listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let Port = Listener.local_addr().unwrap().port();
+    let Command = ToolCall {
+        Id: "net".into(),
+        Name: "Exec".into(),
+        Arguments: json!({"Program":"python","Arguments":["-c",format!("import socket\ns=socket.socket();s.settimeout(0.2)\ntry: s.connect(('127.0.0.1',{Port}))\nexcept OSError: print('isolated')\nelse: raise RuntimeError('host network reached')")]}),
     };
-    let result = run(&execution, &workspace, &context, &command).await;
-    assert!(!result.isError, "{}", result.content);
-    assert_eq!(result.content["stdout"], "isolated\n");
-    let result=run(&execution,&workspace,&context,&call("test -z \"$CARGO_MANIFEST_DIR\"; test ! -e /home; test ! -e /opt/Armillarium; test ! -w /usr/bin/bash")).await;
-    assert!(!result.isError, "{}", result.content);
+    let Result = Run(&Executor, &Workspace, &Context, &Command).await;
+    assert!(!Result.IsError, "{}", Result.Content);
+    assert_eq!(Result.Content["Stdout"], "isolated\n");
+    let Result=Run(&Executor,&Workspace,&Context,&Call("test -z \"$CARGO_MANIFEST_DIR\"; test ! -e /home; test ! -e /opt/Armillarium; test ! -w /usr/bin/bash")).await;
+    assert!(!Result.IsError, "{}", Result.Content);
 }
 #[tokio::test]
-async fn outputIsDrainedBoundedAndNonzeroExitKeepsReceipt() {
-    let dir = tempfile::tempdir().unwrap();
-    let workspace = Workspace::open(dir.path()).unwrap();
-    let mut executionConfig = config();
-    executionConfig.outputLimitBytes = 256;
-    let execution = Execution::new(executionConfig, &Default::default()).unwrap();
-    let command = call(
+async fn OutputIsDrainedBoundedAndNonzeroExitKeepsReceipt() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Workspace = Workspace::Open(Dir.path()).unwrap();
+    let mut ExecutionConfig = Config();
+    ExecutionConfig.OutputLimitBytes = 256;
+    let Executor = Execution::New(ExecutionConfig, &Default::default()).unwrap();
+    let Command = Call(
         "python3 -c 'import sys;sys.stdout.write(\"x\"*200000);sys.stderr.write(\"e\"*200000)'; exit 7",
     );
-    let result = run(&execution, &workspace, &context(), &command).await;
-    assert!(result.isError);
-    assert_eq!(result.content["exitCode"], 7);
-    assert_eq!(result.content["stdout"].as_str().unwrap().len(), 256);
-    assert_eq!(result.content["stderr"].as_str().unwrap().len(), 256);
-    assert_eq!(result.content["stdoutTruncated"], true);
-    assert_eq!(result.content["stderrTruncated"], true);
-    ArmillaryProtocol::ValidateDocument("ToolResult", &json!(result)).unwrap();
+    let Result = Run(&Executor, &Workspace, &Context(), &Command).await;
+    assert!(Result.IsError);
+    assert_eq!(Result.Content["ExitCode"], 7);
+    assert_eq!(Result.Content["Stdout"].as_str().unwrap().len(), 256);
+    assert_eq!(Result.Content["Stderr"].as_str().unwrap().len(), 256);
+    assert_eq!(Result.Content["StdoutTruncated"], true);
+    assert_eq!(Result.Content["StderrTruncated"], true);
+    ArmillaryProtocol::ValidateDocument("ToolResult", &json!(Result)).unwrap();
 }
 #[tokio::test]
-async fn changedCwdProgramOrPreviewNeverDispatches() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join("sub")).unwrap();
-    let workspace = Workspace::open(dir.path()).unwrap();
-    let mut execution = Execution::new(config(), &Default::default()).unwrap();
-    let mut command = call("touch effect");
-    command.arguments["cwd"] = json!("sub");
-    let context = context();
-    let preview = execution.prepare(&workspace, "work", &command).unwrap();
-    std::fs::rename(dir.path().join("sub"), dir.path().join("old")).unwrap();
-    std::fs::create_dir(dir.path().join("sub")).unwrap();
-    let result = execution
-        .invoke(&workspace, &context, &command, &preview)
+async fn ChangedCwdProgramOrPreviewNeverDispatches() {
+    let Dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(Dir.path().join("sub")).unwrap();
+    let Workspace = Workspace::Open(Dir.path()).unwrap();
+    let mut Executor = Execution::New(Config(), &Default::default()).unwrap();
+    let mut Command = Call("touch effect");
+    Command.Arguments["Cwd"] = json!("sub");
+    let Context = Context();
+    let Preview = Executor.Prepare(&Workspace, "work", &Command).unwrap();
+    std::fs::rename(Dir.path().join("sub"), Dir.path().join("old")).unwrap();
+    std::fs::create_dir(Dir.path().join("sub")).unwrap();
+    let Result = Executor
+        .Invoke(&Workspace, &Context, &Command, &Preview)
         .await
         .unwrap();
-    assert!(result.isError);
-    assert!(result.receipt.is_none());
-    assert!(!dir.path().join("sub/effect").exists());
-    let preview = execution.prepare(&workspace, "work", &command).unwrap();
-    Arc::get_mut(&mut execution.0)
+    assert!(Result.IsError);
+    assert!(Result.Receipt.is_none());
+    assert!(!Dir.path().join("sub/effect").exists());
+    let Preview = Executor.Prepare(&Workspace, "work", &Command).unwrap();
+    Arc::get_mut(&mut Executor.0)
         .unwrap()
-        .config
-        .programs
+        .Config
+        .Programs
         .get_mut("bash")
         .unwrap()
-        .sha256 = "0".repeat(64);
-    let result = execution
-        .invoke(&workspace, &context, &command, &preview)
+        .Sha256 = "0".repeat(64);
+    let Result = Executor
+        .Invoke(&Workspace, &Context, &Command, &Preview)
         .await
         .unwrap();
-    assert_eq!(result.content["error"]["code"], "exec.changed");
-    assert!(!dir.path().join("sub/effect").exists());
-    let execution = Execution::new(config(), &Default::default()).unwrap();
-    command.arguments["cwd"] = json!("../");
-    assert!(execution.prepare(&workspace, "work", &command).is_err());
+    assert_eq!(Result.Content["Error"]["Code"], "Exec.Changed");
+    assert!(!Dir.path().join("sub/effect").exists());
+    let Executor = Execution::New(Config(), &Default::default()).unwrap();
+    Command.Arguments["Cwd"] = json!("../");
+    assert!(Executor.Prepare(&Workspace, "work", &Command).is_err());
 }
 #[tokio::test]
-async fn escapedBinaryOutputStillFitsClientEventBudget() {
-    let dir = tempfile::tempdir().unwrap();
-    let workspace = Workspace::open(dir.path()).unwrap();
-    let mut executionConfig = config();
-    executionConfig.outputLimitBytes = 65_536;
-    let execution = Execution::new(executionConfig, &Default::default()).unwrap();
-    let result = run(&execution, &workspace, &context(), &call("python3 -c 'import sys;sys.stdout.buffer.write(bytes(65536));sys.stderr.buffer.write(bytes(65536))'")).await;
-    assert!(!result.isError);
-    assert_eq!(result.content["stdoutTruncated"], true);
-    assert_eq!(result.content["stderrTruncated"], true);
-    assert!(ArmillaryCore::StableJson::toVec(&result).unwrap().len() < 900_000);
-    ArmillaryProtocol::ValidateDocument("ToolResult", &json!(result)).unwrap();
+async fn EscapedBinaryOutputStillFitsClientEventBudget() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Workspace = Workspace::Open(Dir.path()).unwrap();
+    let mut ExecutionConfig = Config();
+    ExecutionConfig.OutputLimitBytes = 65_536;
+    let Executor = Execution::New(ExecutionConfig, &Default::default()).unwrap();
+    let Result = Run(&Executor, &Workspace, &Context(), &Call("python3 -c 'import sys;sys.stdout.buffer.write(bytes(65536));sys.stderr.buffer.write(bytes(65536))'")).await;
+    assert!(!Result.IsError);
+    assert_eq!(Result.Content["StdoutTruncated"], true);
+    assert_eq!(Result.Content["StderrTruncated"], true);
+    assert!(ArmillaryCore::StableJson::ToVec(&Result).unwrap().len() < 900_000);
+    ArmillaryProtocol::ValidateDocument("ToolResult", &json!(Result)).unwrap();
 }
-async fn heartbeat(workspace: &Workspace) -> u64 {
-    std::fs::metadata(workspace.path.join("heartbeat"))
-        .map(|metadata| metadata.len())
+async fn Heartbeat(Workspace: &Workspace) -> u64 {
+    std::fs::metadata(Workspace.Path.join("heartbeat"))
+        .map(|Metadata| Metadata.len())
         .unwrap_or(0)
 }
 #[tokio::test]
-async fn cancelAndTimeoutStopNewSessionDescendantsWithoutHarmingSibling() {
-    for cancel in [true, false] {
-        let dir = tempfile::tempdir().unwrap();
-        let workspace = Workspace::open(dir.path()).unwrap();
-        let mut executionConfig = config();
-        executionConfig.timeoutSeconds = 1;
-        let execution = Execution::new(executionConfig, &Default::default()).unwrap();
-        let secondContext = context();
-        let command =
-            call("setsid bash -c 'while true; do printf x >> heartbeat; sleep 0.03; done' & wait");
-        let preview = execution.prepare(&workspace, "work", &command).unwrap();
-        let ownedW = workspace.clone();
-        let ownedC = secondContext.clone();
-        let task =
+async fn CancelAndTimeoutStopNewSessionDescendantsWithoutHarmingSibling() {
+    for Cancel in [true, false] {
+        let Dir = tempfile::tempdir().unwrap();
+        let Workspace = Workspace::Open(Dir.path()).unwrap();
+        let mut ExecutionConfig = Config();
+        ExecutionConfig.TimeoutSeconds = 1;
+        let Executor = Execution::New(ExecutionConfig, &Default::default()).unwrap();
+        let SecondContext = Context();
+        let Command =
+            Call("setsid bash -c 'while true; do printf x >> heartbeat; sleep 0.03; done' & wait");
+        let Preview = Executor.Prepare(&Workspace, "work", &Command).unwrap();
+        let OwnedW = Workspace.clone();
+        let OwnedC = SecondContext.clone();
+        let Task =
             tokio::spawn(
-                async move { execution.invoke(&ownedW, &ownedC, &command, &preview).await },
+                async move { Executor.Invoke(&OwnedW, &OwnedC, &Command, &Preview).await },
             );
         for _ in 0..100 {
-            if heartbeat(&workspace).await > 0 {
+            if Heartbeat(&Workspace).await > 0 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert!(heartbeat(&workspace).await > 0);
-        let sibling = tempfile::tempdir().unwrap();
-        let secondWorkspace = Workspace::open(sibling.path()).unwrap();
-        let result = run(
-            &Execution::new(config(), &Default::default()).unwrap(),
-            &secondWorkspace,
-            &context(),
-            &call("printf sibling"),
+        assert!(Heartbeat(&Workspace).await > 0);
+        let Sibling = tempfile::tempdir().unwrap();
+        let SecondWorkspace = Workspace::Open(Sibling.path()).unwrap();
+        let Result = Run(
+            &Execution::New(Config(), &Default::default()).unwrap(),
+            &SecondWorkspace,
+            &Context(),
+            &Call("printf sibling"),
         )
         .await;
-        assert!(!result.isError);
-        if cancel {
-            secondContext.control.cancel.cancel();
+        assert!(!Result.IsError);
+        if Cancel {
+            SecondContext.Control.Cancel.cancel();
         }
-        let result = task.await.unwrap().unwrap();
-        assert!(result.isError && result.receipt.is_some());
+        let Result = Task.await.unwrap().unwrap();
+        assert!(Result.IsError && Result.Receipt.is_some());
         assert_eq!(
-            result.content["error"]["code"],
-            if cancel {
-                "run.cancelled"
+            Result.Content["Error"]["Code"],
+            if Cancel {
+                "Run.Cancelled"
             } else {
-                "exec.timeout"
+                "Exec.Timeout"
             }
         );
-        let before = heartbeat(&workspace).await;
+        let Before = Heartbeat(&Workspace).await;
         tokio::time::sleep(Duration::from_millis(180)).await;
-        assert_eq!(heartbeat(&workspace).await, before);
+        assert_eq!(Heartbeat(&Workspace).await, Before);
     }
 }
 #[tokio::test]
-async fn droppingInvocationCleansUpNamespaceAndReleasesLease() {
-    let dir = tempfile::tempdir().unwrap();
-    let workspace = Workspace::open(dir.path()).unwrap();
-    let execution = Execution::new(config(), &Default::default()).unwrap();
-    let context = context();
-    let command =
-        call("setsid bash -c 'while true; do printf x >> heartbeat; sleep 0.03; done' & wait");
-    let preview = execution.prepare(&workspace, "work", &command).unwrap();
-    let owned = workspace.clone();
-    let task =
-        tokio::spawn(async move { execution.invoke(&owned, &context, &command, &preview).await });
+async fn DroppingInvocationCleansUpNamespaceAndReleasesLease() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Workspace = Workspace::Open(Dir.path()).unwrap();
+    let Executor = Execution::New(Config(), &Default::default()).unwrap();
+    let Context = Context();
+    let Command =
+        Call("setsid bash -c 'while true; do printf x >> heartbeat; sleep 0.03; done' & wait");
+    let Preview = Executor.Prepare(&Workspace, "work", &Command).unwrap();
+    let Owned = Workspace.clone();
+    let Task =
+        tokio::spawn(async move { Executor.Invoke(&Owned, &Context, &Command, &Preview).await });
     for _ in 0..100 {
-        if heartbeat(&workspace).await > 0 {
+        if Heartbeat(&Workspace).await > 0 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(heartbeat(&workspace).await > 0);
-    task.abort();
-    let _ = task.await;
+    assert!(Heartbeat(&Workspace).await > 0);
+    Task.abort();
+    let _ = Task.await;
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let before = heartbeat(&workspace).await;
+    let Before = Heartbeat(&Workspace).await;
     tokio::time::sleep(Duration::from_millis(180)).await;
-    assert_eq!(heartbeat(&workspace).await, before);
-    assert!(workspace.mutationLease().is_ok());
+    assert_eq!(Heartbeat(&Workspace).await, Before);
+    assert!(Workspace.MutationLease().is_ok());
 }
 
 #[derive(Default)]
 struct OutputLog(tokio::sync::Mutex<Vec<(String, bool)>>);
 #[async_trait::async_trait]
 impl JobOutput for OutputLog {
-    async fn append(&self, _: &str, text: &str, truncated: bool) -> Result<()> {
-        self.0.lock().await.push((text.into(), truncated));
+    async fn Append(&self, _: &str, Text: &str, Truncated: bool) -> Result<()> {
+        self.0.lock().await.push((Text.into(), Truncated));
         Ok(())
     }
 }
 #[tokio::test]
-async fn incrementalOutputPreservesSplitUnicodeAndBoundsEscapedBytes() {
+async fn IncrementalOutputPreservesSplitUnicodeAndBoundsEscapedBytes() {
     use tokio::io::AsyncWriteExt;
-    let (mut writer, reader) = tokio::io::duplex(32);
-    let output = Arc::new(OutputLog::default());
-    let sink = output.clone();
-    let capture = tokio::spawn(captureOutput(reader, 65536, Some(sink), "stdout"));
-    writer.write_all(&[0xe6]).await.unwrap();
+    let (mut Writer, Reader) = tokio::io::duplex(32);
+    let Output = Arc::new(OutputLog::default());
+    let Sink = Output.clone();
+    let Capture = tokio::spawn(CaptureOutput(Reader, 65536, Some(Sink), "Stdout"));
+    Writer.write_all(&[0xe6]).await.unwrap();
     tokio::time::sleep(Duration::from_millis(170)).await;
-    assert!(output.0.lock().await.is_empty());
-    writer.write_all(&[0x98, 0x9f, b'\n']).await.unwrap();
+    assert!(Output.0.lock().await.is_empty());
+    Writer.write_all(&[0x98, 0x9f, b'\n']).await.unwrap();
     tokio::time::sleep(Duration::from_millis(170)).await;
-    assert_eq!(output.0.lock().await[0].0, "星\n");
-    writer.write_all(&[0xff]).await.unwrap();
-    drop(writer);
-    let (text, truncated) = capture.await.unwrap().unwrap();
-    assert_eq!(text, "星\n�");
-    assert!(!truncated);
+    assert_eq!(Output.0.lock().await[0].0, "星\n");
+    Writer.write_all(&[0xff]).await.unwrap();
+    drop(Writer);
+    let (Text, Truncated) = Capture.await.unwrap().unwrap();
+    assert_eq!(Text, "星\n�");
+    assert!(!Truncated);
     assert_eq!(
-        output
+        Output
             .0
             .lock()
             .await
             .iter()
-            .map(|(name, _)| name.as_str())
+            .map(|(Name, _)| Name.as_str())
             .collect::<String>(),
-        text
+        Text
     );
-    let controls = vec![0u8; 65536];
-    let (text, truncated) = super::capture(&controls[..], 65536).await.unwrap();
-    assert!(truncated);
-    assert!(ArmillaryCore::StableJson::toString(&text).unwrap().len() <= 196610);
+    let Controls = vec![0u8; 65536];
+    let (Text, Truncated) = super::Capture(&Controls[..], 65536).await.unwrap();
+    assert!(Truncated);
+    assert!(ArmillaryCore::StableJson::ToString(&Text).unwrap().len() <= 196610);
 }
 #[tokio::test]
-async fn sandboxBoundsTemporaryStorageMemoryProcessesAndDetachesStdin() {
-    let dir = tempfile::tempdir().unwrap();
-    let workspace = Workspace::open(dir.path()).unwrap();
-    let mut executionConfig = config();
-    executionConfig.timeoutSeconds = 20;
-    let execution = Execution::new(executionConfig, &Default::default()).unwrap();
-    let context = context();
+async fn SandboxBoundsTemporaryStorageMemoryProcessesAndDetachesStdin() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Workspace = Workspace::Open(Dir.path()).unwrap();
+    let mut ExecutionConfig = Config();
+    ExecutionConfig.TimeoutSeconds = 20;
+    let Executor = Execution::New(ExecutionConfig, &Default::default()).unwrap();
+    let Context = Context();
     // Standard input is the sandbox's null device, not a closed or reused descriptor.
-    let result = run(
-        &execution,
-        &workspace,
-        &context,
-        &call("readlink /proc/self/fd/0; cat; echo end"),
+    let Result = Run(
+        &Executor,
+        &Workspace,
+        &Context,
+        &Call("readlink /proc/self/fd/0; cat; echo end"),
     )
     .await;
-    assert!(!result.isError, "{}", result.content);
-    assert_eq!(result.content["stdout"], "/dev/null\nend\n");
+    assert!(!Result.IsError, "{}", Result.Content);
+    assert_eq!(Result.Content["Stdout"], "/dev/null\nend\n");
     // /tmp accepts what fits its allowance and refuses the byte after it.
-    let result = run(
-        &execution,
-        &workspace,
-        &context,
-        &call(&format!(
+    let Result = Run(
+        &Executor,
+        &Workspace,
+        &Context,
+        &Call(&format!(
             "head -c 1048576 /dev/zero > /tmp/fits && ! head -c {} /dev/zero > /tmp/exceeds 2>/dev/null",
-            SANDBOX_TEMPORARY_BYTES
+            SandboxTemporaryBytes
         )),
     )
     .await;
-    assert!(!result.isError, "{}", result.content);
-    let allocate = |bytes: u64| ToolCall {
-        id: "memory".into(),
-        name: "Exec".into(),
-        arguments: json!({"program":"python","arguments":["-c",format!("try:\n x=bytearray({bytes})\n print('allocated')\nexcept MemoryError:\n print('refused')")]}),
+    assert!(!Result.IsError, "{}", Result.Content);
+    let Allocate = |Bytes: u64| ToolCall {
+        Id: "memory".into(),
+        Name: "Exec".into(),
+        Arguments: json!({"Program":"python","Arguments":["-c",format!("try:\n x=bytearray({Bytes})\n print('allocated')\nexcept MemoryError:\n print('refused')")]}),
     };
-    let result = run(&execution, &workspace, &context, &allocate(1 << 20)).await;
+    let Result = Run(&Executor, &Workspace, &Context, &Allocate(1 << 20)).await;
     assert_eq!(
-        result.content["stdout"], "allocated\n",
+        Result.Content["Stdout"], "allocated\n",
         "{}",
-        result.content
+        Result.Content
     );
-    let result = run(
-        &execution,
-        &workspace,
-        &context,
-        &allocate(SANDBOX_ADDRESS_SPACE_BYTES),
+    let Result = Run(
+        &Executor,
+        &Workspace,
+        &Context,
+        &Allocate(SandboxAddressSpaceBytes),
     )
     .await;
-    assert_eq!(result.content["stdout"], "refused\n", "{}", result.content);
+    assert_eq!(Result.Content["Stdout"], "refused\n", "{}", Result.Content);
     // The process count covers this sandbox only and cannot be exceeded.
-    let spawn = ToolCall {
-        id: "processes".into(),
-        name: "Exec".into(),
-        arguments: json!({"program":"python","arguments":["-c",format!("import subprocess\nkids=[]\ntry:\n for _ in range({limit}+64): kids.append(subprocess.Popen(['/bin/sleep','5']))\nexcept OSError: pass\nprint('bounded' if 0 < len(kids) < {limit} else len(kids))\nfor kid in kids: kid.kill()", limit = SANDBOX_PROCESSES)]}),
+    let Spawn = ToolCall {
+        Id: "processes".into(),
+        Name: "Exec".into(),
+        Arguments: json!({"Program":"python","Arguments":["-c",format!("import subprocess\nkids=[]\ntry:\n for _ in range({Limit}+64): kids.append(subprocess.Popen(['/bin/sleep','5']))\nexcept OSError: pass\nprint('bounded' if 0 < len(kids) < {Limit} else len(kids))\nfor kid in kids: kid.kill()", Limit = SandboxProcesses)]}),
     };
-    let result = run(&execution, &workspace, &context, &spawn).await;
-    assert_eq!(result.content["stdout"], "bounded\n", "{}", result.content);
+    let Result = Run(&Executor, &Workspace, &Context, &Spawn).await;
+    assert_eq!(Result.Content["Stdout"], "bounded\n", "{}", Result.Content);
 }
 #[test]
-fn executableDigestIsReusedUntilTheFileIdentityChanges() {
+fn ExecutableDigestIsReusedUntilTheFileIdentityChanges() {
     use std::io::Write;
-    let digests = Digests::default();
-    let mut file = tempfile::NamedTempFile::new().unwrap();
-    file.write_all(b"first").unwrap();
-    let path = file.path().to_path_buf();
-    let read = |digests: &Digests| digests.of(&path, File::open(&path).unwrap()).unwrap();
-    assert_eq!(read(&digests), digest(b"first"));
+    let Checksums = Digests::default();
+    let mut File = tempfile::NamedTempFile::new().unwrap();
+    File.write_all(b"First").unwrap();
+    let Path = File.path().to_path_buf();
+    let Read = |Checksums: &Digests| Checksums.Of(&Path, File::open(&Path).unwrap()).unwrap();
+    assert_eq!(Read(&Checksums), Digest(b"First"));
     // An entry for the same identity answers without reading the file again.
-    let key = digests.0.lock().unwrap()[&path].0;
-    digests
+    let Key = Checksums.0.lock().unwrap()[&Path].0;
+    Checksums
         .0
         .lock()
         .unwrap()
-        .insert(path.clone(), (key, "cached".into()));
-    assert_eq!(read(&digests), "cached");
+        .insert(Path.clone(), (Key, "cached".into()));
+    assert_eq!(Read(&Checksums), "cached");
     // Same size, different content: the change time moves, so it is read again.
     std::thread::sleep(std::time::Duration::from_millis(20));
-    std::fs::write(&path, b"other").unwrap();
-    assert_eq!(read(&digests), digest(b"other"));
+    std::fs::write(&Path, b"other").unwrap();
+    assert_eq!(Read(&Checksums), Digest(b"other"));
 }
 #[tokio::test]
-async fn aRunningCommandDoesNotBlockAnotherWorkspace() {
+async fn ARunningCommandDoesNotBlockAnotherWorkspace() {
     use crate::{Tools, Workers};
     use ArmillaryCore::ToolHost;
     struct Silent;
     #[async_trait::async_trait]
     impl ArmillaryCore::EventSink for Silent {
-        async fn emit(&self, _: &str, _: serde_json::Value) -> Result<()> {
+        async fn Emit(&self, _: &str, _: serde_json::Value) -> Result<()> {
             Ok(())
         }
     }
-    let (busy, idle) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    std::fs::write(idle.path().join("note"), "free").unwrap();
-    let tools = Arc::new(
-        Tools::new(
+    let (Busy, Idle) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(Idle.path().join("note"), "free").unwrap();
+    let Tools = Arc::new(
+        Tools::New(
             BTreeMap::from([
-                ("work".into(), Workspace::open(busy.path()).unwrap()),
-                ("other".into(), Workspace::open(idle.path()).unwrap()),
+                ("work".into(), Workspace::Open(Busy.path()).unwrap()),
+                ("other".into(), Workspace::Open(Idle.path()).unwrap()),
             ]),
             Workers::default(),
             "Read".into(),
         )
         .unwrap()
-        .withExecution(Some(config()))
+        .WithExecution(Some(Config()))
         .unwrap(),
     );
-    let secondContext = context();
-    let command = call("sleep 2");
-    let preview = tools.prepare(&secondContext, &command).await.unwrap();
-    let running = {
-        let (tools, context, command) = (tools.clone(), secondContext.clone(), command.clone());
+    let SecondContext = Context();
+    let Command = Call("sleep 2");
+    let Preview = Tools.Prepare(&SecondContext, &Command).await.unwrap();
+    let Running = {
+        let (Tools, Context, Command) = (Tools.clone(), SecondContext.clone(), Command.clone());
         tokio::spawn(async move {
-            tools
-                .invokePrepared(&context, &command, preview.as_ref(), &Silent)
+            Tools
+                .InvokePrepared(&Context, &Command, Preview.as_ref(), &Silent)
                 .await
         })
     };
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let read = |workspace: &str| {
-        let mut context = context();
-        context.workspaceId = workspace.into();
-        let tools = tools.clone();
+    let Read = |Workspace: &str| {
+        let mut Context = Context();
+        Context.WorkspaceId = Workspace.into();
+        let Tools = Tools.clone();
         async move {
-            tools
-                .invoke(
-                    &context,
+            Tools
+                .Invoke(
+                    &Context,
                     &ToolCall {
-                        id: "read".into(),
-                        name: "Read".into(),
-                        arguments: json!({"path":"note"}),
+                        Id: "Read".into(),
+                        Name: "Read".into(),
+                        Arguments: json!({"Path":"note"}),
                     },
                     &Silent,
                 )
                 .await
         }
     };
-    let other = tokio::time::timeout(Duration::from_millis(500), read("other"))
+    let Other = tokio::time::timeout(Duration::from_millis(500), Read("other"))
         .await
         .expect("another workspace does not wait for the command")
         .unwrap();
-    assert_eq!(other.content["text"], "free");
+    assert_eq!(Other.Content["Text"], "free");
     // The command's own workspace stays excluded until it ends.
     assert!(
-        tokio::time::timeout(Duration::from_millis(200), read("work"))
+        tokio::time::timeout(Duration::from_millis(200), Read("work"))
             .await
             .is_err()
     );
-    assert!(!running.await.unwrap().unwrap().isError);
+    assert!(!Running.await.unwrap().unwrap().IsError);
 }
 #[tokio::test]
-async fn sandboxHelpersArePartOfTheExecutorIdentityAndVerifiedBeforeDispatch() {
-    let dir = tempfile::tempdir().unwrap();
-    let workspace = Workspace::open(dir.path()).unwrap();
-    let mut execution = Execution::new(config(), &Default::default()).unwrap();
-    let context = context();
-    let command = call("touch effect");
-    for (helper, path) in execution.helpers.iter().zip([LIMITER, SHELL]) {
-        assert_eq!(helper.path, Path::new(path));
+async fn SandboxHelpersArePartOfTheExecutorIdentityAndVerifiedBeforeDispatch() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Workspace = Workspace::Open(Dir.path()).unwrap();
+    let mut Executor = Execution::New(Config(), &Default::default()).unwrap();
+    let Context = Context();
+    let Command = Call("touch effect");
+    for (Helper, Path) in Executor.Helpers.iter().zip([Limiter, Shell]) {
+        assert_eq!(Helper.Path, Path::new(Path));
         assert_eq!(
-            helper.sha256,
-            digest(&std::fs::read(Path::new(path).canonicalize().unwrap()).unwrap())
+            Helper.Sha256,
+            Digest(&std::fs::read(Path::new(Path).canonicalize().unwrap()).unwrap())
         );
     }
-    let identity = |helpers: &[Executable; 2]| {
-        digest(
-            &ArmillaryCore::StableJson::toVec(
-                &json!({"implementation":"armillaryExec","config":config(),"helpers":helpers}),
+    let Identity = |Helpers: &[Executable; 2]| {
+        Digest(
+            &ArmillaryCore::StableJson::ToVec(
+                &json!({"Implementation":"armillaryExec","Config":Config(),"Helpers":Helpers}),
             )
             .unwrap(),
         )
     };
     assert_eq!(
-        execution.describe().implementationDigest,
-        identity(&execution.helpers)
+        Executor.Describe().ImplementationDigest,
+        Identity(&Executor.Helpers)
     );
-    let preview = execution.prepare(&workspace, "work", &command).unwrap();
+    let Preview = Executor.Prepare(&Workspace, "work", &Command).unwrap();
     // A helper that no longer matches its digest stops the command before spawn.
-    Arc::get_mut(&mut execution.0).unwrap().helpers[0].sha256 = "0".repeat(64);
+    Arc::get_mut(&mut Executor.0).unwrap().Helpers[0].Sha256 = "0".repeat(64);
     assert_ne!(
-        execution.describe().implementationDigest,
-        identity(&execution.helpers)
+        Executor.Describe().ImplementationDigest,
+        Identity(&Executor.Helpers)
     );
-    let result = execution
-        .invoke(&workspace, &context, &command, &preview)
+    let Result = Executor
+        .Invoke(&Workspace, &Context, &Command, &Preview)
         .await
         .unwrap();
-    assert_eq!(result.content["error"]["code"], "exec.changed");
-    assert!(!dir.path().join("effect").exists());
+    assert_eq!(Result.Content["Error"]["Code"], "Exec.Changed");
+    assert!(!Dir.path().join("effect").exists());
 }

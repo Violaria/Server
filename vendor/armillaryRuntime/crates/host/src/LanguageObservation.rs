@@ -1,81 +1,85 @@
 use crate::*;
 use ArmillaryCore::{EventSink, SessionContext, ToolHost};
 
-const OBSERVATION: &str = "workspace.language.observe";
+const ObservationCapability: &str = "Workspace.Language.Observe";
 
 struct Observation;
 #[async_trait::async_trait]
 impl EventSink for Observation {
-    async fn emit(&self, _kind: &str, _payload: Value) -> Result<()> {
+    async fn Emit(&self, _Kind: &str, _Payload: Value) -> Result<()> {
         // This bounded read returns its result directly without recording Run events.
         Ok(())
     }
 }
 
 impl Host {
-    pub async fn observeWorkspaceLanguage(
+    pub async fn ObserveWorkspaceLanguage(
         &self,
-        caller: &Caller,
-        session: &str,
-        query: WorkspaceLanguageQuery,
+        Caller: &Caller,
+        Session: &str,
+        Query: WorkspaceLanguageQuery,
     ) -> Result<WorkspaceLanguageObservation> {
-        self.reach(caller, session).await?;
-        let view = self.store.session(session).await?;
-        let snapshot = self.store.sessionSnapshot(session).await?;
-        let unavailable = || {
-            Fault::new(
-                "tool.unknown",
+        self.Reach(Caller, Session).await?;
+        let View = self.Store.Session(Session).await?;
+        let Snapshot = self.Store.SessionSnapshot(Session).await?;
+        let Unavailable = || {
+            Fault::New(
+                "Tool.Unknown",
                 "This Session has no workspace language observer",
             )
         };
-        if !self.tools.workers.isReadOnlyWorkspaceObserver(OBSERVATION) {
-            return Err(unavailable());
+        if !self
+            .Tools
+            .Workers
+            .IsReadOnlyWorkspaceObserver(ObservationCapability)
+        {
+            return Err(Unavailable());
         }
-        let pinned = snapshot
-            .toolDefinitions
+        let Pinned = Snapshot
+            .ToolDefinitions
             .iter()
-            .find(|tool| tool.name == OBSERVATION)
+            .find(|Tool| Tool.Name == ObservationCapability)
             .cloned()
-            .ok_or_else(unavailable)?;
-        let context = SessionContext {
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            modelControls: None,
-            sessionId: session.into(),
-            runId: String::new(),
-            workspaceId: view.workspaceId,
-            worktreeId: view.worktree.map(|worktree| worktree.id),
-            snapshot,
-            control: Arc::new(Control::default()),
+            .ok_or_else(Unavailable)?;
+        let Context = SessionContext {
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            ModelControls: None,
+            SessionId: Session.into(),
+            RunId: String::new(),
+            WorkspaceId: View.WorkspaceId,
+            WorktreeId: View.Worktree.map(|Worktree| Worktree.Id),
+            Snapshot,
+            Control: Arc::new(Control::default()),
         };
-        let call = ToolCall {
-            id: id(),
-            name: OBSERVATION.into(),
-            arguments: json!(&query),
+        let Call = ToolCall {
+            Id: Id(),
+            Name: ObservationCapability.into(),
+            Arguments: json!(&Query),
         };
-        if self.tools.validateFor(&context, &call)? != pinned {
-            return Err(Fault::new(
-                "tool.definitionChanged",
+        if self.Tools.ValidateFor(&Context, &Call)? != Pinned {
+            return Err(Fault::New(
+                "Tool.DefinitionChanged",
                 "Language observer differs from the Session snapshot",
             ));
         }
-        let result = self.tools.invoke(&context, &call, &Observation).await?;
-        if result.isError {
-            return Err(Fault::new(
-                "request.invalid",
+        let Result = self.Tools.Invoke(&Context, &Call, &Observation).await?;
+        if Result.IsError {
+            return Err(Fault::New(
+                "Request.Invalid",
                 "Workspace language observation failed",
             ));
         }
-        ValidateDocument("WorkspaceLanguageObservation", &result.content)
-            .map_err(|_| Fault::new("request.invalid", "Invalid language observation result"))?;
-        let observation: WorkspaceLanguageObservation = serde_json::from_value(result.content)
-            .map_err(|_| Fault::new("request.invalid", "Invalid language observation result"))?;
-        if observation.path != query.path || observation.kind != query.kind {
-            return Err(Fault::new(
-                "request.invalid",
+        ValidateDocument("WorkspaceLanguageObservation", &Result.Content)
+            .map_err(|_| Fault::New("Request.Invalid", "Invalid language observation result"))?;
+        let ObservationValue: WorkspaceLanguageObservation = serde_json::from_value(Result.Content)
+            .map_err(|_| Fault::New("Request.Invalid", "Invalid language observation result"))?;
+        if ObservationValue.Path != Query.Path || ObservationValue.Kind != Query.Kind {
+            return Err(Fault::New(
+                "Request.Invalid",
                 "Language observation belongs to another request",
             ));
         }
-        Ok(observation)
+        Ok(ObservationValue)
     }
 }

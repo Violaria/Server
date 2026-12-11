@@ -4,94 +4,94 @@ use ArmillaryStore::Store;
 use serde_json::json;
 use std::collections::BTreeMap;
 #[tokio::test]
-async fn selectorModelInstanceAndRenderedPromptSurviveNewRevisionsAndReopen() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let instance = json!({"id":"local","revision":1,"driver":"fixture","endpoint":"http://127.0.0.1:1","resourceGroup":"gpu","maxConcurrency":1,"parameters":{}});
-    let model = json!({"id":"selector","revision":1,"instance":{"id":"local","revision":1},"providerModel":"judge","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}});
-    let mut source = model.clone();
-    source["id"] = json!("brain");
-    source["recipe"] = json!({"version":"1","profile":"candidates","candidateSelection":{"kind":"model","binding":{"id":"selector","revision":1},"prompt":{"id":"judge","revision":1,"language":"en"}}});
-    let prompt = json!({"id":"judge","revision":1,"variants":{"en":"Evaluate candidates in {{workspaceId}}.","zh-CN":"依据证据选择。"},"variables":["workspaceId"]});
-    for (kind, value) in [
-        ("instances", instance),
-        ("bindings", model.clone()),
-        ("prompts", prompt.clone()),
-        ("bindings", source),
+async fn SelectorModelInstanceAndRenderedPromptSurviveNewRevisionsAndReopen() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Instance = json!({"Id":"local","Revision":1,"Driver":"Fixture","Endpoint":"http://127.0.0.1:1","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{}});
+    let Model = json!({"Id":"selector","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"judge","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}});
+    let mut Source = Model.clone();
+    Source["Id"] = json!("brain");
+    Source["Recipe"] = json!({"Version":"1","Profile":"Candidates","CandidateSelection":{"Kind":"Model","Binding":{"Id":"selector","Revision":1},"Prompt":{"Id":"judge","Revision":1,"Language":"en"}}});
+    let Prompt = json!({"Id":"judge","Revision":1,"Variants":{"en":"Evaluate candidates in {{workspaceId}}.","zh-CN":"依据证据选择。"},"Variables":["workspaceId"]});
+    for (Kind, Value) in [
+        ("Instances", Instance),
+        ("Bindings", Model.clone()),
+        ("Prompts", Prompt.clone()),
+        ("Bindings", Source),
         (
-            "recipes",
-            json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":30}}),
+            "Recipes",
+            json!({"Id":"Agent","Revision":1,"ModelBinding":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":30}}),
         ),
     ] {
-        store.publishConfig(kind, 0, value).await.unwrap();
+        Store.PublishConfig(Kind, 0, Value).await.unwrap();
     }
-    let values = BTreeMap::from([("workspaceId".into(), "local-workspace".into())]);
-    let mut snapshot = store
-        .resolve(
+    let Values = BTreeMap::from([("workspaceId".into(), "local-workspace".into())]);
+    let mut Snapshot = Store
+        .Resolve(
             &VersionRef {
-                id: "agent".into(),
-                revision: 1,
+                Id: "Agent".into(),
+                Revision: 1,
             },
-            &values,
+            &Values,
         )
         .await
         .unwrap();
     assert!(
-        Selectors::validate(&snapshot).is_err(),
+        Selectors::Validate(&Snapshot).is_err(),
         "unfrozen selectors are rejected"
     );
-    store
-        .pinModelSelectors(&mut snapshot, &values)
+    Store
+        .PinModelSelectors(&mut Snapshot, &Values)
         .await
         .unwrap();
-    let saved = snapshot.modelSelectors.clone();
+    let Saved = Snapshot.ModelSelectors.clone();
     assert_eq!(
-        saved.as_ref().unwrap()["brain@1"].prompt.content,
+        Saved.as_ref().unwrap()["brain@1"].Prompt.Content,
         "Evaluate candidates in local-workspace."
     );
-    store
-        .createSession(
-            "session",
+    Store
+        .CreateSession(
+            "Session",
             "local-workspace",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let mut newer = model;
-    newer["revision"] = json!(2);
-    newer["parameters"] = json!({"temperature":0.9});
-    store.publishConfig("bindings", 1, newer).await.unwrap();
-    let mut newer = prompt;
-    newer["revision"] = json!(2);
-    newer["variants"]["en"] = json!("different criteria");
-    store.publishConfig("prompts", 1, newer).await.unwrap();
-    store.close().await;
-    let store = Store::open(dir.path()).await.unwrap();
-    let restored = store.sessionSnapshot("session").await.unwrap();
-    assert_eq!(restored.modelSelectors, saved);
-    Selectors::validate(&restored).unwrap();
-    store
-        .pinModelSelectors(&mut snapshot, &values)
+    let mut Newer = Model;
+    Newer["Revision"] = json!(2);
+    Newer["Parameters"] = json!({"temperature":0.9});
+    Store.PublishConfig("Bindings", 1, Newer).await.unwrap();
+    let mut Newer = Prompt;
+    Newer["Revision"] = json!(2);
+    Newer["Variants"]["en"] = json!("different criteria");
+    Store.PublishConfig("Prompts", 1, Newer).await.unwrap();
+    Store.Close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Restored = Store.SessionSnapshot("Session").await.unwrap();
+    assert_eq!(Restored.ModelSelectors, Saved);
+    Selectors::Validate(&Restored).unwrap();
+    Store
+        .PinModelSelectors(&mut Snapshot, &Values)
         .await
         .unwrap();
     assert_eq!(
-        snapshot.modelSelectors, saved,
+        Snapshot.ModelSelectors, Saved,
         "exact revisions never become newest revisions"
     );
-    let selector = snapshot
-        .modelSelectors
+    let Selector = Snapshot
+        .ModelSelectors
         .as_mut()
         .unwrap()
         .get_mut("brain@1")
         .unwrap();
-    selector
-        .model
-        .binding
-        .recipe
+    Selector
+        .Model
+        .Binding
+        .Recipe
         .as_mut()
         .unwrap()
-        .candidateSelection = Some(serde_json::from_value(json!({"kind":"manual"})).unwrap());
-    assert!(Selectors::validate(&snapshot).is_err());
-    store.close().await;
+        .CandidateSelection = Some(serde_json::from_value(json!({"Kind":"Manual"})).unwrap());
+    assert!(Selectors::Validate(&Snapshot).is_err());
+    Store.Close().await;
 }

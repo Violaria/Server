@@ -1,198 +1,198 @@
 use super::*;
-use ArmillaryCore::{SamplingReservation, Compaction::sourceDigest};
+use ArmillaryCore::{Compaction::SourceDigest, SamplingReservation};
 
-fn rejected() -> Fault {
-    Fault::new(
-        "run.recoveryConflict",
+fn Rejected() -> Fault {
+    Fault::New(
+        "Run.RecoveryConflict",
         "Run no longer matches its unpublished candidate checkpoint",
     )
 }
-fn fingerprint(run: &str, key: &str, request: &RunCandidateRecoveryRequest) -> Result<String> {
-    crate::requireIdempotencyKey(key)?;
-    ValidateDocument("RunCandidateRecoveryRequest", &json!(request))
-        .map_err(|_| Fault::new("request.invalid", "Invalid candidate recovery request"))?;
-    Ok(digest(
-        encode(&json!({"runId":run,"request":request}))?.as_bytes(),
+fn Fingerprint(Run: &str, Key: &str, Request: &RunCandidateRecoveryRequest) -> Result<String> {
+    crate::RequireIdempotencyKey(Key)?;
+    ValidateDocument("RunCandidateRecoveryRequest", &json!(Request))
+        .map_err(|_| Fault::New("Request.Invalid", "Invalid candidate recovery request"))?;
+    Ok(Digest(
+        Encode(&json!({"RunId":Run,"Request":Request}))?.as_bytes(),
     ))
 }
-async fn prior(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    key: &str,
-    hash: &str,
+async fn Prior(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Key: &str,
+    Hash: &str,
 ) -> Result<Option<RunView>> {
-    let row = sqlx::query(
+    let Row = sqlx::query(
         "SELECT RequestHash,Body FROM RunCandidateRecoveries WHERE SessionId=? AND OperationId=?",
     )
-    .bind(session)
-    .bind(key)
-    .fetch_optional(&mut **transaction)
+    .bind(Session)
+    .bind(Key)
+    .fetch_optional(&mut **Transaction)
     .await
-    .map_err(database)?;
-    row.map(|row| {
-        if row.get::<&str, _>("RequestHash") != hash {
-            return Err(Fault::new(
-                "idempotency.conflict",
+    .map_err(Database)?;
+    Row.map(|Row| {
+        if Row.get::<&str, _>("RequestHash") != Hash {
+            return Err(Fault::New(
+                "Idempotency.Conflict",
                 "Recovery key belongs to another request",
             ));
         }
-        decode(row.get("Body"))
+        Decode(Row.get("Body"))
     })
     .transpose()
 }
-async fn pending(
-    transaction: &mut Transaction<'_, Sqlite>,
-    run: &str,
+async fn Pending(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Run: &str,
 ) -> Result<Option<(SamplingReservation, String)>> {
-    let rows = sqlx::query("SELECT b.Id,b.ReservedTokens,a.Id AS AttemptId,s.AttemptId AS CandidateAttempt FROM BudgetSamples b LEFT JOIN GatewayAttempts a ON a.BudgetAccount=b.AccountId AND a.BudgetSample=b.Id LEFT JOIN ModelCandidateSelections s ON s.AttemptId=a.Id WHERE b.Owner=? AND b.Kind='main' AND b.OutputTokens IS NULL LIMIT 2")
-        .bind(format!("run:{run}")).fetch_all(&mut **transaction).await.map_err(database)?;
-    if rows.len() > 1 {
-        return Err(rejected());
+    let Rows = sqlx::query("SELECT b.Id,b.ReservedTokens,a.Id AS AttemptId,s.AttemptId AS CandidateAttempt FROM BudgetSamples b LEFT JOIN GatewayAttempts a ON a.BudgetAccount=b.AccountId AND a.BudgetSample=b.Id LEFT JOIN ModelCandidateSelections s ON s.AttemptId=a.Id WHERE b.Owner=? AND b.Kind='Main' AND b.OutputTokens IS NULL LIMIT 2")
+        .bind(format!("run:{Run}")).fetch_all(&mut **Transaction).await.map_err(Database)?;
+    if Rows.len() > 1 {
+        return Err(Rejected());
     }
-    rows.first()
-        .map(|rows| {
-            let attempt: Option<String> = rows.get("CandidateAttempt");
+    Rows.first()
+        .map(|Rows| {
+            let Attempt: Option<String> = Rows.get("CandidateAttempt");
             Ok((
                 SamplingReservation {
-                    id: rows.get("Id"),
-                    tokens: rows.get::<i64, _>("ReservedTokens") as u64,
+                    Id: Rows.get("Id"),
+                    Tokens: Rows.get::<i64, _>("ReservedTokens") as u64,
                 },
-                attempt.ok_or_else(rejected)?,
+                Attempt.ok_or_else(Rejected)?,
             ))
         })
         .transpose()
 }
 
 impl StoreJournal {
-    pub(crate) async fn pendingCandidateSample(&self) -> Result<Option<SamplingReservation>> {
-        let mut transaction = self.store.pool.begin().await.map_err(database)?;
-        Ok(pending(&mut transaction, &self.runId)
+    pub(crate) async fn PendingCandidateSample(&self) -> Result<Option<SamplingReservation>> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        Ok(Pending(&mut Transaction, &self.RunId)
             .await?
-            .map(|value| value.0))
+            .map(|Value| Value.0))
     }
 }
 
 impl Store {
-    pub async fn lookupRunCandidateRecovery(
+    pub async fn LookupRunCandidateRecovery(
         &self,
-        session: &str,
-        run: &str,
-        key: &str,
-        request: &RunCandidateRecoveryRequest,
+        Session: &str,
+        Run: &str,
+        Key: &str,
+        Request: &RunCandidateRecoveryRequest,
     ) -> Result<Option<RunView>> {
-        let hash = fingerprint(run, key, request)?;
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        prior(&mut transaction, session, key, &hash).await
+        let Hash = Fingerprint(Run, Key, Request)?;
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        Prior(&mut Transaction, Session, Key, &Hash).await
     }
-    pub async fn runRequest(&self, session: &str, run: &str) -> Result<RunRequest> {
-        let body: Option<String> =
+    pub async fn RunRequest(&self, Session: &str, Run: &str) -> Result<RunRequest> {
+        let Body: Option<String> =
             sqlx::query_scalar("SELECT Request FROM Runs WHERE SessionId=? AND Id=?")
-                .bind(session)
-                .bind(run)
-                .fetch_optional(&self.pool)
+                .bind(Session)
+                .bind(Run)
+                .fetch_optional(&self.Pool)
                 .await
-                .map_err(database)?;
-        decode(
-            &body
-                .ok_or_else(|| Fault::new("run.notFound", "Run does not exist in this Session"))?,
+                .map_err(Database)?;
+        Decode(
+            &Body
+                .ok_or_else(|| Fault::New("Run.NotFound", "Run does not exist in this Session"))?,
         )
     }
     /// Resume only a captured candidate turn. This does not create input, refill a
     /// budget, change a model, or make an unknown external effect repeatable.
-    pub async fn recoverRunCandidates(
+    pub async fn RecoverRunCandidates(
         &self,
-        session: &str,
-        run: &str,
-        key: &str,
-        request: &RunCandidateRecoveryRequest,
+        Session: &str,
+        Run: &str,
+        Key: &str,
+        Request: &RunCandidateRecoveryRequest,
     ) -> Result<(RunView, bool)> {
-        let hash = fingerprint(run, key, request)?;
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let Hash = Fingerprint(Run, Key, Request)?;
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        if let Some(saved) = prior(&mut transaction, session, key, &hash).await? {
-            return Ok((saved, false));
+            .map_err(Database)?;
+        if let Some(Saved) = Prior(&mut Transaction, Session, Key, &Hash).await? {
+            return Ok((Saved, false));
         }
-        let row = sqlx::query(concat!(
-            "SELECT ", runColumns!(),
+        let Row = sqlx::query(concat!(
+            "SELECT ", RunColumns!(),
             ", (SELECT State FROM Sessions WHERE Id=Runs.SessionId) AS SessionState, EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=Runs.Id) AS Cancelled",
             " FROM Runs WHERE Id=? AND SessionId=?"
         ))
-            .bind(run).bind(session).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(|| Fault::new("run.notFound", "Run does not exist in this Session"))?;
-        if row.get::<&str, _>("State") != "interrupted"
-            || row.get::<&str, _>("SessionState") != "active"
-            || row.get::<bool, _>("Cancelled")
+            .bind(Run).bind(Session).fetch_optional(&mut **Transaction).await.map_err(Database)?.ok_or_else(|| Fault::New("Run.NotFound", "Run does not exist in this Session"))?;
+        if Row.get::<&str, _>("State") != "Interrupted"
+            || Row.get::<&str, _>("SessionState") != "Active"
+            || Row.get::<bool, _>("Cancelled")
         {
-            return Err(rejected());
+            return Err(Rejected());
         }
-        let original: RunRequest = decode(row.get("Request"))?;
-        if original.workflow.is_some() || original.compaction.is_some() {
-            return Err(rejected());
+        let Original: RunRequest = Decode(Row.get("Request"))?;
+        if Original.Workflow.is_some() || Original.Compaction.is_some() {
+            return Err(Rejected());
         }
-        let latest: String =
+        let Latest: String =
             sqlx::query_scalar("SELECT Id FROM Runs WHERE SessionId=? ORDER BY rowid DESC LIMIT 1")
-                .bind(session)
-                .fetch_one(&mut **transaction)
+                .bind(Session)
+                .fetch_one(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Runs WHERE SessionId=? AND State IN ('queued','running','awaitingPermission','reconcileRequired')) OR EXISTS(SELECT 1 FROM Jobs WHERE SessionId=? AND State='reconcileRequired') OR EXISTS(SELECT 1 FROM Calls WHERE RunId=? AND Result IS NULL) OR EXISTS(SELECT 1 FROM AgentExecutions WHERE SessionId=? AND State='reconcileRequired')")
-            .bind(session).bind(session).bind(run).bind(session).fetch_one(&mut **transaction).await.map_err(database)?;
-        if latest != run || blocked {
-            return Err(rejected());
+                .map_err(Database)?;
+        let Blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Runs WHERE SessionId=? AND State IN ('Queued','Running','AwaitingPermission','ReconcileRequired')) OR EXISTS(SELECT 1 FROM Jobs WHERE SessionId=? AND State='ReconcileRequired') OR EXISTS(SELECT 1 FROM Calls WHERE RunId=? AND Result IS NULL) OR EXISTS(SELECT 1 FROM AgentExecutions WHERE SessionId=? AND State='ReconcileRequired')")
+            .bind(Session).bind(Session).bind(Run).bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if Latest != Run || Blocked {
+            return Err(Rejected());
         }
-        let account = crate::Budgets::runAccount(&mut transaction, session, run).await?;
-        crate::Budgets::state(&mut transaction, &account)
+        let Account = crate::Budgets::RunAccount(&mut Transaction, Session, Run).await?;
+        crate::Budgets::State(&mut Transaction, &Account)
             .await?
-            .deadline()?;
-        let (_, attempt) = pending(&mut transaction, run).await?.ok_or_else(rejected)?;
-        if attempt != request.attemptId {
-            return Err(rejected());
+            .Deadline()?;
+        let (_, Attempt) = Pending(&mut Transaction, Run).await?.ok_or_else(Rejected)?;
+        if Attempt != Request.AttemptId {
+            return Err(Rejected());
         }
-        let selection = load(&mut transaction, &attempt)
+        let Selection = Load(&mut Transaction, &Attempt)
             .await?
-            .ok_or_else(rejected)?;
-        if selection.resultDigest != request.resultDigest {
-            return Err(conflict());
+            .ok_or_else(Rejected)?;
+        if Selection.ResultDigest != Request.ResultDigest {
+            return Err(Conflict());
         }
-        let anchor: Option<String> = sqlx::query_scalar(
+        let Anchor: Option<String> = sqlx::query_scalar(
             "SELECT SourceDigest FROM ModelCandidateRunAnchors WHERE AttemptId=? AND RunId=?",
         )
-        .bind(&attempt)
-        .bind(run)
-        .fetch_optional(&mut **transaction)
+        .bind(&Attempt)
+        .bind(Run)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?;
-        let source = crate::Compaction::projection(&mut transaction, session).await?;
-        if anchor.as_deref() != Some(sourceDigest(&source).as_str()) {
-            return Err(rejected());
+        .map_err(Database)?;
+        let Source = crate::Compaction::Projection(&mut Transaction, Session).await?;
+        if Anchor.as_deref() != Some(SourceDigest(&Source).as_str()) {
+            return Err(Rejected());
         }
         // A missing or modified response cannot turn recovery into fresh inference.
-        let outcome = receipt(&mut transaction, &attempt).await?;
-        if responseDigest(&outcome.receipt())? != request.resultDigest {
-            return Err(conflict());
+        let Outcome = Receipt(&mut Transaction, &Attempt).await?;
+        if ResponseDigest(&Outcome.Receipt())? != Request.ResultDigest {
+            return Err(Conflict());
         }
-        sqlx::query("UPDATE Runs SET State='queued',Error=NULL WHERE Id=?")
-            .bind(run)
-            .execute(&mut **transaction)
+        sqlx::query("UPDATE Runs SET State='Queued',Error=NULL WHERE Id=?")
+            .bind(Run)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        let mut view = runRow(&row)?;
-        view.state = RunState::Queued;
-        view.error = None;
+            .map_err(Database)?;
+        let mut View = RunRow(&Row)?;
+        View.State = RunState::Queued;
+        View.Error = None;
         sqlx::query("INSERT INTO RunCandidateRecoveries(SessionId,OperationId,RequestHash,Body) VALUES(?,?,?,?)")
-            .bind(session).bind(key).bind(hash).bind(encode(&view)?).execute(&mut **transaction).await.map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            session,
-            Some(run),
+            .bind(Session).bind(Key).bind(Hash).bind(Encode(&View)?).execute(&mut **Transaction).await.map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            Session,
+            Some(Run),
             None,
-            "run.state",
-            json!({"runId":run,"state":"queued","reason":"candidateRecovery","attemptId":attempt}),
+            "Run.State",
+            json!({"RunId":Run,"State":"Queued","Reason":"CandidateRecovery","AttemptId":Attempt}),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok((view, true))
+        Transaction.Commit().await.map_err(Database)?;
+        Ok((View, true))
     }
 }

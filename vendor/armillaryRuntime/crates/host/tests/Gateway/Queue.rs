@@ -2,270 +2,270 @@ use super::*;
 use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
-async fn quotaOutputReservationCannotUnderstateTheCompiledNativeLimit() {
-    let (_dir, store, context, drivers, native) = fixture().await;
-    let target = target("a", "brain");
-    persistTarget(&store, &target, &policy(), &requirements()).await;
-    let prepared = PreparedModel::admit(
-        drivers,
-        &target,
-        &policy(),
-        &requirements(),
+async fn QuotaOutputReservationCannotUnderstateTheCompiledNativeLimit() {
+    let (_Dir, Store, Context, Drivers, Native) = Fixture().await;
+    let Target = Target("a", "brain");
+    PersistTarget(&Store, &Target, &Policy(), &Requirements()).await;
+    let Prepared = PreparedModel::Admit(
+        Drivers,
+        &Target,
+        &Policy(),
+        &Requirements(),
         ModelInput {
-            owner: ArmillaryCore::InferenceOwner::Session(&context),
-            messages: &[],
-            tools: &[],
-            remaining: 20,
+            Owner: ArmillaryCore::InferenceOwner::Session(&Context),
+            Messages: &[],
+            Tools: &[],
+            Remaining: 20,
         },
     )
     .unwrap();
-    let snapshot = fixtureRoute(&store, &prepared, &target.id).await;
-    let admitted = admitAttempt(
-        &store,
-        &context,
-        &prepared,
-        "measure",
+    let Snapshot = FixtureRoute(&Store, &Prepared, &Target.Id).await;
+    let Admitted = AdmitAttempt(
+        &Store,
+        &Context,
+        &Prepared,
+        "Measure",
         GatewayPurpose::Measure,
         None,
     )
     .await;
-    let grant = prepared
-        .grant(
-            Arc::new(store.clone()),
-            &admitted.attemptId,
+    let Grant = Prepared
+        .Grant(
+            Arc::new(Store.clone()),
+            &Admitted.AttemptId,
             ModelPhase::Measure,
         )
         .await
         .unwrap();
-    prepared.measure(grant).await.unwrap();
-    store.publishGatewayConfiguration(&publish("quotas",json!({"id":"account","revision":1,"enabled":true,"limits":[{"id":"output","metric":"output","unit":"token","limit":"100","periodSeconds":60,"periodAnchorUnixMs":0,"timeZone":"UTC"}]}))).await.unwrap();
-    let mut instancePolicy = target.instancePolicy.clone();
-    instancePolicy.revision = 2;
-    instancePolicy.quotaGroup = Some(VersionRef {
-        id: "account".into(),
-        revision: 1,
+    Prepared.Measure(Grant).await.unwrap();
+    Store.PublishGatewayConfiguration(&Publish("Quotas",json!({"Id":"account","Revision":1,"Enabled":true,"Limits":[{"Id":"Output","Metric":"Output","Unit":"Token","Limit":"100","PeriodSeconds":60,"PeriodAnchorUnixMs":0,"TimeZone":"UTC"}]}))).await.unwrap();
+    let mut InstancePolicy = Target.InstancePolicy.clone();
+    InstancePolicy.Revision = 2;
+    InstancePolicy.QuotaGroup = Some(VersionRef {
+        Id: "account".into(),
+        Revision: 1,
     });
-    store.publishGatewayConfiguration(&serde_json::from_value(json!({"operationId":"bind-account","expectedRevision":1,"configuration":{"kind":"instancePolicies","value":instancePolicy}})).unwrap()).await.unwrap();
-    let attempt = fixtureAdmission(
-        &store,
-        &prepared,
-        snapshot,
-        runIntent(&context, &prepared, "understated", GatewayPurpose::Generate),
+    Store.PublishGatewayConfiguration(&serde_json::from_value(json!({"OperationId":"bind-account","ExpectedRevision":1,"Configuration":{"Kind":"InstancePolicies","Value":InstancePolicy}})).unwrap()).await.unwrap();
+    let Attempt = FixtureAdmission(
+        &Store,
+        &Prepared,
+        Snapshot,
+        RunIntent(&Context, &Prepared, "understated", GatewayPurpose::Generate),
         vec![QuotaEstimate {
-            group: VersionRef {
-                id: "account".into(),
-                revision: 1,
+            Group: VersionRef {
+                Id: "account".into(),
+                Revision: 1,
             },
-            limitId: "output".into(),
-            quantity: "1".into(),
+            LimitId: "Output".into(),
+            Quantity: "1".into(),
         }],
         Some(3),
     )
     .await;
     assert!(
-        matches!(prepared.grant(Arc::new(store.clone()),&attempt.attemptId,ModelPhase::Generate).await,Err(error) if error.code=="gateway.quotaEstimate")
+        matches!(Prepared.Grant(Arc::new(Store.clone()),&Attempt.AttemptId,ModelPhase::Generate).await,Err(Error) if Error.Code=="Gateway.QuotaEstimate")
     );
-    assert_eq!(native.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(Native.Calls.load(Ordering::SeqCst), 0);
     assert!(
-        store
-            .cancelPreparedGatewayAttempt(&attempt.attemptId, "gateway.quotaEstimate", 1100)
+        Store
+            .CancelPreparedGatewayAttempt(&Attempt.AttemptId, "Gateway.QuotaEstimate", 1100)
             .await
             .unwrap()
     );
 }
 
 #[tokio::test]
-async fn workerGrantsRequireTheJournalFenceAndRecheckBeforeEnteringDriver() {
-    let (dir, store, context, drivers, native) = fixture().await;
-    let target = target("a", "brain");
-    persistTarget(&store, &target, &policy(), &requirements()).await;
-    let prepared = PreparedModel::admit(
-        drivers,
-        &target,
-        &policy(),
-        &requirements(),
+async fn WorkerGrantsRequireTheJournalFenceAndRecheckBeforeEnteringDriver() {
+    let (Dir, Store, Context, Drivers, Native) = Fixture().await;
+    let Target = Target("a", "brain");
+    PersistTarget(&Store, &Target, &Policy(), &Requirements()).await;
+    let Prepared = PreparedModel::Admit(
+        Drivers,
+        &Target,
+        &Policy(),
+        &Requirements(),
         ModelInput {
-            owner: ArmillaryCore::InferenceOwner::Session(&context),
-            messages: &[],
-            tools: &[],
-            remaining: 20,
+            Owner: ArmillaryCore::InferenceOwner::Session(&Context),
+            Messages: &[],
+            Tools: &[],
+            Remaining: 20,
         },
     )
     .unwrap();
-    let request:AgentStartRequest=serde_json::from_value(json!({"agent":"research","input":"work","origin":{"kind":"run","runId":context.runId},"budget":{"maxTurns":4,"maxOutputTokens":100,"maxTokensPerTurn":60,"timeoutSeconds":300},"contextMode":"empty","mode":"background"})).unwrap();
-    let agent = store.acceptAgent("s", "worker", &request).await.unwrap();
-    store
-        .claimAgentExecution("s", &agent.agentId, &agent.executionId)
+    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Context.RunId},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Agent = Store.AcceptAgent("s", "worker", &Request).await.unwrap();
+    Store
+        .ClaimAgentExecution("s", &Agent.AgentId, &Agent.ExecutionId)
         .await
         .unwrap();
-    let journal = store
-        .agentJournal("s", &agent.agentId, &agent.executionId, Default::default())
+    let Journal = Store
+        .AgentJournal("s", &Agent.AgentId, &Agent.ExecutionId, Default::default())
         .await
         .unwrap();
-    let authority = journal.gatewayAuthority();
-    for (id, valid) in [("worker-measure", true), ("stale-before-driver", false)] {
-        let intent = GatewayCallIntent {
-            callId: id.into(),
-            owner: authority.owner.clone(),
-            executionFence: authority.fence.clone(),
-            consumer: "main".into(),
-            purpose: GatewayPurpose::Measure,
-            requestDigest: prepared.requestDigest().into(),
-            createdAtUnixMs: 1000,
+    let Authority = Journal.GatewayAuthority();
+    for (Id, Valid) in [("worker-measure", true), ("stale-before-driver", false)] {
+        let Intent = GatewayCallIntent {
+            CallId: Id.into(),
+            Owner: Authority.Owner.clone(),
+            ExecutionFence: Authority.Fence.clone(),
+            Consumer: "main".into(),
+            Purpose: GatewayPurpose::Measure,
+            RequestDigest: Prepared.RequestDigest().into(),
+            CreatedAtUnixMs: 1000,
         };
-        let attempt = fixtureAdmission(
-            &store,
-            &prepared,
-            fixtureRoute(&store, &prepared, &target.id).await,
-            intent,
+        let Attempt = FixtureAdmission(
+            &Store,
+            &Prepared,
+            FixtureRoute(&Store, &Prepared, &Target.Id).await,
+            Intent,
             vec![],
             None,
         )
         .await;
         assert!(
-            matches!(prepared.grant(Arc::new(store.clone()),&attempt.attemptId,ModelPhase::Measure).await,Err(error) if error.code=="gateway.executionFence")
+            matches!(Prepared.Grant(Arc::new(Store.clone()),&Attempt.AttemptId,ModelPhase::Measure).await,Err(Error) if Error.Code=="Gateway.ExecutionFence")
         );
-        let mut wrong = authority.clone();
-        wrong.fence.as_mut().unwrap().epoch += 1;
+        let mut Wrong = Authority.clone();
+        Wrong.Fence.as_mut().unwrap().Epoch += 1;
         assert!(
-            prepared
-                .grantFor(
-                    Arc::new(store.clone()),
-                    &attempt.attemptId,
+            Prepared
+                .GrantFor(
+                    Arc::new(Store.clone()),
+                    &Attempt.AttemptId,
                     ModelPhase::Measure,
-                    &wrong
+                    &Wrong
                 )
                 .await
                 .is_err()
         );
-        let grant = prepared
-            .grantFor(
-                Arc::new(store.clone()),
-                &attempt.attemptId,
+        let Grant = Prepared
+            .GrantFor(
+                Arc::new(Store.clone()),
+                &Attempt.AttemptId,
                 ModelPhase::Measure,
-                &authority,
+                &Authority,
             )
             .await
             .unwrap();
-        if valid {
-            prepared.measure(grant).await.unwrap();
+        if Valid {
+            Prepared.Measure(Grant).await.unwrap();
         } else {
-            let pool = sqlx::SqlitePool::connect_with(
+            let Pool = sqlx::SqlitePool::connect_with(
                 sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(dir.path().join("armillarium.sqlite3")),
+                    .filename(Dir.path().join("armillarium.sqlite3")),
             )
             .await
             .unwrap();
             sqlx::query("UPDATE AgentExecutions SET Epoch=Epoch+1 WHERE Id=?")
-                .bind(&agent.executionId)
-                .execute(&pool)
+                .bind(&Agent.ExecutionId)
+                .execute(&Pool)
                 .await
                 .unwrap();
             assert_eq!(
-                prepared.measure(grant).await.unwrap_err().code,
-                "gateway.executionFence"
+                Prepared.Measure(Grant).await.unwrap_err().Code,
+                "Gateway.ExecutionFence"
             );
         }
     }
-    assert_eq!(native.bodies.lock().unwrap().len(), 1);
+    assert_eq!(Native.Bodies.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
-async fn queueFullTimeoutCancelAndDroppedFutureRefundUnsentBudget() {
-    for mode in ["full", "timeout", "cancel", "drop"] {
-        let (_dir, store, context, drivers, native) = fixture().await;
-        let target = target("a", "brain");
-        let mut policy = policy();
-        policy.maxQueued = if mode == "full" { 0 } else { 1 };
-        policy.maxQueueMs = if mode == "timeout" { 30 } else { 2000 };
-        persistTarget(&store, &target, &policy, &requirements()).await;
-        let prepared = Arc::new(
-            PreparedModel::admit(
-                drivers.clone(),
-                &target,
-                &policy,
-                &requirements(),
+async fn QueueFullTimeoutCancelAndDroppedFutureRefundUnsentBudget() {
+    for Mode in ["Full", "Timeout", "Cancel", "drop"] {
+        let (_Dir, Store, Context, Drivers, Native) = Fixture().await;
+        let Target = Target("a", "brain");
+        let mut Policy = Policy();
+        Policy.MaxQueued = if Mode == "Full" { 0 } else { 1 };
+        Policy.MaxQueueMs = if Mode == "Timeout" { 30 } else { 2000 };
+        PersistTarget(&Store, &Target, &Policy, &Requirements()).await;
+        let Prepared = Arc::new(
+            PreparedModel::Admit(
+                Drivers.clone(),
+                &Target,
+                &Policy,
+                &Requirements(),
                 ModelInput {
-                    owner: ArmillaryCore::InferenceOwner::Session(&context),
-                    messages: &[],
-                    tools: &[],
-                    remaining: 20,
+                    Owner: ArmillaryCore::InferenceOwner::Session(&Context),
+                    Messages: &[],
+                    Tools: &[],
+                    Remaining: 20,
                 },
             )
             .unwrap(),
         );
-        let admitted = admitAttempt(
-            &store,
-            &context,
-            &prepared,
-            "measure",
+        let Admitted = AdmitAttempt(
+            &Store,
+            &Context,
+            &Prepared,
+            "Measure",
             GatewayPurpose::Measure,
             None,
         )
         .await;
-        let grant = prepared
-            .grant(
-                Arc::new(store.clone()),
-                &admitted.attemptId,
+        let Grant = Prepared
+            .Grant(
+                Arc::new(Store.clone()),
+                &Admitted.AttemptId,
                 ModelPhase::Measure,
             )
             .await
             .unwrap();
-        prepared.measure(grant).await.unwrap();
-        let attempt = admitAttempt(
-            &store,
-            &context,
-            &prepared,
-            "generate",
+        Prepared.Measure(Grant).await.unwrap();
+        let Attempt = AdmitAttempt(
+            &Store,
+            &Context,
+            &Prepared,
+            "Generate",
             GatewayPurpose::Generate,
             Some(3),
         )
         .await;
-        let occupied = drivers
-            .transport
-            .scheduler
-            .acquire("gpu", 1, &CancellationToken::new())
+        let Occupied = Drivers
+            .Transport
+            .Scheduler
+            .Acquire("gpu", 1, &CancellationToken::new())
             .await
             .unwrap();
-        let task = {
-            let prepared = prepared.clone();
-            let ledger = Arc::new(store.clone());
-            let id = attempt.attemptId.clone();
-            tokio::spawn(async move { prepared.grant(ledger, &id, ModelPhase::Generate).await })
+        let Task = {
+            let Prepared = Prepared.clone();
+            let Ledger = Arc::new(Store.clone());
+            let Id = Attempt.AttemptId.clone();
+            tokio::spawn(async move { Prepared.Grant(Ledger, &Id, ModelPhase::Generate).await })
         };
-        if mode == "cancel" || mode == "drop" {
+        if Mode == "Cancel" || Mode == "drop" {
             tokio::time::sleep(Duration::from_millis(25)).await;
-            assert!(!task.is_finished());
-            if mode == "cancel" {
-                context.control.cancel.cancel();
+            assert!(!Task.is_finished());
+            if Mode == "Cancel" {
+                Context.Control.Cancel.cancel();
             } else {
-                task.abort();
+                Task.abort();
             }
         }
-        if mode == "drop" {
-            assert!(matches!(task.await, Err(error) if error.is_cancelled()));
+        if Mode == "drop" {
+            assert!(matches!(Task.await, Err(Error) if Error.is_cancelled()));
         } else {
-            let result = task.await.unwrap();
-            let error = match result {
-                Err(error) => error,
+            let Result = Task.await.unwrap();
+            let Error = match Result {
+                Err(Error) => Error,
                 Ok(_) => panic!("queued request was sent"),
             };
             assert_eq!(
-                error.code,
-                match mode {
-                    "full" => "gateway.queueFull",
-                    "timeout" => "gateway.queueTimeout",
-                    _ => "run.cancelled",
+                Error.Code,
+                match Mode {
+                    "Full" => "Gateway.QueueFull",
+                    "Timeout" => "Gateway.QueueTimeout",
+                    _ => "Run.Cancelled",
                 }
             );
         }
         tokio::time::timeout(Duration::from_secs(2), async {
             loop {
-                if store
-                    .gatewayAttempt(&attempt.attemptId)
+                if Store
+                    .GatewayAttempt(&Attempt.AttemptId)
                     .await
                     .unwrap()
-                    .state
+                    .State
                     == GatewayAttemptState::Cancelled
                 {
                     break;
@@ -275,145 +275,145 @@ async fn queueFullTimeoutCancelAndDroppedFutureRefundUnsentBudget() {
         })
         .await
         .unwrap();
-        let budget = store
-            .journal("s", &context.runId)
-            .budgetState()
+        let Budget = Store
+            .Journal("s", &Context.RunId)
+            .BudgetState()
             .await
             .unwrap();
-        assert_eq!(budget.chargedTokens(), 0);
-        assert_eq!(budget.turns, 1);
-        assert_eq!(native.calls.load(Ordering::SeqCst), 0);
-        drop(occupied);
-        drivers
-            .transport
-            .scheduler
-            .acquireBounded("gpu", 1, 0, 50, &CancellationToken::new())
+        assert_eq!(Budget.ChargedTokens(), 0);
+        assert_eq!(Budget.Turns, 1);
+        assert_eq!(Native.Calls.load(Ordering::SeqCst), 0);
+        drop(Occupied);
+        Drivers
+            .Transport
+            .Scheduler
+            .AcquireBounded("gpu", 1, 0, 50, &CancellationToken::new())
             .await
             .unwrap();
     }
 }
 
 #[tokio::test]
-async fn queueCapacityIsSharedAndAbortedWaitersReleaseTheirSlot() {
-    let scheduler = Arc::new(ArmillaryCore::ResourceScheduler::default());
-    let occupied = scheduler
-        .acquire("gpu", 1, &CancellationToken::new())
+async fn QueueCapacityIsSharedAndAbortedWaitersReleaseTheirSlot() {
+    let Scheduler = Arc::new(ArmillaryCore::ResourceScheduler::default());
+    let Occupied = Scheduler
+        .Acquire("gpu", 1, &CancellationToken::new())
         .await
         .unwrap();
-    let task = {
-        let scheduler = scheduler.clone();
+    let Task = {
+        let Scheduler = Scheduler.clone();
         tokio::spawn(async move {
-            scheduler
-                .acquireBounded("gpu", 1, 1, 2000, &CancellationToken::new())
+            Scheduler
+                .AcquireBounded("gpu", 1, 1, 2000, &CancellationToken::new())
                 .await
         })
     };
     tokio::time::sleep(Duration::from_millis(20)).await;
-    assert!(!task.is_finished());
+    assert!(!Task.is_finished());
     assert!(
-        matches!(scheduler.acquireBounded("gpu",1,1,2000,&CancellationToken::new()).await,Err(error) if error.code=="gateway.queueFull")
+        matches!(Scheduler.AcquireBounded("gpu",1,1,2000,&CancellationToken::new()).await,Err(Error) if Error.Code=="Gateway.QueueFull")
     );
-    task.abort();
-    assert!(task.await.is_err());
+    Task.abort();
+    assert!(Task.await.is_err());
     // A new waiter reaches the deadline instead of inheriting a leaked queue slot.
     assert!(
-        matches!(scheduler.acquireBounded("gpu",1,1,20,&CancellationToken::new()).await,Err(error) if error.code=="gateway.queueTimeout")
+        matches!(Scheduler.AcquireBounded("gpu",1,1,20,&CancellationToken::new()).await,Err(Error) if Error.Code=="Gateway.QueueTimeout")
     );
-    drop(occupied);
-    scheduler
-        .acquireBounded("gpu", 1, 0, 50, &CancellationToken::new())
+    drop(Occupied);
+    Scheduler
+        .AcquireBounded("gpu", 1, 0, 50, &CancellationToken::new())
         .await
         .unwrap();
 }
 
 #[tokio::test]
-async fn deadlineExpiringWhileWaitingRefundsWithoutNativeSend() {
-    let (dir, store, context, drivers, native) = fixture().await;
-    let target = target("a", "brain");
-    let mut policy = policy();
-    policy.maxQueueMs = 2000;
-    persistTarget(&store, &target, &policy, &requirements()).await;
-    let prepared = PreparedModel::admit(
-        drivers.clone(),
-        &target,
-        &policy,
-        &requirements(),
+async fn DeadlineExpiringWhileWaitingRefundsWithoutNativeSend() {
+    let (Dir, Store, Context, Drivers, Native) = Fixture().await;
+    let Target = Target("a", "brain");
+    let mut Policy = Policy();
+    Policy.MaxQueueMs = 2000;
+    PersistTarget(&Store, &Target, &Policy, &Requirements()).await;
+    let Prepared = PreparedModel::Admit(
+        Drivers.clone(),
+        &Target,
+        &Policy,
+        &Requirements(),
         ModelInput {
-            owner: ArmillaryCore::InferenceOwner::Session(&context),
-            messages: &[],
-            tools: &[],
-            remaining: 20,
+            Owner: ArmillaryCore::InferenceOwner::Session(&Context),
+            Messages: &[],
+            Tools: &[],
+            Remaining: 20,
         },
     )
     .unwrap();
-    let admitted = admitAttempt(
-        &store,
-        &context,
-        &prepared,
-        "measure",
+    let Admitted = AdmitAttempt(
+        &Store,
+        &Context,
+        &Prepared,
+        "Measure",
         GatewayPurpose::Measure,
         None,
     )
     .await;
-    let grant = prepared
-        .grant(
-            Arc::new(store.clone()),
-            &admitted.attemptId,
+    let Grant = Prepared
+        .Grant(
+            Arc::new(Store.clone()),
+            &Admitted.AttemptId,
             ModelPhase::Measure,
         )
         .await
         .unwrap();
-    prepared.measure(grant).await.unwrap();
-    let attempt = admitAttempt(
-        &store,
-        &context,
-        &prepared,
-        "generate",
+    Prepared.Measure(Grant).await.unwrap();
+    let Attempt = AdmitAttempt(
+        &Store,
+        &Context,
+        &Prepared,
+        "Generate",
         GatewayPurpose::Generate,
         Some(3),
     )
     .await;
-    let occupied = drivers
-        .transport
-        .scheduler
-        .acquire("gpu", 1, &CancellationToken::new())
+    let Occupied = Drivers
+        .Transport
+        .Scheduler
+        .Acquire("gpu", 1, &CancellationToken::new())
         .await
         .unwrap();
-    let request = prepared.grant(
-        Arc::new(store.clone()),
-        &attempt.attemptId,
+    let Request = Prepared.Grant(
+        Arc::new(Store.clone()),
+        &Attempt.AttemptId,
         ModelPhase::Generate,
     );
-    tokio::pin!(request);
-    tokio::select! {biased; _=&mut request=>panic!("GPU slot was not held"), _=tokio::time::sleep(Duration::from_millis(15))=>{}}
-    let pool = sqlx::SqlitePool::connect_with(
-        sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("armillarium.sqlite3")),
+    tokio::pin!(Request);
+    tokio::select! {biased; _=&mut Request=>panic!("GPU slot was not held"), _=tokio::time::sleep(Duration::from_millis(15))=>{}}
+    let Pool = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(Dir.path().join("armillarium.sqlite3")),
     )
     .await
     .unwrap();
     sqlx::query("UPDATE AgentBudgetAccounts SET DeadlineAt='2000-01-01T00:00:00Z' WHERE Id=?")
-        .bind(&attempt.executionBudget.as_ref().unwrap().accountId)
-        .execute(&pool)
+        .bind(&Attempt.ExecutionBudget.as_ref().unwrap().AccountId)
+        .execute(&Pool)
         .await
         .unwrap();
-    drop(occupied);
-    assert!(matches!(request.await,Err(error) if error.code=="budget.timeout"));
+    drop(Occupied);
+    assert!(matches!(Request.await,Err(Error) if Error.Code=="Budget.Timeout"));
     assert_eq!(
-        store
-            .gatewayAttempt(&attempt.attemptId)
+        Store
+            .GatewayAttempt(&Attempt.AttemptId)
             .await
             .unwrap()
-            .state,
+            .State,
         GatewayAttemptState::Cancelled
     );
     assert_eq!(
-        store
-            .journal("s", &context.runId)
-            .budgetState()
+        Store
+            .Journal("s", &Context.RunId)
+            .BudgetState()
             .await
             .unwrap()
-            .chargedTokens(),
+            .ChargedTokens(),
         0
     );
-    assert_eq!(native.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(Native.Calls.load(Ordering::SeqCst), 0);
 }

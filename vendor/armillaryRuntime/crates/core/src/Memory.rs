@@ -1,274 +1,292 @@
 //! Replaceable persistence and retrieval. Markdown is data; behavior belongs to Host prompts.
 use crate::*;
 
-pub fn invalid(message: impl Into<String>) -> Fault {
-    Fault::new("memory.invalid", message)
+pub fn Invalid(Message: impl Into<String>) -> Fault {
+    Fault::New("Memory.Invalid", Message)
 }
-pub fn validateSpace(space: &MemorySpaceDefinition) -> Result<()> {
-    ArmillaryProtocol::ValidateDocument("MemorySpaceDefinition", &json!(space)).map_err(invalid)?;
-    if space.maxDocumentBytes > space.maxTotalBytes {
-        return Err(invalid("Document limit exceeds space limit"));
+pub fn ValidateSpace(Space: &MemorySpaceDefinition) -> Result<()> {
+    ArmillaryProtocol::ValidateDocument("MemorySpaceDefinition", &json!(Space)).map_err(Invalid)?;
+    if Space.MaxDocumentBytes > Space.MaxTotalBytes {
+        return Err(Invalid("Document limit exceeds space limit"));
     }
     Ok(())
 }
-pub fn validatePath(path: &str) -> Result<()> {
-    ArmillaryProtocol::ValidateDocument("MemoryReadInput", &json!({"memory":"space","path":path}))
-        .map_err(invalid)
+pub fn ValidatePath(Path: &str) -> Result<()> {
+    ArmillaryProtocol::ValidateDocument("MemoryReadInput", &json!({"Memory":"Space","Path":Path}))
+        .map_err(Invalid)
 }
-pub fn validatePolicy(snapshot: &SessionSnapshot) -> Result<()> {
-    let Some(policy) = &snapshot.recipe.memory else {
-        if snapshot.memorySpaces.is_some() || snapshot.memoryContext.is_some() {
-            return Err(invalid("Unbound memory snapshot"));
+pub fn ValidatePolicy(Snapshot: &SessionSnapshot) -> Result<()> {
+    let Some(Policy) = &Snapshot.Recipe.Memory else {
+        if Snapshot.MemorySpaces.is_some() || Snapshot.MemoryContext.is_some() {
+            return Err(Invalid("Unbound memory snapshot"));
         }
         return Ok(());
     };
-    ArmillaryProtocol::ValidateDocument("MemoryPolicy", &json!(policy)).map_err(invalid)?;
-    if snapshot
-        .prompts
-        .get("memory")
-        .is_none_or(|prompt| prompt.content.trim().is_empty())
+    ArmillaryProtocol::ValidateDocument("MemoryPolicy", &json!(Policy)).map_err(Invalid)?;
+    if Snapshot
+        .Prompts
+        .get("Memory")
+        .is_none_or(|Prompt| Prompt.Content.trim().is_empty())
     {
-        return Err(invalid("Memory requires an external memory prompt"));
+        return Err(Invalid("Memory requires an external memory prompt"));
     }
-    let spaces = snapshot
-        .memorySpaces
+    let Spaces = Snapshot
+        .MemorySpaces
         .as_ref()
-        .ok_or_else(|| invalid("Missing resolved spaces"))?;
-    if spaces.len() != policy.bindings.len() {
-        return Err(invalid("Memory binding set differs from resolved spaces"));
+        .ok_or_else(|| Invalid("Missing resolved spaces"))?;
+    if Spaces.len() != Policy.Bindings.len() {
+        return Err(Invalid("Memory binding set differs from resolved spaces"));
     }
-    for (alias, binding) in &policy.bindings {
-        let space = spaces
-            .get(alias)
-            .ok_or_else(|| invalid("Missing bound space"))?;
-        validateSpace(space)?;
-        if space.id != binding.space.id || space.revision != binding.space.revision {
-            return Err(invalid("Space revision differs from binding"));
+    for (Alias, Binding) in &Policy.Bindings {
+        let Space = Spaces
+            .get(Alias)
+            .ok_or_else(|| Invalid("Missing bound space"))?;
+        ValidateSpace(Space)?;
+        if Space.Id != Binding.Space.Id || Space.Revision != Binding.Space.Revision {
+            return Err(Invalid("Space revision differs from binding"));
         }
     }
     Ok(())
 }
-pub fn space<'a>(
-    snapshot: &'a SessionSnapshot,
-    workspace: &str,
-    alias: &str,
-    writable: bool,
+pub fn Space<'a>(
+    Snapshot: &'a SessionSnapshot,
+    Workspace: &str,
+    Alias: &str,
+    Writable: bool,
 ) -> Result<&'a MemorySpaceDefinition> {
-    let binding = snapshot
-        .recipe
-        .memory
+    let Binding = Snapshot
+        .Recipe
+        .Memory
         .as_ref()
-        .and_then(|policy| policy.bindings.get(alias))
-        .ok_or_else(|| Fault::new("memory.unbound", "Memory alias is not bound"))?;
-    let space = snapshot
-        .memorySpaces
+        .and_then(|Policy| Policy.Bindings.get(Alias))
+        .ok_or_else(|| Fault::New("Memory.Unbound", "Memory alias is not bound"))?;
+    let Space = Snapshot
+        .MemorySpaces
         .as_ref()
-        .and_then(|spaces| spaces.get(alias))
-        .ok_or_else(|| invalid("Missing resolved space"))?;
-    if space.id != binding.space.id || space.revision != binding.space.revision {
-        return Err(invalid("Space revision differs from binding"));
+        .and_then(|Spaces| Spaces.get(Alias))
+        .ok_or_else(|| Invalid("Missing resolved space"))?;
+    if Space.Id != Binding.Space.Id || Space.Revision != Binding.Space.Revision {
+        return Err(Invalid("Space revision differs from binding"));
     }
-    if !space
-        .workspaceIds
+    if !Space
+        .WorkspaceIds
         .iter()
-        .any(|workspaceId| workspaceId == workspace)
-        && !crate::Principals::isFolder(workspace)
+        .any(|WorkspaceId| WorkspaceId == Workspace)
+        && !crate::Principals::IsFolder(Workspace)
     {
-        return Err(Fault::new(
-            "memory.workspace",
+        return Err(Fault::New(
+            "Memory.Workspace",
             "Space does not authorize this workspace",
         ));
     }
-    if writable && !binding.writable {
-        return Err(Fault::new("memory.readOnly", "Memory binding is read-only"));
+    if Writable && !Binding.Writable {
+        return Err(Fault::New("Memory.ReadOnly", "Memory binding is read-only"));
     }
-    Ok(space)
+    Ok(Space)
 }
 
 /// Adapters must atomically enforce CAS, quotas, cancellation and request-key receipts.
 /// read includes tombstones; scan includes tombstones and is bounded by configured quotas.
 #[async_trait]
 pub trait MemoryStore: Send + Sync {
-    fn id(&self) -> &str;
-    fn validate(&self, space: &MemorySpaceDefinition) -> Result<()>;
-    async fn read(
+    fn Id(&self) -> &str;
+    fn Validate(&self, Space: &MemorySpaceDefinition) -> Result<()>;
+    async fn Read(
         &self,
-        space: &MemorySpaceDefinition,
-        path: &str,
+        Space: &MemorySpaceDefinition,
+        Path: &str,
     ) -> Result<Option<MemoryDocument>>;
-    async fn scan(&self, space: &MemorySpaceDefinition) -> Result<Vec<MemoryDocument>>;
-    async fn mutate(
+    async fn Scan(&self, Space: &MemorySpaceDefinition) -> Result<Vec<MemoryDocument>>;
+    async fn Mutate(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        alias: &str,
-        path: &str,
-        expected: u64,
-        content: Option<&str>,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Alias: &str,
+        Path: &str,
+        Expected: u64,
+        Content: Option<&str>,
     ) -> Result<MemoryDocument>;
 }
 #[async_trait]
 pub trait MemoryRetriever: Send + Sync {
-    fn id(&self) -> &str;
-    fn validate(&self, space: &MemorySpaceDefinition) -> Result<()>;
-    async fn search(
+    fn Id(&self) -> &str;
+    fn Validate(&self, Space: &MemorySpaceDefinition) -> Result<()>;
+    async fn Search(
         &self,
-        store: &dyn MemoryStore,
-        space: &MemorySpaceDefinition,
-        query: &str,
-        limit: usize,
-        cancel: &CancellationToken,
+        Store: &dyn MemoryStore,
+        Space: &MemorySpaceDefinition,
+        Query: &str,
+        Limit: usize,
+        Cancel: &CancellationToken,
     ) -> Result<Vec<MemoryMatch>>;
 }
 
 /// Limit lines first, then actual UTF-8 bytes. Never split a Unicode scalar.
-pub fn boundedIndex(text: &str, lines: u64, bytes: u64) -> String {
-    let lineEnd = text
+pub fn BoundedIndex(Text: &str, Lines: u64, Bytes: u64) -> String {
+    let LineEnd = Text
         .match_indices('\n')
-        .nth(lines.saturating_sub(1) as usize)
-        .map_or(text.len(), |(index, _)| index + 1);
-    let mut end = lineEnd.min(bytes as usize);
-    while !text.is_char_boundary(end) {
-        end -= 1;
+        .nth(Lines.saturating_sub(1) as usize)
+        .map_or(Text.len(), |(Index, _)| Index + 1);
+    let mut End = LineEnd.min(Bytes as usize);
+    while !Text.is_char_boundary(End) {
+        End -= 1;
     }
-    text[..end].into()
+    Text[..End].into()
 }
-pub fn index(
-    alias: &str,
-    binding: &MemoryBinding,
-    policy: &MemoryPolicy,
-    document: Option<&MemoryDocument>,
+pub fn Index(
+    Alias: &str,
+    Binding: &MemoryBinding,
+    Policy: &MemoryPolicy,
+    Document: Option<&MemoryDocument>,
 ) -> Result<MemoryIndex> {
-    if let Some(document) = document {
-        ArmillaryProtocol::ValidateDocument("MemoryDocument", &json!(document)).map_err(invalid)?;
-        if document.path != "MEMORY.md"
-            || document.content.len() > crate::Limits::MEMORY_DOCUMENT_BYTES
-            || digest(document.content.as_bytes()) != document.sha256
-            || (document.deleted && !document.content.is_empty())
+    if let Some(Document) = Document {
+        ArmillaryProtocol::ValidateDocument("MemoryDocument", &json!(Document)).map_err(Invalid)?;
+        if Document.Path != "MEMORY.md"
+            || Document.Content.len() > crate::Limits::MemoryDocumentBytes
+            || Digest(Document.Content.as_bytes()) != Document.Sha256
+            || (Document.Deleted && !Document.Content.is_empty())
         {
-            return Err(invalid("Corrupt memory index"));
+            return Err(Invalid("Corrupt memory index"));
         }
     }
-    let text = document
-        .filter(|document| !document.deleted)
-        .map_or("", |document| document.content.as_str());
-    let content = boundedIndex(text, policy.indexMaxLines, policy.indexMaxBytes);
+    let Text = Document
+        .filter(|Document| !Document.Deleted)
+        .map_or("", |Document| Document.Content.as_str());
+    let Content = BoundedIndex(Text, Policy.IndexMaxLines, Policy.IndexMaxBytes);
     Ok(MemoryIndex {
-        memory: alias.into(),
-        space: binding.space.clone(),
-        revision: document.map_or(0, |document| document.revision),
-        exists: document.is_some_and(|document| !document.deleted),
-        sourceSha256: digest(text.as_bytes()),
-        loadedSha256: digest(content.as_bytes()),
-        sourceBytes: text.len() as u64,
-        truncated: content.len() < text.len(),
-        content,
+        Memory: Alias.into(),
+        Space: Binding.Space.clone(),
+        Revision: Document.map_or(0, |Document| Document.Revision),
+        Exists: Document.is_some_and(|Document| !Document.Deleted),
+        SourceSha256: Digest(Text.as_bytes()),
+        LoadedSha256: Digest(Content.as_bytes()),
+        SourceBytes: Text.len() as u64,
+        Truncated: Content.len() < Text.len(),
+        Content,
     })
 }
-pub fn validateContext(
-    context: &MemoryContext,
-    snapshot: &SessionSnapshot,
-    session: &str,
-    run: &str,
+pub fn ValidateContext(
+    Context: &MemoryContext,
+    Snapshot: &SessionSnapshot,
+    Session: &str,
+    Run: &str,
 ) -> Result<()> {
-    ArmillaryProtocol::ValidateDocument("MemoryContext", &json!(context)).map_err(invalid)?;
-    validatePolicy(snapshot)?;
-    let policy = snapshot
-        .recipe
-        .memory
+    ArmillaryProtocol::ValidateDocument("MemoryContext", &json!(Context)).map_err(Invalid)?;
+    ValidatePolicy(Snapshot)?;
+    let Policy = Snapshot
+        .Recipe
+        .Memory
         .as_ref()
-        .ok_or_else(|| invalid("Recall has no memory policy"))?;
-    if context.sessionId != session
-        || context.runId != run
-        || context.indexes.len() != policy.bindings.len()
+        .ok_or_else(|| Invalid("Recall has no memory policy"))?;
+    if Context.SessionId != Session
+        || Context.RunId != Run
+        || Context.Indexes.len() != Policy.Bindings.len()
     {
-        return Err(invalid("Recall ownership or binding count differs"));
+        return Err(Invalid("Recall ownership or binding count differs"));
     }
-    let mut seen = std::collections::BTreeSet::new();
-    for index in &context.indexes {
-        let binding = policy
-            .bindings
-            .get(&index.memory)
-            .ok_or_else(|| invalid("Unbound recall index"))?;
-        if !seen.insert(&index.memory)
-            || index.space != binding.space
-            || index.content.len() as u64 > policy.indexMaxBytes
-            || index.content.lines().count() as u64 > policy.indexMaxLines
-            || index.loadedSha256 != digest(index.content.as_bytes())
-            || index.sourceBytes < index.content.len() as u64
-            || index.truncated != (index.sourceBytes > index.content.len() as u64)
-            || (!index.truncated && index.sourceSha256 != index.loadedSha256)
-            || (!index.exists && (!index.content.is_empty() || index.sourceBytes != 0))
-            || (index.exists && index.revision == 0)
+    let mut Seen = std::collections::BTreeSet::new();
+    for Index in &Context.Indexes {
+        let Binding = Policy
+            .Bindings
+            .get(&Index.Memory)
+            .ok_or_else(|| Invalid("Unbound recall index"))?;
+        if !Seen.insert(&Index.Memory)
+            || Index.Space != Binding.Space
+            || Index.Content.len() as u64 > Policy.IndexMaxBytes
+            || Index.Content.lines().count() as u64 > Policy.IndexMaxLines
+            || Index.LoadedSha256 != Digest(Index.Content.as_bytes())
+            || Index.SourceBytes < Index.Content.len() as u64
+            || Index.Truncated != (Index.SourceBytes > Index.Content.len() as u64)
+            || (!Index.Truncated && Index.SourceSha256 != Index.LoadedSha256)
+            || (!Index.Exists && (!Index.Content.is_empty() || Index.SourceBytes != 0))
+            || (Index.Exists && Index.Revision == 0)
         {
-            return Err(invalid("Invalid frozen index evidence"));
+            return Err(Invalid("Invalid frozen index evidence"));
         }
     }
     Ok(())
 }
+/// Messages whose ID starts with this are recall frames.
+pub const FramePrefix: &str = "memoryContext:";
+/// The recall frame text the model reads: the Session and its indexes. The Run
+/// and load time stay in the snapshot, so two Runs that load the same indexes
+/// send the same text.
+pub fn FrameText(Context: &MemoryContext) -> String {
+    crate::StableJson::ToString(
+        &json!({"MemoryContext":{"SessionId":Context.SessionId,"Indexes":Context.Indexes}}),
+    )
+    .expect("JSON")
+}
+/// The recall frame as a user message, named by its content.
+pub fn Frame(Context: &MemoryContext) -> Message {
+    let Text = FrameText(Context);
+    let mut Message = TextMessage("User", &Text);
+    Message.Id = format!("{FramePrefix}{}", Digest(Text.as_bytes()));
+    Message
+}
 pub struct TextMemoryRetriever;
 #[async_trait]
 impl MemoryRetriever for TextMemoryRetriever {
-    fn id(&self) -> &str {
-        "textMemory"
+    fn Id(&self) -> &str {
+        "TextMemory"
     }
-    fn validate(&self, space: &MemorySpaceDefinition) -> Result<()> {
-        if space
-            .retrievalParameters
+    fn Validate(&self, Space: &MemorySpaceDefinition) -> Result<()> {
+        if Space
+            .RetrievalParameters
             .as_ref()
-            .is_some_and(|parameters| !parameters.is_empty())
+            .is_some_and(|Parameters| !Parameters.is_empty())
         {
-            return Err(invalid("Text retriever has no parameters"));
+            return Err(Invalid("Text retriever has no parameters"));
         }
         Ok(())
     }
-    async fn search(
+    async fn Search(
         &self,
-        store: &dyn MemoryStore,
-        space: &MemorySpaceDefinition,
-        query: &str,
-        limit: usize,
-        cancel: &CancellationToken,
+        Store: &dyn MemoryStore,
+        Space: &MemorySpaceDefinition,
+        Query: &str,
+        Limit: usize,
+        Cancel: &CancellationToken,
     ) -> Result<Vec<MemoryMatch>> {
-        if query.is_empty() || query.chars().count() > 256 || !(1..=20).contains(&limit) {
-            return Err(invalid("Invalid search bounds"));
+        if Query.is_empty() || Query.chars().count() > 256 || !(1..=20).contains(&Limit) {
+            return Err(Invalid("Invalid search bounds"));
         }
-        let query = query.to_lowercase();
-        let documents = store.scan(space).await?;
-        let mut matches = vec![];
-        for doc in documents {
-            if cancel.is_cancelled() {
-                return Err(Fault::cancelled());
+        let Query = Query.to_lowercase();
+        let Documents = Store.Scan(Space).await?;
+        let mut Matches = vec![];
+        for Doc in Documents {
+            if Cancel.is_cancelled() {
+                return Err(Fault::Cancelled());
             }
-            if doc.deleted
-                || !format!("{}\n{}", doc.path, doc.content)
+            if Doc.Deleted
+                || !format!("{}\n{}", Doc.Path, Doc.Content)
                     .to_lowercase()
-                    .contains(&query)
+                    .contains(&Query)
             {
                 continue;
             }
             // Prefer a matching line; Unicode case folding must not be used as an offset into the source.
-            let excerpt = doc
-                .content
+            let Excerpt = Doc
+                .Content
                 .lines()
-                .find(|line| line.to_lowercase().contains(&query))
+                .find(|Line| Line.to_lowercase().contains(&Query))
                 // Without a matching line the excerpt starts at the top of the document.
-                .unwrap_or(&doc.content)
+                .unwrap_or(&Doc.Content)
                 .chars()
                 .take(1024)
                 .collect();
-            matches.push(MemoryMatch {
-                path: doc.path,
-                revision: doc.revision,
-                sha256: doc.sha256,
-                excerpt,
-                source: doc.source,
-                updatedAt: doc.updatedAt,
+            Matches.push(MemoryMatch {
+                Path: Doc.Path,
+                Revision: Doc.Revision,
+                Sha256: Doc.Sha256,
+                Excerpt,
+                Source: Doc.Source,
+                UpdatedAt: Doc.UpdatedAt,
             });
-            if matches.len() == limit {
+            if Matches.len() == Limit {
                 break;
             }
         }
-        Ok(matches)
+        Ok(Matches)
     }
 }

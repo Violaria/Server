@@ -1,10 +1,11 @@
 use crate::*;
 use ArmillaryCore::{
-    EventSink, ToolSpec, digest,
+    Digest, EventSink,
     Memory::{self, MemoryRetriever, MemoryStore, TextMemoryRetriever},
+    ToolSpec,
 };
 use async_trait::async_trait;
-const TOOLS: &[&str] = &[
+const ToolNames: &[&str] = &[
     "MemoryList",
     "MemoryRead",
     "MemorySearch",
@@ -12,317 +13,316 @@ const TOOLS: &[&str] = &[
     "MemoryForget",
 ];
 /// Whether `name` is one of the memory tools.
-pub(crate) fn owns(name: &str) -> bool {
-    TOOLS.contains(&name)
+pub(crate) fn Owns(Name: &str) -> bool {
+    ToolNames.contains(&Name)
 }
 /// Documents a MemoryList call returns when it states no limit.
-const DEFAULT_LIST_LIMIT: u64 = 100;
+const DefaultListLimit: u64 = 100;
 /// Matches a MemorySearch call returns when it states no limit.
-const DEFAULT_SEARCH_LIMIT: u64 = 5;
-fn listLimit(input: &MemoryListInput) -> usize {
-    input.limit.unwrap_or(DEFAULT_LIST_LIMIT) as usize
+const DefaultSearchLimit: u64 = 5;
+fn ListLimit(Input: &MemoryListInput) -> usize {
+    Input.Limit.unwrap_or(DefaultListLimit) as usize
 }
-fn searchLimit(input: &MemorySearchInput) -> usize {
-    input.limit.unwrap_or(DEFAULT_SEARCH_LIMIT) as usize
+fn SearchLimit(Input: &MemorySearchInput) -> usize {
+    Input.Limit.unwrap_or(DefaultSearchLimit) as usize
 }
 /// Decodes the arguments of a memory tool call into their protocol input.
-fn typedInput<T: serde::de::DeserializeOwned>(arguments: &Value) -> Result<T> {
-    serde_json::from_value(arguments.clone())
-        .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))
+fn TypedInput<T: serde::de::DeserializeOwned>(Arguments: &Value) -> Result<T> {
+    serde_json::from_value(Arguments.clone())
+        .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))
 }
 
 pub(crate) struct MemoryTools {
-    pub inner: Arc<RetrievalTools::RetrievalTools>,
-    descriptions: BTreeMap<String, String>,
-    stores: BTreeMap<String, Arc<dyn MemoryStore>>,
-    retrievers: BTreeMap<String, Arc<dyn MemoryRetriever>>,
+    pub Inner: Arc<RetrievalTools::RetrievalTools>,
+    Descriptions: BTreeMap<String, String>,
+    Stores: BTreeMap<String, Arc<dyn MemoryStore>>,
+    Retrievers: BTreeMap<String, Arc<dyn MemoryRetriever>>,
 }
 impl std::ops::Deref for MemoryTools {
     type Target = RetrievalTools::RetrievalTools;
     fn deref(&self) -> &Self::Target {
-        &self.inner
+        &self.Inner
     }
 }
 impl MemoryTools {
-    pub fn new(
-        inner: Arc<RetrievalTools::RetrievalTools>,
-        descriptions: BTreeMap<String, String>,
-        store: Store,
-        additionalStores: Vec<Arc<dyn MemoryStore>>,
-        additionalRetrievers: Vec<Arc<dyn MemoryRetriever>>,
+    pub fn New(
+        Inner: Arc<RetrievalTools::RetrievalTools>,
+        Descriptions: BTreeMap<String, String>,
+        Store: Store,
+        AdditionalStores: Vec<Arc<dyn MemoryStore>>,
+        AdditionalRetrievers: Vec<Arc<dyn MemoryRetriever>>,
     ) -> Result<Self> {
-        let mut stores: BTreeMap<String, Arc<dyn MemoryStore>> = BTreeMap::from([(
-            "sqliteMemory".into(),
-            Arc::new(store) as Arc<dyn MemoryStore>,
+        let mut Stores: BTreeMap<String, Arc<dyn MemoryStore>> = BTreeMap::from([(
+            "SqliteMemory".into(),
+            Arc::new(Store) as Arc<dyn MemoryStore>,
         )]);
-        let mut retrievers: BTreeMap<String, Arc<dyn MemoryRetriever>> = BTreeMap::from([(
-            "textMemory".into(),
+        let mut Retrievers: BTreeMap<String, Arc<dyn MemoryRetriever>> = BTreeMap::from([(
+            "TextMemory".into(),
             Arc::new(TextMemoryRetriever) as Arc<dyn MemoryRetriever>,
         )]);
-        for path in additionalStores {
-            if path.id().is_empty() || stores.insert(path.id().into(), path).is_some() {
-                return Err(Fault::new(
-                    "memory.duplicate",
+        for Path in AdditionalStores {
+            if Path.Id().is_empty() || Stores.insert(Path.Id().into(), Path).is_some() {
+                return Err(Fault::New(
+                    "Memory.Duplicate",
                     "Duplicate or empty memory store ID",
                 ));
             }
         }
-        for path in additionalRetrievers {
-            if path.id().is_empty() || retrievers.insert(path.id().into(), path).is_some() {
-                return Err(Fault::new(
-                    "memory.duplicate",
+        for Path in AdditionalRetrievers {
+            if Path.Id().is_empty() || Retrievers.insert(Path.Id().into(), Path).is_some() {
+                return Err(Fault::New(
+                    "Memory.Duplicate",
                     "Duplicate or empty memory retriever ID",
                 ));
             }
         }
-        if inner
-            .describe()
+        if Inner
+            .Describe()
             .iter()
-            .any(|toolSpec| TOOLS.contains(&toolSpec.name.as_str()))
+            .any(|ToolSpec| ToolNames.contains(&ToolSpec.Name.as_str()))
         {
-            return Err(Fault::new(
-                "tool.duplicate",
+            return Err(Fault::New(
+                "Tool.Duplicate",
                 "Worker duplicates reserved memory tool",
             ));
         }
         Ok(Self {
-            inner,
-            descriptions,
-            stores,
-            retrievers,
+            Inner,
+            Descriptions,
+            Stores,
+            Retrievers,
         })
     }
-    pub fn validateSpace(&self, space: &MemorySpaceDefinition) -> Result<()> {
-        Memory::validateSpace(space)?;
-        self.stores
-            .get(&space.store)
-            .ok_or_else(|| Fault::new("memory.store", "Memory store is not registered"))?
-            .validate(space)?;
-        self.retrievers
-            .get(&space.retriever)
-            .ok_or_else(|| Fault::new("memory.retriever", "Memory retriever is not registered"))?
-            .validate(space)
+    pub fn ValidateSpace(&self, Space: &MemorySpaceDefinition) -> Result<()> {
+        Memory::ValidateSpace(Space)?;
+        self.Stores
+            .get(&Space.Store)
+            .ok_or_else(|| Fault::New("Memory.Store", "Memory store is not registered"))?
+            .Validate(Space)?;
+        self.Retrievers
+            .get(&Space.Retriever)
+            .ok_or_else(|| Fault::New("Memory.Retriever", "Memory retriever is not registered"))?
+            .Validate(Space)
     }
-    pub fn validateAccess(&self, snapshot: &SessionSnapshot, workspace: &str) -> Result<()> {
-        Memory::validatePolicy(snapshot)?;
-        if let Some(policy) = &snapshot.recipe.memory {
-            for alias in policy.bindings.keys() {
-                self.validateSpace(Memory::space(snapshot, workspace, alias, false)?)?;
+    pub fn ValidateAccess(&self, Snapshot: &SessionSnapshot, Workspace: &str) -> Result<()> {
+        Memory::ValidatePolicy(Snapshot)?;
+        if let Some(Policy) = &Snapshot.Recipe.Memory {
+            for Alias in Policy.Bindings.keys() {
+                self.ValidateSpace(Memory::Space(Snapshot, Workspace, Alias, false)?)?;
             }
         }
         Ok(())
     }
     /// The tool as a Session with a memory policy sees it, or, without a
     /// snapshot, as this Host configures it for every Session.
-    fn spec(&self, snapshot: Option<&SessionSnapshot>, name: &str) -> Option<ToolSpec> {
-        let description = self.descriptions.get(name)?;
-        let schema =
-            serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema).expect("JSON")["$defs"]
-                [format!("{name}Input")]
-            .clone();
-        let description = match snapshot {
-            Some(snapshot) => format!(
+    fn Spec(&self, Snapshot: Option<&SessionSnapshot>, Name: &str) -> Option<ToolSpec> {
+        let Description = self.Descriptions.get(Name)?;
+        let Schema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
+            .expect("JSON")["$defs"][format!("{Name}Input")]
+        .clone();
+        let Description = match Snapshot {
+            Some(Snapshot) => format!(
                 "{}\n\n{}",
-                description,
-                json!({"bindings":snapshot.recipe.memory.as_ref()?.bindings,"spaces":snapshot.memorySpaces})
+                Description,
+                json!({"Bindings":Snapshot.Recipe.Memory.as_ref()?.Bindings,"Spaces":Snapshot.MemorySpaces})
             ),
-            None => description.clone(),
+            None => Description.clone(),
         };
-        let implementationDigest = digest(ArmillaryCore::StableJson::toString(&json!({"version":"memoryTools","name":name,"schema":schema,"description":description})).expect("JSON").as_bytes());
+        let ImplementationDigest = Digest(ArmillaryCore::StableJson::ToString(&json!({"Version":"memoryTools","Name":Name,"Schema":Schema,"Description":Description})).expect("JSON").as_bytes());
         Some(ToolSpec {
-            name: name.into(),
-            description,
-            inputSchema: schema,
-            outputSchema: json!({"type":"object"}),
-            sideEffect: if matches!(name, "MemoryWrite" | "MemoryForget") {
+            Name: Name.into(),
+            Description,
+            InputSchema: Schema,
+            OutputSchema: json!({"type":"object"}),
+            SideEffect: if matches!(Name, "MemoryWrite" | "MemoryForget") {
                 SideEffect::Idempotent
             } else {
                 SideEffect::None
             },
-            implementationDigest,
-            attributes: match name {
-                "MemoryWrite" => ArmillaryCore::ToolAttributePolicy::declared(
-                    "memory.write",
+            ImplementationDigest,
+            Attributes: match Name {
+                "MemoryWrite" => ArmillaryCore::ToolAttributePolicy::Declared(
+                    "Memory.Write",
                     ArmillaryProtocol::ToolApprovalKind::Effect,
                     ArmillaryProtocol::ToolScope::Main,
                 ),
-                "MemoryForget" => ArmillaryCore::ToolAttributePolicy::declared(
-                    "memory.forget",
+                "MemoryForget" => ArmillaryCore::ToolAttributePolicy::Declared(
+                    "Memory.Forget",
                     ArmillaryProtocol::ToolApprovalKind::Effect,
                     ArmillaryProtocol::ToolScope::Main,
                 ),
                 // Reads of an archive are never collected back into an archive.
-                "MemoryRead" => ArmillaryCore::ToolAttributePolicy::declared(
-                    "memory.read",
+                "MemoryRead" => ArmillaryCore::ToolAttributePolicy::Declared(
+                    "Memory.Read",
                     ArmillaryProtocol::ToolApprovalKind::Never,
                     ArmillaryProtocol::ToolScope::Main,
                 )
-                .uncaptured(),
-                "MemoryList" => ArmillaryCore::ToolAttributePolicy::declared(
-                    "memory.list",
+                .Uncaptured(),
+                "MemoryList" => ArmillaryCore::ToolAttributePolicy::Declared(
+                    "Memory.List",
                     ArmillaryProtocol::ToolApprovalKind::Never,
                     ArmillaryProtocol::ToolScope::Main,
                 )
-                .uncaptured(),
-                _ => ArmillaryCore::ToolAttributePolicy::declared(
-                    "memory.search",
+                .Uncaptured(),
+                _ => ArmillaryCore::ToolAttributePolicy::Declared(
+                    "Memory.Search",
                     ArmillaryProtocol::ToolApprovalKind::Never,
                     ArmillaryProtocol::ToolScope::Main,
                 )
-                .uncaptured(),
+                .Uncaptured(),
             },
         })
     }
-    fn validateMemory(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        let spec = self
-            .spec(Some(&context.snapshot), &call.name)
-            .ok_or_else(|| Fault::new("memory.unavailable", "Memory tool is not configured"))?;
-        ArmillaryProtocol::ValidateDocument(&format!("{}Input", call.name), &call.arguments)
-            .map_err(|error| Fault::new("tool.invalidArguments", error))?;
-        let alias = call.arguments["memory"].as_str().expect("validated");
-        let space = Memory::space(
-            &context.snapshot,
-            &context.workspaceId,
-            alias,
-            matches!(call.name.as_str(), "MemoryWrite" | "MemoryForget"),
+    fn ValidateMemory(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        let Spec = self
+            .Spec(Some(&Context.Snapshot), &Call.Name)
+            .ok_or_else(|| Fault::New("Memory.Unavailable", "Memory tool is not configured"))?;
+        ArmillaryProtocol::ValidateDocument(&format!("{}Input", Call.Name), &Call.Arguments)
+            .map_err(|Error| Fault::New("Tool.InvalidArguments", Error))?;
+        let Alias = Call.Arguments["Memory"].as_str().expect("validated");
+        let Space = Memory::Space(
+            &Context.Snapshot,
+            &Context.WorkspaceId,
+            Alias,
+            matches!(Call.Name.as_str(), "MemoryWrite" | "MemoryForget"),
         )?;
-        self.validateSpace(space)?;
-        Ok(spec)
+        self.ValidateSpace(Space)?;
+        Ok(Spec)
     }
 }
 #[async_trait]
 impl ToolHost for MemoryTools {
-    fn workflowSubmission(&self, id: &str, workflow: &WorkflowRunInput) -> Result<ToolCall> {
-        self.inner.workflowSubmission(id, workflow)
+    fn WorkflowSubmission(&self, Id: &str, Workflow: &WorkflowRunInput) -> Result<ToolCall> {
+        self.Inner.WorkflowSubmission(Id, Workflow)
     }
-    async fn loadMemory(&self, context: &SessionContext) -> Result<Option<MemoryContext>> {
-        self.validateAccess(&context.snapshot, &context.workspaceId)?;
-        let Some(policy) = &context.snapshot.recipe.memory else {
+    async fn LoadMemory(&self, Context: &SessionContext) -> Result<Option<MemoryContext>> {
+        self.ValidateAccess(&Context.Snapshot, &Context.WorkspaceId)?;
+        let Some(Policy) = &Context.Snapshot.Recipe.Memory else {
             return Ok(None);
         };
-        if let Some(frozen) = &context.snapshot.memoryContext {
-            return Ok(Some(frozen.clone()));
+        if let Some(Frozen) = &Context.Snapshot.MemoryContext {
+            return Ok(Some(Frozen.clone()));
         }
-        let mut indexes = vec![];
-        for (alias, binding) in &policy.bindings {
-            if context.control.cancel.is_cancelled() {
-                return Err(Fault::cancelled());
+        let mut Indexes = vec![];
+        for (Alias, Binding) in &Policy.Bindings {
+            if Context.Control.Cancel.is_cancelled() {
+                return Err(Fault::Cancelled());
             }
-            let space = Memory::space(&context.snapshot, &context.workspaceId, alias, false)?;
-            let document = self.stores[&space.store].read(space, "MEMORY.md").await?;
-            indexes.push(Memory::index(alias, binding, policy, document.as_ref())?);
+            let Space = Memory::Space(&Context.Snapshot, &Context.WorkspaceId, Alias, false)?;
+            let Document = self.Stores[&Space.Store].Read(Space, "MEMORY.md").await?;
+            Indexes.push(Memory::Index(Alias, Binding, Policy, Document.as_ref())?);
         }
         Ok(Some(MemoryContext {
-            sessionId: context.sessionId.clone(),
-            runId: context.runId.clone(),
-            loadedAt: chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
+            SessionId: Context.SessionId.clone(),
+            RunId: Context.RunId.clone(),
+            LoadedAt: chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
                 .to_rfc3339(),
-            indexes,
+            Indexes,
         }))
     }
-    fn describe(&self) -> Vec<ToolSpec> {
-        let mut tools = self.inner.describe();
-        tools.extend(TOOLS.iter().filter_map(|name| self.spec(None, name)));
-        tools
+    fn Describe(&self) -> Vec<ToolSpec> {
+        let mut Tools = self.Inner.Describe();
+        Tools.extend(ToolNames.iter().filter_map(|Name| self.Spec(None, Name)));
+        Tools
     }
-    fn describeFor(&self, snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
-        let mut tools = self.inner.describeFor(snapshot);
-        tools.extend(
-            TOOLS
+    fn DescribeFor(&self, Snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
+        let mut Tools = self.Inner.DescribeFor(Snapshot);
+        Tools.extend(
+            ToolNames
                 .iter()
-                .filter_map(|name| self.spec(Some(snapshot), name)),
+                .filter_map(|Name| self.Spec(Some(Snapshot), Name)),
         );
-        tools
+        Tools
     }
-    fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
-        if TOOLS.contains(&call.name.as_str()) {
-            Err(Memory::invalid("Memory requires a Session snapshot"))
+    fn Validate(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        if ToolNames.contains(&Call.Name.as_str()) {
+            Err(Memory::Invalid("Memory requires a Session snapshot"))
         } else {
-            self.inner.validate(call)
+            self.Inner.Validate(Call)
         }
     }
-    fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        if TOOLS.contains(&call.name.as_str()) {
-            self.validateMemory(context, call)
+    fn ValidateFor(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        if ToolNames.contains(&Call.Name.as_str()) {
+            self.ValidateMemory(Context, Call)
         } else {
-            self.inner.validateFor(context, call)
+            self.Inner.ValidateFor(Context, Call)
         }
     }
-    async fn prepare(
+    async fn Prepare(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
-        if TOOLS.contains(&call.name.as_str()) {
-            self.validateMemory(context, call)?;
+        if ToolNames.contains(&Call.Name.as_str()) {
+            self.ValidateMemory(Context, Call)?;
             Ok(None)
         } else {
-            self.inner.prepare(context, call).await
+            self.Inner.Prepare(Context, Call).await
         }
     }
-    async fn invokePrepared(
+    async fn InvokePrepared(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if !TOOLS.contains(&call.name.as_str()) {
+        if !ToolNames.contains(&Call.Name.as_str()) {
             return self
-                .inner
-                .invokePrepared(context, call, preview, events)
+                .Inner
+                .InvokePrepared(Context, Call, Preview, Events)
                 .await;
         }
-        if preview.is_some() {
-            return Err(Memory::invalid("Memory approval uses explicit arguments"));
+        if Preview.is_some() {
+            return Err(Memory::Invalid("Memory approval uses explicit arguments"));
         }
-        self.invoke(context, call, events).await
+        self.Invoke(Context, Call, Events).await
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if !TOOLS.contains(&call.name.as_str()) {
-            return self.inner.invoke(context, call, events).await;
+        if !ToolNames.contains(&Call.Name.as_str()) {
+            return self.Inner.Invoke(Context, Call, Events).await;
         }
-        self.validateMemory(context, call)?;
-        if context.control.cancel.is_cancelled() {
-            return Err(Fault::cancelled());
+        self.ValidateMemory(Context, Call)?;
+        if Context.Control.Cancel.is_cancelled() {
+            return Err(Fault::Cancelled());
         }
-        let args = &call.arguments;
-        let alias = args["memory"].as_str().expect("validated");
-        let space = Memory::space(&context.snapshot, &context.workspaceId, alias, false)?;
-        let store = &self.stores[&space.store];
-        let content = match call.name.as_str() {
+        let Args = &Call.Arguments;
+        let Alias = Args["Memory"].as_str().expect("validated");
+        let Space = Memory::Space(&Context.Snapshot, &Context.WorkspaceId, Alias, false)?;
+        let Store = &self.Stores[&Space.Store];
+        let Content = match Call.Name.as_str() {
             "MemoryRead" => {
-                json!({"document":store.read(space,args["path"].as_str().expect("validated")).await?})
+                json!({"Document":Store.Read(Space,Args["Path"].as_str().expect("validated")).await?})
             }
             "MemoryList" => {
-                let docs = store.scan(space).await?;
-                let total = docs.len();
-                let limit = listLimit(&typedInput(args)?);
-                let documents:Vec<_>=docs.into_iter().take(limit).map(|document| json!({"path":document.path,"revision":document.revision,"sha256":document.sha256,"bytes":document.content.len(),"deleted":document.deleted,"source":document.source,"updatedAt":document.updatedAt})).collect();
-                json!({"total":total,"documents":documents,"truncated":total>documents.len()})
+                let Docs = Store.Scan(Space).await?;
+                let Total = Docs.len();
+                let Limit = ListLimit(&TypedInput(Args)?);
+                let Documents:Vec<_>=Docs.into_iter().take(Limit).map(|Document| json!({"Path":Document.Path,"Revision":Document.Revision,"Sha256":Document.Sha256,"Bytes":Document.Content.len(),"Deleted":Document.Deleted,"Source":Document.Source,"UpdatedAt":Document.UpdatedAt})).collect();
+                json!({"Total":Total,"Documents":Documents,"Truncated":Total>Documents.len()})
             }
             "MemorySearch" => {
-                let input: MemorySearchInput = typedInput(args)?;
-                json!({"retriever":space.retriever,"matches":self.retrievers[&space.retriever].search(store.as_ref(),space,&input.query,searchLimit(&input),&context.control.cancel).await?})
+                let Input: MemorySearchInput = TypedInput(Args)?;
+                json!({"Retriever":Space.Retriever,"Matches":self.Retrievers[&Space.Retriever].Search(Store.as_ref(),Space,&Input.Query,SearchLimit(&Input),&Context.Control.Cancel).await?})
             }
             "MemoryWrite" | "MemoryForget" => {
-                json!({"document":store.mutate(context,call,alias,args["path"].as_str().expect("validated"),args["expectedRevision"].as_u64().expect("validated"),args.get("content").and_then(Value::as_str)).await?})
+                json!({"Document":Store.Mutate(Context,Call,Alias,Args["Path"].as_str().expect("validated"),Args["ExpectedRevision"].as_u64().expect("validated"),Args.get("Content").and_then(Value::as_str)).await?})
             }
             _ => unreachable!(),
         };
         Ok(ToolResult {
-            callId: call.id.clone(),
-            name: call.name.clone(),
-            content,
-            isError: false,
-            artifacts: vec![],
-            receipt: None,
-            skill: None,
+            CallId: Call.Id.clone(),
+            Name: Call.Name.clone(),
+            Content,
+            IsError: false,
+            Artifacts: vec![],
+            Receipt: None,
+            Skill: None,
         })
     }
 }

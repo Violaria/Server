@@ -1,10 +1,11 @@
 use super::*;
 use ArmillaryCore::{
-    Control, EventSink, ResourcePermit, ResourceScheduler, SessionContext, ToolSpec,
+    Control, EventSink,
     Gateway::{
         Dispatch::{DriverInfo, ModelDispatch, ModelRequestCheck},
         Operations::*,
     },
+    ResourcePermit, ResourceScheduler, SessionContext, ToolSpec,
 };
 use ArmillaryGateway::RouteAdmission::{ModelInput, PreparedModel};
 use async_trait::async_trait;
@@ -14,21 +15,21 @@ use std::sync::{
 };
 
 struct Backend {
-    scheduler: Arc<ResourceScheduler>,
-    calls: AtomicUsize,
-    mode: &'static str,
-    store: Store,
+    Scheduler: Arc<ResourceScheduler>,
+    Calls: AtomicUsize,
+    Mode: &'static str,
+    Store: Store,
 }
 #[async_trait]
 impl ModelDispatch for Backend {
-    fn scheduler(&self) -> Arc<ResourceScheduler> {
-        self.scheduler.clone()
+    fn Scheduler(&self) -> Arc<ResourceScheduler> {
+        self.Scheduler.clone()
     }
-    fn driverInfo(&self, _: &str) -> ArmillaryCore::Result<DriverInfo> {
-        Ok(DriverInfo { digest: "a".repeat(64), nativeFormats: vec!["responsesItems".into()],
-            manifest: serde_json::from_value(json!({"id":"OpenAI","version":"1.0.0","protocol":"responses","capabilities":["chat"],"remoteCancellation":true})).unwrap() })
+    fn DriverInfo(&self, _: &str) -> ArmillaryCore::Result<DriverInfo> {
+        Ok(DriverInfo { Digest: "a".repeat(64), NativeFormats: vec!["responsesItems".into()],
+            Manifest: serde_json::from_value(json!({"Id":"OpenAI","Version":"1.0.0","Protocol":"responses","Capabilities":["Chat"],"RemoteCancellation":true})).unwrap() })
     }
-    fn checkRequest(
+    fn CheckRequest(
         &self,
         _: &ArmillaryCore::InferenceContext<'_>,
         _: &[Message],
@@ -36,12 +37,12 @@ impl ModelDispatch for Backend {
         _: u64,
     ) -> ArmillaryCore::Result<ModelRequestCheck> {
         Ok(ModelRequestCheck {
-            digest: "c".repeat(64),
-            outputTokens: 20,
-            sequenceOutputTokens: None,
+            Digest: "c".repeat(64),
+            OutputTokens: 20,
+            SequenceOutputTokens: None,
         })
     }
-    async fn measureGranted(
+    async fn MeasureGranted(
         &self,
         _: &ResourcePermit,
         _: &ArmillaryCore::InferenceContext<'_>,
@@ -51,7 +52,7 @@ impl ModelDispatch for Backend {
     ) -> ArmillaryCore::Result<ContextMeasurement> {
         panic!("retrieval must not remeasure")
     }
-    async fn generateGranted(
+    async fn GenerateGranted(
         &self,
         _: &ResourcePermit,
         _: &ArmillaryCore::InferenceContext<'_>,
@@ -62,51 +63,51 @@ impl ModelDispatch for Backend {
     ) -> ArmillaryCore::Result<ModelOutput> {
         panic!("retrieval must not recreate inference")
     }
-    async fn retrieveOperationGranted(
+    async fn RetrieveOperationGranted(
         &self,
-        permit: &ResourcePermit,
-        request: RemoteOperationRequest<'_>,
-        events: &dyn EventSink,
+        Permit: &ResourcePermit,
+        Request: RemoteOperationRequest<'_>,
+        Events: &dyn EventSink,
     ) -> ArmillaryCore::Result<RemoteOperationResult> {
-        self.scheduler
-            .validatePermit(permit, "shared-gpu", 1)
+        self.Scheduler
+            .ValidatePermit(Permit, "shared-gpu", 1)
             .await?;
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        assert_eq!(request.operation.remoteId, "resp_original");
-        match self.mode {
-            "pending" => {
-                let mut operation = request.operation.clone();
-                operation.state = "running".into();
+        self.Calls.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(Request.Operation.RemoteId, "resp_original");
+        match self.Mode {
+            "Pending" => {
+                let mut Operation = Request.Operation.clone();
+                Operation.State = "Running".into();
                 return Ok(RemoteOperationResult::Pending {
-                    operation,
-                    response: "{}".into(),
+                    Operation,
+                    Response: "{}".into(),
                 });
             }
             "lost" => {
-                return Err(ArmillaryCore::Fault::new(
-                    "model.unavailable",
+                return Err(ArmillaryCore::Fault::New(
+                    "Model.Unavailable",
                     "fixture lost reply",
                 ));
             }
-            "cancel" => self.store.requestRunCancel(&request.context.runId).await?,
+            "Cancel" => self.Store.RequestRunCancel(&Request.Context.RunId).await?,
             "source" => {
-                self.store
-                    .journal("s", &request.context.runId)
-                    .appendMessage(&textMessage("user", "changed during query"))
+                self.Store
+                    .Journal("s", &Request.Context.RunId)
+                    .AppendMessage(&TextMessage("User", "changed during query"))
                     .await?
             }
-            "wait" => {
-                request.context.control.cancel.cancelled().await;
-                return Err(ArmillaryCore::Fault::cancelled());
+            "Wait" => {
+                Request.Context.Control.Cancel.cancelled().await;
+                return Err(ArmillaryCore::Fault::Cancelled());
             }
             _ => {}
         }
-        let usage = serde_json::from_value(json!({"quantities":[{"metric":"output","unit":"token","quantity":"7","provenance":"reported"}]})).unwrap();
-        events.usage(&usage).await?;
-        events.emit("model.text", json!({"text":"done"})).await?;
+        let Usage = serde_json::from_value(json!({"Quantities":[{"Metric":"Output","Unit":"Token","Quantity":"7","Provenance":"Reported"}]})).unwrap();
+        Events.Usage(&Usage).await?;
+        Events.Emit("Model.Text", json!({"Text":"Done"})).await?;
         Ok(RemoteOperationResult::Completed(Box::new(RemoteCompletion {
-            output: ModelOutput { message: textMessage("assistant", "done"), outputTokens: 7 },
-            receipt: RemoteTermination { origin: request.operation.origin.clone(), remoteId: request.operation.remoteId.clone(), state: "completed".into(), response: json!({"id":"resp_original","object":"response","status":"completed","usage":{"outputTokens":7}}).to_string(), usage },
+            Output: ModelOutput { Message: TextMessage("Assistant", "Done"), OutputTokens: 7 },
+            Receipt: RemoteTermination { Origin: Request.Operation.Origin.clone(), RemoteId: Request.Operation.RemoteId.clone(), State: "Completed".into(), Response: json!({"Id":"resp_original","object":"response","Status":"Completed","Usage":{"OutputTokens":7}}).to_string(), Usage },
         })))
     }
 }
@@ -114,296 +115,296 @@ impl ModelDispatch for Backend {
 struct Sink(AtomicUsize);
 #[async_trait]
 impl EventSink for Sink {
-    async fn emit(&self, _: &str, _: Value) -> ArmillaryCore::Result<()> {
+    async fn Emit(&self, _: &str, _: Value) -> ArmillaryCore::Result<()> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 }
 struct Fixture {
-    _dir: tempfile::TempDir,
-    store: Store,
-    backend: Arc<Backend>,
-    prepared: PreparedModel,
-    authority: DispatchAuthority,
-    context: SessionContext,
+    _Dir: tempfile::TempDir,
+    Store: Store,
+    Backend: Arc<Backend>,
+    Prepared: PreparedModel,
+    Authority: DispatchAuthority,
+    Context: SessionContext,
 }
-async fn preparedFixture(mode: &'static str) -> Fixture {
-    let (dir, store, initial, operation) = fixture().await;
-    let mut call = store.gatewayCall(&initial.callId).await.unwrap().spec;
-    call.intent.callId = "retrieve-existing".into();
-    let context = SessionContext {
-        worktreeId: None,
-        sessionId: "s".into(),
-        runId: operation.origin.runId.clone(),
-        workspaceId: "w".into(),
-        snapshot: store.sessionSnapshot("s").await.unwrap(),
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        control: Arc::new(Control::default()),
-        modelControls: None,
+async fn PreparedFixture(Mode: &'static str) -> Fixture {
+    let (Dir, Store, Initial, Operation) = Fixture().await;
+    let mut Call = Store.GatewayCall(&Initial.CallId).await.unwrap().Spec;
+    Call.Intent.CallId = "retrieve-existing".into();
+    let Context = SessionContext {
+        WorktreeId: None,
+        SessionId: "s".into(),
+        RunId: Operation.Origin.RunId.clone(),
+        WorkspaceId: "w".into(),
+        Snapshot: Store.SessionSnapshot("s").await.unwrap(),
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        Control: Arc::new(Control::default()),
+        ModelControls: None,
     };
-    let messages = vec![textMessage("user", "frozen input")];
-    let backend = Arc::new(Backend {
-        scheduler: Arc::default(),
-        calls: AtomicUsize::new(0),
-        mode,
-        store: store.clone(),
+    let Messages = vec![TextMessage("User", "frozen input")];
+    let Backend = Arc::new(Backend {
+        Scheduler: Arc::default(),
+        Calls: AtomicUsize::new(0),
+        Mode,
+        Store: Store.clone(),
     });
-    let route = call.route.as_ref().unwrap();
-    let GatewayFrozenTarget::Model(target) = route
-        .targets
+    let Route = Call.Route.as_ref().unwrap();
+    let GatewayFrozenTarget::Model(Target) = Route
+        .Targets
         .iter()
-        .find(|target| ArmillaryGateway::targetIdentity(target) == initial.decision.target)
+        .find(|Target| ArmillaryGateway::TargetIdentity(Target) == Initial.Decision.Target)
         .unwrap()
     else {
         panic!()
     };
-    let prepared = PreparedModel::admit(
-        backend.clone(),
-        target,
-        &route.policy,
-        &route.route.requirements,
+    let Prepared = PreparedModel::Admit(
+        Backend.clone(),
+        Target,
+        &Route.Policy,
+        &Route.Route.Requirements,
         ModelInput {
-            owner: ArmillaryCore::InferenceOwner::Session(&context),
-            messages: &messages,
-            tools: &[],
-            remaining: 20,
+            Owner: ArmillaryCore::InferenceOwner::Session(&Context),
+            Messages: &Messages,
+            Tools: &[],
+            Remaining: 20,
         },
     )
     .unwrap();
-    call.intent.requestDigest = prepared.requestDigest().into();
-    prepareRoutedCall(
-        &store,
-        &call,
+    Call.Intent.RequestDigest = Prepared.RequestDigest().into();
+    PrepareRoutedCall(
+        &Store,
+        &Call,
         RoutedAdmission {
-            bound: None,
-            effectiveRequestDigests: route
-                .targets
+            Bound: None,
+            EffectiveRequestDigests: Route
+                .Targets
                 .iter()
-                .map(|target| {
+                .map(|Target| {
                     (
-                        ArmillaryGateway::targetId(target).to_owned(),
+                        ArmillaryGateway::TargetId(Target).to_owned(),
                         "c".repeat(64),
                     )
                 })
                 .collect(),
-            attemptId: "lookup",
-            candidates: &admissions(),
-            estimates: vec![],
-            execution: Some(ExecutionReservation::ReserveRun {
-                kind: SamplingKind::Main,
-                tokens: 20,
+            AttemptId: "lookup",
+            Candidates: &Admissions(),
+            Estimates: vec![],
+            Execution: Some(ExecutionReservation::ReserveRun {
+                Kind: SamplingKind::Main,
+                Tokens: 20,
             }),
-            nowUnixMs: 1000,
+            NowUnixMs: 1000,
         },
     )
     .await
     .unwrap();
-    store
-        .bindGatewayOperationRequest(
+    Store
+        .BindGatewayOperationRequest(
             "lookup",
-            &RemoteModelRequest::capture(ArmillaryCore::Inference::ModelRequest {
-                context: &context,
-                messages: &messages,
-                tools: &[],
-                remainingTokens: 20,
+            &RemoteModelRequest::Capture(ArmillaryCore::Inference::ModelRequest {
+                Context: &Context,
+                Messages: &Messages,
+                Tools: &[],
+                RemainingTokens: 20,
             }),
         )
         .await
         .unwrap();
-    store.dispatchGatewayAttempt("lookup", 1050).await.unwrap();
-    store
-        .checkpointGatewayOperation("lookup", &operation, 1051)
+    Store.DispatchGatewayAttempt("lookup", 1050).await.unwrap();
+    Store
+        .CheckpointGatewayOperation("lookup", &Operation, 1051)
         .await
         .unwrap();
     Fixture {
-        _dir: dir,
-        store,
-        backend,
-        prepared,
-        authority: DispatchAuthority {
-            owner: call.intent.owner,
-            fence: None,
+        _Dir: Dir,
+        Store,
+        Backend,
+        Prepared,
+        Authority: DispatchAuthority {
+            Owner: Call.Intent.Owner,
+            Fence: None,
         },
-        context,
+        Context,
     }
 }
 #[tokio::test]
-async fn pendingAndLostRetrievalKeepOriginalSamplingAndNeverResend() {
-    for mode in ["pending", "lost"] {
-        let fixture = preparedFixture(mode).await;
-        let before = fixture
-            .store
-            .journal("s", &fixture.context.runId)
-            .budgetState()
+async fn PendingAndLostRetrievalKeepOriginalSamplingAndNeverResend() {
+    for Mode in ["Pending", "lost"] {
+        let Fixture = PreparedFixture(Mode).await;
+        let Before = Fixture
+            .Store
+            .Journal("s", &Fixture.Context.RunId)
+            .BudgetState()
             .await
             .unwrap();
         for _ in 0..2 {
-            let result = fixture
-                .prepared
-                .retrieveOperation(
-                    Arc::new(fixture.store.clone()),
+            let Result = Fixture
+                .Prepared
+                .RetrieveOperation(
+                    Arc::new(Fixture.Store.clone()),
                     "lookup",
-                    &fixture.authority,
+                    &Fixture.Authority,
                     &Sink::default(),
                 )
                 .await;
-            if mode == "pending" {
-                assert!(result.unwrap().is_none());
+            if Mode == "Pending" {
+                assert!(Result.unwrap().is_none());
             } else {
-                assert_eq!(result.unwrap_err().code, "model.unavailable");
+                assert_eq!(Result.unwrap_err().Code, "Model.Unavailable");
             }
         }
-        let after = fixture
-            .store
-            .journal("s", &fixture.context.runId)
-            .budgetState()
+        let After = Fixture
+            .Store
+            .Journal("s", &Fixture.Context.RunId)
+            .BudgetState()
             .await
             .unwrap();
         assert_eq!(
-            (before.turns, before.reservedTokens, before.deadlineAt),
-            (after.turns, after.reservedTokens, after.deadlineAt)
+            (Before.Turns, Before.ReservedTokens, Before.DeadlineAt),
+            (After.Turns, After.ReservedTokens, After.DeadlineAt)
         );
-        assert_eq!(fixture.backend.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(Fixture.Backend.Calls.load(Ordering::SeqCst), 2);
         assert!(
-            fixture
-                .store
-                .gatewayResponse("lookup")
+            Fixture
+                .Store
+                .GatewayResponse("lookup")
                 .await
                 .unwrap()
                 .is_none()
         );
         assert_eq!(
-            fixture
-                .store
-                .gatewayAttempt("lookup")
+            Fixture
+                .Store
+                .GatewayAttempt("lookup")
                 .await
                 .unwrap()
-                .dispatchedAtUnixMs,
+                .DispatchedAtUnixMs,
             Some(1050)
         );
     }
 }
 #[tokio::test]
-async fn recoveredCompletionRecordsUsageWithoutReopeningUncertainSendState() {
-    let fixture = preparedFixture("complete").await;
-    fixture.store.recoverGatewayAttempts(1100).await.unwrap();
-    let sink = Sink::default();
-    let result = fixture
-        .prepared
-        .retrieveOperation(
-            Arc::new(fixture.store.clone()),
+async fn RecoveredCompletionRecordsUsageWithoutReopeningUncertainSendState() {
+    let Fixture = PreparedFixture("complete").await;
+    Fixture.Store.RecoverGatewayAttempts(1100).await.unwrap();
+    let Recorder = Sink::default();
+    let Result = Fixture
+        .Prepared
+        .RetrieveOperation(
+            Arc::new(Fixture.Store.clone()),
             "lookup",
-            &fixture.authority,
-            &sink,
+            &Fixture.Authority,
+            &Recorder,
         )
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(result.outputTokens, 7);
-    assert_eq!(sink.0.load(Ordering::SeqCst), 1);
+    assert_eq!(Result.OutputTokens, 7);
+    assert_eq!(Recorder.0.load(Ordering::SeqCst), 1);
     assert_eq!(
-        fixture.store.gatewayAttempt("lookup").await.unwrap().state,
+        Fixture.Store.GatewayAttempt("lookup").await.unwrap().State,
         GatewayAttemptState::Uncertain
     );
     assert!(
-        fixture
-            .store
-            .gatewayResponse("lookup")
+        Fixture
+            .Store
+            .GatewayResponse("lookup")
             .await
             .unwrap()
             .is_some()
     );
     assert_eq!(
-        fixture
-            .prepared
-            .retrieveOperation(
-                Arc::new(fixture.store.clone()),
+        Fixture
+            .Prepared
+            .RetrieveOperation(
+                Arc::new(Fixture.Store.clone()),
                 "lookup",
-                &fixture.authority,
-                &sink
+                &Fixture.Authority,
+                &Recorder
             )
             .await
             .unwrap_err()
-            .code,
-        "model.operationContext"
+            .Code,
+        "Model.OperationContext"
     );
-    assert_eq!(fixture.backend.calls.load(Ordering::SeqCst), 1);
-    fixture.store.recoverGatewayAttempts(1200).await.unwrap();
+    assert_eq!(Fixture.Backend.Calls.load(Ordering::SeqCst), 1);
+    Fixture.Store.RecoverGatewayAttempts(1200).await.unwrap();
 }
 #[tokio::test]
-async fn cancelledCompletionIsCostOnlyAndChangedSourceNeverPublishes() {
-    for mode in ["cancel", "source"] {
-        let fixture = preparedFixture(mode).await;
-        let sink = Sink::default();
+async fn CancelledCompletionIsCostOnlyAndChangedSourceNeverPublishes() {
+    for Mode in ["Cancel", "source"] {
+        let Fixture = PreparedFixture(Mode).await;
+        let Recorder = Sink::default();
         assert!(
-            fixture
-                .prepared
-                .retrieveOperation(
-                    Arc::new(fixture.store.clone()),
+            Fixture
+                .Prepared
+                .RetrieveOperation(
+                    Arc::new(Fixture.Store.clone()),
                     "lookup",
-                    &fixture.authority,
-                    &sink
+                    &Fixture.Authority,
+                    &Recorder
                 )
                 .await
                 .is_err()
         );
-        assert_eq!(sink.0.load(Ordering::SeqCst), 0);
-        let saved = fixture.store.gatewayResponse("lookup").await.unwrap();
-        if mode == "cancel" {
-            assert!(saved.unwrap().payload.get("remoteTermination").is_some());
-            let budget = fixture
-                .store
-                .journal("s", &fixture.context.runId)
-                .budgetState()
+        assert_eq!(Recorder.0.load(Ordering::SeqCst), 0);
+        let Saved = Fixture.Store.GatewayResponse("lookup").await.unwrap();
+        if Mode == "Cancel" {
+            assert!(Saved.unwrap().Payload.get("RemoteTermination").is_some());
+            let Budget = Fixture
+                .Store
+                .Journal("s", &Fixture.Context.RunId)
+                .BudgetState()
                 .await
                 .unwrap();
-            assert_eq!(budget.ownTokens, 7);
+            assert_eq!(Budget.OwnTokens, 7);
         } else {
-            assert!(saved.is_none());
+            assert!(Saved.is_none());
         }
     }
 }
 #[tokio::test]
-async fn queuedLookupRechecksRevocationBeforeTransport() {
-    let fixture = preparedFixture("complete").await;
-    let permit = fixture
-        .backend
-        .scheduler
-        .acquire("shared-gpu", 1, &fixture.context.control.cancel)
+async fn QueuedLookupRechecksRevocationBeforeTransport() {
+    let Fixture = PreparedFixture("complete").await;
+    let Permit = Fixture
+        .Backend
+        .Scheduler
+        .Acquire("shared-gpu", 1, &Fixture.Context.Control.Cancel)
         .await
         .unwrap();
-    let sink = Sink::default();
-    let lookup = fixture.prepared.retrieveOperation(
-        Arc::new(fixture.store.clone()),
+    let Recorder = Sink::default();
+    let Lookup = Fixture.Prepared.RetrieveOperation(
+        Arc::new(Fixture.Store.clone()),
         "lookup",
-        &fixture.authority,
-        &sink,
+        &Fixture.Authority,
+        &Recorder,
     );
     // Cancel the owner while the lookup waits on the occupied scheduler. Both
     // futures keep running: a lookup still inside its authorization holds the
     // store's write lock, which the cancellation request needs.
-    let cancel = async {
+    let Cancel = async {
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        fixture
-            .store
-            .requestRunCancel(&fixture.context.runId)
+        Fixture
+            .Store
+            .RequestRunCancel(&Fixture.Context.RunId)
             .await
             .unwrap();
-        drop(permit);
+        drop(Permit);
     };
-    let (result, ()) = tokio::join!(lookup, cancel);
-    assert!(result.is_err());
-    assert_eq!(fixture.backend.calls.load(Ordering::SeqCst), 0);
+    let (Result, ()) = tokio::join!(Lookup, Cancel);
+    assert!(Result.is_err());
+    assert_eq!(Fixture.Backend.Calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
-async fn deadlineAndUserCancelPersistCleanupButHostShutdownDoesNot() {
-    for mode in ["deadline", "user", "shutdown"] {
-        let fixture = preparedFixture("wait").await;
-        if mode == "deadline" {
-            let pool = database(fixture._dir.path()).await;
-            let deadline = std::time::SystemTime::now()
+async fn DeadlineAndUserCancelPersistCleanupButHostShutdownDoesNot() {
+    for Mode in ["deadline", "User", "shutdown"] {
+        let Fixture = PreparedFixture("Wait").await;
+        if Mode == "deadline" {
+            let Pool = Database(Fixture._Dir.path()).await;
+            let Deadline = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_millis() as i64
@@ -413,52 +414,52 @@ async fn deadlineAndUserCancelPersistCleanupButHostShutdownDoesNot() {
             sqlx::query(
                 "UPDATE GatewayOperationContexts SET DeadlineMs=? WHERE AttemptId='lookup'",
             )
-            .bind(deadline)
-            .execute(&pool)
+            .bind(Deadline)
+            .execute(&Pool)
             .await
             .unwrap();
-            pool.close().await;
+            Pool.close().await;
         }
-        let sink = Sink::default();
-        let lookup = fixture.prepared.retrieveOperation(
-            Arc::new(fixture.store.clone()),
+        let Recorder = Sink::default();
+        let Lookup = Fixture.Prepared.RetrieveOperation(
+            Arc::new(Fixture.Store.clone()),
             "lookup",
-            &fixture.authority,
-            &sink,
+            &Fixture.Authority,
+            &Recorder,
         );
-        let cancel = async {
-            if mode != "deadline" {
-                while fixture.backend.calls.load(Ordering::SeqCst) == 0 {
+        let Cancel = async {
+            if Mode != "deadline" {
+                while Fixture.Backend.Calls.load(Ordering::SeqCst) == 0 {
                     tokio::task::yield_now().await;
                 }
-                if mode == "shutdown" {
-                    fixture.context.control.interrupt();
+                if Mode == "shutdown" {
+                    Fixture.Context.Control.Interrupt();
                 } else {
-                    fixture.context.control.cancel.cancel();
+                    Fixture.Context.Control.Cancel.cancel();
                 }
             }
         };
-        let (result, ()) = tokio::join!(lookup, cancel);
-        assert!(result.is_err());
-        let operation = fixture
-            .store
-            .gatewayOperation("lookup")
+        let (Result, ()) = tokio::join!(Lookup, Cancel);
+        assert!(Result.is_err());
+        let Operation = Fixture
+            .Store
+            .GatewayOperation("lookup")
             .await
             .unwrap()
             .unwrap();
         assert_eq!(
-            operation.cancelReason.as_deref(),
-            match mode {
-                "deadline" => Some("deadlineElapsed"),
-                "user" => Some("ownerCancelled"),
+            Operation.CancelReason.as_deref(),
+            match Mode {
+                "deadline" => Some("DeadlineElapsed"),
+                "User" => Some("OwnerCancelled"),
                 _ => None,
             }
         );
-        assert_eq!(sink.0.load(Ordering::SeqCst), 0);
+        assert_eq!(Recorder.0.load(Ordering::SeqCst), 0);
         assert!(
-            fixture
-                .store
-                .gatewayResponse("lookup")
+            Fixture
+                .Store
+                .GatewayResponse("lookup")
                 .await
                 .unwrap()
                 .is_none()
@@ -467,49 +468,49 @@ async fn deadlineAndUserCancelPersistCleanupButHostShutdownDoesNot() {
 }
 
 #[tokio::test]
-async fn originalRunRecoveryRejectsDriftCancellationAndMissingContextWithoutRefill() {
-    for mutation in [
-        "none",
+async fn OriginalRunRecoveryRejectsDriftCancellationAndMissingContextWithoutRefill() {
+    for Mutation in [
+        "None",
         "source",
-        "cancel",
+        "Cancel",
         "deadline",
         "newer",
         "missing_request",
     ] {
-        let fixture = preparedFixture("complete").await;
+        let Fixture = PreparedFixture("complete").await;
         // The shared fixture has an unrelated unsent admission; refund it first.
-        fixture
-            .store
-            .cancelPreparedGatewayAttempt("attempt:background", "fixture.unsent", 1050)
+        Fixture
+            .Store
+            .CancelPreparedGatewayAttempt("attempt:background", "Fixture.Unsent", 1050)
             .await
             .unwrap();
-        let before = fixture
-            .store
-            .journal("s", &fixture.context.runId)
-            .budgetState()
+        let Before = Fixture
+            .Store
+            .Journal("s", &Fixture.Context.RunId)
+            .BudgetState()
             .await
             .unwrap();
-        fixture.store.recover().await.unwrap();
-        match mutation {
-            "source" => fixture
-                .store
-                .journal("s", &fixture.context.runId)
-                .appendMessage(&textMessage("user", "changed after shutdown"))
+        Fixture.Store.Recover().await.unwrap();
+        match Mutation {
+            "source" => Fixture
+                .Store
+                .Journal("s", &Fixture.Context.RunId)
+                .AppendMessage(&TextMessage("User", "changed after shutdown"))
                 .await
                 .unwrap(),
-            "cancel" => fixture
-                .store
-                .requestRunCancel(&fixture.context.runId)
+            "Cancel" => Fixture
+                .Store
+                .RequestRunCancel(&Fixture.Context.RunId)
                 .await
                 .unwrap(),
             "newer" => {
-                fixture
-                    .store
-                    .acceptRun(
+                Fixture
+                    .Store
+                    .AcceptRun(
                         "s",
                         "newer",
                         &serde_json::from_value(
-                            json!({"input":"another turn","attemptOf":fixture.context.runId}),
+                            json!({"Input":"another turn","AttemptOf":Fixture.Context.RunId}),
                         )
                         .unwrap(),
                     )
@@ -517,310 +518,310 @@ async fn originalRunRecoveryRejectsDriftCancellationAndMissingContextWithoutRefi
                     .unwrap();
             }
             "deadline" | "missing_request" => {
-                let pool = database(fixture._dir.path()).await;
-                sqlx::query(if mutation == "deadline" {
+                let Pool = Database(Fixture._Dir.path()).await;
+                sqlx::query(if Mutation == "deadline" {
                     "UPDATE GatewayOperationContexts SET DeadlineMs=1 WHERE AttemptId='lookup'"
                 } else {
                     "DELETE FROM GatewayOperationRequests WHERE AttemptId='lookup'"
                 })
-                .execute(&pool)
+                .execute(&Pool)
                 .await
                 .unwrap();
-                pool.close().await;
+                Pool.close().await;
             }
             _ => {}
         }
-        let result = fixture
-            .store
-            .recoverRemoteRun("s", &fixture.context.runId)
+        let Result = Fixture
+            .Store
+            .RecoverRemoteRun("s", &Fixture.Context.RunId)
             .await;
-        if mutation == "none" {
-            assert_eq!(result.unwrap().id, fixture.context.runId);
+        if Mutation == "None" {
+            assert_eq!(Result.unwrap().Id, Fixture.Context.RunId);
             assert!(
-                fixture
-                    .store
-                    .recoverRemoteRun("s", &fixture.context.runId)
+                Fixture
+                    .Store
+                    .RecoverRemoteRun("s", &Fixture.Context.RunId)
                     .await
                     .is_err()
             );
-            let pending = fixture
-                .store
-                .journal("s", &fixture.context.runId)
-                .pendingSampling()
+            let Pending = Fixture
+                .Store
+                .Journal("s", &Fixture.Context.RunId)
+                .PendingSampling()
                 .await
                 .unwrap()
                 .unwrap();
-            assert_eq!(pending.tokens, 20);
+            assert_eq!(Pending.Tokens, 20);
         } else {
-            assert!(result.is_err(), "{mutation}");
+            assert!(Result.is_err(), "{Mutation}");
         }
-        let after = fixture
-            .store
-            .journal("s", &fixture.context.runId)
-            .budgetState()
+        let After = Fixture
+            .Store
+            .Journal("s", &Fixture.Context.RunId)
+            .BudgetState()
             .await
             .unwrap();
         assert_eq!(
             (
-                before.turns,
-                before.limitTokens,
-                before.reservedTokens,
-                before.deadlineAt
+                Before.Turns,
+                Before.LimitTokens,
+                Before.ReservedTokens,
+                Before.DeadlineAt
             ),
             (
-                after.turns,
-                after.limitTokens,
-                after.reservedTokens,
-                after.deadlineAt
+                After.Turns,
+                After.LimitTokens,
+                After.ReservedTokens,
+                After.DeadlineAt
             )
         );
-        assert_eq!(fixture.backend.calls.load(Ordering::SeqCst), 0);
+        assert_eq!(Fixture.Backend.Calls.load(Ordering::SeqCst), 0);
     }
 }
 
 #[tokio::test]
-async fn cleanupOfAcceptedUnpublishedOutputPreservesReceiptAndNeverExecutes() {
-    for expiry in [false, true] {
-        let fixture = preparedFixture("complete").await;
-        let output = fixture
-            .prepared
-            .retrieveOperation(
-                Arc::new(fixture.store.clone()),
+async fn CleanupOfAcceptedUnpublishedOutputPreservesReceiptAndNeverExecutes() {
+    for Expiry in [false, true] {
+        let Fixture = PreparedFixture("complete").await;
+        let Output = Fixture
+            .Prepared
+            .RetrieveOperation(
+                Arc::new(Fixture.Store.clone()),
                 "lookup",
-                &fixture.authority,
+                &Fixture.Authority,
                 &Sink::default(),
             )
             .await
             .unwrap()
             .unwrap()
-            .intoMessage()
+            .IntoMessage()
             .unwrap();
-        let receipt = fixture
-            .store
-            .gatewayResponse("lookup")
+        let Receipt = Fixture
+            .Store
+            .GatewayResponse("lookup")
             .await
             .unwrap()
             .unwrap();
-        if expiry {
-            let pool = database(fixture._dir.path()).await;
+        if Expiry {
+            let Pool = Database(Fixture._Dir.path()).await;
             sqlx::query(
                 "UPDATE GatewayOperationContexts SET DeadlineMs=1 WHERE AttemptId='lookup'",
             )
-            .execute(&pool)
+            .execute(&Pool)
             .await
             .unwrap();
-            pool.close().await;
+            Pool.close().await;
         } else {
-            fixture
-                .store
-                .requestRunCancel(&fixture.context.runId)
+            Fixture
+                .Store
+                .RequestRunCancel(&Fixture.Context.RunId)
                 .await
                 .unwrap();
         }
-        let timestamp = std::time::SystemTime::now()
+        let Timestamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis() as u64;
         for _ in 0..2 {
             assert!(
-                fixture
-                    .store
-                    .authorizeGatewayCleanup("lookup", timestamp)
+                Fixture
+                    .Store
+                    .AuthorizeGatewayCleanup("lookup", Timestamp)
                     .await
                     .unwrap()
                     .is_none()
             );
         }
         assert_eq!(
-            fixture
-                .store
-                .gatewayResponse("lookup")
+            Fixture
+                .Store
+                .GatewayResponse("lookup")
                 .await
                 .unwrap()
                 .unwrap(),
-            receipt
+            Receipt
         );
         assert_eq!(
-            fixture.store.gatewayAttempt("lookup").await.unwrap().state,
+            Fixture.Store.GatewayAttempt("lookup").await.unwrap().State,
             GatewayAttemptState::Settled
         );
-        let journal = fixture.store.journal("s", &fixture.context.runId);
-        let budget = journal.budgetState().await.unwrap();
-        assert_eq!((budget.ownTokens, budget.reservedTokens), (7, 60));
-        let reservation = fixture
-            .store
-            .gatewayAttempt("lookup")
+        let Journal = Fixture.Store.Journal("s", &Fixture.Context.RunId);
+        let Budget = Journal.BudgetState().await.unwrap();
+        assert_eq!((Budget.OwnTokens, Budget.ReservedTokens), (7, 60));
+        let Reservation = Fixture
+            .Store
+            .GatewayAttempt("lookup")
             .await
             .unwrap()
-            .executionBudget
+            .ExecutionBudget
             .unwrap();
         assert!(
-            journal
-                .commitSampling(
+            Journal
+                .CommitSampling(
                     &ArmillaryCore::SamplingReservation {
-                        id: reservation.reservationId,
-                        tokens: 20
+                        Id: Reservation.ReservationId,
+                        Tokens: 20
                     },
-                    &output
+                    &Output
                 )
                 .await
                 .is_err()
         );
         assert!(
-            journal
-                .messages()
+            Journal
+                .Messages()
                 .await
                 .unwrap()
                 .iter()
-                .all(|message| message.role != "assistant")
+                .all(|Message| Message.Role != "Assistant")
         );
     }
 }
 
 #[tokio::test]
-async fn cleanupDiscoversExpiryWithoutReopeningOwnerAndPersistsRetryAfterRestart() {
-    let fixture = preparedFixture("pending").await;
+async fn CleanupDiscoversExpiryWithoutReopeningOwnerAndPersistsRetryAfterRestart() {
+    let Fixture = PreparedFixture("Pending").await;
     assert!(
-        fixture
-            .store
-            .authorizeGatewayCleanup("lookup", 1200)
+        Fixture
+            .Store
+            .AuthorizeGatewayCleanup("lookup", 1200)
             .await
             .unwrap()
             .is_none()
     );
-    fixture
-        .store
-        .journal("s", &fixture.context.runId)
-        .appendMessage(&textMessage("user", "new context cannot prevent cleanup"))
+    Fixture
+        .Store
+        .Journal("s", &Fixture.Context.RunId)
+        .AppendMessage(&TextMessage("User", "new context cannot prevent cleanup"))
         .await
         .unwrap();
-    let pool = database(fixture._dir.path()).await;
+    let Pool = Database(Fixture._Dir.path()).await;
     sqlx::query("UPDATE GatewayOperationContexts SET DeadlineMs=1 WHERE AttemptId='lookup'")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    let remote = fixture
-        .store
-        .authorizeGatewayCleanup("lookup", 1200)
+    Pool.close().await;
+    let Remote = Fixture
+        .Store
+        .AuthorizeGatewayCleanup("lookup", 1200)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(remote.cancelReason.as_deref(), Some("deadlineElapsed"));
-    fixture
-        .store
-        .recordRemoteCleanup("lookup", Some("model.http"), Some(60_000), 1200)
+    assert_eq!(Remote.CancelReason.as_deref(), Some("DeadlineElapsed"));
+    Fixture
+        .Store
+        .RecordRemoteCleanup("lookup", Some("Model.Http"), Some(60_000), 1200)
         .await
         .unwrap();
-    fixture.store.close().await;
-    let store = Store::open(fixture._dir.path()).await.unwrap();
+    Fixture.Store.Close().await;
+    let Store = Store::Open(Fixture._Dir.path()).await.unwrap();
     assert!(
-        store
-            .remoteCleanupPage(0, 32, 61_199)
+        Store
+            .RemoteCleanupPage(0, 32, 61_199)
             .await
             .unwrap()
             .is_empty()
     );
     assert_eq!(
-        store.remoteCleanupPage(0, 32, 61_200).await.unwrap()[0].1,
+        Store.RemoteCleanupPage(0, 32, 61_200).await.unwrap()[0].1,
         "lookup"
     );
     assert_eq!(
-        store
-            .gatewayAttempt("lookup")
+        Store
+            .GatewayAttempt("lookup")
             .await
             .unwrap()
-            .errorCode
+            .ErrorCode
             .as_deref(),
-        Some("model.cleanupPending")
+        Some("Model.CleanupPending")
     );
     assert!(
-        store
-            .authorizeGatewayOperation("lookup", &fixture.authority)
+        Store
+            .AuthorizeGatewayOperation("lookup", &Fixture.Authority)
             .await
             .is_err()
     );
-    assert_eq!(fixture.backend.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(Fixture.Backend.Calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
-async fn cleanupRetriesTerminalAccountingWithoutCancellingOrQueryingProvider() {
-    let fixture = preparedFixture("pending").await;
-    let remote = fixture
-        .store
-        .gatewayOperation("lookup")
+async fn CleanupRetriesTerminalAccountingWithoutCancellingOrQueryingProvider() {
+    let Fixture = PreparedFixture("Pending").await;
+    let Remote = Fixture
+        .Store
+        .GatewayOperation("lookup")
         .await
         .unwrap()
         .unwrap();
-    let pool = database(fixture._dir.path()).await;
-    sqlx::query("CREATE TRIGGER remoteCostFailure BEFORE UPDATE OF OwnTokens ON AgentBudgetAccounts BEGIN SELECT RAISE(ABORT,'injected cost projection failure'); END").execute(&pool).await.unwrap();
-    fixture
-        .store
-        .terminateGatewayOperation("lookup", &termination(&remote.operation, Some(7)), 1200)
+    let Pool = Database(Fixture._Dir.path()).await;
+    sqlx::query("CREATE TRIGGER remoteCostFailure BEFORE UPDATE OF OwnTokens ON AgentBudgetAccounts BEGIN SELECT RAISE(ABORT,'injected cost projection failure'); END").execute(&Pool).await.unwrap();
+    Fixture
+        .Store
+        .TerminateGatewayOperation("lookup", &Termination(&Remote.Operation, Some(7)), 1200)
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .store
-            .authorizeGatewayCleanup("lookup", 1300)
+        Fixture
+            .Store
+            .AuthorizeGatewayCleanup("lookup", 1300)
             .await
             .unwrap_err()
-            .code,
-        "gateway.accountingPending"
+            .Code,
+        "Gateway.AccountingPending"
     );
-    fixture
-        .store
-        .recordRemoteCleanup("lookup", Some("gateway.accountingPending"), None, 1300)
+    Fixture
+        .Store
+        .RecordRemoteCleanup("lookup", Some("Gateway.AccountingPending"), None, 1300)
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .store
-            .gatewayAttempt("lookup")
+        Fixture
+            .Store
+            .GatewayAttempt("lookup")
             .await
             .unwrap()
-            .errorCode
+            .ErrorCode
             .as_deref(),
-        Some("gateway.accountingPending")
+        Some("Gateway.AccountingPending")
     );
     sqlx::query("DROP TRIGGER remoteCostFailure")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
+    Pool.close().await;
     for _ in 0..2 {
         assert!(
-            fixture
-                .store
-                .authorizeGatewayCleanup("lookup", 4000)
+            Fixture
+                .Store
+                .AuthorizeGatewayCleanup("lookup", 4000)
                 .await
                 .unwrap()
                 .is_none()
         );
     }
     assert_eq!(
-        fixture.store.gatewayAttempt("lookup").await.unwrap().state,
+        Fixture.Store.GatewayAttempt("lookup").await.unwrap().State,
         GatewayAttemptState::Settled
     );
     assert!(
-        fixture
-            .store
-            .gatewayOperation("lookup")
+        Fixture
+            .Store
+            .GatewayOperation("lookup")
             .await
             .unwrap()
             .unwrap()
-            .cancelReason
+            .CancelReason
             .is_none()
     );
     assert_eq!(
-        fixture
-            .store
-            .journal("s", &fixture.context.runId)
-            .budgetState()
+        Fixture
+            .Store
+            .Journal("s", &Fixture.Context.RunId)
+            .BudgetState()
             .await
             .unwrap()
-            .ownTokens,
+            .OwnTokens,
         7
     );
-    assert_eq!(fixture.backend.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(Fixture.Backend.Calls.load(Ordering::SeqCst), 0);
 }

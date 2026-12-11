@@ -1,43 +1,43 @@
 use super::*;
 
-pub fn protocolSchema(name: &str) -> Value {
-    let document: Value =
+pub fn ProtocolSchema(Name: &str) -> Value {
+    let Document: Value =
         serde_json::from_str(ArmillaryProtocol::ProtocolSchema).expect("Bundled protocol schema");
-    fn references(value: &Value, found: &mut BTreeSet<String>) {
-        match value {
-            Value::Object(fields) => {
-                if let Some(reference) = fields
+    fn References(Value: &Value, Found: &mut BTreeSet<String>) {
+        match Value {
+            Value::Object(Fields) => {
+                if let Some(Reference) = Fields
                     .get("$ref")
                     .and_then(Value::as_str)
-                    .and_then(|value| value.strip_prefix("#/$defs/"))
+                    .and_then(|Value| Value.strip_prefix("#/$defs/"))
                 {
-                    found.insert(reference.to_owned());
+                    Found.insert(Reference.to_owned());
                 }
-                for value in fields.values() {
-                    references(value, found);
+                for Value in Fields.values() {
+                    References(Value, Found);
                 }
             }
-            Value::Array(values) => {
-                for value in values {
-                    references(value, found);
+            Value::Array(Values) => {
+                for Value in Values {
+                    References(Value, Found);
                 }
             }
             _ => {}
         }
     }
-    let mut pending = BTreeSet::from([name.to_owned()]);
-    let mut definitions = serde_json::Map::new();
-    while let Some(name) = pending.pop_first() {
-        if definitions.contains_key(&name) {
+    let mut Pending = BTreeSet::from([Name.to_owned()]);
+    let mut Definitions = serde_json::Map::new();
+    while let Some(Name) = Pending.pop_first() {
+        if Definitions.contains_key(&Name) {
             continue;
         }
-        let value = document["$defs"][&name].clone();
-        references(&value, &mut pending);
-        definitions.insert(name, value);
+        let Value = Document["$defs"][&Name].clone();
+        References(&Value, &mut Pending);
+        Definitions.insert(Name, Value);
     }
-    json!({"$defs":definitions,"$ref":format!("#/$defs/{name}")})
+    json!({"$defs":Definitions,"$ref":format!("#/$defs/{Name}")})
 }
-pub(super) fn builtins() -> Vec<Arc<dyn NodeExecutor>> {
+pub(super) fn Builtins() -> Vec<Arc<dyn NodeExecutor>> {
     vec![
         Arc::new(ValidateResult),
         Arc::new(Transform),
@@ -49,115 +49,115 @@ struct MergeState;
 
 #[async_trait]
 impl NodeExecutor for MergeState {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "mergeState".into(),
-            implementationDigest: digest(b"armillaryMergeState"),
-            configSchema: json!({"type":"object","properties":{"outputSchema":{"type":"object"}},"additionalProperties":false}),
-            inputSchema: json!({
+            Kind: "MergeState".into(),
+            ImplementationDigest: Digest(b"armillaryMergeState"),
+            ConfigSchema: json!({"type":"object","properties":{"OutputSchema":{"type":"object"}},"additionalProperties":false}),
+            InputSchema: json!({
                 "type":"object",
                 "properties":{
-                    "base":{"type":"object"},
-                    "patches":{"type":"array","minItems":1,"maxItems":LimitWorkflowExpandedNodes,"items":{"type":"object"}}
+                    "Base":{"type":"object"},
+                    "Patches":{"type":"array","minItems":1,"maxItems":LimitWorkflowExpandedNodes,"items":{"type":"object"}}
                 },
-                "required":["patches"],"additionalProperties":false
+                "required":["Patches"],"additionalProperties":false
             }),
-            outputSchema: json!({"type":"object"}),
-            sideEffect: SideEffect::None,
+            OutputSchema: json!({"type":"object"}),
+            SideEffect: SideEffect::None,
         }
     }
 
-    fn resolve(&self, config: &Value) -> Result<WorkflowResolvedNode> {
-        let mut contract = defaultContract(&self.specification());
-        if let Some(output) = config.get("outputSchema") {
-            if output["type"] != "object" {
-                return Err(Fault::new(
-                    "workflow.portType",
+    fn Resolve(&self, Config: &Value) -> Result<WorkflowResolvedNode> {
+        let mut Contract = DefaultContract(&self.Specification());
+        if let Some(Output) = Config.get("OutputSchema") {
+            if Output["type"] != "object" {
+                return Err(Fault::New(
+                    "Workflow.PortType",
                     "State merges return objects",
                 ));
             }
-            contract.outputSchema = output.clone();
+            Contract.OutputSchema = Output.clone();
         }
-        contract.retrySafety = WorkflowRetrySafety::ReadOnly;
-        Ok(contract)
+        Contract.RetrySafety = WorkflowRetrySafety::ReadOnly;
+        Ok(Contract)
     }
 
-    async fn execute(
+    async fn Execute(
         &self,
-        _context: &NodeContext,
-        _config: &Value,
-        input: &Value,
+        _Context: &NodeContext,
+        _Config: &Value,
+        Input: &Value,
     ) -> Result<Value> {
-        let patches = input["patches"]
+        let Patches = Input["Patches"]
             .as_array()
-            .ok_or_else(|| Fault::new("workflow.input", "State merge requires object patches"))?;
-        let mut changes = serde_json::Map::new();
-        for patch in patches {
-            let entries = patch
+            .ok_or_else(|| Fault::New("Workflow.Input", "State merge requires object patches"))?;
+        let mut Changes = serde_json::Map::new();
+        for Patch in Patches {
+            let Entries = Patch
                 .as_object()
-                .ok_or_else(|| Fault::new("workflow.input", "State patch must be an object"))?;
-            for (key, value) in entries {
-                if let Some(previous) = changes.insert(key.clone(), value.clone())
-                    && &previous != value
+                .ok_or_else(|| Fault::New("Workflow.Input", "State patch must be an object"))?;
+            for (Key, Value) in Entries {
+                if let Some(Previous) = Changes.insert(Key.clone(), Value.clone())
+                    && &Previous != Value
                 {
-                    return Err(Fault::new(
-                        "workflow.stateConflict",
+                    return Err(Fault::New(
+                        "Workflow.StateConflict",
                         "Parallel branches wrote different values",
                     )
-                    .param("field", key.clone()));
+                    .Param("Field", Key.clone()));
                 }
             }
         }
-        let mut output = input
-            .get("base")
+        let mut Output = Input
+            .get("Base")
             .and_then(Value::as_object)
             .map_or_else(serde_json::Map::new, Clone::clone);
-        output.extend(changes);
-        let output = Value::Object(output);
-        bounded(&output)?;
-        Ok(output)
+        Output.extend(Changes);
+        let Output = Value::Object(Output);
+        Bounded(&Output)?;
+        Ok(Output)
     }
 }
 struct ValidateResult;
 #[async_trait]
 impl NodeExecutor for ValidateResult {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "validateResult".into(),
-            implementationDigest: digest(b"armillaryValidateResult"),
-            configSchema: protocolSchema("WorkflowValidateResultConfig"),
-            inputSchema: protocolSchema("WorkflowResultInput"),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::None,
+            Kind: "ValidateResult".into(),
+            ImplementationDigest: Digest(b"armillaryValidateResult"),
+            ConfigSchema: ProtocolSchema("WorkflowValidateResultConfig"),
+            InputSchema: ProtocolSchema("WorkflowResultInput"),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::None,
         }
     }
-    fn resolve(&self, config: &Value) -> Result<WorkflowResolvedNode> {
-        let mut resolved = defaultContract(&self.specification());
-        resolved.outputSchema = config
-            .get("schema")
+    fn Resolve(&self, Config: &Value) -> Result<WorkflowResolvedNode> {
+        let mut Resolved = DefaultContract(&self.Specification());
+        Resolved.OutputSchema = Config
+            .get("Schema")
             .cloned()
-            .ok_or_else(|| Fault::new("workflow.schema", "Result schema is required"))?;
-        schema(&resolved.outputSchema)?;
-        Ok(resolved)
+            .ok_or_else(|| Fault::New("Workflow.Schema", "Result schema is required"))?;
+        Schema(&Resolved.OutputSchema)?;
+        Ok(Resolved)
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        _context: &NodeContext,
-        _config: &Value,
-        input: &Value,
+        _Context: &NodeContext,
+        _Config: &Value,
+        Input: &Value,
     ) -> Result<Value> {
-        match input["kind"].as_str() {
-            Some("jsonText") => StrictJson::parse(
-                input["text"]
+        match Input["Kind"].as_str() {
+            Some("JsonText") => StrictJson::Parse(
+                Input["Text"]
                     .as_str()
-                    .ok_or_else(|| Fault::new("workflow.resultJson", "JSON text is required"))?,
+                    .ok_or_else(|| Fault::New("Workflow.ResultJson", "JSON text is required"))?,
             ),
-            Some("value") => input
-                .get("value")
+            Some("Value") => Input
+                .get("Value")
                 .cloned()
-                .ok_or_else(|| Fault::new("workflow.resultJson", "JSON value is required")),
-            _ => Err(Fault::new(
-                "workflow.resultJson",
+                .ok_or_else(|| Fault::New("Workflow.ResultJson", "JSON value is required")),
+            _ => Err(Fault::New(
+                "Workflow.ResultJson",
                 "Result input requires a known kind",
             )),
         }
@@ -166,38 +166,38 @@ impl NodeExecutor for ValidateResult {
 struct Transform;
 #[async_trait]
 impl NodeExecutor for Transform {
-    fn specification(&self) -> NodeSpec {
+    fn Specification(&self) -> NodeSpec {
         NodeSpec {
-            kind: "transform".into(),
-            implementationDigest: digest(b"armillaryTransform"),
-            configSchema: protocolSchema("WorkflowTransformConfig"),
-            inputSchema: json!({}),
-            outputSchema: json!({}),
-            sideEffect: SideEffect::None,
+            Kind: "Transform".into(),
+            ImplementationDigest: Digest(b"armillaryTransform"),
+            ConfigSchema: ProtocolSchema("WorkflowTransformConfig"),
+            InputSchema: json!({}),
+            OutputSchema: json!({}),
+            SideEffect: SideEffect::None,
         }
     }
-    fn resolve(&self, config: &Value) -> Result<WorkflowResolvedNode> {
-        Expressions::validate(&config["expression"])?;
-        let mut resolved = defaultContract(&self.specification());
-        resolved.inputSchema = config["inputSchema"].clone();
-        resolved.outputSchema = config["outputSchema"].clone();
-        schema(&resolved.inputSchema)?;
-        schema(&resolved.outputSchema)?;
-        let inferred = Expressions::inferred(&config["expression"], &resolved.inputSchema)?;
-        if !Contracts::compatible(&inferred, &resolved.outputSchema) {
-            return Err(Fault::new(
-                "workflow.portType",
+    fn Resolve(&self, Config: &Value) -> Result<WorkflowResolvedNode> {
+        Expressions::Validate(&Config["Expression"])?;
+        let mut Resolved = DefaultContract(&self.Specification());
+        Resolved.InputSchema = Config["InputSchema"].clone();
+        Resolved.OutputSchema = Config["OutputSchema"].clone();
+        Schema(&Resolved.InputSchema)?;
+        Schema(&Resolved.OutputSchema)?;
+        let Inferred = Expressions::Inferred(&Config["Expression"], &Resolved.InputSchema)?;
+        if !Contracts::Compatible(&Inferred, &Resolved.OutputSchema) {
+            return Err(Fault::New(
+                "Workflow.PortType",
                 "Transform expression cannot satisfy its output schema",
             ));
         }
-        Ok(resolved)
+        Ok(Resolved)
     }
-    async fn execute(
+    async fn Execute(
         &self,
-        _context: &NodeContext,
-        config: &Value,
-        input: &Value,
+        _Context: &NodeContext,
+        Config: &Value,
+        Input: &Value,
     ) -> Result<Value> {
-        Expressions::evaluate(&config["expression"], input)
+        Expressions::Evaluate(&Config["Expression"], Input)
     }
 }

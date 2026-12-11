@@ -1,8 +1,8 @@
 #[path = "Support/ModelRoutes.rs"]
 mod ModelRoutes;
 use ArmillaryCore::{
-    AgentJournal, Control, EventSink, Journal, LanguageModel, ModelOutput, Runtime, SessionContext,
-    ToolHost, ToolSpec, digest,
+    AgentJournal, Control, Digest, EventSink, Journal, LanguageModel, ModelOutput, Runtime,
+    SessionContext, ToolHost, ToolSpec,
 };
 use ArmillaryHost::{Host, HostConfig};
 use ArmillaryProtocol::*;
@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
 struct NeverModel;
 #[async_trait::async_trait]
 impl LanguageModel for NeverModel {
-    async fn generate(
+    async fn Generate(
         &self,
         _: &SessionContext,
         _: &[Message],
@@ -23,138 +23,138 @@ impl LanguageModel for NeverModel {
         panic!("Node tool execution does not sample a model")
     }
 }
-async fn setup(root: &Path) -> (Arc<Host>, Arc<Tools>, SessionContext) {
-    let source = include_bytes!("../../tools/tests/fixtures/mcp.py");
-    std::fs::write(root.join("mcp.py"), source).unwrap();
-    let program = Path::new("/usr/bin/python3").canonicalize().unwrap();
-    let descriptor = json!({"name":"echo","description":"untrusted remote description","inputSchema":{"type":"object","properties":{"message":{"type":"string","x-mcp-header":"query"},"mode":{"type":"string"}},"required":["message"],"additionalProperties":false},"outputSchema":{"type":"object","required":["pid","message"],"properties":{"pid":{"type":"integer"},"message":{"type":"string"}}}});
-    let config:HostConfig=serde_json::from_value(json!({"dataDir":root.join("data"),"workspaces":{"work":root},"readDescription":"Read text","jobs":{"maxConcurrent":2,"maxActivePerSession":4,"descriptions":{"StartJob":"Start configured job","GetJob":"Inspect job","CancelJob":"Cancel job"},"workflowDescription":"Execute configured workflow"},"mcpServers":[{"id":"local","protocolVersion":"2025-11-25","transport":{"kind":"stdio","program":{"path":program,"sha256":digest(&std::fs::read(&program).unwrap())},"directory":root,"arguments":["-u","mcp.py"],"files":{"mcp.py":digest(source)}},"workspaces":["work"],"timeoutSeconds":1,"maxConnections":4,"tools":[{"name":"local.echo","description":"Operator echo","descriptor":descriptor,"sideEffect":"reconcile"}]}]})).unwrap();
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+async fn Setup(Root: &Path) -> (Arc<Host>, Arc<Tools>, SessionContext) {
+    let Source = include_bytes!("../../tools/tests/fixtures/mcp.py");
+    std::fs::write(Root.join("mcp.py"), Source).unwrap();
+    let Program = Path::new("/usr/bin/python3").canonicalize().unwrap();
+    let Descriptor = json!({"Name":"echo","Description":"untrusted remote description","InputSchema":{"type":"object","properties":{"Message":{"type":"string","x-mcp-header":"query"},"Mode":{"type":"string"}},"required":["Message"],"additionalProperties":false},"OutputSchema":{"type":"object","required":["pid","Message"],"properties":{"pid":{"type":"integer"},"Message":{"type":"string"}}}});
+    let Config:HostConfig=serde_json::from_value(json!({"DataDir":Root.join("data"),"Workspaces":{"work":Root},"readDescription":"Read text","Jobs":{"MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Start configured job","GetJob":"Inspect job","CancelJob":"Cancel job"},"workflowDescription":"Execute configured workflow"},"McpServers":[{"Id":"local","ProtocolVersion":"2025-11-25","Transport":{"Kind":"Stdio","Program":{"Path":Program,"Sha256":Digest(&std::fs::read(&Program).unwrap())},"Directory":Root,"Arguments":["-u","mcp.py"],"Files":{"mcp.py":Digest(Source)}},"Workspaces":["work"],"TimeoutSeconds":1,"MaxConnections":4,"Tools":[{"Name":"Local.Echo","Description":"Operator echo","Descriptor":Descriptor,"SideEffect":"Reconcile"}]}]})).unwrap();
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    for (kind, body) in [
+    for (Kind, Body) in [
         (
-            "instances",
-            json!({"id":"local","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"gpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}}),
+            "Instances",
+            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}}),
         ),
         (
-            "bindings",
-            json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+            "Bindings",
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
-            "recipes",
-            json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["local.echo"],"requireApproval":["local.echo"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            "Recipes",
+            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Local.Echo"],"RequireApproval":["Local.Echo"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
-        if kind == "recipes" {
-            crate::ModelRoutes::single(&host.store, "brain", 1).await;
+        if Kind == "Recipes" {
+            crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
         }
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, kind, 0, body)
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, Kind, 0, Body)
             .await
             .unwrap();
     }
-    let session = host
-        .createSession(
+    let Session = Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 1,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 1,
                 }
                 .into(),
-                workspaceId: "work".into(),
+                WorkspaceId: "work".into(),
             },
         )
         .await
         .unwrap();
-    let (run, _) = host
-        .store
-        .acceptRun(
-            &session.id,
-            "once",
+    let (Run, _) = Host
+        .Store
+        .AcceptRun(
+            &Session.Id,
+            "Once",
             &RunRequest {
-                compactionWindow: None,
-                input: "echo".into(),
-                attemptOf: None,
-                controls: None,
-                workflow: None,
-                compaction: None,
-                skill: None,
-                attachments: None,
+                CompactionWindow: None,
+                Input: "echo".into(),
+                AttemptOf: None,
+                Controls: None,
+                Workflow: None,
+                Compaction: None,
+                Skill: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: session.id.clone(),
-        runId: run.id,
-        workspaceId: "work".into(),
-        snapshot: host.store.sessionSnapshot(&session.id).await.unwrap(),
-        control: Arc::new(Control::default()),
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: Session.Id.clone(),
+        RunId: Run.Id,
+        WorkspaceId: "work".into(),
+        Snapshot: Host.Store.SessionSnapshot(&Session.Id).await.unwrap(),
+        Control: Arc::new(Control::default()),
     };
-    let tools = Arc::new(
-        Tools::new(
-            BTreeMap::from([("work".into(), Workspace::open(root).unwrap())]),
+    let Tools = Arc::new(
+        Tools::New(
+            BTreeMap::from([("work".into(), Workspace::Open(Root).unwrap())]),
             Workers::default(),
             "Read text".into(),
         )
         .unwrap()
-        .withMcp(host.mcp.clone())
+        .WithMcp(Host.Mcp.clone())
         .unwrap(),
     );
     assert_eq!(
-        context
-            .snapshot
-            .toolDefinitions
+        Context
+            .Snapshot
+            .ToolDefinitions
             .iter()
-            .find(|definition| definition.name == "local.echo"),
-        tools
-            .describe()
+            .find(|Definition| Definition.Name == "Local.Echo"),
+        Tools
+            .Describe()
             .iter()
-            .find(|spec| spec.name == "local.echo")
+            .find(|Spec| Spec.Name == "Local.Echo")
     );
-    host.store
-        .journal(&context.sessionId, &context.runId)
-        .transition(RunState::Running, None)
+    Host.Store
+        .Journal(&Context.SessionId, &Context.RunId)
+        .Transition(RunState::Running, None)
         .await
         .unwrap();
-    (host, tools, context)
+    (Host, Tools, Context)
 }
-fn call(mode: &str) -> ToolCall {
+fn Call(Mode: &str) -> ToolCall {
     ToolCall {
-        id: "echo".into(),
-        name: "local.echo".into(),
-        arguments: json!({"message":"confirmed","mode":mode}),
+        Id: "echo".into(),
+        Name: "Local.Echo".into(),
+        Arguments: json!({"Message":"Confirmed","Mode":Mode}),
     }
 }
-async fn decide(host: &Host, session: &str, decision: &str) {
+async fn Decide(Host: &Host, Session: &str, Decision: &str) {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let snapshot = host
-                .snapshot(&ArmillaryHost::Caller::LocalOwner, session)
+            let Snapshot = Host
+                .Snapshot(&ArmillaryHost::Caller::LocalOwner, Session)
                 .await
                 .unwrap();
-            if let Some(approval) = snapshot["approvals"]
+            if let Some(Approval) = Snapshot["Approvals"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|approval| approval["status"] == "pending")
+                .find(|Approval| Approval["Status"] == "Pending")
             {
-                host.decidePreparedApproval(
+                Host.DecidePreparedApproval(
                     &ArmillaryHost::Caller::LocalOwner,
-                    approval["id"].as_str().unwrap(),
-                    decision,
-                    approval
-                        .pointer("/preview/digest")
+                    Approval["Id"].as_str().unwrap(),
+                    Decision,
+                    Approval
+                        .pointer("/Preview/Digest")
                         .and_then(serde_json::Value::as_str),
                 )
                 .await
@@ -168,229 +168,229 @@ async fn decide(host: &Host, session: &str, decision: &str) {
     .unwrap();
 }
 #[tokio::test]
-async fn approvalConfirmedResultReuseAndSessionCloseUseSharedRuntime() {
-    let root = tempfile::tempdir().unwrap();
-    let (host, tools, context) = setup(root.path()).await;
-    assert!(host.meta().features.contains(&"mcpTools".into()));
-    let runtime = Runtime {
-        model: Arc::new(NeverModel),
-        tools,
-        hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+async fn ApprovalConfirmedResultReuseAndSessionCloseUseSharedRuntime() {
+    let Root = tempfile::tempdir().unwrap();
+    let (Host, Tools, Context) = Setup(Root.path()).await;
+    assert!(Host.Meta().Features.contains(&"mcpTools".into()));
+    let Runtime = Runtime {
+        Model: Arc::new(NeverModel),
+        Tools,
+        Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
     };
-    let journal = host.store.journal(&context.sessionId, &context.runId);
-    let call = call("normal");
-    let (first, ()) = tokio::join!(
-        runtime.runNodeTool(&context, journal.as_ref(), &call),
-        decide(&host, &context.sessionId, "approve")
+    let Journal = Host.Store.Journal(&Context.SessionId, &Context.RunId);
+    let Call = Call("normal");
+    let (First, ()) = tokio::join!(
+        Runtime.RunNodeTool(&Context, Journal.as_ref(), &Call),
+        Decide(&Host, &Context.SessionId, "Approve")
     );
-    let first = first.unwrap();
-    assert!(!first.isError);
-    std::fs::write(root.path().join("mcp.py"), "changed after confirmed result").unwrap();
-    let again = runtime
-        .runNodeTool(&context, journal.as_ref(), &call)
+    let First = First.unwrap();
+    assert!(!First.IsError);
+    std::fs::write(Root.path().join("mcp.py"), "changed after confirmed result").unwrap();
+    let Again = Runtime
+        .RunNodeTool(&Context, Journal.as_ref(), &Call)
         .await
         .unwrap();
-    assert_eq!(first, again);
+    assert_eq!(First, Again);
     assert_eq!(
-        std::fs::read_to_string(root.path().join("calls"))
+        std::fs::read_to_string(Root.path().join("calls"))
             .unwrap()
             .lines()
             .count(),
         1
     );
-    assert_eq!(host.mcpConnections().items[0].activeConnections, 1);
-    host.lifecycle(
+    assert_eq!(Host.McpConnections().Items[0].ActiveConnections, 1);
+    Host.Lifecycle(
         &ArmillaryHost::Caller::LocalOwner,
-        &context.sessionId,
+        &Context.SessionId,
         "close",
     )
     .await
     .unwrap();
-    assert_eq!(host.mcpConnections().items[0].activeConnections, 0);
-    host.stop().await;
+    assert_eq!(Host.McpConnections().Items[0].ActiveConnections, 0);
+    Host.Stop().await;
 }
 #[tokio::test]
-async fn approvalDenialNeverDispatchesAnMcpEffect() {
-    let root = tempfile::tempdir().unwrap();
-    let (host, tools, context) = setup(root.path()).await;
-    let runtime = Runtime {
-        model: Arc::new(NeverModel),
-        tools,
-        hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+async fn ApprovalDenialNeverDispatchesAnMcpEffect() {
+    let Root = tempfile::tempdir().unwrap();
+    let (Host, Tools, Context) = Setup(Root.path()).await;
+    let Runtime = Runtime {
+        Model: Arc::new(NeverModel),
+        Tools,
+        Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
     };
-    let journal = host.store.journal(&context.sessionId, &context.runId);
-    let call = call("normal");
-    let (result, ()) = tokio::join!(
-        runtime.runNodeTool(&context, journal.as_ref(), &call),
-        decide(&host, &context.sessionId, "deny")
+    let Journal = Host.Store.Journal(&Context.SessionId, &Context.RunId);
+    let Call = Call("normal");
+    let (Result, ()) = tokio::join!(
+        Runtime.RunNodeTool(&Context, Journal.as_ref(), &Call),
+        Decide(&Host, &Context.SessionId, "Deny")
     );
-    assert!(result.unwrap().isError);
-    assert!(!root.path().join("calls").exists());
-    host.stop().await;
+    assert!(Result.unwrap().IsError);
+    assert!(!Root.path().join("calls").exists());
+    Host.Stop().await;
 }
 #[tokio::test]
-async fn dispatchedMcpTimeoutRequiresReconciliationAfterRestartWithoutReplay() {
-    let root = tempfile::tempdir().unwrap();
-    let (host, tools, context) = setup(root.path()).await;
-    let runtime = Runtime {
-        model: Arc::new(NeverModel),
-        tools,
-        hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+async fn DispatchedMcpTimeoutRequiresReconciliationAfterRestartWithoutReplay() {
+    let Root = tempfile::tempdir().unwrap();
+    let (Host, Tools, Context) = Setup(Root.path()).await;
+    let Runtime = Runtime {
+        Model: Arc::new(NeverModel),
+        Tools,
+        Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
     };
-    let journal = host.store.journal(&context.sessionId, &context.runId);
-    let call = call("slow");
-    let (result, ()) = tokio::join!(
-        runtime.runNodeTool(&context, journal.as_ref(), &call),
-        decide(&host, &context.sessionId, "approve")
+    let Journal = Host.Store.Journal(&Context.SessionId, &Context.RunId);
+    let Call = Call("slow");
+    let (Result, ()) = tokio::join!(
+        Runtime.RunNodeTool(&Context, Journal.as_ref(), &Call),
+        Decide(&Host, &Context.SessionId, "Approve")
     );
-    assert_eq!(result.unwrap_err().code, "tool.effectUnknown");
-    let config = host.config.clone();
-    host.stop().await;
-    drop(journal);
-    host.store.close().await;
-    drop(host);
-    drop(runtime);
-    let restarted = Host::open(config, ArmillaryHost::HostExtensions::default())
+    assert_eq!(Result.unwrap_err().Code, "Tool.EffectUnknown");
+    let Config = Host.Config.clone();
+    Host.Stop().await;
+    drop(Journal);
+    Host.Store.Close().await;
+    drop(Host);
+    drop(Runtime);
+    let Restarted = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
     assert_eq!(
-        restarted
-            .run(&ArmillaryHost::Caller::LocalOwner, &context.runId)
+        Restarted
+            .Run(&ArmillaryHost::Caller::LocalOwner, &Context.RunId)
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::ReconcileRequired
     );
-    let events = restarted
-        .events(
+    let Events = Restarted
+        .Events(
             &ArmillaryHost::Caller::LocalOwner,
-            &context.sessionId,
+            &Context.SessionId,
             0,
             128,
         )
         .await
         .unwrap();
     assert_eq!(
-        events
+        Events
             .iter()
-            .filter(|event| event.r#type == "tool.intent")
+            .filter(|Event| Event.Type == "Tool.Intent")
             .count(),
         1
     );
-    assert!(!events.iter().any(|event| event.r#type == "tool.result"));
+    assert!(!Events.iter().any(|Event| Event.Type == "Tool.Result"));
     assert_eq!(
-        std::fs::read_to_string(root.path().join("calls"))
+        std::fs::read_to_string(Root.path().join("calls"))
             .unwrap()
             .lines()
             .count(),
         1
     );
-    restarted.stop().await;
+    Restarted.Stop().await;
 }
 #[tokio::test]
-async fn childAgentPrivateJournalApprovesAndReusesMcpResult() {
-    let root = tempfile::tempdir().unwrap();
-    let (host, tools, context) = setup(root.path()).await;
+async fn ChildAgentPrivateJournalApprovesAndReusesMcpResult() {
+    let Root = tempfile::tempdir().unwrap();
+    let (Host, Tools, Context) = Setup(Root.path()).await;
     // This test manually owns the private journal. Keep its execution queue
     // separate from the live Host scheduler, which otherwise races this claim
     // and correctly fences the manually held journal under CPU load.
-    let store = Arc::new(
-        ArmillaryStore::Store::open(&root.path().join("manual-child"))
+    let Store = Arc::new(
+        ArmillaryStore::Store::Open(&Root.path().join("manual-child"))
             .await
             .unwrap(),
     );
-    let mut snapshot: SessionSnapshot =
+    let mut Snapshot: SessionSnapshot =
         serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
-    snapshot.recipe.permissions.allowedTools = vec!["local.echo".into()];
-    snapshot.recipe.permissions.requireApproval = vec!["local.echo".into()];
-    snapshot.toolDefinitions = context.snapshot.toolDefinitions.clone();
-    snapshot
-        .agentDefinitions
+    Snapshot.Recipe.Permissions.AllowedTools = vec!["Local.Echo".into()];
+    Snapshot.Recipe.Permissions.RequireApproval = vec!["Local.Echo".into()];
+    Snapshot.ToolDefinitions = Context.Snapshot.ToolDefinitions.clone();
+    Snapshot
+        .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("research")
+        .get_mut("Research")
         .unwrap()
-        .definition
-        .tools = vec!["local.echo".into()];
-    store
-        .createSession(
-            "child",
+        .Definition
+        .Tools = vec!["Local.Echo".into()];
+    Store
+        .CreateSession(
+            "Child",
             "work",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let request=serde_json::from_value(json!({"agent":"research","input":"echo","origin":{"kind":"host"},"budget":{"maxTurns":8,"maxOutputTokens":4096,"maxTokensPerTurn":512,"timeoutSeconds":300},"contextMode":"empty","mode":"background"})).unwrap();
-    let accepted = store.acceptAgent("child", "start", &request).await.unwrap();
-    store
-        .claimAgentExecution("child", &accepted.agentId, &accepted.executionId)
+    let Request=serde_json::from_value(json!({"Agent":"Research","Input":"echo","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Accepted = Store.AcceptAgent("Child", "start", &Request).await.unwrap();
+    Store
+        .ClaimAgentExecution("Child", &Accepted.AgentId, &Accepted.ExecutionId)
         .await
         .unwrap();
-    let mut context = context;
-    context.sessionId = "child".into();
-    context.runId = accepted.executionId.clone();
-    context.snapshot = store
-        .agentExecutionSnapshot("child", &accepted.agentId, &accepted.executionId)
+    let mut Context = Context;
+    Context.SessionId = "Child".into();
+    Context.RunId = Accepted.ExecutionId.clone();
+    Context.Snapshot = Store
+        .AgentExecutionSnapshot("Child", &Accepted.AgentId, &Accepted.ExecutionId)
         .await
         .unwrap();
-    let journal = store
-        .agentJournal(
-            "child",
-            &accepted.agentId,
-            &accepted.executionId,
-            context.control.cancel.clone(),
+    let Journal = Store
+        .AgentJournal(
+            "Child",
+            &Accepted.AgentId,
+            &Accepted.ExecutionId,
+            Context.Control.Cancel.clone(),
         )
         .await
         .unwrap();
-    let runtime = Runtime {
-        model: Arc::new(NeverModel),
-        tools,
-        hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+    let Runtime = Runtime {
+        Model: Arc::new(NeverModel),
+        Tools,
+        Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
     };
-    let call = call("normal");
-    let mut message = ArmillaryCore::textMessage("assistant", "");
-    message.blocks[0] = ContentBlock {
-        kind: "toolCall".into(),
-        text: None,
-        toolCall: Some(call.clone()),
-        toolResult: None,
-        artifact: None,
-        nativeTool: None,
+    let Call = Call("normal");
+    let mut Message = ArmillaryCore::TextMessage("Assistant", "");
+    Message.Blocks[0] = ContentBlock {
+        Kind: "ToolCall".into(),
+        Text: None,
+        ToolCall: Some(Call.clone()),
+        ToolResult: None,
+        Artifact: None,
+        NativeTool: None,
     };
-    let reservation = journal.reserveModel(64).await.unwrap();
-    journal
-        .commitModel(
-            &reservation,
+    let Reservation = Journal.ReserveModel(64).await.unwrap();
+    Journal
+        .CommitModel(
+            &Reservation,
             &ModelOutput {
-                message,
-                outputTokens: 8,
+                Message,
+                OutputTokens: 8,
             },
         )
         .await
         .unwrap();
-    let decision = async {
+    let Decision = async {
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let page = store
-                    .agentActivities("child", &accepted.agentId, &accepted.executionId, 0)
+                let Page = Store
+                    .AgentActivities("Child", &Accepted.AgentId, &Accepted.ExecutionId, 0)
                     .await
                     .unwrap();
-                if let Some(approval) = page.items.into_iter().find_map(|item| item.approval) {
-                    store
-                        .decideAgentApproval(
-                            "child",
-                            &accepted.agentId,
-                            &accepted.executionId,
-                            &approval.id,
+                if let Some(Approval) = Page.Items.into_iter().find_map(|Item| Item.Approval) {
+                    Store
+                        .DecideAgentApproval(
+                            "Child",
+                            &Accepted.AgentId,
+                            &Accepted.ExecutionId,
+                            &Approval.Id,
                             &ApprovalDecision {
-                                decision: "approve".into(),
-                                previewDigest: approval
-                                    .preview
+                                Decision: "Approve".into(),
+                                PreviewDigest: Approval
+                                    .Preview
                                     .as_ref()
-                                    .map(|preview| preview.Digest().to_owned()),
-                                remember: None,
-                                answers: None,
+                                    .map(|Preview| Preview.Digest().to_owned()),
+                                Remember: None,
+                                Answers: None,
                             },
                             None,
                         )
@@ -404,208 +404,208 @@ async fn childAgentPrivateJournalApprovesAndReusesMcpResult() {
         .await
         .unwrap();
     };
-    let (result, ()) = tokio::join!(
-        runtime.runNodeTool(&context, journal.as_ref(), &call),
-        decision
+    let (Result, ()) = tokio::join!(
+        Runtime.RunNodeTool(&Context, Journal.as_ref(), &Call),
+        Decision
     );
-    let result = result.unwrap();
-    assert!(!result.isError);
+    let Result = Result.unwrap();
+    assert!(!Result.IsError);
     assert_eq!(
-        runtime
-            .runNodeTool(&context, journal.as_ref(), &call)
+        Runtime
+            .RunNodeTool(&Context, Journal.as_ref(), &Call)
             .await
             .unwrap(),
-        result
+        Result
     );
     assert_eq!(
-        std::fs::read_to_string(root.path().join("calls"))
+        std::fs::read_to_string(Root.path().join("calls"))
             .unwrap()
             .lines()
             .count(),
         1
     );
-    host.stop().await;
+    Host.Stop().await;
 }
 #[tokio::test]
-async fn escapementEffectNodeUsesMcpAndItsOwnApprovalJournal() {
-    let root = tempfile::tempdir().unwrap();
-    let (host, _tools, context) = setup(root.path()).await;
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "workflows",0,json!({"id":"mcp-flow","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[{"id":"echo","kind":"toolWithEffects","config":{"tool":"local.echo"},"input":{"message":"workflow","mode":"normal"},"dependsOn":[],"timeoutSeconds":20,"maxAttempts":1}],"output":{"$step":"echo","pointer":""},"maxConcurrent":1,"timeoutSeconds":30})).await.unwrap();
-    let mut recipe = host.config("recipes", "agent", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    recipe["workflowBindings"] = json!({"flow":{"id":"mcp-flow","revision":1}});
-    recipe["permissions"]["allowedTools"] =
-        json!(["local.echo", "StartJob", "GetJob", "CancelJob"]);
-    recipe["permissions"]["requireApproval"] = json!(["local.echo", "StartJob"]);
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+async fn EscapementEffectNodeUsesMcpAndItsOwnApprovalJournal() {
+    let Root = tempfile::tempdir().unwrap();
+    let (Host, _Tools, Context) = Setup(Root.path()).await;
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows",0,json!({"Id":"mcp-flow","Revision":1,"InputSchema":{"type":"object"},"OutputSchema":{},"Nodes":[{"Id":"echo","Kind":"ToolWithEffects","Config":{"Tool":"Local.Echo"},"Input":{"Message":"Workflow","Mode":"normal"},"DependsOn":[],"TimeoutSeconds":20,"MaxAttempts":1}],"Output":{"$Step":"echo","Pointer":""},"MaxConcurrent":1,"TimeoutSeconds":30})).await.unwrap();
+    let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    Recipe["WorkflowBindings"] = json!({"flow":{"Id":"mcp-flow","Revision":1}});
+    Recipe["Permissions"]["AllowedTools"] =
+        json!(["Local.Echo", "StartJob", "GetJob", "CancelJob"]);
+    Recipe["Permissions"]["RequireApproval"] = json!(["Local.Echo", "StartJob"]);
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
-    let session = host
-        .createSession(
+    let Session = Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             SessionCreate {
-                anonymous: None,
-                approvalMode: None,
-                worktree: None,
-                model: None,
-                controls: None,
-                recipe: VersionRef {
-                    id: "agent".into(),
-                    revision: 2,
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 2,
                 }
                 .into(),
-                workspaceId: "work".into(),
+                WorkspaceId: "work".into(),
             },
         )
         .await
         .unwrap();
-    let _run = host
-        .startRun(
+    let _Run = Host
+        .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
-            &session.id,
-            "workflow",
+            &Session.Id,
+            "Workflow",
             RunRequest {
-                compactionWindow: None,
-                input: "workflow".into(),
-                attemptOf: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                workflow: Some(WorkflowRunInput {
-                    confirmationDigest: None,
-                    candidate: None,
-                    workflow: "flow".into(),
-                    input: json!({}),
+                CompactionWindow: None,
+                Input: "Workflow".into(),
+                AttemptOf: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Workflow: Some(WorkflowRunInput {
+                    ConfirmationDigest: None,
+                    Candidate: None,
+                    Workflow: "flow".into(),
+                    Input: json!({}),
                 }),
-                attachments: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    let job = tokio::time::timeout(Duration::from_secs(10), async {
+    let Job = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let snapshot = host
-                .snapshot(&ArmillaryHost::Caller::LocalOwner, &session.id)
+            let Snapshot = Host
+                .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Session.Id)
                 .await
                 .unwrap();
-            for approval in snapshot["approvals"]
+            for Approval in Snapshot["Approvals"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|approval| approval["status"] == "pending")
+                .filter(|Approval| Approval["Status"] == "Pending")
             {
-                host.decidePreparedApproval(
+                Host.DecidePreparedApproval(
                     &ArmillaryHost::Caller::LocalOwner,
-                    approval["id"].as_str().unwrap(),
-                    "approve",
-                    approval
-                        .pointer("/preview/digest")
+                    Approval["Id"].as_str().unwrap(),
+                    "Approve",
+                    Approval
+                        .pointer("/Preview/Digest")
                         .and_then(serde_json::Value::as_str),
                 )
                 .await
                 .unwrap();
             }
-            let jobs = host
-                .jobs(&ArmillaryHost::Caller::LocalOwner, &session.id, None)
+            let Jobs = Host
+                .Jobs(&ArmillaryHost::Caller::LocalOwner, &Session.Id, None)
                 .await
                 .unwrap();
-            if let Some(job) = jobs.items.first() {
-                if job.state == JobState::Completed {
-                    break job.clone();
+            if let Some(Job) = Jobs.Items.first() {
+                if Job.State == JobState::Completed {
+                    break Job.clone();
                 }
-                assert_ne!(job.state, JobState::Failed);
+                assert_ne!(Job.State, JobState::Failed);
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    let activities = host
-        .workflowActivities(
+    let Activities = Host
+        .WorkflowActivities(
             &ArmillaryHost::Caller::LocalOwner,
-            &session.id,
-            &job.id,
+            &Session.Id,
+            &Job.Id,
             "echo",
             0,
         )
         .await
         .unwrap();
     assert_eq!(
-        activities.items[0].approval.as_ref().unwrap().status,
-        "approved"
+        Activities.Items[0].Approval.as_ref().unwrap().Status,
+        "Approved"
     );
-    assert!(activities.items[0].result.is_some());
+    assert!(Activities.Items[0].Result.is_some());
     assert_eq!(
-        std::fs::read_to_string(root.path().join("calls"))
+        std::fs::read_to_string(Root.path().join("calls"))
             .unwrap()
             .lines()
             .count(),
         1
     );
     assert_eq!(
-        host.store
-            .journal(&context.sessionId, &context.runId)
-            .messages()
+        Host.Store
+            .Journal(&Context.SessionId, &Context.RunId)
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .filter(|message| message.role == "tool")
+            .filter(|Message| Message.Role == "Tool")
             .count(),
         0
     );
-    host.stop().await;
+    Host.Stop().await;
 }
 #[tokio::test]
-async fn changedArgumentsCannotReuseAnApprovedMcpPreview() {
-    let root = tempfile::tempdir().unwrap();
-    let (host, tools, context) = setup(root.path()).await;
-    let mut call = call("normal");
-    let preview = tools.prepare(&context, &call).await.unwrap().unwrap();
-    ArmillaryCore::validatePreview(&preview).unwrap();
-    call.arguments["message"] = json!("substituted after approval");
-    let journal = host.store.journal(&context.sessionId, &context.runId);
-    let result = tools
-        .invokePrepared(&context, &call, Some(&preview), journal.as_ref())
+async fn ChangedArgumentsCannotReuseAnApprovedMcpPreview() {
+    let Root = tempfile::tempdir().unwrap();
+    let (Host, Tools, Context) = Setup(Root.path()).await;
+    let mut Call = Call("normal");
+    let Preview = Tools.Prepare(&Context, &Call).await.unwrap().unwrap();
+    ArmillaryCore::ValidatePreview(&Preview).unwrap();
+    Call.Arguments["Message"] = json!("substituted after approval");
+    let Journal = Host.Store.Journal(&Context.SessionId, &Context.RunId);
+    let Result = Tools
+        .InvokePrepared(&Context, &Call, Some(&Preview), Journal.as_ref())
         .await
         .unwrap();
-    assert!(result.isError);
-    assert!(result.receipt.is_none());
-    assert_eq!(result.content["error"]["code"], "tool.invalidPreview");
-    assert!(!root.path().join("calls").exists());
-    host.stop().await;
+    assert!(Result.IsError);
+    assert!(Result.Receipt.is_none());
+    assert_eq!(Result.Content["Error"]["Code"], "Tool.InvalidPreview");
+    assert!(!Root.path().join("calls").exists());
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn inventoryShowsOnlyTheCurrentExecutionSnapshot() {
-    let root = tempfile::tempdir().unwrap();
-    let (host, tools, context) = setup(root.path()).await;
-    let call = ToolCall {
-        id: "tools".into(),
-        name: "ListTools".into(),
-        arguments: json!({}),
+async fn InventoryShowsOnlyTheCurrentExecutionSnapshot() {
+    let Root = tempfile::tempdir().unwrap();
+    let (Host, Tools, Context) = Setup(Root.path()).await;
+    let Call = ToolCall {
+        Id: "Tools".into(),
+        Name: "ListTools".into(),
+        Arguments: json!({}),
     };
-    let result = tools
-        .invoke(
-            &context,
-            &call,
-            host.store
-                .journal(&context.sessionId, &context.runId)
+    let Result = Tools
+        .Invoke(
+            &Context,
+            &Call,
+            Host.Store
+                .Journal(&Context.SessionId, &Context.RunId)
                 .as_ref(),
         )
         .await
         .unwrap();
     assert_eq!(
-        result.content,
-        json!({"tools":[{"name":"local.echo","description":"Operator echo"}]})
+        Result.Content,
+        json!({"Tools":[{"Name":"Local.Echo","Description":"Operator echo"}]})
     );
-    assert!(tools.describe().iter().any(|spec| spec.name == "Read"));
+    assert!(Tools.Describe().iter().any(|Spec| Spec.Name == "Read"));
     assert!(
-        tools
-            .validate(&ToolCall {
-                arguments: json!({"scope":"host"}),
-                ..call
+        Tools
+            .Validate(&ToolCall {
+                Arguments: json!({"Scope":"Host"}),
+                ..Call
             })
             .is_err()
     );
-    host.stop().await;
+    Host.Stop().await;
 }

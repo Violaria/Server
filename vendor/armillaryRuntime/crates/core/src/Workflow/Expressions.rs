@@ -1,193 +1,194 @@
 //! Bounded pure expressions. No implicit coercion or execution authority.
 use super::*;
 
-fn fault(message: &str) -> Fault {
-    Fault::new("workflow.expression", message)
+fn Fault(Message: &str) -> Fault {
+    Fault::New("Workflow.Expression", Message)
 }
-pub(super) fn validate(expression: &Value) -> Result<()> {
-    bounded(expression)?;
-    let mut count = 0;
-    measure(expression, 0, &mut count)?;
-    ArmillaryProtocol::ValidateDocument("WorkflowExpression", expression).map_err(|error| fault(&error))
+pub(super) fn Validate(Expression: &Value) -> Result<()> {
+    Bounded(Expression)?;
+    let mut Count = 0;
+    Measure(Expression, 0, &mut Count)?;
+    ArmillaryProtocol::ValidateDocument("WorkflowExpression", Expression)
+        .map_err(|Error| Fault(&Error))
 }
-fn measure(expression: &Value, depth: u64, count: &mut u64) -> Result<()> {
-    *count += 1;
-    if depth > LimitWorkflowExpressionDepth || *count > LimitWorkflowExpressionNodes {
-        return Err(Fault::new(
-            "workflow.expressionLimit",
+fn Measure(Expression: &Value, Depth: u64, Count: &mut u64) -> Result<()> {
+    *Count += 1;
+    if Depth > LimitWorkflowExpressionDepth || *Count > LimitWorkflowExpressionNodes {
+        return Err(Fault::New(
+            "Workflow.ExpressionLimit",
             "Expression exceeds depth or node limit",
         ));
     }
-    if expression["kind"] == "object"
-        && expression["keys"].as_array().map(Vec::len)
-            != expression["arguments"].as_array().map(Vec::len)
+    if Expression["Kind"] == "Object"
+        && Expression["Keys"].as_array().map(Vec::len)
+            != Expression["Arguments"].as_array().map(Vec::len)
     {
-        return Err(fault("Object keys and arguments must have equal lengths"));
+        return Err(Fault("Object keys and arguments must have equal lengths"));
     }
-    if expression["kind"] == "input" {
-        let pointer = expression["pointer"]
+    if Expression["Kind"] == "Input" {
+        let Pointer = Expression["Pointer"]
             .as_str()
-            .ok_or_else(|| fault("Input pointer is missing"))?;
-        let mut characters = pointer.chars();
-        while let Some(character) = characters.next() {
-            if character == '~' && !matches!(characters.next(), Some('0' | '1')) {
-                return Err(fault("Invalid JSON Pointer escape"));
+            .ok_or_else(|| Fault("Input pointer is missing"))?;
+        let mut Characters = Pointer.chars();
+        while let Some(Character) = Characters.next() {
+            if Character == '~' && !matches!(Characters.next(), Some('0' | '1')) {
+                return Err(Fault("Invalid JSON Pointer escape"));
             }
         }
     }
-    if let Some(arguments) = expression["arguments"].as_array() {
-        for argument in arguments {
-            measure(argument, depth + 1, count)?;
+    if let Some(Arguments) = Expression["Arguments"].as_array() {
+        for Argument in Arguments {
+            Measure(Argument, Depth + 1, Count)?;
         }
     }
     Ok(())
 }
-pub(super) fn evaluate(expression: &Value, input: &Value) -> Result<Value> {
-    let kind = expression["kind"]
+pub(super) fn Evaluate(Expression: &Value, Input: &Value) -> Result<Value> {
+    let Kind = Expression["Kind"]
         .as_str()
-        .ok_or_else(|| fault("Expression kind is missing"))?;
-    let value = match kind {
-        "literal" => expression
-            .get("value")
+        .ok_or_else(|| Fault("Expression kind is missing"))?;
+    let Value = match Kind {
+        "Literal" => Expression
+            .get("Value")
             .cloned()
-            .ok_or_else(|| fault("Literal value is missing"))?,
-        "input" => input
+            .ok_or_else(|| Fault("Literal value is missing"))?,
+        "Input" => Input
             .pointer(
-                expression["pointer"]
+                Expression["Pointer"]
                     .as_str()
-                    .ok_or_else(|| fault("Input pointer is missing"))?,
+                    .ok_or_else(|| Fault("Input pointer is missing"))?,
             )
             .cloned()
-            .ok_or_else(|| fault("Input pointer does not exist"))?,
-        _ => operation(kind, expression, input)?,
+            .ok_or_else(|| Fault("Input pointer does not exist"))?,
+        _ => Operation(Kind, Expression, Input)?,
     };
-    bounded(&value)?;
-    Ok(value)
+    Bounded(&Value)?;
+    Ok(Value)
 }
-fn boolean(value: &Value) -> Result<bool> {
-    value
+fn Boolean(Value: &Value) -> Result<bool> {
+    Value
         .as_bool()
-        .ok_or_else(|| fault("Boolean operand is required"))
+        .ok_or_else(|| Fault("Boolean operand is required"))
 }
-pub(super) fn inferred(expression: &Value, inputSchema: &Value) -> Result<Value> {
-    let kind = expression["kind"]
+pub(super) fn Inferred(Expression: &Value, InputSchema: &Value) -> Result<Value> {
+    let Kind = Expression["Kind"]
         .as_str()
-        .ok_or_else(|| fault("Expression kind is missing"))?;
-    match kind {
-        "literal" => return Ok(Contracts::literalSchema(&expression["value"])),
-        "input" => {
-            return Ok(Contracts::fieldSchema(
-                inputSchema,
-                expression["pointer"]
+        .ok_or_else(|| Fault("Expression kind is missing"))?;
+    match Kind {
+        "Literal" => return Ok(Contracts::LiteralSchema(&Expression["Value"])),
+        "Input" => {
+            return Ok(Contracts::FieldSchema(
+                InputSchema,
+                Expression["Pointer"]
                     .as_str()
-                    .ok_or_else(|| fault("Input pointer is missing"))?,
+                    .ok_or_else(|| Fault("Input pointer is missing"))?,
             ));
         }
         _ => {}
     }
-    let arguments = expression["arguments"]
+    let Arguments = Expression["Arguments"]
         .as_array()
-        .ok_or_else(|| fault("Arguments are required"))?
+        .ok_or_else(|| Fault("Arguments are required"))?
         .iter()
-        .map(|argument| inferred(argument, inputSchema))
+        .map(|Argument| Inferred(Argument, InputSchema))
         .collect::<Result<Vec<_>>>()?;
-    let expected = match kind {
-        "not" | "and" | "or" => Some("boolean"),
-        "template" => Some("string"),
+    let Expected = match Kind {
+        "Not" | "And" | "Or" => Some("boolean"),
+        "Template" => Some("string"),
         _ => None,
     };
-    if let Some(expected) = expected
-        && arguments
+    if let Some(Expected) = Expected
+        && Arguments
             .iter()
-            .any(|schema| !Contracts::compatible(schema, &json!({"type":expected})))
+            .any(|Schema| !Contracts::Compatible(Schema, &json!({"type":Expected})))
     {
-        return Err(fault(
+        return Err(Fault(
             "Expression operand has an incompatible declared type",
         ));
     }
-    Ok(match kind {
-        "object" => {
-            let keys = expression["keys"]
+    Ok(match Kind {
+        "Object" => {
+            let Keys = Expression["Keys"]
                 .as_array()
-                .ok_or_else(|| fault("Object keys are required"))?;
-            let properties = keys
+                .ok_or_else(|| Fault("Object keys are required"))?;
+            let Properties = Keys
                 .iter()
-                .zip(arguments)
-                .map(|(key, value)| {
+                .zip(Arguments)
+                .map(|(Key, Value)| {
                     Ok((
-                        key.as_str()
-                            .ok_or_else(|| fault("Object key must be text"))?
+                        Key.as_str()
+                            .ok_or_else(|| Fault("Object key must be text"))?
                             .to_owned(),
-                        value,
+                        Value,
                     ))
                 })
                 .collect::<Result<serde_json::Map<_, _>>>()?;
-            json!({"type":"object","properties":properties})
+            json!({"type":"object","properties":Properties})
         }
-        "array" => json!({"type":"array"}),
-        "equal" | "not" | "and" | "or" => json!({"type":"boolean"}),
-        "template" | "json" => json!({"type":"string"}),
-        _ => return Err(fault("Unknown expression operation")),
+        "Array" => json!({"type":"array"}),
+        "Equal" | "Not" | "And" | "Or" => json!({"type":"boolean"}),
+        "Template" | "Json" => json!({"type":"string"}),
+        _ => return Err(Fault("Unknown expression operation")),
     })
 }
-fn operation(kind: &str, expression: &Value, input: &Value) -> Result<Value> {
-    let arguments = expression["arguments"]
+fn Operation(Kind: &str, Expression: &Value, Input: &Value) -> Result<Value> {
+    let Arguments = Expression["Arguments"]
         .as_array()
-        .ok_or_else(|| fault("Arguments are required"))?;
-    let mut values = Vec::with_capacity(arguments.len());
-    let mut bytes = 0;
-    for argument in arguments {
-        let value = evaluate(argument, input)?;
-        bytes += crate::StableJson::toVec(&value).expect("JSON").len();
-        if bytes > VALUE_LIMIT {
-            return Err(Fault::new(
-                "workflow.valueLimit",
+        .ok_or_else(|| Fault("Arguments are required"))?;
+    let mut Values = Vec::with_capacity(Arguments.len());
+    let mut Bytes = 0;
+    for Argument in Arguments {
+        let Value = Evaluate(Argument, Input)?;
+        Bytes += crate::StableJson::ToVec(&Value).expect("JSON").len();
+        if Bytes > ValueLimit {
+            return Err(Fault::New(
+                "Workflow.ValueLimit",
                 "Expression intermediate values exceed byte limit",
             ));
         }
-        values.push(value);
+        Values.push(Value);
     }
-    match kind {
-        "array" => Ok(Value::Array(values)),
-        "object" => {
-            let keys = expression["keys"]
+    match Kind {
+        "Array" => Ok(Value::Array(Values)),
+        "Object" => {
+            let Keys = Expression["Keys"]
                 .as_array()
-                .ok_or_else(|| fault("Object keys are required"))?;
-            keys.iter()
-                .zip(values)
-                .map(|(key, value)| {
+                .ok_or_else(|| Fault("Object keys are required"))?;
+            Keys.iter()
+                .zip(Values)
+                .map(|(Key, Value)| {
                     Ok((
-                        key.as_str()
-                            .ok_or_else(|| fault("Object key must be text"))?
+                        Key.as_str()
+                            .ok_or_else(|| Fault("Object key must be text"))?
                             .to_owned(),
-                        value,
+                        Value,
                     ))
                 })
                 .collect::<Result<serde_json::Map<_, _>>>()
                 .map(Value::Object)
         }
-        "equal" => Ok(json!(values[0] == values[1])),
-        "not" => Ok(json!(!boolean(&values[0])?)),
-        "and" | "or" => {
-            let booleans = values.iter().map(boolean).collect::<Result<Vec<_>>>()?;
-            Ok(json!(if kind == "and" {
-                booleans.iter().all(|value| *value)
+        "Equal" => Ok(json!(Values[0] == Values[1])),
+        "Not" => Ok(json!(!Boolean(&Values[0])?)),
+        "And" | "Or" => {
+            let Booleans = Values.iter().map(Boolean).collect::<Result<Vec<_>>>()?;
+            Ok(json!(if Kind == "And" {
+                Booleans.iter().all(|Value| *Value)
             } else {
-                booleans.iter().any(|value| *value)
+                Booleans.iter().any(|Value| *Value)
             }))
         }
-        "json" => Ok(Value::String(
-            crate::StableJson::toString(&values[0]).expect("JSON"),
+        "Json" => Ok(Value::String(
+            crate::StableJson::ToString(&Values[0]).expect("JSON"),
         )),
-        "template" => {
-            let mut text = String::new();
-            for value in values {
-                text.push_str(value.as_str().ok_or_else(|| {
-                    fault("Template arguments must be strings; use json explicitly")
+        "Template" => {
+            let mut Text = String::new();
+            for Value in Values {
+                Text.push_str(Value.as_str().ok_or_else(|| {
+                    Fault("Template arguments must be strings; use json explicitly")
                 })?);
             }
-            Ok(Value::String(text))
+            Ok(Value::String(Text))
         }
-        _ => Err(fault("Unknown expression operation")),
+        _ => Err(Fault("Unknown expression operation")),
     }
 }

@@ -26,23 +26,23 @@ enum Node {
     Struct(Vec<(String, Node)>),
 }
 impl Serialize for Node {
-    fn serialize<S: ser::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    fn serialize<S: ser::Serializer>(&self, Serializer: S) -> std::result::Result<S::Ok, S::Error> {
         match self {
-            Self::Null => serializer.serialize_unit(),
-            Self::Bool(value) => serializer.serialize_bool(*value),
-            Self::I(value) => serializer.serialize_i128(*value),
-            Self::U(value) => serializer.serialize_u128(*value),
-            Self::F32(value) => serializer.serialize_f32(*value),
-            Self::F64(value) => serializer.serialize_f64(*value),
-            Self::Text(value) => serializer.serialize_str(value),
-            Self::Array(value) => value.serialize(serializer),
-            Self::Map(value) => value.serialize(serializer),
-            Self::Struct(fields) => {
-                let mut map = serializer.serialize_map(Some(fields.len()))?;
-                for (key, value) in fields {
-                    map.serialize_entry(key, value)?;
+            Self::Null => Serializer.serialize_unit(),
+            Self::Bool(Value) => Serializer.serialize_bool(*Value),
+            Self::I(Value) => Serializer.serialize_i128(*Value),
+            Self::U(Value) => Serializer.serialize_u128(*Value),
+            Self::F32(Value) => Serializer.serialize_f32(*Value),
+            Self::F64(Value) => Serializer.serialize_f64(*Value),
+            Self::Text(Value) => Serializer.serialize_str(Value),
+            Self::Array(Value) => Value.serialize(Serializer),
+            Self::Map(Value) => Value.serialize(Serializer),
+            Self::Struct(Fields) => {
+                let mut Map = Serializer.serialize_map(Some(Fields.len()))?;
+                for (Key, Value) in Fields {
+                    Map.serialize_entry(Key, Value)?;
                 }
-                map.end()
+                Map.end()
             }
         }
     }
@@ -50,8 +50,8 @@ impl Serialize for Node {
 struct Tree;
 struct Array(Vec<Node>);
 struct Map {
-    values: BTreeMap<String, Node>,
-    key: Option<String>,
+    Values: BTreeMap<String, Node>,
+    Key: Option<String>,
 }
 struct Object(Vec<(String, Node)>);
 struct TupleVariant(&'static str, Array);
@@ -66,61 +66,61 @@ impl ser::Serializer for Tree {
     type SerializeMap = Map;
     type SerializeStruct = Object;
     type SerializeStructVariant = StructVariant;
-    fn serialize_bool(self, value: bool) -> Result<Node> {
-        Ok(Node::Bool(value))
+    fn serialize_bool(self, Value: bool) -> Result<Node> {
+        Ok(Node::Bool(Value))
     }
-    fn serialize_i8(self, value: i8) -> Result<Node> {
-        self.serialize_i128(value.into())
+    fn serialize_i8(self, Value: i8) -> Result<Node> {
+        self.serialize_i128(Value.into())
     }
-    fn serialize_i16(self, value: i16) -> Result<Node> {
-        self.serialize_i128(value.into())
+    fn serialize_i16(self, Value: i16) -> Result<Node> {
+        self.serialize_i128(Value.into())
     }
-    fn serialize_i32(self, value: i32) -> Result<Node> {
-        self.serialize_i128(value.into())
+    fn serialize_i32(self, Value: i32) -> Result<Node> {
+        self.serialize_i128(Value.into())
     }
-    fn serialize_i64(self, value: i64) -> Result<Node> {
-        self.serialize_i128(value.into())
+    fn serialize_i64(self, Value: i64) -> Result<Node> {
+        self.serialize_i128(Value.into())
     }
-    fn serialize_i128(self, value: i128) -> Result<Node> {
-        Ok(Node::I(value))
+    fn serialize_i128(self, Value: i128) -> Result<Node> {
+        Ok(Node::I(Value))
     }
-    fn serialize_u8(self, value: u8) -> Result<Node> {
-        self.serialize_u128(value.into())
+    fn serialize_u8(self, Value: u8) -> Result<Node> {
+        self.serialize_u128(Value.into())
     }
-    fn serialize_u16(self, value: u16) -> Result<Node> {
-        self.serialize_u128(value.into())
+    fn serialize_u16(self, Value: u16) -> Result<Node> {
+        self.serialize_u128(Value.into())
     }
-    fn serialize_u32(self, value: u32) -> Result<Node> {
-        self.serialize_u128(value.into())
+    fn serialize_u32(self, Value: u32) -> Result<Node> {
+        self.serialize_u128(Value.into())
     }
-    fn serialize_u64(self, value: u64) -> Result<Node> {
-        self.serialize_u128(value.into())
+    fn serialize_u64(self, Value: u64) -> Result<Node> {
+        self.serialize_u128(Value.into())
     }
-    fn serialize_u128(self, value: u128) -> Result<Node> {
-        Ok(Node::U(value))
+    fn serialize_u128(self, Value: u128) -> Result<Node> {
+        Ok(Node::U(Value))
     }
-    fn serialize_f32(self, value: f32) -> Result<Node> {
-        Ok(Node::F32(value))
+    fn serialize_f32(self, Value: f32) -> Result<Node> {
+        Ok(Node::F32(Value))
     }
-    fn serialize_f64(self, value: f64) -> Result<Node> {
-        Ok(Node::F64(value))
+    fn serialize_f64(self, Value: f64) -> Result<Node> {
+        Ok(Node::F64(Value))
     }
-    fn serialize_char(self, value: char) -> Result<Node> {
-        Ok(Node::Text(value.to_string()))
+    fn serialize_char(self, Value: char) -> Result<Node> {
+        Ok(Node::Text(Value.to_string()))
     }
-    fn serialize_str(self, value: &str) -> Result<Node> {
-        Ok(Node::Text(value.into()))
+    fn serialize_str(self, Value: &str) -> Result<Node> {
+        Ok(Node::Text(Value.into()))
     }
-    fn serialize_bytes(self, value: &[u8]) -> Result<Node> {
+    fn serialize_bytes(self, Value: &[u8]) -> Result<Node> {
         Ok(Node::Array(
-            value.iter().map(|byte| Node::U((*byte).into())).collect(),
+            Value.iter().map(|Byte| Node::U((*Byte).into())).collect(),
         ))
     }
     fn serialize_none(self) -> Result<Node> {
         Ok(Node::Null)
     }
-    fn serialize_some<T: Serialize + ?Sized>(self, value: &T) -> Result<Node> {
-        value.serialize(self)
+    fn serialize_some<T: Serialize + ?Sized>(self, Value: &T) -> Result<Node> {
+        Value.serialize(self)
     }
     fn serialize_unit(self) -> Result<Node> {
         Ok(Node::Null)
@@ -128,68 +128,68 @@ impl ser::Serializer for Tree {
     fn serialize_unit_struct(self, _: &'static str) -> Result<Node> {
         Ok(Node::Null)
     }
-    fn serialize_unit_variant(self, _: &'static str, _: u32, value: &'static str) -> Result<Node> {
-        Ok(Node::Text(value.into()))
+    fn serialize_unit_variant(self, _: &'static str, _: u32, Value: &'static str) -> Result<Node> {
+        Ok(Node::Text(Value.into()))
     }
     fn serialize_newtype_struct<T: Serialize + ?Sized>(
         self,
         _: &'static str,
-        value: &T,
+        Value: &T,
     ) -> Result<Node> {
-        value.serialize(self)
+        Value.serialize(self)
     }
     fn serialize_newtype_variant<T: Serialize + ?Sized>(
         self,
         _: &'static str,
         _: u32,
-        name: &'static str,
-        value: &T,
+        Name: &'static str,
+        Value: &T,
     ) -> Result<Node> {
-        Ok(Node::Struct(vec![(name.into(), value.serialize(Tree)?)]))
+        Ok(Node::Struct(vec![(Name.into(), Value.serialize(Tree)?)]))
     }
-    fn serialize_seq(self, len: Option<usize>) -> Result<Array> {
+    fn serialize_seq(self, Len: Option<usize>) -> Result<Array> {
         // A sequence of unknown length starts empty; the capacity is only a hint.
-        Ok(Array(Vec::with_capacity(len.unwrap_or(0))))
+        Ok(Array(Vec::with_capacity(Len.unwrap_or(0))))
     }
-    fn serialize_tuple(self, len: usize) -> Result<Array> {
-        self.serialize_seq(Some(len))
+    fn serialize_tuple(self, Len: usize) -> Result<Array> {
+        self.serialize_seq(Some(Len))
     }
-    fn serialize_tuple_struct(self, _: &'static str, len: usize) -> Result<Array> {
-        self.serialize_seq(Some(len))
+    fn serialize_tuple_struct(self, _: &'static str, Len: usize) -> Result<Array> {
+        self.serialize_seq(Some(Len))
     }
     fn serialize_tuple_variant(
         self,
         _: &'static str,
         _: u32,
-        name: &'static str,
-        len: usize,
+        Name: &'static str,
+        Len: usize,
     ) -> Result<TupleVariant> {
-        Ok(TupleVariant(name, Array(Vec::with_capacity(len))))
+        Ok(TupleVariant(Name, Array(Vec::with_capacity(Len))))
     }
     fn serialize_map(self, _: Option<usize>) -> Result<Map> {
         Ok(Map {
-            values: BTreeMap::new(),
-            key: None,
+            Values: BTreeMap::new(),
+            Key: None,
         })
     }
-    fn serialize_struct(self, _: &'static str, len: usize) -> Result<Object> {
-        Ok(Object(Vec::with_capacity(len)))
+    fn serialize_struct(self, _: &'static str, Len: usize) -> Result<Object> {
+        Ok(Object(Vec::with_capacity(Len)))
     }
     fn serialize_struct_variant(
         self,
         _: &'static str,
         _: u32,
-        name: &'static str,
-        len: usize,
+        Name: &'static str,
+        Len: usize,
     ) -> Result<StructVariant> {
-        Ok(StructVariant(name, Object(Vec::with_capacity(len))))
+        Ok(StructVariant(Name, Object(Vec::with_capacity(Len))))
     }
 }
 impl SerializeSeq for Array {
     type Ok = Node;
     type Error = Error;
-    fn serialize_element<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
-        self.0.push(value.serialize(Tree)?);
+    fn serialize_element<T: Serialize + ?Sized>(&mut self, Value: &T) -> Result<()> {
+        self.0.push(Value.serialize(Tree)?);
         Ok(())
     }
     fn end(self) -> Result<Node> {
@@ -199,8 +199,8 @@ impl SerializeSeq for Array {
 impl SerializeTuple for Array {
     type Ok = Node;
     type Error = Error;
-    fn serialize_element<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
-        SerializeSeq::serialize_element(self, value)
+    fn serialize_element<T: Serialize + ?Sized>(&mut self, Value: &T) -> Result<()> {
+        SerializeSeq::serialize_element(self, Value)
     }
     fn end(self) -> Result<Node> {
         SerializeSeq::end(self)
@@ -209,8 +209,8 @@ impl SerializeTuple for Array {
 impl SerializeTupleStruct for Array {
     type Ok = Node;
     type Error = Error;
-    fn serialize_field<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
-        SerializeSeq::serialize_element(self, value)
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, Value: &T) -> Result<()> {
+        SerializeSeq::serialize_element(self, Value)
     }
     fn end(self) -> Result<Node> {
         SerializeSeq::end(self)
@@ -219,8 +219,8 @@ impl SerializeTupleStruct for Array {
 impl SerializeTupleVariant for TupleVariant {
     type Ok = Node;
     type Error = Error;
-    fn serialize_field<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
-        SerializeSeq::serialize_element(&mut self.1, value)
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, Value: &T) -> Result<()> {
+        SerializeSeq::serialize_element(&mut self.1, Value)
     }
     fn end(self) -> Result<Node> {
         Ok(Node::Struct(vec![(self.0.into(), Node::Array(self.1.0))]))
@@ -229,12 +229,12 @@ impl SerializeTupleVariant for TupleVariant {
 impl SerializeMap for Map {
     type Ok = Node;
     type Error = Error;
-    fn serialize_key<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
-        self.key = Some(match value.serialize(Tree)? {
-            Node::Text(value) => value,
-            Node::I(value) => value.to_string(),
-            Node::U(value) => value.to_string(),
-            Node::Bool(value) => value.to_string(),
+    fn serialize_key<T: Serialize + ?Sized>(&mut self, Value: &T) -> Result<()> {
+        self.Key = Some(match Value.serialize(Tree)? {
+            Node::Text(Value) => Value,
+            Node::I(Value) => Value.to_string(),
+            Node::U(Value) => Value.to_string(),
+            Node::Bool(Value) => Value.to_string(),
             _ => {
                 return Err(ser::Error::custom(
                     "JSON object key must be a string or integer",
@@ -243,21 +243,21 @@ impl SerializeMap for Map {
         });
         Ok(())
     }
-    fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
-        let key = self
-            .key
+    fn serialize_value<T: Serialize + ?Sized>(&mut self, Value: &T) -> Result<()> {
+        let Key = self
+            .Key
             .take()
             .ok_or_else(|| ser::Error::custom("JSON map value has no key"))?;
-        if self.values.insert(key, value.serialize(Tree)?).is_some() {
+        if self.Values.insert(Key, Value.serialize(Tree)?).is_some() {
             return Err(ser::Error::custom("Duplicate JSON map key"));
         }
         Ok(())
     }
     fn end(self) -> Result<Node> {
-        if self.key.is_some() {
+        if self.Key.is_some() {
             return Err(ser::Error::custom("JSON map key has no value"));
         }
-        Ok(Node::Map(self.values))
+        Ok(Node::Map(self.Values))
     }
 }
 impl SerializeStruct for Object {
@@ -265,10 +265,10 @@ impl SerializeStruct for Object {
     type Error = Error;
     fn serialize_field<T: Serialize + ?Sized>(
         &mut self,
-        key: &'static str,
-        value: &T,
+        Key: &'static str,
+        Value: &T,
     ) -> Result<()> {
-        self.0.push((key.into(), value.serialize(Tree)?));
+        self.0.push((Key.into(), Value.serialize(Tree)?));
         Ok(())
     }
     fn end(self) -> Result<Node> {
@@ -280,93 +280,95 @@ impl SerializeStructVariant for StructVariant {
     type Error = Error;
     fn serialize_field<T: Serialize + ?Sized>(
         &mut self,
-        key: &'static str,
-        value: &T,
+        Key: &'static str,
+        Value: &T,
     ) -> Result<()> {
-        SerializeStruct::serialize_field(&mut self.1, key, value)
+        SerializeStruct::serialize_field(&mut self.1, Key, Value)
     }
     fn end(self) -> Result<Node> {
         Ok(Node::Struct(vec![(self.0.into(), Node::Struct(self.1.0))]))
     }
 }
-pub fn toVec<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>> {
-    serde_json::to_vec(&value.serialize(Tree)?)
+pub fn ToVec<T: Serialize + ?Sized>(Value: &T) -> Result<Vec<u8>> {
+    serde_json::to_vec(&Value.serialize(Tree)?)
 }
-pub fn toString<T: Serialize + ?Sized>(value: &T) -> Result<String> {
-    serde_json::to_string(&value.serialize(Tree)?)
+pub fn ToString<T: Serialize + ?Sized>(Value: &T) -> Result<String> {
+    serde_json::to_string(&Value.serialize(Tree)?)
 }
-pub fn digest<T: Serialize + ?Sized>(value: &T) -> String {
-    crate::HashBytes(&toVec(value).expect("JSON value"))
+pub fn Digest<T: Serialize + ?Sized>(Value: &T) -> String {
+    crate::HashBytes(&ToVec(Value).expect("JSON value"))
 }
 
 #[cfg(test)]
 mod Tests {
     use super::*;
     #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
     struct Request {
-        z: serde_json::Value,
-        a: u64,
-        tail: Vec<serde_json::Value>,
+        Z: serde_json::Value,
+        A: u64,
+        Tail: Vec<serde_json::Value>,
     }
     #[test]
-    fn historicalStructOrderAndSortedNestedMapsDoNotDependOnDependencyFeatures() {
-        let value: serde_json::Value =
+    fn HistoricalStructOrderAndSortedNestedMapsDoNotDependOnDependencyFeatures() {
+        let Value: serde_json::Value =
             serde_json::from_str(r#"{"z":2,"a":{"z":3,"a":"星"}}"#).unwrap();
-        let request = Request {
-            z: value.clone(),
-            a: 1,
-            tail: vec![value],
+        let Request = Request {
+            Z: Value.clone(),
+            A: 1,
+            Tail: vec![Value],
         };
         assert_eq!(
-            toString(&request).unwrap(),
+            ToString(&Request).unwrap(),
             r#"{"z":{"a":{"a":"星","z":3},"z":2},"a":1,"tail":[{"a":{"a":"星","z":3},"z":2}]}"#
         );
         // In contrast, a JSON object made from a typed request has always been
         // a sorted map in the legacy Runtime, not a declaration-ordered struct.
         assert!(
-            toString(&serde_json::to_value(request).unwrap())
+            ToString(&serde_json::to_value(Request).unwrap())
                 .unwrap()
                 .starts_with(r#"{"a":1,"tail""#)
         );
     }
     #[test]
-    fn enumAndNumericRepresentationsPreserveTheExistingJsonContract() {
+    fn EnumAndNumericRepresentationsPreserveTheExistingJsonContract() {
         #[derive(Serialize)]
+        #[serde(rename_all_fields = "camelCase")]
         enum E {
             Unit,
             New(u32),
             Tuple(f32, u128),
-            Fields { z: i128, a: bool },
+            Fields { Z: i128, A: bool },
         }
-        for value in [
+        for Value in [
             E::Unit,
             E::New(7),
             E::Tuple(0.1, u128::MAX),
             E::Fields {
-                z: i128::MIN,
-                a: true,
+                Z: i128::MIN,
+                A: true,
             },
         ] {
             assert_eq!(
-                toString(&value).unwrap(),
-                serde_json::to_string(&value).unwrap()
+                ToString(&Value).unwrap(),
+                serde_json::to_string(&Value).unwrap()
             );
         }
-        assert_eq!(toString(&f64::INFINITY).unwrap(), "null");
+        assert_eq!(ToString(&f64::INFINITY).unwrap(), "null");
     }
     #[test]
-    fn persistedToolRequestsRetainPreIndexBytes() {
-        let call = ArmillaryProtocol::ToolCall {
-            id: "call".into(),
-            name: "Write".into(),
-            arguments: serde_json::from_str(r#"{"z":2,"a":1}"#).unwrap(),
+    fn PersistedToolRequestsRetainPreIndexBytes() {
+        let Call = ArmillaryProtocol::ToolCall {
+            Id: "Call".into(),
+            Name: "Write".into(),
+            Arguments: serde_json::from_str(r#"{"z":2,"a":1}"#).unwrap(),
         };
-        let legacy = br#"{"id":"call","name":"Write","arguments":{"a":1,"z":2}}"#;
-        assert_eq!(toVec(&call).unwrap(), legacy);
-        assert_eq!(digest(&call), crate::HashBytes(legacy));
-        let value = serde_json::to_value(&call).unwrap();
+        let Legacy = br#"{"id":"call","name":"Write","arguments":{"a":1,"z":2}}"#;
+        assert_eq!(ToVec(&Call).unwrap(), Legacy);
+        assert_eq!(Digest(&Call), crate::HashBytes(Legacy));
+        let Value = serde_json::to_value(&Call).unwrap();
         assert_eq!(
-            toString(&value).unwrap(),
+            ToString(&Value).unwrap(),
             r#"{"arguments":{"a":1,"z":2},"id":"call","name":"Write"}"#
         );
     }

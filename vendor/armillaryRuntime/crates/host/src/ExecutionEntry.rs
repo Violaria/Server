@@ -2,121 +2,121 @@
 use crate::*;
 use std::borrow::Cow;
 
-pub(super) fn workflowInput(selector: &WorkflowRunInput) -> Value {
-    json!({"workflow":selector.workflow,"input":selector.input})
+pub(super) fn WorkflowInput(Selector: &WorkflowRunInput) -> Value {
+    json!({"Workflow":Selector.Workflow,"Input":Selector.Input})
 }
 
 impl Host {
-    pub(super) fn workflowTrial<'a>(
+    pub(super) fn WorkflowTrial<'a>(
         &self,
-        snapshot: &'a SessionSnapshot,
-        selector: Option<&WorkflowRunInput>,
+        Snapshot: &'a SessionSnapshot,
+        Selector: Option<&WorkflowRunInput>,
     ) -> Result<Cow<'a, SessionSnapshot>> {
-        let Some((selector, candidate)) =
-            selector.and_then(|s| s.candidate.as_ref().map(|c| (s, c)))
+        let Some((Selector, Candidate)) =
+            Selector.and_then(|S| S.Candidate.as_ref().map(|C| (S, C)))
         else {
-            return Ok(Cow::Borrowed(snapshot));
+            return Ok(Cow::Borrowed(Snapshot));
         };
-        if !crate::Jobs::submissionAllowed(&snapshot.recipe.permissions) {
-            return Err(Fault::new(
-                "workflow.permission",
+        if !crate::Jobs::SubmissionAllowed(&Snapshot.Recipe.Permissions) {
+            return Err(Fault::New(
+                "Workflow.Permission",
                 "This Session does not grant StartJob",
             ));
         }
-        let mut frozen = snapshot.clone();
-        let bindings = frozen.workflowDefinitions.get_or_insert_with(BTreeMap::new);
-        if bindings.contains_key(&selector.workflow) {
-            return Err(Fault::new(
-                "workflow.alias",
+        let mut Frozen = Snapshot.clone();
+        let Bindings = Frozen.WorkflowDefinitions.get_or_insert_with(BTreeMap::new);
+        if Bindings.contains_key(&Selector.Workflow) {
+            return Err(Fault::New(
+                "Workflow.Alias",
                 "Trial alias already belongs to a pinned binding",
             ));
         }
-        bindings.insert(selector.workflow.clone(), candidate.clone());
-        self.workflows.validateSnapshot(&frozen)?;
-        frozen.toolDefinitions = self.pinnedTools(&frozen);
-        Ok(Cow::Owned(frozen))
+        Bindings.insert(Selector.Workflow.clone(), Candidate.clone());
+        self.Workflows.ValidateSnapshot(&Frozen)?;
+        Frozen.ToolDefinitions = self.PinnedTools(&Frozen);
+        Ok(Cow::Owned(Frozen))
     }
 
-    pub(super) fn workflowPreview(
+    pub(super) fn WorkflowPreview(
         &self,
-        session: &str,
-        view: &SessionView,
-        snapshot: &SessionSnapshot,
-        selector: &WorkflowRunInput,
+        Session: &str,
+        View: &SessionView,
+        Snapshot: &SessionSnapshot,
+        Selector: &WorkflowRunInput,
     ) -> Result<WorkflowSubmissionPreview> {
-        if !crate::Jobs::submissionAllowed(&snapshot.recipe.permissions) {
-            return Err(Fault::new(
-                "workflow.permission",
+        if !crate::Jobs::SubmissionAllowed(&Snapshot.Recipe.Permissions) {
+            return Err(Fault::New(
+                "Workflow.Permission",
                 "This Session does not grant StartJob",
             ));
         }
-        let job = crate::Workflows::WorkflowJob(self.workflows.clone())
-            .plan(snapshot, &workflowInput(selector))?;
-        let plan = ArmillaryCore::preparedJob(job);
-        let confirmationDigest = ArmillaryCore::Engine::workflowConfirmation(
-            session,
-            &view.workspaceId,
-            snapshot.workspaceFingerprint.as_deref(),
-            &plan,
+        let Job = crate::Workflows::WorkflowJob(self.Workflows.clone())
+            .Plan(Snapshot, &WorkflowInput(Selector))?;
+        let Plan = ArmillaryCore::PreparedJob(Job);
+        let ConfirmationDigest = ArmillaryCore::Engine::WorkflowConfirmation(
+            Session,
+            &View.WorkspaceId,
+            Snapshot.WorkspaceFingerprint.as_deref(),
+            &Plan,
         );
         Ok(WorkflowSubmissionPreview {
-            workspaceId: view.workspaceId.clone(),
-            plan,
-            confirmationDigest,
+            WorkspaceId: View.WorkspaceId.clone(),
+            Plan,
+            ConfirmationDigest,
         })
     }
 
-    pub async fn previewWorkflowSubmission(
+    pub async fn PreviewWorkflowSubmission(
         &self,
-        caller: &Caller,
-        session: &str,
-        selector: &WorkflowRunInput,
+        Caller: &Caller,
+        Session: &str,
+        Selector: &WorkflowRunInput,
     ) -> Result<WorkflowSubmissionPreview> {
-        if !caller.hasScope(&Scope::SessionsWrite)
-            || (selector.candidate.is_some()
-                && !(caller.hasScope(&Scope::ConfigurationWrite)
-                    && caller.hasScope(&Scope::SessionsRead)))
+        if !Caller.HasScope(&Scope::SessionsWrite)
+            || (Selector.Candidate.is_some()
+                && !(Caller.HasScope(&Scope::ConfigurationWrite)
+                    && Caller.HasScope(&Scope::SessionsRead)))
         {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Missing workflow submission scopes",
             ));
         }
-        ArmillaryProtocol::ValidateDocument("WorkflowRunInput", &json!(selector))
-            .map_err(|e| Fault::new("request.invalid", e))?;
-        let view = self.reach(caller, session).await?;
-        let snapshot = if let Some(head) = self.store.familyHead(&view.recipe).await? {
-            self.freezeSession(
-                caller,
-                session,
-                &head,
-                &view.workspaceId,
-                view.model.as_ref().map(|m| m.id.as_str()),
-                view.controls.as_ref(),
+        ArmillaryProtocol::ValidateDocument("WorkflowRunInput", &json!(Selector))
+            .map_err(|E| Fault::New("Request.Invalid", E))?;
+        let View = self.Reach(Caller, Session).await?;
+        let Snapshot = if let Some(Head) = self.Store.FamilyHead(&View.Recipe).await? {
+            self.FreezeSession(
+                Caller,
+                Session,
+                &Head,
+                &View.WorkspaceId,
+                View.Model.as_ref().map(|M| M.Id.as_str()),
+                View.Controls.as_ref(),
             )
             .await?
             .0
         } else {
-            let snapshot = self.store.sessionSnapshot(session).await?;
-            self.checkFrozenSession(session, &view, &snapshot).await?;
-            snapshot
+            let Snapshot = self.Store.SessionSnapshot(Session).await?;
+            self.CheckFrozenSession(Session, &View, &Snapshot).await?;
+            Snapshot
         };
-        let trial = self.workflowTrial(&snapshot, Some(selector))?;
-        self.workflowPreview(session, &view, trial.as_ref(), selector)
+        let Trial = self.WorkflowTrial(&Snapshot, Some(Selector))?;
+        self.WorkflowPreview(Session, &View, Trial.as_ref(), Selector)
     }
-    pub async fn runEffect(
+    pub async fn RunEffect(
         &self,
-        caller: &Caller,
-        run: &str,
-        call: &str,
+        Caller: &Caller,
+        Run: &str,
+        Call: &str,
     ) -> Result<RunEffectReceipt> {
-        if !caller.hasScope(&Scope::SessionsRead) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        if !Caller.HasScope(&Scope::SessionsRead) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Reading effect receipts requires sessions:read",
             ));
         }
-        self.reachRun(caller, run).await?;
-        self.store.runEffect(run, call).await
+        self.ReachRun(Caller, Run).await?;
+        self.Store.RunEffect(Run, Call).await
     }
 }

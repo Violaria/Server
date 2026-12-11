@@ -1,159 +1,159 @@
 //! Operator-installed local plugins: isolated Workers and hooks.
 use crate::*;
-use ArmillaryTools::{HookProgram, WorkerIsolation, WorkspaceAccess, Worker::WorkerPluginGrant};
+use ArmillaryTools::{HookProgram, Worker::WorkerPluginGrant, WorkerIsolation, WorkspaceAccess};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct LocalPlugin {
-    pub id: String,
-    pub version: String,
-    pub grants: BTreeSet<String>,
+    pub Id: String,
+    pub Version: String,
+    pub Grants: BTreeSet<String>,
     #[serde(default)]
-    pub workers: Vec<WorkerConfig>,
+    pub Workers: Vec<WorkerConfig>,
     #[serde(default)]
-    pub hooks: Vec<HookConfig>,
+    pub Hooks: Vec<HookConfig>,
 }
 
 /// A program the plugin runs for an event, in a sandbox without a network.
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct HookConfig {
-    pub id: String,
-    pub event: HookEvent,
+    pub Id: String,
+    pub Event: HookEvent,
     /// The tools of a tool event; a name ending in `*` matches a prefix.
     /// Without it every tool matches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tools: Option<Vec<String>>,
-    pub program: PathBuf,
+    pub Tools: Option<Vec<String>>,
+    pub Program: PathBuf,
     #[serde(default)]
-    pub arguments: Vec<String>,
-    pub directory: PathBuf,
+    pub Arguments: Vec<String>,
+    pub Directory: PathBuf,
     /// Paths relative to the directory and their SHA-256 digests.
-    pub files: BTreeMap<String, String>,
-    pub timeoutSeconds: u64,
+    pub Files: BTreeMap<String, String>,
+    pub TimeoutSeconds: u64,
     /// `none` or `read`: whether the program sees the Session's directory.
     #[serde(default)]
-    pub workspace: WorkspaceAccess,
+    pub Workspace: WorkspaceAccess,
 }
 impl HookConfig {
-    fn valid(&self) -> bool {
-        let limit = match self.event {
+    fn Valid(&self) -> bool {
+        let Limit = match self.Event {
             HookEvent::PreToolUse => 10,
             HookEvent::PostToolUse => 60,
             HookEvent::Stop => 300,
             _ => 3,
         };
-        let toolEvent = matches!(self.event, HookEvent::PreToolUse | HookEvent::PostToolUse);
-        validName(&self.id)
-            && (1..=limit).contains(&self.timeoutSeconds)
-            && self.workspace != WorkspaceAccess::Write
-            && self.tools.as_ref().is_none_or(|tools| {
-                toolEvent
-                    && (1..=64).contains(&tools.len())
-                    && tools.iter().all(|tool| {
-                        let name = match tool.strip_suffix('*') {
-                            Some(prefix) => prefix,
-                            None => tool,
+        let ToolEvent = matches!(self.Event, HookEvent::PreToolUse | HookEvent::PostToolUse);
+        ValidName(&self.Id)
+            && (1..=Limit).contains(&self.TimeoutSeconds)
+            && self.Workspace != WorkspaceAccess::Write
+            && self.Tools.as_ref().is_none_or(|Tools| {
+                ToolEvent
+                    && (1..=64).contains(&Tools.len())
+                    && Tools.iter().all(|Tool| {
+                        let Name = match Tool.strip_suffix('*') {
+                            Some(Prefix) => Prefix,
+                            None => Tool,
                         };
-                        (1..=128).contains(&tool.len()) && !name.contains('*')
+                        (1..=128).contains(&Tool.len()) && !Name.contains('*')
                     })
             })
     }
 }
 
-fn validName(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 64
-        && value
+fn ValidName(Value: &str) -> bool {
+    !Value.is_empty()
+        && Value.len() <= 64
+        && Value
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+            .all(|Byte| Byte.is_ascii_alphanumeric() || b"-_.".contains(&Byte))
 }
 
-pub(crate) fn contributions(
-    config: &HostConfig,
+pub(crate) fn Contributions(
+    Config: &HostConfig,
 ) -> Result<(Vec<WorkerConfig>, BTreeMap<String, WorkerPluginGrant>)> {
-    let invalid = || {
-        Fault::new(
-            "plugin.config",
+    let Invalid = || {
+        Fault::New(
+            "Plugin.Config",
             "Invalid plugin identity, contribution, or Workspace grant",
         )
     };
-    if config.localPlugins.len() > 32 {
-        return Err(invalid());
+    if Config.LocalPlugins.len() > 32 {
+        return Err(Invalid());
     }
-    let mut ids = BTreeSet::new();
-    let mut workers = config.workers.clone();
-    let mut grants = BTreeMap::new();
-    for plugin in &config.localPlugins {
-        if !validName(&plugin.id)
-            || !validName(&plugin.version)
-            || !ids.insert(&plugin.id)
-            || (plugin.workers.is_empty() && plugin.hooks.is_empty())
-            || plugin.workers.len() > 16
-            || plugin.hooks.len() > 16
-            || plugin.grants.is_empty()
-            || plugin
-                .grants
+    let mut Ids = BTreeSet::new();
+    let mut Workers = Config.Workers.clone();
+    let mut Grants = BTreeMap::new();
+    for Plugin in &Config.LocalPlugins {
+        if !ValidName(&Plugin.Id)
+            || !ValidName(&Plugin.Version)
+            || !Ids.insert(&Plugin.Id)
+            || (Plugin.Workers.is_empty() && Plugin.Hooks.is_empty())
+            || Plugin.Workers.len() > 16
+            || Plugin.Hooks.len() > 16
+            || Plugin.Grants.is_empty()
+            || Plugin
+                .Grants
                 .iter()
-                .any(|workspace| !config.workspaces.contains_key(workspace))
+                .any(|Workspace| !Config.Workspaces.contains_key(Workspace))
         {
-            return Err(invalid());
+            return Err(Invalid());
         }
-        for worker in &plugin.workers {
-            if !worker.capability.id.starts_with(&format!("{}.", plugin.id))
-                || worker.capability.sideEffect != SideEffect::None
-                || worker.artifactMediaType.is_some()
-                || !matches!(&worker.isolation, WorkerIsolation::Sandbox { network: false, workspace: WorkspaceAccess::None | WorkspaceAccess::Read, devices, readOnly } if devices.is_empty() && readOnly.is_empty())
+        for Worker in &Plugin.Workers {
+            if !Worker.Capability.Id.starts_with(&format!("{}.", Plugin.Id))
+                || Worker.Capability.SideEffect != SideEffect::None
+                || Worker.ArtifactMediaType.is_some()
+                || !matches!(&Worker.Isolation, WorkerIsolation::Sandbox { Network: false, Workspace: WorkspaceAccess::None | WorkspaceAccess::Read, Devices, ReadOnly } if Devices.is_empty() && ReadOnly.is_empty())
             {
-                return Err(invalid());
+                return Err(Invalid());
             }
-            let grant = WorkerPluginGrant {
-                id: plugin.id.clone(),
-                version: plugin.version.clone(),
-                workspaces: plugin.grants.clone(),
+            let Grant = WorkerPluginGrant {
+                Id: Plugin.Id.clone(),
+                Version: Plugin.Version.clone(),
+                Workspaces: Plugin.Grants.clone(),
             };
-            if grants.insert(worker.capability.id.clone(), grant).is_some() {
-                return Err(invalid());
+            if Grants.insert(Worker.Capability.Id.clone(), Grant).is_some() {
+                return Err(Invalid());
             }
-            workers.push(worker.clone());
+            Workers.push(Worker.clone());
         }
     }
-    Ok((workers, grants))
+    Ok((Workers, Grants))
 }
 
 /// The hooks of every plugin, in configuration order, with their programs.
-pub(crate) fn hooks(config: &HostConfig) -> Result<(Vec<HookView>, Vec<HookProgram>)> {
-    let mut views: Vec<HookView> = Vec::new();
-    let mut programs = Vec::new();
-    for plugin in &config.localPlugins {
-        for hook in &plugin.hooks {
-            let name = format!("{}.{}", plugin.id, hook.id);
-            if !hook.valid() || views.iter().any(|view| view.hook == name) {
-                return Err(Fault::new("plugin.config", "Invalid hook").param("hook", name));
+pub(crate) fn Hooks(Config: &HostConfig) -> Result<(Vec<HookView>, Vec<HookProgram>)> {
+    let mut Views: Vec<HookView> = Vec::new();
+    let mut Programs = Vec::new();
+    for Plugin in &Config.LocalPlugins {
+        for Hook in &Plugin.Hooks {
+            let Name = format!("{}.{}", Plugin.Id, Hook.Id);
+            if !Hook.Valid() || Views.iter().any(|View| View.Hook == Name) {
+                return Err(Fault::New("Plugin.Config", "Invalid hook").Param("Hook", Name));
             }
-            let readsWorkspace = hook.workspace == WorkspaceAccess::Read;
-            programs.push(HookProgram {
-                id: name.clone(),
-                program: hook.program.clone(),
-                arguments: hook.arguments.clone(),
-                directory: hook.directory.clone(),
-                files: hook.files.clone(),
-                timeoutSeconds: hook.timeoutSeconds,
-                readsWorkspace,
+            let ReadsWorkspace = Hook.Workspace == WorkspaceAccess::Read;
+            Programs.push(HookProgram {
+                Id: Name.clone(),
+                Program: Hook.Program.clone(),
+                Arguments: Hook.Arguments.clone(),
+                Directory: Hook.Directory.clone(),
+                Files: Hook.Files.clone(),
+                TimeoutSeconds: Hook.TimeoutSeconds,
+                ReadsWorkspace,
             });
-            views.push(HookView {
-                hook: name,
-                plugin: plugin.id.clone(),
-                version: plugin.version.clone(),
-                event: hook.event.clone(),
-                tools: hook.tools.clone(),
-                workspaces: plugin.grants.iter().cloned().collect(),
-                readsWorkspace,
-                timeoutSeconds: hook.timeoutSeconds,
+            Views.push(HookView {
+                Hook: Name,
+                Plugin: Plugin.Id.clone(),
+                Version: Plugin.Version.clone(),
+                Event: Hook.Event.clone(),
+                Tools: Hook.Tools.clone(),
+                Workspaces: Plugin.Grants.iter().cloned().collect(),
+                ReadsWorkspace,
+                TimeoutSeconds: Hook.TimeoutSeconds,
             });
         }
     }
-    Ok((views, programs))
+    Ok((Views, Programs))
 }

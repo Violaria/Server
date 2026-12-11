@@ -5,58 +5,58 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 
 #[tokio::test]
-async fn walInitializationRemainsPersistentWithoutReconfiguringPoolConnections() {
+async fn WalInitializationRemainsPersistentWithoutReconfiguringPoolConnections() {
     use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let options = SqliteConnectOptions::new().filename(dir.path().join("armillarium.sqlite3"));
-    let mut writer = SqliteConnection::connect_with(&options).await.unwrap();
-    let mode: String = sqlx::query_scalar("PRAGMA journal_mode")
-        .fetch_one(&mut writer)
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Options = SqliteConnectOptions::new().filename(Dir.path().join("armillarium.sqlite3"));
+    let mut Writer = SqliteConnection::connect_with(&Options).await.unwrap();
+    let Mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+        .fetch_one(&mut Writer)
         .await
         .unwrap();
-    assert_eq!(mode, "wal");
+    assert_eq!(Mode, "wal");
     sqlx::query("BEGIN IMMEDIATE")
-        .execute(&mut writer)
+        .execute(&mut Writer)
         .await
         .unwrap();
-    let reopened = tokio::time::timeout(Duration::from_secs(2), Store::open(dir.path()))
+    let Reopened = tokio::time::timeout(Duration::from_secs(2), Store::Open(Dir.path()))
         .await
         .unwrap()
         .unwrap();
-    assert!(reopened.ready().await);
-    sqlx::query("ROLLBACK").execute(&mut writer).await.unwrap();
-    reopened.close().await;
-    writer.close().await.unwrap();
-    store.close().await;
+    assert!(Reopened.Ready().await);
+    sqlx::query("ROLLBACK").execute(&mut Writer).await.unwrap();
+    Reopened.Close().await;
+    Writer.close().await.unwrap();
+    Store.Close().await;
 }
 
-async fn seed(store: &Store) -> SessionSnapshot {
-    for (kind, value) in [
+async fn Seed(Store: &Store) -> SessionSnapshot {
+    for (Kind, Value) in [
         (
-            "instances",
-            json!({"id":"local","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":2,"parameters":{"contextMeter":"utf8Estimate"}}),
+            "Instances",
+            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}}),
         ),
         (
-            "bindings",
-            json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}}),
+            "Bindings",
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
-            "prompts",
-            json!({"id":"main","revision":1,"content":"Workspace {{workspaceId}}.","variables":["workspaceId"]}),
+            "Prompts",
+            json!({"Id":"main","Revision":1,"Content":"Workspace {{workspaceId}}.","Variables":["workspaceId"]}),
         ),
         (
-            "recipes",
-            json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"reference","reference":{"id":"main","revision":1}}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            "Recipes",
+            json!({"Id":"Agent","Revision":1,"ModelBinding":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"Reference","Reference":{"Id":"main","Revision":1}}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
-        store.publishConfig(kind, 0, value).await.unwrap();
+        Store.PublishConfig(Kind, 0, Value).await.unwrap();
     }
-    store
-        .resolve(
+    Store
+        .Resolve(
             &VersionRef {
-                id: "agent".into(),
-                revision: 1,
+                Id: "Agent".into(),
+                Revision: 1,
             },
             &BTreeMap::from([("workspaceId".into(), "a".into())]),
         )
@@ -65,631 +65,631 @@ async fn seed(store: &Store) -> SessionSnapshot {
 }
 
 #[tokio::test]
-async fn completedResultSurvivesBeforeOrderedMessagesAndSiblingCompletion() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    store
-        .createSession(
+async fn CompletedResultSurvivesBeforeOrderedMessagesAndSiblingCompletion() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    Store
+        .CreateSession(
             "s",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "s",
             "k",
             &RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                workflow: None,
-                input: "batch".into(),
-                attemptOf: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Workflow: None,
+                Input: "batch".into(),
+                AttemptOf: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    let journal = store.journal("s", &run.id);
-    let calls: Vec<_> = ["slow", "fast"]
+    let Journal = Store.Journal("s", &Run.Id);
+    let Calls: Vec<_> = ["slow", "fast"]
         .into_iter()
-        .map(|id| ToolCall {
-            id: id.into(),
-            name: "Read".into(),
-            arguments: json!({}),
+        .map(|Id| ToolCall {
+            Id: Id.into(),
+            Name: "Read".into(),
+            Arguments: json!({}),
         })
         .collect();
-    journal
-        .appendMessage(&Message {
-            native: None,
-            skill: None,
-            source: None,
-            id: "assistant".into(),
-            role: "assistant".into(),
-            blocks: calls
+    Journal
+        .AppendMessage(&Message {
+            Native: None,
+            Skill: None,
+            Source: None,
+            Id: "Assistant".into(),
+            Role: "Assistant".into(),
+            Blocks: Calls
                 .iter()
-                .map(|call| ContentBlock {
-                    kind: "toolCall".into(),
-                    text: None,
-                    toolCall: Some(call.clone()),
-                    toolResult: None,
-                    artifact: None,
-                    nativeTool: None,
+                .map(|Call| ContentBlock {
+                    Kind: "ToolCall".into(),
+                    Text: None,
+                    ToolCall: Some(Call.clone()),
+                    ToolResult: None,
+                    Artifact: None,
+                    NativeTool: None,
                 })
                 .collect(),
         })
         .await
         .unwrap();
-    for call in &calls {
-        journal
-            .beginCall(
-                call,
+    for Call in &Calls {
+        Journal
+            .BeginCall(
+                Call,
                 &SideEffect::None,
-                &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
             )
             .await
             .unwrap();
     }
-    let fast = ToolResult {
-        skill: None,
-        callId: "fast".into(),
-        name: "Read".into(),
-        content: json!({"text":"saved-before-crash"}),
-        isError: false,
-        artifacts: vec![],
-        receipt: None,
+    let Fast = ToolResult {
+        Skill: None,
+        CallId: "fast".into(),
+        Name: "Read".into(),
+        Content: json!({"Text":"saved-before-crash"}),
+        IsError: false,
+        Artifacts: vec![],
+        Receipt: None,
     };
-    journal.recordCallResult(&fast).await.unwrap();
-    journal.recordCallResult(&fast).await.unwrap();
-    let mut conflict = fast.clone();
-    conflict.content = json!({"text":"different"});
+    Journal.RecordCallResult(&Fast).await.unwrap();
+    Journal.RecordCallResult(&Fast).await.unwrap();
+    let mut Conflict = Fast.clone();
+    Conflict.Content = json!({"Text":"different"});
     assert_eq!(
-        journal.recordCallResult(&conflict).await.unwrap_err().code,
-        "tool.resultConflict"
+        Journal.RecordCallResult(&Conflict).await.unwrap_err().Code,
+        "Tool.ResultConflict"
     );
     assert!(
-        !store.snapshot("s").await.unwrap()["messages"]
+        !Store.Snapshot("s").await.unwrap()["Messages"]
             .to_string()
             .contains("saved-before-crash")
     );
     // Simulate loss of the running batch, with only the second result persisted.
-    store.recover().await.unwrap();
-    let messages = journal.messages().await.unwrap();
-    let results: Vec<_> = messages
+    Store.Recover().await.unwrap();
+    let Messages = Journal.Messages().await.unwrap();
+    let Results: Vec<_> = Messages
         .iter()
-        .flat_map(|message| &message.blocks)
-        .filter_map(|block| block.toolResult.as_ref())
+        .flat_map(|Message| &Message.Blocks)
+        .filter_map(|Block| Block.ToolResult.as_ref())
         .collect();
     assert_eq!(
-        results
+        Results
             .iter()
-            .map(|result| result.callId.as_str())
+            .map(|Result| Result.CallId.as_str())
             .collect::<Vec<_>>(),
         vec!["slow", "fast"]
     );
-    assert!(results[0].isError);
-    assert_eq!(results[1], &fast);
-    let events = store.events("s", 0, 256).await.unwrap();
+    assert!(Results[0].IsError);
+    assert_eq!(Results[1], &Fast);
+    let Events = Store.Events("s", 0, 256).await.unwrap();
     assert_eq!(
-        events
+        Events
             .iter()
-            .filter(|event| event.r#type == "tool.result" && event.callId.as_deref() == Some("fast"))
+            .filter(|Event| Event.Type == "Tool.Result" && Event.CallId.as_deref() == Some("fast"))
             .count(),
         1
     );
 }
 #[tokio::test]
-async fn immutableConfigurationPromptAbsenceAndMissingRevisions() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    assert_eq!(snapshot.prompts["system"].content, "Workspace a.");
-    let mut recipe = serde_json::to_value(&snapshot.recipe).unwrap();
+async fn ImmutableConfigurationPromptAbsenceAndMissingRevisions() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    assert_eq!(Snapshot.Prompts["System"].Content, "Workspace a.");
+    let mut Recipe = serde_json::to_value(&Snapshot.Recipe).unwrap();
     assert_eq!(
-        store
-            .publishConfig("recipes", 0, recipe.clone())
+        Store
+            .PublishConfig("Recipes", 0, Recipe.clone())
             .await
             .unwrap_err()
-            .code,
-        "config.revisionConflict"
+            .Code,
+        "Config.RevisionConflict"
     );
-    recipe["revision"] = json!(2);
-    recipe["prompts"] = json!({});
-    store
-        .publishConfig("recipes", 1, recipe.clone())
+    Recipe["Revision"] = json!(2);
+    Recipe["Prompts"] = json!({});
+    Store
+        .PublishConfig("Recipes", 1, Recipe.clone())
         .await
         .unwrap();
     assert_eq!(
-        store
-            .resolve(
+        Store
+            .Resolve(
                 &VersionRef {
-                    id: "agent".into(),
-                    revision: 2
+                    Id: "Agent".into(),
+                    Revision: 2
                 },
                 &BTreeMap::new()
             )
             .await
             .unwrap_err()
-            .code,
-        "prompt.required"
+            .Code,
+        "Prompt.Required"
     );
-    recipe["revision"] = json!(3);
-    recipe["prompts"] = json!({"system":{"mode":"none"}});
-    store.publishConfig("recipes", 2, recipe).await.unwrap();
+    Recipe["Revision"] = json!(3);
+    Recipe["Prompts"] = json!({"System":{"Mode":"None"}});
+    Store.PublishConfig("Recipes", 2, Recipe).await.unwrap();
     assert!(
-        store
-            .resolve(
+        Store
+            .Resolve(
                 &VersionRef {
-                    id: "agent".into(),
-                    revision: 3
+                    Id: "Agent".into(),
+                    Revision: 3
                 },
                 &BTreeMap::new()
             )
             .await
             .unwrap()
-            .prompts
+            .Prompts
             .is_empty()
     );
-    let mut prompt = store.config("prompts", "main", 1).await.unwrap();
-    prompt["revision"] = json!(2);
-    prompt["content"] = json!("Changed");
-    store.publishConfig("prompts", 1, prompt).await.unwrap();
-    assert_eq!(snapshot.prompts["system"].content, "Workspace a.");
+    let mut Prompt = Store.Config("Prompts", "main", 1).await.unwrap();
+    Prompt["Revision"] = json!(2);
+    Prompt["Content"] = json!("Changed");
+    Store.PublishConfig("Prompts", 1, Prompt).await.unwrap();
+    assert_eq!(Snapshot.Prompts["System"].Content, "Workspace a.");
     assert_eq!(
-        store.config("prompts", "main", 99).await.unwrap_err().code,
-        "config.missing"
+        Store.Config("Prompts", "main", 99).await.unwrap_err().Code,
+        "Config.Missing"
     );
 }
 #[tokio::test]
-async fn acceptanceEventsCursorAndRecoveryAreDurable() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    store
-        .createSession(
+async fn AcceptanceEventsCursorAndRecoveryAreDurable() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    Store
+        .CreateSession(
             "s",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let request = RunRequest {
-        compactionWindow: None,
-        controls: None,
-        compaction: None,
-        skill: None,
-        workflow: None,
-        input: "hello".into(),
-        attemptOf: None,
-        attachments: None,
+    let Request = RunRequest {
+        CompactionWindow: None,
+        Controls: None,
+        Compaction: None,
+        Skill: None,
+        Workflow: None,
+        Input: "hello".into(),
+        AttemptOf: None,
+        Attachments: None,
     };
-    let (run, true) = store.acceptRun("s", "key", &request).await.unwrap() else {
+    let (Run, true) = Store.AcceptRun("s", "Key", &Request).await.unwrap() else {
         panic!("new acceptance")
     };
-    let (same, false) = store.acceptRun("s", "key", &request).await.unwrap() else {
-        panic!("retry")
+    let (Same, false) = Store.AcceptRun("s", "Key", &Request).await.unwrap() else {
+        panic!("Retry")
     };
-    assert_eq!(run.id, same.id);
+    assert_eq!(Run.Id, Same.Id);
     assert_eq!(
-        store
-            .acceptRun(
+        Store
+            .AcceptRun(
                 "s",
-                "key",
+                "Key",
                 &RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "different".into(),
-                    attemptOf: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "different".into(),
+                    AttemptOf: None,
+                    Attachments: None,
                 }
             )
             .await
             .unwrap_err()
-            .code,
-        "idempotency.conflict"
+            .Code,
+        "Idempotency.Conflict"
     );
     assert_eq!(
-        store
-            .acceptRun("s", "other", &request)
+        Store
+            .AcceptRun("s", "other", &Request)
             .await
             .unwrap_err()
-            .code,
-        "run.active"
+            .Code,
+        "Run.Active"
     );
-    let journal = store.journal("s", &run.id);
-    journal.transition(RunState::Running, None).await.unwrap();
-    journal
-        .emit("model.text", json!({"text":"partial"}))
+    let Journal = Store.Journal("s", &Run.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
+    Journal
+        .Emit("Model.Text", json!({"Text":"Partial"}))
         .await
         .unwrap();
-    let cursor = store.session("s").await.unwrap().cursor.parse().unwrap();
-    store.close().await;
-    drop(journal);
-    drop(store);
-    let store = Store::open(dir.path()).await.unwrap();
-    let recovered = store.recover().await.unwrap();
-    assert_eq!(recovered[0].state, RunState::Interrupted);
-    let events = store.events("s", 0, 256).await.unwrap();
-    for (index, event) in events.iter().enumerate() {
-        assert_eq!(event.sequence, (index + 1).to_string());
+    let Cursor = Store.Session("s").await.unwrap().Cursor.parse().unwrap();
+    Store.Close().await;
+    drop(Journal);
+    drop(Store);
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Recovered = Store.Recover().await.unwrap();
+    assert_eq!(Recovered[0].State, RunState::Interrupted);
+    let Events = Store.Events("s", 0, 256).await.unwrap();
+    for (Index, Event) in Events.iter().enumerate() {
+        assert_eq!(Event.Sequence, (Index + 1).to_string());
     }
-    assert_eq!(store.events("s", cursor, 256).await.unwrap().len(), 1);
-    let view = store.snapshot("s").await.unwrap();
-    assert_eq!(view["cursor"], events.last().unwrap().sequence);
-    store.pruneEvents("s", cursor).await.unwrap();
+    assert_eq!(Store.Events("s", Cursor, 256).await.unwrap().len(), 1);
+    let View = Store.Snapshot("s").await.unwrap();
+    assert_eq!(View["Cursor"], Events.last().unwrap().Sequence);
+    Store.PruneEvents("s", Cursor).await.unwrap();
     assert_eq!(
-        store.events("s", 0, 10).await.unwrap_err().code,
-        "events.resetRequired"
+        Store.Events("s", 0, 10).await.unwrap_err().Code,
+        "Events.ResetRequired"
     );
-    assert!(store.events("s", cursor, 10).await.is_ok());
+    assert!(Store.Events("s", Cursor, 10).await.is_ok());
 }
 #[tokio::test]
-async fn unknownEffectIsNotRepeatedAndSuccessfulResultIsReusable() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    store
-        .createSession(
+async fn UnknownEffectIsNotRepeatedAndSuccessfulResultIsReusable() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    Store
+        .CreateSession(
             "s",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "s",
             "k",
             &RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                workflow: None,
-                input: "write".into(),
-                attemptOf: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Workflow: None,
+                Input: "write".into(),
+                AttemptOf: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    let journal = store.journal("s", &run.id);
-    let read = ToolCall {
-        id: "r".into(),
-        name: "Read".into(),
-        arguments: json!({"path":"x"}),
+    let Journal = Store.Journal("s", &Run.Id);
+    let Read = ToolCall {
+        Id: "r".into(),
+        Name: "Read".into(),
+        Arguments: json!({"Path":"x"}),
     };
     assert!(
-        journal
-            .beginCall(
-                &read,
+        Journal
+            .BeginCall(
+                &Read,
                 &SideEffect::None,
-                &ArmillaryCore::ToolAttributePolicy::plain(&read.name)
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Read.Name)
             )
             .await
             .unwrap()
             .is_none()
     );
-    let result = ToolResult {
-        skill: None,
-        callId: "r".into(),
-        name: "Read".into(),
-        content: json!({"text":"saved"}),
-        isError: false,
-        artifacts: vec![],
-        receipt: None,
+    let Result = ToolResult {
+        Skill: None,
+        CallId: "r".into(),
+        Name: "Read".into(),
+        Content: json!({"Text":"saved"}),
+        IsError: false,
+        Artifacts: vec![],
+        Receipt: None,
     };
-    journal.finishCall(&result).await.unwrap();
+    Journal.FinishCall(&Result).await.unwrap();
     assert_eq!(
-        journal
-            .beginCall(
-                &read,
+        Journal
+            .BeginCall(
+                &Read,
                 &SideEffect::None,
-                &ArmillaryCore::ToolAttributePolicy::plain(&read.name)
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Read.Name)
             )
             .await
             .unwrap(),
-        Some(result)
+        Some(Result)
     );
-    let write = ToolCall {
-        id: "w".into(),
-        name: "fixture.write".into(),
-        arguments: json!({}),
+    let Write = ToolCall {
+        Id: "w".into(),
+        Name: "Fixture.Write".into(),
+        Arguments: json!({}),
     };
-    journal
-        .beginCall(
-            &write,
+    Journal
+        .BeginCall(
+            &Write,
             &SideEffect::Reconcile,
-            &ArmillaryCore::ToolAttributePolicy::plain(&write.name),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Write.Name),
         )
         .await
         .unwrap();
     // External effect happens, then the process dies before storing its result.
-    std::fs::write(dir.path().join("external-effect"), "once").unwrap();
-    let recovered = store.recover().await.unwrap();
-    assert_eq!(recovered[0].state, RunState::ReconcileRequired);
+    std::fs::write(Dir.path().join("external-effect"), "Once").unwrap();
+    let Recovered = Store.Recover().await.unwrap();
+    assert_eq!(Recovered[0].State, RunState::ReconcileRequired);
     assert_eq!(
-        journal
-            .beginCall(
-                &write,
+        Journal
+            .BeginCall(
+                &Write,
                 &SideEffect::Reconcile,
-                &ArmillaryCore::ToolAttributePolicy::plain(&write.name)
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Write.Name)
             )
             .await
             .unwrap_err()
-            .code,
-        "tool.pendingEffect"
+            .Code,
+        "Tool.PendingEffect"
     );
-    store.resolveRun(&run.id, "unknown", None).await.unwrap();
-    let receipt = store.runEffect(&run.id, "w").await.unwrap();
-    assert!(receipt.result.unwrap().isError);
-    assert_eq!(receipt.attempts.len(), 1);
-    assert_eq!(receipt.attempts[0].state, EffectAttemptState::Uncertain);
+    Store.ResolveRun(&Run.Id, "Unknown", None).await.unwrap();
+    let Receipt = Store.RunEffect(&Run.Id, "w").await.unwrap();
+    assert!(Receipt.Result.unwrap().IsError);
+    assert_eq!(Receipt.Attempts.len(), 1);
+    assert_eq!(Receipt.Attempts[0].State, EffectAttemptState::Uncertain);
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("external-effect")).unwrap(),
-        "once"
+        std::fs::read_to_string(Dir.path().join("external-effect")).unwrap(),
+        "Once"
     );
 }
 #[tokio::test]
-async fn artifactsBackupCorruptionOwnershipAndNewSchema() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    store
-        .createSession(
+async fn ArtifactsBackupCorruptionOwnershipAndNewSchema() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    Store
+        .CreateSession(
             "s",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let artifact = store
-        .publishArtifact("s", b"known bytes", "text/plain", json!({}))
+    let Artifact = Store
+        .PublishArtifact("s", b"known bytes", "text/plain", json!({}))
         .await
         .unwrap();
     assert_eq!(
-        store
-            .artifact("wrong", &artifact.id)
+        Store
+            .Artifact("wrong", &Artifact.Id)
             .await
             .unwrap_err()
-            .code,
-        "artifact.notFound"
+            .Code,
+        "Artifact.NotFound"
     );
-    let backup = dir.path().join("backup");
-    store.backup(&backup).await.unwrap();
-    let restorePath = dir.path().join("restored");
-    Store::restore(&backup, &restorePath).await.unwrap();
+    let Backup = Dir.path().join("backup");
+    Store.Backup(&Backup).await.unwrap();
+    let RestorePath = Dir.path().join("restored");
+    Store::Restore(&Backup, &RestorePath).await.unwrap();
     assert_eq!(
-        Store::restore(&backup, &restorePath)
+        Store::Restore(&Backup, &RestorePath)
             .await
             .unwrap_err()
-            .code,
-        "backup.exists"
+            .Code,
+        "Backup.Exists"
     );
-    let restored = Store::open(&restorePath).await.unwrap();
+    let Restored = Store::Open(&RestorePath).await.unwrap();
     assert_eq!(
-        restored.artifact("s", &artifact.id).await.unwrap().1,
+        Restored.Artifact("s", &Artifact.Id).await.unwrap().1,
         b"known bytes"
     );
-    assert!(restored.recover().await.unwrap().is_empty());
-    restored.close().await;
-    std::fs::write(backup.join("artifacts").join(&artifact.sha256), "broken").unwrap();
-    let corruptRestore = dir.path().join("corrupt-restore");
+    assert!(Restored.Recover().await.unwrap().is_empty());
+    Restored.Close().await;
+    std::fs::write(Backup.join("artifacts").join(&Artifact.Sha256), "Broken").unwrap();
+    let CorruptRestore = Dir.path().join("corrupt-restore");
     assert_eq!(
-        Store::restore(&backup, &corruptRestore)
+        Store::Restore(&Backup, &CorruptRestore)
             .await
             .unwrap_err()
-            .code,
-        "artifact.corrupt"
+            .Code,
+        "Artifact.Corrupt"
     );
-    assert!(!corruptRestore.exists());
-    std::fs::write(backup.join("armillarium.sqlite3"), "broken database").unwrap();
+    assert!(!CorruptRestore.exists());
+    std::fs::write(Backup.join("armillarium.sqlite3"), "broken database").unwrap();
     assert_eq!(
-        Store::restore(&backup, &corruptRestore)
+        Store::Restore(&Backup, &CorruptRestore)
             .await
             .unwrap_err()
-            .code,
-        "backup.corrupt"
+            .Code,
+        "Backup.Corrupt"
     );
     std::fs::write(
-        dir.path().join("artifacts").join(&artifact.sha256),
+        Dir.path().join("artifacts").join(&Artifact.Sha256),
         "corrupted",
     )
     .unwrap();
     assert_eq!(
-        store.artifact("s", &artifact.id).await.unwrap_err().code,
-        "artifact.corrupt"
+        Store.Artifact("s", &Artifact.Id).await.unwrap_err().Code,
+        "Artifact.Corrupt"
     );
-    std::fs::write(dir.path().join("staging/orphan"), "orphan").unwrap();
-    assert_eq!(store.collectOrphans(Duration::ZERO).await.unwrap(), 1);
-    store.close().await;
-    let pool = sqlx::SqlitePool::connect(&format!(
+    std::fs::write(Dir.path().join("staging/orphan"), "orphan").unwrap();
+    assert_eq!(Store.CollectOrphans(Duration::ZERO).await.unwrap(), 1);
+    Store.Close().await;
+    let Pool = sqlx::SqlitePool::connect(&format!(
         "sqlite:{}",
-        dir.path().join("armillarium.sqlite3").display()
+        Dir.path().join("armillarium.sqlite3").display()
     ))
     .await
     .unwrap();
     sqlx::query("PRAGMA user_version=999")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    match Store::open(dir.path()).await {
-        Err(error) => assert_eq!(error.code, "storage.incompatible"),
+    Pool.close().await;
+    match Store::Open(Dir.path()).await {
+        Err(Error) => assert_eq!(Error.Code, "Storage.Incompatible"),
         Ok(_) => panic!("new schema accepted"),
     }
     let _: Value = json!({});
 }
 
 #[tokio::test]
-async fn processCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() {
-    const ENV: &str = "ARMILLARIUM_CRASH_TEST_DIRECTORY";
-    if let Some(path) = std::env::var_os(ENV) {
-        let path = std::path::PathBuf::from(path);
-        let store = Store::open(&path).await.unwrap();
-        let snapshot = seed(&store).await;
-        store
-            .createSession(
+async fn ProcessCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() {
+    const Env: &str = "ARMILLARIUM_CRASH_TEST_DIRECTORY";
+    if let Some(Path) = std::env::var_os(Env) {
+        let Path = std::path::PathBuf::from(Path);
+        let Store = Store::Open(&Path).await.unwrap();
+        let Snapshot = Seed(&Store).await;
+        Store
+            .CreateSession(
                 "crashed",
                 "a",
-                &snapshot,
-                &ArmillaryStore::SessionTerms::persistent(),
+                &Snapshot,
+                &ArmillaryStore::SessionTerms::Persistent(),
             )
             .await
             .unwrap();
-        let (run, _) = store
-            .acceptRun(
+        let (Run, _) = Store
+            .AcceptRun(
                 "crashed",
                 "lost-response",
                 &RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "write".into(),
-                    attemptOf: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "write".into(),
+                    AttemptOf: None,
+                    Attachments: None,
                 },
             )
             .await
             .unwrap();
-        let journal = store.journal("crashed", &run.id);
-        journal.transition(RunState::Running, None).await.unwrap();
-        journal
-            .beginCall(
+        let Journal = Store.Journal("crashed", &Run.Id);
+        Journal.Transition(RunState::Running, None).await.unwrap();
+        Journal
+            .BeginCall(
                 &ToolCall {
-                    id: "effect".into(),
-                    name: "fixture.write".into(),
-                    arguments: json!({}),
+                    Id: "Effect".into(),
+                    Name: "Fixture.Write".into(),
+                    Arguments: json!({}),
                 },
                 &SideEffect::Reconcile,
-                &ArmillaryCore::ToolAttributePolicy::plain("tool"),
+                &ArmillaryCore::ToolAttributePolicy::Plain("Tool"),
             )
             .await
             .unwrap();
-        std::fs::write(path.join("external-effect"), "exactly once").unwrap();
+        std::fs::write(Path.join("external-effect"), "exactly once").unwrap();
         // Abrupt process termination: no Drop handlers, HTTP response or SSE publication.
         std::process::exit(73);
     }
-    let directory = tempfile::tempdir().unwrap();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
+    let Directory = tempfile::tempdir().unwrap();
+    let Status = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "processCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation",
+            "ProcessCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation",
             "--nocapture",
         ])
-        .env(ENV, directory.path())
+        .env(Env, Directory.path())
         .status()
         .unwrap();
-    assert_eq!(status.code(), Some(73));
-    let store = Store::open(directory.path()).await.unwrap();
-    let recovered = store.recover().await.unwrap();
-    assert_eq!(recovered.len(), 1);
-    let run = &recovered[0];
-    assert_eq!(run.state, RunState::ReconcileRequired);
-    let (same, accepted) = store
-        .acceptRun(
+    assert_eq!(Status.code(), Some(73));
+    let Store = Store::Open(Directory.path()).await.unwrap();
+    let Recovered = Store.Recover().await.unwrap();
+    assert_eq!(Recovered.len(), 1);
+    let Run = &Recovered[0];
+    assert_eq!(Run.State, RunState::ReconcileRequired);
+    let (Same, Accepted) = Store
+        .AcceptRun(
             "crashed",
             "lost-response",
             &RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                workflow: None,
-                input: "write".into(),
-                attemptOf: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Workflow: None,
+                Input: "write".into(),
+                AttemptOf: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    assert!(!accepted);
-    assert_eq!(same.id, run.id);
-    let receipt = store.runEffect(&same.id, "effect").await.unwrap();
-    assert_eq!(receipt.attempts.len(), 1);
-    assert_eq!(receipt.attempts[0].runId, run.id);
-    assert_eq!(receipt.attempts[0].state, EffectAttemptState::Uncertain);
-    assert!(receipt.result.is_none());
-    assert_eq!(receipt, store.runEffect(&run.id, "effect").await.unwrap());
-    let events = store.events("crashed", 0, 128).await.unwrap();
-    for (index, event) in events.iter().enumerate() {
-        assert_eq!(event.sequence, (index + 1).to_string());
+    assert!(!Accepted);
+    assert_eq!(Same.Id, Run.Id);
+    let Receipt = Store.RunEffect(&Same.Id, "Effect").await.unwrap();
+    assert_eq!(Receipt.Attempts.len(), 1);
+    assert_eq!(Receipt.Attempts[0].RunId, Run.Id);
+    assert_eq!(Receipt.Attempts[0].State, EffectAttemptState::Uncertain);
+    assert!(Receipt.Result.is_none());
+    assert_eq!(Receipt, Store.RunEffect(&Run.Id, "Effect").await.unwrap());
+    let Events = Store.Events("crashed", 0, 128).await.unwrap();
+    for (Index, Event) in Events.iter().enumerate() {
+        assert_eq!(Event.Sequence, (Index + 1).to_string());
     }
-    let result = ToolResult {
-        skill: None,
-        callId: "effect".into(),
-        name: "fixture.write".into(),
-        content: json!({"verified":"exactly once"}),
-        isError: false,
-        artifacts: vec![],
-        receipt: None,
+    let Result = ToolResult {
+        Skill: None,
+        CallId: "Effect".into(),
+        Name: "Fixture.Write".into(),
+        Content: json!({"verified":"exactly once"}),
+        IsError: false,
+        Artifacts: vec![],
+        Receipt: None,
     };
     assert_eq!(
-        store
-            .reconcile(&run.id, &result, "")
+        Store
+            .Reconcile(&Run.Id, &Result, "")
             .await
             .unwrap_err()
-            .code,
-        "run.reconcileNote"
+            .Code,
+        "Run.ReconcileNote"
     );
     assert_eq!(
-        store
-            .reconcile(
-                &run.id,
-                &result,
+        Store
+            .Reconcile(
+                &Run.Id,
+                &Result,
                 "Verified external file after process failure"
             )
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::Interrupted
     );
     assert!(
-        store
-            .acceptRun(
+        Store
+            .AcceptRun(
                 "crashed",
                 "implicit-retry",
                 &RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "continue".into(),
-                    attemptOf: None,
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "Continue".into(),
+                    AttemptOf: None,
+                    Attachments: None,
                 }
             )
             .await
             .is_err()
     );
     assert!(
-        store
-            .acceptRun(
+        Store
+            .AcceptRun(
                 "crashed",
                 "explicit-attempt",
                 &RunRequest {
-                    compactionWindow: None,
-                    controls: None,
-                    compaction: None,
-                    skill: None,
-                    workflow: None,
-                    input: "continue".into(),
-                    attemptOf: Some(run.id.clone()),
-                    attachments: None,
+                    CompactionWindow: None,
+                    Controls: None,
+                    Compaction: None,
+                    Skill: None,
+                    Workflow: None,
+                    Input: "Continue".into(),
+                    AttemptOf: Some(Run.Id.clone()),
+                    Attachments: None,
                 }
             )
             .await
@@ -697,7 +697,7 @@ async fn processCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
             .1
     );
     assert_eq!(
-        std::fs::read_to_string(directory.path().join("external-effect")).unwrap(),
+        std::fs::read_to_string(Directory.path().join("external-effect")).unwrap(),
         "exactly once"
     );
 }
@@ -705,7 +705,7 @@ async fn processCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
 struct BatchModel;
 #[async_trait::async_trait]
 impl ArmillaryCore::LanguageModel for BatchModel {
-    async fn generate(
+    async fn Generate(
         &self,
         _: &ArmillaryCore::SessionContext,
         _: &[Message],
@@ -714,133 +714,133 @@ impl ArmillaryCore::LanguageModel for BatchModel {
         _: &dyn EventSink,
     ) -> ArmillaryCore::Result<ArmillaryCore::ModelOutput> {
         Ok(ArmillaryCore::ModelOutput {
-            message: Message {
-                native: None,
-                skill: None,
-                source: None,
-                id: "batch".into(),
-                role: "assistant".into(),
-                blocks: ["slow", "fast"]
-                    .map(|id| ContentBlock {
-                        kind: "toolCall".into(),
-                        text: None,
-                        toolCall: Some(ToolCall {
-                            id: id.into(),
-                            name: "Read".into(),
-                            arguments: json!({}),
+            Message: Message {
+                Native: None,
+                Skill: None,
+                Source: None,
+                Id: "batch".into(),
+                Role: "Assistant".into(),
+                Blocks: ["slow", "fast"]
+                    .map(|Id| ContentBlock {
+                        Kind: "ToolCall".into(),
+                        Text: None,
+                        ToolCall: Some(ToolCall {
+                            Id: Id.into(),
+                            Name: "Read".into(),
+                            Arguments: json!({}),
                         }),
-                        toolResult: None,
-                        artifact: None,
-                        nativeTool: None,
+                        ToolResult: None,
+                        Artifact: None,
+                        NativeTool: None,
                     })
                     .into(),
             },
-            outputTokens: 1,
+            OutputTokens: 1,
         })
     }
 }
 struct DelayedTools;
 #[async_trait::async_trait]
 impl ArmillaryCore::ToolHost for DelayedTools {
-    fn describe(&self) -> Vec<ToolDefinition> {
+    fn Describe(&self) -> Vec<ToolDefinition> {
         vec![]
     }
-    fn validate(&self, _: &ToolCall) -> ArmillaryCore::Result<ToolDefinition> {
-        Ok(serde_json::from_value(json!({"name":"Read","attributes":ArmillaryCore::ToolAttributePolicy::plain("Read"),"description":"Read fixture","inputSchema":{"type":"object"},"outputSchema":{},"sideEffect":"none","implementationDigest":"fixture"})).unwrap())
+    fn Validate(&self, _: &ToolCall) -> ArmillaryCore::Result<ToolDefinition> {
+        Ok(serde_json::from_value(json!({"Name":"Read","Attributes":ArmillaryCore::ToolAttributePolicy::Plain("Read"),"Description":"Read fixture","InputSchema":{"type":"object"},"OutputSchema":{},"SideEffect":"None","ImplementationDigest":"Fixture"})).unwrap())
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
         _: &ArmillaryCore::SessionContext,
-        call: &ToolCall,
+        Call: &ToolCall,
         _: &dyn EventSink,
     ) -> ArmillaryCore::Result<ToolResult> {
-        if call.id == "slow" {
+        if Call.Id == "slow" {
             std::future::pending::<()>().await;
         }
         Ok(ToolResult {
-            skill: None,
-            callId: call.id.clone(),
-            name: call.name.clone(),
-            content: json!({"text":"fast-result"}),
-            isError: false,
-            artifacts: vec![],
-            receipt: None,
+            Skill: None,
+            CallId: Call.Id.clone(),
+            Name: Call.Name.clone(),
+            Content: json!({"Text":"fast-result"}),
+            IsError: false,
+            Artifacts: vec![],
+            Receipt: None,
         })
     }
 }
 #[tokio::test]
-async fn runtimeSavesFastResultWhileSiblingIsPendingAndRecoveryKeepsOrder() {
+async fn RuntimeSavesFastResultWhileSiblingIsPendingAndRecoveryKeepsOrder() {
     use ArmillaryCore::{Control, Runtime, SessionContext};
     use std::sync::Arc;
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let mut snapshot = seed(&store).await;
-    snapshot.toolDefinitions = vec![
-        ArmillaryCore::ToolHost::validate(
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let mut Snapshot = Seed(&Store).await;
+    Snapshot.ToolDefinitions = vec![
+        ArmillaryCore::ToolHost::Validate(
             &DelayedTools,
             &ToolCall {
-                id: "pin".into(),
-                name: "Read".into(),
-                arguments: json!({}),
+                Id: "pin".into(),
+                Name: "Read".into(),
+                Arguments: json!({}),
             },
         )
         .unwrap(),
     ];
-    store
-        .createSession(
+    Store
+        .CreateSession(
             "s",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "s",
             "batch",
             &RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                workflow: None,
-                input: "batch".into(),
-                attemptOf: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Workflow: None,
+                Input: "batch".into(),
+                AttemptOf: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    let journal = store.journal("s", &run.id);
-    let context = SessionContext {
-        worktreeId: None,
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
-        sessionId: "s".into(),
-        runId: run.id.clone(),
-        workspaceId: "a".into(),
-        snapshot,
-        control: Arc::new(Control::default()),
+    let Journal = Store.Journal("s", &Run.Id);
+    let Context = SessionContext {
+        WorktreeId: None,
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
+        SessionId: "s".into(),
+        RunId: Run.Id.clone(),
+        WorkspaceId: "a".into(),
+        Snapshot,
+        Control: Arc::new(Control::default()),
     };
-    let task = tokio::spawn(async move {
+    let Task = tokio::spawn(async move {
         Runtime {
-            model: Arc::new(BatchModel),
-            tools: Arc::new(DelayedTools),
-            hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
+            Model: Arc::new(BatchModel),
+            Tools: Arc::new(DelayedTools),
+            Hooks: std::sync::Arc::new(ArmillaryCore::Hooks::NoHooks),
         }
-        .run(context, journal)
+        .Run(Context, Journal)
         .await
     });
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
-            if store
-                .events("s", 0, 256)
+            if Store
+                .Events("s", 0, 256)
                 .await
                 .unwrap()
                 .iter()
-                .any(|event| event.r#type == "tool.result" && event.payload["callId"] == "fast")
+                .any(|Event| Event.Type == "Tool.Result" && Event.Payload["CallId"] == "fast")
             {
                 break;
             }
@@ -849,162 +849,162 @@ async fn runtimeSavesFastResultWhileSiblingIsPendingAndRecoveryKeepsOrder() {
     })
     .await
     .unwrap();
-    assert!(!task.is_finished());
+    assert!(!Task.is_finished());
     assert!(
-        store
-            .journal("s", &run.id)
-            .messages()
+        Store
+            .Journal("s", &Run.Id)
+            .Messages()
             .await
             .unwrap()
             .iter()
-            .all(|message| message.role != "tool")
+            .all(|Message| Message.Role != "Tool")
     );
-    task.abort();
-    let _ = task.await;
-    store.recover().await.unwrap();
-    let messages = store.journal("s", &run.id).messages().await.unwrap();
-    let results: Vec<_> = messages
+    Task.abort();
+    let _ = Task.await;
+    Store.Recover().await.unwrap();
+    let Messages = Store.Journal("s", &Run.Id).Messages().await.unwrap();
+    let Results: Vec<_> = Messages
         .iter()
-        .flat_map(|message| &message.blocks)
-        .filter_map(|block| block.toolResult.as_ref())
+        .flat_map(|Message| &Message.Blocks)
+        .filter_map(|Block| Block.ToolResult.as_ref())
         .collect();
-    assert_eq!(results.len(), 2);
-    assert_eq!(results[0].callId, "slow");
-    assert!(results[0].isError);
-    assert_eq!(results[1].callId, "fast");
-    assert_eq!(results[1].content, json!({"text":"fast-result"}));
+    assert_eq!(Results.len(), 2);
+    assert_eq!(Results[0].CallId, "slow");
+    assert!(Results[0].IsError);
+    assert_eq!(Results[1].CallId, "fast");
+    assert_eq!(Results[1].Content, json!({"Text":"fast-result"}));
 }
 
 #[tokio::test]
-async fn contextObservationSurvivesReopenAndIsSessionScoped() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let config = seed(&store).await;
-    for session in ["metered", "untouched"] {
-        store
-            .createSession(
-                session,
+async fn ContextObservationSurvivesReopenAndIsSessionScoped() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Config = Seed(&Store).await;
+    for Session in ["metered", "untouched"] {
+        Store
+            .CreateSession(
+                Session,
                 "a",
-                &config,
-                &ArmillaryStore::SessionTerms::persistent(),
+                &Config,
+                &ArmillaryStore::SessionTerms::Persistent(),
             )
             .await
             .unwrap();
     }
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "metered",
             "m",
             &RunRequest {
-                compactionWindow: None,
-                controls: None,
-                compaction: None,
-                skill: None,
-                workflow: None,
-                input: "中文".into(),
-                attemptOf: None,
-                attachments: None,
+                CompactionWindow: None,
+                Controls: None,
+                Compaction: None,
+                Skill: None,
+                Workflow: None,
+                Input: "中文".into(),
+                AttemptOf: None,
+                Attachments: None,
             },
         )
         .await
         .unwrap();
-    let before = store.snapshot("metered").await.unwrap();
-    let measurement =
-        ArmillaryCore::Context::measurement(&config.binding, "vllmRender", 123, Some(1000), 40)
+    let Before = Store.Snapshot("metered").await.unwrap();
+    let Measurement =
+        ArmillaryCore::Context::Measurement(&Config.Binding, "VllmRender", 123, Some(1000), 40)
             .unwrap();
-    let composition = json!({"requestId": measurement.requestId, "systemBytes": 3,
-        "messageBytes": 6, "toolExchangeBytes": 9, "toolDefinitionBytes": 12});
-    let journal = store.journal("metered", &run.id);
-    journal
-        .emit(
-            ArmillaryCore::Context::INPUT_COMPOSITION_EVENT,
-            composition.clone(),
+    let Composition = json!({"RequestId": Measurement.RequestId, "SystemBytes": 3,
+        "MessageBytes": 6, "ToolExchangeBytes": 9, "ToolDefinitionBytes": 12});
+    let Journal = Store.Journal("metered", &Run.Id);
+    Journal
+        .Emit(
+            ArmillaryCore::Context::InputCompositionEvent,
+            Composition.clone(),
         )
         .await
         .unwrap();
-    journal
-        .emit("extension.context.measured", json!(measurement))
+    Journal
+        .Emit("Extension.Context.Measured", json!(Measurement))
         .await
         .unwrap();
     assert!(
-        store
-            .snapshot("untouched")
+        Store
+            .Snapshot("untouched")
             .await
             .unwrap()
-            .get("contextMeasurement")
+            .get("ContextMeasurement")
             .is_none()
     );
-    drop(store);
-    let store = Store::open(dir.path()).await.unwrap();
-    let after = store.snapshot("metered").await.unwrap();
-    assert_eq!(after["messages"], before["messages"]);
-    assert_eq!(after["contextMeasurement"], json!(measurement));
-    assert_eq!(after["contextInputComposition"], composition);
+    drop(Store);
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let After = Store.Snapshot("metered").await.unwrap();
+    assert_eq!(After["Messages"], Before["Messages"]);
+    assert_eq!(After["ContextMeasurement"], json!(Measurement));
+    assert_eq!(After["ContextInputComposition"], Composition);
     assert_eq!(
-        after["cursor"].as_str().unwrap().parse::<u64>().unwrap(),
-        before["cursor"].as_str().unwrap().parse::<u64>().unwrap() + 2
+        After["Cursor"].as_str().unwrap().parse::<u64>().unwrap(),
+        Before["Cursor"].as_str().unwrap().parse::<u64>().unwrap() + 2
     );
-    let other =
-        ArmillaryCore::Context::measurement(&config.binding, "vllmRender", 50, None, 10).unwrap();
-    store
-        .journal("metered", &run.id)
-        .emit("extension.context.measured", json!(other))
+    let Other =
+        ArmillaryCore::Context::Measurement(&Config.Binding, "VllmRender", 50, None, 10).unwrap();
+    Store
+        .Journal("metered", &Run.Id)
+        .Emit("Extension.Context.Measured", json!(Other))
         .await
         .unwrap();
-    let latest = store.snapshot("metered").await.unwrap();
-    assert_eq!(latest["contextMeasurement"], json!(other));
-    assert!(latest.get("contextInputComposition").is_none());
+    let Latest = Store.Snapshot("metered").await.unwrap();
+    assert_eq!(Latest["ContextMeasurement"], json!(Other));
+    assert!(Latest.get("ContextInputComposition").is_none());
 }
 
-fn input(text: &str) -> RunRequest {
+fn Input(Text: &str) -> RunRequest {
     RunRequest {
-        compactionWindow: None,
-        controls: None,
-        compaction: None,
-        skill: None,
-        workflow: None,
-        input: text.into(),
-        attemptOf: None,
-        attachments: None,
+        CompactionWindow: None,
+        Controls: None,
+        Compaction: None,
+        Skill: None,
+        Workflow: None,
+        Input: Text.into(),
+        AttemptOf: None,
+        Attachments: None,
     }
 }
-async fn connect(dir: &std::path::Path) -> sqlx::SqlitePool {
+async fn Connect(Dir: &std::path::Path) -> sqlx::SqlitePool {
     sqlx::SqlitePool::connect_with(
-        sqlx::sqlite::SqliteConnectOptions::new().filename(dir.join("armillarium.sqlite3")),
+        sqlx::sqlite::SqliteConnectOptions::new().filename(Dir.join("armillarium.sqlite3")),
     )
     .await
     .unwrap()
 }
 
 #[tokio::test]
-async fn finishedRunRejectsLateTransitionsAndAnExpiredApprovalIsACancellation() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    store
-        .createSession(
+async fn FinishedRunRejectsLateTransitionsAndAnExpiredApprovalIsACancellation() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    Store
+        .CreateSession(
             "s",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store.acceptRun("s", "k", &input("ask")).await.unwrap();
-    let journal = store.journal("s", &run.id);
-    journal.transition(RunState::Running, None).await.unwrap();
-    let waiting = tokio::spawn({
-        let journal = journal.clone();
+    let (Run, _) = Store.AcceptRun("s", "k", &Input("Ask")).await.unwrap();
+    let Journal = Store.Journal("s", &Run.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
+    let Waiting = tokio::spawn({
+        let Journal = Journal.clone();
         async move {
-            journal
-                .approval(
+            Journal
+                .Approval(
                     &ToolCall {
-                        id: "call".into(),
-                        name: "fixture.write".into(),
-                        arguments: json!({}),
+                        Id: "Call".into(),
+                        Name: "Fixture.Write".into(),
+                        Arguments: json!({}),
                     },
                     None,
-                    &ArmillaryCore::ToolAttributePolicy::plain("tool"),
+                    &ArmillaryCore::ToolAttributePolicy::Plain("Tool"),
                     None,
                     &tokio_util::sync::CancellationToken::new(),
                 )
@@ -1012,144 +1012,144 @@ async fn finishedRunRejectsLateTransitionsAndAnExpiredApprovalIsACancellation() 
         }
     });
     tokio::time::timeout(Duration::from_secs(3), async {
-        while store.run(&run.id).await.unwrap().state != RunState::AwaitingPermission {
+        while Store.Run(&Run.Id).await.unwrap().State != RunState::AwaitingPermission {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
     .await
     .unwrap();
     // Another owner finishes the Run while its approval is still undecided.
-    store
-        .journal("s", &run.id)
-        .transition(RunState::Cancelled, None)
+    Store
+        .Journal("s", &Run.Id)
+        .Transition(RunState::Cancelled, None)
         .await
         .unwrap();
-    let outcome = tokio::time::timeout(Duration::from_secs(3), waiting)
+    let Outcome = tokio::time::timeout(Duration::from_secs(3), Waiting)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(outcome.unwrap_err().code, "run.cancelled");
-    assert_eq!(store.run(&run.id).await.unwrap().state, RunState::Cancelled);
-    for late in [
+    assert_eq!(Outcome.unwrap_err().Code, "Run.Cancelled");
+    assert_eq!(Store.Run(&Run.Id).await.unwrap().State, RunState::Cancelled);
+    for Late in [
         RunState::Running,
         RunState::Completed,
         RunState::Interrupted,
         RunState::Queued,
     ] {
         assert_eq!(
-            journal.transition(late, None).await.unwrap_err().code,
-            "run.invalidTransition"
+            Journal.Transition(Late, None).await.unwrap_err().Code,
+            "Run.InvalidTransition"
         );
     }
-    assert_eq!(store.run(&run.id).await.unwrap().state, RunState::Cancelled);
-    let states: Vec<_> = store
-        .events("s", 0, 256)
+    assert_eq!(Store.Run(&Run.Id).await.unwrap().State, RunState::Cancelled);
+    let States: Vec<_> = Store
+        .Events("s", 0, 256)
         .await
         .unwrap()
         .into_iter()
-        .filter(|event| event.r#type == "run.state")
-        .map(|event| event.payload["state"].clone())
+        .filter(|Event| Event.Type == "Run.State")
+        .map(|Event| Event.Payload["State"].clone())
         .collect();
     assert_eq!(
-        states,
+        States,
         [
-            json!("running"),
-            json!("awaitingPermission"),
-            json!("cancelled")
+            json!("Running"),
+            json!("AwaitingPermission"),
+            json!("Cancelled")
         ]
     );
 }
 
 #[tokio::test]
-async fn concurrentOpenersApplyASchemaStepOnce() {
+async fn ConcurrentOpenersApplyASchemaStepOnce() {
     use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
-    let dir = tempfile::tempdir().unwrap();
+    let Dir = tempfile::tempdir().unwrap();
     // Both openers start against the same empty WAL database.
-    let options = SqliteConnectOptions::new()
-        .filename(dir.path().join("armillarium.sqlite3"))
+    let Options = SqliteConnectOptions::new()
+        .filename(Dir.path().join("armillarium.sqlite3"))
         .create_if_missing(true);
-    let mut empty = SqliteConnection::connect_with(&options).await.unwrap();
-    let mode: String = sqlx::query_scalar("PRAGMA journal_mode=WAL")
-        .fetch_one(&mut empty)
+    let mut Empty = SqliteConnection::connect_with(&Options).await.unwrap();
+    let Mode: String = sqlx::query_scalar("PRAGMA journal_mode=WAL")
+        .fetch_one(&mut Empty)
         .await
         .unwrap();
-    assert_eq!(mode, "wal");
-    empty.close().await.unwrap();
-    let (first, second) = tokio::join!(Store::open(dir.path()), Store::open(dir.path()));
-    let (first, second) = (first.unwrap(), second.unwrap());
-    first.close().await;
-    second.close().await;
-    let pool = connect(dir.path()).await;
-    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-        .fetch_one(&pool)
+    assert_eq!(Mode, "wal");
+    Empty.close().await.unwrap();
+    let (First, Second) = tokio::join!(Store::Open(Dir.path()), Store::Open(Dir.path()));
+    let (First, Second) = (First.unwrap(), Second.unwrap());
+    First.Close().await;
+    Second.Close().await;
+    let Pool = Connect(Dir.path()).await;
+    let Version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&Pool)
         .await
         .unwrap();
-    assert_eq!(version, ArmillaryStore::SCHEMA_VERSION as i64);
-    pool.close().await;
+    assert_eq!(Version, ArmillaryStore::SchemaVersion as i64);
+    Pool.close().await;
 }
 
 #[tokio::test]
-async fn databaseOutsideTheKnownSchemaRangeIsRefused() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path()).unwrap();
+async fn DatabaseOutsideTheKnownSchemaRangeIsRefused() {
+    let Dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(Dir.path()).unwrap();
     // Tables without a schema version predate the baseline.
-    let pool = sqlx::SqlitePool::connect_with(
+    let Pool = sqlx::SqlitePool::connect_with(
         sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(dir.path().join("armillarium.sqlite3"))
+            .filename(Dir.path().join("armillarium.sqlite3"))
             .create_if_missing(true),
     )
     .await
     .unwrap();
     sqlx::raw_sql("CREATE TABLE Sessions(Id TEXT PRIMARY KEY)")
-        .execute(&pool)
+        .execute(&Pool)
         .await
         .unwrap();
-    pool.close().await;
-    let fault = Store::open(dir.path()).await.err().unwrap();
-    assert_eq!(fault.code, "storage.incompatible");
-    let pool = connect(dir.path()).await;
-    let tables: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table'")
-        .fetch_one(&pool)
+    Pool.close().await;
+    let Fault = Store::Open(Dir.path()).await.err().unwrap();
+    assert_eq!(Fault.Code, "Storage.Incompatible");
+    let Pool = Connect(Dir.path()).await;
+    let Tables: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table'")
+        .fetch_one(&Pool)
         .await
         .unwrap();
-    assert_eq!(tables, 1);
+    assert_eq!(Tables, 1);
     sqlx::raw_sql(&format!(
         "PRAGMA user_version={}",
-        ArmillaryStore::SCHEMA_VERSION + 1
+        ArmillaryStore::SchemaVersion + 1
     ))
-    .execute(&pool)
+    .execute(&Pool)
     .await
     .unwrap();
-    pool.close().await;
+    Pool.close().await;
     assert_eq!(
-        Store::open(dir.path()).await.err().unwrap().code,
-        "storage.incompatible"
+        Store::Open(Dir.path()).await.err().unwrap().Code,
+        "Storage.Incompatible"
     );
 }
 
 #[tokio::test]
-async fn scopedLookupsUseIndexesAndCancellationFindsOwnedProviderWork() {
+async fn ScopedLookupsUseIndexesAndCancellationFindsOwnedProviderWork() {
     use sqlx::Row;
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    store
-        .createSession(
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    Store
+        .CreateSession(
             "s",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store.acceptRun("s", "k", &input("ask")).await.unwrap();
-    store
-        .journal("s", &run.id)
-        .transition(RunState::Interrupted, None)
+    let (Run, _) = Store.AcceptRun("s", "k", &Input("Ask")).await.unwrap();
+    Store
+        .Journal("s", &Run.Id)
+        .Transition(RunState::Interrupted, None)
         .await
         .unwrap();
-    let pool = connect(dir.path()).await;
-    for (query, index) in [
+    let Pool = Connect(Dir.path()).await;
+    for (Query, Index) in [
         (
             "SELECT Body FROM Messages WHERE SessionId='s' AND Ordinal>0 ORDER BY Ordinal",
             "MessageSession",
@@ -1163,381 +1163,381 @@ async fn scopedLookupsUseIndexesAndCancellationFindsOwnedProviderWork() {
             "EventSessionKind",
         ),
         (
-            "SELECT 1 FROM Runs WHERE EXISTS(SELECT 1 FROM GatewayCalls c JOIN GatewayAttempts a ON a.CallId=c.Id WHERE c.OwnerRun=Runs.Id AND a.State IN ('dispatched','streaming','uncertain'))",
+            "SELECT 1 FROM Runs WHERE EXISTS(SELECT 1 FROM GatewayCalls c JOIN GatewayAttempts a ON a.CallId=c.Id WHERE c.OwnerRun=Runs.Id AND a.State IN ('Dispatched','Streaming','Uncertain'))",
             "GatewayCallOwnerRun",
         ),
     ] {
-        let plan: Vec<String> = sqlx::query(&format!("EXPLAIN QUERY PLAN {query}"))
-            .fetch_all(&pool)
+        let Plan: Vec<String> = sqlx::query(&format!("EXPLAIN QUERY PLAN {Query}"))
+            .fetch_all(&Pool)
             .await
             .unwrap()
             .iter()
-            .map(|row| row.get("detail"))
+            .map(|Row| Row.get("Detail"))
             .collect();
         assert!(
-            plan.iter().any(|step| step.contains(index)),
-            "{query}: {plan:?}"
+            Plan.iter().any(|Step| Step.contains(Index)),
+            "{Query}: {Plan:?}"
         );
     }
-    let intents = || async {
+    let Intents = || async {
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM RunCancelIntents WHERE RunId=?")
-            .bind(&run.id)
-            .fetch_one(&pool)
+            .bind(&Run.Id)
+            .fetch_one(&Pool)
             .await
             .unwrap()
     };
     // An Agent's provider call names the same Run but is not owned by it.
-    for (call, owner) in [
-        ("foreign", json!({"kind":"agent","runId":run.id})),
+    for (Call, Owner) in [
+        ("foreign", json!({"Kind":"Agent","RunId":Run.Id})),
         (
             "owned",
-            json!({"kind":"run","sessionId":"s","runId":run.id}),
+            json!({"Kind":"Run","SessionId":"s","RunId":Run.Id}),
         ),
     ] {
         sqlx::query(
             "INSERT INTO GatewayCalls(Id,Request,Body,Consumer,CreatedMs) VALUES(?,'{}',?,'c',1)",
         )
-        .bind(call)
-        .bind(json!({"spec":{"intent":{"owner":owner}}}).to_string())
-        .execute(&pool)
+        .bind(Call)
+        .bind(json!({"Spec":{"intent":{"Owner":Owner}}}).to_string())
+        .execute(&Pool)
         .await
         .unwrap();
     }
-    let owners: Vec<(String, Option<String>)> =
+    let Owners: Vec<(String, Option<String>)> =
         sqlx::query_as("SELECT Id,OwnerRun FROM GatewayCalls ORDER BY Id")
-            .fetch_all(&pool)
+            .fetch_all(&Pool)
             .await
             .unwrap();
     assert_eq!(
-        owners,
+        Owners,
         [
             ("foreign".into(), None),
-            ("owned".into(), Some(run.id.clone()))
+            ("owned".into(), Some(Run.Id.clone()))
         ]
     );
-    let dispatch = |call: &'static str| {
-        sqlx::query("INSERT INTO GatewayAttempts(Id,CallId,Number,State,InstanceId,Consumer,CreatedMs,Admission,Body) VALUES(?,?,1,'dispatched','i','c',1,'{}','{}')")
-            .bind(format!("attempt-{call}"))
-            .bind(call)
-            .execute(&pool)
+    let Dispatch = |Call: &'static str| {
+        sqlx::query("INSERT INTO GatewayAttempts(Id,CallId,Number,State,InstanceId,Consumer,CreatedMs,Admission,Body) VALUES(?,?,1,'Dispatched','i','c',1,'{}','{}')")
+            .bind(format!("attempt-{Call}"))
+            .bind(Call)
+            .execute(&Pool)
     };
-    dispatch("foreign").await.unwrap();
-    store.requestRunCancel(&run.id).await.unwrap();
-    assert_eq!(intents().await, 0);
-    dispatch("owned").await.unwrap();
-    store.requestRunCancel(&run.id).await.unwrap();
-    assert_eq!(intents().await, 1);
-    pool.close().await;
+    Dispatch("foreign").await.unwrap();
+    Store.RequestRunCancel(&Run.Id).await.unwrap();
+    assert_eq!(Intents().await, 0);
+    Dispatch("owned").await.unwrap();
+    Store.RequestRunCancel(&Run.Id).await.unwrap();
+    assert_eq!(Intents().await, 1);
+    Pool.close().await;
 }
 
 #[tokio::test]
-async fn reconciliationChecksArtifactOwnershipWithoutReadingContent() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    store
-        .createSession(
+async fn ReconciliationChecksArtifactOwnershipWithoutReadingContent() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    Store
+        .CreateSession(
             "s",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    store
-        .createSession(
+    Store
+        .CreateSession(
             "other",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
     assert_eq!(
-        store
-            .publishArtifact("absent", b"evidence", "text/plain", json!({}))
+        Store
+            .PublishArtifact("absent", b"evidence", "text/plain", json!({}))
             .await
             .unwrap_err()
-            .code,
-        "session.notFound"
+            .Code,
+        "Session.NotFound"
     );
     assert_eq!(
-        std::fs::read_dir(dir.path().join("artifacts"))
+        std::fs::read_dir(Dir.path().join("artifacts"))
             .unwrap()
             .count()
-            + std::fs::read_dir(dir.path().join("staging"))
+            + std::fs::read_dir(Dir.path().join("staging"))
                 .unwrap()
                 .count(),
         0
     );
-    let (run, _) = store.acceptRun("s", "k", &input("write")).await.unwrap();
-    let journal = store.journal("s", &run.id);
-    journal.transition(RunState::Running, None).await.unwrap();
-    let call = ToolCall {
-        id: "effect".into(),
-        name: "fixture.write".into(),
-        arguments: json!({}),
+    let (Run, _) = Store.AcceptRun("s", "k", &Input("write")).await.unwrap();
+    let Journal = Store.Journal("s", &Run.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
+    let Call = ToolCall {
+        Id: "Effect".into(),
+        Name: "Fixture.Write".into(),
+        Arguments: json!({}),
     };
-    journal
-        .beginCall(
-            &call,
+    Journal
+        .BeginCall(
+            &Call,
             &SideEffect::Reconcile,
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
         )
         .await
         .unwrap();
-    journal
-        .transition(RunState::Interrupted, None)
+    Journal
+        .Transition(RunState::Interrupted, None)
         .await
         .unwrap();
     assert_eq!(
-        store.run(&run.id).await.unwrap().state,
+        Store.Run(&Run.Id).await.unwrap().State,
         RunState::ReconcileRequired
     );
-    let foreign = store
-        .publishArtifact("other", b"foreign", "text/plain", json!({}))
+    let Foreign = Store
+        .PublishArtifact("other", b"foreign", "text/plain", json!({}))
         .await
         .unwrap();
-    let owned = store
-        .publishArtifact("s", b"evidence", "text/plain", json!({}))
+    let Owned = Store
+        .PublishArtifact("s", b"evidence", "text/plain", json!({}))
         .await
         .unwrap();
-    assert_eq!(store.artifact("s", &owned.id).await.unwrap().1, b"evidence");
+    assert_eq!(Store.Artifact("s", &Owned.Id).await.unwrap().1, b"evidence");
     {
         use tokio::io::AsyncReadExt;
-        let (reference, mut file) = store.openArtifact("s", &owned.id).await.unwrap();
-        assert_eq!(reference, owned);
-        let mut content = Vec::new();
-        file.read_to_end(&mut content).await.unwrap();
-        assert_eq!(content, b"evidence");
+        let (Reference, mut File) = Store.OpenArtifact("s", &Owned.Id).await.unwrap();
+        assert_eq!(Reference, Owned);
+        let mut Content = Vec::new();
+        File.read_to_end(&mut Content).await.unwrap();
+        assert_eq!(Content, b"evidence");
     }
-    let openFault = |id: &str| {
-        let (store, id) = (store.clone(), id.to_owned());
+    let OpenFault = |Id: &str| {
+        let (Store, Id) = (Store.clone(), Id.to_owned());
         async move {
-            store
-                .openArtifact("s", &id)
+            Store
+                .OpenArtifact("s", &Id)
                 .await
                 .err()
-                .map(|error| error.code)
+                .map(|Error| Error.Code)
         }
     };
     assert_eq!(
-        openFault(&foreign.id).await.as_deref(),
-        Some("artifact.notFound")
+        OpenFault(&Foreign.Id).await.as_deref(),
+        Some("Artifact.NotFound")
     );
-    let result = |artifact: &ArtifactRef| ToolResult {
-        skill: None,
-        callId: "effect".into(),
-        name: "fixture.write".into(),
-        content: json!({"verified":true}),
-        isError: false,
-        artifacts: vec![artifact.clone()],
-        receipt: None,
+    let Result = |Artifact: &ArtifactRef| ToolResult {
+        Skill: None,
+        CallId: "Effect".into(),
+        Name: "Fixture.Write".into(),
+        Content: json!({"verified":true}),
+        IsError: false,
+        Artifacts: vec![Artifact.clone()],
+        Receipt: None,
     };
     assert_eq!(
-        store
-            .reconcile(&run.id, &result(&foreign), "checked")
+        Store
+            .Reconcile(&Run.Id, &Result(&Foreign), "checked")
             .await
             .unwrap_err()
-            .code,
-        "artifact.notFound"
+            .Code,
+        "Artifact.NotFound"
     );
-    let content = dir.path().join("artifacts").join(&owned.sha256);
-    std::fs::remove_file(&content).unwrap();
+    let Content = Dir.path().join("artifacts").join(&Owned.Sha256);
+    std::fs::remove_file(&Content).unwrap();
     assert_eq!(
-        store
-            .reconcile(&run.id, &result(&owned), "checked")
+        Store
+            .Reconcile(&Run.Id, &Result(&Owned), "checked")
             .await
             .unwrap_err()
-            .code,
-        "artifact.missing"
+            .Code,
+        "Artifact.Missing"
     );
     assert_eq!(
-        openFault(&owned.id).await.as_deref(),
-        Some("artifact.missing")
+        OpenFault(&Owned.Id).await.as_deref(),
+        Some("Artifact.Missing")
     );
-    std::fs::write(&content, b"short").unwrap();
+    std::fs::write(&Content, b"short").unwrap();
     assert_eq!(
-        openFault(&owned.id).await.as_deref(),
-        Some("artifact.corrupt")
+        OpenFault(&Owned.Id).await.as_deref(),
+        Some("Artifact.Corrupt")
     );
     assert_eq!(
-        store
-            .reconcile(&run.id, &result(&owned), "checked")
+        Store
+            .Reconcile(&Run.Id, &Result(&Owned), "checked")
             .await
             .unwrap_err()
-            .code,
-        "artifact.corrupt"
+            .Code,
+        "Artifact.Corrupt"
     );
     // Reconciliation checks the record and the stored size, never the content.
-    std::fs::write(&content, b"EVIDENCE").unwrap();
-    assert_eq!(openFault(&owned.id).await, None);
+    std::fs::write(&Content, b"EVIDENCE").unwrap();
+    assert_eq!(OpenFault(&Owned.Id).await, None);
     assert_eq!(
-        store
-            .reconcile(&run.id, &result(&owned), "checked")
+        Store
+            .Reconcile(&Run.Id, &Result(&Owned), "checked")
             .await
             .unwrap()
-            .state,
+            .State,
         RunState::Interrupted
     );
     assert_eq!(
-        store.artifact("s", &owned.id).await.unwrap_err().code,
-        "artifact.corrupt"
+        Store.Artifact("s", &Owned.Id).await.unwrap_err().Code,
+        "Artifact.Corrupt"
     );
 }
 
 #[tokio::test]
-async fn subscriptionsReportCommittedChangesOfTheirTopicAndLeaveNoEntryBehind() {
+async fn SubscriptionsReportCommittedChangesOfTheirTopicAndLeaveNoEntryBehind() {
     use ArmillaryStore::Topic;
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    store
-        .createSession(
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    Store
+        .CreateSession(
             "s",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    store
-        .createSession(
+    Store
+        .CreateSession(
             "other",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
     assert_eq!(
-        store
-            .subscribe(Topic::Session("absent".into()))
+        Store
+            .Subscribe(Topic::Session("absent".into()))
             .await
             .err()
             .unwrap()
-            .code,
-        "session.notFound"
+            .Code,
+        "Session.NotFound"
     );
-    assert_eq!(store.subscribedTopics(), 0);
-    let mut session = store.subscribe(Topic::Session("s".into())).await.unwrap();
-    let mut second = store.subscribe(Topic::Session("s".into())).await.unwrap();
-    let mut approvals = store.subscribe(Topic::Approvals).await.unwrap();
-    assert_eq!(store.subscribedTopics(), 2);
-    let mut runs = store.subscribe(Topic::Runs).await.unwrap();
-    let mut inputs = store.subscribe(Topic::SessionInputs).await.unwrap();
-    let quiet = Duration::from_millis(150);
+    assert_eq!(Store.SubscribedTopics(), 0);
+    let mut Session = Store.Subscribe(Topic::Session("s".into())).await.unwrap();
+    let mut Second = Store.Subscribe(Topic::Session("s".into())).await.unwrap();
+    let mut Approvals = Store.Subscribe(Topic::Approvals).await.unwrap();
+    assert_eq!(Store.SubscribedTopics(), 2);
+    let mut Runs = Store.Subscribe(Topic::Runs).await.unwrap();
+    let mut Inputs = Store.Subscribe(Topic::SessionInputs).await.unwrap();
+    let Quiet = Duration::from_millis(150);
 
     // Another Session's change is not this topic's change.
-    store
-        .setSessionState("other", SessionState::Pausing)
+    Store
+        .SetSessionState("other", SessionState::Pausing)
         .await
         .unwrap();
     assert!(
-        tokio::time::timeout(quiet, session.changed())
+        tokio::time::timeout(Quiet, Session.Changed())
             .await
             .is_err()
     );
 
     // A queued Run cannot await permission: the approval row is written and
     // then rolled back with its transaction, so nothing is reported.
-    let (run, _) = store.acceptRun("s", "k", &input("ask")).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(3), session.changed())
+    let (Run, _) = Store.AcceptRun("s", "k", &Input("Ask")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), Session.Changed())
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(3), runs.changed())
+    tokio::time::timeout(Duration::from_secs(3), Runs.Changed())
         .await
         .unwrap();
-    assert!(tokio::time::timeout(quiet, inputs.changed()).await.is_err());
-    store
-        .enqueueInput(
+    assert!(tokio::time::timeout(Quiet, Inputs.Changed()).await.is_err());
+    Store
+        .EnqueueInput(
             "s",
-            "queued",
-            &serde_json::from_value(json!({"input":"later","priority":"next"})).unwrap(),
+            "Queued",
+            &serde_json::from_value(json!({"Input":"Later","Priority":"Next"})).unwrap(),
         )
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(3), inputs.changed())
+    tokio::time::timeout(Duration::from_secs(3), Inputs.Changed())
         .await
         .unwrap();
-    assert!(tokio::time::timeout(quiet, runs.changed()).await.is_err());
-    tokio::time::timeout(Duration::from_secs(3), session.changed())
+    assert!(tokio::time::timeout(Quiet, Runs.Changed()).await.is_err());
+    tokio::time::timeout(Duration::from_secs(3), Session.Changed())
         .await
         .unwrap();
-    drop((runs, inputs));
-    let call = ToolCall {
-        id: "call".into(),
-        name: "fixture.write".into(),
-        arguments: json!({}),
+    drop((Runs, Inputs));
+    let Call = ToolCall {
+        Id: "Call".into(),
+        Name: "Fixture.Write".into(),
+        Arguments: json!({}),
     };
     assert_eq!(
-        store
-            .journal("s", &run.id)
-            .approval(
-                &call,
+        Store
+            .Journal("s", &Run.Id)
+            .Approval(
+                &Call,
                 None,
-                &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+                &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
                 None,
                 &tokio_util::sync::CancellationToken::new()
             )
             .await
             .unwrap_err()
-            .code,
-        "run.invalidTransition"
+            .Code,
+        "Run.InvalidTransition"
     );
     assert!(
-        tokio::time::timeout(quiet, approvals.changed())
+        tokio::time::timeout(Quiet, Approvals.Changed())
             .await
             .is_err()
     );
     assert!(
-        tokio::time::timeout(quiet, session.changed())
+        tokio::time::timeout(Quiet, Session.Changed())
             .await
             .is_err()
     );
 
     // Changes committed before the wait are not missed, and several of them
     // complete one wait.
-    let journal = store.journal("s", &run.id);
-    journal.emit("extension.one", json!({})).await.unwrap();
-    journal.emit("extension.two", json!({})).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(3), session.changed())
+    let Journal = Store.Journal("s", &Run.Id);
+    Journal.Emit("Extension.One", json!({})).await.unwrap();
+    Journal.Emit("Extension.Two", json!({})).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), Session.Changed())
         .await
         .unwrap();
     assert!(
-        tokio::time::timeout(quiet, session.changed())
+        tokio::time::timeout(Quiet, Session.Changed())
             .await
             .is_err()
     );
-    tokio::time::timeout(Duration::from_secs(3), second.changed())
+    tokio::time::timeout(Duration::from_secs(3), Second.Changed())
         .await
         .unwrap();
 
     // Pause is a change of the Session record.
-    store
-        .setSessionState("s", SessionState::Pausing)
+    Store
+        .SetSessionState("s", SessionState::Pausing)
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(3), session.changed())
+    tokio::time::timeout(Duration::from_secs(3), Session.Changed())
         .await
         .unwrap();
 
-    drop(session);
-    assert_eq!(store.subscribedTopics(), 2);
-    drop(second);
-    assert_eq!(store.subscribedTopics(), 1);
-    drop(approvals);
-    assert_eq!(store.subscribedTopics(), 0);
+    drop(Session);
+    assert_eq!(Store.SubscribedTopics(), 2);
+    drop(Second);
+    assert_eq!(Store.SubscribedTopics(), 1);
+    drop(Approvals);
+    assert_eq!(Store.SubscribedTopics(), 0);
 }
 
 /// Polls `operation` until it has returned pending `polls` times, then drops it.
-async fn abandonAfter<T>(operation: impl Future<Output = T>, polls: usize) {
-    let mut operation = std::pin::pin!(operation);
-    let mut remaining = polls;
-    std::future::poll_fn(|context| {
-        if operation.as_mut().poll(context).is_pending() {
-            remaining -= 1;
-            if remaining > 0 {
+async fn AbandonAfter<T>(Operation: impl Future<Output = T>, Polls: usize) {
+    let mut Operation = std::pin::pin!(Operation);
+    let mut Remaining = Polls;
+    std::future::poll_fn(|Context| {
+        if Operation.as_mut().poll(Context).is_pending() {
+            Remaining -= 1;
+            if Remaining > 0 {
                 return std::task::Poll::Pending;
             }
         }
@@ -1547,247 +1547,247 @@ async fn abandonAfter<T>(operation: impl Future<Output = T>, polls: usize) {
 }
 
 #[tokio::test]
-async fn writeAbandonedAtAnySuspensionLeavesTheNextWriterUnblockedAndItsCommitReported() {
+async fn WriteAbandonedAtAnySuspensionLeavesTheNextWriterUnblockedAndItsCommitReported() {
     use ArmillaryCore::Gateway::Ledger::GatewayLedger;
     use ArmillaryStore::Topic;
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    store
-        .createSession(
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    Store
+        .CreateSession(
             "s",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    store
-        .createSession(
+    Store
+        .CreateSession(
             "other",
             "a",
-            &snapshot,
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot,
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let mut watched = store.subscribe(Topic::Session("s".into())).await.unwrap();
-    let toggled = |state: &SessionState| match state {
+    let mut Watched = Store.Subscribe(Topic::Session("s".into())).await.unwrap();
+    let Toggled = |State: &SessionState| match State {
         SessionState::Active => SessionState::Paused,
         _ => SessionState::Active,
     };
-    for polls in 1..=24 {
-        let before = store.session("s").await.unwrap().state;
+    for Polls in 1..=24 {
+        let Before = Store.Session("s").await.unwrap().State;
         // A transaction that takes the write lock when it opens, and one that
         // reads before it writes, each dropped at the same depth.
-        abandonAfter(store.recoverGatewayAttempts(2000), polls).await;
-        abandonAfter(store.setSessionState("s", toggled(&before)), polls).await;
+        AbandonAfter(Store.RecoverGatewayAttempts(2000), Polls).await;
+        AbandonAfter(Store.SetSessionState("s", Toggled(&Before)), Polls).await;
         // The next writer reads before it writes, so it fails at once if a
         // transaction of this Store still holds the write lock.
-        let other = store.session("other").await.unwrap().state;
-        store
-            .setSessionState("other", toggled(&other))
+        let Other = Store.Session("other").await.unwrap().State;
+        Store
+            .SetSessionState("other", Toggled(&Other))
             .await
-            .unwrap_or_else(|fault| panic!("write after {polls} polls: {fault:?}"));
+            .unwrap_or_else(|Fault| panic!("write after {Polls} polls: {Fault:?}"));
         // The abandoned write has ended by now: either it never committed, or
         // its commit is visible and was reported.
-        if store.session("s").await.unwrap().state != before {
-            tokio::time::timeout(Duration::from_secs(3), watched.changed())
+        if Store.Session("s").await.unwrap().State != Before {
+            tokio::time::timeout(Duration::from_secs(3), Watched.Changed())
                 .await
                 .unwrap_or_else(|_| {
-                    panic!("commit abandoned after {polls} polls was not reported")
+                    panic!("commit abandoned after {Polls} polls was not reported")
                 });
         }
     }
-    store.close().await;
+    Store.Close().await;
 }
 
 #[tokio::test]
-async fn historySearchAdvancesAcrossAnEmptyWindowAndDoesNotRepeatNewMessages() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    for session in ["history", "unrelated"] {
-        store
-            .createSession(
-                session,
+async fn HistorySearchAdvancesAcrossAnEmptyWindowAndDoesNotRepeatNewMessages() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    for Session in ["history", "unrelated"] {
+        Store
+            .CreateSession(
+                Session,
                 "a",
-                &snapshot,
-                &ArmillaryStore::SessionTerms::persistent(),
+                &Snapshot,
+                &ArmillaryStore::SessionTerms::Persistent(),
             )
             .await
             .unwrap();
     }
-    let request: RunRequest = serde_json::from_value(json!({"input":"fixture"})).unwrap();
-    let (run, _) = store.acceptRun("history", "run", &request).await.unwrap();
-    let (other, _) = store.acceptRun("unrelated", "run", &request).await.unwrap();
-    let journal = store.journal("history", &run.id);
-    let message = |index: &str, value: &str| {
-        let mut message = ArmillaryCore::textMessage("user", value);
-        message.id = format!("message-{index}");
-        message
+    let Request: RunRequest = serde_json::from_value(json!({"Input":"Fixture"})).unwrap();
+    let (Run, _) = Store.AcceptRun("history", "Run", &Request).await.unwrap();
+    let (Other, _) = Store.AcceptRun("unrelated", "Run", &Request).await.unwrap();
+    let Journal = Store.Journal("history", &Run.Id);
+    let Message = |Index: &str, Value: &str| {
+        let mut Message = ArmillaryCore::TextMessage("User", Value);
+        Message.Id = format!("message-{Index}");
+        Message
     };
-    journal
-        .appendMessage(&message("original", &format!("{}查找", "甲".repeat(450))))
+    Journal
+        .AppendMessage(&Message("original", &format!("{}查找", "甲".repeat(450))))
         .await
         .unwrap();
-    for index in 0..160 {
-        journal
-            .appendMessage(&message(&index.to_string(), "a regular message"))
+    for Index in 0..160 {
+        Journal
+            .AppendMessage(&Message(&Index.to_string(), "a regular message"))
             .await
             .unwrap();
     }
-    store
-        .journal("unrelated", &other.id)
-        .appendMessage(&message("unrelated", "查找"))
+    Store
+        .Journal("unrelated", &Other.Id)
+        .AppendMessage(&Message("unrelated", "查找"))
         .await
         .unwrap();
 
-    let empty = store.sessionHistory("history", None, "查找").await.unwrap();
-    assert!(empty.items.is_empty());
-    let second = store
-        .sessionHistory(
+    let Empty = Store.SessionHistory("history", None, "查找").await.unwrap();
+    assert!(Empty.Items.is_empty());
+    let Second = Store
+        .SessionHistory(
             "history",
-            Some(empty.before.unwrap().parse().unwrap()),
+            Some(Empty.Before.unwrap().parse().unwrap()),
             "查找",
         )
         .await
         .unwrap();
-    assert_eq!(second.items.len(), 1);
-    assert_eq!(second.items[0].messageId, "message-original");
-    assert!(second.items[0].preview.ends_with("查找") && second.items[0].truncated);
-    assert!(second.before.is_none());
+    assert_eq!(Second.Items.len(), 1);
+    assert_eq!(Second.Items[0].MessageId, "message-original");
+    assert!(Second.Items[0].Preview.ends_with("查找") && Second.Items[0].Truncated);
+    assert!(Second.Before.is_none());
 
-    let first = store.sessionHistory("history", None, "").await.unwrap();
-    assert_eq!(first.items.len(), 40);
-    journal
-        .appendMessage(&message("new", "newly arrived"))
+    let First = Store.SessionHistory("history", None, "").await.unwrap();
+    assert_eq!(First.Items.len(), 40);
+    Journal
+        .AppendMessage(&Message("new", "newly arrived"))
         .await
         .unwrap();
-    let older = store
-        .sessionHistory("history", Some(first.before.unwrap().parse().unwrap()), "")
+    let Older = Store
+        .SessionHistory("history", Some(First.Before.unwrap().parse().unwrap()), "")
         .await
         .unwrap();
-    assert_eq!(older.items[0].messageId, "message-119");
-    assert!(older.items.iter().all(|item| {
-        first
-            .items
+    assert_eq!(Older.Items[0].MessageId, "message-119");
+    assert!(Older.Items.iter().all(|Item| {
+        First
+            .Items
             .iter()
-            .all(|prior| prior.ordinal != item.ordinal)
+            .all(|Prior| Prior.Ordinal != Item.Ordinal)
     }));
-    store.close().await;
+    Store.Close().await;
 }
 
 #[tokio::test]
-async fn sessionBranchCopiesTheSelectedPrefixWithoutCreatingOrReplayingRuns() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    let terms = ArmillaryStore::SessionTerms::persistent();
-    store
-        .createSession("history", "a", &snapshot, &terms)
+async fn SessionBranchCopiesTheSelectedPrefixWithoutCreatingOrReplayingRuns() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    let Terms = ArmillaryStore::SessionTerms::Persistent();
+    Store
+        .CreateSession("history", "a", &Snapshot, &Terms)
         .await
         .unwrap();
-    let source = store.session("history").await.unwrap();
-    let request: RunRequest = serde_json::from_value(json!({"input":"initial question"})).unwrap();
-    let (run, _) = store.acceptRun(&source.id, "run", &request).await.unwrap();
-    let journal = store.journal(&source.id, &run.id);
-    let cut = ArmillaryCore::textMessage("assistant", "selected answer");
-    let later = ArmillaryCore::textMessage("user", "after the boundary");
-    journal.appendMessage(&cut).await.unwrap();
-    journal.appendMessage(&later).await.unwrap();
+    let Source = Store.Session("history").await.unwrap();
+    let Request: RunRequest = serde_json::from_value(json!({"Input":"initial question"})).unwrap();
+    let (Run, _) = Store.AcceptRun(&Source.Id, "Run", &Request).await.unwrap();
+    let Journal = Store.Journal(&Source.Id, &Run.Id);
+    let Cut = ArmillaryCore::TextMessage("Assistant", "selected answer");
+    let Later = ArmillaryCore::TextMessage("User", "after the boundary");
+    Journal.AppendMessage(&Cut).await.unwrap();
+    Journal.AppendMessage(&Later).await.unwrap();
 
-    let boundary = SessionBranchRequest {
-        throughMessageId: cut.id.clone(),
+    let Boundary = SessionBranchRequest {
+        ThroughMessageId: Cut.Id.clone(),
     };
-    let (first, second) = tokio::join!(
-        store.createBranch("child", &source, &boundary, snapshot.clone(), &terms),
-        store.createBranch("child", &source, &boundary, snapshot.clone(), &terms),
+    let (First, Second) = tokio::join!(
+        Store.CreateBranch("Child", &Source, &Boundary, Snapshot.clone(), &Terms),
+        Store.CreateBranch("Child", &Source, &Boundary, Snapshot.clone(), &Terms),
     );
-    let first = first.unwrap();
-    assert_eq!(first, second.unwrap());
-    assert_eq!(first.lineage.parentSessionId, source.id);
-    assert_eq!(first.lineage.throughMessageId, cut.id);
-    assert_eq!(first.lineage.messageCount, 2);
+    let First = First.unwrap();
+    assert_eq!(First, Second.unwrap());
+    assert_eq!(First.Lineage.ParentSessionId, Source.Id);
+    assert_eq!(First.Lineage.ThroughMessageId, Cut.Id);
+    assert_eq!(First.Lineage.MessageCount, 2);
     assert_eq!(
-        store
-            .createBranch(
-                "child",
-                &source,
+        Store
+            .CreateBranch(
+                "Child",
+                &Source,
                 &SessionBranchRequest {
-                    throughMessageId: later.id
+                    ThroughMessageId: Later.Id
                 },
-                snapshot,
-                &terms,
+                Snapshot,
+                &Terms,
             )
             .await
             .unwrap_err()
-            .code,
-        "idempotency.conflict"
+            .Code,
+        "Idempotency.Conflict"
     );
-    let child = store.snapshot("child").await.unwrap();
-    assert_eq!(child["runs"], json!([]));
-    assert_eq!(child["messages"].as_array().unwrap().len(), 2);
-    assert_eq!(child["messages"][1]["blocks"][0]["text"], "selected answer");
-    assert_ne!(child["messages"][1]["id"], cut.id);
+    let Child = Store.Snapshot("Child").await.unwrap();
+    assert_eq!(Child["Runs"], json!([]));
+    assert_eq!(Child["Messages"].as_array().unwrap().len(), 2);
+    assert_eq!(Child["Messages"][1]["Blocks"][0]["Text"], "selected answer");
+    assert_ne!(Child["Messages"][1]["Id"], Cut.Id);
     assert_eq!(
-        store.snapshot("history").await.unwrap()["messages"]
+        Store.Snapshot("history").await.unwrap()["Messages"]
             .as_array()
             .unwrap()
             .len(),
         3
     );
-    store.close().await;
+    Store.Close().await;
 }
 
 #[tokio::test]
-async fn identicalHistoryArtifactsReuseTheReceiptWithinOneSession() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let snapshot = seed(&store).await;
-    for session in ["history", "isolated"] {
-        store
-            .createSession(
-                session,
+async fn IdenticalHistoryArtifactsReuseTheReceiptWithinOneSession() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    for Session in ["history", "isolated"] {
+        Store
+            .CreateSession(
+                Session,
                 "a",
-                &snapshot,
-                &ArmillaryStore::SessionTerms::persistent(),
+                &Snapshot,
+                &ArmillaryStore::SessionTerms::Persistent(),
             )
             .await
             .unwrap();
     }
-    let bytes = br#"{"fixture":"original"}"#;
-    let (first, retry) = tokio::join!(
-        store.publishArtifactOnce("history", bytes, "application/json", json!({})),
-        store.publishArtifactOnce("history", bytes, "application/json", json!({})),
+    let Bytes = br#"{"fixture":"original"}"#;
+    let (First, Retry) = tokio::join!(
+        Store.PublishArtifactOnce("history", Bytes, "application/json", json!({})),
+        Store.PublishArtifactOnce("history", Bytes, "application/json", json!({})),
     );
-    let first = first.unwrap();
-    assert_eq!(retry.unwrap(), first);
-    assert!(store.artifact("isolated", &first.id).await.is_err());
-    store.close().await;
-    let reopened = Store::open(dir.path()).await.unwrap();
+    let First = First.unwrap();
+    assert_eq!(Retry.unwrap(), First);
+    assert!(Store.Artifact("isolated", &First.Id).await.is_err());
+    Store.Close().await;
+    let Reopened = Store::Open(Dir.path()).await.unwrap();
     assert_eq!(
-        reopened.artifact("history", &first.id).await.unwrap().1,
-        bytes
+        Reopened.Artifact("history", &First.Id).await.unwrap().1,
+        Bytes
     );
-    reopened.close().await;
+    Reopened.Close().await;
 }
 
 #[tokio::test]
-async fn languageSelectionsAreAtomicExactAndFrozen() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).await.unwrap();
-    let legacy = seed(&store).await;
-    assert_eq!(legacy.prompts["system"].reference.language, None);
-    let def = json!({"id":"review","revision":1,"x-editor-note":"retain","variables":["path"],"variants":{
+async fn LanguageSelectionsAreAtomicExactAndFrozen() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Legacy = Seed(&Store).await;
+    assert_eq!(Legacy.Prompts["System"].Reference.Language, None);
+    let Def = json!({"Id":"Review","Revision":1,"x-editor-note":"Retain","Variables":["path"],"Variants":{
         "EN":"Describe the observed failure.","la":"Describe the observed failure.","zh-cn":"列出 {{path}} 的触发条件。"}});
-    let accepted = store
-        .publishConfig("prompts", 0, def.clone())
+    let Accepted = Store
+        .PublishConfig("Prompts", 0, Def.clone())
         .await
         .unwrap();
-    assert_eq!(accepted["x-editor-note"], "retain");
-    assert_eq!(accepted["variants"]["zh-CN"], def["variants"]["zh-cn"]);
-    for bad in [
+    assert_eq!(Accepted["x-editor-note"], "Retain");
+    assert_eq!(Accepted["Variants"]["zh-CN"], Def["Variants"]["zh-cn"]);
+    for Bad in [
         json!({"EN":"a","en":"b"}),
         json!({"x-toolongsubtag":"a"}),
         json!({"bad-tag-!":"a"}),
@@ -1796,91 +1796,91 @@ async fn languageSelectionsAreAtomicExactAndFrozen() {
         json!({"en":" "}),
         json!({}),
     ] {
-        let mut next = accepted.clone();
-        next["revision"] = 2.into();
-        next["variants"] = bad;
-        assert!(store.publishConfig("prompts", 1, next).await.is_err());
+        let mut Next = Accepted.clone();
+        Next["Revision"] = 2.into();
+        Next["Variants"] = Bad;
+        assert!(Store.PublishConfig("Prompts", 1, Next).await.is_err());
     }
     assert_eq!(
-        store
-            .latestConfig("prompts", "review")
+        Store
+            .LatestConfig("Prompts", "Review")
             .await
             .unwrap()
-            .revision,
+            .Revision,
         1
     );
-    let slot = json!({"mode":"reference","reference":{"id":"review","revision":1,"language":"en"}});
-    let mut recipe = serde_json::to_value(&legacy.recipe).unwrap();
+    let Slot = json!({"Mode":"Reference","Reference":{"Id":"Review","Revision":1,"Language":"en"}});
+    let mut Recipe = serde_json::to_value(&Legacy.Recipe).unwrap();
     {
-        let obj = recipe.as_object_mut().unwrap();
-        obj.remove("id");
-        obj.remove("revision");
+        let Obj = Recipe.as_object_mut().unwrap();
+        Obj.remove("Id");
+        Obj.remove("Revision");
     }
-    recipe["prompts"] = json!({"system":slot,"compact":slot});
-    let family = json!({"id":"check","revision":1,"root":recipe,"branches":{"cn":{"prompts":{"system":{"reference":{"language":"ZH-cn"}}}},"latin":{"prompts":{"system":{"reference":{"language":"la"}}}}}});
-    store
-        .publishConfig("recipeFamilies", 0, family.clone())
+    Recipe["Prompts"] = json!({"System":Slot,"Compact":Slot});
+    let Family = json!({"Id":"check","Revision":1,"Root":Recipe,"Branches":{"cn":{"Prompts":{"System":{"Reference":{"Language":"ZH-cn"}}}},"latin":{"Prompts":{"System":{"Reference":{"Language":"la"}}}}}});
+    Store
+        .PublishConfig("RecipeFamilies", 0, Family.clone())
         .await
         .unwrap();
-    for tag in [Value::Null, json!("zh")] {
-        let mut rejected = family.clone();
-        rejected["revision"] = 2.into();
-        rejected["branches"]["cn"]["prompts"]["system"]["reference"]["language"] = tag;
-        let error = store
-            .publishConfig("recipeFamilies", 1, rejected)
+    for Tag in [Value::Null, json!("zh")] {
+        let mut Rejected = Family.clone();
+        Rejected["Revision"] = 2.into();
+        Rejected["Branches"]["cn"]["Prompts"]["System"]["Reference"]["Language"] = Tag;
+        let Error = Store
+            .PublishConfig("RecipeFamilies", 1, Rejected)
             .await
             .unwrap_err();
-        assert_eq!(error.params["purpose"], "system");
-        assert_eq!(error.params["available"], json!(["en", "la", "zh-CN"]));
+        assert_eq!(Error.Params["Purpose"], "System");
+        assert_eq!(Error.Params["Available"], json!(["en", "la", "zh-CN"]));
     }
-    let key = |id: &str| VersionRef {
-        id: id.into(),
-        revision: 1,
+    let Key = |Id: &str| VersionRef {
+        Id: Id.into(),
+        Revision: 1,
     };
-    let empty = BTreeMap::new();
-    let en = store.resolve(&key("check"), &empty).await.unwrap();
-    let la = store.resolve(&key("check@latin"), &empty).await.unwrap();
-    assert_eq!(en.prompts["system"].sha256, la.prompts["system"].sha256);
+    let Empty = BTreeMap::new();
+    let En = Store.Resolve(&Key("check"), &Empty).await.unwrap();
+    let La = Store.Resolve(&Key("check@latin"), &Empty).await.unwrap();
+    assert_eq!(En.Prompts["System"].Sha256, La.Prompts["System"].Sha256);
     assert_ne!(
-        en.prompts["system"].reference,
-        la.prompts["system"].reference
+        En.Prompts["System"].Reference,
+        La.Prompts["System"].Reference
     );
     assert_eq!(
-        store
-            .resolve(&key("check@cn"), &empty)
+        Store
+            .Resolve(&Key("check@cn"), &Empty)
             .await
             .unwrap_err()
-            .code,
-        "prompt.missingVariable"
+            .Code,
+        "Prompt.MissingVariable"
     );
-    let cn = store
-        .resolve(
-            &key("check@cn"),
+    let Cn = Store
+        .Resolve(
+            &Key("check@cn"),
             &BTreeMap::from([("path".into(), "src".into())]),
         )
         .await
         .unwrap();
-    assert_eq!(cn.prompts["system"].content, "列出 src 的触发条件。");
+    assert_eq!(Cn.Prompts["System"].Content, "列出 src 的触发条件。");
     assert_eq!(
-        cn.prompts["system"].reference.language.as_deref(),
+        Cn.Prompts["System"].Reference.Language.as_deref(),
         Some("zh-CN")
     );
-    assert_eq!(cn.prompts["compact"], en.prompts["compact"]);
-    let mut next = accepted.clone();
-    next["revision"] = 2.into();
-    next["variants"]["en"] = "Revised".into();
-    store.publishConfig("prompts", 1, next).await.unwrap();
+    assert_eq!(Cn.Prompts["Compact"], En.Prompts["Compact"]);
+    let mut Next = Accepted.clone();
+    Next["Revision"] = 2.into();
+    Next["Variants"]["en"] = "Revised".into();
+    Store.PublishConfig("Prompts", 1, Next).await.unwrap();
     assert_eq!(
-        store.resolve(&key("check"), &empty).await.unwrap().prompts,
-        en.prompts
+        Store.Resolve(&Key("check"), &Empty).await.unwrap().Prompts,
+        En.Prompts
     );
     assert_eq!(
-        store
-            .publishConfig("prompts", 0, def)
+        Store
+            .PublishConfig("Prompts", 0, Def)
             .await
             .unwrap_err()
-            .code,
-        "config.revisionConflict"
+            .Code,
+        "Config.RevisionConflict"
     );
 }
 
@@ -1888,35 +1888,35 @@ async fn languageSelectionsAreAtomicExactAndFrozen() {
 async fn KeyStatusSurvivesIssueLookupAndRevocation() {
     use ArmillaryProtocol::{KeyCreate, KeyStatus, PrincipalCreate};
     let Directory = tempfile::tempdir().unwrap();
-    let Store = Store::open(Directory.path()).await.unwrap();
-    let Grant = json!({"kind":"ids","ids":[]});
+    let Store = Store::Open(Directory.path()).await.unwrap();
+    let Grant = json!({"Kind":"Ids","Ids":[]});
     let Access = serde_json::from_value(
-        json!({"scopes":[],"grants":{"models":Grant,"recipes":Grant,"workspaces":Grant}}),
+        json!({"Scopes":[],"Grants":{"Models":Grant,"Recipes":Grant,"Workspaces":Grant}}),
     )
     .unwrap();
     let Principal = PrincipalCreate {
-        id: "owner".into(),
-        name: "Owner".into(),
-        access: Access,
+        Id: "owner".into(),
+        Name: "Owner".into(),
+        Access: Access,
     };
-    Store.createPrincipal(&Principal, None).await.unwrap();
+    Store.CreatePrincipal(&Principal, None).await.unwrap();
     let Create = KeyCreate {
-        name: "fixture".into(),
-        access: Principal.access,
-        expiresAt: None,
+        Name: "Fixture".into(),
+        Access: Principal.Access,
+        ExpiresAt: None,
     };
     let Key = Store
-        .createKey("owner", "k1", "test-verifier", &Create, None)
+        .CreateKey("owner", "k1", "test-verifier", &Create, None)
         .await
         .unwrap();
-    assert_eq!(Key.status, KeyStatus::Active);
-    assert_eq!(Store.keys("owner", None, 5).await.unwrap().items[0], Key);
+    assert_eq!(Key.Status, KeyStatus::Active);
+    assert_eq!(Store.Keys("owner", None, 5).await.unwrap().Items[0], Key);
     assert_eq!(
-        Store.storedKey("k1").await.unwrap().unwrap().verifier,
+        Store.StoredKey("k1").await.unwrap().unwrap().Verifier,
         "test-verifier"
     );
     assert_eq!(
-        Store.revokeKey("owner", "k1").await.unwrap().status,
+        Store.RevokeKey("owner", "k1").await.unwrap().Status,
         KeyStatus::Revoked
     );
 }

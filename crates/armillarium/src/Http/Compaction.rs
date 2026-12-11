@@ -2,21 +2,21 @@
 use super::*;
 use ArmillaryHost::Caller;
 
-pub(crate) async fn compactionSettings(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
+pub(crate) async fn CompactionSettings(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
 ) -> Api<CompactionSettings> {
-    Ok(Json(service.host.compactionSettings(&caller).await?))
+    Ok(Json(Service.Host.CompactionSettings(&Caller).await?))
 }
-pub(crate) async fn publishCompactionSettings(
-    Extension(caller): Extension<Caller>,
-    State(service): State<Arc<Service>>,
-    body: Body,
+pub(crate) async fn PublishCompactionSettings(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
 ) -> Api<CompactionSettings> {
     Ok(Json(
-        service
-            .host
-            .publishCompactionSettings(&caller, &parse(body, "CompactionSettingsUpdate")?)
+        Service
+            .Host
+            .PublishCompactionSettings(&Caller, &Parse(Body, "CompactionSettingsUpdate")?)
             .await?,
     ))
 }

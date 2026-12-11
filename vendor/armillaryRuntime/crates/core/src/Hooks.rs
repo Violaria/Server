@@ -3,7 +3,7 @@
 use crate::*;
 
 /// How often the stop hooks may have one execution continue.
-pub const STOP_CONTINUATIONS: u64 = 8;
+pub const StopContinuations: u64 = 8;
 
 pub enum HookVerdict {
     /// No hook objects; the Recipe's own rules decide.
@@ -18,21 +18,21 @@ pub enum HookVerdict {
 pub trait HookHost: Send + Sync {
     /// Asked before the call is prepared. A hook that fails refuses the call;
     /// the only error is a cancelled execution.
-    async fn preToolUse(&self, context: &SessionContext, call: &ToolCall) -> Result<HookVerdict>;
+    async fn PreToolUse(&self, Context: &SessionContext, Call: &ToolCall) -> Result<HookVerdict>;
     /// Asked after the call's result is durable; the notices are for the model.
-    async fn postToolUse(
+    async fn PostToolUse(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        result: &ToolResult,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Result: &ToolResult,
     ) -> Result<Vec<HookNotice>>;
     /// Asked when an answer calls no tool. Notices make the Agent continue;
     /// `continuations` counts how often that already happened.
-    async fn stop(
+    async fn Stop(
         &self,
-        context: &SessionContext,
-        text: &str,
-        continuations: u64,
+        Context: &SessionContext,
+        Text: &str,
+        Continuations: u64,
     ) -> Result<Vec<HookNotice>>;
 }
 
@@ -40,71 +40,71 @@ pub trait HookHost: Send + Sync {
 pub struct NoHooks;
 #[async_trait]
 impl HookHost for NoHooks {
-    async fn preToolUse(&self, _context: &SessionContext, _call: &ToolCall) -> Result<HookVerdict> {
+    async fn PreToolUse(&self, _Context: &SessionContext, _Call: &ToolCall) -> Result<HookVerdict> {
         Ok(HookVerdict::Proceed)
     }
-    async fn postToolUse(
+    async fn PostToolUse(
         &self,
-        _context: &SessionContext,
-        _call: &ToolCall,
-        _result: &ToolResult,
+        _Context: &SessionContext,
+        _Call: &ToolCall,
+        _Result: &ToolResult,
     ) -> Result<Vec<HookNotice>> {
         Ok(vec![])
     }
-    async fn stop(
+    async fn Stop(
         &self,
-        _context: &SessionContext,
-        _text: &str,
-        _continuations: u64,
+        _Context: &SessionContext,
+        _Text: &str,
+        _Continuations: u64,
     ) -> Result<Vec<HookNotice>> {
         Ok(vec![])
     }
 }
 
 /// The `InputSource.kind` of a message a hook wrote.
-pub const HOOK_SOURCE: &str = "hook";
+pub const HookSource: &str = "Hook";
 
 /// Whether a hook wrote this message. Such a message is neither a person's
 /// statement nor the Agent's, so memory does not collect it.
-pub fn wroteMessage(message: &Message) -> bool {
-    message
-        .source
+pub fn WroteMessage(Message: &Message) -> bool {
+    Message
+        .Source
         .as_ref()
-        .is_some_and(|source| source.kind == HOOK_SOURCE)
+        .is_some_and(|Source| Source.Kind == HookSource)
 }
 
-fn message(notice: &HookNotice) -> Result<Message> {
-    let now = std::time::SystemTime::now()
+fn Message(Notice: &HookNotice) -> Result<Message> {
+    let Now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| Fault::new("hook.clock", error.to_string()))?;
+        .map_err(|Error| Fault::New("Hook.Clock", Error.to_string()))?;
     Ok(Message {
-        source: Some(InputSource {
-            kind: HOOK_SOURCE.into(),
-            taskId: notice.hook.clone(),
-            nominalUnixMs: now.as_millis() as u64,
+        Source: Some(InputSource {
+            Kind: HookSource.into(),
+            TaskId: Notice.Hook.clone(),
+            NominalUnixMs: Now.as_millis() as u64,
         }),
-        ..textMessage("user", notice.message.clone())
+        ..TextMessage("User", Notice.Message.clone())
     })
 }
 
 impl Runtime {
-    pub(crate) async fn appendNotices(
+    pub(crate) async fn AppendNotices(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        notices: &[HookNotice],
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Notices: &[HookNotice],
     ) -> Result<()> {
-        for notice in notices {
-            let message = message(notice)?;
+        for Notice in Notices {
+            let Message = Message(Notice)?;
             loop {
-                context.control.safePoint(journal).await?;
-                match journal.appendMessage(&message).await {
+                Context.Control.SafePoint(Journal).await?;
+                match Journal.AppendMessage(&Message).await {
                     // The Session paused in between; the checkpoint waits for it.
-                    Err(error) if error.code == "agent.paused" => {
-                        journal.checkpoint("dispatch").await?;
+                    Err(Error) if Error.Code == "Agent.Paused" => {
+                        Journal.Checkpoint("Dispatch").await?;
                     }
-                    result => {
-                        result?;
+                    Result => {
+                        Result?;
                         break;
                     }
                 }
@@ -113,26 +113,26 @@ impl Runtime {
         Ok(())
     }
     /// Whether the stop hooks gave the finished answer another turn.
-    pub(crate) async fn continuesAfterStop(
+    pub(crate) async fn ContinuesAfterStop(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        continuations: u64,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Continuations: u64,
     ) -> Result<bool> {
-        if continuations >= STOP_CONTINUATIONS {
+        if Continuations >= StopContinuations {
             return Ok(false);
         }
-        let messages = journal.messages().await?;
-        let text: String = messages
+        let Messages = Journal.Messages().await?;
+        let Text: String = Messages
             .iter()
-            .rfind(|message| message.role == "assistant")
+            .rfind(|Message| Message.Role == "Assistant")
             .into_iter()
-            .flat_map(|message| &message.blocks)
-            .filter(|block| block.kind == "text")
-            .filter_map(|block| block.text.as_deref())
+            .flat_map(|Message| &Message.Blocks)
+            .filter(|Block| Block.Kind == "Text")
+            .filter_map(|Block| Block.Text.as_deref())
             .collect();
-        let notices = self.hooks.stop(context, &text, continuations).await?;
-        self.appendNotices(context, journal, &notices).await?;
-        Ok(!notices.is_empty())
+        let Notices = self.Hooks.Stop(Context, &Text, Continuations).await?;
+        self.AppendNotices(Context, Journal, &Notices).await?;
+        Ok(!Notices.is_empty())
     }
 }

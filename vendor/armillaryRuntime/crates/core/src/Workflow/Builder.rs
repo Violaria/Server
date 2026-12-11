@@ -2,61 +2,61 @@ use super::*;
 
 /// Builds the versioned definition accepted by the same registry as JSON.
 pub struct WorkflowBuilder {
-    definition: WorkflowDefinition,
+    Definition: WorkflowDefinition,
 }
 
 impl WorkflowBuilder {
-    pub fn new(
-        reference: VersionRef,
-        inputSchema: Value,
-        outputSchema: Value,
-        maxConcurrent: u64,
-        timeoutSeconds: u64,
+    pub fn New(
+        Reference: VersionRef,
+        InputSchema: Value,
+        OutputSchema: Value,
+        MaxConcurrent: u64,
+        TimeoutSeconds: u64,
     ) -> Self {
         Self {
-            definition: WorkflowDefinition {
-                id: reference.id,
-                revision: reference.revision,
-                inputSchema,
-                outputSchema,
-                nodes: Vec::new(),
-                output: Value::Null,
-                maxConcurrent,
-                timeoutSeconds,
-                budget: None,
+            Definition: WorkflowDefinition {
+                Id: Reference.Id,
+                Revision: Reference.Revision,
+                InputSchema,
+                OutputSchema,
+                Nodes: Vec::new(),
+                Output: Value::Null,
+                MaxConcurrent,
+                TimeoutSeconds,
+                Budget: None,
             },
         }
     }
 
     /// Adds a node and makes data dependencies explicit in the resulting definition.
-    pub fn node(&mut self, mut node: WorkflowNode) -> Result<&mut Self> {
-        node.dependsOn = nodeDependencies(&node, self.definition.nodes.len())?
+    pub fn Node(&mut self, mut Node: WorkflowNode) -> Result<&mut Self> {
+        Node.DependsOn = NodeDependencies(&Node, self.Definition.Nodes.len())?
             .into_iter()
             .collect();
-        self.definition.nodes.push(node);
+        self.Definition.Nodes.push(Node);
         Ok(self)
     }
 
-    pub fn budget(&mut self, budget: WorkflowBudget) -> &mut Self {
-        self.definition.budget = Some(budget);
+    pub fn Budget(&mut self, Budget: WorkflowBudget) -> &mut Self {
+        self.Definition.Budget = Some(Budget);
         self
     }
 
-    pub fn input(pointer: &str) -> Result<Value> {
-        let value = json!({"$input":pointer});
-        Mapping::reference(&value)?;
-        Ok(value)
+    pub fn Input(Pointer: &str) -> Result<Value> {
+        let Value = json!({"$Input":Pointer});
+        Mapping::Reference(&Value)?;
+        Ok(Value)
     }
 
-    pub fn step(node: &str, pointer: &str) -> Result<Value> {
-        let value = json!({"$step":node,"pointer":pointer});
-        Mapping::reference(&value)?;
-        Ok(value)
+    pub fn Step(Node: &str, Pointer: &str) -> Result<Value> {
+        let Value = json!({"$Step":Node,"Pointer":Pointer});
+        Mapping::Reference(&Value)?;
+        Ok(Value)
     }
 
-    pub fn finish(mut self, output: Value, registry: &Registry) -> Result<WorkflowDefinition> {
-        self.definition.output = output;
-        registry.validate(&self.definition, None)?;
-        Ok(self.definition)
+    pub fn Finish(mut self, Output: Value, Registry: &Registry) -> Result<WorkflowDefinition> {
+        self.Definition.Output = Output;
+        Registry.Validate(&self.Definition, None)?;
+        Ok(self.Definition)
     }
 }

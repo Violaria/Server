@@ -2,232 +2,232 @@
 use super::*;
 use ArmillaryCore::Gateway::Operations::{RemoteOperation, RemoteOperationAccess};
 
-fn isBackground(attempt: &GatewayAttempt) -> bool {
-    attempt.decision.target.profile.as_deref() == Some("background")
+fn IsBackground(Attempt: &GatewayAttempt) -> bool {
+    Attempt.Decision.Target.Profile.as_deref() == Some("Background")
 }
-fn conflict(message: &str) -> Fault {
-    Fault::new("model.operationContext", message)
+fn Conflict(Message: &str) -> Fault {
+    Fault::New("Model.OperationContext", Message)
 }
-async fn source(
-    transaction: &mut Transaction<'_, Sqlite>,
-    owner: &GatewayCallOwner,
+async fn Source(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Owner: &GatewayCallOwner,
 ) -> Result<String> {
-    let messages = match owner {
-        GatewayCallOwner::Run(owner) => {
-            crate::Compaction::projection(transaction, &owner.sessionId).await?
+    let Messages = match Owner {
+        GatewayCallOwner::Run(Owner) => {
+            crate::Compaction::Projection(Transaction, &Owner.SessionId).await?
         }
-        GatewayCallOwner::Agent(owner) => {
-            crate::Agents::projection(transaction, &owner.agentId).await?
+        GatewayCallOwner::Agent(Owner) => {
+            crate::Agents::Projection(Transaction, &Owner.AgentId).await?
         }
-        GatewayCallOwner::Workflow(owner) => {
-            let rows: Vec<String> = sqlx::query_scalar(
+        GatewayCallOwner::Workflow(Owner) => {
+            let Rows: Vec<String> = sqlx::query_scalar(
                 "SELECT Body FROM WorkflowMessages WHERE JobId=? AND StepPath=? ORDER BY Ordinal",
             )
-            .bind(&owner.jobId)
-            .bind(&owner.stepId)
-            .fetch_all(&mut **transaction)
+            .bind(&Owner.JobId)
+            .bind(&Owner.StepId)
+            .fetch_all(&mut **Transaction)
             .await
-            .map_err(database)?;
-            rows.iter()
-                .map(|encoded| decode(encoded))
+            .map_err(Database)?;
+            Rows.iter()
+                .map(|Encoded| Decode(Encoded))
                 .collect::<Result<Vec<Message>>>()?
         }
         _ => {
-            return Err(conflict(
+            return Err(Conflict(
                 "Background inference requires an execution journal",
             ));
         }
     };
-    Ok(ArmillaryCore::Compaction::sourceDigest(&messages))
+    Ok(ArmillaryCore::Compaction::SourceDigest(&Messages))
 }
-pub(super) async fn prepare(
-    transaction: &mut Transaction<'_, Sqlite>,
-    call: &CallRecord,
-    attempt: &GatewayAttempt,
+pub(super) async fn Prepare(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Call: &CallRecord,
+    Attempt: &GatewayAttempt,
 ) -> Result<()> {
-    if !isBackground(attempt)
+    if !IsBackground(Attempt)
         || !matches!(
-            call.spec.intent.purpose,
+            Call.Spec.Intent.Purpose,
             GatewayPurpose::Generate | GatewayPurpose::Summarize
         )
     {
         return Ok(());
     }
-    let deadline = if let Some(reference) = &attempt.executionBudget {
-        let budget = crate::Budgets::state(transaction, &reference.accountId).await?;
-        budget.deadline()?;
-        u64::try_from(budget.deadlineAt.timestamp_millis()).map_err(database)?
-    } else if let Some(reference) = &attempt.workflowBudget {
-        let deadline: Option<i64> = sqlx::query_scalar("SELECT ModelDeadlineMs FROM WorkflowActivities WHERE JobId=? AND StepPath=? AND Id=? AND Kind='model'")
-            .bind(&reference.jobId).bind(&reference.stepId).bind(&reference.reservationId).fetch_one(&mut **transaction).await.map_err(database)?;
-        deadline.ok_or_else(|| conflict("Workflow sampling has no original deadline"))? as u64
+    let Deadline = if let Some(Reference) = &Attempt.ExecutionBudget {
+        let Budget = crate::Budgets::State(Transaction, &Reference.AccountId).await?;
+        Budget.Deadline()?;
+        u64::try_from(Budget.DeadlineAt.timestamp_millis()).map_err(Database)?
+    } else if let Some(Reference) = &Attempt.WorkflowBudget {
+        let Deadline: Option<i64> = sqlx::query_scalar("SELECT ModelDeadlineMs FROM WorkflowActivities WHERE JobId=? AND StepPath=? AND Id=? AND Kind='Model'")
+            .bind(&Reference.JobId).bind(&Reference.StepId).bind(&Reference.ReservationId).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        Deadline.ok_or_else(|| Conflict("Workflow sampling has no original deadline"))? as u64
     } else {
-        return Err(conflict(
+        return Err(Conflict(
             "Background inference requires an original sampling reservation",
         ));
     };
-    if deadline <= crate::MemoryFederation::nowMs() {
-        return Err(Fault::new(
-            "budget.timeout",
+    if Deadline <= crate::MemoryFederation::NowMs() {
+        return Err(Fault::New(
+            "Budget.Timeout",
             "Original operation deadline expired",
         ));
     }
-    let source = source(transaction, &call.spec.intent.owner).await?;
+    let Source = Source(Transaction, &Call.Spec.Intent.Owner).await?;
     sqlx::query(
         "INSERT INTO GatewayOperationContexts(AttemptId,SourceDigest,DeadlineMs) VALUES(?,?,?)",
     )
-    .bind(&attempt.attemptId)
-    .bind(source)
-    .bind(deadline as i64)
-    .execute(&mut **transaction)
+    .bind(&Attempt.AttemptId)
+    .bind(Source)
+    .bind(Deadline as i64)
+    .execute(&mut **Transaction)
     .await
-    .map_err(database)?;
+    .map_err(Database)?;
     Ok(())
 }
 /// Called before a first send and before every retrieval. It cannot refresh time.
-pub(super) async fn check(
-    transaction: &mut Transaction<'_, Sqlite>,
-    call: &CallRecord,
-    attempt: &GatewayAttempt,
+pub(super) async fn Check(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Call: &CallRecord,
+    Attempt: &GatewayAttempt,
 ) -> Result<Option<u64>> {
-    if !isBackground(attempt)
+    if !IsBackground(Attempt)
         || !matches!(
-            call.spec.intent.purpose,
+            Call.Spec.Intent.Purpose,
             GatewayPurpose::Generate | GatewayPurpose::Summarize
         )
     {
         return Ok(None);
     }
-    let row = sqlx::query(
+    let Row = sqlx::query(
         "SELECT SourceDigest,DeadlineMs FROM GatewayOperationContexts WHERE AttemptId=?",
     )
-    .bind(&attempt.attemptId)
-    .fetch_optional(&mut **transaction)
+    .bind(&Attempt.AttemptId)
+    .fetch_optional(&mut **Transaction)
     .await
-    .map_err(database)?
-    .ok_or_else(|| conflict("Remote operation has no recovery context"))?;
-    let deadline = row.get::<i64, _>("DeadlineMs") as u64;
-    if deadline <= crate::MemoryFederation::nowMs() {
-        return Err(Fault::new(
-            "budget.timeout",
+    .map_err(Database)?
+    .ok_or_else(|| Conflict("Remote operation has no recovery context"))?;
+    let Deadline = Row.get::<i64, _>("DeadlineMs") as u64;
+    if Deadline <= crate::MemoryFederation::NowMs() {
+        return Err(Fault::New(
+            "Budget.Timeout",
             "Original operation deadline expired",
         ));
     }
-    if row.get::<String, _>("SourceDigest") != source(transaction, &call.spec.intent.owner).await? {
-        return Err(conflict(
+    if Row.get::<String, _>("SourceDigest") != Source(Transaction, &Call.Spec.Intent.Owner).await? {
+        return Err(Conflict(
             "Inference source changed since original admission",
         ));
     }
-    Ok(Some(deadline))
+    Ok(Some(Deadline))
 }
-pub(super) async fn authorize(
-    store: &Store,
-    id: &str,
-    authority: &DispatchAuthority,
+pub(super) async fn Authorize(
+    Store: &Store,
+    Id: &str,
+    Authority: &DispatchAuthority,
 ) -> Result<RemoteOperationAccess> {
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    let access = authorizeTransaction(store, &mut transaction, id, authority).await?;
-    transaction.commit().await.map_err(database)?;
-    Ok(access)
+        .map_err(Database)?;
+    let Access = AuthorizeTransaction(Store, &mut Transaction, Id, Authority).await?;
+    Transaction.Commit().await.map_err(Database)?;
+    Ok(Access)
 }
-pub(super) async fn authorizeTransaction(
-    store: &Store,
-    transaction: &mut Transaction<'_, Sqlite>,
-    id: &str,
-    authority: &DispatchAuthority,
+pub(super) async fn AuthorizeTransaction(
+    Store: &Store,
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
+    Authority: &DispatchAuthority,
 ) -> Result<RemoteOperationAccess> {
-    authorizeTransactionMode(store, transaction, id, authority, false).await
+    AuthorizeTransactionMode(Store, Transaction, Id, Authority, false).await
 }
-async fn authorizeTransactionMode(
-    store: &Store,
-    transaction: &mut Transaction<'_, Sqlite>,
-    id: &str,
-    authority: &DispatchAuthority,
-    replay: bool,
+async fn AuthorizeTransactionMode(
+    Store: &Store,
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
+    Authority: &DispatchAuthority,
+    Replay: bool,
 ) -> Result<RemoteOperationAccess> {
-    let attempt = attemptTransaction(transaction, id).await?;
-    let mut call = callTransaction(transaction, &attempt.callId).await?;
-    if call.spec.intent.owner != authority.owner {
-        return Err(Fault::new(
-            "gateway.owner",
+    let Attempt = AttemptTransaction(Transaction, Id).await?;
+    let mut Call = CallTransaction(Transaction, &Attempt.CallId).await?;
+    if Call.Spec.Intent.Owner != Authority.Owner {
+        return Err(Fault::New(
+            "Gateway.Owner",
             "Remote inference belongs to another journal",
         ));
     }
-    if Operations::ownerCancelled(transaction, &call.spec.intent.owner).await? {
-        return Err(Fault::cancelled());
+    if Operations::OwnerCancelled(Transaction, &Call.Spec.Intent.Owner).await? {
+        return Err(Fault::Cancelled());
     }
-    call.spec.intent.executionFence = authority.fence.clone();
-    Execution::authorizeCall(transaction, &call.spec).await?;
-    Execution::checkWorkspace(transaction, &call).await?;
-    currentTarget(transaction, &attempt.decision).await?;
+    Call.Spec.Intent.ExecutionFence = Authority.Fence.clone();
+    Execution::AuthorizeCall(Transaction, &Call.Spec).await?;
+    Execution::CheckWorkspace(Transaction, &Call).await?;
+    CurrentTarget(Transaction, &Attempt.Decision).await?;
     if !matches!(
-        attempt.state,
+        Attempt.State,
         GatewayAttemptState::Dispatched
             | GatewayAttemptState::Streaming
             | GatewayAttemptState::Uncertain
     ) {
-        return Err(conflict("Remote inference is not pending"));
+        return Err(Conflict("Remote inference is not pending"));
     }
-    let accepted: bool =
+    let Accepted: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM GatewayResponses WHERE AttemptId=?)")
-            .bind(id)
-            .fetch_one(&mut **transaction)
+            .bind(Id)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-    if accepted && !replay {
-        return Err(conflict(
+            .map_err(Database)?;
+    if Accepted && !Replay {
+        return Err(Conflict(
             "Replay the saved result instead of querying again",
         ));
     }
-    let body: Option<String> =
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayRemoteOperations WHERE AttemptId=?")
-            .bind(id)
-            .fetch_optional(&mut **transaction)
+            .bind(Id)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-    let operation: RemoteOperation = decode(
-        &body.ok_or_else(|| conflict("Remote identity is unknown; creation cannot be repeated"))?,
+            .map_err(Database)?;
+    let Operation: RemoteOperation = Decode(
+        &Body.ok_or_else(|| Conflict("Remote identity is unknown; creation cannot be repeated"))?,
     )?;
-    if operation.cancelReason.is_some() {
-        return Err(Fault::cancelled());
+    if Operation.CancelReason.is_some() {
+        return Err(Fault::Cancelled());
     }
-    let deadline = check(transaction, &call, &attempt)
+    let Deadline = Check(Transaction, &Call, &Attempt)
         .await?
-        .ok_or_else(|| conflict("Inference profile has no background recovery authority"))?;
-    let budget = attempt
-        .executionBudget
+        .ok_or_else(|| Conflict("Inference profile has no background recovery authority"))?;
+    let Budget = Attempt
+        .ExecutionBudget
         .clone()
         .map(ExecutionReservation::Account)
         .or_else(|| {
-            attempt
-                .workflowBudget
+            Attempt
+                .WorkflowBudget
                 .clone()
                 .map(ExecutionReservation::Workflow)
         });
-    Execution::reserve(store, transaction, &call, &budget, &attempt.decision).await?;
+    Execution::Reserve(Store, Transaction, &Call, &Budget, &Attempt.Decision).await?;
     Ok(RemoteOperationAccess {
-        operation,
-        deadlineUnixMs: deadline,
+        Operation,
+        DeadlineUnixMs: Deadline,
     })
 }
 
 impl Store {
-    pub async fn authorizeRemoteReplay(
+    pub async fn AuthorizeRemoteReplay(
         &self,
-        id: &str,
-        authority: &DispatchAuthority,
+        Id: &str,
+        Authority: &DispatchAuthority,
     ) -> Result<()> {
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        authorizeTransactionMode(self, &mut transaction, id, authority, true).await?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        AuthorizeTransactionMode(self, &mut Transaction, Id, Authority, true).await?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }

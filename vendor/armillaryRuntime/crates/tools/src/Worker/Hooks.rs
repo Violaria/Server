@@ -1,9 +1,9 @@
 //! Runs the programs of hooks: one JSON document in, at most one out.
 use super::{
-    Running, SANDBOX_WORKSPACE, WorkerIsolation, WorkerSandbox, WorkspaceAccess, Isolation,
-    verifyFiles,
+    Isolation, Running, SandboxWorkspace, VerifyFiles, WorkerIsolation, WorkerSandbox,
+    WorkspaceAccess,
 };
-use crate::Execution::{Digests, Executable, verify};
+use crate::Execution::{Digests, Executable, Verify};
 use ArmillaryCore::{Fault, Result, StableJson};
 use ArmillaryProtocol::HookInput;
 use serde_json::{Value, json};
@@ -13,155 +13,155 @@ use tokio_util::sync::CancellationToken;
 
 /// A hook's program. Its sandbox has no network and cannot write.
 pub struct HookProgram {
-    pub id: String,
-    pub program: PathBuf,
-    pub arguments: Vec<String>,
-    pub directory: PathBuf,
+    pub Id: String,
+    pub Program: PathBuf,
+    pub Arguments: Vec<String>,
+    pub Directory: PathBuf,
     /// Paths relative to the directory and their SHA-256 digests.
-    pub files: BTreeMap<String, String>,
-    pub timeoutSeconds: u64,
-    pub readsWorkspace: bool,
+    pub Files: BTreeMap<String, String>,
+    pub TimeoutSeconds: u64,
+    pub ReadsWorkspace: bool,
 }
 struct Entry {
-    program: HookProgram,
-    isolation: WorkerIsolation,
-    plan: Isolation::Plan,
+    Program: HookProgram,
+    Isolation: WorkerIsolation,
+    Plan: Isolation::Plan,
 }
 impl HookProgram {
-    fn sandboxed<'a>(&'a self, isolation: &'a WorkerIsolation) -> Isolation::Program<'a> {
+    fn Sandboxed<'a>(&'a self, Isolation: &'a WorkerIsolation) -> Isolation::Program<'a> {
         Isolation::Program {
-            id: &self.id,
-            program: &self.program,
-            arguments: &self.arguments,
-            directory: &self.directory,
-            isolation,
-            hasSideEffect: false,
+            Id: &self.Id,
+            Program: &self.Program,
+            Arguments: &self.Arguments,
+            Directory: &self.Directory,
+            Isolation,
+            HasSideEffect: false,
         }
     }
 }
 
 #[derive(Default)]
 pub struct HookPrograms {
-    entries: BTreeMap<String, Entry>,
-    launcher: Option<Executable>,
-    digests: Digests,
+    Entries: BTreeMap<String, Entry>,
+    Launcher: Option<Executable>,
+    Digests: Digests,
 }
 impl HookPrograms {
     /// Checks every program; `sandbox` is what the Host offers sandboxes.
-    pub fn new(programs: Vec<HookProgram>, sandbox: Option<WorkerSandbox>) -> Result<Self> {
-        let mut entries = BTreeMap::new();
-        for program in programs {
-            verifyFiles(&program.directory, &program.files)?;
-            let isolation = WorkerIsolation::Sandbox {
-                network: false,
-                workspace: if program.readsWorkspace {
+    pub fn New(Programs: Vec<HookProgram>, Sandbox: Option<WorkerSandbox>) -> Result<Self> {
+        let mut Entries = BTreeMap::new();
+        for Program in Programs {
+            VerifyFiles(&Program.Directory, &Program.Files)?;
+            let Isolation = WorkerIsolation::Sandbox {
+                Network: false,
+                Workspace: if Program.ReadsWorkspace {
                     WorkspaceAccess::Read
                 } else {
                     WorkspaceAccess::None
                 },
-                readOnly: vec![],
-                devices: vec![],
+                ReadOnly: vec![],
+                Devices: vec![],
             };
-            let plan = Isolation::plan(&program.sandboxed(&isolation), sandbox.as_ref())?
-                .ok_or_else(|| Fault::new("plugin.config", "A hook requires a sandbox"))?;
-            let id = program.id.clone();
-            let entry = Entry {
-                program,
-                isolation,
-                plan,
+            let Plan = Isolation::Plan(&Program.Sandboxed(&Isolation), Sandbox.as_ref())?
+                .ok_or_else(|| Fault::New("Plugin.Config", "A hook requires a sandbox"))?;
+            let Id = Program.Id.clone();
+            let Entry = Entry {
+                Program,
+                Isolation,
+                Plan,
             };
-            if entries.insert(id, entry).is_some() {
-                return Err(Fault::new("plugin.config", "Duplicate hook"));
+            if Entries.insert(Id, Entry).is_some() {
+                return Err(Fault::New("Plugin.Config", "Duplicate hook"));
             }
         }
         Ok(Self {
-            entries,
-            launcher: sandbox.map(|sandbox| sandbox.launcher),
-            digests: Digests::default(),
+            Entries,
+            Launcher: Sandbox.map(|Sandbox| Sandbox.Launcher),
+            Digests: Digests::default(),
         })
     }
     /// Runs the program of `input.hook` and returns what it printed, if
     /// anything. `workspace` is the Session's directory, bound read-only when
     /// the program reads it.
-    pub async fn run(
+    pub async fn Run(
         &self,
-        mut input: HookInput,
-        workspace: &crate::Workspace,
-        cancel: &CancellationToken,
+        mut Input: HookInput,
+        Workspace: &crate::Workspace,
+        Cancel: &CancellationToken,
     ) -> Result<Option<Value>> {
-        let failed = |message: &str| Fault::new("hook.failed", message);
-        let entry = self
-            .entries
-            .get(&input.hook)
-            .ok_or_else(|| failed("Hook has no program"))?;
-        let launcher = self
-            .launcher
+        let Failed = |Message: &str| Fault::New("Hook.Failed", Message);
+        let Entry = self
+            .Entries
+            .get(&Input.Hook)
+            .ok_or_else(|| Failed("Hook has no program"))?;
+        let Launcher = self
+            .Launcher
             .as_ref()
-            .ok_or_else(|| failed("Hook has no sandbox"))?;
-        if entry.plan.bindsWorkspace() {
-            input.workspace = Some(SANDBOX_WORKSPACE.into());
+            .ok_or_else(|| Failed("Hook has no sandbox"))?;
+        if Entry.Plan.BindsWorkspace() {
+            Input.Workspace = Some(SandboxWorkspace.into());
         }
-        let document = StableJson::toVec(&json!(input))
-            .map_err(|error| Fault::new("hook.failed", error.to_string()))?;
-        verify(launcher, &self.digests)?;
-        verifyFiles(&entry.program.directory, &entry.program.files)?;
-        let program = entry.program.sandboxed(&entry.isolation);
-        let mut launch =
-            Isolation::command(&program, &entry.plan, launcher, &self.digests, workspace)?;
-        let mut running = Running::start(&mut launch)?;
-        let result = tokio::select! {
-            result = tokio::time::timeout(
-                Duration::from_secs(entry.program.timeoutSeconds),
-                exchange(&mut running, &document),
-            ) => match result {
-                Ok(printed) => printed,
-                Err(_) => Err(Fault::new("hook.timeout", "Hook exceeded its time limit")),
+        let Document = StableJson::ToVec(&json!(Input))
+            .map_err(|Error| Fault::New("Hook.Failed", Error.to_string()))?;
+        Verify(Launcher, &self.Digests)?;
+        VerifyFiles(&Entry.Program.Directory, &Entry.Program.Files)?;
+        let Program = Entry.Program.Sandboxed(&Entry.Isolation);
+        let mut Launch =
+            Isolation::Command(&Program, &Entry.Plan, Launcher, &self.Digests, Workspace)?;
+        let mut Running = Running::Start(&mut Launch)?;
+        let Result = tokio::select! {
+            Result = tokio::time::timeout(
+                Duration::from_secs(Entry.Program.TimeoutSeconds),
+                Exchange(&mut Running, &Document),
+            ) => match Result {
+                Ok(Printed) => Printed,
+                Err(_) => Err(Fault::New("Hook.Timeout", "Hook exceeded its time limit")),
             },
-            _ = cancel.cancelled() => Err(Fault::cancelled()),
+            _ = Cancel.cancelled() => Err(Fault::Cancelled()),
         };
-        running.end().await;
-        let printed = result?;
-        if printed.trim_ascii().is_empty() {
+        Running.End().await;
+        let Printed = Result?;
+        if Printed.trim_ascii().is_empty() {
             return Ok(None);
         }
-        serde_json::from_slice(&printed)
+        serde_json::from_slice(&Printed)
             .map(Some)
-            .map_err(|_| Fault::new("hook.invalidOutput", "Hook printed malformed JSON"))
+            .map_err(|_| Fault::New("Hook.InvalidOutput", "Hook printed malformed JSON"))
     }
 }
 
-async fn exchange(running: &mut Running, document: &[u8]) -> Result<Vec<u8>> {
-    let pipe = || Fault::new("hook.failed", "Hook pipe is unavailable");
-    let mut input = running.child.stdin.take().ok_or_else(pipe)?;
-    let output = running.child.stdout.take().ok_or_else(pipe)?;
-    let write = async move {
+async fn Exchange(Running: &mut Running, Document: &[u8]) -> Result<Vec<u8>> {
+    let Pipe = || Fault::New("Hook.Failed", "Hook pipe is unavailable");
+    let mut Input = Running.Child.stdin.take().ok_or_else(Pipe)?;
+    let Output = Running.Child.stdout.take().ok_or_else(Pipe)?;
+    let Write = async move {
         // A program may decide without reading its input; its exit status tells
         // whether it succeeded.
-        input.write_all(document).await.ok();
+        Input.write_all(Document).await.ok();
     };
-    let read = async move {
-        let mut printed = Vec::new();
-        output
-            .take(crate::Limits::HOOK_OUTPUT_BYTES + 1)
-            .read_to_end(&mut printed)
+    let Read = async move {
+        let mut Printed = Vec::new();
+        Output
+            .take(crate::Limits::HookOutputBytes + 1)
+            .read_to_end(&mut Printed)
             .await
-            .map(|_| printed)
+            .map(|_| Printed)
     };
-    let ((), printed) = tokio::join!(write, read);
-    let printed = printed.map_err(|_| pipe())?;
-    if printed.len() as u64 > crate::Limits::HOOK_OUTPUT_BYTES {
-        return Err(Fault::new(
-            "hook.invalidOutput",
+    let ((), Printed) = tokio::join!(Write, Read);
+    let Printed = Printed.map_err(|_| Pipe())?;
+    if Printed.len() as u64 > crate::Limits::HookOutputBytes {
+        return Err(Fault::New(
+            "Hook.InvalidOutput",
             "Hook printed more than its output limit",
         ));
     }
-    let status = running
-        .child
+    let Status = Running
+        .Child
         .wait()
         .await
-        .map_err(|_| Fault::new("hook.failed", "Hook could not be awaited"))?;
-    if !status.success() {
-        return Err(Fault::new("hook.failed", "Hook exited with an error"));
+        .map_err(|_| Fault::New("Hook.Failed", "Hook could not be awaited"))?;
+    if !Status.success() {
+        return Err(Fault::New("Hook.Failed", "Hook exited with an error"));
     }
-    Ok(printed)
+    Ok(Printed)
 }

@@ -1,84 +1,84 @@
 //! Reject provably incompatible ports; values remain checked at execution boundaries.
 use super::*;
 
-pub(super) fn fieldSchema(schema: &Value, pointer: &str) -> Value {
-    if pointer.is_empty() {
-        return schema.clone();
+pub(super) fn FieldSchema(Schema: &Value, Pointer: &str) -> Value {
+    if Pointer.is_empty() {
+        return Schema.clone();
     }
-    let mut current = schema;
+    let mut Current = Schema;
     // An admitted pointer is empty or starts with `/`; the empty one returned above.
-    for field in pointer.strip_prefix('/').unwrap_or(pointer).split('/') {
-        let field = field.replace("~1", "/").replace("~0", "~");
-        current = if current["type"] == "array" {
-            &current["items"]
+    for Field in Pointer.strip_prefix('/').unwrap_or(Pointer).split('/') {
+        let Field = Field.replace("~1", "/").replace("~0", "~");
+        Current = if Current["type"] == "array" {
+            &Current["items"]
         } else {
-            &current["properties"][&field]
+            &Current["properties"][&Field]
         };
-        if current.is_null() {
+        if Current.is_null() {
             return json!({});
         }
     }
-    current.clone()
+    Current.clone()
 }
-pub(super) fn literalSchema(value: &Value) -> Value {
-    match value {
+pub(super) fn LiteralSchema(Value: &Value) -> Value {
+    match Value {
         Value::Null => json!({"type":"null"}),
         Value::Bool(_) => json!({"type":"boolean"}),
-        Value::Number(number) => {
-            json!({"type":if number.is_i64() || number.is_u64() {"integer"} else {"number"}})
+        Value::Number(Number) => {
+            json!({"type":if Number.is_i64() || Number.is_u64() {"integer"} else {"number"}})
         }
         Value::String(_) => json!({"type":"string"}),
         Value::Array(_) => json!({"type":"array"}),
-        Value::Object(fields) => {
-            json!({"type":"object","properties":fields.iter().map(|(key,value)|(key.clone(),literalSchema(value))).collect::<serde_json::Map<_,_>>()})
+        Value::Object(Fields) => {
+            json!({"type":"object","properties":Fields.iter().map(|(Key,Value)|(Key.clone(),LiteralSchema(Value))).collect::<serde_json::Map<_,_>>()})
         }
     }
 }
 /// Schema of what a mapping produces. The mapping grammar has one reader,
-/// `mapping::reference`; a reference it rejects or a step that is not a node
+/// `mapping::Reference`; a reference it rejects or a step that is not a node
 /// of the definition is a fault here as well.
-fn mappedSchema(value: &Value, input: &Value, outputs: &BTreeMap<String, Value>) -> Result<Value> {
-    match Mapping::reference(value)? {
-        Some(Mapping::Source::Input(pointer)) => return Ok(fieldSchema(input, pointer)),
-        Some(Mapping::Source::Step(step, pointer)) => {
-            let output = outputs
-                .get(step)
-                .ok_or_else(|| Fault::new("workflow.reference", "Unknown node dependency"))?;
-            return Ok(fieldSchema(output, pointer));
+fn MappedSchema(Value: &Value, Input: &Value, Outputs: &BTreeMap<String, Value>) -> Result<Value> {
+    match Mapping::Reference(Value)? {
+        Some(Mapping::Source::Input(Pointer)) => return Ok(FieldSchema(Input, Pointer)),
+        Some(Mapping::Source::Step(Step, Pointer)) => {
+            let Output = Outputs
+                .get(Step)
+                .ok_or_else(|| Fault::New("Workflow.Reference", "Unknown node dependency"))?;
+            return Ok(FieldSchema(Output, Pointer));
         }
-        Some(Mapping::Source::Literal) => return Ok(literalSchema(&value["$literal"])),
+        Some(Mapping::Source::Literal) => return Ok(LiteralSchema(&Value["$Literal"])),
         None => {}
     }
-    let Some(fields) = value.as_object() else {
-        return Ok(literalSchema(value));
+    let Some(Fields) = Value.as_object() else {
+        return Ok(LiteralSchema(Value));
     };
-    let properties = fields
+    let Properties = Fields
         .iter()
-        .map(|(key, value)| Ok((key.clone(), mappedSchema(value, input, outputs)?)))
+        .map(|(Key, Value)| Ok((Key.clone(), MappedSchema(Value, Input, Outputs)?)))
         .collect::<Result<serde_json::Map<_, _>>>()?;
-    Ok(json!({"type":"object","properties":properties}))
+    Ok(json!({"type":"object","properties":Properties}))
 }
-pub(super) fn compatible(producer: &Value, consumer: &Value) -> bool {
-    let actual = producer["type"].as_str();
-    let accepted: Vec<&str> = match consumer.get("type") {
-        Some(Value::String(kind)) => vec![kind],
-        Some(Value::Array(kinds)) => kinds.iter().filter_map(Value::as_str).collect(),
+pub(super) fn Compatible(Producer: &Value, Consumer: &Value) -> bool {
+    let Actual = Producer["type"].as_str();
+    let Accepted: Vec<&str> = match Consumer.get("type") {
+        Some(Value::String(Kind)) => vec![Kind],
+        Some(Value::Array(Kinds)) => Kinds.iter().filter_map(Value::as_str).collect(),
         _ => Vec::new(),
     };
-    if let Some(actual) = actual
-        && !accepted.is_empty()
-        && !accepted.contains(&actual)
-        && !(actual == "integer" && accepted.contains(&"number"))
+    if let Some(Actual) = Actual
+        && !Accepted.is_empty()
+        && !Accepted.contains(&Actual)
+        && !(Actual == "integer" && Accepted.contains(&"number"))
     {
         return false;
     }
-    if let (Some(fields), Some(expected)) = (
-        producer["properties"].as_object(),
-        consumer["properties"].as_object(),
+    if let (Some(Fields), Some(Expected)) = (
+        Producer["properties"].as_object(),
+        Consumer["properties"].as_object(),
     ) {
-        for (key, field) in fields {
-            if let Some(expected) = expected.get(key)
-                && !compatible(field, expected)
+        for (Key, Field) in Fields {
+            if let Some(Expected) = Expected.get(Key)
+                && !Compatible(Field, Expected)
             {
                 return false;
             }
@@ -86,45 +86,45 @@ pub(super) fn compatible(producer: &Value, consumer: &Value) -> bool {
     }
     true
 }
-pub(super) fn validate(registry: &Registry, definition: &WorkflowDefinition) -> Result<()> {
-    let outputs = definition
-        .nodes
+pub(super) fn Validate(Registry: &Registry, Definition: &WorkflowDefinition) -> Result<()> {
+    let Outputs = Definition
+        .Nodes
         .iter()
-        .map(|node| Ok((node.id.clone(), registry.resolve(node)?.outputSchema)))
+        .map(|Node| Ok((Node.Id.clone(), Registry.Resolve(Node)?.OutputSchema)))
         .collect::<Result<BTreeMap<_, _>>>()?;
-    for (index, node) in definition.nodes.iter().enumerate() {
-        let input = mappedSchema(&node.input, &definition.inputSchema, &outputs)?;
-        let target = registry.resolve(node)?.inputSchema;
-        if !compatible(&input, &target) {
-            return Err(Fault::new(
-                "workflow.portType",
+    for (Index, Node) in Definition.Nodes.iter().enumerate() {
+        let Input = MappedSchema(&Node.Input, &Definition.InputSchema, &Outputs)?;
+        let Target = Registry.Resolve(Node)?.InputSchema;
+        if !Compatible(&Input, &Target) {
+            return Err(Fault::New(
+                "Workflow.PortType",
                 "Mapped input cannot satisfy the receiving node type",
             )
-            .param("node", node.id.clone())
-            .param("path", format!("/nodes/{index}/input")));
+            .Param("Node", Node.Id.clone())
+            .Param("Path", format!("/Nodes/{Index}/Input")));
         }
-        if let Some(condition) = &node.when
-            && !compatible(
-                &mappedSchema(condition, &definition.inputSchema, &outputs)?,
+        if let Some(Condition) = &Node.When
+            && !Compatible(
+                &MappedSchema(Condition, &Definition.InputSchema, &Outputs)?,
                 &json!({"type":"boolean"}),
             )
         {
             return Err(
-                Fault::new("workflow.condition", "Condition cannot produce a boolean")
-                    .param("node", node.id.clone())
-                    .param("path", format!("/nodes/{index}/when")),
+                Fault::New("Workflow.Condition", "Condition cannot produce a boolean")
+                    .Param("Node", Node.Id.clone())
+                    .Param("Path", format!("/Nodes/{Index}/When")),
             );
         }
     }
-    if !compatible(
-        &mappedSchema(&definition.output, &definition.inputSchema, &outputs)?,
-        &definition.outputSchema,
+    if !Compatible(
+        &MappedSchema(&Definition.Output, &Definition.InputSchema, &Outputs)?,
+        &Definition.OutputSchema,
     ) {
-        return Err(Fault::new(
-            "workflow.portType",
+        return Err(Fault::New(
+            "Workflow.PortType",
             "Mapped workflow output has an incompatible type",
         )
-        .param("path", "/output"));
+        .Param("Path", "/Output"));
     }
     Ok(())
 }
@@ -134,28 +134,28 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn aMalformedOrDanglingStepReferenceIsAFault() {
-        let outputs = BTreeMap::from([("known".to_owned(), json!({"type":"string"}))]);
-        let schema = |mapping: Value| mappedSchema(&mapping, &json!({}), &outputs);
+    fn AMalformedOrDanglingStepReferenceIsAFault() {
+        let Outputs = BTreeMap::from([("Known".to_owned(), json!({"type":"string"}))]);
+        let Schema = |Mapping: Value| MappedSchema(&Mapping, &json!({}), &Outputs);
         assert_eq!(
-            schema(json!({"field":{"$step":"known","pointer":""}})).unwrap(),
+            Schema(json!({"field":{"$Step":"Known","Pointer":""}})).unwrap(),
             json!({"type":"object","properties":{"field":{"type":"string"}}})
         );
         assert_eq!(
-            schema(json!({"$step":"known"})).unwrap_err().code,
-            "workflow.mapping"
+            Schema(json!({"$Step":"Known"})).unwrap_err().Code,
+            "Workflow.Mapping"
         );
         assert_eq!(
-            schema(json!({"$step":"known","pointer":7}))
+            Schema(json!({"$Step":"Known","Pointer":7}))
                 .unwrap_err()
-                .code,
-            "workflow.pointer"
+                .Code,
+            "Workflow.Pointer"
         );
         assert_eq!(
-            schema(json!({"$step":"absent","pointer":""}))
+            Schema(json!({"$Step":"absent","Pointer":""}))
                 .unwrap_err()
-                .code,
-            "workflow.reference"
+                .Code,
+            "Workflow.Reference"
         );
     }
 }

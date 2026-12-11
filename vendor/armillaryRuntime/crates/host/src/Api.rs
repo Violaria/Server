@@ -1,591 +1,611 @@
 use crate::*;
 
-fn validateInput<T: serde::Serialize>(schema: &str, value: &T) -> Result<()> {
-    let value = serde_json::to_value(value)
-        .map_err(|error| Fault::new("request.invalid", error.to_string()))?;
-    ValidateDocument(schema, &value).map_err(|error| Fault::new("request.invalid", error))
+fn ValidateInput<T: serde::Serialize>(Schema: &str, Value: &T) -> Result<()> {
+    let Value = serde_json::to_value(Value)
+        .map_err(|Error| Fault::New("Request.Invalid", Error.to_string()))?;
+    ValidateDocument(Schema, &Value).map_err(|Error| Fault::New("Request.Invalid", Error))
 }
 
 impl Host {
-    pub fn meta(&self) -> ProtocolMeta {
+    pub fn Meta(&self) -> ProtocolMeta {
         ProtocolMeta {
-            displayName: Some(self.config.displayName.clone()),
-            serverInstanceId: self.hostId.clone(),
-            supportedProtocols: vec![CurrentProtocolVersion.into()],
-            features: Features
+            DisplayName: Some(self.Config.DisplayName.clone()),
+            ServerInstanceId: self.HostId.clone(),
+            SupportedProtocols: vec![CurrentProtocolVersion.into()],
+            Features: Features
                 .iter()
-                .filter(|(_, when)| self.announces(when))
-                .map(|(feature, _)| (*feature).into())
+                .filter(|(_, When)| self.Announces(When))
+                .map(|(Feature, _)| (*Feature).into())
                 .collect(),
-            limits: announcedLimits(),
+            Limits: AnnouncedLimits(),
         }
     }
     /// Whether this Host meets the condition the Protocol registers a feature under.
-    fn announces(&self, when: &str) -> bool {
-        match when {
-            "always" => true,
-            "sessionCron" => self.config.sessionCron.is_some(),
-            "triggers" => self.triggers.get().is_some(),
-            "terminalJobs" => self
-                .config
-                .jobs
+    fn Announces(&self, When: &str) -> bool {
+        match When {
+            "Always" => true,
+            "SessionCron" => self.Config.SessionCron.is_some(),
+            "Triggers" => self.Triggers.get().is_some(),
+            "TerminalJobs" => self
+                .Config
+                .Jobs
                 .as_ref()
-                .is_some_and(|jobs| jobs.terminal.is_some()),
-            other => panic!(
-                "the Protocol registers a feature condition this Host cannot decide: {other}"
+                .is_some_and(|Jobs| Jobs.Terminal.is_some()),
+            Other => panic!(
+                "the Protocol registers a feature condition this Host cannot decide: {Other}"
             ),
         }
     }
-    pub fn mcpConnections(&self) -> McpConnectionList {
-        self.mcp.list()
+    pub fn McpConnections(&self) -> McpConnectionList {
+        self.Mcp.List()
     }
-    pub async fn probeMcp(&self, id: &str) -> Result<McpDiscovery> {
-        self.mcp.probe(id).await
+    pub async fn ProbeMcp(&self, Id: &str) -> Result<McpDiscovery> {
+        self.Mcp.Probe(Id).await
     }
-    pub async fn ready(&self) -> bool {
-        self.store.ready().await
+    pub async fn Ready(&self) -> bool {
+        self.Store.Ready().await
     }
-    pub fn workspaces(&self) -> Vec<String> {
-        self.tools.workspaces.keys().cloned().collect()
+    pub fn Workspaces(&self) -> Vec<String> {
+        self.Tools.Workspaces.keys().cloned().collect()
     }
-    pub fn toolDefinitions(&self) -> Vec<ToolDefinition> {
-        self.tools.describe()
+    pub fn ToolDefinitions(&self) -> Vec<ToolDefinition> {
+        self.Tools.Describe()
     }
     /// The Sessions the caller may reach: those in workspaces and of Agent
     /// Recipes it holds grants for.
-    pub async fn sessions(&self, caller: &Caller) -> Result<Vec<SessionView>> {
-        self.filedSessions(caller, false).await
+    pub async fn Sessions(&self, Caller: &Caller) -> Result<Vec<SessionView>> {
+        self.FiledSessions(Caller, false).await
     }
-    pub async fn filedSessions(&self, caller: &Caller, archived: bool) -> Result<Vec<SessionView>> {
+    pub async fn FiledSessions(&self, Caller: &Caller, Archived: bool) -> Result<Vec<SessionView>> {
         use ArmillaryCore::Principals::Resource;
-        let places = self.places().await?;
+        let Places = self.Places().await?;
         Ok(self
-            .store
-            .sessions()
+            .Store
+            .Sessions()
             .await?
             .into_iter()
-            .filter(|session| {
-                session.archived == Some(archived)
-                    && session.anonymous != Some(true)
-                    && places.allows(caller, &session.workspaceId)
-                    && caller.allows(Resource::Recipes, &session.recipe.id)
+            .filter(|Session| {
+                Session.Archived == Some(Archived)
+                    && Session.Anonymous != Some(true)
+                    && Places.Allows(Caller, &Session.WorkspaceId)
+                    && Caller.Allows(Resource::Recipes, &Session.Recipe.Id)
             })
             .collect())
     }
-    pub async fn fileSession(
+    pub async fn FileSession(
         &self,
-        caller: &Caller,
-        session: &str,
-        archived: bool,
+        Caller: &Caller,
+        Session: &str,
+        Archived: bool,
     ) -> Result<SessionView> {
-        let _command = self.sessions.lock(session).await;
-        self.reach(caller, session).await?;
-        ArmillaryStore::withCommandActor(caller.actor(), async {
-            self.store.fileSession(session, archived).await
+        let _Command = self.Sessions.Lock(Session).await;
+        self.Reach(Caller, Session).await?;
+        ArmillaryStore::WithCommandActor(Caller.Actor(), async {
+            self.Store.FileSession(Session, Archived).await
         })
         .await
     }
-    pub async fn labelSession(
+    pub async fn LabelSession(
         &self,
-        caller: &Caller,
-        session: &str,
-        labels: ArmillaryProtocol::SessionLabels,
+        Caller: &Caller,
+        Session: &str,
+        Labels: ArmillaryProtocol::SessionLabels,
     ) -> Result<SessionView> {
-        ArmillaryProtocol::ValidateDocument("SessionLabels", &serde_json::json!(&labels))
-            .map_err(|_| Fault::new("request.invalid", "Invalid Session labels"))?;
-        let _command = self.sessions.lock(session).await;
-        self.reach(caller, session).await?;
-        self.store.labelSession(session, &labels).await
+        ArmillaryProtocol::ValidateDocument("SessionLabels", &serde_json::json!(&Labels))
+            .map_err(|_| Fault::New("Request.Invalid", "Invalid Session labels"))?;
+        let _Command = self.Sessions.Lock(Session).await;
+        self.Reach(Caller, Session).await?;
+        self.Store.LabelSession(Session, &Labels).await
     }
-    pub async fn deleteSession(&self, caller: &Caller, session: &str) -> Result<()> {
-        let _command = self.sessions.lock(session).await;
-        self.reach(caller, session).await?;
-        self.store.deleteSession(session).await
-    }
-    pub async fn sessionHistory(
-        &self,
-        caller: &Caller,
-        session: &str,
-        before: Option<&str>,
-        text: Option<&str>,
-    ) -> Result<SessionHistoryPage> {
-        self.reach(caller, session).await?;
-        let before = before.map(historyCursor).transpose()?;
-        let text = text.map_or("", str::trim);
-        if text.len() > 256 || text.contains('\0') {
-            return Err(Fault::new("request.invalid", "Invalid history search text"));
+    pub async fn DeleteSession(&self, Caller: &Caller, Session: &str) -> Result<()> {
+        let _Command = self.Sessions.Lock(Session).await;
+        self.Reach(Caller, Session).await?;
+        if self.Store.Session(Session).await?.State == SessionState::Closed {
+            crate::Supervision::Settled(
+                "Releasing cached contents",
+                self.ReleaseCachedContents(Session).await,
+            );
         }
-        self.store.sessionHistory(session, before, text).await
+        self.Store.DeleteSession(Session).await
     }
-    pub async fn snapshot(&self, caller: &Caller, session: &str) -> Result<Value> {
-        self.reach(caller, session).await?;
-        self.store.snapshot(session).await
-    }
-    pub async fn run(&self, caller: &Caller, run: &str) -> Result<RunView> {
-        self.reachRun(caller, run).await?;
-        self.store.run(run).await
-    }
-    pub async fn runSnapshot(&self, caller: &Caller, run: &str) -> Result<SessionSnapshot> {
-        self.reachRun(caller, run).await?;
-        self.store.runSnapshot(run).await
-    }
-    pub async fn events(
+    pub async fn SessionHistory(
         &self,
-        caller: &Caller,
-        session: &str,
-        after: u64,
-        limit: u32,
+        Caller: &Caller,
+        Session: &str,
+        Before: Option<&str>,
+        Text: Option<&str>,
+    ) -> Result<SessionHistoryPage> {
+        self.Reach(Caller, Session).await?;
+        let Before = Before.map(HistoryCursor).transpose()?;
+        let Text = Text.map_or("", str::trim);
+        if Text.len() > 256 || Text.contains('\0') {
+            return Err(Fault::New("Request.Invalid", "Invalid history search text"));
+        }
+        self.Store.SessionHistory(Session, Before, Text).await
+    }
+    pub async fn Snapshot(&self, Caller: &Caller, Session: &str) -> Result<Value> {
+        self.Reach(Caller, Session).await?;
+        self.Store.Snapshot(Session).await
+    }
+    pub async fn Run(&self, Caller: &Caller, Run: &str) -> Result<RunView> {
+        self.ReachRun(Caller, Run).await?;
+        self.Store.Run(Run).await
+    }
+    pub async fn RunSnapshot(&self, Caller: &Caller, Run: &str) -> Result<SessionSnapshot> {
+        self.ReachRun(Caller, Run).await?;
+        self.Store.RunSnapshot(Run).await
+    }
+    pub async fn Events(
+        &self,
+        Caller: &Caller,
+        Session: &str,
+        After: u64,
+        Limit: u32,
     ) -> Result<Vec<Event>> {
-        self.reach(caller, session).await?;
-        self.store
-            .events(session, after, limit.min(crate::Limits::EVENT_PAGE))
+        self.Reach(Caller, Session).await?;
+        self.Store
+            .Events(Session, After, Limit.min(crate::Limits::EventPage))
             .await
     }
-    pub async fn decideApproval(
+    pub async fn DecideApproval(
         &self,
-        caller: &Caller,
-        approval: &str,
-        decision: &str,
+        Caller: &Caller,
+        Approval: &str,
+        Decision: &str,
     ) -> Result<ApprovalView> {
-        self.reachApproval(caller, approval).await?;
-        self.decidePreparedApproval(caller, approval, decision, None)
+        self.ReachApproval(Caller, Approval).await?;
+        self.DecidePreparedApproval(Caller, Approval, Decision, None)
             .await
     }
-    pub async fn decidePreparedApproval(
+    pub async fn DecidePreparedApproval(
         &self,
-        caller: &Caller,
-        approval: &str,
-        decision: &str,
-        previewDigest: Option<&str>,
+        Caller: &Caller,
+        Approval: &str,
+        Decision: &str,
+        PreviewDigest: Option<&str>,
     ) -> Result<ApprovalView> {
-        self.decide(
-            caller,
-            approval,
+        self.Decide(
+            Caller,
+            Approval,
             &ApprovalDecision {
-                decision: decision.into(),
-                previewDigest: previewDigest.map(str::to_owned),
-                remember: None,
-                answers: None,
+                Decision: Decision.into(),
+                PreviewDigest: PreviewDigest.map(str::to_owned),
+                Remember: None,
+                Answers: None,
             },
         )
         .await
     }
     /// Decides a request; `remember` also stores the rules it suggested.
-    pub async fn decide(
+    pub async fn Decide(
         &self,
-        caller: &Caller,
-        approval: &str,
-        request: &ApprovalDecision,
+        Caller: &Caller,
+        Approval: &str,
+        Request: &ApprovalDecision,
     ) -> Result<ApprovalView> {
-        if !caller.hasScope(&Scope::ApprovalsWrite) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        if !Caller.HasScope(&Scope::ApprovalsWrite) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Deciding an approval requires approvals:write",
             ));
         }
-        self.reachApproval(caller, approval).await?;
-        validateInput("ApprovalDecision", request)?;
-        let grant = crate::PermissionRules::grant(caller, request)?;
-        ArmillaryStore::withCommandActor(
-            caller.actor(),
-            self.store.decideGrantingApproval(
-                approval,
-                &request.decision,
-                request.previewDigest.as_deref(),
-                grant.as_ref(),
-                request.answers.as_ref(),
+        self.ReachApproval(Caller, Approval).await?;
+        ValidateInput("ApprovalDecision", Request)?;
+        let Grant = crate::PermissionRules::Grant(Caller, Request)?;
+        ArmillaryStore::WithCommandActor(
+            Caller.Actor(),
+            self.Store.DecideGrantingApproval(
+                Approval,
+                &Request.Decision,
+                Request.PreviewDigest.as_deref(),
+                Grant.as_ref(),
+                Request.Answers.as_ref(),
             ),
         )
         .await
     }
     /// Resolves the Run's calls of unknown outcome.
-    pub async fn resolveRun(
+    pub async fn ResolveRun(
         &self,
-        caller: &Caller,
-        run: &str,
-        resolution: &RunResolution,
+        Caller: &Caller,
+        Run: &str,
+        Resolution: &RunResolution,
     ) -> Result<RunView> {
-        self.reachRun(caller, run).await?;
-        validateInput("RunResolution", resolution)?;
-        ArmillaryStore::withCommandActor(
-            caller.actor(),
-            self.store
-                .resolveRun(run, &resolution.outcome, resolution.note.as_deref()),
+        self.ReachRun(Caller, Run).await?;
+        ValidateInput("RunResolution", Resolution)?;
+        ArmillaryStore::WithCommandActor(
+            Caller.Actor(),
+            self.Store
+                .ResolveRun(Run, &Resolution.Outcome, Resolution.Note.as_deref()),
         )
         .await
     }
-    pub async fn reconcile(
+    pub async fn Reconcile(
         &self,
-        caller: &Caller,
-        run: &str,
-        result: &ToolResult,
-        note: &str,
+        Caller: &Caller,
+        Run: &str,
+        Result: &ToolResult,
+        Note: &str,
     ) -> Result<RunView> {
-        self.reachRun(caller, run).await?;
-        validateInput("ToolResult", result)?;
-        ArmillaryStore::withCommandActor(caller.actor(), async {
-            self.store.reconcile(run, result, note).await
+        self.ReachRun(Caller, Run).await?;
+        ValidateInput("ToolResult", Result)?;
+        ArmillaryStore::WithCommandActor(Caller.Actor(), async {
+            self.Store.Reconcile(Run, Result, Note).await
         })
         .await
     }
-    pub async fn jobs(
+    pub async fn Jobs(
         &self,
-        caller: &Caller,
-        session: &str,
-        before: Option<u64>,
+        Caller: &Caller,
+        Session: &str,
+        Before: Option<u64>,
     ) -> Result<JobList> {
-        self.reach(caller, session).await?;
-        self.store.jobs(session, before).await
+        self.Reach(Caller, Session).await?;
+        self.Store.Jobs(Session, Before).await
     }
-    pub async fn job(&self, caller: &Caller, session: &str, id: &str) -> Result<JobView> {
-        self.reach(caller, session).await?;
-        self.store.job(session, id).await
+    pub async fn Job(&self, Caller: &Caller, Session: &str, Id: &str) -> Result<JobView> {
+        self.Reach(Caller, Session).await?;
+        self.Store.Job(Session, Id).await
     }
-    pub async fn jobOutput(
+    pub async fn JobOutput(
         &self,
-        caller: &Caller,
-        session: &str,
-        id: &str,
-        after: u64,
+        Caller: &Caller,
+        Session: &str,
+        Id: &str,
+        After: u64,
     ) -> Result<JobOutputPage> {
-        self.reach(caller, session).await?;
-        self.store.jobOutput(session, id, after).await
+        self.Reach(Caller, Session).await?;
+        self.Store.JobOutput(Session, Id, After).await
     }
-    pub async fn cancelJob(&self, caller: &Caller, session: &str, id: &str) -> Result<JobView> {
-        self.reach(caller, session).await?;
-        ArmillaryStore::withCommandActor(caller.actor(), async {
-            if let Some(jobs) = &self.tools.jobs {
-                jobs.cancel(session, id).await
+    pub async fn CancelJob(&self, Caller: &Caller, Session: &str, Id: &str) -> Result<JobView> {
+        self.Reach(Caller, Session).await?;
+        ArmillaryStore::WithCommandActor(Caller.Actor(), async {
+            if let Some(Jobs) = &self.Tools.Jobs {
+                Jobs.Cancel(Session, Id).await
             } else {
-                self.store.requestJobCancel(session, id).await
+                self.Store.RequestJobCancel(Session, Id).await
             }
         })
         .await
     }
-    pub async fn observeJob(
+    pub async fn ObserveJob(
         &self,
-        caller: &Caller,
-        session: &str,
-        id: &str,
-        after: u64,
+        Caller: &Caller,
+        Session: &str,
+        Id: &str,
+        After: u64,
     ) -> Result<JobObservation> {
-        if !caller.hasScope(&Scope::SessionsRead) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        if !Caller.HasScope(&Scope::SessionsRead) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Session read scope is required",
             ));
         }
-        self.reach(caller, session).await?;
-        self.tools
-            .jobs
+        self.Reach(Caller, Session).await?;
+        self.Tools
+            .Jobs
             .as_ref()
-            .ok_or_else(|| Fault::new("job.disabled", "Jobs are not configured"))?
-            .observe(session, id, &after.to_string())
+            .ok_or_else(|| Fault::New("Job.Disabled", "Jobs are not configured"))?
+            .Observe(Session, Id, &After.to_string())
             .await
     }
-    pub async fn interactJob(
+    pub async fn InteractJob(
         &self,
-        caller: &Caller,
-        session: &str,
-        id: &str,
-        request: &JobInteractionRequest,
+        Caller: &Caller,
+        Session: &str,
+        Id: &str,
+        Request: &JobInteractionRequest,
     ) -> Result<JobInteractionReceipt> {
-        if !caller.hasScope(&Scope::JobsInteract) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        if !Caller.HasScope(&Scope::JobsInteract) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Job interaction scope is required",
             ));
         }
-        self.reach(caller, session).await?;
-        let jobs = self
-            .tools
-            .jobs
+        self.Reach(Caller, Session).await?;
+        let Jobs = self
+            .Tools
+            .Jobs
             .as_ref()
-            .ok_or_else(|| Fault::new("job.disabled", "Jobs are not configured"))?;
-        let preview = jobs.prepareInteraction(session, id, request).await?;
-        ArmillaryStore::withCommandActor(caller.actor(), async {
-            jobs.interactPrepared(
-                session,
-                id,
-                &format!("operator:{}", caller.owner()),
-                request,
-                &preview,
+            .ok_or_else(|| Fault::New("Job.Disabled", "Jobs are not configured"))?;
+        let Preview = Jobs.PrepareInteraction(Session, Id, Request).await?;
+        ArmillaryStore::WithCommandActor(Caller.Actor(), async {
+            Jobs.InteractPrepared(
+                Session,
+                Id,
+                &format!("operator:{}", Caller.Owner()),
+                Request,
+                &Preview,
             )
             .await
         })
         .await
     }
-    pub async fn workflowActivities(
+    pub async fn WorkflowActivities(
         &self,
-        caller: &Caller,
-        session: &str,
-        job: &str,
-        path: &str,
-        after: u64,
+        Caller: &Caller,
+        Session: &str,
+        Job: &str,
+        Path: &str,
+        After: u64,
     ) -> Result<WorkflowActivityPage> {
-        self.reach(caller, session).await?;
-        self.store
-            .workflowActivities(session, job, path, after)
+        self.Reach(Caller, Session).await?;
+        self.Store
+            .WorkflowActivities(Session, Job, Path, After)
             .await
     }
-    pub fn workflowNodes(&self) -> WorkflowNodeList {
-        self.workflows.registry.manifests()
+    pub fn WorkflowNodes(&self) -> WorkflowNodeList {
+        self.Workflows.Registry.Manifests()
     }
-    pub async fn checkWorkflow(
+    pub async fn CheckWorkflow(
         &self,
-        caller: &Caller,
-        request: &WorkflowCheckRequest,
+        Caller: &Caller,
+        Request: &WorkflowCheckRequest,
     ) -> Result<WorkflowCheckResult> {
-        if !caller.hasScope(&Scope::ConfigurationRead) {
-            return Err(Fault::new(
-                "auth.scopeMissing",
+        if !Caller.HasScope(&Scope::ConfigurationRead) {
+            return Err(Fault::New(
+                "Auth.ScopeMissing",
                 "Configuration read scope is required",
             ));
         }
-        validateInput("WorkflowCheckRequest", request)?;
-        let registry = &self.workflows.registry;
-        if let Some(session) = &request.sessionId {
-            if !caller.hasScope(&Scope::SessionsRead) {
-                return Err(Fault::new(
-                    "auth.scopeMissing",
+        ValidateInput("WorkflowCheckRequest", Request)?;
+        let Registry = &self.Workflows.Registry;
+        if let Some(Session) = &Request.SessionId {
+            if !Caller.HasScope(&Scope::SessionsRead) {
+                return Err(Fault::New(
+                    "Auth.ScopeMissing",
                     "Session read scope is required",
                 ));
             }
-            self.reach(caller, session).await?;
-            let snapshot = self.store.sessionSnapshot(session).await?;
-            registry.plan(&request.definition, &snapshot)?;
+            self.Reach(Caller, Session).await?;
+            let Snapshot = self.Store.SessionSnapshot(Session).await?;
+            Registry.Plan(&Request.Definition, &Snapshot)?;
         } else {
-            registry.validate(&request.definition, None)?;
+            Registry.Validate(&Request.Definition, None)?;
         }
-        let nodes = request
-            .definition
-            .nodes
+        let Nodes = Request
+            .Definition
+            .Nodes
             .iter()
-            .map(|node| Ok((node.id.clone(), registry.resolve(node)?)))
+            .map(|Node| Ok((Node.Id.clone(), Registry.Resolve(Node)?)))
             .collect::<Result<_>>()?;
-        Ok(WorkflowCheckResult { nodes })
+        Ok(WorkflowCheckResult { Nodes })
     }
-    pub async fn signalWorkflow(
+    pub async fn SignalWorkflow(
         &self,
-        caller: &Caller,
-        session: &str,
-        job: &str,
-        request: &WorkflowSignalRequest,
+        Caller: &Caller,
+        Session: &str,
+        Job: &str,
+        Request: &WorkflowSignalRequest,
     ) -> Result<WorkflowWait> {
-        self.reach(caller, session).await?;
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Host is stopping"));
+        self.Reach(Caller, Session).await?;
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Host is stopping"));
         }
-        ArmillaryStore::withCommandActor(caller.actor(), async {
-            self.store.signalWorkflow(session, job, request).await
+        ArmillaryStore::WithCommandActor(Caller.Actor(), async {
+            self.Store.SignalWorkflow(Session, Job, Request).await
         })
         .await
     }
-    pub async fn resumeWorkflow(
+    pub async fn ResumeWorkflow(
         &self,
-        caller: &Caller,
-        session: &str,
-        id: &str,
+        Caller: &Caller,
+        Session: &str,
+        Id: &str,
     ) -> Result<JobView> {
-        self.reach(caller, session).await?;
-        let _command = self.sessions.lock(session).await;
-        if self.shutdown.is_cancelled() {
-            return Err(Fault::new("server.stopping", "Host is stopping"));
+        self.Reach(Caller, Session).await?;
+        let _Command = self.Sessions.Lock(Session).await;
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Server.Stopping", "Host is stopping"));
         }
-        ArmillaryStore::withCommandActor(caller.actor(), async {
-            self.tools
-                .jobs
+        ArmillaryStore::WithCommandActor(Caller.Actor(), async {
+            self.Tools
+                .Jobs
                 .as_ref()
-                .ok_or_else(|| Fault::new("workflow.disabled", "Workflow Jobs are not configured"))?
-                .resume(session, id)
+                .ok_or_else(|| Fault::New("Workflow.Disabled", "Workflow Jobs are not configured"))?
+                .Resume(Session, Id)
                 .await
         })
         .await
     }
-    pub async fn reconcileWorkflowActivity(
+    pub async fn ReconcileWorkflowActivity(
         &self,
-        caller: &Caller,
-        session: &str,
-        job: &str,
-        sequence: u64,
-        request: &WorkflowReconcileRequest,
+        Caller: &Caller,
+        Session: &str,
+        Job: &str,
+        Sequence: u64,
+        Request: &WorkflowReconcileRequest,
     ) -> Result<WorkflowActivity> {
-        self.reach(caller, session).await?;
-        ArmillaryStore::withCommandActor(caller.actor(), async {
-            self.store
-                .reconcileWorkflowActivity(session, job, sequence, request)
+        self.Reach(Caller, Session).await?;
+        ArmillaryStore::WithCommandActor(Caller.Actor(), async {
+            self.Store
+                .ReconcileWorkflowActivity(Session, Job, Sequence, Request)
                 .await
         })
         .await
     }
-    pub async fn reconcileJob(
+    pub async fn ReconcileJob(
         &self,
-        caller: &Caller,
-        session: &str,
-        id: &str,
-        request: &JobReconcileRequest,
+        Caller: &Caller,
+        Session: &str,
+        Id: &str,
+        Request: &JobReconcileRequest,
     ) -> Result<JobView> {
-        self.reach(caller, session).await?;
-        ArmillaryStore::withCommandActor(caller.actor(), async {
-            let job = self.store.reconcileJob(session, id, request).await?;
-            if let Some(manager) = &self.tools.jobs {
-                manager.releaseFinishedPermit(id).await?;
+        self.Reach(Caller, Session).await?;
+        ArmillaryStore::WithCommandActor(Caller.Actor(), async {
+            let Job = self.Store.ReconcileJob(Session, Id, Request).await?;
+            if let Some(Manager) = &self.Tools.Jobs {
+                Manager.ReleaseFinishedPermit(Id).await?;
             }
-            Ok(job)
+            Ok(Job)
         })
         .await
     }
-    pub async fn configs(&self, kind: &str) -> Result<Vec<Value>> {
-        self.store.configs(kind).await
+    pub async fn Configs(&self, Kind: &str) -> Result<Vec<Value>> {
+        self.Store.Configs(Kind).await
     }
-    pub async fn config(&self, kind: &str, id: &str, revision: u64) -> Result<Value> {
-        self.store.config(kind, id, revision).await
+    pub async fn Config(&self, Kind: &str, Id: &str, Revision: u64) -> Result<Value> {
+        self.Store.Config(Kind, Id, Revision).await
     }
     /// Deletes a configuration at its current revision on behalf of `caller`.
-    pub async fn deleteConfig(
+    pub async fn DeleteConfig(
         &self,
-        caller: &Caller,
-        kind: &str,
-        id: &str,
-        expected: u64,
+        Caller: &Caller,
+        Kind: &str,
+        Id: &str,
+        Expected: u64,
     ) -> Result<ConfigDeletion> {
-        caller.requireScope(&Scope::ConfigurationWrite)?;
-        let actor = match caller {
+        Caller.RequireScope(&Scope::ConfigurationWrite)?;
+        let Actor = match Caller {
             Caller::LocalOwner => None,
-            Caller::Principal { id, .. } => Some(id.as_str()),
+            Caller::Principal { Id, .. } => Some(Id.as_str()),
         };
-        self.store.deleteConfig(kind, id, expected, actor).await
+        self.Store.DeleteConfig(Kind, Id, Expected, Actor).await
     }
-    pub async fn publishConfig(
+    pub async fn PublishConfig(
         &self,
-        caller: &Caller,
-        kind: &str,
-        expected: u64,
-        body: Value,
+        Caller: &Caller,
+        Kind: &str,
+        Expected: u64,
+        Body: Value,
     ) -> Result<Value> {
-        caller.requireScope(&Scope::ConfigurationWrite)?;
-        self.validateConfiguration(kind, &body).await?;
-        self.store.publishConfig(kind, expected, body).await
+        Caller.RequireScope(&Scope::ConfigurationWrite)?;
+        let mut Body = Body;
+        AssignInstanceId(Kind, Expected, &mut Body);
+        self.Store.NormalizeReferences(Kind, &mut Body).await?;
+        self.ValidateConfiguration(Kind, &Body).await?;
+        self.Store.PublishConfig(Kind, Expected, Body).await
     }
     /// Probe an instance on an operator's request.
-    pub async fn probe(&self, id: &str, revision: u64) -> Result<Value> {
-        self.probeVersion(id, revision, true).await
+    pub async fn Probe(&self, Id: &str, Revision: u64) -> Result<Value> {
+        self.ProbeVersion(Id, Revision, true).await
     }
-    pub(crate) async fn probeVersion(
+    pub(crate) async fn ProbeVersion(
         &self,
-        id: &str,
-        revision: u64,
-        manual: bool,
+        Id: &str,
+        Revision: u64,
+        Manual: bool,
     ) -> Result<Value> {
-        let instance: BackendInstance =
-            serde_json::from_value(self.config("instances", id, revision).await?)
-                .map_err(|error| Fault::new("config.invalid", error.to_string()))?;
-        self.probeInstance(&instance, manual).await
+        let Instance: BackendInstance =
+            serde_json::from_value(self.Config("Instances", Id, Revision).await?)
+                .map_err(|Error| Fault::New("Config.Invalid", Error.to_string()))?;
+        self.ProbeInstance(&Instance, Manual).await
     }
 
-    pub fn drivers(&self) -> DriverCatalog {
-        let mut items = self.driver.manifests();
-        items.extend(self.capabilities.manifests());
-        DriverCatalog { items }
+    pub fn Drivers(&self) -> DriverCatalog {
+        let mut Items = self.Driver.Manifests();
+        Items.extend(self.Capabilities.Manifests());
+        DriverCatalog { Items }
     }
-    pub async fn sessionCapabilities(
+    pub async fn SessionCapabilities(
         &self,
-        caller: &Caller,
-        session: &str,
+        Caller: &Caller,
+        Session: &str,
     ) -> Result<SessionCapabilities> {
-        self.reach(caller, session).await?;
-        let snapshot = self.store.sessionSnapshot(session).await?;
+        self.Reach(Caller, Session).await?;
+        let Snapshot = self.Store.SessionSnapshot(Session).await?;
         Ok(SessionCapabilities {
-            sessionId: session.into(),
-            bindings: CapabilityRouting::sessionBindings(snapshot),
+            SessionId: Session.into(),
+            Bindings: CapabilityRouting::SessionBindings(Snapshot),
         })
     }
-    pub async fn artifact(
+    pub async fn Artifact(
         &self,
-        caller: &Caller,
-        session: &str,
-        id: &str,
+        Caller: &Caller,
+        Session: &str,
+        Id: &str,
     ) -> Result<(ArtifactRef, Vec<u8>)> {
-        self.reach(caller, session).await?;
-        self.store.artifact(session, id).await
+        self.Reach(Caller, Session).await?;
+        self.Store.Artifact(Session, Id).await
     }
 }
 
 /// The Protocol limits under the names its registry gives them. The request
 /// and page bounds are the constants their enforcement sites read.
-fn announcedLimits() -> Value {
+fn AnnouncedLimits() -> Value {
     json!({
-        "requestBytes": crate::Limits::REQUEST_BYTES,
-        "memoryRequestBytes": crate::Limits::MEMORY_REQUEST_BYTES,
-        "eventPage": crate::Limits::EVENT_PAGE,
-        "oneMainRunPerSession": LimitOneMainRunPerSession,
-        "workflowValueBytes": LimitWorkflowValueBytes,
-        "workflowSchemaDepth": LimitWorkflowSchemaDepth,
-        "workflowMappingDepth": LimitWorkflowMappingDepth,
-        "workflowExpandedNodes": LimitWorkflowExpandedNodes,
-        "workflowNesting": LimitWorkflowNesting,
-        "workflowCollectionItems": LimitWorkflowCollectionItems,
-        "workflowIterations": LimitWorkflowIterations,
-        "workflowConcurrency": LimitWorkflowConcurrency,
-        "workflowAttempts": LimitWorkflowAttempts,
-        "workflowLeafSeconds": LimitWorkflowLeafSeconds,
-        "workflowSeconds": LimitWorkflowSeconds,
-        "workflowExpressionDepth": LimitWorkflowExpressionDepth,
-        "workflowExpressionNodes": LimitWorkflowExpressionNodes,
-        "workflowRetryDelayMilliseconds": LimitWorkflowRetryDelayMilliseconds,
+        "RequestBytes": crate::Limits::RequestBytes,
+        "MemoryRequestBytes": crate::Limits::MemoryRequestBytes,
+        "EventPage": crate::Limits::EventPage,
+        "OneMainRunPerSession": LimitOneMainRunPerSession,
+        "WorkflowValueBytes": LimitWorkflowValueBytes,
+        "WorkflowSchemaDepth": LimitWorkflowSchemaDepth,
+        "WorkflowMappingDepth": LimitWorkflowMappingDepth,
+        "WorkflowExpandedNodes": LimitWorkflowExpandedNodes,
+        "WorkflowNesting": LimitWorkflowNesting,
+        "WorkflowCollectionItems": LimitWorkflowCollectionItems,
+        "WorkflowIterations": LimitWorkflowIterations,
+        "WorkflowConcurrency": LimitWorkflowConcurrency,
+        "WorkflowAttempts": LimitWorkflowAttempts,
+        "WorkflowLeafSeconds": LimitWorkflowLeafSeconds,
+        "WorkflowSeconds": LimitWorkflowSeconds,
+        "WorkflowExpressionDepth": LimitWorkflowExpressionDepth,
+        "WorkflowExpressionNodes": LimitWorkflowExpressionNodes,
+        "WorkflowRetryDelayMilliseconds": LimitWorkflowRetryDelayMilliseconds,
     })
 }
 
-pub(crate) fn validateSession(request: &SessionCreate) -> Result<()> {
-    validateInput("SessionCreate", request)
+pub(crate) fn ValidateSession(Request: &SessionCreate) -> Result<()> {
+    ValidateInput("SessionCreate", Request)
 }
-pub(crate) fn validateRecipeRun(request: &RecipeRunRequest) -> Result<()> {
-    validateInput("RecipeRunRequest", request)
+pub(crate) fn ValidateRecipeRun(Request: &RecipeRunRequest) -> Result<()> {
+    ValidateInput("RecipeRunRequest", Request)
 }
-pub(crate) fn validateRun(request: &RunRequest) -> Result<()> {
-    validateInput("RunRequest", request)
+pub(crate) fn ValidateRun(Request: &RunRequest) -> Result<()> {
+    ValidateInput("RunRequest", Request)
 }
 
 impl Host {
     /// A Session the caller may reach: one in a workspace and of an Agent
     /// Recipe it holds grants for. Any other reads as absent.
-    pub(crate) async fn reach(&self, caller: &Caller, session: &str) -> Result<SessionView> {
+    pub(crate) async fn Reach(&self, Caller: &Caller, Session: &str) -> Result<SessionView> {
         use ArmillaryCore::Principals::Resource;
-        let absent = || Fault::new("session.notFound", "Session does not exist");
-        let view = self.store.session(session).await?;
-        if self.places().await?.allows(caller, &view.workspaceId)
-            && caller.allows(Resource::Recipes, &view.recipe.id)
+        let Absent = || Fault::New("Session.NotFound", "Session does not exist");
+        let View = self.Store.Session(Session).await?;
+        if self.Places().await?.Allows(Caller, &View.WorkspaceId)
+            && Caller.Allows(Resource::Recipes, &View.Recipe.Id)
         {
-            Ok(view)
+            Ok(View)
         } else {
-            Err(absent())
+            Err(Absent())
         }
     }
     /// A Run the caller may reach, through its Session.
-    pub(crate) async fn reachRun(&self, caller: &Caller, run: &str) -> Result<RunView> {
-        let view = self.store.run(run).await?;
-        self.reach(caller, &view.sessionId)
+    pub(crate) async fn ReachRun(&self, Caller: &Caller, Run: &str) -> Result<RunView> {
+        let View = self.Store.Run(Run).await?;
+        self.Reach(Caller, &View.SessionId)
             .await
-            .map_err(|_| Fault::new("run.notFound", "Run does not exist"))?;
-        Ok(view)
+            .map_err(|_| Fault::New("Run.NotFound", "Run does not exist"))?;
+        Ok(View)
     }
     /// The Session of an approval the caller may reach.
-    pub(crate) async fn reachApproval(
+    pub(crate) async fn ReachApproval(
         &self,
-        caller: &Caller,
-        approval: &str,
+        Caller: &Caller,
+        Approval: &str,
     ) -> Result<SessionView> {
-        let session = self.store.approvalSession(approval).await?;
-        self.reach(caller, &session)
+        let Session = self.Store.ApprovalSession(Approval).await?;
+        self.Reach(Caller, &Session)
             .await
-            .map_err(|_| Fault::new("approval.notFound", "Approval does not exist"))
+            .map_err(|_| Fault::New("Approval.NotFound", "Approval does not exist"))
     }
 }
 
-fn historyCursor(value: &str) -> Result<i64> {
-    let ordinal = value
+fn HistoryCursor(Value: &str) -> Result<i64> {
+    let Ordinal = Value
         .parse::<i64>()
         .ok()
-        .filter(|ordinal| *ordinal > 0 && ordinal.to_string() == value);
-    ordinal.ok_or_else(|| Fault::new("request.cursor", "Invalid history cursor"))
+        .filter(|Ordinal| *Ordinal > 0 && Ordinal.to_string() == Value);
+    Ordinal.ok_or_else(|| Fault::New("Request.Cursor", "Invalid history cursor"))
+}
+
+/// Gives a new instance published without an ID a UUID, the ID it keeps for life;
+/// its name is `displayName`. A supplied ID is kept.
+pub(crate) fn AssignInstanceId(Kind: &str, Expected: u64, Body: &mut Value) {
+    let Missing = Body
+        .get("Id")
+        .is_none_or(|Id| Id.is_null() || Id.as_str() == Some(""));
+    if Kind == "Instances" && Expected == 0 && Missing && Body.is_object() {
+        Body["Id"] = Value::String(uuid::Uuid::new_v4().to_string());
+    }
 }

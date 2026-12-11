@@ -4,310 +4,310 @@ use ArmillaryCore::Hooks::{HookHost, HookVerdict};
 use ArmillaryTools::HookPrograms;
 
 /// The time all hooks of one Session event share.
-const SESSION_HOOKS: Duration = Duration::from_secs(4);
+const SessionHooks: Duration = Duration::from_secs(4);
 
 pub(crate) struct Hooks {
     /// The configured hooks in the order they are asked.
-    pub(crate) views: Vec<HookView>,
-    pub(crate) programs: HookPrograms,
-    pub(crate) tools: Arc<Tools>,
-    pub(crate) store: Store,
+    pub(crate) Views: Vec<HookView>,
+    pub(crate) Programs: HookPrograms,
+    pub(crate) Tools: Arc<Tools>,
+    pub(crate) Store: Store,
 }
 
 /// What a hook's program answered: its objection, or why it has none to give.
 type Answer = std::result::Result<Option<HookOutput>, Fault>;
 
 /// Whether a hook limited to `tools` applies to the tool `name`.
-fn covers(tools: Option<&Vec<String>>, name: &str) -> bool {
-    tools.is_none_or(|tools| {
-        tools.iter().any(|tool| match tool.strip_suffix('*') {
-            Some(prefix) => name.starts_with(prefix),
-            None => tool == name,
+fn Covers(Tools: Option<&Vec<String>>, Name: &str) -> bool {
+    Tools.is_none_or(|Tools| {
+        Tools.iter().any(|Tool| match Tool.strip_suffix('*') {
+            Some(Prefix) => Name.starts_with(Prefix),
+            None => Tool == Name,
         })
     })
 }
 
-fn mayDecide(event: &HookEvent, decision: &str) -> bool {
-    match event {
-        HookEvent::PreToolUse => matches!(decision, "ask" | "deny"),
-        HookEvent::PostToolUse => decision == "feedback",
-        HookEvent::Stop => decision == "continue",
+fn MayDecide(Event: &HookEvent, Decision: &str) -> bool {
+    match Event {
+        HookEvent::PreToolUse => matches!(Decision, "Ask" | "Deny"),
+        HookEvent::PostToolUse => Decision == "Feedback",
+        HookEvent::Stop => Decision == "Continue",
         _ => false,
     }
 }
 
-fn read(event: &HookEvent, printed: Value) -> Result<HookOutput> {
-    let invalid = |message: &str| Fault::new("hook.invalidOutput", message);
-    ValidateDocument("HookOutput", &printed).map_err(|error| invalid(&error))?;
-    let output: HookOutput =
-        serde_json::from_value(printed).map_err(|error| invalid(&error.to_string()))?;
-    if !mayDecide(event, &output.decision) {
-        return Err(invalid("The event does not allow this decision"));
+fn Read(Event: &HookEvent, Printed: Value) -> Result<HookOutput> {
+    let Invalid = |Message: &str| Fault::New("Hook.InvalidOutput", Message);
+    ValidateDocument("HookOutput", &Printed).map_err(|Error| Invalid(&Error))?;
+    let Output: HookOutput =
+        serde_json::from_value(Printed).map_err(|Error| Invalid(&Error.to_string()))?;
+    if !MayDecide(Event, &Output.Decision) {
+        return Err(Invalid("The event does not allow this decision"));
     }
-    Ok(output)
+    Ok(Output)
 }
 
 impl Hooks {
     /// The hooks of `event` for one Workspace and, for a tool event, one tool.
-    fn applicable<'a>(
+    fn Applicable<'a>(
         &'a self,
-        event: &'a HookEvent,
-        workspace: &'a str,
-        tool: Option<&'a str>,
+        Event: &'a HookEvent,
+        Workspace: &'a str,
+        Tool: Option<&'a str>,
     ) -> impl Iterator<Item = &'a HookView> {
-        self.views.iter().filter(move |view| {
-            view.event == *event
-                && view.workspaces.iter().any(|granted| granted == workspace)
-                && tool.is_none_or(|tool| covers(view.tools.as_ref(), tool))
+        self.Views.iter().filter(move |View| {
+            View.Event == *Event
+                && View.Workspaces.iter().any(|Granted| Granted == Workspace)
+                && Tool.is_none_or(|Tool| Covers(View.Tools.as_ref(), Tool))
         })
     }
     /// Asks one hook and records its answer. The outer error is a cancelled
     /// execution or a Store that cannot record.
-    async fn ask(
+    async fn Ask(
         &self,
-        view: &HookView,
-        context: &SessionContext,
-        input: &HookInput,
+        View: &HookView,
+        Context: &SessionContext,
+        Input: &HookInput,
     ) -> Result<Answer> {
-        let mut input = input.clone();
-        input.hook = view.hook.clone();
-        let answer = self.answer(context, &input).await;
-        let (outcome, message) = match &answer {
-            Err(fault) if fault.code == "run.cancelled" => return Err(Fault::cancelled()),
-            Err(fault) => (fault.code.as_str(), None),
-            Ok(Some(output)) => (output.decision.as_str(), Some(output.message.clone())),
+        let mut Input = Input.clone();
+        Input.Hook = View.Hook.clone();
+        let Answer = self.Answer(Context, &Input).await;
+        let (Outcome, Message) = match &Answer {
+            Err(Fault) if Fault.Code == "Run.Cancelled" => return Err(Fault::Cancelled()),
+            Err(Fault) => (Fault.Code.as_str(), None),
+            Ok(Some(Output)) => (Output.Decision.as_str(), Some(Output.Message.clone())),
             // A hook without objection leaves no event, except for Session events.
-            Ok(None) if input.scope.is_some() => return Ok(answer),
-            Ok(None) => ("completed", None),
+            Ok(None) if Input.Scope.is_some() => return Ok(Answer),
+            Ok(None) => ("Completed", None),
         };
-        self.record(view, &input, outcome, message).await?;
-        Ok(answer)
+        self.Record(View, &Input, Outcome, Message).await?;
+        Ok(Answer)
     }
-    async fn answer(&self, context: &SessionContext, input: &HookInput) -> Answer {
-        let workspace = self.tools.workspace(context)?;
-        let printed = self
-            .programs
-            .run(input.clone(), &workspace, &context.control.cancel)
+    async fn Answer(&self, Context: &SessionContext, Input: &HookInput) -> Answer {
+        let Workspace = self.Tools.Workspace(Context)?;
+        let Printed = self
+            .Programs
+            .Run(Input.clone(), &Workspace, &Context.Control.Cancel)
             .await?;
-        printed
-            .map(|printed| read(&input.event, printed))
+        Printed
+            .map(|Printed| Read(&Input.Event, Printed))
             .transpose()
     }
-    async fn record(
+    async fn Record(
         &self,
-        view: &HookView,
-        input: &HookInput,
-        outcome: &str,
-        message: Option<String>,
+        View: &HookView,
+        Input: &HookInput,
+        Outcome: &str,
+        Message: Option<String>,
     ) -> Result<()> {
-        let record = HookRecord {
-            hook: view.hook.clone(),
-            version: view.version.clone(),
-            event: input.event.clone(),
-            outcome: outcome.into(),
-            message,
-            callId: input.call.as_ref().map(|call| call.id.clone()),
-            executionId: input.executionId.clone(),
+        let Record = HookRecord {
+            Hook: View.Hook.clone(),
+            Version: View.Version.clone(),
+            Event: Input.Event.clone(),
+            Outcome: Outcome.into(),
+            Message,
+            CallId: Input.Call.as_ref().map(|Call| Call.Id.clone()),
+            ExecutionId: Input.ExecutionId.clone(),
         };
-        let run = match input.scope {
-            Some(HookScope::Run) => input.executionId.as_deref(),
+        let Run = match Input.Scope {
+            Some(HookScope::Run) => Input.ExecutionId.as_deref(),
             _ => None,
         };
-        self.store.recordHook(&input.sessionId, run, &record).await
+        self.Store.RecordHook(&Input.SessionId, Run, &Record).await
     }
 }
 
 /// The hooks of one main Run, sub-agent execution or workflow.
 pub(crate) struct ScopedHooks {
-    hooks: Arc<Hooks>,
-    scope: HookScope,
+    Hooks: Arc<Hooks>,
+    Scope: HookScope,
     /// The workflow; a Run or Agent execution is the context's own.
-    workflow: Option<String>,
+    Workflow: Option<String>,
 }
 impl ScopedHooks {
-    pub(crate) fn runs(hooks: Arc<Hooks>) -> Arc<Self> {
-        Self::new(hooks, HookScope::Run, None)
+    pub(crate) fn Runs(Hooks: Arc<Hooks>) -> Arc<Self> {
+        Self::New(Hooks, HookScope::Run, None)
     }
-    pub(crate) fn agents(hooks: Arc<Hooks>) -> Arc<Self> {
-        Self::new(hooks, HookScope::Agent, None)
+    pub(crate) fn Agents(Hooks: Arc<Hooks>) -> Arc<Self> {
+        Self::New(Hooks, HookScope::Agent, None)
     }
-    pub(crate) fn workflow(hooks: Arc<Hooks>, workflow: &str) -> Arc<Self> {
-        Self::new(hooks, HookScope::Workflow, Some(workflow.into()))
+    pub(crate) fn Workflow(Hooks: Arc<Hooks>, Workflow: &str) -> Arc<Self> {
+        Self::New(Hooks, HookScope::Workflow, Some(Workflow.into()))
     }
-    fn new(hooks: Arc<Hooks>, scope: HookScope, workflow: Option<String>) -> Arc<Self> {
+    fn New(Hooks: Arc<Hooks>, Scope: HookScope, Workflow: Option<String>) -> Arc<Self> {
         Arc::new(Self {
-            hooks,
-            scope,
-            workflow,
+            Hooks,
+            Scope,
+            Workflow,
         })
     }
-    fn input(&self, context: &SessionContext, event: HookEvent) -> HookInput {
+    fn Input(&self, Context: &SessionContext, Event: HookEvent) -> HookInput {
         HookInput {
-            event,
-            hook: String::new(),
-            sessionId: context.sessionId.clone(),
-            workspaceId: context.workspaceId.clone(),
-            scope: Some(self.scope.clone()),
-            executionId: Some(match &self.workflow {
-                Some(workflow) => workflow.clone(),
-                None => context.runId.clone(),
+            Event,
+            Hook: String::new(),
+            SessionId: Context.SessionId.clone(),
+            WorkspaceId: Context.WorkspaceId.clone(),
+            Scope: Some(self.Scope.clone()),
+            ExecutionId: Some(match &self.Workflow {
+                Some(Workflow) => Workflow.clone(),
+                None => Context.RunId.clone(),
             }),
-            call: None,
-            result: None,
-            text: None,
-            continuations: None,
-            state: None,
-            workspace: None,
+            Call: None,
+            Result: None,
+            Text: None,
+            Continuations: None,
+            State: None,
+            Workspace: None,
         }
     }
     /// What the hooks of `input.event` tell the model. A failed hook tells it
     /// nothing; its record names the failure.
-    async fn notices(
+    async fn Notices(
         &self,
-        context: &SessionContext,
-        tool: Option<&str>,
-        input: &HookInput,
+        Context: &SessionContext,
+        Tool: Option<&str>,
+        Input: &HookInput,
     ) -> Result<Vec<HookNotice>> {
-        let mut notices = Vec::new();
-        for view in self
-            .hooks
-            .applicable(&input.event, &context.workspaceId, tool)
+        let mut Notices = Vec::new();
+        for View in self
+            .Hooks
+            .Applicable(&Input.Event, &Context.WorkspaceId, Tool)
         {
-            if let Ok(Some(output)) = self.hooks.ask(view, context, input).await? {
-                notices.push(HookNotice {
-                    hook: view.hook.clone(),
-                    message: output.message,
+            if let Ok(Some(Output)) = self.Hooks.Ask(View, Context, Input).await? {
+                Notices.push(HookNotice {
+                    Hook: View.Hook.clone(),
+                    Message: Output.Message,
                 });
             }
         }
-        Ok(notices)
+        Ok(Notices)
     }
 }
 #[async_trait::async_trait]
 impl HookHost for ScopedHooks {
-    async fn preToolUse(&self, context: &SessionContext, call: &ToolCall) -> Result<HookVerdict> {
-        let mut input = self.input(context, HookEvent::PreToolUse);
-        input.call = Some(call.clone());
-        let mut asked = None;
-        for view in self
-            .hooks
-            .applicable(&input.event, &context.workspaceId, Some(&call.name))
+    async fn PreToolUse(&self, Context: &SessionContext, Call: &ToolCall) -> Result<HookVerdict> {
+        let mut Input = self.Input(Context, HookEvent::PreToolUse);
+        Input.Call = Some(Call.clone());
+        let mut Asked = None;
+        for View in self
+            .Hooks
+            .Applicable(&Input.Event, &Context.WorkspaceId, Some(&Call.Name))
         {
-            match self.hooks.ask(view, context, &input).await? {
-                Err(fault) => {
+            match self.Hooks.Ask(View, Context, &Input).await? {
+                Err(Fault) => {
                     return Ok(HookVerdict::Refuse(
-                        Fault::new(
-                            "hook.unavailable",
+                        Fault::New(
+                            "Hook.Unavailable",
                             "A hook that checks this tool call failed, so the call was refused",
                         )
-                        .param("hook", view.hook.clone())
-                        .param("cause", fault.code),
+                        .Param("Hook", View.Hook.clone())
+                        .Param("Cause", Fault.Code),
                     ));
                 }
-                Ok(Some(output)) if output.decision == "deny" => {
+                Ok(Some(Output)) if Output.Decision == "Deny" => {
                     return Ok(HookVerdict::Refuse(
-                        Fault::new("hook.denied", output.message).param("hook", view.hook.clone()),
+                        Fault::New("Hook.Denied", Output.Message).Param("Hook", View.Hook.clone()),
                     ));
                 }
-                Ok(Some(output)) if asked.is_none() => {
-                    asked = Some(HookNotice {
-                        hook: view.hook.clone(),
-                        message: output.message,
+                Ok(Some(Output)) if Asked.is_none() => {
+                    Asked = Some(HookNotice {
+                        Hook: View.Hook.clone(),
+                        Message: Output.Message,
                     });
                 }
                 Ok(_) => {}
             }
         }
-        Ok(match asked {
-            Some(notice) => HookVerdict::Ask(notice),
+        Ok(match Asked {
+            Some(Notice) => HookVerdict::Ask(Notice),
             None => HookVerdict::Proceed,
         })
     }
-    async fn postToolUse(
+    async fn PostToolUse(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        result: &ToolResult,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Result: &ToolResult,
     ) -> Result<Vec<HookNotice>> {
-        let mut input = self.input(context, HookEvent::PostToolUse);
-        input.call = Some(call.clone());
-        input.result = Some(result.clone());
-        match self.notices(context, Some(&call.name), &input).await {
+        let mut Input = self.Input(Context, HookEvent::PostToolUse);
+        Input.Call = Some(Call.clone());
+        Input.Result = Some(Result.clone());
+        match self.Notices(Context, Some(&Call.Name), &Input).await {
             // The result stands; the cancelled execution ends at its next safe point.
-            Err(error) if error.code == "run.cancelled" => Ok(vec![]),
-            notices => notices,
+            Err(Error) if Error.Code == "Run.Cancelled" => Ok(vec![]),
+            Notices => Notices,
         }
     }
-    async fn stop(
+    async fn Stop(
         &self,
-        context: &SessionContext,
-        text: &str,
-        continuations: u64,
+        Context: &SessionContext,
+        Text: &str,
+        Continuations: u64,
     ) -> Result<Vec<HookNotice>> {
-        let mut input = self.input(context, HookEvent::Stop);
-        input.text = Some(text.into());
-        input.continuations = Some(continuations);
-        self.notices(context, None, &input).await
+        let mut Input = self.Input(Context, HookEvent::Stop);
+        Input.Text = Some(Text.into());
+        Input.Continuations = Some(Continuations);
+        self.Notices(Context, None, &Input).await
     }
 }
 
 impl Host {
-    pub fn hooks(&self) -> HookList {
+    pub fn Hooks(&self) -> HookList {
         HookList {
-            items: self.hooks.views.clone(),
+            Items: self.Hooks.Views.clone(),
         }
     }
     /// Tells the hooks of `event` that the Session's state changed.
-    pub(crate) async fn runSessionHooks(&self, view: &SessionView, event: HookEvent) {
-        if let Err(error) = self.askSessionHooks(view, event).await {
-            eprintln!("Session hooks: {}", error.code);
+    pub(crate) async fn RunSessionHooks(&self, View: &SessionView, Event: HookEvent) {
+        if let Err(Error) = self.AskSessionHooks(View, Event).await {
+            eprintln!("Session hooks: {}", Error.Code);
         }
     }
-    async fn askSessionHooks(&self, session: &SessionView, event: HookEvent) -> Result<()> {
-        let mut hooks = self
-            .hooks
-            .applicable(&event, &session.workspaceId, None)
+    async fn AskSessionHooks(&self, Session: &SessionView, Event: HookEvent) -> Result<()> {
+        let mut Hooks = self
+            .Hooks
+            .Applicable(&Event, &Session.WorkspaceId, None)
             .peekable();
-        if hooks.peek().is_none() {
+        if Hooks.peek().is_none() {
             return Ok(());
         }
-        let context = SessionContext {
-            modelTools: Default::default(),
-            gatewaySelection: None,
-            modelControls: None,
-            sessionId: session.id.clone(),
-            runId: String::new(),
-            workspaceId: session.workspaceId.clone(),
-            worktreeId: session
-                .worktree
+        let Context = SessionContext {
+            ModelTools: Default::default(),
+            GatewaySelection: None,
+            ModelControls: None,
+            SessionId: Session.Id.clone(),
+            RunId: String::new(),
+            WorkspaceId: Session.WorkspaceId.clone(),
+            WorktreeId: Session
+                .Worktree
                 .as_ref()
-                .map(|worktree| worktree.id.clone()),
-            snapshot: self.store.sessionSnapshot(&session.id).await?,
-            control: Arc::new(Control::default()),
+                .map(|Worktree| Worktree.Id.clone()),
+            Snapshot: self.Store.SessionSnapshot(&Session.Id).await?,
+            Control: Arc::new(Control::default()),
         };
-        let input = HookInput {
-            event: event.clone(),
-            hook: String::new(),
-            sessionId: session.id.clone(),
-            workspaceId: session.workspaceId.clone(),
-            scope: None,
-            executionId: None,
-            call: None,
-            result: None,
-            text: None,
-            continuations: None,
-            state: Some(session.state.clone()),
-            workspace: None,
+        let Input = HookInput {
+            Event: Event.clone(),
+            Hook: String::new(),
+            SessionId: Session.Id.clone(),
+            WorkspaceId: Session.WorkspaceId.clone(),
+            Scope: None,
+            ExecutionId: None,
+            Call: None,
+            Result: None,
+            Text: None,
+            Continuations: None,
+            State: Some(Session.State.clone()),
+            Workspace: None,
         };
-        let deadline = tokio::time::Instant::now() + SESSION_HOOKS;
-        for view in hooks {
-            let asked =
-                tokio::time::timeout_at(deadline, self.hooks.ask(view, &context, &input)).await;
-            match asked {
-                Ok(answer) => drop(answer?),
+        let Deadline = tokio::time::Instant::now() + SessionHooks;
+        for View in Hooks {
+            let Asked =
+                tokio::time::timeout_at(Deadline, self.Hooks.Ask(View, &Context, &Input)).await;
+            match Asked {
+                Ok(Answer) => drop(Answer?),
                 Err(_) => {
-                    self.hooks
-                        .record(view, &input, "hook.timeout", None)
+                    self.Hooks
+                        .Record(View, &Input, "Hook.Timeout", None)
                         .await?;
                 }
             }

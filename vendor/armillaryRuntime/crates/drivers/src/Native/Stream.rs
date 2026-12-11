@@ -5,605 +5,605 @@ use ArmillaryProtocol::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Sse {
-    limit: usize,
-    pending: Vec<u8>,
-    data: Vec<String>,
-    event: Option<String>,
-    id: Option<String>,
+    Limit: usize,
+    Pending: Vec<u8>,
+    Data: Vec<String>,
+    Event: Option<String>,
+    Id: Option<String>,
 }
 impl Default for Sse {
     fn default() -> Self {
-        Self::withLimit(MAX_FRAME)
+        Self::WithLimit(MaxFrame)
     }
 }
 impl Sse {
-    pub fn withLimit(limit: usize) -> Self {
+    pub fn WithLimit(Limit: usize) -> Self {
         Self {
-            limit: limit.min(MAX_BYTES),
-            pending: vec![],
-            data: vec![],
-            event: None,
-            id: None,
+            Limit: Limit.min(MaxBytes),
+            Pending: vec![],
+            Data: vec![],
+            Event: None,
+            Id: None,
         }
     }
-    pub fn finish(&self) -> Result<()> {
-        if !self.pending.is_empty() || !self.data.is_empty() {
-            return Err(error("Native stream ended inside a frame"));
+    pub fn Finish(&self) -> Result<()> {
+        if !self.Pending.is_empty() || !self.Data.is_empty() {
+            return Err(Error("Native stream ended inside a frame"));
         }
         Ok(())
     }
-    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<NativeStreamEvent>> {
-        self.pending.extend_from_slice(bytes);
-        let mut result = Vec::new();
-        while let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
-            let line: Vec<_> = self.pending.drain(..=end).collect();
-            let line = std::str::from_utf8(&line)
-                .map_err(|_| error("Invalid stream UTF-8"))?
+    pub fn Push(&mut self, Bytes: &[u8]) -> Result<Vec<NativeStreamEvent>> {
+        self.Pending.extend_from_slice(Bytes);
+        let mut Result = Vec::new();
+        while let Some(End) = self.Pending.iter().position(|Byte| *Byte == b'\n') {
+            let Line: Vec<_> = self.Pending.drain(..=End).collect();
+            let Line = std::str::from_utf8(&Line)
+                .map_err(|_| Error("Invalid stream UTF-8"))?
                 .trim_end_matches(['\r', '\n']);
-            if line.is_empty() {
-                if !self.data.is_empty() {
-                    result.push(NativeStreamEvent {
-                        data: std::mem::take(&mut self.data).join("\n"),
-                        event: self.event.take(),
-                        id: self.id.take(),
+            if Line.is_empty() {
+                if !self.Data.is_empty() {
+                    Result.push(NativeStreamEvent {
+                        Data: std::mem::take(&mut self.Data).join("\n"),
+                        Event: self.Event.take(),
+                        Id: self.Id.take(),
                     });
                 }
-            } else if !line.starts_with(':') {
+            } else if !Line.starts_with(':') {
                 // SSE: a line without a colon is a field name with an empty value.
-                let (key, value) = line.split_once(':').unwrap_or((line, ""));
+                let (Key, Value) = Line.split_once(':').unwrap_or((Line, ""));
                 // SSE: one leading space is a separator, not part of the value.
-                let value = value.strip_prefix(' ').unwrap_or(value);
-                match key {
-                    "data" => self.data.push(value.into()),
-                    "event" => self.event = Some(value.into()),
-                    "id" => self.id = Some(value.into()),
+                let Value = Value.strip_prefix(' ').unwrap_or(Value);
+                match Key {
+                    "data" => self.Data.push(Value.into()),
+                    "event" => self.Event = Some(Value.into()),
+                    "id" => self.Id = Some(Value.into()),
                     _ => {}
                 }
             }
-            if self.data.iter().map(String::len).sum::<usize>() > self.limit
-                || self.event.as_ref().is_some_and(|event| event.len() > 256)
+            if self.Data.iter().map(String::len).sum::<usize>() > self.Limit
+                || self.Event.as_ref().is_some_and(|Event| Event.len() > 256)
                 || self
-                    .id
+                    .Id
                     .as_ref()
-                    .is_some_and(|identifier| identifier.len() > 512)
+                    .is_some_and(|Identifier| Identifier.len() > 512)
             {
-                return Err(error("Stream frame exceeds its limit"));
+                return Err(Error("Stream frame exceeds its limit"));
             }
         }
-        if self.pending.len() > self.limit {
-            return Err(error("Stream line exceeds its limit"));
+        if self.Pending.len() > self.Limit {
+            return Err(Error("Stream line exceeds its limit"));
         }
-        Ok(result)
+        Ok(Result)
     }
 }
 
 /// Fields of a message delta whose value is delivered in pieces.
-const TEXT_FIELDS: &[&str] = &["content", "refusal", "reasoning", "reasoning_content"];
+const TextFields: &[&str] = &["content", "refusal", "reasoning", "reasoning_content"];
 
 /// Append one piece of a text field. Absent and null targets start empty.
-pub(super) fn append(target: &mut Value, piece: &str) -> Result<()> {
-    match target {
-        Value::String(text) => text.push_str(piece),
-        Value::Null => *target = json!(piece),
-        _ => return Err(error("Conflicting native stream fragments")),
+pub(super) fn Append(Target: &mut Value, Piece: &str) -> Result<()> {
+    match Target {
+        Value::String(Text) => Text.push_str(Piece),
+        Value::Null => *Target = json!(Piece),
+        _ => return Err(Error("Conflicting native stream fragments")),
     }
     Ok(())
 }
 
 /// Structural union of stream fragments. Scalars are stated once: a repeated
 /// value must equal the first. Text delivered in pieces goes through `append`.
-pub(super) fn merge(target: &mut Value, fragment: &Value) -> Result<()> {
-    match (target, fragment) {
-        (Value::Object(targetMap), Value::Object(fragmentMap)) => {
-            for (key, value) in fragmentMap {
-                if let Some(old) = targetMap.get_mut(key) {
-                    merge(old, value)?;
+pub(super) fn Merge(Target: &mut Value, Fragment: &Value) -> Result<()> {
+    match (Target, Fragment) {
+        (Value::Object(TargetMap), Value::Object(FragmentMap)) => {
+            for (Key, Value) in FragmentMap {
+                if let Some(Old) = TargetMap.get_mut(Key) {
+                    Merge(Old, Value)?;
                 } else {
-                    targetMap.insert(key.clone(), value.clone());
+                    TargetMap.insert(Key.clone(), Value.clone());
                 }
             }
         }
-        (Value::Array(targetItems), Value::Array(fragmentItems)) => {
-            targetItems.extend(fragmentItems.clone())
+        (Value::Array(TargetItems), Value::Array(FragmentItems)) => {
+            TargetItems.extend(FragmentItems.clone())
         }
         (_, Value::Null) => {}
-        (current, incoming) if current == incoming => {}
-        (current, incoming) if current.is_null() => *current = incoming.clone(),
-        _ => return Err(error("Conflicting native stream fragments")),
+        (Current, Incoming) if Current == Incoming => {}
+        (Current, Incoming) if Current.is_null() => *Current = Incoming.clone(),
+        _ => return Err(Error("Conflicting native stream fragments")),
     }
     Ok(())
 }
 
 /// One streamed tool-call fragment: `function.arguments` is the only field
 /// delivered in pieces; identity, type and name follow `merge`.
-fn mergeCall(target: &mut Value, mut fragment: Value) -> Result<()> {
-    let arguments = fragment
+fn MergeCall(Target: &mut Value, mut Fragment: Value) -> Result<()> {
+    let Arguments = Fragment
         .get_mut("function")
         .and_then(Value::as_object_mut)
-        .and_then(|function| function.remove("arguments"));
-    merge(target, &fragment)?;
-    match arguments {
+        .and_then(|Function| Function.remove("arguments"));
+    Merge(Target, &Fragment)?;
+    match Arguments {
         None | Some(Value::Null) => Ok(()),
-        Some(Value::String(piece)) => {
-            if target["function"].is_null() {
-                target["function"] = json!({});
+        Some(Value::String(Piece)) => {
+            if Target["function"].is_null() {
+                Target["function"] = json!({});
             }
-            let function = target["function"]
+            let Function = Target["function"]
                 .as_object_mut()
-                .ok_or_else(|| error("Invalid tool fragment"))?;
-            append(function.entry("arguments").or_insert(Value::Null), &piece)
+                .ok_or_else(|| Error("Invalid tool fragment"))?;
+            Append(Function.entry("arguments").or_insert(Value::Null), &Piece)
         }
-        Some(_) => Err(error("Invalid tool fragment arguments")),
+        Some(_) => Err(Error("Invalid tool fragment arguments")),
     }
 }
 
 pub(super) struct Chat {
-    pub done: bool,
-    pub message: Value,
-    pub usage: Value,
-    pub finish: Option<String>,
-    pub payload: NativeResponsePayload,
-    calls: BTreeMap<u64, Value>,
-    size: usize,
-    model: String,
-    pub usageMapper: fn(&Value) -> ArmillaryProtocol::GatewayUsage,
-    wire: &'static History::ChatWire,
-    namedTool: Option<String>,
+    pub Done: bool,
+    pub Message: Value,
+    pub Usage: Value,
+    pub Finish: Option<String>,
+    pub Payload: NativeResponsePayload,
+    Calls: BTreeMap<u64, Value>,
+    Size: usize,
+    Model: String,
+    pub UsageMapper: fn(&Value) -> ArmillaryProtocol::GatewayUsage,
+    Wire: &'static History::ChatWire,
+    NamedTool: Option<String>,
 }
 
 /// Function the sent request forces through a named `tool_choice`.
-pub(super) fn namedChoice(body: &Value) -> Option<String> {
-    let choice = &body["tool_choice"];
-    if choice["type"] != "function" {
+pub(super) fn NamedChoice(Body: &Value) -> Option<String> {
+    let Choice = &Body["tool_choice"];
+    if Choice["type"] != "function" {
         return None;
     }
-    choice["function"]["name"].as_str().map(str::to_owned)
+    Choice["function"]["name"].as_str().map(str::to_owned)
 }
 
 impl Chat {
-    pub fn new(binding: &ModelBinding, wire: &'static History::ChatWire) -> Self {
+    pub fn New(Binding: &ModelBinding, Wire: &'static History::ChatWire) -> Self {
         Self {
-            wire,
-            usageMapper: crate::Usage::chat,
-            done: false,
-            message: json!({"role":"assistant","content":""}),
-            usage: Value::Null,
-            finish: None,
-            payload: NativeResponsePayload {
-                version: "1".into(),
-                response: None,
-                events: vec![],
-                continuation: Value::Null,
+            Wire,
+            UsageMapper: crate::Usage::Chat,
+            Done: false,
+            Message: json!({"role":"assistant","content":""}),
+            Usage: Value::Null,
+            Finish: None,
+            Payload: NativeResponsePayload {
+                Version: "1".into(),
+                Response: None,
+                Events: vec![],
+                Continuation: Value::Null,
             },
-            calls: BTreeMap::new(),
-            size: 0,
-            model: binding.providerModel.clone(),
-            namedTool: None,
+            Calls: BTreeMap::new(),
+            Size: 0,
+            Model: Binding.ProviderModel.clone(),
+            NamedTool: None,
         }
     }
     /// Expect the single call a named `tool_choice` forces. Providers following
     /// the Chat Completions contract end such a call with `stop`.
-    pub fn forcing(mut self, name: Option<String>) -> Self {
-        self.namedTool = name;
+    pub fn Forcing(mut self, Name: Option<String>) -> Self {
+        self.NamedTool = Name;
         self
     }
-    fn forcedCompletion(&self) -> bool {
-        self.finish.as_deref() == Some("stop")
-            && self.namedTool.as_deref().is_some_and(|name| {
-                self.message["tool_calls"]
+    fn ForcedCompletion(&self) -> bool {
+        self.Finish.as_deref() == Some("stop")
+            && self.NamedTool.as_deref().is_some_and(|Name| {
+                self.Message["tool_calls"]
                     .as_array()
-                    .is_some_and(|calls| calls.len() == 1 && calls[0]["function"]["name"] == name)
+                    .is_some_and(|Calls| Calls.len() == 1 && Calls[0]["function"]["name"] == Name)
             })
     }
-    pub async fn event(&mut self, event: NativeStreamEvent, sink: &dyn EventSink) -> Result<()> {
-        if self.done {
-            return Err(error("Native data followed completion"));
+    pub async fn Event(&mut self, Event: NativeStreamEvent, Sink: &dyn EventSink) -> Result<()> {
+        if self.Done {
+            return Err(Error("Native data followed completion"));
         }
-        self.size += event.data.len();
-        if self.size > MAX_BYTES
-            || self.payload.events.len() >= ArmillaryCore::Limits::NATIVE_STREAM_EVENTS
+        self.Size += Event.Data.len();
+        if self.Size > MaxBytes
+            || self.Payload.Events.len() >= ArmillaryCore::Limits::NativeStreamEvents
         {
-            return Err(error("Native event history exceeds its limit"));
+            return Err(Error("Native event history exceeds its limit"));
         }
-        let data = event.data.clone();
-        self.payload.events.push(event);
-        if data == "[DONE]" {
-            self.done = true;
+        let Data = Event.Data.clone();
+        self.Payload.Events.push(Event);
+        if Data == "[DONE]" {
+            self.Done = true;
             return Ok(());
         }
-        let value: Value =
-            serde_json::from_str(&data).map_err(|_| error("Invalid native JSON event"))?;
-        self.identity(&value)?;
-        if value["usage"].is_object() {
-            self.usage = value["usage"].clone();
-            sink.usage(&(self.usageMapper)(&self.usage)).await?;
+        let Value: Value =
+            serde_json::from_str(&Data).map_err(|_| Error("Invalid native JSON event"))?;
+        self.Identity(&Value)?;
+        if Value["usage"].is_object() {
+            self.Usage = Value["usage"].clone();
+            Sink.Usage(&(self.UsageMapper)(&self.Usage)).await?;
         }
-        let choices = value["choices"]
+        let Choices = Value["choices"]
             .as_array()
-            .ok_or_else(|| error("Missing stream choices"))?;
-        if choices.len() > 1 {
-            return Err(error("Multiple candidates require a different profile"));
+            .ok_or_else(|| Error("Missing stream choices"))?;
+        if Choices.len() > 1 {
+            return Err(Error("Multiple candidates require a different profile"));
         }
-        for choice in choices {
-            if choice["index"].as_u64() != Some(0) {
-                return Err(error("Unexpected candidate index"));
+        for Choice in Choices {
+            if Choice["index"].as_u64() != Some(0) {
+                return Err(Error("Unexpected candidate index"));
             }
-            if self.finish.is_some() {
-                return Err(error("Candidate data followed its finish reason"));
+            if self.Finish.is_some() {
+                return Err(Error("Candidate data followed its finish reason"));
             }
-            let delta = choice["delta"]
+            let Delta = Choice["delta"]
                 .as_object()
-                .ok_or_else(|| error("Missing stream delta"))?;
-            for (key, value) in delta {
-                match key.as_str() {
+                .ok_or_else(|| Error("Missing stream delta"))?;
+            for (Key, Value) in Delta {
+                match Key.as_str() {
                     "role" => {
-                        if !value.is_null() && value != "assistant" {
-                            return Err(error("Unexpected response role"));
+                        if !Value.is_null() && Value != "assistant" {
+                            return Err(Error("Unexpected response role"));
                         }
                     }
                     "tool_calls" => {
-                        if !value.is_null() {
-                            for call in value
+                        if !Value.is_null() {
+                            for Call in Value
                                 .as_array()
-                                .ok_or_else(|| error("Invalid tool fragments"))?
+                                .ok_or_else(|| Error("Invalid tool fragments"))?
                             {
-                                let index = call["index"]
+                                let Index = Call["index"]
                                     .as_u64()
-                                    .filter(|number| *number < 32)
-                                    .ok_or_else(|| error("Invalid tool fragment index"))?;
-                                let mut fragment = call.clone();
-                                fragment
+                                    .filter(|Number| *Number < 32)
+                                    .ok_or_else(|| Error("Invalid tool fragment index"))?;
+                                let mut Fragment = Call.clone();
+                                Fragment
                                     .as_object_mut()
-                                    .ok_or_else(|| error("Invalid tool fragment"))?
+                                    .ok_or_else(|| Error("Invalid tool fragment"))?
                                     .remove("index");
-                                mergeCall(self.calls.entry(index).or_insert(json!({})), fragment)?;
+                                MergeCall(self.Calls.entry(Index).or_insert(json!({})), Fragment)?;
                             }
                         }
                     }
                     _ => {
-                        if value.is_null() {
+                        if Value.is_null() {
                             continue;
                         }
-                        let slot = self
-                            .message
+                        let Slot = self
+                            .Message
                             .as_object_mut()
                             .expect("message")
-                            .entry(key.clone())
+                            .entry(Key.clone())
                             .or_insert(Value::Null);
-                        if TEXT_FIELDS.contains(&key.as_str()) {
-                            let text = value.as_str().ok_or_else(|| {
-                                error("Non-text delta requires a different profile")
+                        if TextFields.contains(&Key.as_str()) {
+                            let Text = Value.as_str().ok_or_else(|| {
+                                Error("Non-text delta requires a different profile")
                             })?;
-                            append(slot, text)?;
-                            sink.emit(
-                                if key == "content" || key == "refusal" {
-                                    "model.text"
+                            Append(Slot, Text)?;
+                            Sink.Emit(
+                                if Key == "content" || Key == "refusal" {
+                                    "Model.Text"
                                 } else {
-                                    "model.reasoning"
+                                    "Model.Reasoning"
                                 },
-                                json!({"text":text}),
+                                json!({"Text":Text}),
                             )
                             .await?;
                         } else {
-                            merge(slot, value)?;
+                            Merge(Slot, Value)?;
                         }
                     }
                 }
             }
-            if let Some(reason) = choice.get("finish_reason").filter(|value| !value.is_null()) {
-                self.finish = Some(
-                    reason
+            if let Some(Reason) = Choice.get("finish_reason").filter(|Value| !Value.is_null()) {
+                self.Finish = Some(
+                    Reason
                         .as_str()
-                        .ok_or_else(|| error("Invalid finish reason"))?
+                        .ok_or_else(|| Error("Invalid finish reason"))?
                         .into(),
                 );
             }
         }
         Ok(())
     }
-    fn identity(&self, value: &Value) -> Result<()> {
-        if value.get("error").is_some() {
-            return Err(Fault::new(
-                "model.remoteError",
+    fn Identity(&self, Value: &Value) -> Result<()> {
+        if Value.get("error").is_some() {
+            return Err(Fault::New(
+                "Model.RemoteError",
                 "Native endpoint reported an error",
             ));
         }
-        if value.get("model").is_some_and(|model| model != &self.model) {
-            return Err(error("Response model differs from the selected model"));
+        if Value.get("model").is_some_and(|Model| Model != &self.Model) {
+            return Err(Error("Response model differs from the selected model"));
         }
         Ok(())
     }
-    pub async fn response(&mut self, raw: String, sink: &dyn EventSink) -> Result<()> {
-        let value: Value =
-            serde_json::from_str(&raw).map_err(|_| error("Invalid native response JSON"))?;
-        self.identity(&value)?;
-        let choices = value["choices"]
+    pub async fn Response(&mut self, Raw: String, Sink: &dyn EventSink) -> Result<()> {
+        let Value: Value =
+            serde_json::from_str(&Raw).map_err(|_| Error("Invalid native response JSON"))?;
+        self.Identity(&Value)?;
+        let Choices = Value["choices"]
             .as_array()
-            .filter(|items| items.len() == 1)
-            .ok_or_else(|| error("Response must have exactly one candidate"))?;
-        let choice = &choices[0];
-        if choice["index"].as_u64() != Some(0) {
-            return Err(error("Unexpected candidate index"));
+            .filter(|Items| Items.len() == 1)
+            .ok_or_else(|| Error("Response must have exactly one candidate"))?;
+        let Choice = &Choices[0];
+        if Choice["index"].as_u64() != Some(0) {
+            return Err(Error("Unexpected candidate index"));
         }
-        self.message = choice["message"].clone();
-        self.finish = choice["finish_reason"].as_str().map(str::to_owned);
-        self.usage = value["usage"].clone();
-        sink.usage(&(self.usageMapper)(&self.usage)).await?;
-        for (key, kind) in [
-            ("content", "model.text"),
-            ("refusal", "model.text"),
-            ("reasoning", "model.reasoning"),
-            ("reasoning_content", "model.reasoning"),
+        self.Message = Choice["message"].clone();
+        self.Finish = Choice["finish_reason"].as_str().map(str::to_owned);
+        self.Usage = Value["usage"].clone();
+        Sink.Usage(&(self.UsageMapper)(&self.Usage)).await?;
+        for (Key, Kind) in [
+            ("content", "Model.Text"),
+            ("refusal", "Model.Text"),
+            ("reasoning", "Model.Reasoning"),
+            ("reasoning_content", "Model.Reasoning"),
         ] {
-            if key == "reasoning_content"
+            if Key == "reasoning_content"
                 && self
-                    .message
+                    .Message
                     .get("reasoning")
-                    .is_some_and(|value| !value.is_null())
+                    .is_some_and(|Value| !Value.is_null())
             {
                 continue;
             }
-            if let Some(text) = self.message[key].as_str() {
-                sink.emit(kind, json!({"text":text})).await?;
+            if let Some(Text) = self.Message[Key].as_str() {
+                Sink.Emit(Kind, json!({"Text":Text})).await?;
             }
         }
-        self.payload.response = Some(raw);
-        self.done = true;
+        self.Payload.Response = Some(Raw);
+        self.Done = true;
         Ok(())
     }
-    pub fn finish(mut self) -> Result<(Message, u64, NativeResponsePayload)> {
-        if !self.done
+    pub fn Finish(mut self) -> Result<(Message, u64, NativeResponsePayload)> {
+        if !self.Done
             || !matches!(
-                self.finish.as_deref(),
+                self.Finish.as_deref(),
                 Some("stop" | "length" | "tool_calls")
             )
         {
-            return Err(error("Native response has no supported terminal outcome"));
+            return Err(Error("Native response has no supported terminal outcome"));
         }
-        if !self.calls.is_empty() {
-            self.message["tool_calls"] = json!(
-                std::mem::take(&mut self.calls)
+        if !self.Calls.is_empty() {
+            self.Message["tool_calls"] = json!(
+                std::mem::take(&mut self.Calls)
                     .into_values()
                     .collect::<Vec<_>>()
             );
         }
-        let message = projection(&self.message, self.wire)?;
-        if message.blocks.iter().any(|block| block.kind == "toolCall")
-            && self.finish.as_deref() != Some("tool_calls")
-            && !self.forcedCompletion()
+        let Message = Projection(&self.Message, self.Wire)?;
+        if Message.Blocks.iter().any(|Block| Block.Kind == "ToolCall")
+            && self.Finish.as_deref() != Some("tool_calls")
+            && !self.ForcedCompletion()
         {
-            return Err(error("Incomplete native tool calls cannot execute"));
+            return Err(Error("Incomplete native tool calls cannot execute"));
         }
-        let estimate = ArmillaryCore::StableJson::toVec(&self.message)
+        let Estimate = ArmillaryCore::StableJson::ToVec(&self.Message)
             .expect("JSON")
             .len() as u64;
-        let output = self.usage["completion_tokens"]
+        let Output = self.Usage["completion_tokens"]
             .as_u64()
             // A response that reports no output count is charged the size estimate of what it returned.
-            .unwrap_or(estimate.div_ceil(4).max(1));
-        self.payload.continuation = json!({"message":self.message});
-        Ok((message, output, self.payload))
+            .unwrap_or(Estimate.div_ceil(4).max(1));
+        self.Payload.Continuation = json!({"message":self.Message});
+        Ok((Message, Output, self.Payload))
     }
 }
 
 /// DeepSeek web tool calls, before the answer they informed; citations become
 /// the sources of a search that reported none.
-fn serverToolCalls(value: &Value, message: &mut Message) {
-    let mut found = Vec::new();
-    for step in value["server_tool_calls"].as_array().into_iter().flatten() {
-        for call in step["calls"].as_array().into_iter().flatten() {
-            let action = &call["action"];
-            let queries: Vec<&str> = action["queries"]
+fn ServerToolCalls(Value: &Value, Message: &mut Message) {
+    let mut Found = Vec::new();
+    for Step in Value["server_tool_calls"].as_array().into_iter().flatten() {
+        for Call in Step["calls"].as_array().into_iter().flatten() {
+            let Action = &Call["action"];
+            let Queries: Vec<&str> = Action["queries"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
-                .chain(action["query"].as_str())
+                .chain(Action["query"].as_str())
                 .collect();
-            let input = if queries.is_empty() {
-                action["url"].as_str().unwrap_or_default().to_owned()
+            let Input = if Queries.is_empty() {
+                Action["url"].as_str().unwrap_or_default().to_owned()
             } else {
-                queries.join("\n")
+                Queries.join("\n")
             };
             // The call type names the declared tool; the action says whether it searched or read a page.
-            let tool = if queries.is_empty() && action["url"].is_string() {
+            let Tool = if Queries.is_empty() && Action["url"].is_string() {
                 "deepseek_read_url"
             } else {
                 "deepseek_web_search"
             };
-            let mut sources: Vec<(String, String)> = call["sources"]
+            let mut Sources: Vec<(String, String)> = Call["sources"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|source| {
+                .filter_map(|Source| {
                     Some((
-                        source["url"].as_str()?.to_owned(),
-                        source["title"].as_str().unwrap_or_default().to_owned(),
+                        Source["url"].as_str()?.to_owned(),
+                        Source["title"].as_str().unwrap_or_default().to_owned(),
                     ))
                 })
                 .collect();
-            if let Some(url) = call["page"]["url"].as_str() {
-                sources.push((
-                    url.to_owned(),
-                    call["page"]["title"]
+            if let Some(Url) = Call["page"]["url"].as_str() {
+                Sources.push((
+                    Url.to_owned(),
+                    Call["page"]["title"]
                         .as_str()
                         .unwrap_or_default()
                         .to_owned(),
                 ));
             }
-            let failed = call.get("error").is_some_and(|error| !error.is_null())
-                || call["status"]
+            let Failed = Call.get("error").is_some_and(|Error| !Error.is_null())
+                || Call["status"]
                     .as_str()
-                    .is_some_and(|status| status != "completed");
-            found.push(HostedTools::activity(
-                tool,
-                call["id"].as_str().unwrap_or("server"),
-                &input,
-                failed,
-                sources,
+                    .is_some_and(|Status| Status != "completed");
+            Found.push(HostedTools::Activity(
+                Tool,
+                Call["id"].as_str().unwrap_or("server"),
+                &Input,
+                Failed,
+                Sources,
                 "",
             ));
         }
     }
-    let cited: Vec<(String, String)> = value["annotations"]
+    let Cited: Vec<(String, String)> = Value["annotations"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|note| {
-            let citation = &note["url_citation"];
+        .filter_map(|Note| {
+            let Citation = &Note["url_citation"];
             Some((
-                citation["url"].as_str()?.to_owned(),
-                citation["title"].as_str().unwrap_or_default().to_owned(),
+                Citation["url"].as_str()?.to_owned(),
+                Citation["title"].as_str().unwrap_or_default().to_owned(),
             ))
         })
         .collect();
-    if !cited.is_empty()
-        && let Some(search) = found
+    if !Cited.is_empty()
+        && let Some(Search) = Found
             .iter_mut()
-            .filter_map(|block| block.nativeTool.as_mut())
-            .find(|activity| activity.sources.is_none())
+            .filter_map(|Block| Block.NativeTool.as_mut())
+            .find(|Activity| Activity.Sources.is_none())
     {
-        search.sources = HostedTools::activity("search", "search", "", false, cited, "")
-            .nativeTool
-            .and_then(|fresh| fresh.sources);
+        Search.Sources = HostedTools::Activity("search", "search", "", false, Cited, "")
+            .NativeTool
+            .and_then(|Fresh| Fresh.Sources);
     }
-    for (index, block) in found.into_iter().enumerate() {
-        message.blocks.insert(index, block);
+    for (Index, Block) in Found.into_iter().enumerate() {
+        Message.Blocks.insert(Index, Block);
     }
 }
-pub(super) fn projection(value: &Value, wire: &History::ChatWire) -> Result<Message> {
-    let named = wire.calls == History::CallWire::Named;
-    if value["role"] != "assistant" {
-        return Err(error("Native response is not an assistant message"));
+pub(super) fn Projection(Value: &Value, Wire: &History::ChatWire) -> Result<Message> {
+    let Named = Wire.Calls == History::CallWire::Named;
+    if Value["role"] != "assistant" {
+        return Err(Error("Native response is not an assistant message"));
     }
-    let mut message = ArmillaryCore::textMessage("assistant", "");
-    message.blocks.clear();
-    for (key, kind) in [
-        ("content", "text"),
-        ("refusal", "text"),
-        (wire.responseReasoning, "reasoning"),
-        ("reasoning_content", "reasoning"),
+    let mut Message = ArmillaryCore::TextMessage("Assistant", "");
+    Message.Blocks.clear();
+    for (Key, Kind) in [
+        ("content", "Text"),
+        ("refusal", "Text"),
+        (Wire.ResponseReasoning, "Reasoning"),
+        ("reasoning_content", "Reasoning"),
     ] {
-        if key == "reasoning_content"
-            && value.get("reasoning").is_some_and(|value| !value.is_null())
+        if Key == "reasoning_content"
+            && Value.get("reasoning").is_some_and(|Value| !Value.is_null())
         {
             continue;
         }
-        if let Some(text) = value.get(key).filter(|value| !value.is_null()) {
-            let text = text
+        if let Some(Text) = Value.get(Key).filter(|Value| !Value.is_null()) {
+            let Text = Text
                 .as_str()
-                .ok_or_else(|| error("Non-text content requires a different profile"))?;
-            if !text.is_empty() {
-                message.blocks.push(ContentBlock {
-                    kind: kind.into(),
-                    text: Some(text.into()),
-                    toolCall: None,
-                    toolResult: None,
-                    artifact: None,
-                    nativeTool: None,
+                .ok_or_else(|| Error("Non-text content requires a different profile"))?;
+            if !Text.is_empty() {
+                Message.Blocks.push(ContentBlock {
+                    Kind: Kind.into(),
+                    Text: Some(Text.into()),
+                    ToolCall: None,
+                    ToolResult: None,
+                    Artifact: None,
+                    NativeTool: None,
                 });
             }
         }
     }
-    serverToolCalls(value, &mut message);
-    let mut ids = BTreeSet::new();
-    if let Some(calls) = value.get("tool_calls").filter(|value| !value.is_null()) {
-        let calls = calls
+    ServerToolCalls(Value, &mut Message);
+    let mut Ids = BTreeSet::new();
+    if let Some(Calls) = Value.get("tool_calls").filter(|Value| !Value.is_null()) {
+        let Calls = Calls
             .as_array()
-            .filter(|items| items.len() <= 32)
-            .ok_or_else(|| error("Invalid native tools"))?;
-        for call in calls {
-            if !named && call["type"] != "function" {
-                return Err(error("Native server tools require a different profile"));
+            .filter(|Items| Items.len() <= 32)
+            .ok_or_else(|| Error("Invalid native tools"))?;
+        for Call in Calls {
+            if !Named && Call["type"] != "function" {
+                return Err(Error("Native server tools require a different profile"));
             }
-            let name = call["function"]["name"]
+            let Name = Call["function"]["name"]
                 .as_str()
-                .filter(|text| !text.is_empty() && text.len() <= 256)
-                .ok_or_else(|| error("Invalid native function name"))?;
-            let id = if named {
-                ArmillaryCore::id()
+                .filter(|Text| !Text.is_empty() && Text.len() <= 256)
+                .ok_or_else(|| Error("Invalid native function name"))?;
+            let Id = if Named {
+                ArmillaryCore::Id()
             } else {
-                call["id"]
+                Call["id"]
                     .as_str()
-                    .filter(|text| !text.is_empty() && text.len() <= 256)
-                    .ok_or_else(|| error("Invalid native tool ID"))?
+                    .filter(|Text| !Text.is_empty() && Text.len() <= 256)
+                    .ok_or_else(|| Error("Invalid native tool ID"))?
                     .to_owned()
             };
-            if !ids.insert(id.clone()) {
-                return Err(error("Duplicate native tool ID"));
+            if !Ids.insert(Id.clone()) {
+                return Err(Error("Duplicate native tool ID"));
             }
-            let arguments = if named {
-                call["function"]["arguments"].clone()
+            let Arguments = if Named {
+                Call["function"]["arguments"].clone()
             } else {
                 serde_json::from_str(
-                    call["function"]["arguments"]
+                    Call["function"]["arguments"]
                         .as_str()
-                        .ok_or_else(|| error("Invalid native tool arguments"))?,
+                        .ok_or_else(|| Error("Invalid native tool arguments"))?,
                 )
-                .map_err(|_| error("Incomplete native tool arguments"))?
+                .map_err(|_| Error("Incomplete native tool arguments"))?
             };
-            if !arguments.is_object() {
-                return Err(error("Function arguments must be an object"));
+            if !Arguments.is_object() {
+                return Err(Error("Function arguments must be an object"));
             }
-            message.blocks.push(ContentBlock {
-                kind: "toolCall".into(),
-                text: None,
-                toolCall: Some(ToolCall {
-                    id,
-                    name: name.into(),
-                    arguments,
+            Message.Blocks.push(ContentBlock {
+                Kind: "ToolCall".into(),
+                Text: None,
+                ToolCall: Some(ToolCall {
+                    Id,
+                    Name: Name.into(),
+                    Arguments,
                 }),
-                toolResult: None,
-                artifact: None,
-                nativeTool: None,
+                ToolResult: None,
+                Artifact: None,
+                NativeTool: None,
             });
         }
     }
-    Ok(message)
+    Ok(Message)
 }
 
 #[cfg(test)]
 mod FramingTests {
     use super::*;
     #[test]
-    fn fragmentedUtf8MultilineCrlfFramesAndLimits() {
-        let wire = ": keepalive\r\nevent: delta\r\nid: 7\r\ndata: {\"text\":\"星\",\r\ndata: \"future\":true}\r\n\r\ndata: [DONE]\n\n";
-        let mut parser = Sse::default();
-        let mut events = Vec::new();
-        for byte in wire.as_bytes() {
-            events.extend(parser.push(&[*byte]).unwrap());
+    fn FragmentedUtf8MultilineCrlfFramesAndLimits() {
+        let Wire = ": keepalive\r\nevent: delta\r\nid: 7\r\ndata: {\"text\":\"星\",\r\ndata: \"future\":true}\r\n\r\ndata: [DONE]\n\n";
+        let mut Parser = Sse::default();
+        let mut Events = Vec::new();
+        for Byte in Wire.as_bytes() {
+            Events.extend(Parser.Push(&[*Byte]).unwrap());
         }
-        assert_eq!(events.len(), 2);
-        assert_eq!(events[0].event.as_deref(), Some("delta"));
-        assert_eq!(events[0].id.as_deref(), Some("7"));
+        assert_eq!(Events.len(), 2);
+        assert_eq!(Events[0].Event.as_deref(), Some("delta"));
+        assert_eq!(Events[0].Id.as_deref(), Some("7"));
         assert_eq!(
-            serde_json::from_str::<Value>(&events[0].data).unwrap(),
+            serde_json::from_str::<Value>(&Events[0].Data).unwrap(),
             json!({"text":"星","future":true})
         );
-        assert_eq!(events[1].data, "[DONE]");
-        assert!(Sse::default().push(&vec![b'a'; MAX_FRAME + 1]).is_err());
-        assert!(Sse::default().push(&[255, b'\n']).is_err());
+        assert_eq!(Events[1].Data, "[DONE]");
+        assert!(Sse::default().Push(&vec![b'a'; MaxFrame + 1]).is_err());
+        assert!(Sse::default().Push(&[255, b'\n']).is_err());
     }
     #[test]
-    fn repeatedCallIdentityIsStatedOnceAndOnlyArgumentsAppend() {
-        let mut call = json!({});
-        for fragment in [
+    fn RepeatedCallIdentityIsStatedOnceAndOnlyArgumentsAppend() {
+        let mut Call = json!({});
+        for Fragment in [
             json!({"id":"call_1","type":"function","function":{"name":"Read","arguments":""}}),
             json!({"id":"call_1","type":"function","function":{"name":"Read","arguments":"{\"path\":"}}),
             json!({"type":"function","function":{"arguments":"\"a\"}"}}),
         ] {
-            mergeCall(&mut call, fragment).unwrap();
+            MergeCall(&mut Call, Fragment).unwrap();
         }
         assert_eq!(
-            call,
+            Call,
             json!({"id":"call_1","type":"function","function":{"name":"Read","arguments":"{\"path\":\"a\"}"}})
         );
-        assert!(mergeCall(&mut call, json!({"id":"call_2"})).is_err());
-        assert!(mergeCall(&mut call, json!({"function":{"name":"Write"}})).is_err());
-        assert!(mergeCall(&mut call, json!({"function":{"arguments":1}})).is_err());
-        let mut text = json!("");
-        append(&mut text, "a").unwrap();
-        append(&mut text, "a").unwrap();
-        assert_eq!(text, "aa");
+        assert!(MergeCall(&mut Call, json!({"id":"call_2"})).is_err());
+        assert!(MergeCall(&mut Call, json!({"function":{"name":"Write"}})).is_err());
+        assert!(MergeCall(&mut Call, json!({"function":{"arguments":1}})).is_err());
+        let mut Text = json!("");
+        Append(&mut Text, "a").unwrap();
+        Append(&mut Text, "a").unwrap();
+        assert_eq!(Text, "aa");
     }
 }

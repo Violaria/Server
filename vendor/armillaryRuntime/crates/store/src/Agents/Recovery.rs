@@ -2,235 +2,235 @@ use super::*;
 use crate::ActivityLog::ActivityScope;
 
 impl Store {
-    pub async fn agentActivities(
+    pub async fn AgentActivities(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        after: u64,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        After: u64,
     ) -> Result<AgentActivityPage> {
-        let mut transaction = self.pool.begin().await.map_err(database)?;
-        executionTransaction(&mut transaction, session, agent, execution).await?;
-        let rows = sqlx::query("SELECT * FROM AgentActivities WHERE AgentId=? AND ExecutionId=? AND Sequence>? ORDER BY Sequence LIMIT 9")
-            .bind(agent).bind(execution).bind(cursor(after)?).fetch_all(&mut *transaction).await.map_err(database)?;
-        let mut items = Vec::new();
-        for row in rows.iter().take(8) {
-            items.push(self.agentActivityView(session, agent, row).await?);
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        ExecutionTransaction(&mut Transaction, Session, Agent, Execution).await?;
+        let Rows = sqlx::query("SELECT * FROM AgentActivities WHERE AgentId=? AND ExecutionId=? AND Sequence>? ORDER BY Sequence LIMIT 9")
+            .bind(Agent).bind(Execution).bind(Cursor(After)?).fetch_all(&mut *Transaction).await.map_err(Database)?;
+        let mut Items = Vec::new();
+        for Row in Rows.iter().take(8) {
+            Items.push(self.AgentActivityView(Session, Agent, Row).await?);
         }
-        let nextCursor = pageCursor(items.last().map(|value| value.sequence.clone()), after);
-        transaction.commit().await.map_err(database)?;
+        let NextCursor = PageCursor(Items.last().map(|Value| Value.Sequence.clone()), After);
+        Transaction.commit().await.map_err(Database)?;
         Ok(AgentActivityPage {
-            items,
-            nextCursor,
-            complete: rows.len() <= 8,
+            Items,
+            NextCursor,
+            Complete: Rows.len() <= 8,
         })
     }
-    async fn agentActivityView(
+    async fn AgentActivityView(
         &self,
-        session: &str,
-        agent: &str,
-        row: &SqliteRow,
+        Session: &str,
+        Agent: &str,
+        Row: &SqliteRow,
     ) -> Result<AgentActivity> {
-        let kind: String = row.get("Kind");
-        let state: String = row.get("State");
-        let effect: String = row.get("SideEffect");
-        let execution: String = row.get("ExecutionId");
-        let approval = if let Some(id) = row.get::<Option<String>, _>("ApprovalId") {
-            Some(self.agentApproval(session, agent, &execution, &id).await?)
+        let Kind: String = Row.get("Kind");
+        let State: String = Row.get("State");
+        let Effect: String = Row.get("SideEffect");
+        let Execution: String = Row.get("ExecutionId");
+        let Approval = if let Some(Id) = Row.get::<Option<String>, _>("ApprovalId") {
+            Some(self.AgentApproval(Session, Agent, &Execution, &Id).await?)
         } else {
             None
         };
         Ok(AgentActivity {
-            sequence: row.get::<i64, _>("Sequence").to_string(),
-            id: row.get("Id"),
-            executionId: execution,
-            kind: decode(&encode(&kind)?)?,
-            state: decode(&encode(&state)?)?,
-            request: decode(row.get("Request"))?,
-            result: row
+            Sequence: Row.get::<i64, _>("Sequence").to_string(),
+            Id: Row.get("Id"),
+            ExecutionId: Execution,
+            Kind: Decode(&Encode(&Kind)?)?,
+            State: Decode(&Encode(&State)?)?,
+            Request: Decode(Row.get("Request"))?,
+            Result: Row
                 .get::<Option<String>, _>("Result")
-                .map(|value| decode(&value))
+                .map(|Value| Decode(&Value))
                 .transpose()?,
-            reservedTokens: (kind == "model").then(|| row.get::<i64, _>("ReservedTokens") as u64),
-            outputTokens: row
+            ReservedTokens: (Kind == "Model").then(|| Row.get::<i64, _>("ReservedTokens") as u64),
+            OutputTokens: Row
                 .get::<Option<i64>, _>("OutputTokens")
-                .map(|value| value as u64),
-            startedAt: row.get("StartedAt"),
-            updatedAt: row.get("UpdatedAt"),
-            sideEffect: (kind == "tool")
-                .then(|| decode(&encode(&effect)?))
+                .map(|Value| Value as u64),
+            StartedAt: Row.get("StartedAt"),
+            UpdatedAt: Row.get("UpdatedAt"),
+            SideEffect: (Kind == "Tool")
+                .then(|| Decode(&Encode(&Effect)?))
                 .transpose()?,
-            preview: row
+            Preview: Row
                 .get::<Option<String>, _>("Preview")
-                .map(|value| decode(&value))
+                .map(|Value| Decode(&Value))
                 .transpose()?,
-            approval,
-            reconciliationRequired: (state == "interrupted"
-                && effect != "none"
-                && row.get::<i64, _>("Dispatched") == 1
-                && row.get::<Option<String>, _>("Result").is_none())
+            Approval,
+            ReconciliationRequired: (State == "Interrupted"
+                && Effect != "None"
+                && Row.get::<i64, _>("Dispatched") == 1
+                && Row.get::<Option<String>, _>("Result").is_none())
             .then_some(true),
-            reconciliationNote: row.get("ReconciliationNote"),
+            ReconciliationNote: Row.get("ReconciliationNote"),
         })
     }
-    pub async fn reconcileAgentActivity(
+    pub async fn ReconcileAgentActivity(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        request: &AgentReconcileRequest,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Request: &AgentReconcileRequest,
     ) -> Result<AgentActivity> {
-        self.reconcileAgentActivityInner(session, agent, execution, None, request)
+        self.ReconcileAgentActivityInner(Session, Agent, Execution, None, Request)
             .await
     }
-    pub async fn reconcileAgentActivityKeyed(
+    pub async fn ReconcileAgentActivityKeyed(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        key: &str,
-        request: &AgentReconcileRequest,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Key: &str,
+        Request: &AgentReconcileRequest,
     ) -> Result<AgentActivity> {
-        self.reconcileAgentActivityInner(session, agent, execution, Some(key), request)
+        self.ReconcileAgentActivityInner(Session, Agent, Execution, Some(Key), Request)
             .await
     }
-    async fn reconcileAgentActivityInner(
+    async fn ReconcileAgentActivityInner(
         &self,
-        session: &str,
-        agent: &str,
-        execution: &str,
-        key: Option<&str>,
-        request: &AgentReconcileRequest,
+        Session: &str,
+        Agent: &str,
+        Execution: &str,
+        Key: Option<&str>,
+        Request: &AgentReconcileRequest,
     ) -> Result<AgentActivity> {
-        ValidateDocument("AgentReconcileRequest", &json!(request)).map_err(Agents::invalid)?;
-        if request.note.trim().is_empty() {
-            return Err(Fault::new(
-                "agent.invalid",
+        ValidateDocument("AgentReconcileRequest", &json!(Request)).map_err(Agents::Invalid)?;
+        if Request.Note.trim().is_empty() {
+            return Err(Fault::New(
+                "Agent.Invalid",
                 "An investigation note is required",
             ));
         }
-        for reference in &request.result.artifacts {
-            let owned = self
-                .storedArtifact(&self.pool, session, &reference.id)
+        for Reference in &Request.Result.Artifacts {
+            let Owned = self
+                .StoredArtifact(&self.Pool, Session, &Reference.Id)
                 .await?;
-            if &owned != reference {
-                return Err(Fault::new(
-                    "artifact.mismatch",
+            if &Owned != Reference {
+                return Err(Fault::New(
+                    "Artifact.Mismatch",
                     "Result artifact differs from stored identity",
                 ));
             }
         }
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let mut executionView =
-            executionTransaction(&mut transaction, session, agent, execution).await?;
-        let controlRequest =
-            json!({"operation":"reconcile","agent":agent,"execution":execution,"request":request});
-        if let Some(key) = key
-            && let Some(receipt) =
-                Controls::controlReceipt(&mut transaction, session, key, &controlRequest).await?
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let mut ExecutionView =
+            ExecutionTransaction(&mut Transaction, Session, Agent, Execution).await?;
+        let ControlRequest =
+            json!({"Operation":"Reconcile","Agent":Agent,"Execution":Execution,"Request":Request});
+        if let Some(Key) = Key
+            && let Some(Receipt) =
+                Controls::ControlReceipt(&mut Transaction, Session, Key, &ControlRequest).await?
         {
-            let sequence = receipt
+            let Sequence = Receipt
                 .as_i64()
-                .ok_or_else(|| database("Invalid reconciliation receipt"))?;
-            let row = sqlx::query(
+                .ok_or_else(|| Database("Invalid reconciliation receipt"))?;
+            let Row = sqlx::query(
                 "SELECT * FROM AgentActivities WHERE Sequence=? AND AgentId=? AND ExecutionId=?",
             )
-            .bind(sequence)
-            .bind(agent)
-            .bind(execution)
-            .fetch_one(&mut **transaction)
+            .bind(Sequence)
+            .bind(Agent)
+            .bind(Execution)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-            let _guard = transaction.commit().await.map_err(database)?;
-            return self.agentActivityView(session, agent, &row).await;
+            .map_err(Database)?;
+            let _Guard = Transaction.Commit().await.map_err(Database)?;
+            return self.AgentActivityView(Session, Agent, &Row).await;
         }
 
-        if executionView.state != AgentExecutionState::ReconcileRequired {
-            return Err(Fault::new(
-                "agent.reconcileRequired",
+        if ExecutionView.State != AgentExecutionState::ReconcileRequired {
+            return Err(Fault::New(
+                "Agent.ReconcileRequired",
                 "Execution must require reconciliation",
             ));
         }
-        let scope = ActivityScope::Agent { agent, execution };
-        let row = scope
-            .row(&mut transaction, "tool", &request.activityId)
+        let Scope = ActivityScope::Agent { Agent, Execution };
+        let Row = Scope
+            .Row(&mut Transaction, "Tool", &Request.ActivityId)
             .await?
-            .ok_or_else(notFound)?;
-        let unresolved:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM UnresolvedToolAttempts WHERE OwnerKind='agent' AND OwnerId=? AND CallId=?)")
-            .bind(execution).bind(&request.activityId).fetch_one(&mut **transaction).await.map_err(database)?;
-        if !unresolved {
-            return Err(Fault::new(
-                "agent.state",
+            .ok_or_else(NotFound)?;
+        let Unresolved:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM UnresolvedToolAttempts WHERE OwnerKind='Agent' AND OwnerId=? AND CallId=?)")
+            .bind(Execution).bind(&Request.ActivityId).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if !Unresolved {
+            return Err(Fault::New(
+                "Agent.State",
                 "Activity does not require reconciliation",
             ));
         }
-        ActivityScope::validateReceipt(&row, &request.result)?;
-        scope.saveResult(&mut transaction, &request.result).await?;
-        let sequence: i64 = row.get("Sequence");
+        ActivityScope::ValidateReceipt(&Row, &Request.Result)?;
+        Scope.SaveResult(&mut Transaction, &Request.Result).await?;
+        let Sequence: i64 = Row.get("Sequence");
         sqlx::query("UPDATE AgentActivities SET ReconciliationNote=? WHERE Sequence=?")
-            .bind(&request.note)
-            .bind(sequence)
-            .execute(&mut **transaction)
+            .bind(&Request.Note)
+            .bind(Sequence)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        notice(
-            &mut transaction,
-            session,
-            "activity",
-            json!({"agentId":agent,"executionId":execution,"sequence":sequence.to_string(),"reconciliationNote":request.note}),
+            .map_err(Database)?;
+        Notice(
+            &mut Transaction,
+            Session,
+            "Activity",
+            json!({"AgentId":Agent,"ExecutionId":Execution,"Sequence":Sequence.to_string(),"ReconciliationNote":Request.Note}),
         )
         .await?;
-        let unresolved: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM UnresolvedToolAttempts WHERE OwnerKind='agent' AND OwnerId=?)").bind(execution).fetch_one(&mut **transaction).await.map_err(database)?;
-        if !unresolved {
-            let closed: bool =
-                sqlx::query_scalar("SELECT State IN ('closing','closed') OR EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=?) FROM Sessions WHERE Id=?")
-                    .bind(execution)
-                    .bind(session)
-                    .fetch_one(&mut **transaction)
+        let Unresolved: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM UnresolvedToolAttempts WHERE OwnerKind='Agent' AND OwnerId=?)").bind(Execution).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if !Unresolved {
+            let Closed: bool =
+                sqlx::query_scalar("SELECT State IN ('Closing','Closed') OR EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=?) FROM Sessions WHERE Id=?")
+                    .bind(Execution)
+                    .bind(Session)
+                    .fetch_one(&mut **Transaction)
                     .await
-                    .map_err(database)?;
-            executionView.state = if closed {
+                    .map_err(Database)?;
+            ExecutionView.State = if Closed {
                 AgentExecutionState::Cancelled
             } else {
                 AgentExecutionState::Interrupted
             };
-            executionView.updatedAt = now();
+            ExecutionView.UpdatedAt = Now();
             sqlx::query("UPDATE AgentExecutions SET State=?,Body=? WHERE Id=?")
-                .bind(wire(&executionView.state)?)
-                .bind(encode(&executionView)?)
-                .bind(execution)
-                .execute(&mut **transaction)
+                .bind(Wire(&ExecutionView.State)?)
+                .bind(Encode(&ExecutionView)?)
+                .bind(Execution)
+                .execute(&mut **Transaction)
                 .await
-                .map_err(database)?;
-            if executionView.state == AgentExecutionState::Cancelled {
-                crate::Budgets::close(&mut transaction, &format!("agent:{}", executionView.id))
+                .map_err(Database)?;
+            if ExecutionView.State == AgentExecutionState::Cancelled {
+                crate::Budgets::Close(&mut Transaction, &format!("agent:{}", ExecutionView.Id))
                     .await?;
             }
-            Notifications::publish(&mut transaction, &executionView).await?;
-            notice(
-                &mut transaction,
-                session,
-                "state",
-                json!({"agentId":agent,"executionId":execution,"state":executionView.state}),
+            Notifications::Publish(&mut Transaction, &ExecutionView).await?;
+            Notice(
+                &mut Transaction,
+                Session,
+                "State",
+                json!({"AgentId":Agent,"ExecutionId":Execution,"State":ExecutionView.State}),
             )
             .await?;
         }
-        let saved = sqlx::query("SELECT * FROM AgentActivities WHERE Sequence=?")
-            .bind(sequence)
-            .fetch_one(&mut **transaction)
+        let Saved = sqlx::query("SELECT * FROM AgentActivities WHERE Sequence=?")
+            .bind(Sequence)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if let Some(key) = key {
-            Controls::saveControl(
-                &mut transaction,
-                session,
-                key,
-                &controlRequest,
-                &json!(sequence),
+            .map_err(Database)?;
+        if let Some(Key) = Key {
+            Controls::SaveControl(
+                &mut Transaction,
+                Session,
+                Key,
+                &ControlRequest,
+                &json!(Sequence),
             )
             .await?;
         }
-        let _guard = transaction.commit().await.map_err(database)?;
-        self.agentActivityView(session, agent, &saved).await
+        let _Guard = Transaction.Commit().await.map_err(Database)?;
+        self.AgentActivityView(Session, Agent, &Saved).await
     }
 }

@@ -2,49 +2,49 @@
 //! constant here binds to the entry that carries its wire type.
 use ArmillaryProtocol::GatewayConfigurationKinds;
 
-pub const ROUTES: &str = kindOf("GatewayRoute");
-pub const POLICIES: &str = kindOf("GatewayPolicy");
-pub const CONSUMERS: &str = kindOf("GatewayConsumerBinding");
-pub const QUOTAS: &str = kindOf("GatewayQuotaGroup");
-pub const INSTANCE_POLICIES: &str = kindOf("GatewayInstancePolicy");
-pub const PRICES: &str = kindOf("GatewayPrice");
+pub const Routes: &str = KindOf("GatewayRoute");
+pub const Policies: &str = KindOf("GatewayPolicy");
+pub const Consumers: &str = KindOf("GatewayConsumerBinding");
+pub const Quotas: &str = KindOf("GatewayQuotaGroup");
+pub const InstancePolicies: &str = KindOf("GatewayInstancePolicy");
+pub const Prices: &str = KindOf("GatewayPrice");
 
 /// Every kind this crate names, in registry order.
-pub const ALL: &[&str] = &[
-    ROUTES,
-    POLICIES,
-    CONSUMERS,
-    QUOTAS,
-    INSTANCE_POLICIES,
-    PRICES,
+pub const All: &[&str] = &[
+    Routes,
+    Policies,
+    Consumers,
+    Quotas,
+    InstancePolicies,
+    Prices,
 ];
 
-const fn sameText(left: &str, right: &str) -> bool {
-    let left = left.as_bytes();
-    let right = right.as_bytes();
-    if left.len() != right.len() {
+const fn SameText(Left: &str, Right: &str) -> bool {
+    let Left = Left.as_bytes();
+    let Right = Right.as_bytes();
+    if Left.len() != Right.len() {
         return false;
     }
-    let mut index = 0;
-    while index < left.len() {
-        if left[index] != right[index] {
+    let mut Index = 0;
+    while Index < Left.len() {
+        if Left[Index] != Right[Index] {
             return false;
         }
-        index += 1;
+        Index += 1;
     }
     true
 }
 
 /// The registered kind whose configurations carry `wireType`. A type the
 /// registry does not list stops the build.
-const fn kindOf(wireType: &str) -> &'static str {
-    let mut index = 0;
-    while index < GatewayConfigurationKinds.len() {
-        let (kind, registered) = GatewayConfigurationKinds[index];
-        if sameText(registered, wireType) {
-            return kind;
+const fn KindOf(WireType: &str) -> &'static str {
+    let mut Index = 0;
+    while Index < GatewayConfigurationKinds.len() {
+        let (Kind, Registered) = GatewayConfigurationKinds[Index];
+        if SameText(Registered, WireType) {
+            return Kind;
         }
-        index += 1;
+        Index += 1;
     }
     panic!("Gateway configuration wire type is absent from the Protocol registry")
 }
@@ -54,16 +54,16 @@ mod Tests {
     use super::*;
 
     #[test]
-    fn everyRegisteredKindIsNamed() {
-        let registered: Vec<&str> = GatewayConfigurationKinds
+    fn EveryRegisteredKindIsNamed() {
+        let Registered: Vec<&str> = GatewayConfigurationKinds
             .iter()
-            .map(|(kind, _)| *kind)
+            .map(|(Kind, _)| *Kind)
             .collect();
-        assert_eq!(registered, ALL);
+        assert_eq!(Registered, All);
     }
 
     #[test]
-    fn theInstancePolicyKindIsDistinctFromTheBackendInstanceKind() {
-        assert!(crate::Configuration::wireType(INSTANCE_POLICIES).is_err());
+    fn TheInstancePolicyKindIsDistinctFromTheBackendInstanceKind() {
+        assert!(crate::Configuration::WireType(InstancePolicies).is_err());
     }
 }

@@ -1,114 +1,114 @@
 //! Rebuild the native parser from durable frames before resuming the same stream.
 use super::*;
 use ArmillaryCore::{
-    ModelOutput,
     Gateway::Operations::{
         RemoteCompletion, RemoteOperationResult, RemoteStreamFrame, RemoteTermination,
     },
+    ModelOutput,
 };
 use ArmillaryProtocol::{ModelOperationResult, NativeStreamEvent};
 use async_trait::async_trait;
 struct Muted;
 #[async_trait]
 impl EventSink for Muted {
-    async fn emit(&self, _: &str, _: Value) -> Result<()> {
+    async fn Emit(&self, _: &str, _: Value) -> Result<()> {
         Ok(())
     }
 }
 struct Replay {
-    parser: ResponsesStream::Responses,
-    operation: ModelOperationResult,
-    terminal: Option<RemoteTermination>,
-    failed: bool,
-    bytes: usize,
+    Parser: ResponsesStream::Responses,
+    Operation: ModelOperationResult,
+    Terminal: Option<RemoteTermination>,
+    Failed: bool,
+    Bytes: usize,
 }
 impl Replay {
-    fn new(operation: &ModelOperationResult, tools: &Value) -> Self {
-        let mut operation = operation.clone();
-        operation.cursor = None;
+    fn New(Operation: &ModelOperationResult, Tools: &Value) -> Self {
+        let mut Operation = Operation.clone();
+        Operation.Cursor = None;
         Self {
-            parser: ResponsesStream::Responses::new(tools),
-            operation,
-            terminal: None,
-            failed: false,
-            bytes: 0,
+            Parser: ResponsesStream::Responses::New(Tools),
+            Operation,
+            Terminal: None,
+            Failed: false,
+            Bytes: 0,
         }
     }
-    async fn frame(
+    async fn Frame(
         &mut self,
-        event: NativeStreamEvent,
-        sink: Option<&dyn EventSink>,
+        Event: NativeStreamEvent,
+        Sink: Option<&dyn EventSink>,
     ) -> Result<()> {
-        if self.terminal.is_some() {
-            return Err(error("Native data follows a terminal background frame"));
+        if self.Terminal.is_some() {
+            return Err(Error("Native data follows a terminal background frame"));
         }
-        self.bytes += event.data.len();
-        if self.bytes > MAX_BYTES {
-            return Err(error("Background stream exceeds its cumulative byte limit"));
+        self.Bytes += Event.Data.len();
+        if self.Bytes > MaxBytes {
+            return Err(Error("Background stream exceeds its cumulative byte limit"));
         }
-        let value: Value = serde_json::from_str(&event.data)
-            .map_err(|_| error("Invalid background event JSON"))?;
-        let kind = value["type"]
+        let Value: Value = serde_json::from_str(&Event.Data)
+            .map_err(|_| Error("Invalid background event JSON"))?;
+        let Kind = Value["type"]
             .as_str()
-            .ok_or_else(|| error("Background frame type is absent"))?;
-        if !kind.starts_with("response.") || event.event.as_deref().is_some_and(|name| name != kind)
+            .ok_or_else(|| Error("Background frame type is absent"))?;
+        if !Kind.starts_with("response.") || Event.Event.as_deref().is_some_and(|Name| Name != Kind)
         {
-            return Err(error("Invalid background frame type"));
+            return Err(Error("Invalid background frame type"));
         }
-        let sequence = value["sequence_number"]
+        let Sequence = Value["sequence_number"]
             .as_u64()
-            .filter(|number| *number <= ArmillaryCore::Limits::EXACT_INTEGER)
-            .ok_or_else(|| error("Background frame lacks a bounded sequence number"))?;
+            .filter(|Number| *Number <= ArmillaryCore::Limits::ExactInteger)
+            .ok_or_else(|| Error("Background frame lacks a bounded sequence number"))?;
         if self
-            .operation
-            .cursor
+            .Operation
+            .Cursor
             .as_ref()
-            .is_some_and(|last| last.parse::<u64>().map_or(true, |last| sequence <= last))
+            .is_some_and(|Last| Last.parse::<u64>().map_or(true, |Last| Sequence <= Last))
         {
-            return Err(error("Background frame sequence did not advance"));
+            return Err(Error("Background frame sequence did not advance"));
         }
-        if let Some(response) = value.get("response") {
-            if response["object"] != "response"
-                || response["id"].as_str() != Some(self.operation.remoteId.as_str())
+        if let Some(Response) = Value.get("response") {
+            if Response["object"] != "response"
+                || Response["id"].as_str() != Some(self.Operation.RemoteId.as_str())
             {
-                return Err(error("Background stream changed remote response identity"));
+                return Err(Error("Background stream changed remote response identity"));
             }
-            if kind == "response.in_progress" {
-                self.operation.state = "running".into();
+            if Kind == "response.in_progress" {
+                self.Operation.State = "Running".into();
             }
         }
-        let status = match kind {
+        let Status = match Kind {
             "response.completed" => Some("completed"),
             "response.cancelled" => Some("cancelled"),
             "response.failed" => Some("failed"),
             "response.incomplete" => Some("incomplete"),
             _ => None,
         };
-        if let Some(status) = status {
-            let response = &value["response"];
-            if response["status"] != status {
-                return Err(error("Background terminal status conflicts with its event"));
+        if let Some(Status) = Status {
+            let Response = &Value["response"];
+            if Response["status"] != Status {
+                return Err(Error("Background terminal status conflicts with its event"));
             }
-            self.failed = matches!(status, "failed" | "cancelled")
-                || (status == "incomplete"
-                    && response["incomplete_details"]["reason"] != "max_output_tokens");
-            self.terminal = Some(RemoteTermination {
-                origin: self.operation.origin.clone(),
-                remoteId: self.operation.remoteId.clone(),
-                state: status.into(),
-                response: response.to_string(),
-                usage: crate::Usage::responsesWithTools(&response),
+            self.Failed = matches!(Status, "failed" | "cancelled")
+                || (Status == "incomplete"
+                    && Response["incomplete_details"]["reason"] != "max_output_tokens");
+            self.Terminal = Some(RemoteTermination {
+                Origin: self.Operation.Origin.clone(),
+                RemoteId: self.Operation.RemoteId.clone(),
+                State: super::Responses::RemoteState(Status).into(),
+                Response: Response.to_string(),
+                Usage: crate::Usage::ResponsesWithTools(&Response),
             });
         }
-        if !self.failed {
-            self.parser.event(event.clone(), &Muted).await?;
+        if !self.Failed {
+            self.Parser.Event(Event.clone(), &Muted).await?;
         }
-        let previousCursor = self.operation.cursor.replace(sequence.to_string());
-        if let Some(sink) = sink {
-            sink.remoteFrame(&RemoteStreamFrame {
-                operation: self.operation.clone(),
-                previousCursor,
-                event,
+        let PreviousCursor = self.Operation.Cursor.replace(Sequence.to_string());
+        if let Some(Sink) = Sink {
+            Sink.RemoteFrame(&RemoteStreamFrame {
+                Operation: self.Operation.clone(),
+                PreviousCursor,
+                Event,
             })
             .await?;
         }
@@ -116,214 +116,211 @@ impl Replay {
     }
 }
 impl ResponsesDriver {
-    pub(super) async fn cachedStreamTerminal(
+    pub(super) async fn CachedStreamTerminal(
         &self,
-        operation: &ModelOperationResult,
-        tools: &Value,
-        events: &dyn EventSink,
+        Operation: &ModelOperationResult,
+        Tools: &Value,
+        Events: &dyn EventSink,
     ) -> Result<Option<RemoteTermination>> {
-        if !events.supportsRemoteStream() {
+        if !Events.SupportsRemoteStream() {
             return Ok(None);
         }
-        let frames = events.remoteFrames(operation).await?;
-        let mut replay = Replay::new(operation, tools);
-        for frame in frames {
-            replay.frame(frame, None).await?;
+        let Frames = Events.RemoteFrames(Operation).await?;
+        let mut Replay = Replay::New(Operation, Tools);
+        for Frame in Frames {
+            Replay.Frame(Frame, None).await?;
         }
-        if replay.operation.cursor != operation.cursor {
-            return Err(error("Incomplete native stream prefix during cancellation"));
+        if Replay.Operation.Cursor != Operation.Cursor {
+            return Err(Error("Incomplete native stream prefix during cancellation"));
         }
-        Ok(replay.terminal)
+        Ok(Replay.Terminal)
     }
 
-    pub(super) async fn resumeStream(
+    pub(super) async fn ResumeStream(
         &self,
-        context: &InferenceContext<'_>,
-        operation: &ModelOperationResult,
-        effective: &EffectiveRequest,
-        events: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Operation: &ModelOperationResult,
+        Effective: &EffectiveRequest,
+        Events: &dyn EventSink,
     ) -> Result<RemoteOperationResult> {
-        if !events.supportsRemoteStream() {
-            return Err(Fault::new(
-                "model.operationUnsupported",
+        if !Events.SupportsRemoteStream() {
+            return Err(Fault::New(
+                "Model.OperationUnsupported",
                 "Background streaming requires a durable native frame journal",
             ));
         }
-        if effective.body["stream"] != true {
-            return Err(error(
+        if Effective.Body["stream"] != true {
+            return Err(Error(
                 "A stored stream cursor conflicts with the frozen request",
             ));
         }
-        let frames = events.remoteFrames(operation).await?;
-        let mut replay = Replay::new(operation, &effective.body["tools"]);
-        for frame in frames {
-            replay.frame(frame, None).await?;
+        let Frames = Events.RemoteFrames(Operation).await?;
+        let mut Replay = Replay::New(Operation, &Effective.Body["tools"]);
+        for Frame in Frames {
+            Replay.Frame(Frame, None).await?;
         }
-        if replay.operation.cursor != operation.cursor || operation.cursor.is_none() {
-            return Err(error(
+        if Replay.Operation.Cursor != Operation.Cursor || Operation.Cursor.is_none() {
+            return Err(Error(
                 "Background stream cursor has no complete native prefix",
             ));
         }
-        if replay.terminal.is_none() {
-            let mut endpoint =
-                reqwest::Url::parse(&crate::apiUrl(&context.instance.endpoint, "responses"))
-                    .map_err(|_| error("Invalid background stream endpoint"))?;
-            endpoint
+        if Replay.Terminal.is_none() {
+            let mut Endpoint =
+                reqwest::Url::parse(&crate::ApiUrl(&Context.Instance.Endpoint, "responses"))
+                    .map_err(|_| Error("Invalid background stream endpoint"))?;
+            Endpoint
                 .path_segments_mut()
-                .map_err(|_| error("Invalid background stream path"))?
+                .map_err(|_| Error("Invalid background stream path"))?
                 .pop_if_empty()
-                .push(&operation.remoteId);
-            if effective
-                .query
+                .push(&Operation.RemoteId);
+            if Effective
+                .Query
                 .iter()
-                .any(|query| matches!(query.name.as_str(), "stream" | "starting_after"))
-                || endpoint
+                .any(|Query| matches!(Query.Name.as_str(), "stream" | "starting_after"))
+                || Endpoint
                     .query_pairs()
-                    .any(|(key, _)| matches!(key.as_ref(), "stream" | "starting_after"))
+                    .any(|(Key, _)| matches!(Key.as_ref(), "stream" | "starting_after"))
             {
-                return Err(Fault::new(
-                    "model.parameterOwned",
+                return Err(Fault::New(
+                    "Model.ParameterOwned",
                     "Background stream cursor and mode belong to the Runtime",
                 ));
             }
-            endpoint
+            Endpoint
                 .query_pairs_mut()
                 .append_pair("stream", "true")
                 .append_pair(
                     "starting_after",
-                    operation.cursor.as_deref().expect("checked cursor"),
+                    Operation.Cursor.as_deref().expect("checked cursor"),
                 );
-            let client = self.transport.clientFor(endpoint.as_str());
-            let mut builder = client.get(endpoint);
-            if let Some(secret) = self.transport.secret(context.instance).await? {
-                builder = builder.bearer_auth(secret);
+            let Client = self.Transport.ClientFor(Endpoint.as_str());
+            let mut Builder = Client.get(Endpoint);
+            if let Some(Secret) = self.Transport.Secret(Context.Instance).await? {
+                Builder = Builder.bearer_auth(Secret);
             }
-            let request = self
-                .transport
-                .applyModelOptions(
-                    builder
+            let Request = self
+                .Transport
+                .ApplyModelOptions(
+                    Builder
                         .build()
-                        .map_err(|_| error("Cannot encode stream retrieval"))?,
-                    effective,
+                        .map_err(|_| Error("Cannot encode stream retrieval"))?,
+                    Effective,
                 )
                 .await?;
-            let idle = idle(context)?;
-            let response = tokio::select! {
+            let Idle = Idle(Context)?;
+            let Response = tokio::select! {
                 biased;
-                _ = context.control.cancel.cancelled() => return Err(Fault::cancelled()),
-                result = tokio::time::timeout(idle, client.execute(request)) => result
-                    .map_err(|_| Fault::new("model.idleTimeout", "Background stream did not return headers"))?
-                    .map_err(|error| crate::Transport::requestFailure(error, "model.unavailable", "Background stream endpoint could not be reached"))?,
+                _ = Context.Control.Cancel.cancelled() => return Err(Fault::Cancelled()),
+                Result = tokio::time::timeout(Idle, Client.execute(Request)) => Result
+                    .map_err(|_| Fault::New("Model.IdleTimeout", "Background stream did not return headers"))?
+                    .map_err(|Error| crate::Transport::RequestFailure(Error, "Model.Unavailable", "Background stream endpoint could not be reached"))?,
             };
-            if !response.status().is_success() {
-                return Err(crate::Transport::responseFailure(
-                    &response,
-                    Responses::REFUSALS,
-                    "model.http",
+            if !Response.status().is_success() {
+                return Err(crate::Transport::ResponseFailure(
+                    &Response,
+                    Responses::Refusals,
+                    "Model.Http",
                     "Background stream retrieval was rejected",
                 ));
             }
-            let mut frames = Frames::new(context, response, replay.parser.frameLimit());
-            while replay.terminal.is_none() {
-                let ended = || {
-                    Fault::new(
-                        "model.transport",
+            let mut Frames = Frames::New(Context, Response, Replay.Parser.FrameLimit());
+            while Replay.Terminal.is_none() {
+                let Ended = || {
+                    Fault::New(
+                        "Model.Transport",
                         "Background stream ended before its terminal frame",
                     )
                 };
-                for frame in frames.next().await?.ok_or_else(ended)? {
-                    replay.frame(frame, Some(events)).await?;
+                for Frame in Frames.Next().await?.ok_or_else(Ended)? {
+                    Replay.Frame(Frame, Some(Events)).await?;
                 }
             }
         }
-        let receipt = replay.terminal.expect("complete replay");
-        events.usage(&receipt.usage).await?;
-        if replay.failed {
+        let Receipt = Replay.Terminal.expect("complete replay");
+        Events.Usage(&Receipt.Usage).await?;
+        if Replay.Failed {
             return Ok(RemoteOperationResult::Terminated {
-                origin: receipt.origin,
-                remoteId: receipt.remoteId,
-                state: receipt.state,
-                response: receipt.response,
-                usage: receipt.usage,
+                Origin: Receipt.Origin,
+                RemoteId: Receipt.RemoteId,
+                State: Receipt.State,
+                Response: Receipt.Response,
+                Usage: Receipt.Usage,
             });
         }
-        let (mut message, outputTokens, payload) = replay.parser.finish()?;
-        ResponsesTools::publishMedia(&self.responses, context, &mut message, &payload).await?;
-        let message = self
-            .responses
-            .capture(context, message, Responses::FORMAT, &payload)
+        let (mut Message, OutputTokens, Payload) = Replay.Parser.Finish()?;
+        ResponsesTools::PublishMedia(&self.Responses, Context, &mut Message, &Payload).await?;
+        let Message = self
+            .Responses
+            .Capture(Context, Message, Responses::ResponseFormat, &Payload)
             .await?;
         Ok(RemoteOperationResult::Completed(Box::new(
             RemoteCompletion {
-                output: ModelOutput {
-                    message,
-                    outputTokens,
+                Output: ModelOutput {
+                    Message,
+                    OutputTokens,
                 },
-                receipt,
+                Receipt,
             },
         )))
     }
 }
 
 impl ResponsesDriver {
-    pub(super) async fn createdStream(
+    pub(super) async fn CreatedStream(
         &self,
-        context: &InferenceContext<'_>,
-        response: reqwest::Response,
-        tools: &Value,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Response: reqwest::Response,
+        Tools: &Value,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOperationResult> {
-        let mut wire = Frames::new(
-            context,
-            response,
-            ResponsesStream::Responses::new(tools).frameLimit(),
+        let mut Wire = Frames::New(
+            Context,
+            Response,
+            ResponsesStream::Responses::New(Tools).FrameLimit(),
         );
         loop {
-            let frames = wire.next().await?.ok_or_else(|| {
-                Fault::new(
-                    "model.transport",
+            let Frames = Wire.Next().await?.ok_or_else(|| {
+                Fault::New(
+                    "Model.Transport",
                     "Creation stream ended before a durable identity",
                 )
             })?;
-            let Some(first) = frames.first() else {
+            let Some(First) = Frames.first() else {
                 continue;
             };
-            let value: Value = serde_json::from_str(&first.data)
-                .map_err(|_| error("Invalid initial background frame"))?;
-            if value["type"] != "response.created" || value["response"]["object"] != "response" {
-                return Err(error(
+            let Value: Value = serde_json::from_str(&First.Data)
+                .map_err(|_| Error("Invalid initial background frame"))?;
+            if Value["type"] != "response.created" || Value["response"]["object"] != "response" {
+                return Err(Error(
                     "Background stream must establish its response identity first",
                 ));
             }
-            let status = value["response"]["status"]
+            let Status = Value["response"]["status"]
                 .as_str()
-                .ok_or_else(|| error("Missing initial background status"))?;
-            if !matches!(status, "queued" | "in_progress") {
-                return Err(error("Invalid initial background progress"));
+                .ok_or_else(|| Error("Missing initial background status"))?;
+            if !matches!(Status, "queued" | "in_progress") {
+                return Err(Error("Invalid initial background progress"));
             }
-            let operation = ModelOperationResult {
-                kind: "operation".into(),
-                origin: ArmillaryCore::Native::origin(context, Responses::FORMAT)?,
-                remoteId: value["response"]["id"]
+            let Operation = ModelOperationResult {
+                Kind: "Operation".into(),
+                Origin: ArmillaryCore::Native::Origin(Context, Responses::ResponseFormat)?,
+                RemoteId: Value["response"]["id"]
                     .as_str()
-                    .ok_or_else(|| error("Missing initial background ID"))?
+                    .ok_or_else(|| Error("Missing initial background ID"))?
                     .into(),
-                state: if status == "queued" {
-                    "queued"
-                } else {
-                    "running"
+                State: if Status == "queued" { "Queued" } else { "Running"
                 }
                 .into(),
-                cursor: None,
+                Cursor: None,
             };
-            ArmillaryCore::Gateway::Operations::validateProgress(&operation)?;
-            let mut replay = Replay::new(&operation, tools);
-            for frame in frames {
-                replay.frame(frame, Some(sink)).await?;
+            ArmillaryCore::Gateway::Operations::ValidateProgress(&Operation)?;
+            let mut Replay = Replay::New(&Operation, Tools);
+            for Frame in Frames {
+                Replay.Frame(Frame, Some(Sink)).await?;
             }
             // Every complete frame already read is durable; partial framing bytes
             // are recovered from the last saved provider sequence on GET.
-            return Ok(replay.operation);
+            return Ok(Replay.Operation);
         }
     }
 }

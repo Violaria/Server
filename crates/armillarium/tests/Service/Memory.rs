@@ -1,45 +1,45 @@
 use super::*;
 
-async fn archive(fixture: &Fixture) -> Value {
-    fixture.service.publishConfig(&ArmillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":"archive","identity":{"authority":fixture.service.host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["a"],"maxSourceBytes":2097152,"maxTotalBytes":8388608,"maxVersions":100})).await.unwrap();
-    json!({"archive":{"id":"archive","revision":1},"workspaceId":"a"})
+async fn Archive(Fixture: &Fixture) -> Value {
+    Fixture.Service.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "MemoryArchives",0,json!({"Id":"archive","Identity":{"Authority":Fixture.Service.Host.HostId,"SpaceId":"Project"},"Revision":1,"Scope":{"Kind":"Project","Key":"p"},"WorkspaceIds":["a"],"MaxSourceBytes":2097152,"MaxTotalBytes":8388608,"MaxVersions":100})).await.unwrap();
+    json!({"Archive":{"Id":"archive","Revision":1},"WorkspaceId":"a"})
 }
-fn with(access: &Value, key: &str, value: Value) -> Value {
-    let mut extended = access.clone();
-    extended[key] = value;
-    extended
+fn With(Access: &Value, Key: &str, Value: Value) -> Value {
+    let mut Extended = Access.clone();
+    Extended[Key] = Value;
+    Extended
 }
-async fn call(fixture: &Fixture, operation: &str, body: &Value) -> Value {
-    let response = fixture
-        .request(
+async fn Call(Fixture: &Fixture, Operation: &str, Body: &Value) -> Value {
+    let Response = Fixture
+        .Request(
             reqwest::Method::POST,
-            &format!("/api/v2/memory/{operation}"),
+            &format!("/Api/V3/Memory/{Operation}"),
         )
-        .json(body)
+        .json(Body)
         .send()
         .await
         .unwrap();
-    let status = response.status();
-    let value: Value = response.json().await.unwrap();
-    assert!(status.is_success(), "{status}: {value}");
-    let contract = MemoryOperations
+    let Status = Response.status();
+    let Value: Value = Response.json().await.unwrap();
+    assert!(Status.is_success(), "{Status}: {Value}");
+    let Contract = MemoryOperations
         .iter()
-        .find(|row| row.0 == operation)
+        .find(|Row| Row.0 == Operation)
         .unwrap();
-    ValidateDocument(contract.2, &value).unwrap();
-    value
+    ValidateDocument(Contract.2, &Value).unwrap();
+    Value
 }
 
 #[tokio::test]
-async fn memoryRoutesRequireAuthVersionOriginCsrfAndCurrentArchiveScope() {
-    let fixture = Fixture::new(false).await;
-    let access = archive(&fixture).await;
-    for (path, _, _, _) in MemoryOperations {
+async fn MemoryRoutesRequireAuthVersionOriginCsrfAndCurrentArchiveScope() {
+    let Fixture = Fixture::New(false).await;
+    let Access = Archive(&Fixture).await;
+    for (Path, _, _, _) in MemoryOperations {
         assert_eq!(
-            fixture
-                .client
-                .post(format!("{}/api/v2/memory/{path}", fixture.url))
-                .json(&access)
+            Fixture
+                .Client
+                .post(format!("{}/Api/V3/Memory/{Path}", Fixture.Url))
+                .json(&Access)
                 .send()
                 .await
                 .unwrap()
@@ -47,13 +47,13 @@ async fn memoryRoutesRequireAuthVersionOriginCsrfAndCurrentArchiveScope() {
             StatusCode::UNAUTHORIZED
         );
     }
-    let url = format!("{}/api/v2/memory/captures/list", fixture.url);
+    let Url = format!("{}/Api/V3/Memory/Captures/List", Fixture.Url);
     assert_eq!(
-        fixture
-            .client
-            .post(&url)
-            .bearer_auth(&fixture.token)
-            .json(&access)
+        Fixture
+            .Client
+            .post(&Url)
+            .bearer_auth(&Fixture.Token)
+            .json(&Access)
             .send()
             .await
             .unwrap()
@@ -61,360 +61,360 @@ async fn memoryRoutesRequireAuthVersionOriginCsrfAndCurrentArchiveScope() {
         StatusCode::NOT_IMPLEMENTED
     );
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, "/api/v2/memory/captures/list")
+        Fixture
+            .Request(reqwest::Method::POST, "/Api/V3/Memory/Captures/List")
             .header(header::ORIGIN, "http://untrusted.invalid")
-            .json(&access)
+            .json(&Access)
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::FORBIDDEN
     );
-    let login = fixture
-        .request(reqwest::Method::POST, "/api/v2/auth")
+    let Login = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Auth")
         .send()
         .await
         .unwrap();
-    let cookie = login.headers()[header::SET_COOKIE]
+    let Cookie = Login.headers()[header::SET_COOKIE]
         .to_str()
         .unwrap()
         .split(';')
         .next()
         .unwrap()
         .to_owned();
-    let login: Value = login.json().await.unwrap();
-    let request = || {
-        fixture
-            .client
-            .post(&url)
-            .header(header::COOKIE, &cookie)
+    let Login: Value = Login.json().await.unwrap();
+    let Request = || {
+        Fixture
+            .Client
+            .post(&Url)
+            .header(header::COOKIE, &Cookie)
             .header("Armillary-Protocol", "2.0")
-            .json(&access)
+            .json(&Access)
     };
     assert_eq!(
-        request().send().await.unwrap().status(),
+        Request().send().await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
     assert!(
-        request()
-            .header("X-CSRF-Token", login["csrfToken"].as_str().unwrap())
+        Request()
+            .header("X-CSRF-Token", Login["CsrfToken"].as_str().unwrap())
             .send()
             .await
             .unwrap()
             .status()
             .is_success()
     );
-    let denied = with(&access, "workspaceId", json!("b"));
+    let Denied = With(&Access, "workspaceId", json!("b"));
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, "/api/v2/memory/captures/list")
-            .json(&denied)
+        Fixture
+            .Request(reqwest::Method::POST, "/Api/V3/Memory/Captures/List")
+            .json(&Denied)
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::FORBIDDEN
     );
-    let mut latest = fixture
-        .service
-        .config("memoryArchives", "archive", 1)
+    let mut Latest = Fixture
+        .Service
+        .Config("MemoryArchives", "archive", 1)
         .await
         .unwrap();
-    latest["revision"] = json!(2);
-    latest["workspaceIds"] = json!(["b"]);
-    fixture
-        .service
-        .publishConfig(
+    Latest["Revision"] = json!(2);
+    Latest["WorkspaceIds"] = json!(["b"]);
+    Fixture
+        .Service
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "memoryArchives",
+            "MemoryArchives",
             1,
-            latest,
+            Latest,
         )
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .request(reqwest::Method::POST, "/api/v2/memory/captures/list")
-            .json(&access)
+        Fixture
+            .Request(reqwest::Method::POST, "/Api/V3/Memory/Captures/List")
+            .json(&Access)
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::FORBIDDEN
     );
-    fixture.stop().await;
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn memoryHttpAndEmbeddedShareReceiptsRecallAndTombstones() {
-    let fixture = Fixture::new(false).await;
-    let access = archive(&fixture).await;
-    let source = json!({"operationId":"import","sourceId":"port","expectedRevision":0,"actor":"user","provenance":{"kind":"document","recordId":"note"},"mediaType":"text/plain","content":"Relay port 7315. 中文原文。"});
-    let request = with(&access, "source", source);
-    let imported = call(&fixture, "sources/import", &request).await;
+async fn MemoryHttpAndEmbeddedShareReceiptsRecallAndTombstones() {
+    let Fixture = Fixture::New(false).await;
+    let Access = Archive(&Fixture).await;
+    let Source = json!({"OperationId":"Import","SourceId":"port","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"note"},"MediaType":"text/plain","Content":"Relay port 7315. 中文原文。"});
+    let Request = With(&Access, "source", Source);
+    let Imported = Call(&Fixture, "sources/import", &Request).await;
     assert_eq!(
-        fixture
-            .service
-            .host
-            .memoryOperation(
+        Fixture
+            .Service
+            .Host
+            .MemoryOperation(
                 &ArmillaryHost::Caller::LocalOwner,
                 "sources/import",
-                request.clone()
+                Request.clone()
             )
             .await
             .unwrap(),
-        imported
+        Imported
     );
-    let inventory = with(&access, "page", json!({"limit":100}));
+    let Inventory = With(&Access, "page", json!({"Limit":100}));
     assert_eq!(
-        call(&fixture, "sources/list", &inventory).await,
-        fixture
-            .service
-            .host
-            .memoryOperation(
+        Call(&Fixture, "sources/list", &Inventory).await,
+        Fixture
+            .Service
+            .Host
+            .MemoryOperation(
                 &ArmillaryHost::Caller::LocalOwner,
                 "sources/list",
-                inventory
+                Inventory
             )
             .await
             .unwrap()
     );
-    let rebuild=call(&fixture,"indexes/rebuild",&with(&access,"rebuild",json!({"operationId":"build","chunking":{"maxBytes":128,"overlapBytes":0,"maxChunks":64}}))).await;
+    let Rebuild=Call(&Fixture,"indexes/rebuild",&With(&Access,"rebuild",json!({"OperationId":"build","Chunking":{"MaxBytes":128,"OverlapBytes":0,"MaxChunks":64}}))).await;
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let status = call(&fixture, "indexes/list", &access).await;
-            if status["publishedId"] == rebuild["id"] {
+            let Status = Call(&Fixture, "indexes/list", &Access).await;
+            if Status["PublishedId"] == Rebuild["Id"] {
                 break;
             }
             assert!(
-                !status["items"]
+                !Status["Items"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|item| item["state"] == "failed"),
-                "{status}"
+                    .any(|Item| Item["State"] == "Failed"),
+                "{Status}"
             );
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
     })
     .await
     .unwrap();
-    let recall = with(
-        &access,
+    let Recall = With(
+        &Access,
         "recall",
-        json!({"operationId":"query","query":"7315","plan":{"lexicalCandidates":10,"denseCandidates":0,"resultLimit":5,"rankConstant":60,"lexicalWeight":1,"denseWeight":0,"vectorFailure":"error","rerankFailure":"error","rerankCandidates":0,"expandParent":true,"neighborChunks":0,"maxEvidenceBytes":4096}}),
+        json!({"OperationId":"query","Query":"7315","Plan":{"LexicalCandidates":10,"DenseCandidates":0,"ResultLimit":5,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":true,"NeighborChunks":0,"MaxEvidenceBytes":4096}}),
     );
-    let query = call(&fixture, "queries/recall", &recall).await;
+    let Query = Call(&Fixture, "queries/recall", &Recall).await;
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let status = call(
-                &fixture,
+            let Status = Call(
+                &Fixture,
                 "queries/status",
-                &with(&access, "queryId", query["id"].clone()),
+                &With(&Access, "queryId", Query["Id"].clone()),
             )
             .await;
-            if status["state"] == "ready" {
+            if Status["State"] == "Ready" {
                 break;
             }
-            assert_ne!(status["state"], "failed", "{status}");
+            assert_ne!(Status["State"], "Failed", "{Status}");
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
     })
     .await
     .unwrap();
-    let request = with(
-        &access,
+    let Request = With(
+        &Access,
         "page",
-        json!({"queryId":query["id"],"offset":0,"limit":10}),
+        json!({"QueryId":Query["Id"],"Offset":0,"Limit":10}),
     );
-    let page = call(&fixture, "queries/page", &request).await;
+    let Page = Call(&Fixture, "queries/page", &Request).await;
     assert_eq!(
-        page,
-        fixture
-            .service
-            .host
-            .memoryOperation(
+        Page,
+        Fixture
+            .Service
+            .Host
+            .MemoryOperation(
                 &ArmillaryHost::Caller::LocalOwner,
                 "queries/page",
-                request.clone()
+                Request.clone()
             )
             .await
             .unwrap()
     );
-    assert_eq!(page["items"].as_array().unwrap().len(), 1);
-    let cite = with(
-        &access,
-        "read",
-        json!({"citation":page["items"][0]["citation"],"maxBytes":4096}),
+    assert_eq!(Page["Items"].as_array().unwrap().len(), 1);
+    let Cite = With(
+        &Access,
+        "Read",
+        json!({"Citation":Page["Items"][0]["Citation"],"MaxBytes":4096}),
     );
     assert_eq!(
-        call(&fixture, "citations/read", &cite).await["evidence"]["content"],
+        Call(&Fixture, "citations/read", &Cite).await["Evidence"]["Content"],
         "Relay port 7315. 中文原文。"
     );
-    call(
-        &fixture,
+    Call(
+        &Fixture,
         "sources/delete",
-        &with(
-            &access,
+        &With(
+            &Access,
             "source",
-            json!({"operationId":"delete","sourceId":"port","expectedRevision":1}),
+            json!({"OperationId":"delete","SourceId":"port","ExpectedRevision":1}),
         ),
     )
     .await;
     assert!(
-        call(&fixture, "citations/read", &cite)
+        Call(&Fixture, "citations/read", &Cite)
             .await
-            .get("evidence")
+            .get("Evidence")
             .is_none()
     );
     assert!(
-        call(&fixture, "queries/page", &request).await["items"]
+        Call(&Fixture, "queries/page", &Request).await["Items"]
             .as_array()
             .unwrap()
             .is_empty()
     );
-    assert!(fixture.model.requests.lock().await.is_empty());
-    fixture.stop().await;
+    assert!(Fixture.Model.Requests.lock().await.is_empty());
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn memoryBodyLimitSupportsOriginalImportsAndRejectsOversizedEnvelopes() {
-    let fixture = Fixture::new(false).await;
-    let access = archive(&fixture).await;
-    let source = json!({"operationId":"large","sourceId":"large","expectedRevision":0,"actor":"user","provenance":{"kind":"document","recordId":"note"},"mediaType":"text/plain","content":"x".repeat(1_100_000)});
-    let mut input = with(&access, "source", source);
+async fn MemoryBodyLimitSupportsOriginalImportsAndRejectsOversizedEnvelopes() {
+    let Fixture = Fixture::New(false).await;
+    let Access = Archive(&Fixture).await;
+    let Source = json!({"OperationId":"large","SourceId":"large","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"note"},"MediaType":"text/plain","Content":"x".repeat(1_100_000)});
+    let mut Input = With(&Access, "source", Source);
     assert_eq!(
-        call(&fixture, "sources/import", &input).await["bytes"],
+        Call(&Fixture, "sources/import", &Input).await["Bytes"],
         1_100_000
     );
-    input["source"]["content"] = json!("\0".repeat(3_000_000));
-    let response = fixture
-        .request(reqwest::Method::POST, "/api/v2/memory/sources/import")
-        .json(&input)
+    Input["Source"]["Content"] = json!("\0".repeat(3_000_000));
+    let Response = Fixture
+        .Request(reqwest::Method::POST, "/Api/V3/Memory/Sources/Import")
+        .json(&Input)
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
-    let value: Value = response.json().await.unwrap();
-    assert_eq!(value["error"]["code"], "request.tooLarge");
-    fixture.stop().await;
+    assert_eq!(Response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let Value: Value = Response.json().await.unwrap();
+    assert_eq!(Value["Error"]["Code"], "Request.TooLarge");
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
-async fn signedFederationHasHttpLocalParityAndWithdrawsAfterSourceAclRemoval() {
-    let source = Fixture::new(false).await;
-    let target = Fixture::new(false).await;
-    let sourceAccess = archive(&source).await;
-    let targetAccess = archive(&target).await;
-    let original = call(&source,"sources/import",&with(&sourceAccess,"source",json!({"operationId":"original","sourceId":"fact","expectedRevision":0,"actor":"user","provenance":{"kind":"document","recordId":"observation"},"mediaType":"text/plain","content":"Numerus 23871. 原始证据。"}))).await;
-    let left = call(&source, "federation/identity", &sourceAccess).await;
-    let right = call(&target, "federation/identity", &targetAccess).await;
-    let now = std::time::SystemTime::now()
+async fn SignedFederationHasHttpLocalParityAndWithdrawsAfterSourceAclRemoval() {
+    let Source = Fixture::New(false).await;
+    let Target = Fixture::New(false).await;
+    let SourceAccess = Archive(&Source).await;
+    let TargetAccess = Archive(&Target).await;
+    let Original = Call(&Source,"sources/import",&With(&SourceAccess,"source",json!({"OperationId":"original","SourceId":"fact","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observation"},"MediaType":"text/plain","Content":"Numerus 23871. 原始证据。"}))).await;
+    let Left = Call(&Source, "federation/identity", &SourceAccess).await;
+    let Right = Call(&Target, "federation/identity", &TargetAccess).await;
+    let Now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64;
-    let mut definition = json!({"operationId":"receive","kind":"receive","peer":left,"sourceSpace":original["source"]["space"],"destinationSpace":{"authority":target.service.host.hostId,"spaceId":"project"},"mode":"durable","sourceIds":["fact"],"maxBytes":4096,"expiresAtUnixMs":now+3600000,"leaseSeconds":60,"disconnect":"retain"});
-    let receive = call(
-        &target,
+    let mut Definition = json!({"OperationId":"Receive","Kind":"Receive","Peer":Left,"SourceSpace":Original["Source"]["Space"],"DestinationSpace":{"Authority":Target.Service.Host.HostId,"SpaceId":"Project"},"Mode":"Durable","SourceIds":["fact"],"MaxBytes":4096,"ExpiresAtUnixMs":Now+3600000,"LeaseSeconds":60,"Disconnect":"Retain"});
+    let Receive = Call(
+        &Target,
         "federation/grants/create",
-        &with(&targetAccess, "grant", definition.clone()),
+        &With(&TargetAccess, "grant", Definition.clone()),
     )
     .await;
-    definition["kind"] = json!("export");
-    definition["operationId"] = json!("export");
-    definition["peer"] = right;
-    definition["destinationGrantId"] = receive["id"].clone();
-    let export = call(
-        &source,
+    Definition["Kind"] = json!("Export");
+    Definition["OperationId"] = json!("Export");
+    Definition["Peer"] = Right;
+    Definition["DestinationGrantId"] = Receive["Id"].clone();
+    let Export = Call(
+        &Source,
         "federation/grants/create",
-        &with(&sourceAccess, "grant", definition),
+        &With(&SourceAccess, "grant", Definition),
     )
     .await;
-    let mut request = with(&sourceAccess, "grantId", export["id"].clone());
-    request["operationId"] = json!("first");
-    let packet = call(&source, "federation/export", &request).await;
+    let mut Request = With(&SourceAccess, "grantId", Export["Id"].clone());
+    Request["OperationId"] = json!("First");
+    let Packet = Call(&Source, "federation/export", &Request).await;
     assert_eq!(
-        packet,
-        source
-            .service
-            .host
-            .memoryOperation(
+        Packet,
+        Source
+            .Service
+            .Host
+            .MemoryOperation(
                 &ArmillaryHost::Caller::LocalOwner,
                 "federation/export",
-                request.clone()
+                Request.clone()
             )
             .await
             .unwrap()
     );
-    let incoming = with(&targetAccess, "packet", packet.clone());
-    let receipt = call(&target, "federation/receive", &incoming).await;
+    let Incoming = With(&TargetAccess, "packet", Packet.clone());
+    let Receipt = Call(&Target, "federation/receive", &Incoming).await;
     assert_eq!(
-        receipt,
-        target
-            .service
-            .host
-            .memoryOperation(
+        Receipt,
+        Target
+            .Service
+            .Host
+            .MemoryOperation(
                 &ArmillaryHost::Caller::LocalOwner,
                 "federation/receive",
-                incoming
+                Incoming
             )
             .await
             .unwrap()
     );
-    let read = with(
-        &targetAccess,
+    let Read = With(
+        &TargetAccess,
         "source",
-        receipt["items"][0]["source"].clone(),
+        Receipt["Items"][0]["Source"].clone(),
     );
     assert_eq!(
-        call(&target, "sources/read", &read).await["document"]["content"],
+        Call(&Target, "sources/read", &Read).await["Document"]["Content"],
         "Numerus 23871. 原始证据。"
     );
-    let mut forged = packet;
-    forged["payload"]["destinationSpace"]["spaceId"] = json!("unapproved");
-    let response = target
-        .request(reqwest::Method::POST, "/api/v2/memory/federation/receive")
-        .json(&with(&targetAccess, "packet", forged))
+    let mut Forged = Packet;
+    Forged["Payload"]["DestinationSpace"]["SpaceId"] = json!("unapproved");
+    let Response = Target
+        .Request(reqwest::Method::POST, "/Api/V3/Memory/Federation/Receive")
+        .json(&With(&TargetAccess, "packet", Forged))
         .send()
         .await
         .unwrap();
-    assert!(!response.status().is_success());
-    let mut latest = source
-        .service
-        .config("memoryArchives", "archive", 1)
+    assert!(!Response.status().is_success());
+    let mut Latest = Source
+        .Service
+        .Config("MemoryArchives", "archive", 1)
         .await
         .unwrap();
-    latest["revision"] = json!(2);
-    latest["workspaceIds"] = json!(["b"]);
-    source
-        .service
-        .publishConfig(
+    Latest["Revision"] = json!(2);
+    Latest["WorkspaceIds"] = json!(["b"]);
+    Source
+        .Service
+        .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "memoryArchives",
+            "MemoryArchives",
             1,
-            latest,
+            Latest,
         )
         .await
         .unwrap();
-    request["operationId"] = json!("withdraw");
-    let withdrawal = call(&source, "federation/export", &request).await;
-    assert_eq!(withdrawal["payload"]["state"], "revoked");
+    Request["OperationId"] = json!("withdraw");
+    let Withdrawal = Call(&Source, "federation/export", &Request).await;
+    assert_eq!(Withdrawal["Payload"]["State"], "Revoked");
     assert_eq!(
-        call(
-            &target,
+        Call(
+            &Target,
             "federation/receive",
-            &with(&targetAccess, "packet", withdrawal)
+            &With(&TargetAccess, "packet", Withdrawal)
         )
-        .await["state"],
-        "revoked"
+        .await["State"],
+        "Revoked"
     );
     assert!(
-        call(&target, "sources/read", &read)
+        Call(&Target, "sources/read", &Read)
             .await
-            .get("document")
+            .get("Document")
             .is_none()
     );
-    source.stop().await;
-    target.stop().await;
+    Source.Stop().await;
+    Target.Stop().await;
 }

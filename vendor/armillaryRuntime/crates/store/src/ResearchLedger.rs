@@ -2,313 +2,314 @@
 use crate::*;
 use ArmillaryCore::{Gateway::Ledger::DispatchAuthority, Research::Ledger::*};
 
-fn fault(code: &str, message: &str) -> Fault {
-    Fault::new(code, message)
+fn Fault(Code: &str, Message: &str) -> Fault {
+    Fault::New(Code, Message)
 }
-fn session(authority: &DispatchAuthority) -> Result<&str> {
-    match &authority.owner {
-        GatewayCallOwner::Run(owner) => Ok(&owner.sessionId),
-        GatewayCallOwner::Agent(owner) => Ok(&owner.sessionId),
-        GatewayCallOwner::Workflow(owner) => Ok(&owner.sessionId),
-        _ => Err(fault(
-            "research.owner",
+fn Session(Authority: &DispatchAuthority) -> Result<&str> {
+    match &Authority.Owner {
+        GatewayCallOwner::Run(Owner) => Ok(&Owner.SessionId),
+        GatewayCallOwner::Agent(Owner) => Ok(&Owner.SessionId),
+        GatewayCallOwner::Workflow(Owner) => Ok(&Owner.SessionId),
+        _ => Err(Fault(
+            "Research.Owner",
             "Research requires an accepted Agent or workflow execution",
         )),
     }
 }
-async fn rootAccount(
-    transaction: &mut Transaction<'_, Sqlite>,
-    authority: &DispatchAuthority,
+async fn RootAccount(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Authority: &DispatchAuthority,
 ) -> Result<String> {
-    let session = session(authority)?;
-    let mut account = match &authority.owner {
-        GatewayCallOwner::Run(owner) => {
-            Budgets::runAccount(transaction, session, &owner.runId).await?
+    let Session = Session(Authority)?;
+    let mut Account = match &Authority.Owner {
+        GatewayCallOwner::Run(Owner) => {
+            Budgets::RunAccount(Transaction, Session, &Owner.RunId).await?
         }
-        GatewayCallOwner::Agent(owner) => format!("agent:{}", owner.executionId),
-        GatewayCallOwner::Workflow(owner) => {
-            let run: String =
+        GatewayCallOwner::Agent(Owner) => format!("agent:{}", Owner.ExecutionId),
+        GatewayCallOwner::Workflow(Owner) => {
+            let Run: String =
                 sqlx::query_scalar("SELECT RunId FROM Jobs WHERE Id=? AND SessionId=?")
-                    .bind(&owner.jobId)
-                    .bind(session)
-                    .fetch_one(&mut **transaction)
+                    .bind(&Owner.JobId)
+                    .bind(Session)
+                    .fetch_one(&mut **Transaction)
                     .await
-                    .map_err(database)?;
-            Budgets::runAccount(transaction, session, &run).await?
+                    .map_err(Database)?;
+            Budgets::RunAccount(Transaction, Session, &Run).await?
         }
         _ => unreachable!("session validated owner"),
     };
     for _ in 0..64 {
-        let belongs: bool = sqlx::query_scalar(
+        let Belongs: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM AgentBudgetAccounts WHERE Id=? AND SessionId=?)",
         )
-        .bind(&account)
-        .bind(session)
-        .fetch_one(&mut **transaction)
+        .bind(&Account)
+        .bind(Session)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-        if !belongs {
-            return Err(fault(
-                "research.owner",
+        .map_err(Database)?;
+        if !Belongs {
+            return Err(Fault(
+                "Research.Owner",
                 "Research account belongs to another Session",
             ));
         }
         // Settled holds still establish ancestry. Closing a parent does not refill
         // a background child or workflow's allowance.
-        let parent: Option<String> =
+        let Parent: Option<String> =
             sqlx::query_scalar("SELECT ParentAccount FROM BudgetHolds WHERE ChildAccount=?")
-                .bind(&account)
-                .fetch_optional(&mut **transaction)
+                .bind(&Account)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        match parent {
-            Some(parent) => account = parent,
-            None => return Ok(account),
+                .map_err(Database)?;
+        match Parent {
+            Some(Parent) => Account = Parent,
+            None => return Ok(Account),
         }
     }
-    Err(fault(
-        "research.owner",
+    Err(Fault(
+        "Research.Owner",
         "Execution ancestry exceeds the supported depth",
     ))
 }
 
-async fn policy(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    operation: &Operation,
+async fn Policy(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Operation: &Operation,
 ) -> Result<(ResearchBudget, ResearchScope)> {
-    let text: String = sqlx::query_scalar("SELECT Snapshot FROM Sessions WHERE Id=?")
-        .bind(session)
-        .fetch_one(&mut **transaction)
+    let Text: String = sqlx::query_scalar("SELECT Snapshot FROM Sessions WHERE Id=?")
+        .bind(Session)
+        .fetch_one(&mut **Transaction)
         .await
-        .map_err(database)?;
-    let snapshot: SessionSnapshot = decode(&text)?;
-    let binding = snapshot
-        .recipe
-        .research
+        .map_err(Database)?;
+    let Snapshot: SessionSnapshot = Decode(&Text)?;
+    let Binding = Snapshot
+        .Recipe
+        .Research
         .as_ref()
-        .ok_or_else(|| fault("research.disabled", "Session has no research binding"))?;
-    let resolved = snapshot.research.as_ref().ok_or_else(|| {
-        fault(
-            "research.binding",
+        .ok_or_else(|| Fault("Research.Disabled", "Session has no research binding"))?;
+    let Resolved = Snapshot.Research.as_ref().ok_or_else(|| {
+        Fault(
+            "Research.Binding",
             "Session has no frozen research configuration",
         )
     })?;
-    let scope = match operation {
-        Operation::Search { binding: alias } if binding.search.contains_key(alias) => {
-            resolved.search.get(alias).map(|search| &search.scope)
+    let Scope = match Operation {
+        Operation::Search { Binding: Alias } if Binding.Search.contains_key(Alias) => {
+            Resolved.Search.get(Alias).map(|Search| &Search.Scope)
         }
-        Operation::Fetch if binding.fetchScope.is_some() => resolved.fetchScope.as_ref(),
+        Operation::Fetch if Binding.FetchScope.is_some() => Resolved.FetchScope.as_ref(),
         _ => None,
     }
     .ok_or_else(|| {
-        fault(
-            "research.binding",
+        Fault(
+            "Research.Binding",
             "Research operation is not bound in this Session",
         )
     })?;
-    ValidateDocument("ResearchBudget", &json!(binding.budget))
-        .map_err(|error| fault("research.budget", &error))?;
-    ValidateDocument("ResearchScope", &json!(scope)).map_err(|error| fault("research.scope", &error))?;
-    Ok((binding.budget.clone(), scope.clone()))
+    ValidateDocument("ResearchBudget", &json!(Binding.Budget))
+        .map_err(|Error| Fault("Research.Budget", &Error))?;
+    ValidateDocument("ResearchScope", &json!(Scope))
+        .map_err(|Error| Fault("Research.Scope", &Error))?;
+    Ok((Binding.Budget.clone(), Scope.clone()))
 }
 
-async fn row(
-    transaction: &mut Transaction<'_, Sqlite>,
-    authority: &DispatchAuthority,
-    reservation: &Reservation,
+async fn Row(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Authority: &DispatchAuthority,
+    Reservation: &Reservation,
 ) -> Result<SqliteRow> {
-    let row = sqlx::query("SELECT * FROM ResearchRequests WHERE Id=?")
-        .bind(&reservation.id)
-        .fetch_optional(&mut **transaction)
+    let Row = sqlx::query("SELECT * FROM ResearchRequests WHERE Id=?")
+        .bind(&Reservation.Id)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?
+        .map_err(Database)?
         .ok_or_else(|| {
-            fault(
-                "research.reservation",
+            Fault(
+                "Research.Reservation",
                 "Research reservation is unavailable",
             )
         })?;
-    if row.get::<String, _>("Owner") != encode(&authority.owner)?
-        || row.get::<String, _>("Reservation") != encode(reservation)?
-        || row.get::<String, _>("Fence") != encode(&authority.fence)?
+    if Row.get::<String, _>("Owner") != Encode(&Authority.Owner)?
+        || Row.get::<String, _>("Reservation") != Encode(Reservation)?
+        || Row.get::<String, _>("Fence") != Encode(&Authority.Fence)?
     {
-        return Err(fault(
-            "research.reservation",
+        return Err(Fault(
+            "Research.Reservation",
             "Research reservation identity or worker fence changed",
         ));
     }
-    Ok(row)
+    Ok(Row)
 }
 
 impl Store {
-    pub async fn reserveResearch(
+    pub async fn ReserveResearch(
         &self,
-        authority: &DispatchAuthority,
-        request: &Request,
+        Authority: &DispatchAuthority,
+        Request: &Request,
     ) -> Result<Admission> {
-        if request.callId.is_empty()
-            || request.callId.len() > 128
-            || request.inputDigest.len() != 64
-            || !request
-                .inputDigest
+        if Request.CallId.is_empty()
+            || Request.CallId.len() > 128
+            || Request.InputDigest.len() != 64
+            || !Request
+                .InputDigest
                 .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                .all(|Byte| Byte.is_ascii_digit() || (b'a'..=b'f').contains(&Byte))
         {
-            return Err(fault(
-                "research.request",
+            return Err(Fault(
+                "Research.Request",
                 "Research request requires a bounded identity and digest",
             ));
         }
-        let session = session(authority)?;
-        let owner = encode(&authority.owner)?;
-        let body = encode(request)?;
-        if body.len() > 4096 {
-            return Err(fault(
-                "research.request",
+        let Session = Session(Authority)?;
+        let Owner = Encode(&Authority.Owner)?;
+        let Body = Encode(Request)?;
+        if Body.len() > 4096 {
+            return Err(Fault(
+                "Research.Request",
                 "Research request exceeds its limit",
             ));
         }
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        GatewayAccounting::authorizeDispatch(&mut transaction, authority).await?;
-        let (budget, scope) = policy(&mut transaction, session, &request.operation).await?;
-        if let Some(existing) =
+            .map_err(Database)?;
+        GatewayAccounting::AuthorizeDispatch(&mut Transaction, Authority).await?;
+        let (Budget, Scope) = Policy(&mut Transaction, Session, &Request.Operation).await?;
+        if let Some(Existing) =
             sqlx::query("SELECT * FROM ResearchRequests WHERE Owner=? AND CallId=?")
-                .bind(&owner)
-                .bind(&request.callId)
-                .fetch_optional(&mut **transaction)
+                .bind(&Owner)
+                .bind(&Request.CallId)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?
+                .map_err(Database)?
         {
-            if existing.get::<String, _>("Request") != body {
-                return Err(fault(
-                    "research.requestConflict",
+            if Existing.get::<String, _>("Request") != Body {
+                return Err(Fault(
+                    "Research.RequestConflict",
                     "Research call identity was reused for different input",
                 ));
             }
-            let admission = match existing.get::<&str, _>("State") {
-                "settled" => Admission::Saved(decode(existing.get("Result"))?),
-                "reserved" => {
+            let Admission = match Existing.get::<&str, _>("State") {
+                "Settled" => Admission::Saved(Decode(Existing.get("Result"))?),
+                "Reserved" => {
                     sqlx::query("UPDATE ResearchRequests SET Fence=? WHERE Id=?")
-                        .bind(encode(&authority.fence)?)
-                        .bind(existing.get::<&str, _>("Id"))
-                        .execute(&mut **transaction)
+                        .bind(Encode(&Authority.Fence)?)
+                        .bind(Existing.get::<&str, _>("Id"))
+                        .execute(&mut **Transaction)
                         .await
-                        .map_err(database)?;
-                    Admission::Reserved(decode(existing.get("Reservation"))?)
+                        .map_err(Database)?;
+                    Admission::Reserved(Decode(Existing.get("Reservation"))?)
                 }
-                "released" => {
-                    return Err(fault(
-                        "research.notDispatched",
+                "Released" => {
+                    return Err(Fault(
+                        "Research.NotDispatched",
                         "Research reservation was released before dispatch",
                     ));
                 }
                 _ => {
-                    return Err(fault(
-                        "research.uncertain",
+                    return Err(Fault(
+                        "Research.Uncertain",
                         "Request may have executed; no durable result permits replay",
                     ));
                 }
             };
-            transaction.commit().await.map_err(database)?;
-            return Ok(admission);
+            Transaction.Commit().await.map_err(Database)?;
+            return Ok(Admission);
         }
-        let account = rootAccount(&mut transaction, authority).await?;
+        let Account = RootAccount(&mut Transaction, Authority).await?;
         sqlx::query("INSERT OR IGNORE INTO ResearchAccounts(AccountId,SessionId,RequestLimit,ByteLimit) VALUES(?,?,?,?)")
-            .bind(&account).bind(session).bind(budget.maxRequests as i64).bind(budget.maxTotalBytes as i64)
-            .execute(&mut **transaction).await.map_err(database)?;
-        let balance = sqlx::query("SELECT * FROM ResearchAccounts WHERE AccountId=?")
-            .bind(&account)
-            .fetch_one(&mut **transaction)
+            .bind(&Account).bind(Session).bind(Budget.MaxRequests as i64).bind(Budget.MaxTotalBytes as i64)
+            .execute(&mut **Transaction).await.map_err(Database)?;
+        let Balance = sqlx::query("SELECT * FROM ResearchAccounts WHERE AccountId=?")
+            .bind(&Account)
+            .fetch_one(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if balance.get::<String, _>("SessionId") != session
-            || balance.get::<i64, _>("RequestLimit") != budget.maxRequests as i64
-            || balance.get::<i64, _>("ByteLimit") != budget.maxTotalBytes as i64
+            .map_err(Database)?;
+        if Balance.get::<String, _>("SessionId") != Session
+            || Balance.get::<i64, _>("RequestLimit") != Budget.MaxRequests as i64
+            || Balance.get::<i64, _>("ByteLimit") != Budget.MaxTotalBytes as i64
         {
-            return Err(fault(
-                "research.budgetChanged",
+            return Err(Fault(
+                "Research.BudgetChanged",
                 "Frozen research budget does not match its root account",
             ));
         }
-        let remaining = balance.get::<i64, _>("ByteLimit")
-            - balance.get::<i64, _>("UsedBytes")
-            - balance.get::<i64, _>("ReservedBytes");
-        if balance.get::<i64, _>("Requests") >= budget.maxRequests as i64 || remaining < 1024 {
-            return Err(fault(
-                "research.budgetExhausted",
+        let Remaining = Balance.get::<i64, _>("ByteLimit")
+            - Balance.get::<i64, _>("UsedBytes")
+            - Balance.get::<i64, _>("ReservedBytes");
+        if Balance.get::<i64, _>("Requests") >= Budget.MaxRequests as i64 || Remaining < 1024 {
+            return Err(Fault(
+                "Research.BudgetExhausted",
                 "Shared execution research allowance is exhausted",
             ));
         }
-        let bytes = scope
-            .maxWireBytes
-            .max(scope.maxDecodedBytes)
-            .min(remaining as u64);
-        let reservation = Reservation {
-            id: id(),
-            sessionId: session.into(),
-            accountId: account.clone(),
-            request: request.clone(),
-            maxWireBytes: scope.maxWireBytes.min(bytes),
-            maxDecodedBytes: scope.maxDecodedBytes.min(bytes),
+        let Bytes = Scope
+            .MaxWireBytes
+            .max(Scope.MaxDecodedBytes)
+            .min(Remaining as u64);
+        let Reservation = Reservation {
+            Id: Id(),
+            SessionId: Session.into(),
+            AccountId: Account.clone(),
+            Request: Request.clone(),
+            MaxWireBytes: Scope.MaxWireBytes.min(Bytes),
+            MaxDecodedBytes: Scope.MaxDecodedBytes.min(Bytes),
         };
         sqlx::query("UPDATE ResearchAccounts SET Requests=Requests+1,ReservedBytes=ReservedBytes+? WHERE AccountId=?")
-            .bind(bytes as i64).bind(&account).execute(&mut **transaction).await.map_err(database)?;
-        sqlx::query("INSERT INTO ResearchRequests(Id,AccountId,SessionId,Owner,CallId,Request,Reservation,Fence,State,ReservedBytes) VALUES(?,?,?,?,?,?,?,?,'reserved',?)")
-            .bind(&reservation.id).bind(&account).bind(session).bind(owner).bind(&request.callId).bind(body)
-            .bind(encode(&reservation)?).bind(encode(&authority.fence)?).bind(bytes as i64).execute(&mut **transaction).await.map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(Admission::Reserved(reservation))
+            .bind(Bytes as i64).bind(&Account).execute(&mut **Transaction).await.map_err(Database)?;
+        sqlx::query("INSERT INTO ResearchRequests(Id,AccountId,SessionId,Owner,CallId,Request,Reservation,Fence,State,ReservedBytes) VALUES(?,?,?,?,?,?,?,?,'Reserved',?)")
+            .bind(&Reservation.Id).bind(&Account).bind(Session).bind(Owner).bind(&Request.CallId).bind(Body)
+            .bind(Encode(&Reservation)?).bind(Encode(&Authority.Fence)?).bind(Bytes as i64).execute(&mut **Transaction).await.map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Admission::Reserved(Reservation))
     }
 
     /// Only the successful transition owner may enter a network adapter.
-    pub async fn dispatchResearch(
+    pub async fn DispatchResearch(
         &self,
-        authority: &DispatchAuthority,
-        reservation: &Reservation,
+        Authority: &DispatchAuthority,
+        Reservation: &Reservation,
     ) -> Result<()> {
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        GatewayAccounting::authorizeDispatch(&mut transaction, authority).await?;
-        let record = row(&mut transaction, authority, reservation).await?;
-        if record.get::<&str, _>("State") != "reserved" {
-            return Err(fault(
-                "research.uncertain",
+            .map_err(Database)?;
+        GatewayAccounting::AuthorizeDispatch(&mut Transaction, Authority).await?;
+        let Record = Row(&mut Transaction, Authority, Reservation).await?;
+        if Record.get::<&str, _>("State") != "Reserved" {
+            return Err(Fault(
+                "Research.Uncertain",
                 "Research reservation cannot be dispatched again",
             ));
         }
-        sqlx::query("UPDATE ResearchRequests SET State='dispatched' WHERE Id=?")
-            .bind(&reservation.id)
-            .execute(&mut **transaction)
+        sqlx::query("UPDATE ResearchRequests SET State='Dispatched' WHERE Id=?")
+            .bind(&Reservation.Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 
     /// Store bounded evidence references, not native response bytes. Settlement
     /// remains possible after cancellation so an accepted response is not lost;
     /// its original dispatch identity and fence must still match exactly.
-    pub async fn settleResearch(
+    pub async fn SettleResearch(
         &self,
-        authority: &DispatchAuthority,
-        reservation: &Reservation,
-        wireBytes: u64,
-        decodedBytes: u64,
-        result: &Value,
+        Authority: &DispatchAuthority,
+        Reservation: &Reservation,
+        WireBytes: u64,
+        DecodedBytes: u64,
+        Result: &Value,
     ) -> Result<Value> {
-        self.settleResearchInner(
-            authority,
-            reservation,
-            (wireBytes, decodedBytes),
-            result,
+        self.SettleResearchInner(
+            Authority,
+            Reservation,
+            (WireBytes, DecodedBytes),
+            Result,
             None,
         )
         .await
@@ -316,217 +317,217 @@ impl Store {
 
     /// Atomically accept both network accounting and the owning tool journal.
     /// A crash after this commit cannot leave an accepted response unresolved.
-    pub async fn settleResearchTool(
+    pub async fn SettleResearchTool(
         &self,
-        authority: &DispatchAuthority,
-        reservation: &Reservation,
-        wireBytes: u64,
-        decodedBytes: u64,
-        result: &ToolResult,
+        Authority: &DispatchAuthority,
+        Reservation: &Reservation,
+        WireBytes: u64,
+        DecodedBytes: u64,
+        Result: &ToolResult,
     ) -> Result<Value> {
-        let Some(EffectReceipt::Research(receipt)) = &result.receipt else {
-            return Err(fault(
-                "research.receipt",
+        let Some(EffectReceipt::Research(Receipt)) = &Result.Receipt else {
+            return Err(Fault(
+                "Research.Receipt",
                 "A confirmed research receipt is required",
             ));
         };
-        if receipt.research.requestId != reservation.id
-            || result.callId != reservation.request.callId
-            || receipt.research.preview.Digest() != reservation.request.inputDigest
-            || receipt.research.evidence.owner
-                != ArmillaryCore::sessionArtifacts(&reservation.sessionId)
-            || receipt.research.wireBytes != wireBytes
-            || receipt.research.decodedBytes != decodedBytes
+        if Receipt.Research.RequestId != Reservation.Id
+            || Result.CallId != Reservation.Request.CallId
+            || Receipt.Research.Preview.Digest() != Reservation.Request.InputDigest
+            || Receipt.Research.Evidence.Owner
+                != ArmillaryCore::SessionArtifacts(&Reservation.SessionId)
+            || Receipt.Research.WireBytes != WireBytes
+            || Receipt.Research.DecodedBytes != DecodedBytes
         {
-            return Err(fault(
-                "research.receipt",
+            return Err(Fault(
+                "Research.Receipt",
                 "Research receipt does not match its reservation",
             ));
         }
-        self.settleResearchInner(
-            authority,
-            reservation,
-            (wireBytes, decodedBytes),
-            &json!(result),
-            Some(result),
+        self.SettleResearchInner(
+            Authority,
+            Reservation,
+            (WireBytes, DecodedBytes),
+            &json!(Result),
+            Some(Result),
         )
         .await
     }
-    async fn settleResearchInner(
+    async fn SettleResearchInner(
         &self,
-        authority: &DispatchAuthority,
-        reservation: &Reservation,
-        bytes: (u64, u64),
-        result: &Value,
-        tool: Option<&ToolResult>,
+        Authority: &DispatchAuthority,
+        Reservation: &Reservation,
+        Bytes: (u64, u64),
+        Result: &Value,
+        Tool: Option<&ToolResult>,
     ) -> Result<Value> {
-        let (wireBytes, decodedBytes) = bytes;
-        if wireBytes > reservation.maxWireBytes || decodedBytes > reservation.maxDecodedBytes {
-            return Err(fault(
-                "research.byteLimit",
+        let (WireBytes, DecodedBytes) = Bytes;
+        if WireBytes > Reservation.MaxWireBytes || DecodedBytes > Reservation.MaxDecodedBytes {
+            return Err(Fault(
+                "Research.ByteLimit",
                 "Research result exceeds its reserved transport or decoding limit",
             ));
         }
-        let body = encode(result)?;
-        if body.len() > crate::Limits::RESEARCH_RECEIPT_BYTES {
-            return Err(fault(
-                "research.resultLimit",
+        let Body = Encode(Result)?;
+        if Body.len() > crate::Limits::ResearchReceiptBytes {
+            return Err(Fault(
+                "Research.ResultLimit",
                 &format!(
                     "Research receipt exceeds {}; store payloads as artifacts",
-                    ArmillaryCore::Limits::byteSize(crate::Limits::RESEARCH_RECEIPT_BYTES)
+                    ArmillaryCore::Limits::ByteSize(crate::Limits::ResearchReceiptBytes)
                 ),
             ));
         }
-        let used = wireBytes.max(decodedBytes);
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let Used = WireBytes.max(DecodedBytes);
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let record = row(&mut transaction, authority, reservation).await?;
-        match record.get::<&str, _>("State") {
-            "settled"
-                if record.get::<&str, _>("Result") == body
-                    && record.get::<i64, _>("UsedBytes") == used as i64 =>
+            .map_err(Database)?;
+        let Record = Row(&mut Transaction, Authority, Reservation).await?;
+        match Record.get::<&str, _>("State") {
+            "Settled"
+                if Record.get::<&str, _>("Result") == Body
+                    && Record.get::<i64, _>("UsedBytes") == Used as i64 =>
             {
-                return Ok(result.clone());
+                return Ok(Result.clone());
             }
-            "dispatched" => {}
+            "Dispatched" => {}
             _ => {
-                return Err(fault(
-                    "research.resultConflict",
+                return Err(Fault(
+                    "Research.ResultConflict",
                     "Research receipt was already settled differently or never dispatched",
                 ));
             }
         }
         sqlx::query("UPDATE ResearchAccounts SET ReservedBytes=ReservedBytes-?,UsedBytes=UsedBytes+? WHERE AccountId=?")
-            .bind(record.get::<i64,_>("ReservedBytes")).bind(used as i64).bind(&reservation.accountId).execute(&mut **transaction).await.map_err(database)?;
-        sqlx::query("UPDATE ResearchRequests SET State='settled',UsedBytes=?,Result=? WHERE Id=?")
-            .bind(used as i64)
-            .bind(body)
-            .bind(&reservation.id)
-            .execute(&mut **transaction)
+            .bind(Record.get::<i64,_>("ReservedBytes")).bind(Used as i64).bind(&Reservation.AccountId).execute(&mut **Transaction).await.map_err(Database)?;
+        sqlx::query("UPDATE ResearchRequests SET State='Settled',UsedBytes=?,Result=? WHERE Id=?")
+            .bind(Used as i64)
+            .bind(Body)
+            .bind(&Reservation.Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        if let Some(tool) = tool {
-            commitTool(&mut transaction, authority, tool).await?;
+            .map_err(Database)?;
+        if let Some(Tool) = Tool {
+            CommitTool(&mut Transaction, Authority, Tool).await?;
         }
-        transaction.commit().await.map_err(database)?;
-        Ok(result.clone())
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Result.clone())
     }
 
-    pub async fn releaseResearch(
+    pub async fn ReleaseResearch(
         &self,
-        authority: &DispatchAuthority,
-        reservation: &Reservation,
+        Authority: &DispatchAuthority,
+        Reservation: &Reservation,
     ) -> Result<()> {
-        let mut transaction = self
-            .write
-            .beginImmediate(&self.pool)
+        let mut Transaction = self
+            .Write
+            .BeginImmediate(&self.Pool)
             .await
-            .map_err(database)?;
-        let record = row(&mut transaction, authority, reservation).await?;
-        match record.get::<&str, _>("State") {
-            "released" => return Ok(()),
-            "reserved" => {}
+            .map_err(Database)?;
+        let Record = Row(&mut Transaction, Authority, Reservation).await?;
+        match Record.get::<&str, _>("State") {
+            "Released" => return Ok(()),
+            "Reserved" => {}
             _ => {
-                return Err(fault(
-                    "research.uncertain",
+                return Err(Fault(
+                    "Research.Uncertain",
                     "A potentially dispatched request cannot refund its allowance",
                 ));
             }
         }
         sqlx::query("UPDATE ResearchAccounts SET Requests=Requests-1,ReservedBytes=ReservedBytes-? WHERE AccountId=?")
-            .bind(record.get::<i64,_>("ReservedBytes")).bind(&reservation.accountId).execute(&mut **transaction).await.map_err(database)?;
-        sqlx::query("UPDATE ResearchRequests SET State='released' WHERE Id=?")
-            .bind(&reservation.id)
-            .execute(&mut **transaction)
+            .bind(Record.get::<i64,_>("ReservedBytes")).bind(&Reservation.AccountId).execute(&mut **Transaction).await.map_err(Database)?;
+        sqlx::query("UPDATE ResearchRequests SET State='Released' WHERE Id=?")
+            .bind(&Reservation.Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        transaction.commit().await.map_err(database)?;
+            .map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
 }
 
 /// Called under Host startup ownership, before dispatch resumes. No network call
 /// may enter an adapter until its dispatched marker has been committed.
-async fn commitTool(
-    transaction: &mut Transaction<'_, Sqlite>,
-    authority: &DispatchAuthority,
-    result: &ToolResult,
+async fn CommitTool(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Authority: &DispatchAuthority,
+    Result: &ToolResult,
 ) -> Result<()> {
     use crate::ActivityLog::ActivityScope;
-    let (scope, event, mut payload, current) = match &authority.owner {
-        GatewayCallOwner::Run(owner) => {
-            return saveResultTransaction(transaction, &owner.sessionId, &owner.runId, result)
+    let (Scope, Event, mut Payload, Current) = match &Authority.Owner {
+        GatewayCallOwner::Run(Owner) => {
+            return SaveResultTransaction(Transaction, &Owner.SessionId, &Owner.RunId, Result)
                 .await;
         }
-        GatewayCallOwner::Agent(owner) => {
-            let current: Option<i64> = sqlx::query_scalar(
+        GatewayCallOwner::Agent(Owner) => {
+            let Current: Option<i64> = sqlx::query_scalar(
                 "SELECT Epoch FROM AgentExecutions WHERE Id=? AND AgentId=? AND SessionId=?",
             )
-            .bind(&owner.executionId)
-            .bind(&owner.agentId)
-            .bind(&owner.sessionId)
-            .fetch_optional(&mut **transaction)
+            .bind(&Owner.ExecutionId)
+            .bind(&Owner.AgentId)
+            .bind(&Owner.SessionId)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
             (
                 ActivityScope::Agent {
-                    agent: &owner.agentId,
-                    execution: &owner.executionId,
+                    Agent: &Owner.AgentId,
+                    Execution: &Owner.ExecutionId,
                 },
-                "extension.agent.activity",
-                json!({"agentId":owner.agentId,"executionId":owner.executionId}),
-                current,
+                "Extension.Agent.Activity",
+                json!({"AgentId":Owner.AgentId,"ExecutionId":Owner.ExecutionId}),
+                Current,
             )
         }
-        GatewayCallOwner::Workflow(owner) => {
-            let current: Option<i64> = sqlx::query_scalar("SELECT w.Attempt FROM WorkflowSteps w JOIN Jobs j ON j.Id=w.JobId WHERE w.JobId=? AND w.StepPath=? AND j.SessionId=?")
-                .bind(&owner.jobId).bind(&owner.stepId).bind(&owner.sessionId).fetch_optional(&mut **transaction).await.map_err(database)?;
+        GatewayCallOwner::Workflow(Owner) => {
+            let Current: Option<i64> = sqlx::query_scalar("SELECT w.Attempt FROM WorkflowSteps w JOIN Jobs j ON j.Id=w.JobId WHERE w.JobId=? AND w.StepPath=? AND j.SessionId=?")
+                .bind(&Owner.JobId).bind(&Owner.StepId).bind(&Owner.SessionId).fetch_optional(&mut **Transaction).await.map_err(Database)?;
             (
                 ActivityScope::Workflow {
-                    job: &owner.jobId,
-                    path: &owner.stepId,
+                    Job: &Owner.JobId,
+                    Path: &Owner.StepId,
                 },
-                "extension.job.workflowActivity",
-                json!({"jobId":owner.jobId,"stepPath":owner.stepId}),
-                current,
+                "Extension.Job.WorkflowActivity",
+                json!({"JobId":Owner.JobId,"StepPath":Owner.StepId}),
+                Current,
             )
         }
-        _ => return Err(fault("research.owner", "Unsupported research journal")),
+        _ => return Err(Fault("Research.Owner", "Unsupported research journal")),
     };
-    if current.map(|value| value as u64) != authority.fence.as_ref().map(|fence| fence.epoch)
-        || current.is_none()
+    if Current.map(|Value| Value as u64) != Authority.Fence.as_ref().map(|Fence| Fence.Epoch)
+        || Current.is_none()
     {
-        return Err(fault(
-            "research.staleExecution",
+        return Err(Fault(
+            "Research.StaleExecution",
             "Research journal ownership changed",
         ));
     }
-    if scope.saveResult(transaction, result).await? {
-        let row = scope
-            .row(transaction, "tool", &result.callId)
+    if Scope.SaveResult(Transaction, Result).await? {
+        let Row = Scope
+            .Row(Transaction, "Tool", &Result.CallId)
             .await?
             .expect("saved activity");
-        payload["sequence"] = json!(row.get::<i64, _>("Sequence").to_string());
-        eventTransaction(transaction, session(authority)?, None, None, event, payload).await?;
+        Payload["Sequence"] = json!(Row.get::<i64, _>("Sequence").to_string());
+        EventTransaction(Transaction, Session(Authority)?, None, None, Event, Payload).await?;
     }
     Ok(())
 }
 
-pub(crate) async fn recover(store: &Store) -> Result<()> {
-    let mut transaction = store
-        .write
-        .beginImmediate(&store.pool)
+pub(crate) async fn Recover(Store: &Store) -> Result<()> {
+    let mut Transaction = Store
+        .Write
+        .BeginImmediate(&Store.Pool)
         .await
-        .map_err(database)?;
-    sqlx::query("UPDATE ResearchAccounts SET Requests=Requests-(SELECT count(*) FROM ResearchRequests r WHERE r.AccountId=ResearchAccounts.AccountId AND r.State='reserved'),ReservedBytes=ReservedBytes-coalesce((SELECT sum(ReservedBytes) FROM ResearchRequests r WHERE r.AccountId=ResearchAccounts.AccountId AND r.State='reserved'),0)")
-        .execute(&mut **transaction).await.map_err(database)?;
-    sqlx::query("UPDATE ResearchRequests SET State='released' WHERE State='reserved'")
-        .execute(&mut **transaction)
+        .map_err(Database)?;
+    sqlx::query("UPDATE ResearchAccounts SET Requests=Requests-(SELECT count(*) FROM ResearchRequests r WHERE r.AccountId=ResearchAccounts.AccountId AND r.State='Reserved'),ReservedBytes=ReservedBytes-coalesce((SELECT sum(ReservedBytes) FROM ResearchRequests r WHERE r.AccountId=ResearchAccounts.AccountId AND r.State='Reserved'),0)")
+        .execute(&mut **Transaction).await.map_err(Database)?;
+    sqlx::query("UPDATE ResearchRequests SET State='Released' WHERE State='Reserved'")
+        .execute(&mut **Transaction)
         .await
-        .map_err(database)?;
-    transaction.commit().await.map_err(database)?;
+        .map_err(Database)?;
+    Transaction.Commit().await.map_err(Database)?;
     Ok(())
 }

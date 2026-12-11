@@ -1,6 +1,6 @@
 //! Durable cancellation is independent of the cancelled Session worker's control.
 use crate::*;
-fn now() -> u64 {
+fn Now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         // A clock before the epoch reads as zero, which makes every cleanup due.
@@ -8,64 +8,64 @@ fn now() -> u64 {
         .as_millis() as u64
 }
 impl Host {
-    pub(crate) fn startRemoteCleanup(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        let intervals = self.config.intervals;
-        self.tasks.spawn(async move {
-            let mut clock = tokio::time::interval(crate::WakeTimers::period(intervals.remoteCleanupMs));
-            clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            let mut after = 0;
+    pub(crate) fn StartRemoteCleanup(self: &Arc<Self>) {
+        let Weak = Arc::downgrade(self);
+        let Shutdown = self.Shutdown.clone();
+        let Intervals = self.Config.Intervals;
+        self.Tasks.spawn(async move {
+            let mut Clock = tokio::time::interval(crate::WakeTimers::Period(Intervals.RemoteCleanupMs));
+            Clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut After = 0;
             loop {
-                tokio::select! { _ = shutdown.cancelled() => break, _ = clock.tick() => {} }
-                let Some(host) = weak.upgrade() else { break };
-                let page = match host.store.remoteCleanupPage(after, 32, now()).await {
-                    Ok(page) => page,
-                    Err(error) => {
-                        eprintln!("Remote cleanup scan: {}", error.code);
+                tokio::select! { _ = Shutdown.cancelled() => break, _ = Clock.tick() => {} }
+                let Some(Host) = Weak.upgrade() else { break };
+                let Page = match Host.Store.RemoteCleanupPage(After, 32, Now()).await {
+                    Ok(Page) => Page,
+                    Err(Error) => {
+                        eprintln!("Remote cleanup scan: {}", Error.Code);
                         continue;
                     }
                 };
-                after = page.last().map_or(0, |row| row.0);
-                let mut work = tokio::task::JoinSet::new();
-                for (_, id) in page {
-                    if shutdown.is_cancelled() { break; }
-                    if work.len() == 4 {
-                        tokio::select! { _ = shutdown.cancelled() => break, _ = work.join_next() => {} }
+                After = Page.last().map_or(0, |Row| Row.0);
+                let mut Work = tokio::task::JoinSet::new();
+                for (_, Id) in Page {
+                    if Shutdown.is_cancelled() { break; }
+                    if Work.len() == 4 {
+                        tokio::select! { _ = Shutdown.cancelled() => break, _ = Work.join_next() => {} }
                     }
-                    let host = host.clone();
-                    work.spawn(async move { host.cleanupRemoteAttempt(&id).await; });
+                    let Host = Host.clone();
+                    Work.spawn(async move { Host.CleanupRemoteAttempt(&Id).await; });
                 }
-                while !work.is_empty() {
-                    tokio::select! { _ = shutdown.cancelled() => { work.abort_all(); break; }, _ = work.join_next() => {} }
+                while !Work.is_empty() {
+                    tokio::select! { _ = Shutdown.cancelled() => { Work.abort_all(); break; }, _ = Work.join_next() => {} }
                 }
                 // JoinSet aborts any in-flight bounded HTTP cleanup on shutdown.
             }
         });
     }
-    async fn cleanupRemoteAttempt(&self, id: &str) {
-        let result = tokio::select! {
+    async fn CleanupRemoteAttempt(&self, Id: &str) {
+        let Result = tokio::select! {
             biased;
-            _ = self.shutdown.cancelled() => return,
+            _ = self.Shutdown.cancelled() => return,
             // A cleanup that outlives its transport deadline is recorded as a fault and retried.
-            result = tokio::time::timeout(Duration::from_secs(10), self.inference.cleanupOperation(id)) => result.unwrap_or_else(|_| Err(Fault::new("model.cleanupTimeout", "Remote cleanup exceeded its transport deadline"))),
+            Result = tokio::time::timeout(Duration::from_secs(10), self.Inference.CleanupOperation(Id)) => Result.unwrap_or_else(|_| Err(Fault::New("Model.CleanupTimeout", "Remote cleanup exceeded its transport deadline"))),
         };
-        let (code, retry) = match &result {
+        let (Code, Retry) = match &Result {
             Ok(true) => return,
             Ok(false) => (None, None),
-            Err(error) => {
-                eprintln!("Remote cleanup {id}: {}", error.code);
+            Err(Error) => {
+                eprintln!("Remote cleanup {Id}: {}", Error.Code);
                 (
-                    Some(error.code.as_str()),
-                    error
-                        .inference
+                    Some(Error.Code.as_str()),
+                    Error
+                        .Inference
                         .as_ref()
-                        .and_then(|failure| failure.retryAfterMs),
+                        .and_then(|Failure| Failure.RetryAfterMs),
                 )
             }
         };
-        if let Err(error) = self.store.recordRemoteCleanup(id, code, retry, now()).await {
-            eprintln!("Remote cleanup receipt {id}: {}", error.code);
+        if let Err(Error) = self.Store.RecordRemoteCleanup(Id, Code, Retry, Now()).await {
+            eprintln!("Remote cleanup receipt {Id}: {}", Error.Code);
         }
     }
 }

@@ -14,430 +14,430 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TerminalConfig {
-    pub holder: Executable,
-    pub interactionDescription: String,
+    pub Holder: Executable,
+    pub InteractionDescription: String,
     /// Start holders through the supervisor in the terminals root, outside this
     /// Host's process lifetime. The executor digest does not depend on it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub supervised: bool,
+    pub Supervised: bool,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Binding {
-    directory: PathBuf,
-    launch: PtyLaunchConfig,
+    Directory: PathBuf,
+    Launch: PtyLaunchConfig,
 }
 
 pub struct TerminalJobExecutor {
-    tools: Arc<Tools>,
-    execution: ExecutionConfig,
-    holder: Executable,
-    root: PathBuf,
-    spec: JobExecutorSpec,
-    setsid: Executable,
-    supervised: bool,
+    Tools: Arc<Tools>,
+    Execution: ExecutionConfig,
+    Holder: Executable,
+    Root: PathBuf,
+    Spec: JobExecutorSpec,
+    Setsid: Executable,
+    Supervised: bool,
 }
 
 impl TerminalJobExecutor {
-    pub fn new(
-        tools: Arc<Tools>,
-        execution: ExecutionConfig,
-        config: &TerminalConfig,
-        root: PathBuf,
+    pub fn New(
+        Tools: Arc<Tools>,
+        Execution: ExecutionConfig,
+        Config: &TerminalConfig,
+        Root: PathBuf,
     ) -> Result<Self> {
-        if !config.holder.path.is_absolute()
-            || !root.is_absolute()
-            || config.interactionDescription.trim().is_empty()
+        if !Config.Holder.Path.is_absolute()
+            || !Root.is_absolute()
+            || Config.InteractionDescription.trim().is_empty()
         {
-            return Err(fault("pty.config"));
+            return Err(Fault("Pty.Config"));
         }
-        verify(&config.holder)?;
-        let holderPath = config
-            .holder
-            .path
+        Verify(&Config.Holder)?;
+        let HolderPath = Config
+            .Holder
+            .Path
             .canonicalize()
-            .map_err(|_| fault("pty.config"))?;
-        let parent = root
+            .map_err(|_| Fault("Pty.Config"))?;
+        let Parent = Root
             .parent()
-            .ok_or_else(|| fault("pty.config"))?
+            .ok_or_else(|| Fault("Pty.Config"))?
             .canonicalize()
-            .map_err(|_| fault("pty.config"))?;
-        for workspace in tools.workspaces.values() {
-            let workspace = workspace
-                .path
+            .map_err(|_| Fault("Pty.Config"))?;
+        for Workspace in Tools.Workspaces.values() {
+            let Workspace = Workspace
+                .Path
                 .canonicalize()
-                .map_err(|_| fault("pty.config"))?;
-            if holderPath.starts_with(&workspace) || parent.starts_with(&workspace) {
-                return Err(fault("pty.endpoint"));
+                .map_err(|_| Fault("Pty.Config"))?;
+            if HolderPath.starts_with(&Workspace) || Parent.starts_with(&Workspace) {
+                return Err(Fault("Pty.Endpoint"));
             }
         }
-        let setsid = Executable {
-            path: "/usr/bin/setsid".into(),
-            sha256: digest(&std::fs::read("/usr/bin/setsid").map_err(|_| fault("pty.config"))?),
+        let Setsid = Executable {
+            Path: "/usr/bin/setsid".into(),
+            Sha256: Digest(&std::fs::read("/usr/bin/setsid").map_err(|_| Fault("Pty.Config"))?),
         };
-        let command = tools
-            .execution
+        let Command = Tools
+            .Execution
             .as_ref()
-            .ok_or_else(|| fault("pty.config"))?
-            .describe();
-        let schema: Value =
-            serde_json::from_str(ArmillaryProtocol::ProtocolSchema).map_err(|_| fault("pty.config"))?;
-        let spec = JobExecutorSpec {
-            kind: "terminal".into(),
-            inputSchema: json!({"type":"object","properties":{"command":command.inputSchema,"size":schema["$defs"]["PtySize"]},"required":["command","size"],"additionalProperties":false}),
-            implementationDigest: digest(&ArmillaryCore::StableJson::toVec(&json!({"version":"terminal","executor":command.implementationDigest,"holder":config.holder,"setsid":setsid})).map_err(|_| fault("pty.config"))?),
+            .ok_or_else(|| Fault("Pty.Config"))?
+            .Describe();
+        let Schema: Value = serde_json::from_str(ArmillaryProtocol::ProtocolSchema)
+            .map_err(|_| Fault("Pty.Config"))?;
+        let Spec = JobExecutorSpec {
+            Kind: "Terminal".into(),
+            InputSchema: json!({"type":"object","properties":{"Command":Command.InputSchema,"Size":Schema["$defs"]["PtySize"]},"required":["Command","Size"],"additionalProperties":false}),
+            ImplementationDigest: Digest(&ArmillaryCore::StableJson::ToVec(&json!({"Version":"Terminal","Executor":Command.ImplementationDigest,"Holder":Config.Holder,"Setsid":Setsid})).map_err(|_| Fault("Pty.Config"))?),
         };
         Ok(Self {
-            tools,
-            execution,
-            holder: config.holder.clone(),
-            root,
-            spec,
-            setsid,
-            supervised: config.supervised,
+            Tools,
+            Execution,
+            Holder: Config.Holder.clone(),
+            Root,
+            Spec,
+            Setsid,
+            Supervised: Config.Supervised,
         })
     }
 
-    fn call(input: &Value) -> ToolCall {
+    fn Call(Input: &Value) -> ToolCall {
         ToolCall {
-            id: "jobTerminal".into(),
-            name: "Exec".into(),
-            arguments: input["command"].clone(),
+            Id: "JobTerminal".into(),
+            Name: "Exec".into(),
+            Arguments: Input["Command"].clone(),
         }
     }
 
-    fn binding(&self, context: &JobContext) -> Result<Binding> {
-        let bound = context
-            .binding
+    fn Binding(&self, Context: &JobContext) -> Result<Binding> {
+        let Bound = Context
+            .Binding
             .as_ref()
-            .ok_or_else(|| fault("job.bindingMissing"))?;
-        let mut binding: Binding =
-            serde_json::from_value(bound.value.clone()).map_err(|_| fault("pty.config"))?;
-        binding.launch = PtyLaunchConfig::decode(
-            &serde_json::to_vec(&bound.value["launch"]).map_err(|_| fault("pty.config"))?,
+            .ok_or_else(|| Fault("Job.BindingMissing"))?;
+        let mut Binding: Binding =
+            serde_json::from_value(Bound.Value.clone()).map_err(|_| Fault("Pty.Config"))?;
+        Binding.Launch = PtyLaunchConfig::Decode(
+            &serde_json::to_vec(&Bound.Value["Launch"]).map_err(|_| Fault("Pty.Config"))?,
         )?;
-        let ticket = binding
-            .launch
-            .ticket
+        let Ticket = Binding
+            .Launch
+            .Ticket
             .as_ref()
-            .ok_or_else(|| fault("pty.config"))?;
-        if bound.executorDigest != self.spec.implementationDigest
-            || bound.expiresAt != ticket.expiresAt
-            || binding.directory != self.root.join(&context.jobId)
-            || binding.launch.sessionId != context.sessionId
-            || binding.launch.jobId != context.jobId
-            || binding.launch.workspaceId != context.workspaceId
+            .ok_or_else(|| Fault("Pty.Config"))?;
+        if Bound.ExecutorDigest != self.Spec.ImplementationDigest
+            || Bound.ExpiresAt != Ticket.ExpiresAt
+            || Binding.Directory != self.Root.join(&Context.JobId)
+            || Binding.Launch.SessionId != Context.SessionId
+            || Binding.Launch.JobId != Context.JobId
+            || Binding.Launch.WorkspaceId != Context.WorkspaceId
         {
-            return Err(fault("pty.identity"));
+            return Err(Fault("Pty.Identity"));
         }
-        Ok(binding)
+        Ok(Binding)
     }
 
-    fn client(&self, context: &JobContext) -> Result<PtyClient> {
-        let binding = self.binding(context)?;
-        Ok(PtyClient::new(
-            &binding.directory,
-            binding.launch.identity()?,
+    fn Client(&self, Context: &JobContext) -> Result<PtyClient> {
+        let Binding = self.Binding(Context)?;
+        Ok(PtyClient::New(
+            &Binding.Directory,
+            Binding.Launch.Identity()?,
         ))
     }
 
     /// Start the bound holder: through the supervisor when configured, otherwise
     /// as a child that outlives this Host process.
-    async fn launch(&self, binding: &Binding) -> Result<Option<tokio::process::Child>> {
-        let executable = self.holder.clone();
-        let root = self.root.clone();
+    async fn Launch(&self, Binding: &Binding) -> Result<Option<tokio::process::Child>> {
+        let Executable = self.Holder.clone();
+        let Root = self.Root.clone();
         tokio::task::spawn_blocking(move || {
             use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-            verify(&executable)?;
-            match std::fs::DirBuilder::new().mode(0o700).create(&root) {
+            Verify(&Executable)?;
+            match std::fs::DirBuilder::new().mode(0o700).create(&Root) {
                 Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(_) => return Err(fault("pty.endpoint")),
+                Err(Error) if Error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(_) => return Err(Fault("Pty.Endpoint")),
             }
-            let metadata = std::fs::symlink_metadata(root).map_err(|_| fault("pty.endpoint"))?;
-            if !metadata.is_dir()
-                || metadata.mode() & 0o777 != 0o700
-                || metadata.uid() != rustix::process::getuid().as_raw()
+            let Metadata = std::fs::symlink_metadata(Root).map_err(|_| Fault("Pty.Endpoint"))?;
+            if !Metadata.is_dir()
+                || Metadata.mode() & 0o777 != 0o700
+                || Metadata.uid() != rustix::process::getuid().as_raw()
             {
-                return Err(fault("pty.endpoint"));
+                return Err(Fault("Pty.Endpoint"));
             }
             Ok(())
         })
         .await
-        .map_err(|_| fault("pty.task"))??;
-        if self.supervised {
-            super::Supervisor::request(
-                &self.root,
-                &self.holder.sha256,
-                &binding.launch.jobId,
-                &binding.launch,
+        .map_err(|_| Fault("Pty.Task"))??;
+        if self.Supervised {
+            super::Supervisor::Request(
+                &self.Root,
+                &self.Holder.Sha256,
+                &Binding.Launch.JobId,
+                &Binding.Launch,
             )
             .await?;
             return Ok(None);
         }
-        let bytes = serde_json::to_vec(&binding.launch).map_err(|_| fault("pty.config"))?;
-        if bytes.len() > LimitPtyFrameBytes as usize {
-            return Err(fault("pty.frame"));
+        let Bytes = serde_json::to_vec(&Binding.Launch).map_err(|_| Fault("Pty.Config"))?;
+        if Bytes.len() > LimitPtyFrameBytes as usize {
+            return Err(Fault("Pty.Frame"));
         }
         // The holder must not inherit a descriptor passed to another sandbox.
-        let mut child = crate::Worktree::exclusively(|| {
-            tokio::process::Command::new(&self.holder.path)
+        let mut Child = crate::Worktree::Exclusively(|| {
+            tokio::process::Command::new(&self.Holder.Path)
                 .arg("--directory")
-                .arg(&binding.directory)
+                .arg(&Binding.Directory)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
-                .map_err(|_| fault("pty.spawn"))
+                .map_err(|_| Fault("Pty.Spawn"))
         })?;
-        let mut input = child.stdin.take().ok_or_else(|| fault("pty.spawn"))?;
-        let mut output = child.stdout.take().ok_or_else(|| fault("pty.spawn"))?;
-        tokio::time::timeout(super::HOLDER_STARTUP, async {
-            input
-                .write_all(&bytes)
+        let mut Input = Child.stdin.take().ok_or_else(|| Fault("Pty.Spawn"))?;
+        let mut Output = Child.stdout.take().ok_or_else(|| Fault("Pty.Spawn"))?;
+        tokio::time::timeout(super::HolderStartup, async {
+            Input
+                .write_all(&Bytes)
                 .await
-                .map_err(|_| fault("pty.transport"))?;
-            drop(input);
-            let mut ready = [0; 6];
-            output
-                .read_exact(&mut ready)
+                .map_err(|_| Fault("Pty.Transport"))?;
+            drop(Input);
+            let mut Ready = [0; 6];
+            Output
+                .read_exact(&mut Ready)
                 .await
-                .map_err(|_| fault("pty.spawn"))?;
-            if &ready != b"ready\n" {
-                return Err(fault("pty.spawn"));
+                .map_err(|_| Fault("Pty.Spawn"))?;
+            if &Ready != b"ready\n" {
+                return Err(Fault("Pty.Spawn"));
             }
             Ok(())
         })
         .await
-        .map_err(|_| fault("pty.timeout"))??;
-        Ok(Some(child))
+        .map_err(|_| Fault("Pty.Timeout"))??;
+        Ok(Some(Child))
     }
 }
 
 #[async_trait]
 impl JobExecutor for TerminalJobExecutor {
-    fn specification(&self) -> JobExecutorSpec {
-        self.spec.clone()
+    fn Specification(&self) -> JobExecutorSpec {
+        self.Spec.clone()
     }
-    fn recoverable(&self) -> bool {
+    fn Recoverable(&self) -> bool {
         true
     }
-    fn workspaceGate(
+    fn WorkspaceGate(
         &self,
-        context: &SessionContext,
+        Context: &SessionContext,
     ) -> Result<Option<Arc<dyn ArmillaryCore::WorkspaceGate>>> {
-        self.tools.jobWorkspace(context)
+        self.Tools.JobWorkspace(Context)
     }
-    async fn stop(&self, context: &JobContext) -> Result<()> {
-        self.client(context)?
-            .request(PtyOperation::Stop(PtyStop {
-                kind: "stop".into(),
+    async fn Stop(&self, Context: &JobContext) -> Result<()> {
+        self.Client(Context)?
+            .Request(PtyOperation::Stop(PtyStop {
+                Kind: "Stop".into(),
             }))
             .await?;
         Ok(())
     }
 
-    async fn prepare(&self, context: &SessionContext, input: &Value) -> Result<JobPlan> {
-        let preview = self
-            .tools
-            .prepare(context, &Self::call(input))
+    async fn Prepare(&self, Context: &SessionContext, Input: &Value) -> Result<JobPlan> {
+        let Preview = self
+            .Tools
+            .Prepare(Context, &Self::Call(Input))
             .await?
-            .ok_or_else(|| fault("pty.config"))?;
-        let ToolPreview::Command(command) = &preview else {
-            return Err(fault("pty.config"));
+            .ok_or_else(|| Fault("Pty.Config"))?;
+        let ToolPreview::Command(Command) = &Preview else {
+            return Err(Fault("Pty.Config"));
         };
         Ok(JobPlan {
-            kind: self.spec.kind.clone(),
-            executorDigest: self.spec.implementationDigest.clone(),
-            sideEffect: SideEffect::Reconcile,
-            input: input.clone(),
-            timeoutSeconds: command.command.timeoutSeconds,
-            outputLimitBytes: command.command.outputLimitBytes,
-            prepared: json!(preview),
+            Kind: self.Spec.Kind.clone(),
+            ExecutorDigest: self.Spec.ImplementationDigest.clone(),
+            SideEffect: SideEffect::Reconcile,
+            Input: Input.clone(),
+            TimeoutSeconds: Command.Command.TimeoutSeconds,
+            OutputLimitBytes: Command.Command.OutputLimitBytes,
+            Prepared: json!(Preview),
         })
     }
 
-    async fn bind(&self, context: &JobContext, plan: &JobPlan) -> Result<Option<JobBinding>> {
-        let workspace = self.tools.workspace(context)?;
-        let workspaceId = context.workspaceId.clone();
-        let sessionId = context.sessionId.clone();
-        let jobId = context.jobId.clone();
-        let execution = self.execution.clone();
-        let call = Self::call(&plan.input);
-        let size =
-            serde_json::from_value(plan.input["size"].clone()).map_err(|_| fault("pty.size"))?;
-        let mut launch = tokio::task::spawn_blocking(move || {
-            PtyLaunchConfig::prepare(
-                workspace,
-                workspaceId,
-                sessionId,
-                jobId,
-                execution,
-                call,
-                size,
+    async fn Bind(&self, Context: &JobContext, Plan: &JobPlan) -> Result<Option<JobBinding>> {
+        let Workspace = self.Tools.Workspace(Context)?;
+        let WorkspaceId = Context.WorkspaceId.clone();
+        let SessionId = Context.SessionId.clone();
+        let JobId = Context.JobId.clone();
+        let Execution = self.Execution.clone();
+        let Call = Self::Call(&Plan.Input);
+        let Size =
+            serde_json::from_value(Plan.Input["Size"].clone()).map_err(|_| Fault("Pty.Size"))?;
+        let mut Launch = tokio::task::spawn_blocking(move || {
+            PtyLaunchConfig::Prepare(
+                Workspace,
+                WorkspaceId,
+                SessionId,
+                JobId,
+                Execution,
+                Call,
+                Size,
             )
         })
         .await
-        .map_err(|_| fault("pty.task"))??;
-        if json!(launch.preview) != plan.prepared || launch.setsid.sha256 != self.setsid.sha256 {
-            return Err(fault("pty.previewChanged"));
+        .map_err(|_| Fault("Pty.Task"))??;
+        if json!(Launch.Preview) != Plan.Prepared || Launch.Setsid.Sha256 != self.Setsid.Sha256 {
+            return Err(Fault("Pty.PreviewChanged"));
         }
-        let ticket = launch.ticket()?;
+        let Ticket = Launch.Ticket()?;
         Ok(Some(JobBinding {
-            executorDigest: plan.executorDigest.clone(),
-            expiresAt: ticket.expiresAt,
-            value: json!(Binding {
-                directory: self.root.join(&context.jobId),
-                launch
+            ExecutorDigest: Plan.ExecutorDigest.clone(),
+            ExpiresAt: Ticket.ExpiresAt,
+            Value: json!(Binding {
+                Directory: self.Root.join(&Context.JobId),
+                Launch
             }),
         }))
     }
 
-    async fn execute(
+    async fn Execute(
         &self,
-        context: &JobContext,
-        _plan: &JobPlan,
-        _output: Arc<dyn JobOutput>,
+        Context: &JobContext,
+        _Plan: &JobPlan,
+        _Output: Arc<dyn JobOutput>,
     ) -> Result<JobOutcome> {
-        let binding = self.binding(context)?;
-        if context
-            .control
-            .stopping
+        let Binding = self.Binding(Context)?;
+        if Context
+            .Control
+            .Stopping
             .load(std::sync::atomic::Ordering::SeqCst)
         {
-            return Err(fault("job.detached"));
+            return Err(Fault("Job.Detached"));
         }
-        if !context.recovering && context.control.cancel.is_cancelled() {
+        if !Context.Recovering && Context.Control.Cancel.is_cancelled() {
             return Ok(JobOutcome {
-                content: json!({"code":"run.cancelled"}),
-                isError: true,
-                artifacts: vec![],
-                receipt: None,
+                Content: json!({"Code":"Run.Cancelled"}),
+                IsError: true,
+                Artifacts: vec![],
+                Receipt: None,
             });
         }
-        let _holder = if context.recovering {
+        let _Holder = if Context.Recovering {
             None
         } else {
-            self.launch(&binding).await?
+            self.Launch(&Binding).await?
         };
-        let client = self.client(context)?;
-        let mut after = "0".to_owned();
-        let mut stopped = false;
+        let Client = self.Client(Context)?;
+        let mut After = "0".to_owned();
+        let mut Stopped = false;
         loop {
-            if context
-                .control
-                .stopping
+            if Context
+                .Control
+                .Stopping
                 .load(std::sync::atomic::Ordering::SeqCst)
             {
-                return Err(fault("job.detached"));
+                return Err(Fault("Job.Detached"));
             }
-            if context.control.cancel.is_cancelled() && !stopped {
-                client
-                    .request(PtyOperation::Stop(PtyStop {
-                        kind: "stop".into(),
+            if Context.Control.Cancel.is_cancelled() && !Stopped {
+                Client
+                    .Request(PtyOperation::Stop(PtyStop {
+                        Kind: "Stop".into(),
                     }))
                     .await?;
-                stopped = true;
+                Stopped = true;
             }
-            let view = client
-                .request(read(&after, LimitPtyViewMilliseconds))
+            let View = Client
+                .Request(Read(&After, LimitPtyViewMilliseconds))
                 .await?;
-            after = view.nextCursor.clone();
-            if view.state != PtyState::Running {
-                let view = client.request(read("0", 0)).await?;
-                if view.faultCode.as_deref() == Some("pty.inputUnknown") {
-                    return Err(fault("pty.inputUnknown"));
+            After = View.NextCursor.clone();
+            if View.State != PtyState::Running {
+                let View = Client.Request(Read("0", 0)).await?;
+                if View.FaultCode.as_deref() == Some("Pty.InputUnknown") {
+                    return Err(Fault("Pty.InputUnknown"));
                 }
-                let bytes = STANDARD
-                    .decode(&view.data)
-                    .map_err(|_| fault("pty.output"))?;
-                let text = safeText(&bytes);
+                let Bytes = STANDARD
+                    .decode(&View.Data)
+                    .map_err(|_| Fault("Pty.Output"))?;
+                let Text = SafeText(&Bytes);
                 return Ok(JobOutcome {
-                    content: json!({"state":view.state,"exitCode":view.exitCode,"signal":view.signal,"faultCode":view.faultCode,"text":text,"truncated":view.gap,"externalStatus":view.externalStatus}),
-                    isError: view.state != PtyState::Exited || view.exitCode != Some(0),
-                    artifacts: vec![],
-                    receipt: None,
+                    Content: json!({"State":View.State,"ExitCode":View.ExitCode,"Signal":View.Signal,"FaultCode":View.FaultCode,"Text":Text,"Truncated":View.Gap,"ExternalStatus":View.ExternalStatus}),
+                    IsError: View.State != PtyState::Exited || View.ExitCode != Some(0),
+                    Artifacts: vec![],
+                    Receipt: None,
                 });
             }
         }
     }
 
-    async fn observe(&self, context: &JobContext, after: &str) -> Result<JobObservation> {
-        let view = self.client(context)?.request(read(after, 0)).await?;
-        let bytes = STANDARD
-            .decode(&view.data)
-            .map_err(|_| fault("pty.output"))?;
-        let mut text = safeText(&bytes);
-        let omitted = text.len() > LimitJobObservationTextBytes as usize;
-        if omitted {
-            text = text.split_off(
-                text.ceil_char_boundary(text.len() - LimitJobObservationTextBytes as usize),
+    async fn Observe(&self, Context: &JobContext, After: &str) -> Result<JobObservation> {
+        let View = self.Client(Context)?.Request(Read(After, 0)).await?;
+        let Bytes = STANDARD
+            .decode(&View.Data)
+            .map_err(|_| Fault("Pty.Output"))?;
+        let mut Text = SafeText(&Bytes);
+        let Omitted = Text.len() > LimitJobObservationTextBytes as usize;
+        if Omitted {
+            Text = Text.split_off(
+                Text.ceil_char_boundary(Text.len() - LimitJobObservationTextBytes as usize),
             );
         }
         Ok(JobObservation {
-            truncated: omitted || view.gap,
-            value: json!(view),
-            text,
+            Truncated: Omitted || View.Gap,
+            Value: json!(View),
+            Text,
         })
     }
 
-    fn validateInteraction(&self, operation: &Value) -> Result<()> {
-        ArmillaryProtocol::ValidateDocument("TerminalInteraction", operation)
-            .map_err(|_| fault("pty.request"))?;
-        if operation["kind"] == "input" {
-            let bytes = STANDARD
+    fn ValidateInteraction(&self, Operation: &Value) -> Result<()> {
+        ArmillaryProtocol::ValidateDocument("TerminalInteraction", Operation)
+            .map_err(|_| Fault("Pty.Request"))?;
+        if Operation["Kind"] == "Input" {
+            let Bytes = STANDARD
                 .decode(
-                    operation["data"]
+                    Operation["Data"]
                         .as_str()
-                        .ok_or_else(|| fault("pty.request"))?,
+                        .ok_or_else(|| Fault("Pty.Request"))?,
                 )
-                .map_err(|_| fault("pty.request"))?;
-            if bytes.is_empty() || bytes.len() > LimitPtyInputBytes as usize {
-                return Err(fault("pty.inputLimit"));
+                .map_err(|_| Fault("Pty.Request"))?;
+            if Bytes.is_empty() || Bytes.len() > LimitPtyInputBytes as usize {
+                return Err(Fault("Pty.InputLimit"));
             }
         }
         Ok(())
     }
 
-    async fn interact(
+    async fn Interact(
         &self,
-        context: &JobContext,
-        request: &JobInteractionRequest,
+        Context: &JobContext,
+        Request: &JobInteractionRequest,
     ) -> Result<Value> {
-        self.validateInteraction(&request.operation)?;
-        let mut value = request.operation.clone();
-        value["sequence"] = json!(request.sequence);
-        let operation = serde_json::from_value(value).map_err(|_| fault("pty.request"))?;
-        Ok(json!(self.client(context)?.request(operation).await?))
+        self.ValidateInteraction(&Request.Operation)?;
+        let mut Value = Request.Operation.clone();
+        Value["Sequence"] = json!(Request.Sequence);
+        let Operation = serde_json::from_value(Value).map_err(|_| Fault("Pty.Request"))?;
+        Ok(json!(self.Client(Context)?.Request(Operation).await?))
     }
 }
 
-fn verify(executable: &Executable) -> Result<()> {
-    if digest(&std::fs::read(&executable.path).map_err(|_| fault("pty.config"))?)
-        != executable.sha256
+fn Verify(Executable: &Executable) -> Result<()> {
+    if Digest(&std::fs::read(&Executable.Path).map_err(|_| Fault("Pty.Config"))?)
+        != Executable.Sha256
     {
-        return Err(fault("pty.config"));
+        return Err(Fault("Pty.Config"));
     }
     Ok(())
 }
 
-fn read(after: &str, waitMilliseconds: u64) -> PtyOperation {
+fn Read(After: &str, WaitMilliseconds: u64) -> PtyOperation {
     PtyOperation::Read(PtyRead {
-        kind: "read".into(),
-        after: after.into(),
-        waitMilliseconds,
+        Kind: "Read".into(),
+        After: After.into(),
+        WaitMilliseconds,
     })
 }
 
-fn safeText(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
+fn SafeText(Bytes: &[u8]) -> String {
+    String::from_utf8_lossy(Bytes)
         .chars()
-        .flat_map(|character| {
-            if character.is_control() && character != '\n' && character != '\t' {
-                character.escape_default().collect::<Vec<_>>()
+        .flat_map(|Character| {
+            if Character.is_control() && Character != '\n' && Character != '\t' {
+                Character.escape_default().collect::<Vec<_>>()
             } else {
-                vec![character]
+                vec![Character]
             }
         })
         .collect()

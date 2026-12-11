@@ -8,57 +8,57 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-async fn fixture() -> (tempfile::TempDir, Arc<Host>) {
-    let dir = tempfile::tempdir().unwrap();
-    let config: HostConfig = serde_json::from_value(json!({
-        "dataDir":dir.path().join("data"),
-        "secrets":{"accountA":dir.path().join("accountA"),"account-b":dir.path().join("account-b")}
+async fn Fixture() -> (tempfile::TempDir, Arc<Host>) {
+    let Dir = tempfile::tempdir().unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({
+        "DataDir":Dir.path().join("data"),
+        "Secrets":{"accountA":Dir.path().join("accountA"),"account-b":Dir.path().join("account-b")}
     }))
     .unwrap();
-    let host = Host::open(
-        config,
+    let Host = Host::Open(
+        Config,
         HostExtensions {
-            modelDrivers: vec![Arc::new(NativeCatalogDriver)],
+            ModelDrivers: vec![Arc::new(NativeCatalogDriver)],
             ..HostExtensions::default()
         },
     )
     .await
     .unwrap();
-    (dir, host)
+    (Dir, Host)
 }
 struct NativeCatalogDriver;
 #[async_trait]
 impl ModelDriver for NativeCatalogDriver {
-    fn manifest(&self) -> DriverManifest {
+    fn Manifest(&self) -> DriverManifest {
         serde_json::from_value(
-            json!({"id":"nativeCatalog","version":"1.0.0","protocol":"test-native",
-            "capabilities":["chat"],"remoteCancellation":false,
-            "modelRecipes":{"version":"1","profiles":["agent"]}}),
+            json!({"Id":"nativeCatalog","Version":"1.0.0","Protocol":"test-native",
+            "Capabilities":["Chat"],"RemoteCancellation":false,
+            "ModelRecipes":{"Version":"1","Profiles":["Agent"]}}),
         )
         .unwrap()
     }
-    fn implementationDigest(&self) -> String {
-        ArmillaryCore::digest(b"catalog-test-driver")
+    fn ImplementationDigest(&self) -> String {
+        ArmillaryCore::Digest(b"catalog-test-driver")
     }
-    fn validateInstance(&self, _: &BackendInstance) -> Result<()> {
+    fn ValidateInstance(&self, _: &BackendInstance) -> Result<()> {
         Ok(())
     }
-    fn validateBinding(&self, instance: &BackendInstance, binding: &ModelBinding) -> Result<()> {
-        ArmillaryDrivers::Recipes::validateBinding(&self.manifest(), instance, binding)
+    fn ValidateBinding(&self, Instance: &BackendInstance, Binding: &ModelBinding) -> Result<()> {
+        ArmillaryDrivers::Recipes::ValidateBinding(&self.Manifest(), Instance, Binding)
     }
-    async fn probe(&self, _: &BackendInstance) -> Result<Value> {
-        Err(Fault::new("test.noProbe", "Management must not probe"))
+    async fn Probe(&self, _: &BackendInstance) -> Result<Value> {
+        Err(Fault::New("test.noProbe", "Management must not probe"))
     }
-    async fn measure(
+    async fn Measure(
         &self,
         _: &ArmillaryCore::InferenceContext<'_>,
         _: &[Message],
         _: &[ToolSpec],
         _: u64,
     ) -> Result<ContextMeasurement> {
-        Err(Fault::new("test.noInference", "Management must not infer"))
+        Err(Fault::New("test.noInference", "Management must not infer"))
     }
-    async fn infer(
+    async fn Infer(
         &self,
         _: &ArmillaryCore::InferenceContext<'_>,
         _: &[Message],
@@ -66,162 +66,162 @@ impl ModelDriver for NativeCatalogDriver {
         _: u64,
         _: &dyn EventSink,
     ) -> Result<ModelOutput> {
-        Err(Fault::new("test.noInference", "Management must not infer"))
+        Err(Fault::New("test.noInference", "Management must not infer"))
     }
 }
-async fn catalog(host: &Host, kind: &str, value: Value) -> Value {
-    host.gatewayOperation(
+async fn Catalog(Host: &Host, Kind: &str, Value: Value) -> Value {
+    Host.GatewayOperation(
         &ArmillaryHost::Caller::LocalOwner,
         "catalog/publish",
         json!({
-            "expectedRevision":value["revision"].as_u64().unwrap()-1,
-            "configuration":{"kind":kind,"value":value}
+            "ExpectedRevision":Value["Revision"].as_u64().unwrap()-1,
+            "Configuration":{"Kind":Kind,"Value":Value}
         }),
     )
     .await
     .unwrap()
 }
-fn instance(id: &str, endpoint: &str) -> Value {
-    json!({"id":id,"revision":1,"driver":"vLLM","endpoint":endpoint,
-        "secretRef":id,"resourceGroup":"gpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}})
+fn Instance(Id: &str, Endpoint: &str) -> Value {
+    json!({"Id":Id,"Revision":1,"Driver":"vLLM","Endpoint":Endpoint,
+        "SecretRef":Id,"ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})
 }
-fn binding(id: &str, instance: &str, revision: u64) -> Value {
-    json!({"id":id,"revision":revision,"instance":{"id":instance,"revision":1},
-        "providerModel":"same-model","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],
-        "parameters":{"temperature":0.3,"provider_extension":{"preserved":true}},"recipe":{"version":"1","profile":"agent"}})
+fn Binding(Id: &str, Instance: &str, Revision: u64) -> Value {
+    json!({"Id":Id,"Revision":Revision,"Instance":{"Id":Instance,"Revision":1},
+        "ProviderModel":"same-model","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],
+        "Parameters":{"temperature":0.3,"provider_extension":{"preserved":true}},"Recipe":{"Version":"1","Profile":"Agent"}})
 }
 
 #[tokio::test]
-async fn boundedCurrentRostersKeepAccountsNativeParametersAndHistoryDistinct() {
-    let (_dir, host) = fixture().await;
-    for id in ["accountA", "account-b"] {
-        let mut created = instance(id, "http://127.0.0.1:9");
-        created["driver"] = json!("nativeCatalog");
-        catalog(&host, "instances", created).await;
+async fn BoundedCurrentRostersKeepAccountsNativeParametersAndHistoryDistinct() {
+    let (_Dir, Host) = Fixture().await;
+    for Id in ["accountA", "account-b"] {
+        let mut Created = Instance(Id, "http://127.0.0.1:9");
+        Created["Driver"] = json!("nativeCatalog");
+        Catalog(&Host, "Instances", Created).await;
     }
-    for id in ["one", "two", "three"] {
-        catalog(&host, "bindings", binding(id, "accountA", 1)).await;
+    for Id in ["one", "two", "three"] {
+        Catalog(&Host, "Bindings", Binding(Id, "accountA", 1)).await;
     }
-    catalog(&host, "bindings", binding("one", "account-b", 2)).await;
-    let page = host
-        .gatewayOperation(
+    Catalog(&Host, "Bindings", Binding("one", "account-b", 2)).await;
+    let Page = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "rosters/list",
-            json!({"instance":{"id":"accountA","revision":1},"limit":1}),
+            json!({"Instance":{"Id":"accountA","Revision":1},"Limit":1}),
         )
         .await
         .unwrap();
-    assert_eq!(page["items"][0]["value"]["id"], "three");
+    assert_eq!(Page["Items"][0]["Value"]["Id"], "three");
     assert_eq!(
-        page["items"][0]["value"]["parameters"]["provider_extension"]["preserved"],
+        Page["Items"][0]["Value"]["Parameters"]["provider_extension"]["preserved"],
         true
     );
-    let next = host
-        .gatewayOperation(
+    let Next = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "rosters/list",
-            json!({"instance":{"id":"accountA","revision":1},"limit":1,"afterId":page["nextId"]}),
+            json!({"Instance":{"Id":"accountA","Revision":1},"Limit":1,"AfterId":Page["NextId"]}),
         )
         .await
         .unwrap();
-    assert_eq!(next["items"][0]["value"]["id"], "two");
-    assert!(next.get("nextId").is_none());
-    let other = host
-        .gatewayOperation(
+    assert_eq!(Next["Items"][0]["Value"]["Id"], "two");
+    assert!(Next.get("NextId").is_none());
+    let Other = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "rosters/list",
-            json!({"instance":{"id":"account-b","revision":1},"limit":1}),
+            json!({"Instance":{"Id":"account-b","Revision":1},"Limit":1}),
         )
         .await
         .unwrap();
-    assert_eq!(other["items"][0]["value"]["id"], "one");
-    let old = host
-        .gatewayOperation(
+    assert_eq!(Other["Items"][0]["Value"]["Id"], "one");
+    let Old = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "catalog/read",
-            json!({"kind":"bindings","reference":{"id":"one","revision":1}}),
+            json!({"Kind":"Bindings","Reference":{"Id":"one","Revision":1}}),
         )
         .await
         .unwrap();
-    assert_eq!(old["value"]["instance"]["id"], "accountA");
+    assert_eq!(Old["Value"]["Instance"]["Id"], "accountA");
     assert_eq!(
-        host.store
-            .gatewayCatalog(&GatewayCatalogQuery {
-                kind: "bindings".into(),
-                limit: 1,
-                afterId: None,
-                instance: Some(VersionRef {
-                    id: "accountA".into(),
-                    revision: u64::MAX
+        Host.Store
+            .GatewayCatalog(&GatewayCatalogQuery {
+                Kind: "Bindings".into(),
+                Limit: 1,
+                AfterId: None,
+                Instance: Some(VersionRef {
+                    Id: "accountA".into(),
+                    Revision: u64::MAX
                 }),
             })
             .await
             .unwrap_err()
-            .code,
-        "gateway.invalid"
+            .Code,
+        "Gateway.Invalid"
     );
     assert_eq!(
-        host.gatewayOperation(
+        Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "catalog/list",
-            json!({"kind":"instances","limit":201})
+            json!({"Kind":"Instances","Limit":201})
         )
         .await
         .unwrap_err()
-        .code,
-        "request.invalid"
+        .Code,
+        "Request.Invalid"
     );
     assert_eq!(
-        host.gatewayOperation(
+        Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "catalog/list",
-            json!({"kind":"instances","limit":1,"instance":{"id":"accountA","revision":1}})
+            json!({"Kind":"Instances","Limit":1,"Instance":{"Id":"accountA","Revision":1}})
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.invalid"
+        .Code,
+        "Gateway.Invalid"
     );
-    let bad = json!({"kind":"bindings","value":binding("invalid","missing",1)});
+    let Bad = json!({"Kind":"Bindings","Value":Binding("Invalid","missing",1)});
     assert_eq!(
-        host.gatewayOperation(
+        Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "catalog/publish",
-            json!({"expectedRevision":0,"configuration":bad})
+            json!({"ExpectedRevision":0,"Configuration":Bad})
         )
         .await
         .unwrap_err()
-        .code,
-        "config.missing"
+        .Code,
+        "Config.Missing"
     );
-    host.stop().await;
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn statusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
+async fn StatusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
     use axum::{Router, routing::get};
-    let calls = Arc::new(AtomicUsize::new(0));
-    let serverCalls = calls.clone();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move {
+    let Calls = Arc::new(AtomicUsize::new(0));
+    let ServerCalls = Calls.clone();
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+    let Server = tokio::spawn(async move {
         axum::serve(
-            listener,
+            Listener,
             Router::new().route(
                 "/v1/models",
                 // The list comes in two pages; the second continues after the first page's last ID.
                 get(
-                    move |axum::extract::Query(query): axum::extract::Query<
+                    move |axum::extract::Query(Query): axum::extract::Query<
                         std::collections::HashMap<String, String>,
                     >| {
-                        serverCalls.fetch_add(1, Ordering::SeqCst);
+                        ServerCalls.fetch_add(1, Ordering::SeqCst);
                         async move {
-                            axum::Json(match query.get("after").map(String::as_str) {
+                            axum::Json(match Query.get("After").map(String::as_str) {
                                 None => json!({"data":[{"id":"discovered"}],"has_more":true}),
                                 Some("discovered") => {
                                     json!({"data":[{"id":"paged"}],"has_more":false})
                                 }
-                                Some(_) => json!({"data":[]}),
+                                Some(_) => json!({"Data":[]}),
                             })
                         }
                     },
@@ -231,288 +231,288 @@ async fn statusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
         .await
         .unwrap();
     });
-    let (dir, host) = fixture().await;
-    catalog(&host, "instances", instance("accountA", &endpoint)).await;
-    let query = json!({"instance":{"id":"accountA","revision":1}});
-    let state = host
-        .gatewayOperation(
+    let (Dir, Host) = Fixture().await;
+    Catalog(&Host, "Instances", Instance("accountA", &Endpoint)).await;
+    let Query = json!({"Instance":{"Id":"accountA","Revision":1}});
+    let State = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "instances/status",
-            query.clone(),
+            Query.clone(),
         )
         .await
         .unwrap();
-    assert_eq!(state["implemented"], true);
-    assert_eq!(state["credential"]["configured"], true);
-    assert_eq!(state["ready"], false);
-    assert_eq!(state["health"], "unknown");
-    assert_eq!(state["verification"], "unverified");
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-    let key = "test-credential-never-returned";
-    std::fs::write(dir.path().join("accountA"), key).unwrap();
+    assert_eq!(State["Implemented"], true);
+    assert_eq!(State["Credential"]["Configured"], true);
+    assert_eq!(State["Ready"], false);
+    assert_eq!(State["Health"], "Unknown");
+    assert_eq!(State["Verification"], "Unverified");
+    assert_eq!(Calls.load(Ordering::SeqCst), 0);
+    let Key = "test-credential-never-returned";
+    std::fs::write(Dir.path().join("accountA"), Key).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(
-            dir.path().join("accountA"),
+            Dir.path().join("accountA"),
             std::fs::Permissions::from_mode(0o600),
         )
         .unwrap();
     }
-    let state = host
-        .gatewayOperation(
+    let State = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "instances/status",
-            query.clone(),
+            Query.clone(),
         )
         .await
         .unwrap();
-    assert_eq!(state["ready"], true);
-    assert!(!state.to_string().contains(key));
+    assert_eq!(State["Ready"], true);
+    assert!(!State.to_string().contains(Key));
     assert!(
-        !state
+        !State
             .to_string()
-            .contains(&dir.path().to_string_lossy().to_string())
+            .contains(&Dir.path().to_string_lossy().to_string())
     );
     assert_eq!(
-        host.gatewayOperation(
+        Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "instances/probe",
-            query.clone()
+            Query.clone()
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.probeDisabled"
+        .Code,
+        "Gateway.ProbeDisabled"
     );
-    host.gatewayOperation(&ArmillaryHost::Caller::LocalOwner, "configurations/publish",json!({"operationId":"enable-probe","expectedRevision":0,"configuration":{"kind":"instancePolicies","value":{
-        "id":"probe-policy","revision":1,"instance":{"id":"accountA","revision":1},"enabled":true,"probe":{"enabled":true,"intervalSeconds":60}}}})).await.unwrap();
-    let probe = host
-        .gatewayOperation(
+    Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "configurations/publish",json!({"OperationId":"enable-probe","ExpectedRevision":0,"Configuration":{"Kind":"InstancePolicies","Value":{
+        "Id":"probe-policy","Revision":1,"Instance":{"Id":"accountA","Revision":1},"Enabled":true,"Probe":{"Enabled":true,"IntervalSeconds":60}}}})).await.unwrap();
+    let Probe = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "instances/probe",
-            query.clone(),
+            Query.clone(),
         )
         .await
         .unwrap();
     assert_eq!(
-        probe["observation"]["models"],
+        Probe["Observation"]["Models"],
         json!(["discovered", "paged"])
     );
-    let state = host
-        .gatewayOperation(
+    let State = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "instances/status",
-            query.clone(),
+            Query.clone(),
         )
         .await
         .unwrap();
-    assert_eq!(state["health"], "healthy");
-    assert_eq!(state["verification"], "unverified");
-    let health = host
-        .gatewayOperation(&ArmillaryHost::Caller::LocalOwner, "health/read", query)
+    assert_eq!(State["Health"], "Healthy");
+    assert_eq!(State["Verification"], "Unverified");
+    let Health = Host
+        .GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "health/read", Query)
         .await
         .unwrap();
-    assert_eq!(health["successful"], 0);
-    assert_eq!(health["lastProbeOk"], true);
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
-    let usage=host.gatewayOperation(&ArmillaryHost::Caller::LocalOwner, "usage/query",json!({"fromUnixMs":0,"untilUnixMs":9007199254740991u64,"limit":2,"instanceId":"accountA"})).await.unwrap();
-    assert_eq!(usage["items"].as_array().unwrap().len(), 1);
-    assert!(!usage.to_string().contains(key));
+    assert_eq!(Health["Successful"], 0);
+    assert_eq!(Health["LastProbeOk"], true);
+    assert_eq!(Calls.load(Ordering::SeqCst), 2);
+    let Usage=Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "usage/query",json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991u64,"Limit":2,"InstanceId":"accountA"})).await.unwrap();
+    assert_eq!(Usage["Items"].as_array().unwrap().len(), 1);
+    assert!(!Usage.to_string().contains(Key));
     assert!(
-        host.sessions(&ArmillaryHost::Caller::LocalOwner)
+        Host.Sessions(&ArmillaryHost::Caller::LocalOwner)
             .await
             .unwrap()
             .is_empty()
     );
-    host.stop().await;
-    server.abort();
+    Host.Stop().await;
+    Server.abort();
 }
 
 #[tokio::test]
-async fn managementPreservesConditionalWritesAndCannotEditExecutionFacts() {
-    let (_dir, host) = fixture().await;
-    let input = json!({"operationId":"publish-policy","expectedRevision":0,"configuration":{"kind":"policies","value":{
-        "id":"local","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":30000,"maxQueued":32}}});
-    let first = host
-        .gatewayOperation(
+async fn ManagementPreservesConditionalWritesAndCannotEditExecutionFacts() {
+    let (_Dir, Host) = Fixture().await;
+    let Input = json!({"OperationId":"publish-policy","ExpectedRevision":0,"Configuration":{"Kind":"Policies","Value":{
+        "Id":"local","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":30000,"MaxQueued":32}}});
+    let First = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "configurations/publish",
-            input.clone(),
+            Input.clone(),
         )
         .await
         .unwrap();
     assert_eq!(
-        host.gatewayOperation(
+        Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "configurations/publish",
-            input.clone()
+            Input.clone()
         )
         .await
         .unwrap(),
-        first
+        First
     );
-    let mut changed = input;
-    changed["configuration"]["value"]["maxQueued"] = json!(1);
+    let mut Changed = Input;
+    Changed["Configuration"]["Value"]["MaxQueued"] = json!(1);
     assert_eq!(
-        host.gatewayOperation(
+        Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "configurations/publish",
-            changed
+            Changed
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.operationConflict"
+        .Code,
+        "Gateway.OperationConflict"
     );
     assert_eq!(
-        host.gatewayOperation(
+        Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "attempts/settle",
             json!({})
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.operationNotFound"
+        .Code,
+        "Gateway.OperationNotFound"
     );
-    let page = host
-        .gatewayOperation(
+    let Page = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "configurations/list",
-            json!({"kind":"policies","limit":1}),
+            json!({"Kind":"Policies","Limit":1}),
         )
         .await
         .unwrap();
-    assert_eq!(page["items"], json!([first]));
-    host.stop().await;
+    assert_eq!(Page["Items"], json!([First]));
+    Host.Stop().await;
     assert_eq!(
-        host.gatewayOperation(
+        Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "configurations/publish",
-            json!({"operationId":"stopped","expectedRevision":0,"configuration":first})
+            json!({"OperationId":"Stopped","ExpectedRevision":0,"Configuration":First})
         )
         .await
         .unwrap_err()
-        .code,
-        "server.stopping"
+        .Code,
+        "Server.Stopping"
     );
 }
 
 /// Longest wait for a probe that another task already claimed to reach the backend.
-const PROBE_HEADER_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const ProbeHeaderWait: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[tokio::test]
-async fn managedCredentialsRotateActualNativeHeadersWithoutEnteringTheCatalogOrLedger() {
+async fn ManagedCredentialsRotateActualNativeHeadersWithoutEnteringTheCatalogOrLedger() {
     use axum::{Router, http::HeaderMap, routing::get};
-    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let headers = seen.clone();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move {
+    let Seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let Headers = Seen.clone();
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+    let Server = tokio::spawn(async move {
         axum::serve(
-            listener,
+            Listener,
             Router::new().route(
                 "/v1/models",
-                get(move |headerMap: HeaderMap| {
-                    headers
+                get(move |HeaderMap: HeaderMap| {
+                    Headers
                         .lock()
                         .unwrap()
-                        .push(headerMap["authorization"].to_str().unwrap().to_owned());
-                    async { axum::Json(json!({"data":[]})) }
+                        .push(HeaderMap["Authorization"].to_str().unwrap().to_owned());
+                    async { axum::Json(json!({"Data":[]})) }
                 }),
             ),
         )
         .await
         .unwrap();
     });
-    let (_dir, host) = fixture().await;
-    let reference = "managed:rotation-test";
-    let old = "old-native-key-private";
-    let new = "new-native-key-private";
-    let first =
-        json!({"secretRef":reference,"expectedRevision":0,"operationId":"create","value":old});
-    let receipt = host
-        .gatewayOperation(
+    let (_Dir, Host) = Fixture().await;
+    let Reference = "managed:rotation-test";
+    let Old = "old-native-key-private";
+    let New = "new-native-key-private";
+    let First =
+        json!({"SecretRef":Reference,"ExpectedRevision":0,"OperationId":"Create","Value":Old});
+    let Receipt = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "credentials/write",
-            first.clone(),
+            First.clone(),
         )
         .await
         .unwrap();
-    assert_eq!(receipt["appliedRevision"], 1);
-    assert_eq!(receipt["status"]["writable"], true);
-    for (id, key) in [("first", old), ("second", new)] {
-        if id == "second" {
-            host.gatewayOperation(&ArmillaryHost::Caller::LocalOwner, "credentials/write", json!({"secretRef":reference,"expectedRevision":1,"operationId":"rotate","value":new})).await.unwrap();
-            let replay = host
-                .gatewayOperation(
+    assert_eq!(Receipt["AppliedRevision"], 1);
+    assert_eq!(Receipt["Status"]["Writable"], true);
+    for (Id, Key) in [("First", Old), ("Second", New)] {
+        if Id == "Second" {
+            Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "credentials/write", json!({"SecretRef":Reference,"ExpectedRevision":1,"OperationId":"rotate","Value":New})).await.unwrap();
+            let Replay = Host
+                .GatewayOperation(
                     &ArmillaryHost::Caller::LocalOwner,
                     "credentials/write",
-                    first.clone(),
+                    First.clone(),
                 )
                 .await
                 .unwrap();
-            assert_eq!(replay["appliedRevision"], 1);
-            assert_eq!(replay["status"]["revision"], 2);
+            assert_eq!(Replay["AppliedRevision"], 1);
+            assert_eq!(Replay["Status"]["Revision"], 2);
         }
-        let mut value = instance(id, &endpoint);
-        value["secretRef"] = json!(reference);
-        catalog(&host, "instances", value).await;
-        host.gatewayOperation(&ArmillaryHost::Caller::LocalOwner, "configurations/publish", json!({"operationId":id,"expectedRevision":0,"configuration":{"kind":"instancePolicies","value":{
-            "id":id,"revision":1,"instance":{"id":id,"revision":1},"enabled":true,"probe":{"enabled":true,"intervalSeconds":60}
+        let mut Value = Instance(Id, &Endpoint);
+        Value["SecretRef"] = json!(Reference);
+        Catalog(&Host, "Instances", Value).await;
+        Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "configurations/publish", json!({"OperationId":Id,"ExpectedRevision":0,"Configuration":{"Kind":"InstancePolicies","Value":{
+            "Id":Id,"Revision":1,"Instance":{"Id":Id,"Revision":1},"Enabled":true,"Probe":{"Enabled":true,"IntervalSeconds":60}
         }}})).await.unwrap();
-        let query = json!({"instance":{"id":id,"revision":1}});
-        let status = host
-            .gatewayOperation(
+        let Query = json!({"Instance":{"Id":Id,"Revision":1}});
+        let Status = Host
+            .GatewayOperation(
                 &ArmillaryHost::Caller::LocalOwner,
                 "instances/status",
-                query.clone(),
+                Query.clone(),
             )
             .await
             .unwrap();
-        assert_eq!(status["ready"], true);
+        assert_eq!(Status["Ready"], true);
         // The scheduled scan and this request enter the same interval gate; whichever claims it sends the probe.
-        if let Err(error) = host
-            .gatewayOperation(&ArmillaryHost::Caller::LocalOwner, "instances/probe", query)
+        if let Err(Error) = Host
+            .GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "instances/probe", Query)
             .await
         {
-            assert_eq!(error.code, "gateway.probeInterval");
+            assert_eq!(Error.Code, "Gateway.ProbeInterval");
         }
-        let expected = format!("Bearer {key}");
-        tokio::time::timeout(PROBE_HEADER_WAIT, async {
-            while seen.lock().unwrap().last() != Some(&expected) {
+        let Expected = format!("Bearer {Key}");
+        tokio::time::timeout(ProbeHeaderWait, async {
+            while Seen.lock().unwrap().last() != Some(&Expected) {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
         .await
         .expect("the probe carried the current credential");
     }
-    for (operation, input) in [
-        ("catalog/list", json!({"kind":"instances","limit":10})),
+    for (Operation, Input) in [
+        ("catalog/list", json!({"Kind":"Instances","Limit":10})),
         (
             "usage/query",
-            json!({"fromUnixMs":0,"untilUnixMs":9007199254740991u64,"limit":10}),
+            json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991u64,"Limit":10}),
         ),
-        ("credentials/status", json!({"secretRef":reference})),
+        ("credentials/status", json!({"SecretRef":Reference})),
     ] {
-        let output = host
-            .gatewayOperation(&ArmillaryHost::Caller::LocalOwner, operation, input)
+        let Output = Host
+            .GatewayOperation(&ArmillaryHost::Caller::LocalOwner, Operation, Input)
             .await
             .unwrap()
             .to_string();
-        assert!(!output.contains(old) && !output.contains(new));
+        assert!(!Output.contains(Old) && !Output.contains(New));
     }
-    let error = host
-        .gatewayOperation(
+    let Error = Host
+        .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "credentials/write",
-            json!({"secretRef":reference,"operationId":"invalid","value":new,"extra":old}),
+            json!({"SecretRef":Reference,"OperationId":"Invalid","Value":New,"extra":Old}),
         )
         .await
         .unwrap_err();
-    assert!(!format!("{error:?}").contains(old));
-    assert!(!format!("{error:?}").contains(new));
-    host.stop().await;
-    server.abort();
+    assert!(!format!("{Error:?}").contains(Old));
+    assert!(!format!("{Error:?}").contains(New));
+    Host.Stop().await;
+    Server.abort();
 }

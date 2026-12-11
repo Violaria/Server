@@ -1,6 +1,6 @@
 //! What became of the changes this computer was asked for. A change that is
 //! asked for again is not made again.
-use super::{ComputerReply, fault, reply};
+use super::{ComputerReply, Fault, Reply};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -9,7 +9,7 @@ use std::{
 };
 
 pub struct Ledger {
-    directory: PathBuf,
+    Directory: PathBuf,
 }
 /// What the ledger knows of a call.
 pub enum Entry {
@@ -19,59 +19,59 @@ pub enum Entry {
     Known(Box<ComputerReply>),
 }
 impl Ledger {
-    pub fn open(state: &std::path::Path) -> io::Result<Self> {
-        let directory = state.join("folderCalls");
-        fs::create_dir_all(&directory)?;
+    pub fn Open(State: &std::path::Path) -> io::Result<Self> {
+        let Directory = State.join("folderCalls");
+        fs::create_dir_all(&Directory)?;
         // A delayed Host retry still names the original call, even after weeks offline.
         #[cfg(unix)]
-        fs::File::open(state)?.sync_all()?;
-        Ok(Self { directory })
+        fs::File::open(State)?.sync_all()?;
+        Ok(Self { Directory })
     }
-    fn path(&self, id: &str) -> PathBuf {
-        self.directory
-            .join(format!("{}.json", super::digest(id.as_bytes())))
+    fn Path(&self, Id: &str) -> PathBuf {
+        self.Directory
+            .join(format!("{}.json", super::Digest(Id.as_bytes())))
     }
-    pub fn begin(&self, id: &str) -> io::Result<Entry> {
-        let path = self.path(id);
+    pub fn Begin(&self, Id: &str) -> io::Result<Entry> {
+        let Path = self.Path(Id);
         match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&path)
+            .open(&Path)
         {
-            Ok(mut file) => {
-                file.write_all(b"{}")?;
-                file.sync_all()?;
+            Ok(mut File) => {
+                File.write_all(b"{}")?;
+                File.sync_all()?;
                 #[cfg(unix)]
-                fs::File::open(&self.directory)?.sync_all()?;
+                fs::File::open(&self.Directory)?.sync_all()?;
                 Ok(Entry::Begun)
             }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            Err(Error) if Error.kind() == io::ErrorKind::AlreadyExists => {
                 // A process may have died after creating the claim but before writing it.
-                let record: Value = match serde_json::from_slice(&fs::read(&path)?) {
+                let Record: Value = match serde_json::from_slice(&fs::read(&Path)?) {
                     Ok(Record) => Record,
                     Err(Error) if Error.is_eof() => Value::Null,
                     Err(Error) => return Err(Error.into()),
                 };
-                let known = match record.get("reply") {
-                    Some(value) => serde_json::from_value(value.clone())?,
+                let Known = match Record.get("Reply") {
+                    Some(Value) => serde_json::from_value(Value.clone())?,
                     None => {
-                        let mut unknown = fault(
-                            "tool.effectUnknown",
+                        let mut Unknown = Fault(
+                            "Tool.EffectUnknown",
                             "The call began on this computer and its outcome is not known",
                         );
-                        unknown.unknown = Some(true);
-                        reply(Err(unknown))
+                        Unknown.Unknown = Some(true);
+                        Reply(Err(Unknown))
                     }
                 };
-                Ok(Entry::Known(Box::new(known)))
+                Ok(Entry::Known(Box::new(Known)))
             }
-            Err(error) => Err(error),
+            Err(Error) => Err(Error),
         }
     }
-    pub fn finish(&self, id: &str, reply: &ComputerReply) -> io::Result<()> {
-        crate::Receipt::replace(
-            &self.path(id),
-            &serde_json::to_vec(&json!({ "reply": reply }))?,
+    pub fn Finish(&self, Id: &str, Reply: &ComputerReply) -> io::Result<()> {
+        crate::Receipt::Replace(
+            &self.Path(Id),
+            &serde_json::to_vec(&json!({ "Reply": Reply }))?,
         )
     }
 }
@@ -82,15 +82,15 @@ mod Tests {
     #[test]
     fn HistoricalClaimsSurviveAWeekOfflineAndTornClaimsStayUnknown() {
         let State = tempfile::tempdir().unwrap();
-        let First = Ledger::open(State.path()).unwrap();
+        let First = Ledger::Open(State.path()).unwrap();
         let Earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(10 * 86400);
-        let Answer = reply(Err(fault("file.conflict", "Changed before writing")));
+        let Answer = Reply(Err(Fault("File.Conflict", "Changed before writing")));
         for (Id, Body) in [
-            ("Finished", json!({"reply": Answer}).to_string()),
+            ("Finished", json!({"Reply": Answer}).to_string()),
             ("Started", "{}".into()),
             ("Torn", "{".into()),
         ] {
-            let FileName = First.path(Id);
+            let FileName = First.Path(Id);
             fs::write(&FileName, Body).unwrap();
             fs::File::options()
                 .write(true)
@@ -99,20 +99,20 @@ mod Tests {
                 .set_modified(Earlier)
                 .unwrap();
         }
-        let Second = Ledger::open(State.path()).unwrap();
+        let Second = Ledger::Open(State.path()).unwrap();
         for Id in ["Started", "Torn", "Finished"] {
-            let Entry::Known(Stored) = Second.begin(Id).unwrap() else {
+            let Entry::Known(Stored) = Second.Begin(Id).unwrap() else {
                 panic!("Repeated {Id}");
             };
             if Id == "Finished" {
                 assert_eq!(*Stored, Answer);
             } else {
-                assert_eq!(Stored.fault.unwrap().unknown, Some(true));
+                assert_eq!(Stored.Fault.unwrap().Unknown, Some(true));
             }
         }
-        assert!(matches!(First.begin("New").unwrap(), Entry::Begun));
-        assert!(matches!(Second.begin("New").unwrap(), Entry::Known(_)));
-        First.finish("New", &Answer).unwrap();
-        assert!(matches!(Second.begin("New").unwrap(), Entry::Known(Stored) if *Stored == Answer));
+        assert!(matches!(First.Begin("New").unwrap(), Entry::Begun));
+        assert!(matches!(Second.Begin("New").unwrap(), Entry::Known(_)));
+        First.Finish("New", &Answer).unwrap();
+        assert!(matches!(Second.Begin("New").unwrap(), Entry::Known(Stored) if *Stored == Answer));
     }
 }

@@ -1,35 +1,35 @@
 //! Deterministic candidate fusion, independent of any index's private row IDs.
-use crate::{Fault, Result, MemoryIndexContracts::IndexCandidate};
+use crate::{Fault, MemoryIndexContracts::IndexCandidate, Result};
 use ArmillaryProtocol::MemoryChunkRef;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct FusionPlan {
-    pub lexicalCandidates: usize,
-    pub denseCandidates: usize,
-    pub resultLimit: usize,
-    pub rankConstant: u64,
-    pub lexicalWeight: f64,
-    pub denseWeight: f64,
+    pub LexicalCandidates: usize,
+    pub DenseCandidates: usize,
+    pub ResultLimit: usize,
+    pub RankConstant: u64,
+    pub LexicalWeight: f64,
+    pub DenseWeight: f64,
 }
 impl FusionPlan {
-    pub fn validate(&self) -> Result<()> {
-        if self.lexicalCandidates > crate::Limits::MEMORY_CANDIDATES
-            || self.denseCandidates > crate::Limits::MEMORY_CANDIDATES
-            || self.lexicalCandidates + self.denseCandidates == 0
-            || !(1..=crate::Limits::MEMORY_CANDIDATES).contains(&self.resultLimit)
-            || self.resultLimit > self.lexicalCandidates + self.denseCandidates
-            || self.rankConstant > 10000
-            || [self.lexicalWeight, self.denseWeight]
+    pub fn Validate(&self) -> Result<()> {
+        if self.LexicalCandidates > crate::Limits::MemoryCandidates
+            || self.DenseCandidates > crate::Limits::MemoryCandidates
+            || self.LexicalCandidates + self.DenseCandidates == 0
+            || !(1..=crate::Limits::MemoryCandidates).contains(&self.ResultLimit)
+            || self.ResultLimit > self.LexicalCandidates + self.DenseCandidates
+            || self.RankConstant > 10000
+            || [self.LexicalWeight, self.DenseWeight]
                 .iter()
-                .any(|value| !value.is_finite() || *value < 0.0 || *value > 1000.0)
-            || (self.lexicalCandidates > 0 && self.lexicalWeight == 0.0)
-            || (self.denseCandidates > 0 && self.denseWeight == 0.0)
+                .any(|Value| !Value.is_finite() || *Value < 0.0 || *Value > 1000.0)
+            || (self.LexicalCandidates > 0 && self.LexicalWeight == 0.0)
+            || (self.DenseCandidates > 0 && self.DenseWeight == 0.0)
         {
-            return Err(Fault::new(
-                "memory.retrievalPlan",
+            return Err(Fault::New(
+                "Memory.RetrievalPlan",
                 "Retrieval candidate, fusion or result settings exceed supported bounds",
             ));
         }
@@ -37,165 +37,164 @@ impl FusionPlan {
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct FusedCandidate {
-    pub chunk: MemoryChunkRef,
-    pub score: f64,
-    pub ranks: BTreeMap<String, u64>,
-    pub stageScores: BTreeMap<String, f64>,
+    pub Chunk: MemoryChunkRef,
+    pub Score: f64,
+    pub Ranks: BTreeMap<String, u64>,
+    pub StageScores: BTreeMap<String, f64>,
 }
-pub fn fuse(
-    plan: &FusionPlan,
-    lexical: Vec<IndexCandidate>,
-    dense: Vec<IndexCandidate>,
+pub fn Fuse(
+    Plan: &FusionPlan,
+    Lexical: Vec<IndexCandidate>,
+    Dense: Vec<IndexCandidate>,
 ) -> Result<Vec<FusedCandidate>> {
-    plan.validate()?;
-    if lexical.len() > plan.lexicalCandidates || dense.len() > plan.denseCandidates {
-        return Err(Fault::new(
-            "memory.candidateLimit",
+    Plan.Validate()?;
+    if Lexical.len() > Plan.LexicalCandidates || Dense.len() > Plan.DenseCandidates {
+        return Err(Fault::New(
+            "Memory.CandidateLimit",
             "Engine exceeded the requested candidate bound",
         ));
     }
-    let mut combined: BTreeMap<String, FusedCandidate> = BTreeMap::new();
-    for (stage, weight, mut candidates) in [
-        ("lexical", plan.lexicalWeight, lexical),
-        ("dense", plan.denseWeight, dense),
+    let mut Combined: BTreeMap<String, FusedCandidate> = BTreeMap::new();
+    for (Stage, Weight, mut Candidates) in [
+        ("Lexical", Plan.LexicalWeight, Lexical),
+        ("Dense", Plan.DenseWeight, Dense),
     ] {
-        if candidates
+        if Candidates
             .iter()
-            .any(|candidate| !candidate.score.is_finite())
+            .any(|Candidate| !Candidate.Score.is_finite())
         {
-            return Err(Fault::new(
-                "memory.candidateScore",
+            return Err(Fault::New(
+                "Memory.CandidateScore",
                 "Non-finite engine candidate score",
             ));
         }
-        candidates.sort_by(|left, right| {
-            right
-                .score
-                .total_cmp(&left.score)
-                .then_with(|| left.chunk.id.cmp(&right.chunk.id))
+        Candidates.sort_by(|Left, Right| {
+            Right
+                .Score
+                .total_cmp(&Left.Score)
+                .then_with(|| Left.Chunk.Id.cmp(&Right.Chunk.Id))
         });
-        let mut seen = BTreeSet::new();
-        for (offset, candidate) in candidates.into_iter().enumerate() {
-            if !seen.insert(candidate.chunk.id.clone()) {
-                return Err(Fault::new(
-                    "memory.candidateIdentity",
+        let mut Seen = BTreeSet::new();
+        for (Offset, Candidate) in Candidates.into_iter().enumerate() {
+            if !Seen.insert(Candidate.Chunk.Id.clone()) {
+                return Err(Fault::New(
+                    "Memory.CandidateIdentity",
                     "Engine returned duplicate chunk identity",
                 ));
             }
-            let rank = offset as u64 + 1;
-            let value = combined
-                .entry(candidate.chunk.id.clone())
+            let Rank = Offset as u64 + 1;
+            let Value = Combined
+                .entry(Candidate.Chunk.Id.clone())
                 .or_insert_with(|| FusedCandidate {
-                    chunk: candidate.chunk.clone(),
-                    score: 0.0,
-                    ranks: BTreeMap::new(),
-                    stageScores: BTreeMap::new(),
+                    Chunk: Candidate.Chunk.clone(),
+                    Score: 0.0,
+                    Ranks: BTreeMap::new(),
+                    StageScores: BTreeMap::new(),
                 });
-            if value.chunk != candidate.chunk {
-                return Err(Fault::new(
-                    "memory.candidateIdentity",
+            if Value.Chunk != Candidate.Chunk {
+                return Err(Fault::New(
+                    "Memory.CandidateIdentity",
                     "Same chunk identity refers to different evidence",
                 ));
             }
-            value.score += weight / (plan.rankConstant + rank) as f64;
-            value.ranks.insert(stage.into(), rank);
-            value.stageScores.insert(stage.into(), candidate.score);
+            Value.Score += Weight / (Plan.RankConstant + Rank) as f64;
+            Value.Ranks.insert(Stage.into(), Rank);
+            Value.StageScores.insert(Stage.into(), Candidate.Score);
         }
     }
-    let mut out: Vec<_> = combined.into_values().collect();
-    out.sort_by(|left, right| {
-        right
-            .score
-            .total_cmp(&left.score)
-            .then_with(|| left.chunk.id.cmp(&right.chunk.id))
+    let mut Out: Vec<_> = Combined.into_values().collect();
+    Out.sort_by(|Left, Right| {
+        Right
+            .Score
+            .total_cmp(&Left.Score)
+            .then_with(|| Left.Chunk.Id.cmp(&Right.Chunk.Id))
     });
     // The caller retains this full bounded snapshot for optional reranking and
     // stable pagination; result_limit is applied only after those stages.
-    Ok(out)
+    Ok(Out)
 }
 
 #[cfg(test)]
 mod Tests {
     use super::*;
-    use crate::digest;
+    use crate::Digest;
     use ArmillaryProtocol::*;
-    fn candidate(id: &str, score: f64) -> IndexCandidate {
+    fn Candidate(Id: &str, Score: f64) -> IndexCandidate {
         IndexCandidate {
-            score,
-            chunk: MemoryChunkRef {
-                id: digest(id.as_bytes()),
-                source: MemorySourceRef {
-                    space: MemorySpaceIdentity {
-                        authority: "h".into(),
-                        spaceId: "s".into(),
+            Score,
+            Chunk: MemoryChunkRef {
+                Id: Digest(Id.as_bytes()),
+                Source: MemorySourceRef {
+                    Space: MemorySpaceIdentity {
+                        Authority: "h".into(),
+                        SpaceId: "s".into(),
                     },
-                    sourceId: id.into(),
-                    revision: 1,
-                    epoch: 1,
-                    digest: digest(id.as_bytes()),
+                    SourceId: Id.into(),
+                    Revision: 1,
+                    Epoch: 1,
+                    Digest: Digest(Id.as_bytes()),
                 },
-                range: MemorySourceRange { start: 0, end: 1 },
-                parentId: None,
-                groupId: None,
-                headingPath: vec![],
+                Range: MemorySourceRange { Start: 0, End: 1 },
+                ParentId: None,
+                GroupId: None,
+                HeadingPath: vec![],
             },
         }
     }
-    fn plan() -> FusionPlan {
+    fn Plan() -> FusionPlan {
         FusionPlan {
-            lexicalCandidates: 10,
-            denseCandidates: 10,
-            resultLimit: 2,
-            rankConstant: 60,
-            lexicalWeight: 1.0,
-            denseWeight: 1.0,
+            LexicalCandidates: 10,
+            DenseCandidates: 10,
+            ResultLimit: 2,
+            RankConstant: 60,
+            LexicalWeight: 1.0,
+            DenseWeight: 1.0,
         }
     }
     #[test]
-    fn sharedHitsCombineRanksWithoutComparingUnrelatedEngineScales() {
-        let result = fuse(
-            &plan(),
-            vec![candidate("a", 1000.0), candidate("b", 2.0)],
-            vec![candidate("b", 0.9), candidate("c", 0.8)],
+    fn SharedHitsCombineRanksWithoutComparingUnrelatedEngineScales() {
+        let Result = Fuse(
+            &Plan(),
+            vec![Candidate("a", 1000.0), Candidate("b", 2.0)],
+            vec![Candidate("b", 0.9), Candidate("c", 0.8)],
         )
         .unwrap();
-        assert_eq!(result.len(), 3);
-        assert_eq!(result[0].chunk.source.sourceId, "b");
+        assert_eq!(Result.len(), 3);
+        assert_eq!(Result[0].Chunk.Source.SourceId, "b");
         assert_eq!(
-            result[0].ranks,
-            BTreeMap::from([("lexical".into(), 2), ("dense".into(), 1)])
+            Result[0].Ranks,
+            BTreeMap::from([("Lexical".into(), 2), ("Dense".into(), 1)])
         );
-        assert_eq!(result[0].stageScores["lexical"], 2.0);
-        assert!((result[0].score - (1.0 / 62.0 + 1.0 / 61.0)).abs() < 1e-12);
+        assert_eq!(Result[0].StageScores["lexical"], 2.0);
+        assert!((Result[0].Score - (1.0 / 62.0 + 1.0 / 61.0)).abs() < 1e-12);
     }
     #[test]
-    fn equalScoresAreStableAndIdentityConflictsFailClosed() {
-        let first = fuse(
-            &plan(),
-            vec![candidate("a", 1.0), candidate("b", 1.0)],
+    fn EqualScoresAreStableAndIdentityConflictsFailClosed() {
+        let First = Fuse(
+            &Plan(),
+            vec![Candidate("a", 1.0), Candidate("b", 1.0)],
             vec![],
         )
         .unwrap();
-        let second = fuse(
-            &plan(),
-            vec![candidate("b", 1.0), candidate("a", 1.0)],
+        let Second = Fuse(
+            &Plan(),
+            vec![Candidate("b", 1.0), Candidate("a", 1.0)],
             vec![],
         )
         .unwrap();
         assert_eq!(
-            serde_json::to_value(first).unwrap(),
-            serde_json::to_value(second).unwrap()
+            serde_json::to_value(First).unwrap(),
+            serde_json::to_value(Second).unwrap()
         );
-        let original = candidate("a", 1.0);
-        let mut altered = original.clone();
-        altered.chunk.source.revision = 2;
-        assert!(fuse(&plan(), vec![original.clone()], vec![altered]).is_err());
-        assert!(fuse(&plan(), vec![original.clone(), original], vec![]).is_err());
-        assert!(fuse(&plan(), vec![candidate("a", f64::NAN)], vec![]).is_err());
-        let mut invalid = plan();
-        invalid.resultLimit = 21;
-        assert!(invalid.validate().is_err());
+        let Original = Candidate("a", 1.0);
+        let mut Altered = Original.clone();
+        Altered.Chunk.Source.Revision = 2;
+        assert!(Fuse(&Plan(), vec![Original.clone()], vec![Altered]).is_err());
+        assert!(Fuse(&Plan(), vec![Original.clone(), Original], vec![]).is_err());
+        assert!(Fuse(&Plan(), vec![Candidate("a", f64::NAN)], vec![]).is_err());
+        let mut Invalid = Plan();
+        Invalid.ResultLimit = 21;
+        assert!(Invalid.Validate().is_err());
     }
 }

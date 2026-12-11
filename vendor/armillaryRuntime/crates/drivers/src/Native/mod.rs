@@ -3,6 +3,7 @@ mod Api;
 mod ChatApi;
 mod Deepseek;
 mod Gemini;
+mod GeminiCache;
 mod GeminiStream;
 mod History;
 mod HostedTools;
@@ -24,29 +25,30 @@ mod Vllm;
 mod VllmCandidates;
 pub use Deepseek::DeepSeekDriver;
 pub use Gemini::GeminiDriver;
+pub use GeminiCache::DeleteCachedContent;
 pub use Ollama::OllamaDriver;
 pub use Responses::ResponsesDriver;
 pub use Seed::SeedDriver;
 pub use Tensorrt::TensorRtDriver;
 pub use Vllm::VllmDriver;
 
-use Api::{Frames, NativeApi, Wire, output, schemaConstraints};
+use Api::{Frames, NativeApi, Output, SchemaConstraints, Wire};
 
 /// Every provider API built into this crate, for one transport and one
 /// native-response store.
-pub fn builtIn(
-    transport: &std::sync::Arc<HttpTransport>,
-    responses: &std::sync::Arc<ArmillaryCore::Native::NativeResponses>,
+pub fn BuiltIn(
+    Transport: &std::sync::Arc<HttpTransport>,
+    Responses: &std::sync::Arc<ArmillaryCore::Native::NativeResponses>,
 ) -> Vec<std::sync::Arc<dyn crate::ModelDriver>> {
-    macro_rules! drivers {
-        ($($driver:ident),*) => {
-            vec![$(std::sync::Arc::new($driver {
-                transport: transport.clone(),
-                responses: responses.clone(),
+    macro_rules! Drivers {
+        ($($Driver:ident),*) => {
+            vec![$(std::sync::Arc::new($Driver {
+                Transport: Transport.clone(),
+                Responses: Responses.clone(),
             })),*]
         };
     }
-    drivers![
+    Drivers![
         VllmDriver,
         OllamaDriver,
         DeepSeekDriver,
@@ -62,76 +64,126 @@ use ArmillaryProtocol::{BackendInstance, DriverManifest};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const MAX_BYTES: usize = ArmillaryCore::Limits::NATIVE_STREAM_BYTES;
-const MAX_FRAME: usize = 1024 * 1024;
+const MaxBytes: usize = ArmillaryCore::Limits::NativeStreamBytes;
+const MaxFrame: usize = 1024 * 1024;
 
-fn error(message: &str) -> Fault {
-    Fault::new("model.nativeResponse", message)
+fn Error(Message: &str) -> Fault {
+    Fault::New("Model.NativeResponse", Message)
 }
 
-fn manifest(
-    id: &str,
-    family: &str,
-    protocol: &str,
-    version: &str,
-    meters: &[&str],
-    profiles: &[&str],
-    media: &[&str],
+fn Manifest(
+    Id: &str,
+    Family: &str,
+    Protocol: &str,
+    Version: &str,
+    Meters: &[&str],
+    Profiles: &[&str],
+    Media: &[&str],
 ) -> DriverManifest {
-    let mut schema =
-        crate::Configuration::instanceParameters(&["idleTimeoutSeconds", "contextMeter"]);
-    schema["properties"]["contextMeter"]["enum"] = json!(meters);
-    schema["required"] = json!(["contextMeter"]);
-    let profiles: Vec<_> = ["agent"].iter().chain(profiles).collect();
-    let capabilities: Vec<_> = ["chat", "tools", "reasoning"].iter().chain(media).collect();
-    let catalog = crate::Parameters::catalog()["apis"].get(id).map(|api| {
+    let mut Schema =
+        crate::Configuration::InstanceParameters(&["IdleTimeoutSeconds", "ContextMeter"]);
+    Schema["properties"]["ContextMeter"]["enum"] = json!(Meters);
+    Schema["required"] = json!(["ContextMeter"]);
+    let Profiles: Vec<_> = ["Agent"].iter().chain(Profiles).collect();
+    let Capabilities: Vec<_> = ["Chat", "Tools", "Reasoning"].iter().chain(Media).collect();
+    let Catalog = crate::Parameters::Catalog()["apis"].get(Id).map(|Api| {
         json!({
-        "id":id,"revision":"tabulariumBf1caa2@1","parameters":api["parameters"]})
+        "Id":Id,"Revision":"tabulariumBf1caa2@1","Parameters":Api["parameters"]})
     });
-    let mut manifest: DriverManifest = serde_json::from_value(json!({"id":id,"family":family,"version":version,"protocol":protocol,
-        "capabilities":capabilities,"remoteCancellation":false,
-        "instanceParametersSchema":schema,"modelParametersSchema":{"type":"object","additionalProperties":true},
-        "modelRecipes":{"version":"1","profiles":profiles,"catalog":catalog}})).expect("native manifest");
-    let tools = ProviderTools::offered(id);
-    manifest.nativeTools = (!tools.is_empty()).then_some(tools);
-    manifest
+    let mut Manifest: DriverManifest = serde_json::from_value(json!({"Id":Id,"Family":Family,"Version":Version,"Protocol":Protocol,
+        "Capabilities":Capabilities,"RemoteCancellation":false,
+        "InstanceParametersSchema":Schema,"ModelParametersSchema":{"type":"object","additionalProperties":true},
+        "ModelRecipes":{"Version":"1","Profiles":Profiles,"Catalog":Catalog}})).expect("native manifest");
+    let Tools = ProviderTools::Offered(Id);
+    Manifest.NativeTools = (!Tools.is_empty()).then_some(Tools);
+    Manifest
 }
 
-fn validateInstance(
-    transport: &HttpTransport,
-    instance: &BackendInstance,
-    id: &str,
-    meters: &[&str],
+/// An instance parameter that selects one of fixed values.
+pub struct Choice {
+    pub Name: &'static str,
+    pub Values: &'static [&'static str],
+    /// The value that applies when the instance leaves the parameter out.
+    pub Default: Option<&'static str>,
+}
+fn DeclareChoices(Manifest: &mut DriverManifest, Choices: &[Choice]) {
+    let Some(Schema) = Manifest.InstanceParametersSchema.as_mut() else {
+        return;
+    };
+    for Choice in Choices {
+        let mut Property = json!({"type":"string","enum":Choice.Values});
+        if let Some(Value) = Choice.Default {
+            Property["default"] = json!(Value);
+        }
+        Schema["properties"][Choice.Name] = Property;
+    }
+}
+/// `instance` without its choice parameters, once each holds one of its values.
+fn WithoutChoices(Instance: &BackendInstance, Choices: &[Choice]) -> Result<BackendInstance> {
+    let mut Rest = Instance.clone();
+    let Some(Parameters) = Rest.Parameters.as_object_mut() else {
+        return Ok(Rest);
+    };
+    for Choice in Choices {
+        if let Some(Value) = Parameters.remove(Choice.Name)
+            && !Value
+                .as_str()
+                .is_some_and(|Value| Choice.Values.contains(&Value))
+        {
+            return Err(Fault::New(
+                "Instance.Parameters",
+                "Instance parameter holds a value outside its choices",
+            )
+            .Param("Parameter", Choice.Name));
+        }
+    }
+    Ok(Rest)
+}
+/// How long a prompt cache of `instance` lives unused: an instance that keeps it
+/// for an hour says so, others keep the provider's `declared` lifetime.
+pub fn PromptCacheSeconds(Instance: &BackendInstance, Declared: Option<u64>) -> Option<u64> {
+    if Instance.Parameters["PromptCacheTtl"] == "1h" {
+        Some(3600)
+    } else {
+        Declared
+    }
+}
+
+fn ValidateInstance(
+    Transport: &HttpTransport,
+    Instance: &BackendInstance,
+    Id: &str,
+    Meters: &[&str],
 ) -> Result<()> {
-    if instance.driver.as_str() != id
-        || !instance.parameters["contextMeter"]
+    if Instance.Driver.as_str() != Id
+        || !Instance.Parameters["ContextMeter"]
             .as_str()
-            .is_some_and(|meter| meters.contains(&meter))
+            .is_some_and(|Meter| Meters.contains(&Meter))
     {
-        return Err(Fault::new(
-            "model.contextMeter",
+        return Err(Fault::New(
+            "Model.ContextMeter",
             "Native driver requires an explicit supported context meter",
         ));
     }
     // The meter vocabulary belongs to the driver; the transport validates the rest.
-    let mut transportInstance = instance.clone();
-    transportInstance
-        .parameters
+    let mut TransportInstance = Instance.clone();
+    TransportInstance
+        .Parameters
         .as_object_mut()
-        .ok_or_else(|| error("Invalid instance parameters"))?
-        .remove("contextMeter");
-    transport.validateInstance(&transportInstance, &["idleTimeoutSeconds"])
+        .ok_or_else(|| Error("Invalid instance parameters"))?
+        .remove("ContextMeter");
+    Transport.ValidateInstance(&TransportInstance, &["IdleTimeoutSeconds"])
 }
 
-pub(crate) fn secretHeader(value: &str) -> Result<reqwest::header::HeaderValue> {
-    let mut header = reqwest::header::HeaderValue::from_str(value).map_err(|_| {
-        Fault::new(
-            "secret.invalid",
+pub(crate) fn SecretHeader(Value: &str) -> Result<reqwest::header::HeaderValue> {
+    let mut Header = reqwest::header::HeaderValue::from_str(Value).map_err(|_| {
+        Fault::New(
+            "Secret.Invalid",
             "Credential cannot be encoded as an HTTP header",
         )
     })?;
-    header.set_sensitive(true);
-    Ok(header)
+    Header.set_sensitive(true);
+    Ok(Header)
 }
 
 /// What a request waits for before its response headers arrive.
@@ -145,202 +197,202 @@ pub(super) enum HeaderWait {
 /// Fixed share of a complete generation: queueing, model load and prompt
 /// evaluation. It equals the largest configurable idle limit, so a complete
 /// generation is never allowed less time than one silent stretch of a stream.
-const GENERATION_BASE: Duration = Duration::from_secs(300);
+const GenerationBase: Duration = Duration::from_secs(300);
 /// Slowest sustained decoding rate a generation is still allowed to take.
-const GENERATION_PER_TOKEN: Duration = Duration::from_millis(200);
+const GenerationPerToken: Duration = Duration::from_millis(200);
 
 /// The single definition of the total generation limit. Non-streaming inference
 /// and background creation wait for headers under it; the idle limit applies
 /// only between pieces of a response that has started to arrive.
-pub(super) fn generationLimit(outputTokens: u64) -> Duration {
-    GENERATION_BASE.saturating_add(Duration::from_millis(
-        outputTokens.saturating_mul(GENERATION_PER_TOKEN.as_millis() as u64),
+pub(super) fn GenerationLimit(OutputTokens: u64) -> Duration {
+    GenerationBase.saturating_add(Duration::from_millis(
+        OutputTokens.saturating_mul(GenerationPerToken.as_millis() as u64),
     ))
 }
 /// The wait that matches the frozen request: its stream mode and output allowance.
-pub(super) fn inferenceWait(streaming: bool, effective: &EffectiveRequest) -> HeaderWait {
-    if streaming {
+pub(super) fn InferenceWait(Streaming: bool, Effective: &EffectiveRequest) -> HeaderWait {
+    if Streaming {
         HeaderWait::Idle
     } else {
         HeaderWait::Generation(
-            effective.evidence["outputBudget"]["effective"]
+            Effective.Evidence["OutputBudget"]["Effective"]
                 .as_u64()
                 .expect("resolved output budget"),
         )
     }
 }
 
-async fn request(
-    transport: &HttpTransport,
-    context: &InferenceContext<'_>,
-    endpoint: &str,
-    effective: &EffectiveRequest,
-    wait: HeaderWait,
+async fn Request(
+    Transport: &HttpTransport,
+    Context: &InferenceContext<'_>,
+    Endpoint: &str,
+    Effective: &EffectiveRequest,
+    Wait: HeaderWait,
 ) -> Result<reqwest::Response> {
-    requestWithAuth(transport, context, endpoint, effective, None, wait).await
+    RequestWithAuth(Transport, Context, Endpoint, Effective, None, Wait).await
 }
-async fn requestWithAuth(
-    transport: &HttpTransport,
-    context: &InferenceContext<'_>,
-    endpoint: &str,
-    effective: &EffectiveRequest,
-    keyHeader: Option<&str>,
-    wait: HeaderWait,
+async fn RequestWithAuth(
+    Transport: &HttpTransport,
+    Context: &InferenceContext<'_>,
+    Endpoint: &str,
+    Effective: &EffectiveRequest,
+    KeyHeader: Option<&str>,
+    Wait: HeaderWait,
 ) -> Result<reqwest::Response> {
-    if context.control.cancel.is_cancelled() {
-        return Err(Fault::cancelled());
+    if Context.Control.Cancel.is_cancelled() {
+        return Err(Fault::Cancelled());
     }
-    let mut builder = transport
-        .clientFor(endpoint)
-        .post(endpoint)
-        .json(&effective.body);
-    if let Some(secret) = transport.secret(context.instance).await? {
-        builder = if let Some(name) = keyHeader {
-            builder.header(name, secretHeader(&secret)?)
+    let mut Builder = Transport
+        .ClientFor(Endpoint)
+        .post(Endpoint)
+        .json(&Effective.Body);
+    if let Some(Secret) = Transport.Secret(Context.Instance).await? {
+        Builder = if let Some(Name) = KeyHeader {
+            Builder.header(Name, SecretHeader(&Secret)?)
         } else {
-            builder.bearer_auth(secret)
+            Builder.bearer_auth(Secret)
         };
     }
-    let request = builder
+    let Request = Builder
         .build()
-        .map_err(|_| error("Cannot encode native request"))?;
-    let request = transport.applyModelOptions(request, effective).await?;
-    let (limit, expired) = match wait {
+        .map_err(|_| Error("Cannot encode native request"))?;
+    let Request = Transport.ApplyModelOptions(Request, Effective).await?;
+    let (Limit, Expired) = match Wait {
         HeaderWait::Idle => (
-            idle(context)?,
-            Fault::new(
-                "model.idleTimeout",
+            Idle(Context)?,
+            Fault::New(
+                "Model.IdleTimeout",
                 "Native endpoint did not return headers",
             ),
         ),
-        HeaderWait::Generation(outputTokens) => (
-            generationLimit(outputTokens),
-            Fault::new(
-                "model.generationTimeout",
+        HeaderWait::Generation(OutputTokens) => (
+            GenerationLimit(OutputTokens),
+            Fault::New(
+                "Model.GenerationTimeout",
                 "Native endpoint did not finish generating within the total generation limit",
             ),
         ),
     };
     tokio::select! {
         biased;
-        _ = context.control.cancel.cancelled() => Err(Fault::cancelled()),
-        result = tokio::time::timeout(limit, transport.clientFor(endpoint).execute(request)) =>
-            result.map_err(|_| expired)?
-                .map_err(|error| crate::Transport::requestFailure(error,"model.unavailable","Native endpoint could not be reached")),
+        _ = Context.Control.Cancel.cancelled() => Err(Fault::Cancelled()),
+        Result = tokio::time::timeout(Limit, Transport.ClientFor(Endpoint).execute(Request)) =>
+            Result.map_err(|_| Expired)?
+                .map_err(|Error| crate::Transport::RequestFailure(Error,"Model.Unavailable","Native endpoint could not be reached")),
     }
 }
 /// Longest silence between two pieces of a response that is already arriving.
-fn idle(context: &InferenceContext<'_>) -> Result<Duration> {
-    let configured =
-        crate::Configuration::integerParameter(&context.instance.parameters, "idleTimeoutSeconds")?;
+fn Idle(Context: &InferenceContext<'_>) -> Result<Duration> {
+    let Configured =
+        crate::Configuration::IntegerParameter(&Context.Instance.Parameters, "IdleTimeoutSeconds")?;
     Ok(Duration::from_secs(
-        configured.unwrap_or(DEFAULT_IDLE_SECONDS),
+        Configured.unwrap_or(DefaultIdleSeconds),
     ))
 }
 /// Idle limit of an instance that does not configure `idleTimeoutSeconds`.
-const DEFAULT_IDLE_SECONDS: u64 = 60;
+const DefaultIdleSeconds: u64 = 60;
 /// The `stream` value of resolved native parameters: what the Recipe decides,
 /// else a streamed response.
-pub(super) fn streamParameter(parameters: &Value) -> Value {
-    parameters.get("stream").cloned().unwrap_or(json!(true))
+pub(super) fn StreamParameter(Parameters: &Value) -> Value {
+    Parameters.get("stream").cloned().unwrap_or(json!(true))
 }
 /// Usage is reported in a stream only on request; ask for it unless the Recipe
 /// decides `include_usage` itself. An explicit native value stays caller-controlled.
-pub(super) fn requestStreamUsage(parameters: &mut Value) {
-    if parameters.get("stream") == Some(&Value::Bool(false)) {
+pub(super) fn RequestStreamUsage(Parameters: &mut Value) {
+    if Parameters.get("stream") == Some(&Value::Bool(false)) {
         return;
     }
-    if parameters.get("stream_options").is_none() {
-        parameters["stream_options"] = json!({"include_usage":true});
-    } else if let Some(options) = parameters["stream_options"].as_object_mut() {
-        options.entry("include_usage").or_insert(json!(true));
+    if Parameters.get("stream_options").is_none() {
+        Parameters["stream_options"] = json!({"include_usage":true});
+    } else if let Some(Options) = Parameters["stream_options"].as_object_mut() {
+        Options.entry("include_usage").or_insert(json!(true));
     }
 }
 
-fn estimate(
-    context: &InferenceContext<'_>,
-    effective: &EffectiveRequest,
-    output: u64,
+fn Estimate(
+    Context: &InferenceContext<'_>,
+    Effective: &EffectiveRequest,
+    Output: u64,
 ) -> Result<ArmillaryProtocol::ContextMeasurement> {
-    let input = estimatedTokens(&effective.body)?;
-    ArmillaryCore::Context::measurement(context.binding, "utf8Estimate", input, None, output)
+    let Input = EstimatedTokens(&Effective.Body)?;
+    ArmillaryCore::Context::Measurement(Context.Binding, "Utf8Estimate", Input, None, Output)
 }
 /// The tokens of a request no tokenizer counts, on the high side: three UTF-8
 /// bytes to a token, a digit to a token, and media by what it holds.
-pub(super) fn estimatedTokens(body: &Value) -> Result<u64> {
-    let text =
-        ArmillaryCore::StableJson::toVec(body).map_err(|_| error("Cannot encode request"))?;
-    let (payload, counted) = Media::payloadMeasure(body);
-    let rest = (text.len() as u64).saturating_sub(payload);
+pub(super) fn EstimatedTokens(Body: &Value) -> Result<u64> {
+    let Text =
+        ArmillaryCore::StableJson::ToVec(Body).map_err(|_| Error("Cannot encode request"))?;
+    let (Payload, Counted) = Media::PayloadMeasure(Body);
+    let Rest = (Text.len() as u64).saturating_sub(Payload);
     // With media in the body, its digits are mostly those of base64.
-    let digits = match payload {
-        0 => text.iter().filter(|byte| byte.is_ascii_digit()).count() as u64,
+    let Digits = match Payload {
+        0 => Text.iter().filter(|Byte| Byte.is_ascii_digit()).count() as u64,
         _ => 0,
     };
-    Ok((rest - digits).div_ceil(3) + digits + counted)
+    Ok((Rest - Digits).div_ceil(3) + Digits + Counted)
 }
 
 /// The provider's own count of `body`, sent with the request's headers and key; `None` when
 /// the count fails, so the caller falls back to the estimate.
-async fn providerCount(
-    transport: &HttpTransport,
-    context: &InferenceContext<'_>,
-    endpoint: &str,
-    effective: &EffectiveRequest,
-    body: Value,
-    keyHeader: Option<&str>,
-    field: &str,
+async fn ProviderCount(
+    Transport: &HttpTransport,
+    Context: &InferenceContext<'_>,
+    Endpoint: &str,
+    Effective: &EffectiveRequest,
+    Body: Value,
+    KeyHeader: Option<&str>,
+    Field: &str,
 ) -> Option<u64> {
-    let counted = EffectiveRequest {
-        body,
-        headers: effective.headers.clone(),
-        query: effective.query.clone(),
-        betas: effective.betas.clone(),
-        evidence: Value::Null,
-        sources: Default::default(),
+    let Counted = EffectiveRequest {
+        Body,
+        Headers: Effective.Headers.clone(),
+        Query: Effective.Query.clone(),
+        Betas: Effective.Betas.clone(),
+        Evidence: Value::Null,
+        Sources: Default::default(),
     };
-    let response = requestWithAuth(
-        transport,
-        context,
-        endpoint,
-        &counted,
-        keyHeader,
+    let Response = RequestWithAuth(
+        Transport,
+        Context,
+        Endpoint,
+        &Counted,
+        KeyHeader,
         HeaderWait::Idle,
     )
     .await
     .ok()?;
-    if !response.status().is_success() {
+    if !Response.status().is_success() {
         return None;
     }
-    let bytes = crate::boundedBody(response, 64 * 1024).await.ok()?;
-    serde_json::from_slice::<Value>(&bytes)
+    let Bytes = crate::BoundedBody(Response, 64 * 1024).await.ok()?;
+    serde_json::from_slice::<Value>(&Bytes)
         .ok()?
-        .pointer(field)?
+        .pointer(Field)?
         .as_u64()
 }
 /// A provider count when there is one, otherwise the UTF-8 estimate.
-fn counted(
-    context: &InferenceContext<'_>,
-    effective: &EffectiveRequest,
-    count: Option<u64>,
+fn Counted(
+    Context: &InferenceContext<'_>,
+    Effective: &EffectiveRequest,
+    Count: Option<u64>,
 ) -> Result<ArmillaryProtocol::ContextMeasurement> {
-    match count {
-        Some(input) => ArmillaryCore::Context::measurement(
-            context.binding,
-            "providerCount",
-            input,
+    match Count {
+        Some(Input) => ArmillaryCore::Context::Measurement(
+            Context.Binding,
+            "ProviderCount",
+            Input,
             None,
-            output(effective),
+            Output(Effective),
         ),
-        None => estimate(context, effective, output(effective)),
+        None => Estimate(Context, Effective, Output(Effective)),
     }
 }
 /// The listed top-level fields of a request body.
-fn fields(body: &Value, keep: &[&str]) -> serde_json::Map<String, Value> {
-    keep.iter()
-        .filter_map(|key| {
-            body.get(*key)
-                .map(|value| ((*key).to_owned(), value.clone()))
+fn Fields(Body: &Value, Keep: &[&str]) -> serde_json::Map<String, Value> {
+    Keep.iter()
+        .filter_map(|Key| {
+            Body.get(*Key)
+                .map(|Value| ((*Key).to_owned(), Value.clone()))
         })
         .collect()
 }
@@ -349,28 +401,28 @@ fn fields(body: &Value, keep: &[&str]) -> serde_json::Map<String, Value> {
 mod WaitTests {
     use super::*;
     #[test]
-    fn completeGenerationsWaitUnderTheGenerationLimitNotTheIdleLimit() {
-        let effective = EffectiveRequest {
-            body: json!({}),
-            headers: Default::default(),
-            query: vec![],
-            betas: Default::default(),
-            evidence: json!({"outputBudget":{"effective":4096}}),
-            sources: Default::default(),
+    fn CompleteGenerationsWaitUnderTheGenerationLimitNotTheIdleLimit() {
+        let Effective = EffectiveRequest {
+            Body: json!({}),
+            Headers: Default::default(),
+            Query: vec![],
+            Betas: Default::default(),
+            Evidence: json!({"outputBudget":{"effective":4096}}),
+            Sources: Default::default(),
         };
-        assert!(matches!(inferenceWait(true, &effective), HeaderWait::Idle));
-        let HeaderWait::Generation(tokens) = inferenceWait(false, &effective) else {
+        assert!(matches!(InferenceWait(true, &Effective), HeaderWait::Idle));
+        let HeaderWait::Generation(Tokens) = InferenceWait(false, &Effective) else {
             panic!("a complete generation waits under the generation limit")
         };
-        assert_eq!(tokens, 4096);
-        assert_eq!(generationLimit(0), GENERATION_BASE);
+        assert_eq!(Tokens, 4096);
+        assert_eq!(GenerationLimit(0), GenerationBase);
         assert_eq!(
-            generationLimit(4096),
-            GENERATION_BASE + GENERATION_PER_TOKEN * 4096
+            GenerationLimit(4096),
+            GenerationBase + GenerationPerToken * 4096
         );
         // The largest configurable idle limit is below the smallest generation limit.
-        assert!(generationLimit(1) > Duration::from_secs(300));
-        assert!(generationLimit(u64::MAX) >= generationLimit(1 << 40));
+        assert!(GenerationLimit(1) > Duration::from_secs(300));
+        assert!(GenerationLimit(u64::MAX) >= GenerationLimit(1 << 40));
     }
 }
 
@@ -378,21 +430,21 @@ mod WaitTests {
 mod PromptCacheTests {
     use super::Api::NativeApi;
     #[test]
-    fn providersDeclareTheirPromptCacheLifetime() {
+    fn ProvidersDeclareTheirPromptCacheLifetime() {
         assert_eq!(
-            <super::Responses::ResponsesDriver as NativeApi>::PROMPT_CACHE_SECONDS,
+            <super::Responses::ResponsesDriver as NativeApi>::PromptCacheSeconds,
             Some(300)
         );
         assert_eq!(
-            <super::Gemini::GeminiDriver as NativeApi>::PROMPT_CACHE_SECONDS,
+            <super::Gemini::GeminiDriver as NativeApi>::PromptCacheSeconds,
             Some(300)
         );
         assert_eq!(
-            <super::Deepseek::DeepSeekDriver as NativeApi>::PROMPT_CACHE_SECONDS,
+            <super::Deepseek::DeepSeekDriver as NativeApi>::PromptCacheSeconds,
             Some(3600)
         );
         assert_eq!(
-            <super::Vllm::VllmDriver as NativeApi>::PROMPT_CACHE_SECONDS,
+            <super::Vllm::VllmDriver as NativeApi>::PromptCacheSeconds,
             None
         );
     }

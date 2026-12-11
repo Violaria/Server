@@ -15,57 +15,60 @@ pub mod Research;
 mod Transport;
 mod Usage;
 use ArmillaryCore::{Fault, Result};
-use futures_util::StreamExt;
 pub use Registry::{ModelDriver, ModelDrivers};
 pub use Transport::HttpTransport;
+use futures_util::StreamExt;
 
-fn apiUrl(endpoint: &str, suffix: &str) -> String {
-    let base = endpoint.trim_end_matches('/');
-    if base.ends_with("/v1") {
-        format!("{base}/{suffix}")
+fn ApiUrl(Endpoint: &str, Suffix: &str) -> String {
+    let Base = Endpoint.trim_end_matches('/');
+    if Base.ends_with("/v1") {
+        format!("{Base}/{Suffix}")
     } else {
-        format!("{base}/v1/{suffix}")
+        format!("{Base}/v1/{Suffix}")
     }
 }
 /// Reads a media download that may arrive slowly: each chunk has `idle` to
 /// arrive, the whole body is bounded by `limit`, and cancellation stops it.
 /// The caller's deadline bounds the total time.
-async fn slowDownload(
-    response: reqwest::Response,
-    limit: usize,
-    idle: std::time::Duration,
-    cancel: &tokio_util::sync::CancellationToken,
+async fn SlowDownload(
+    Response: reqwest::Response,
+    Limit: usize,
+    Idle: std::time::Duration,
+    Cancel: &tokio_util::sync::CancellationToken,
 ) -> Result<Vec<u8>> {
-    let stalled = || Fault::new("capability.download", "Media download stalled");
-    let mut stream = response.bytes_stream();
-    let mut bytes = Vec::new();
+    let Stalled = || Fault::New("Capability.Download", "Media download stalled");
+    let mut Stream = Response.bytes_stream();
+    let mut Bytes = Vec::new();
     loop {
-        let next = tokio::select! {
-            _ = cancel.cancelled() => return Err(Fault::cancelled()),
-            next = tokio::time::timeout(idle, stream.next()) => next.map_err(|_| stalled())?,
+        let Next = tokio::select! {
+            _ = Cancel.cancelled() => return Err(Fault::Cancelled()),
+            Next = tokio::time::timeout(Idle, Stream.next()) => Next.map_err(|_| Stalled())?,
         };
-        let Some(chunk) = next else { break };
-        let chunk = chunk.map_err(|_| stalled())?;
-        if bytes.len() + chunk.len() > limit {
-            return Err(Fault::new("capability.limit", "Media download exceeded its size limit"));
+        let Some(Chunk) = Next else { break };
+        let Chunk = Chunk.map_err(|_| Stalled())?;
+        if Bytes.len() + Chunk.len() > Limit {
+            return Err(Fault::New(
+                "Capability.Limit",
+                "Media download exceeded its size limit",
+            ));
         }
-        bytes.extend_from_slice(&chunk);
+        Bytes.extend_from_slice(&Chunk);
     }
-    Ok(bytes)
+    Ok(Bytes)
 }
-async fn boundedBody(response: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
-    let mut stream = response.bytes_stream();
-    let mut bytes = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk =
-            chunk.map_err(|_| Fault::new("model.transport", "Model response was interrupted"))?;
-        if bytes.len() + chunk.len() > limit {
-            return Err(Fault::new(
-                "model.limit",
+async fn BoundedBody(Response: reqwest::Response, Limit: usize) -> Result<Vec<u8>> {
+    let mut Stream = Response.bytes_stream();
+    let mut Bytes = Vec::new();
+    while let Some(Chunk) = Stream.next().await {
+        let Chunk =
+            Chunk.map_err(|_| Fault::New("Model.Transport", "Model response was interrupted"))?;
+        if Bytes.len() + Chunk.len() > Limit {
+            return Err(Fault::New(
+                "Model.Limit",
                 "Model response exceeded its size limit",
             ));
         }
-        bytes.extend_from_slice(&chunk);
+        Bytes.extend_from_slice(&Chunk);
     }
-    Ok(bytes)
+    Ok(Bytes)
 }

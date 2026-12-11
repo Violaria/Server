@@ -23,24 +23,24 @@ pub mod Tasks;
 mod Torch;
 
 pub struct Project {
-    directory: Dir,
-    pub root: PathBuf,
-    pub library: Skills::Library,
-    observed: BTreeMap<PathBuf, [u8; 32]>,
+    Directory: Dir,
+    pub Root: PathBuf,
+    pub Library: Skills::Library,
+    Observed: BTreeMap<PathBuf, [u8; 32]>,
 }
 
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, message)
+fn Invalid(Message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, Message)
 }
 
-fn arg<'a>(args: &'a Value, name: &str) -> io::Result<&'a str> {
-    args.get(name)
+fn Arg<'a>(Args: &'a Value, Name: &str) -> io::Result<&'a str> {
+    Args.get(Name)
         .and_then(Value::as_str)
-        .ok_or_else(|| invalid(&format!("Missing string: {name}")))
+        .ok_or_else(|| Invalid(&format!("Missing string: {Name}")))
 }
 
-fn hash(bytes: &[u8]) -> [u8; 32] {
-    Sha256::digest(bytes).into()
+fn Hash(Bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(Bytes).into()
 }
 
 /// Who let a tool call run.
@@ -52,11 +52,11 @@ pub enum Decision {
     Denied,
 }
 impl Decision {
-    fn name(self) -> &'static str {
+    fn Name(self) -> &'static str {
         match self {
-            Self::Unasked => "unasked",
-            Self::Operator => "operator",
-            Self::Denied => "denied",
+            Self::Unasked => "Unasked",
+            Self::Operator => "Operator",
+            Self::Denied => "Denied",
         }
     }
 }
@@ -69,106 +69,106 @@ pub enum Action {
 }
 
 impl Project {
-    pub fn open(root: &Path) -> io::Result<Self> {
-        let root = root.canonicalize()?;
+    pub fn Open(Root: &Path) -> io::Result<Self> {
+        let Root = Root.canonicalize()?;
         Ok(Self {
-            directory: Dir::open_ambient_dir(&root, ambient_authority())?,
-            root,
-            library: Skills::Library::default(),
-            observed: BTreeMap::new(),
+            Directory: Dir::open_ambient_dir(&Root, ambient_authority())?,
+            Root,
+            Library: Skills::Library::default(),
+            Observed: BTreeMap::new(),
         })
     }
 
-    pub fn prepare(&mut self, call: &ToolCall) -> io::Result<Action> {
-        let args = &call.arguments;
-        match call.name.as_str() {
-            name if Tasks::named(name) => Ok(Action::Tasks(name.into(), args.clone())),
-            "Read" => self.readFile(arg(args, "path")?).map(Action::Read),
+    pub fn Prepare(&mut self, Call: &ToolCall) -> io::Result<Action> {
+        let Args = &Call.Arguments;
+        match Call.Name.as_str() {
+            Name if Tasks::Named(Name) => Ok(Action::Tasks(Name.into(), Args.clone())),
+            "Read" => self.ReadFile(Arg(Args, "Path")?).map(Action::Read),
             "Write" | "Edit" | "NotebookEdit" => {
-                self.prepareChange(&call.name, args).map(Action::Change)
+                self.PrepareChange(&Call.Name, Args).map(Action::Change)
             }
             "Glob" | "Grep" => self
-                .search(&call.name, arg(args, "pattern")?)
+                .Search(&Call.Name, Arg(Args, "Pattern")?)
                 .map(Action::Read),
-            Shell::NAME => {
-                let command = arg(args, "command")?;
-                if command.is_empty() || command.len() > 16384 {
-                    return Err(invalid("Invalid command length"));
+            Shell::Name => {
+                let Command = Arg(Args, "Command")?;
+                if Command.is_empty() || Command.len() > 16384 {
+                    return Err(Invalid("Invalid command length"));
                 }
-                Ok(Action::Command(command.into()))
+                Ok(Action::Command(Command.into()))
             }
-            _ => Err(invalid("Unknown project tool")),
+            _ => Err(Invalid("Unknown project tool")),
         }
     }
 
-    pub fn preview(&self, action: &Action) -> Option<Value> {
-        match action {
+    pub fn Preview(&self, Action: &Action) -> Option<Value> {
+        match Action {
             Action::Read(_) | Action::Tasks(..) => None,
-            Action::Change(change) => {
-                Some(json!({"path":change.path,"before":change.before,"after":change.after}))
+            Action::Change(Change) => {
+                Some(json!({"Path":Change.Path,"Before":Change.Before,"After":Change.After}))
             }
-            Action::Command(script) => Some(json!({"command":script,"cwd":self.root})),
+            Action::Command(Script) => Some(json!({"Command":Script,"Cwd":self.Root})),
         }
     }
 
-    pub async fn resolve(
+    pub async fn Resolve(
         &mut self,
-        state: &Path,
-        scope: &str,
-        modelCall: &str,
-        call: &ToolCall,
-        action: Action,
-        decision: Decision,
+        State: &Path,
+        Scope: &str,
+        ModelCall: &str,
+        Call: &ToolCall,
+        Action: Action,
+        Decision: Decision,
     ) -> io::Result<Value> {
         // Read-only operations bind the receipt to their original arguments.
-        let preview = self.preview(&action);
-        let preview = match &preview {
-            Some(effect) => effect,
-            None => &call.arguments,
+        let Preview = self.Preview(&Action);
+        let Preview = match &Preview {
+            Some(Effect) => Effect,
+            None => &Call.Arguments,
         };
-        let receipt =
-            Receipt::Receipt::begin(state, scope, modelCall, call, &self.root, preview, decision)?;
-        if decision == Decision::Denied {
+        let Receipt =
+            Receipt::Receipt::Begin(State, Scope, ModelCall, Call, &self.Root, Preview, Decision)?;
+        if Decision == Decision::Denied {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "User approval not granted",
             ));
         }
-        let result = self.apply(state, action).await;
-        receipt.finish(&result)?;
-        result
+        let Result = self.Apply(State, Action).await;
+        Receipt.Finish(&Result)?;
+        Result
     }
 
-    async fn apply(&mut self, state: &Path, action: Action) -> io::Result<Value> {
-        match action {
-            Action::Read(value) => Ok(value),
-            Action::Change(change) => self.writeChange(change),
-            Action::Tasks(name, args) => Tasks::Tasks::of(state, &self.root).call(&name, &args),
-            Action::Command(command) => Shell::run(&self.root, &command).await,
+    async fn Apply(&mut self, State: &Path, Action: Action) -> io::Result<Value> {
+        match Action {
+            Action::Read(Value) => Ok(Value),
+            Action::Change(Change) => self.WriteChange(Change),
+            Action::Tasks(Name, Args) => Tasks::Tasks::Of(State, &self.Root).Call(&Name, &Args),
+            Action::Command(Command) => Shell::Run(&self.Root, &Command).await,
         }
     }
 }
 
-pub fn definitions() -> Vec<ModelCallTool> {
+pub fn Definitions() -> Vec<ModelCallTool> {
     [
-        ("Read", "Read a UTF-8 file in this local project before changing it.", &["path"][..]),
-        ("Write", "Create or replace a UTF-8 file in this project. Existing files must have been read.", &["path","content"]),
-        ("Edit", "Replace one exact occurrence in a previously read UTF-8 file.", &["path","oldText","newText"]),
-        ("Glob", "Find project files by relative glob pattern, e.g. **/*.rs.", &["pattern"]),
-        ("Grep", "Find lines in project text files matching a regular expression.", &["pattern"]),
-        (Shell::NAME, Shell::DESCRIPTION, &["command"]),
-    ].into_iter().map(|(name,description,fields)| {
-        let properties: serde_json::Map<_,_> = fields.iter().map(|field|(field.to_string(),json!({"type":"string"}))).collect();
-        ModelCallTool{name:name.into(),description:description.into(),inputSchema:json!({"type":"object","properties":properties,"required":fields,"additionalProperties":false})}
-    }).chain(std::iter::once(Notebook::definition())).chain(Tasks::definitions()).collect()
+        ("Read", "Read a UTF-8 file in this local project before changing it.", &["Path"][..]),
+        ("Write", "Create or replace a UTF-8 file in this project. Existing files must have been read.", &["Path","Content"]),
+        ("Edit", "Replace one exact occurrence in a previously read UTF-8 file.", &["Path","OldText","NewText"]),
+        ("Glob", "Find project files by relative glob pattern, e.g. **/*.rs.", &["Pattern"]),
+        ("Grep", "Find lines in project text files matching a regular expression.", &["Pattern"]),
+        (Shell::Name, Shell::Description, &["Command"]),
+    ].into_iter().map(|(Name,Description,Fields)| {
+        let Properties: serde_json::Map<_,_> = Fields.iter().map(|Field|(Field.to_string(),json!({"type":"string"}))).collect();
+        ModelCallTool{Name:Name.into(),Description:Description.into(),InputSchema:json!({"type":"object","properties":Properties,"required":Fields,"additionalProperties":false})}
+    }).chain(std::iter::once(Notebook::Definition())).chain(Tasks::Definitions()).collect()
 }
 
-fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> ModelCallTool {
+fn Tool(Name: &str, Description: &str, Properties: Value, Required: &[&str]) -> ModelCallTool {
     ModelCallTool {
-        name: name.into(),
-        description: description.into(),
-        inputSchema: json!({
-            "type":"object","properties":properties,"required":required,"additionalProperties":false
+        Name: Name.into(),
+        Description: Description.into(),
+        InputSchema: json!({
+            "type":"object","properties":Properties,"required":Required,"additionalProperties":false
         }),
     }
 }
@@ -176,43 +176,43 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 #[cfg(test)]
 mod Tests {
     use super::*;
-    fn call(name: &str, arguments: Value) -> ToolCall {
+    fn Call(Name: &str, Arguments: Value) -> ToolCall {
         ToolCall {
-            id: "one".into(),
-            name: name.into(),
-            arguments,
+            Id: "one".into(),
+            Name: Name.into(),
+            Arguments,
         }
     }
     #[tokio::test]
-    async fn projectEditsObservePreviewsAndConcurrentChanges() {
-        let temp = tempfile::tempdir().unwrap();
-        std::fs::write(temp.path().join("a.txt"), "one\r\n").unwrap();
-        let mut project = Project::open(temp.path()).unwrap();
-        let read = call("Read", json!({"path":"a.txt"}));
-        let edit = call(
+    async fn ProjectEditsObservePreviewsAndConcurrentChanges() {
+        let Temp = tempfile::tempdir().unwrap();
+        std::fs::write(Temp.path().join("a.txt"), "one\r\n").unwrap();
+        let mut Project = Project::Open(Temp.path()).unwrap();
+        let Read = Call("Read", json!({"Path":"a.txt"}));
+        let Edit = Call(
             "Edit",
-            json!({"path":"a.txt","oldText":"one","newText":"two"}),
+            json!({"Path":"a.txt","OldText":"one","NewText":"two"}),
         );
-        assert!(project.prepare(&edit).is_err());
-        project.prepare(&read).unwrap();
-        let action = project.prepare(&edit).unwrap();
-        std::fs::write(temp.path().join("a.txt"), "raced").unwrap();
-        assert!(project.apply(temp.path(), action).await.is_err());
-        std::fs::write(temp.path().join("a.txt"), "one\r\n").unwrap();
-        let action = project.prepare(&edit).unwrap();
-        project.apply(temp.path(), action).await.unwrap();
+        assert!(Project.Prepare(&Edit).is_err());
+        Project.Prepare(&Read).unwrap();
+        let Action = Project.Prepare(&Edit).unwrap();
+        std::fs::write(Temp.path().join("a.txt"), "raced").unwrap();
+        assert!(Project.Apply(Temp.path(), Action).await.is_err());
+        std::fs::write(Temp.path().join("a.txt"), "one\r\n").unwrap();
+        let Action = Project.Prepare(&Edit).unwrap();
+        Project.Apply(Temp.path(), Action).await.unwrap();
         assert_eq!(
-            std::fs::read(temp.path().join("a.txt")).unwrap(),
+            std::fs::read(Temp.path().join("a.txt")).unwrap(),
             b"two\r\n"
         );
-        let create = call("Write", json!({"path":"b.txt","content":"new"}));
-        let action = project.prepare(&create).unwrap();
-        std::fs::write(temp.path().join("b.txt"), "other").unwrap();
-        assert!(project.apply(temp.path(), action).await.is_err());
-        assert_eq!(std::fs::read(temp.path().join("b.txt")).unwrap(), b"other");
+        let Create = Call("Write", json!({"Path":"b.txt","Content":"new"}));
+        let Action = Project.Prepare(&Create).unwrap();
+        std::fs::write(Temp.path().join("b.txt"), "other").unwrap();
+        assert!(Project.Apply(Temp.path(), Action).await.is_err());
+        assert_eq!(std::fs::read(Temp.path().join("b.txt")).unwrap(), b"other");
         assert!(
-            project
-                .prepare(&call("Read", json!({"path":"../outside"})))
+            Project
+                .Prepare(&Call("Read", json!({"Path":"../outside"})))
                 .is_err()
         );
     }

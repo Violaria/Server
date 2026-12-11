@@ -2,334 +2,334 @@ use ArmillaryHost::{Host, HostConfig};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 
-async fn setup() -> (tempfile::TempDir, Arc<Host>, Value) {
-    let dir = tempfile::tempdir().unwrap();
-    let config:HostConfig=serde_json::from_value(json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path(),"other":dir.path()},"readDescription":"Read workspace text."})).unwrap();
-    let host = Host::open(config, ArmillaryHost::HostExtensions::default())
+async fn Setup() -> (tempfile::TempDir, Arc<Host>, Value) {
+    let Dir = tempfile::tempdir().unwrap();
+    let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path(),"other":Dir.path()},"readDescription":"Read workspace text."})).unwrap();
+    let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":"archive","identity":{"authority":host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["w"],"maxSourceBytes":2097152,"maxTotalBytes":8388608,"maxVersions":100})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "MemoryArchives",0,json!({"Id":"archive","Identity":{"Authority":Host.HostId,"SpaceId":"Project"},"Revision":1,"Scope":{"Kind":"Project","Key":"p"},"WorkspaceIds":["w"],"MaxSourceBytes":2097152,"MaxTotalBytes":8388608,"MaxVersions":100})).await.unwrap();
     (
-        dir,
-        host,
-        json!({"archive":{"id":"archive","revision":1},"workspaceId":"w"}),
+        Dir,
+        Host,
+        json!({"Archive":{"Id":"archive","Revision":1},"WorkspaceId":"w"}),
     )
 }
-fn with(access: &Value, key: &str, value: Value) -> Value {
-    let mut changed = access.clone();
-    changed[key] = value;
-    changed
+fn With(Access: &Value, Key: &str, Value: Value) -> Value {
+    let mut Changed = Access.clone();
+    Changed[Key] = Value;
+    Changed
 }
-fn source(id: &str, text: &str) -> Value {
-    json!({"operationId":format!("import-{id}"),"sourceId":id,"expectedRevision":0,"actor":"user","provenance":{"kind":"document","recordId":id},"mediaType":"text/plain","content":text})
+fn Source(Id: &str, Text: &str) -> Value {
+    json!({"OperationId":format!("import-{Id}"),"SourceId":Id,"ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":Id},"MediaType":"text/plain","Content":Text})
 }
-async fn ready(host: &Host, access: &Value, operation: &str, request: Value) -> Value {
+async fn Ready(Host: &Host, Access: &Value, Operation: &str, Request: Value) -> Value {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
-            let value = host
-                .memoryOperation(
+            let Value = Host
+                .MemoryOperation(
                     &ArmillaryHost::Caller::LocalOwner,
-                    operation,
-                    request.clone(),
+                    Operation,
+                    Request.clone(),
                 )
                 .await
                 .unwrap();
-            if operation == "indexes/list" && value["publishedId"].is_string() {
-                return value;
+            if Operation == "indexes/list" && Value["PublishedId"].is_string() {
+                return Value;
             }
-            if value["state"] == "ready" {
-                return value;
+            if Value["State"] == "Ready" {
+                return Value;
             }
-            assert_ne!(value["state"], "failed", "{value}");
-            if operation == "indexes/list" {
+            assert_ne!(Value["State"], "Failed", "{Value}");
+            if Operation == "indexes/list" {
                 assert!(
-                    !value["items"]
+                    !Value["Items"]
                         .as_array()
                         .unwrap()
                         .iter()
-                        .any(|item| item["state"] == "failed"),
-                    "{value}"
+                        .any(|Item| Item["State"] == "Failed"),
+                    "{Value}"
                 );
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("operation timed out for {access}"))
+    .unwrap_or_else(|_| panic!("operation timed out for {Access}"))
 }
 
 #[tokio::test]
-async fn managementFreezesReceiptsPagesAndRevokesOldEvidence() {
-    let (_dir, host, access) = setup().await;
-    let write = with(
-        &access,
+async fn ManagementFreezesReceiptsPagesAndRevokesOldEvidence() {
+    let (_Dir, Host, Access) = Setup().await;
+    let Write = With(
+        &Access,
         "source",
-        source("a", "The relay listens on port 7315. 原文。"),
+        Source("a", "The relay listens on port 7315. 原文。"),
     );
-    let original = host
-        .memoryOperation(
+    let Original = Host
+        .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "sources/import",
-            write.clone(),
+            Write.clone(),
         )
         .await
         .unwrap();
     assert_eq!(
-        host.memoryOperation(
+        Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "sources/import",
-            write.clone()
+            Write.clone()
         )
         .await
         .unwrap(),
-        original
+        Original
     );
-    let mut changed = write;
-    changed["source"]["content"] = json!("changed");
+    let mut Changed = Write;
+    Changed["Source"]["Content"] = json!("changed");
     assert_eq!(
-        host.memoryOperation(
+        Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "sources/import",
-            changed
+            Changed
         )
         .await
         .unwrap_err()
-        .code,
-        "memory.receiptConflict"
+        .Code,
+        "Memory.ReceiptConflict"
     );
-    host.memoryOperation(
+    Host.MemoryOperation(
         &ArmillaryHost::Caller::LocalOwner,
         "sources/import",
-        with(&access, "source", source("b", "Another fact, port 8612.")),
+        With(&Access, "source", Source("b", "Another fact, port 8612.")),
     )
     .await
     .unwrap();
-    let page = host
-        .memoryOperation(
+    let Page = Host
+        .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "sources/list",
-            with(&access, "page", json!({"limit":1})),
+            With(&Access, "page", json!({"Limit":1})),
         )
         .await
         .unwrap();
-    assert_eq!(page["items"][0], original);
-    assert_eq!(page["nextAfterId"], "a");
-    let tail = host
-        .memoryOperation(
+    assert_eq!(Page["Items"][0], Original);
+    assert_eq!(Page["NextAfterId"], "a");
+    let Tail = Host
+        .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "sources/list",
-            with(
-                &access,
+            With(
+                &Access,
                 "page",
-                json!({"limit":1,"afterId":page["nextAfterId"]}),
+                json!({"Limit":1,"AfterId":Page["NextAfterId"]}),
             ),
         )
         .await
         .unwrap();
-    assert_eq!(tail["items"][0]["source"]["sourceId"], "b");
-    assert!(tail.get("nextAfterId").is_none());
-    let rebuilt=host.memoryOperation(&ArmillaryHost::Caller::LocalOwner, "indexes/rebuild",with(&access,"rebuild",json!({"operationId":"index","chunking":{"maxBytes":128,"overlapBytes":0,"maxChunks":64}}))).await.unwrap();
-    assert!(rebuilt.get("target").is_none());
-    assert!(rebuilt.get("archive").is_none());
-    let indexes = ready(&host, &access, "indexes/list", access.clone()).await;
-    let stats = &indexes["items"][0];
-    assert_eq!(stats["sourceCount"], 2);
-    assert_eq!(stats["preparedSources"], 2);
-    assert_eq!(stats["chunkCount"], stats["writtenChunks"]);
-    assert_eq!(indexes["publishedId"], rebuilt["id"]);
-    let recall = with(
-        &access,
+    assert_eq!(Tail["Items"][0]["Source"]["SourceId"], "b");
+    assert!(Tail.get("NextAfterId").is_none());
+    let Rebuilt=Host.MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "indexes/rebuild",With(&Access,"rebuild",json!({"OperationId":"Index","Chunking":{"MaxBytes":128,"OverlapBytes":0,"MaxChunks":64}}))).await.unwrap();
+    assert!(Rebuilt.get("Target").is_none());
+    assert!(Rebuilt.get("Archive").is_none());
+    let Indexes = Ready(&Host, &Access, "indexes/list", Access.clone()).await;
+    let Stats = &Indexes["Items"][0];
+    assert_eq!(Stats["SourceCount"], 2);
+    assert_eq!(Stats["PreparedSources"], 2);
+    assert_eq!(Stats["ChunkCount"], Stats["WrittenChunks"]);
+    assert_eq!(Indexes["PublishedId"], Rebuilt["Id"]);
+    let Recall = With(
+        &Access,
         "recall",
-        json!({"operationId":"query","query":"7315","plan":{"lexicalCandidates":10,"denseCandidates":0,"resultLimit":5,"rankConstant":60,"lexicalWeight":1,"denseWeight":0,"vectorFailure":"error","rerankFailure":"error","rerankCandidates":0,"expandParent":true,"neighborChunks":0,"maxEvidenceBytes":4096}}),
+        json!({"OperationId":"query","Query":"7315","Plan":{"LexicalCandidates":10,"DenseCandidates":0,"ResultLimit":5,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":true,"NeighborChunks":0,"MaxEvidenceBytes":4096}}),
     );
-    let accepted = host
-        .memoryOperation(
+    let Accepted = Host
+        .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "queries/recall",
-            recall.clone(),
+            Recall.clone(),
         )
         .await
         .unwrap();
-    let query = ready(
-        &host,
-        &access,
+    let Query = Ready(
+        &Host,
+        &Access,
         "queries/status",
-        with(&access, "queryId", accepted["id"].clone()),
+        With(&Access, "queryId", Accepted["Id"].clone()),
     )
     .await;
     assert_eq!(
-        host.memoryOperation(&ArmillaryHost::Caller::LocalOwner, "queries/recall", recall)
+        Host.MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "queries/recall", Recall)
             .await
-            .unwrap()["id"],
-        query["id"]
+            .unwrap()["Id"],
+        Query["Id"]
     );
-    let request = with(
-        &access,
+    let Request = With(
+        &Access,
         "page",
-        json!({"queryId":query["id"],"offset":0,"limit":10}),
+        json!({"QueryId":Query["Id"],"Offset":0,"Limit":10}),
     );
-    let page = host
-        .memoryOperation(
+    let Page = Host
+        .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "queries/page",
-            request.clone(),
+            Request.clone(),
         )
         .await
         .unwrap();
     assert_eq!(
-        page["items"][0]["content"],
+        Page["Items"][0]["Content"],
         "The relay listens on port 7315. 原文。"
     );
-    let read = with(
-        &access,
-        "read",
-        json!({"citation":page["items"][0]["citation"],"maxBytes":4096}),
+    let Read = With(
+        &Access,
+        "Read",
+        json!({"Citation":Page["Items"][0]["Citation"],"MaxBytes":4096}),
     );
     assert!(
-        host.memoryOperation(
+        Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "citations/read",
-            read.clone()
+            Read.clone()
         )
         .await
         .unwrap()
-        .get("evidence")
+        .get("Evidence")
         .is_some()
     );
-    host.memoryOperation(
+    Host.MemoryOperation(
         &ArmillaryHost::Caller::LocalOwner,
         "sources/delete",
-        with(
-            &access,
+        With(
+            &Access,
             "source",
-            json!({"sourceId":"a","expectedRevision":1,"operationId":"delete"}),
+            json!({"SourceId":"a","ExpectedRevision":1,"OperationId":"delete"}),
         ),
     )
     .await
     .unwrap();
-    let after = host
-        .memoryOperation(&ArmillaryHost::Caller::LocalOwner, "queries/page", request)
+    let After = Host
+        .MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "queries/page", Request)
         .await
         .unwrap();
-    assert!(after["items"].as_array().unwrap().is_empty());
-    assert_eq!(after["withheld"], 1);
+    assert!(After["Items"].as_array().unwrap().is_empty());
+    assert_eq!(After["Withheld"], 1);
     assert!(
-        host.memoryOperation(&ArmillaryHost::Caller::LocalOwner, "citations/read", read)
+        Host.MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "citations/read", Read)
             .await
             .unwrap()
-            .get("evidence")
+            .get("Evidence")
             .is_none()
     );
     assert!(
-        host.memoryOperation(
+        Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "sources/read",
-            with(&access, "source", original["source"].clone())
+            With(&Access, "source", Original["Source"].clone())
         )
         .await
         .unwrap()
-        .get("document")
+        .get("Document")
         .is_none()
     );
-    host.stop().await;
+    Host.Stop().await;
 }
 
 #[tokio::test]
-async fn managementEnforcesCurrentAclSchemaReservedIdentityAndSerializedLimits() {
-    let (_dir, host, access) = setup().await;
+async fn ManagementEnforcesCurrentAclSchemaReservedIdentityAndSerializedLimits() {
+    let (_Dir, Host, Access) = Setup().await;
     assert!(
-        host.meta()
-            .features
+        Host.Meta()
+            .Features
             .iter()
-            .any(|feature| feature == "sourceBackedMemory")
+            .any(|Feature| Feature == "sourceBackedMemory")
     );
-    let large = "x".repeat(1_100_000);
-    host.memoryOperation(
+    let Large = "x".repeat(1_100_000);
+    Host.MemoryOperation(
         &ArmillaryHost::Caller::LocalOwner,
         "sources/import",
-        with(&access, "source", source("large", &large)),
+        With(&Access, "source", Source("large", &Large)),
     )
     .await
     .unwrap();
-    let huge = "\0".repeat(3_000_000);
+    let Huge = "\0".repeat(3_000_000);
     assert_eq!(
-        host.memoryOperation(
+        Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "sources/import",
-            with(&access, "source", source("huge", &huge))
+            With(&Access, "source", Source("huge", &Huge))
         )
         .await
         .unwrap_err()
-        .code,
-        "request.tooLarge"
+        .Code,
+        "Request.TooLarge"
     );
     assert_eq!(
-        host.memoryOperation(
+        Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "sources/list",
-            with(&access, "page", json!({"limit":101}))
+            With(&Access, "page", json!({"Limit":101}))
         )
         .await
         .unwrap_err()
-        .code,
-        "request.invalid"
+        .Code,
+        "Request.Invalid"
     );
     assert_eq!(
-        host.memoryOperation(
+        Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "sources/import",
-            with(&access, "source", source("message:forged", "claim"))
+            With(&Access, "source", Source("message:forged", "claim"))
         )
         .await
         .unwrap_err()
-        .code,
-        "memory.sourceReserved"
+        .Code,
+        "Memory.SourceReserved"
     );
     assert_eq!(
-        host.memoryOperation(
+        Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "invented",
-            access.clone()
+            Access.clone()
         )
         .await
         .unwrap_err()
-        .code,
-        "memory.operationNotFound"
+        .Code,
+        "Memory.OperationNotFound"
     );
-    let mut latest = host.config("memoryArchives", "archive", 1).await.unwrap();
-    latest["revision"] = json!(2);
-    latest["workspaceIds"] = json!(["other"]);
-    host.publishConfig(
+    let mut Latest = Host.Config("MemoryArchives", "archive", 1).await.unwrap();
+    Latest["Revision"] = json!(2);
+    Latest["WorkspaceIds"] = json!(["other"]);
+    Host.PublishConfig(
         &ArmillaryHost::Caller::LocalOwner,
-        "memoryArchives",
+        "MemoryArchives",
         1,
-        latest,
+        Latest,
     )
     .await
     .unwrap();
-    for operation in ["indexes/list", "captures/list", "indexes/cleanup"] {
+    for Operation in ["indexes/list", "captures/list", "indexes/cleanup"] {
         assert_eq!(
-            host.memoryOperation(
+            Host.MemoryOperation(
                 &ArmillaryHost::Caller::LocalOwner,
-                operation,
-                access.clone()
+                Operation,
+                Access.clone()
             )
             .await
             .unwrap_err()
-            .code,
-            "memory.workspace"
+            .Code,
+            "Memory.Workspace"
         );
     }
     assert_eq!(
-        host.memoryOperation(
+        Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
             "sources/list",
-            with(&access, "page", json!({"limit":1}))
+            With(&Access, "page", json!({"Limit":1}))
         )
         .await
         .unwrap_err()
-        .code,
-        "memory.workspace"
+        .Code,
+        "Memory.Workspace"
     );
-    host.stop().await;
+    Host.Stop().await;
 }

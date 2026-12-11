@@ -8,387 +8,387 @@ use super::*;
 use ArmillaryCore::Judgment;
 use ArmillaryProtocol::{ApprovalDecider, ApprovalMode, SessionApprovalMode};
 
-pub(crate) fn nowMs() -> Result<i64> {
+pub(crate) fn NowMs() -> Result<i64> {
     i64::try_from(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_err(database)?
+            .map_err(Database)?
             .as_millis(),
     )
-    .map_err(database)
+    .map_err(Database)
 }
 
-pub(crate) fn manualDecider() -> Result<Option<ApprovalDecider>> {
-    let Some(actor) = commandActor() else {
+pub(crate) fn ManualDecider() -> Result<Option<ApprovalDecider>> {
+    let Some(Actor) = CommandActor() else {
         return Ok(None);
     };
-    let setBy = match &actor {
-        ExecutionActor::LocalOwner(_) => ArmillaryCore::Principals::LOCAL_OWNER.to_owned(),
-        ExecutionActor::Operator(operator) => operator.principalId.clone(),
+    let SetBy = match &Actor {
+        ExecutionActor::LocalOwner(_) => ArmillaryCore::Principals::LocalOwner.to_owned(),
+        ExecutionActor::Operator(Operator) => Operator.PrincipalId.clone(),
         _ => {
-            return Err(database(
+            return Err(Database(
                 "A manual decision requires an authenticated operator",
             ));
         }
     };
     Ok(Some(ApprovalDecider {
-        kind: "operator".into(),
-        setBy,
-        setAtUnixMs: nowMs()? as u64,
-        actor: Some(actor),
-        rule: None,
-        reason: None,
-        answers: None,
+        Kind: "Operator".into(),
+        SetBy,
+        SetAtUnixMs: NowMs()? as u64,
+        Actor: Some(Actor),
+        Rule: None,
+        Reason: None,
+        Answers: None,
     }))
 }
 /// How a request was decided, and why automatic mode left it to a person.
-pub(crate) fn rowDecision(row: &SqliteRow) -> Result<(Option<ApprovalDecider>, Option<String>)> {
-    Ok(match rowDecider(row)? {
-        Some(decider) if decider.kind == AUTO && row.get::<&str, _>("State") != "approved" => {
-            (None, decider.reason)
+pub(crate) fn RowDecision(Row: &SqliteRow) -> Result<(Option<ApprovalDecider>, Option<String>)> {
+    Ok(match RowDecider(Row)? {
+        Some(Decider) if Decider.Kind == Auto && Row.get::<&str, _>("State") != "Approved" => {
+            (None, Decider.Reason)
         }
-        decider => (decider, None),
+        Decider => (Decider, None),
     })
 }
 /// Reads the persisted manual or automatic decision.
-pub(crate) fn rowDecider(row: &SqliteRow) -> Result<Option<ApprovalDecider>> {
-    row.try_get::<Option<String>, _>("Decider")
+pub(crate) fn RowDecider(Row: &SqliteRow) -> Result<Option<ApprovalDecider>> {
+    Row.try_get::<Option<String>, _>("Decider")
         .ok()
         .flatten()
-        .map(|body| decode(&body))
+        .map(|Body| Decode(&Body))
         .transpose()
 }
 
 /// The mode of a Session that never set one.
-pub(crate) fn askMode() -> SessionApprovalMode {
+pub(crate) fn AskMode() -> SessionApprovalMode {
     SessionApprovalMode {
-        mode: ApprovalMode::Ask,
-        setBy: None,
-        setAtUnixMs: None,
+        Mode: ApprovalMode::Ask,
+        SetBy: None,
+        SetAtUnixMs: None,
     }
 }
 
-fn modeRow(row: Option<SqliteRow>) -> Result<SessionApprovalMode> {
-    match row {
-        Some(row) => Ok(SessionApprovalMode {
-            mode: decode(&encode(&row.get::<String, _>("Mode"))?)?,
-            setBy: Some(row.get("SetBy")),
-            setAtUnixMs: Some(row.get::<i64, _>("SetAt") as u64),
+fn ModeRow(Row: Option<SqliteRow>) -> Result<SessionApprovalMode> {
+    match Row {
+        Some(Row) => Ok(SessionApprovalMode {
+            Mode: Decode(&Encode(&Row.get::<String, _>("Mode"))?)?,
+            SetBy: Some(Row.get("SetBy")),
+            SetAtUnixMs: Some(Row.get::<i64, _>("SetAt") as u64),
         }),
-        None => Ok(askMode()),
+        None => Ok(AskMode()),
     }
 }
 
-pub(crate) async fn approvalModeTransaction(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
+pub(crate) async fn ApprovalModeTransaction(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
 ) -> Result<SessionApprovalMode> {
-    let row = sqlx::query("SELECT Mode,SetBy,SetAt FROM SessionApprovalModes WHERE SessionId=?")
-        .bind(session)
-        .fetch_optional(&mut **transaction)
+    let Row = sqlx::query("SELECT Mode,SetBy,SetAt FROM SessionApprovalModes WHERE SessionId=?")
+        .bind(Session)
+        .fetch_optional(&mut **Transaction)
         .await
-        .map_err(database)?;
-    modeRow(row)
+        .map_err(Database)?;
+    ModeRow(Row)
 }
 
 /// The kind of a decider that is automatic mode's judgment.
-const AUTO: &str = "autoMode";
+const Auto: &str = "AutoMode";
 
 /// How a request raised now is stored.
 pub(crate) struct Raised {
-    pub approved: bool,
+    pub Approved: bool,
     /// Who approved it, or the judgment that did not.
-    pub decider: Option<ApprovalDecider>,
+    pub Decider: Option<ApprovalDecider>,
 }
 impl Raised {
-    pub fn state(&self) -> &'static str {
-        if self.approved { "approved" } else { "pending" }
+    pub fn State(&self) -> &'static str {
+        if self.Approved { "Approved" } else { "Pending" }
     }
     /// The decider and the judgment its view shows.
-    pub fn shown(self) -> (Option<ApprovalDecider>, Option<String>) {
-        if self.approved {
-            (self.decider, None)
+    pub fn Shown(self) -> (Option<ApprovalDecider>, Option<String>) {
+        if self.Approved {
+            (self.Decider, None)
         } else {
-            (None, self.decider.and_then(|decider| decider.reason))
+            (None, self.Decider.and_then(|Decider| Decider.Reason))
         }
     }
 }
 /// Decides a request raised now by the Session's mode, its permission rules and
 /// the judgment it carries. A request that replaces another is for a person.
-pub(crate) async fn raised(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    request: &PermissionRules::Request<'_>,
-    judgment: Option<&Judgment>,
-    stale: bool,
+pub(crate) async fn Raised(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Request: &PermissionRules::Request<'_>,
+    Judgment: Option<&Judgment>,
+    Stale: bool,
 ) -> Result<Raised> {
-    if stale {
+    if Stale {
         return Ok(Raised {
-            approved: false,
-            decider: None,
+            Approved: false,
+            Decider: None,
         });
     }
-    if let Some(decider) = automaticDecider(transaction, session, request).await? {
+    if let Some(Decider) = AutomaticDecider(Transaction, Session, Request).await? {
         return Ok(Raised {
-            approved: true,
-            decider: Some(decider),
+            Approved: true,
+            Decider: Some(Decider),
         });
     }
-    let mode = approvalModeTransaction(transaction, session).await?;
-    let judged = judgment.filter(|_| judgeable(&mode, request));
+    let Mode = ApprovalModeTransaction(Transaction, Session).await?;
+    let Judged = Judgment.filter(|_| Judgeable(&Mode, Request));
     Ok(Raised {
-        approved: judged.is_some_and(|judgment| judgment.allowed),
-        decider: judged.map(|judgment| ApprovalDecider {
-            kind: AUTO.into(),
-            setBy: mode.setBy.unwrap_or_default(),
-            setAtUnixMs: mode.setAtUnixMs.unwrap_or_default(),
-            actor: None,
-            rule: None,
-            reason: Some(judgment.reason.clone()),
-            answers: None,
+        Approved: Judged.is_some_and(|Judgment| Judgment.Allowed),
+        Decider: Judged.map(|Judgment| ApprovalDecider {
+            Kind: Auto.into(),
+            SetBy: Mode.SetBy.unwrap_or_default(),
+            SetAtUnixMs: Mode.SetAtUnixMs.unwrap_or_default(),
+            Actor: None,
+            Rule: None,
+            Reason: Some(Judgment.Reason.clone()),
+            Answers: None,
         }),
     })
 }
 /// Whether automatic mode may decide `request`.
-fn judgeable(mode: &SessionApprovalMode, request: &PermissionRules::Request<'_>) -> bool {
-    mode.mode == ApprovalMode::Auto
-        && request.hook.is_none()
-        && !ArmillaryCore::Dialogue::personal(&request.call.name)
+fn Judgeable(Mode: &SessionApprovalMode, Request: &PermissionRules::Request<'_>) -> bool {
+    Mode.Mode == ApprovalMode::Auto
+        && Request.Hook.is_none()
+        && !ArmillaryCore::Dialogue::Personal(&Request.Call.Name)
 }
 /// Whether a request is judged before it is raised.
-pub(crate) async fn judges(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    request: &PermissionRules::Request<'_>,
+pub(crate) async fn Judges(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Request: &PermissionRules::Request<'_>,
 ) -> Result<bool> {
-    let mode = approvalModeTransaction(transaction, session).await?;
-    if !judgeable(&mode, request) {
+    let Mode = ApprovalModeTransaction(Transaction, Session).await?;
+    if !Judgeable(&Mode, Request) {
         return Ok(false);
     }
-    let rules = PermissionRules::rulesTransaction(transaction, session).await?;
-    Ok(request.decider(&rules).is_none())
+    let Rules = PermissionRules::RulesTransaction(Transaction, Session).await?;
+    Ok(Request.Decider(&Rules).is_none())
 }
 
 /// The decider that approves a request raised now: the Session's `approveAll`
 /// mode or a permission rule.
-pub(crate) async fn automaticDecider(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    request: &PermissionRules::Request<'_>,
+pub(crate) async fn AutomaticDecider(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Request: &PermissionRules::Request<'_>,
 ) -> Result<Option<ApprovalDecider>> {
-    if ArmillaryCore::Dialogue::personal(&request.call.name) {
+    if ArmillaryCore::Dialogue::Personal(&Request.Call.Name) {
         return Ok(None);
     }
-    let mode = approvalModeTransaction(transaction, session).await?;
-    if let Some(decider) = decider(&mode) {
-        return Ok(Some(decider));
+    let Mode = ApprovalModeTransaction(Transaction, Session).await?;
+    if let Some(Decider) = Decider(&Mode) {
+        return Ok(Some(Decider));
     }
-    let rules = PermissionRules::rulesTransaction(transaction, session).await?;
-    Ok(request.decider(&rules))
+    let Rules = PermissionRules::RulesTransaction(Transaction, Session).await?;
+    Ok(Request.Decider(&Rules))
 }
 
-fn decider(mode: &SessionApprovalMode) -> Option<ApprovalDecider> {
-    (mode.mode == ApprovalMode::ApproveAll).then(|| ApprovalDecider {
-        kind: "approvalMode".into(),
-        setBy: mode.setBy.clone().unwrap_or_default(),
-        setAtUnixMs: mode.setAtUnixMs.unwrap_or_default(),
-        actor: None,
-        rule: None,
-        reason: None,
-        answers: None,
+fn Decider(Mode: &SessionApprovalMode) -> Option<ApprovalDecider> {
+    (Mode.Mode == ApprovalMode::ApproveAll).then(|| ApprovalDecider {
+        Kind: "ApprovalMode".into(),
+        SetBy: Mode.SetBy.clone().unwrap_or_default(),
+        SetAtUnixMs: Mode.SetAtUnixMs.unwrap_or_default(),
+        Actor: None,
+        Rule: None,
+        Reason: None,
+        Answers: None,
     })
 }
 
 impl Store {
     /// Who approved a call of a Run, with the answers they gave.
-    pub async fn callDecider(&self, run: &str, call: &str) -> Result<Option<ApprovalDecider>> {
-        let row = sqlx::query("SELECT Decider FROM ExecutionApprovals WHERE OwnerKind='run' AND RunId=? AND CallId=? AND State='approved'")
-            .bind(run)
-            .bind(call)
-            .fetch_optional(&self.pool)
+    pub async fn CallDecider(&self, Run: &str, Call: &str) -> Result<Option<ApprovalDecider>> {
+        let Row = sqlx::query("SELECT Decider FROM ExecutionApprovals WHERE OwnerKind='Run' AND RunId=? AND CallId=? AND State='Approved'")
+            .bind(Run)
+            .bind(Call)
+            .fetch_optional(&self.Pool)
             .await
-            .map_err(database)?;
-        row.map(|row| rowDecider(&row))
+            .map_err(Database)?;
+        Row.map(|Row| RowDecider(&Row))
             .transpose()
             .map(Option::flatten)
     }
-    pub async fn approvalMode(&self, session: &str) -> Result<SessionApprovalMode> {
-        let row =
+    pub async fn ApprovalMode(&self, Session: &str) -> Result<SessionApprovalMode> {
+        let Row =
             sqlx::query("SELECT Mode,SetBy,SetAt FROM SessionApprovalModes WHERE SessionId=?")
-                .bind(session)
-                .fetch_optional(&self.pool)
+                .bind(Session)
+                .fetch_optional(&self.Pool)
                 .await
-                .map_err(database)?;
-        modeRow(row)
+                .map_err(Database)?;
+        ModeRow(Row)
     }
 
     /// Sets the mode, announces it as `session.approvalMode`, and under
     /// `approveAll` approves the Session's waiting requests in the same
     /// transaction.
-    pub async fn setApprovalMode(
+    pub async fn SetApprovalMode(
         &self,
-        session: &str,
-        mode: &str,
-        setBy: &str,
+        Session: &str,
+        Mode: &str,
+        SetBy: &str,
     ) -> Result<SessionApprovalMode> {
-        let parsed: ApprovalMode = decode(&encode(&mode)?).map_err(|_| {
-            Fault::new(
-                "approvalMode.invalid",
-                "Expected ask, approveAll, plan or auto",
+        let Parsed: ApprovalMode = Decode(&Encode(&Mode)?).map_err(|_| {
+            Fault::New(
+                "ApprovalMode.Invalid",
+                "Expected Ask, ApproveAll, Plan or Auto",
             )
         })?;
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let state: Option<String> = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
-            .bind(session)
-            .fetch_optional(&mut **transaction)
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let State: Option<String> = sqlx::query_scalar("SELECT State FROM Sessions WHERE Id=?")
+            .bind(Session)
+            .fetch_optional(&mut **Transaction)
             .await
-            .map_err(database)?;
-        match state.as_deref() {
-            None => return Err(Fault::new("session.notFound", "Session does not exist")),
-            Some("closing" | "closed") => {
-                return Err(Fault::new("session.notActive", "Session is closed"));
+            .map_err(Database)?;
+        match State.as_deref() {
+            None => return Err(Fault::New("Session.NotFound", "Session does not exist")),
+            Some("Closing" | "Closed") => {
+                return Err(Fault::New("Session.NotActive", "Session is closed"));
             }
             _ => {}
         }
-        let value = SessionApprovalMode {
-            mode: parsed,
-            setBy: Some(setBy.into()),
-            setAtUnixMs: Some(nowMs()? as u64),
+        let Value = SessionApprovalMode {
+            Mode: Parsed,
+            SetBy: Some(SetBy.into()),
+            SetAtUnixMs: Some(NowMs()? as u64),
         };
         sqlx::query("INSERT INTO SessionApprovalModes(SessionId,Mode,SetBy,SetAt) VALUES(?,?,?,?) ON CONFLICT(SessionId) DO UPDATE SET Mode=excluded.Mode,SetBy=excluded.SetBy,SetAt=excluded.SetAt")
-            .bind(session)
-            .bind(mode)
-            .bind(setBy)
-            .bind(value.setAtUnixMs.unwrap_or_default() as i64)
-            .execute(&mut **transaction)
+            .bind(Session)
+            .bind(Mode)
+            .bind(SetBy)
+            .bind(Value.SetAtUnixMs.unwrap_or_default() as i64)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            session,
+            .map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            Session,
             None,
             None,
-            "session.approvalMode",
-            json!(value),
+            "Session.ApprovalMode",
+            json!(Value),
         )
         .await?;
-        if let Some(decider) = decider(&value) {
-            approvePending(&mut transaction, session, &|request| {
-                (!ArmillaryCore::Dialogue::personal(&request.call.name)).then(|| decider.clone())
+        if let Some(Decider) = Decider(&Value) {
+            ApprovePending(&mut Transaction, Session, &|Request| {
+                (!ArmillaryCore::Dialogue::Personal(&Request.Call.Name)).then(|| Decider.clone())
             })
             .await?;
         }
-        transaction.commit().await.map_err(database)?;
-        Ok(value)
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Value)
     }
 }
 
 /// Approves the Session's waiting requests that `decide` names a decider for.
-pub(crate) async fn approvePending(
-    transaction: &mut Transaction<'_, Sqlite>,
-    session: &str,
-    decide: &(dyn Fn(&PermissionRules::Request<'_>) -> Option<ApprovalDecider> + Sync),
+pub(crate) async fn ApprovePending(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Decide: &(dyn Fn(&PermissionRules::Request<'_>) -> Option<ApprovalDecider> + Sync),
 ) -> Result<()> {
-    let runs = sqlx::query("SELECT a.* FROM Approvals a JOIN Runs r ON r.Id=a.RunId WHERE a.SessionId=? AND a.State='pending' AND r.State='awaitingPermission'")
-        .bind(session)
-        .fetch_all(&mut **transaction)
+    let Runs = sqlx::query("SELECT a.* FROM Approvals a JOIN Runs r ON r.Id=a.RunId WHERE a.SessionId=? AND a.State='Pending' AND r.State='AwaitingPermission'")
+        .bind(Session)
+        .fetch_all(&mut **Transaction)
         .await
-        .map_err(database)?;
-    for row in runs {
-        let mut view = Runs::approvalRow(&row)?;
-        let Some(decider) = decide(&PermissionRules::Request {
-            call: &view.call,
-            preview: view.preview.as_ref(),
-            hook: view.hook.as_ref(),
+        .map_err(Database)?;
+    for Row in Runs {
+        let mut View = Runs::ApprovalRow(&Row)?;
+        let Some(Decider) = Decide(&PermissionRules::Request {
+            Call: &View.Call,
+            Preview: View.Preview.as_ref(),
+            Hook: View.Hook.as_ref(),
         }) else {
             continue;
         };
-        let encoded = encode(&decider)?;
-        view.status = "approved".into();
-        view.decider = Some(decider);
-        view.suggestedRules = None;
-        sqlx::query("UPDATE ExecutionApprovals SET State='approved',Decider=? WHERE OwnerKind='run' AND Id=?")
-            .bind(&encoded)
-            .bind(&view.id)
-            .execute(&mut **transaction)
+        let Encoded = Encode(&Decider)?;
+        View.Status = "Approved".into();
+        View.Decider = Some(Decider);
+        View.SuggestedRules = None;
+        sqlx::query("UPDATE ExecutionApprovals SET State='Approved',Decider=? WHERE OwnerKind='Run' AND Id=?")
+            .bind(&Encoded)
+            .bind(&View.Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        eventTransaction(
-            transaction,
-            session,
-            Some(&view.runId),
-            Some(&view.call.id),
-            "approval.decided",
-            json!(view),
+            .map_err(Database)?;
+        EventTransaction(
+            Transaction,
+            Session,
+            Some(&View.RunId),
+            Some(&View.Call.Id),
+            "Approval.Decided",
+            json!(View),
         )
         .await?;
     }
-    let workflows = sqlx::query("SELECT a.* FROM WorkflowApprovals a JOIN Jobs j ON j.Id=a.JobId JOIN WorkflowSteps w ON w.JobId=a.JobId AND w.StepPath=a.StepPath WHERE a.SessionId=? AND a.State='pending' AND a.Consumed=0 AND j.SessionId=a.SessionId AND j.RunId=a.RunId AND j.State IN ('queued','running','waiting') AND j.CancelRequested=0 AND w.Attempt=a.Attempt AND w.State IN ('running','waiting') AND EXISTS(SELECT 1 FROM WorkflowWaits t WHERE t.JobId=a.JobId AND t.StepPath=a.StepPath AND t.Kind='approval' AND json_extract(t.Config,'$.approvalId')=a.Id AND t.State='waiting' AND ? BETWEEN t.CreatedMs AND t.DeadlineMs-1)")
-        .bind(session).bind(nowMs()?)
-        .fetch_all(&mut **transaction)
+    let Workflows = sqlx::query("SELECT a.* FROM WorkflowApprovals a JOIN Jobs j ON j.Id=a.JobId JOIN WorkflowSteps w ON w.JobId=a.JobId AND w.StepPath=a.StepPath WHERE a.SessionId=? AND a.State='Pending' AND a.Consumed=0 AND j.SessionId=a.SessionId AND j.RunId=a.RunId AND j.State IN ('Queued','Running','Waiting') AND j.CancelRequested=0 AND w.Attempt=a.Attempt AND w.State IN ('Running','Waiting') AND EXISTS(SELECT 1 FROM WorkflowWaits t WHERE t.JobId=a.JobId AND t.StepPath=a.StepPath AND t.Kind='Approval' AND json_extract(t.Config,'$.ApprovalId')=a.Id AND t.State='Waiting' AND ? BETWEEN t.CreatedMs AND t.DeadlineMs-1)")
+        .bind(Session).bind(NowMs()?)
+        .fetch_all(&mut **Transaction)
         .await
-        .map_err(database)?;
-    for row in workflows {
-        let mut view = Activities::Approvals::approvalRow(&row)?;
-        let Some(decider) = decide(&PermissionRules::Request {
-            call: &view.call,
-            preview: view.preview.as_ref(),
-            hook: view.hook.as_ref(),
+        .map_err(Database)?;
+    for Row in Workflows {
+        let mut View = Activities::Approvals::ApprovalRow(&Row)?;
+        let Some(Decider) = Decide(&PermissionRules::Request {
+            Call: &View.Call,
+            Preview: View.Preview.as_ref(),
+            Hook: View.Hook.as_ref(),
         }) else {
             continue;
         };
-        let encoded = encode(&decider)?;
-        view.status = "approved".into();
-        view.decider = Some(decider);
-        view.suggestedRules = None;
-        sqlx::query("UPDATE ExecutionApprovals SET State='approved',Decider=? WHERE OwnerKind='workflow' AND Id=?")
-            .bind(&encoded)
-            .bind(&view.id)
-            .execute(&mut **transaction)
+        let Encoded = Encode(&Decider)?;
+        View.Status = "Approved".into();
+        View.Decider = Some(Decider);
+        View.SuggestedRules = None;
+        sqlx::query("UPDATE ExecutionApprovals SET State='Approved',Decider=? WHERE OwnerKind='Workflow' AND Id=?")
+            .bind(&Encoded)
+            .bind(&View.Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        Activities::Approvals::wakeApproval(transaction, &row).await?;
-        eventTransaction(
-            transaction,
-            session,
+            .map_err(Database)?;
+        Activities::Approvals::WakeApproval(Transaction, &Row).await?;
+        EventTransaction(
+            Transaction,
+            Session,
             None,
-            Some(&view.call.id),
-            "approval.decided",
-            json!(view),
+            Some(&View.Call.Id),
+            "Approval.Decided",
+            json!(View),
         )
         .await?;
     }
-    let agents = sqlx::query("SELECT a.* FROM AgentApprovals a JOIN AgentExecutions e ON e.Id=a.ExecutionId AND e.AgentId=a.AgentId AND e.SessionId=a.SessionId AND e.Epoch=a.Epoch WHERE a.SessionId=? AND a.State='pending' AND a.Consumed=0 AND e.State='running'")
-        .bind(session)
-        .fetch_all(&mut **transaction)
+    let Agents = sqlx::query("SELECT a.* FROM AgentApprovals a JOIN AgentExecutions e ON e.Id=a.ExecutionId AND e.AgentId=a.AgentId AND e.SessionId=a.SessionId AND e.Epoch=a.Epoch WHERE a.SessionId=? AND a.State='Pending' AND a.Consumed=0 AND e.State='Running'")
+        .bind(Session)
+        .fetch_all(&mut **Transaction)
         .await
-        .map_err(database)?;
-    for row in agents {
-        let mut view = Agents::Approvals::view(&row)?;
-        let Some(decider) = decide(&PermissionRules::Request {
-            call: &view.call,
-            preview: view.preview.as_ref(),
-            hook: view.hook.as_ref(),
+        .map_err(Database)?;
+    for Row in Agents {
+        let mut View = Agents::Approvals::View(&Row)?;
+        let Some(Decider) = Decide(&PermissionRules::Request {
+            Call: &View.Call,
+            Preview: View.Preview.as_ref(),
+            Hook: View.Hook.as_ref(),
         }) else {
             continue;
         };
-        let encoded = encode(&decider)?;
-        view.status = "approved".into();
-        view.decider = Some(decider);
-        view.suggestedRules = None;
-        sqlx::query("UPDATE ExecutionApprovals SET State='approved',Decider=? WHERE OwnerKind='agent' AND Id=?")
-            .bind(&encoded)
-            .bind(&view.id)
-            .execute(&mut **transaction)
+        let Encoded = Encode(&Decider)?;
+        View.Status = "Approved".into();
+        View.Decider = Some(Decider);
+        View.SuggestedRules = None;
+        sqlx::query("UPDATE ExecutionApprovals SET State='Approved',Decider=? WHERE OwnerKind='Agent' AND Id=?")
+            .bind(&Encoded)
+            .bind(&View.Id)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        eventTransaction(
-            transaction,
-            session,
+            .map_err(Database)?;
+        EventTransaction(
+            Transaction,
+            Session,
             None,
             None,
-            "extension.agent.approval.decided",
-            json!(view),
+            "Extension.Agent.Approval.Decided",
+            json!(View),
         )
         .await?;
     }

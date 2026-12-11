@@ -2,297 +2,297 @@
 use crate::*;
 
 /// The capability a knowledge base serves.
-pub const RETRIEVAL: &str = "text.retrieve";
+pub const Retrieval: &str = "Text.Retrieve";
 
-pub fn enabled(snapshot: &SessionSnapshot) -> bool {
-    snapshot.recipe.sourceMemory.as_ref().is_some_and(|policy| {
-        policy.contributions.is_some()
-            || policy.knowledge.is_some()
-            || policy
-                .bindings
+pub fn Enabled(Snapshot: &SessionSnapshot) -> bool {
+    Snapshot.Recipe.SourceMemory.as_ref().is_some_and(|Policy| {
+        Policy.Contributions.is_some()
+            || Policy.Knowledge.is_some()
+            || Policy
+                .Bindings
                 .values()
-                .any(|binding| binding.recall.is_some())
+                .any(|Binding| Binding.Recall.is_some())
     })
 }
-pub fn policy(snapshot: &SessionSnapshot) -> Result<Option<&SourceMemoryContextPolicy>> {
-    let enabled = enabled(snapshot);
-    let configured = snapshot
-        .recipe
-        .sourceMemory
+pub fn Policy(Snapshot: &SessionSnapshot) -> Result<Option<&SourceMemoryContextPolicy>> {
+    let Enabled = Enabled(Snapshot);
+    let Configured = Snapshot
+        .Recipe
+        .SourceMemory
         .as_ref()
-        .and_then(|policy| policy.context.as_ref());
-    if enabled != configured.is_some()
-        || (!enabled
-            && (snapshot.sourceMemoryContext.is_some()
-                || snapshot.sourceMemoryContributions.is_some()))
+        .and_then(|Policy| Policy.Context.as_ref());
+    if Enabled != Configured.is_some()
+        || (!Enabled
+            && (Snapshot.SourceMemoryContext.is_some()
+                || Snapshot.SourceMemoryContributions.is_some()))
     {
-        return Err(Fault::new(
-            "memory.contextPolicy",
+        return Err(Fault::New(
+            "Memory.ContextPolicy",
             "Recall and its explicit context policy must be configured together",
         ));
     }
-    if !enabled {
+    if !Enabled {
         return Ok(None);
     }
-    if !snapshot.recipe.prompts.contains_key("sourceMemory") {
-        return Err(Fault::new(
-            "memory.contextPrompt",
-            "Recipe must explicitly bind or omit the sourceMemory prompt",
+    if !Snapshot.Recipe.Prompts.contains_key("SourceMemory") {
+        return Err(Fault::New(
+            "Memory.ContextPrompt",
+            "Recipe must explicitly bind or omit the SourceMemory prompt",
         ));
     }
-    let policy = configured.expect("enabled policy");
-    ValidateDocument("SourceMemoryContextPolicy", &json!(policy)).map_err(memoryQueryInvalid)?;
-    let sourcePolicy = snapshot.recipe.sourceMemory.as_ref().expect("enabled");
-    if let Some(contributions) = &sourcePolicy.contributions {
-        ValidateDocument("SourceMemoryContributionPolicy", &json!(contributions))
-            .map_err(memoryQueryInvalid)?;
-        if contributions.maxBytes > policy.maxBytes || snapshot.sourceMemoryExecution.is_some() {
-            return Err(memoryQueryInvalid(
+    let Policy = Configured.expect("enabled policy");
+    ValidateDocument("SourceMemoryContextPolicy", &json!(Policy)).map_err(MemoryQueryInvalid)?;
+    let SourcePolicy = Snapshot.Recipe.SourceMemory.as_ref().expect("enabled");
+    if let Some(Contributions) = &SourcePolicy.Contributions {
+        ValidateDocument("SourceMemoryContributionPolicy", &json!(Contributions))
+            .map_err(MemoryQueryInvalid)?;
+        if Contributions.MaxBytes > Policy.MaxBytes || Snapshot.SourceMemoryExecution.is_some() {
+            return Err(MemoryQueryInvalid(
                 "Contribution policy exceeds context budget or uses a private execution",
             ));
         }
-    } else if snapshot.sourceMemoryContributions.is_some() {
-        return Err(memoryQueryInvalid("Unbound contribution references"));
+    } else if Snapshot.SourceMemoryContributions.is_some() {
+        return Err(MemoryQueryInvalid("Unbound contribution references"));
     }
-    if let Some(knowledge) = &sourcePolicy.knowledge {
-        ValidateDocument("KnowledgeRecallPolicy", &json!(knowledge)).map_err(memoryQueryInvalid)?;
-        let bound = |base: &String| {
-            snapshot
-                .capabilityBindings
+    if let Some(Knowledge) = &SourcePolicy.Knowledge {
+        ValidateDocument("KnowledgeRecallPolicy", &json!(Knowledge)).map_err(MemoryQueryInvalid)?;
+        let Bound = |Base: &String| {
+            Snapshot
+                .CapabilityBindings
                 .as_ref()
-                .is_some_and(|bindings| {
-                    bindings
-                        .get(base)
-                        .is_some_and(|resolved| resolved.capability.id == RETRIEVAL)
+                .is_some_and(|Bindings| {
+                    Bindings
+                        .get(Base)
+                        .is_some_and(|Resolved| Resolved.Capability.Id == Retrieval)
                 })
         };
-        if knowledge.maxBytes > policy.maxBytes || !knowledge.bases.iter().all(bound) {
-            return Err(Fault::new(
-                "memory.contextPolicy",
+        if Knowledge.MaxBytes > Policy.MaxBytes || !Knowledge.Bases.iter().all(Bound) {
+            return Err(Fault::New(
+                "Memory.ContextPolicy",
                 "Knowledge recall names a base the Recipe does not bind or exceeds the context budget",
             ));
         }
     }
-    for binding in snapshot
-        .recipe
-        .sourceMemory
+    for Binding in Snapshot
+        .Recipe
+        .SourceMemory
         .as_ref()
         .expect("enabled")
-        .bindings
+        .Bindings
         .values()
     {
-        if let Some(recall) = &binding.recall {
-            MemoryQuery::validateRequest(&MemoryRecallRequest {
-                operationId: "validation".into(),
-                query: "validation".into(),
-                plan: recall.plan.clone(),
-                filter: None,
-                excludeDigests: None,
+        if let Some(Recall) = &Binding.Recall {
+            MemoryQuery::ValidateRequest(&MemoryRecallRequest {
+                OperationId: "validation".into(),
+                Query: "validation".into(),
+                Plan: Recall.Plan.clone(),
+                Filter: None,
+                ExcludeDigests: None,
             })?;
         }
     }
-    Ok(Some(policy))
+    Ok(Some(Policy))
 }
 /// Evidence a ready recall withheld for the byte budget; an unavailable
 /// recall states no count because it selected nothing.
-pub fn withheld(recall: &SourceMemoryRecall) -> u64 {
-    recall.withheld.unwrap_or(0)
+pub fn Withheld(Recall: &SourceMemoryRecall) -> u64 {
+    Recall.Withheld.unwrap_or(0)
 }
 /// A source context that freezes no contributions carries the empty list.
-fn contributed<T>(contributions: &Option<Vec<T>>) -> &[T] {
-    contributions.as_deref().unwrap_or_default()
+fn Contributed<T>(Contributions: &Option<Vec<T>>) -> &[T] {
+    Contributions.as_deref().unwrap_or_default()
 }
-fn memoryQueryInvalid(error: impl std::fmt::Display) -> Fault {
-    Fault::new("memory.contextInvalid", error.to_string())
+fn MemoryQueryInvalid(Error: impl std::fmt::Display) -> Fault {
+    Fault::New("Memory.ContextInvalid", Error.to_string())
 }
-pub fn query(messages: &[Message]) -> Result<(String, String, bool)> {
-    for message in messages
+pub fn Query(Messages: &[Message]) -> Result<(String, String, bool)> {
+    for Message in Messages
         .iter()
         .rev()
-        .filter(|message| message.role == "user" && !message.id.starts_with("compaction:"))
+        .filter(|Message| Message.Role == "User" && !Message.Id.starts_with("compaction:"))
     {
-        let text = message
-            .blocks
+        let Text = Message
+            .Blocks
             .iter()
-            .filter(|block| block.kind == "text")
-            .filter_map(|block| block.text.as_deref())
+            .filter(|Block| Block.Kind == "Text")
+            .filter_map(|Block| Block.Text.as_deref())
             .collect::<Vec<_>>()
             .join("\n");
-        if !text.trim().is_empty() {
-            let mut end = text.len().min(8192);
-            while !text.is_char_boundary(end) {
-                end -= 1;
+        if !Text.trim().is_empty() {
+            let mut End = Text.len().min(8192);
+            while !Text.is_char_boundary(End) {
+                End -= 1;
             }
-            return Ok((message.id.clone(), text[..end].to_owned(), end < text.len()));
+            return Ok((Message.Id.clone(), Text[..End].to_owned(), End < Text.len()));
         }
     }
-    Err(Fault::new(
-        "memory.contextQuery",
+    Err(Fault::New(
+        "Memory.ContextQuery",
         "No visible user input is available for recall",
     ))
 }
 /// Digests of the originals that the conversation up to `messageId` already
 /// shows, as capture would archive them: the newest ones up to the request's bound.
-pub fn visible(messages: &[Message], messageId: &str) -> Vec<String> {
-    let end = messages
+pub fn Visible(Messages: &[Message], MessageId: &str) -> Vec<String> {
+    let End = Messages
         .iter()
-        .position(|message| message.id == messageId)
-        .map_or(messages.len(), |index| index + 1);
-    let mut calls = std::collections::BTreeMap::new();
-    let mut digests = Vec::new();
-    for block in messages[..end].iter().flat_map(|message| &message.blocks) {
-        if let Some(call) = &block.toolCall {
-            calls.insert(&call.id, call);
+        .position(|Message| Message.Id == MessageId)
+        .map_or(Messages.len(), |Index| Index + 1);
+    let mut Calls = std::collections::BTreeMap::new();
+    let mut Digests = Vec::new();
+    for Block in Messages[..End].iter().flat_map(|Message| &Message.Blocks) {
+        if let Some(Call) = &Block.ToolCall {
+            Calls.insert(&Call.Id, Call);
         }
-        if let Some(result) = &block.toolResult
-            && let Some(call) = calls.get(&result.callId)
+        if let Some(Result) = &Block.ToolResult
+            && let Some(Call) = Calls.get(&Result.CallId)
         {
-            digests.push(crate::StableJson::digest(&MemoryCapture::toolGroup(
-                call, result,
+            Digests.push(crate::StableJson::Digest(&MemoryCapture::ToolGroup(
+                Call, Result,
             )));
         }
-        if block.kind == "text"
-            && let Some(text) = &block.text
+        if Block.Kind == "Text"
+            && let Some(Text) = &Block.Text
         {
-            digests.push(digest(text.as_bytes()));
+            Digests.push(Digest(Text.as_bytes()));
         }
     }
-    let newest = digests
+    let Newest = Digests
         .len()
-        .saturating_sub(crate::Limits::MEMORY_EXCLUSIONS);
-    digests.split_off(newest)
+        .saturating_sub(crate::Limits::MemoryExclusions);
+    Digests.split_off(Newest)
 }
-pub fn operation(session: &str, run: &str, alias: &str) -> String {
+pub fn Operation(Session: &str, Run: &str, Alias: &str) -> String {
     format!(
         "context:{}",
-        crate::StableJson::digest(&json!([session, run, alias]))
+        crate::StableJson::Digest(&json!([Session, Run, Alias]))
     )
 }
-pub fn scopedOperation(
-    session: &str,
-    run: &str,
-    alias: &str,
-    execution: Option<&MemoryExecutionScope>,
+pub fn ScopedOperation(
+    Session: &str,
+    Run: &str,
+    Alias: &str,
+    Execution: Option<&MemoryExecutionScope>,
 ) -> String {
-    match execution {
-        None => operation(session, run, alias),
-        Some(scope) => format!(
+    match Execution {
+        None => Operation(Session, Run, Alias),
+        Some(Scope) => format!(
             "context:{}",
-            crate::StableJson::digest(&json!([session, run, alias, scope]))
+            crate::StableJson::Digest(&json!([Session, Run, Alias, Scope]))
         ),
     }
 }
-pub fn validateContext(
-    context: &SourceMemoryContext,
-    snapshot: &SessionSnapshot,
-    session: &str,
-    run: &str,
+pub fn ValidateContext(
+    Context: &SourceMemoryContext,
+    Snapshot: &SessionSnapshot,
+    Session: &str,
+    Run: &str,
 ) -> Result<()> {
-    ValidateDocument("SourceMemoryContext", &json!(context)).map_err(memoryQueryInvalid)?;
-    if context.execution != snapshot.sourceMemoryExecution {
-        return Err(memoryQueryInvalid(
+    ValidateDocument("SourceMemoryContext", &json!(Context)).map_err(MemoryQueryInvalid)?;
+    if Context.Execution != Snapshot.SourceMemoryExecution {
+        return Err(MemoryQueryInvalid(
             "Source recall belongs to another execution scope",
         ));
     }
-    if context.contributions != snapshot.sourceMemoryContributions {
-        return Err(memoryQueryInvalid(
+    if Context.Contributions != Snapshot.SourceMemoryContributions {
+        return Err(MemoryQueryInvalid(
             "Contribution references differ from accepted Run",
         ));
     }
-    if let Some(execution) = &context.execution {
-        crate::MemoryAccessRules::validateExecution(execution, run)?;
+    if let Some(Execution) = &Context.Execution {
+        crate::MemoryAccessRules::ValidateExecution(Execution, Run)?;
     }
-    let bases = snapshot
-        .recipe
-        .sourceMemory
+    let Bases = Snapshot
+        .Recipe
+        .SourceMemory
         .as_ref()
-        .and_then(|policy| policy.knowledge.as_ref())
-        .map(|knowledge| knowledge.bases.as_slice())
+        .and_then(|Policy| Policy.Knowledge.as_ref())
+        .map(|Knowledge| Knowledge.Bases.as_slice())
         .unwrap_or_default();
-    if context
-        .knowledge
+    if Context
+        .Knowledge
         .iter()
         .flatten()
-        .any(|recall| !bases.contains(&recall.base))
+        .any(|Recall| !Bases.contains(&Recall.Base))
     {
-        return Err(memoryQueryInvalid("Knowledge recall uses an unbound base"));
+        return Err(MemoryQueryInvalid("Knowledge recall uses an unbound base"));
     }
-    let policy = policy(snapshot)?.ok_or_else(|| memoryQueryInvalid("Unbound source context"))?;
-    MemoryCapture::validatePolicy(snapshot, None, None)?;
-    let bindings = &snapshot
-        .recipe
-        .sourceMemory
+    let Policy = Policy(Snapshot)?.ok_or_else(|| MemoryQueryInvalid("Unbound source context"))?;
+    MemoryCapture::ValidatePolicy(Snapshot, None, None)?;
+    let Bindings = &Snapshot
+        .Recipe
+        .SourceMemory
         .as_ref()
         .expect("policy")
-        .bindings;
-    if context.sessionId != session
-        || context.runId != run
-        || context.recalls.len()
-            != bindings
+        .Bindings;
+    if Context.SessionId != Session
+        || Context.RunId != Run
+        || Context.Recalls.len()
+            != Bindings
                 .values()
-                .filter(|binding| binding.recall.is_some())
+                .filter(|Binding| Binding.Recall.is_some())
                 .count()
-        || crate::StableJson::toVec(context)
-            .map_err(memoryQueryInvalid)?
+        || crate::StableJson::ToVec(Context)
+            .map_err(MemoryQueryInvalid)?
             .len()
-            > policy.maxBytes as usize
+            > Policy.MaxBytes as usize
     {
-        return Err(memoryQueryInvalid(
+        return Err(MemoryQueryInvalid(
             "Source context ownership, scope count or byte limit differs",
         ));
     }
-    let total = context
-        .recalls
+    let Total = Context
+        .Recalls
         .iter()
-        .flat_map(|recall| &recall.selections)
-        .try_fold(0_u64, |total, selection| {
-            total.checked_add(
-                selection
-                    .citation
-                    .range
-                    .end
-                    .saturating_sub(selection.citation.range.start),
+        .flat_map(|Recall| &Recall.Selections)
+        .try_fold(0_u64, |Total, Selection| {
+            Total.checked_add(
+                Selection
+                    .Citation
+                    .Range
+                    .End
+                    .saturating_sub(Selection.Citation.Range.Start),
             )
         })
-        .ok_or_else(|| memoryQueryInvalid("Selection byte count overflow"))?;
-    if total > policy.maxBytes {
-        return Err(memoryQueryInvalid("Selection text exceeds context budget"));
+        .ok_or_else(|| MemoryQueryInvalid("Selection byte count overflow"))?;
+    if Total > Policy.MaxBytes {
+        return Err(MemoryQueryInvalid("Selection text exceeds context budget"));
     }
-    let mut seen = std::collections::BTreeSet::new();
-    for recall in &context.recalls {
-        let binding = bindings
-            .get(&recall.memory)
-            .filter(|binding| binding.recall.is_some())
-            .ok_or_else(|| memoryQueryInvalid("Recall uses an unbound archive alias"))?;
-        if !seen.insert(&recall.memory) || binding.archive != recall.archive {
-            return Err(memoryQueryInvalid(
+    let mut Seen = std::collections::BTreeSet::new();
+    for Recall in &Context.Recalls {
+        let Binding = Bindings
+            .get(&Recall.Memory)
+            .filter(|Binding| Binding.Recall.is_some())
+            .ok_or_else(|| MemoryQueryInvalid("Recall uses an unbound archive alias"))?;
+        if !Seen.insert(&Recall.Memory) || Binding.Archive != Recall.Archive {
+            return Err(MemoryQueryInvalid(
                 "Recall binding differs from frozen recipe",
             ));
         }
-        if recall.state == "ready" {
-            if recall.queryId.is_none() || recall.reason.is_some() {
-                return Err(memoryQueryInvalid(
+        if Recall.State == "Ready" {
+            if Recall.QueryId.is_none() || Recall.Reason.is_some() {
+                return Err(MemoryQueryInvalid(
                     "Ready recall lacks a query or has an error",
                 ));
             }
-        } else if binding.recall.as_ref().expect("recall").onUnavailable != "omit"
-            || recall.reason.is_none()
-            || !recall.selections.is_empty()
+        } else if Binding.Recall.as_ref().expect("recall").OnUnavailable != "Omit"
+            || Recall.Reason.is_none()
+            || !Recall.Selections.is_empty()
         {
-            return Err(memoryQueryInvalid(
+            return Err(MemoryQueryInvalid(
                 "Missing recall is not authorized by its failure policy",
             ));
         }
-        let archive = &snapshot
-            .memoryArchives
+        let Archive = &Snapshot
+            .MemoryArchives
             .as_ref()
-            .expect("validated archives")[&recall.memory];
-        for selection in &recall.selections {
-            if selection.citation.source.space != archive.identity
-                || selection.citation.range.end <= selection.citation.range.start
-                || selection.citation.chunkId.is_none()
+            .expect("validated archives")[&Recall.Memory];
+        for Selection in &Recall.Selections {
+            if Selection.Citation.Source.Space != Archive.Identity
+                || Selection.Citation.Range.End <= Selection.Citation.Range.Start
+                || Selection.Citation.ChunkId.is_none()
             {
-                return Err(memoryQueryInvalid(
+                return Err(MemoryQueryInvalid(
                     "Selected citation is outside its archive or byte range",
                 ));
             }
@@ -300,134 +300,157 @@ pub fn validateContext(
     }
     Ok(())
 }
-pub fn frame(evidence: &SourceMemoryEvidence, snapshot: &SessionSnapshot) -> Result<Message> {
-    ValidateDocument("SourceMemoryEvidence", &json!(evidence)).map_err(memoryQueryInvalid)?;
-    let policy = policy(snapshot)?.ok_or_else(|| memoryQueryInvalid("Unbound evidence"))?;
-    let frozen = snapshot
-        .sourceMemoryContext
+pub fn Frame(Evidence: &SourceMemoryEvidence, Snapshot: &SessionSnapshot) -> Result<Message> {
+    ValidateDocument("SourceMemoryEvidence", &json!(Evidence)).map_err(MemoryQueryInvalid)?;
+    let Policy = Policy(Snapshot)?.ok_or_else(|| MemoryQueryInvalid("Unbound evidence"))?;
+    let Frozen = Snapshot
+        .SourceMemoryContext
         .as_ref()
-        .ok_or_else(|| memoryQueryInvalid("Evidence has no frozen selection"))?;
-    validateContext(
-        &evidence.context,
-        snapshot,
-        &frozen.sessionId,
-        &frozen.runId,
+        .ok_or_else(|| MemoryQueryInvalid("Evidence has no frozen selection"))?;
+    ValidateContext(
+        &Evidence.Context,
+        Snapshot,
+        &Frozen.SessionId,
+        &Frozen.RunId,
     )?;
-    if evidence.context.queryMessageId != frozen.queryMessageId
-        || evidence.context.queryDigest != frozen.queryDigest
-        || evidence.context.knowledge != frozen.knowledge
+    if Evidence.Context.QueryMessageId != Frozen.QueryMessageId
+        || Evidence.Context.QueryDigest != Frozen.QueryDigest
+        || Evidence.Context.Knowledge != Frozen.Knowledge
     {
-        return Err(memoryQueryInvalid("Evidence changed the frozen query"));
+        return Err(MemoryQueryInvalid("Evidence changed the frozen query"));
     }
-    for recall in &evidence.context.recalls {
-        let original = frozen
-            .recalls
+    for Recall in &Evidence.Context.Recalls {
+        let Original = Frozen
+            .Recalls
             .iter()
-            .find(|existing| existing.memory == recall.memory)
-            .ok_or_else(|| memoryQueryInvalid("Unknown evidence binding"))?;
-        if recall.queryId != original.queryId
-            || recall
-                .selections
+            .find(|Existing| Existing.Memory == Recall.Memory)
+            .ok_or_else(|| MemoryQueryInvalid("Unknown evidence binding"))?;
+        if Recall.QueryId != Original.QueryId
+            || Recall
+                .Selections
                 .iter()
-                .any(|selection| !original.selections.contains(selection))
+                .any(|Selection| !Original.Selections.contains(Selection))
         {
-            return Err(memoryQueryInvalid(
+            return Err(MemoryQueryInvalid(
                 "Evidence resampled the frozen selection",
             ));
         }
     }
-    for item in &evidence.items {
-        let recall = evidence
-            .context
-            .recalls
+    for Item in &Evidence.Items {
+        let Recall = Evidence
+            .Context
+            .Recalls
             .iter()
-            .find(|recall| recall.memory == item.memory)
-            .ok_or_else(|| memoryQueryInvalid("Unbound evidence item"))?;
-        if !recall.selections.iter().any(|selection| {
-            selection.citation == item.evidence.citation
-                && selection.expansion == item.evidence.expansion
-        }) || item.evidence.citation.range.end - item.evidence.citation.range.start
-            != item.evidence.content.len() as u64
+            .find(|Recall| Recall.Memory == Item.Memory)
+            .ok_or_else(|| MemoryQueryInvalid("Unbound evidence item"))?;
+        if !Recall.Selections.iter().any(|Selection| {
+            Selection.Citation == Item.Evidence.Citation
+                && Selection.Expansion == Item.Evidence.Expansion
+        }) || Item.Evidence.Citation.Range.End - Item.Evidence.Citation.Range.Start
+            != Item.Evidence.Content.len() as u64
         {
-            return Err(memoryQueryInvalid(
+            return Err(MemoryQueryInvalid(
                 "Evidence content differs from selected byte range",
             ));
         }
     }
-    let references = contributed(&frozen.contributions);
-    let contributions = contributed(&evidence.contributions);
-    if references.len() != contributions.len() {
-        return Err(memoryQueryInvalid(
+    let References = Contributed(&Frozen.Contributions);
+    let Contributions = Contributed(&Evidence.Contributions);
+    if References.len() != Contributions.len() {
+        return Err(MemoryQueryInvalid(
             "Contribution evidence does not cover its frozen references",
         ));
     }
-    let contributionPolicy = snapshot
-        .recipe
-        .sourceMemory
+    let ContributionPolicy = Snapshot
+        .Recipe
+        .SourceMemory
         .as_ref()
-        .and_then(|policy| policy.contributions.as_ref());
-    let mut bytes = 0_u64;
-    let mut count = 0_u64;
-    for (reference, contribution) in references.iter().zip(contributions) {
-        let policy = contributionPolicy
-            .ok_or_else(|| memoryQueryInvalid("Unbound contribution evidence"))?;
-        if &contribution.reference != reference {
-            return Err(memoryQueryInvalid(
+        .and_then(|Policy| Policy.Contributions.as_ref());
+    let mut Bytes = 0_u64;
+    let mut Count = 0_u64;
+    for (Reference, Contribution) in References.iter().zip(Contributions) {
+        let Policy = ContributionPolicy
+            .ok_or_else(|| MemoryQueryInvalid("Unbound contribution evidence"))?;
+        if &Contribution.Reference != Reference {
+            return Err(MemoryQueryInvalid(
                 "Contribution replaced its accepted reference",
             ));
         }
-        if contribution.state == "unavailable" {
-            if reference.disconnect != "omit"
-                || policy.onUnavailable != "omit"
-                || !contribution.documents.is_empty()
-                || contribution.reason.is_none()
+        if Contribution.State == "Unavailable" {
+            if Reference.Disconnect != "Omit"
+                || Policy.OnUnavailable != "Omit"
+                || !Contribution.Documents.is_empty()
+                || Contribution.Reason.is_none()
             {
-                return Err(memoryQueryInvalid(
+                return Err(MemoryQueryInvalid(
                     "Unavailable contribution violates its explicit policy",
                 ));
             }
             continue;
         }
-        if contribution.reason.is_some() || contribution.documents.len() != reference.sources.len()
+        if Contribution.Reason.is_some() || Contribution.Documents.len() != Reference.Sources.len()
         {
-            return Err(memoryQueryInvalid(
+            return Err(MemoryQueryInvalid(
                 "Ready contribution has incomplete original evidence",
             ));
         }
-        for (source, document) in reference.sources.iter().zip(&contribution.documents) {
-            crate::MemoryArchiveAccess::verifyDocument(document)?;
-            if source != &document.version.source {
-                return Err(memoryQueryInvalid(
+        for (Source, Document) in Reference.Sources.iter().zip(&Contribution.Documents) {
+            crate::MemoryArchiveAccess::VerifyDocument(Document)?;
+            if Source != &Document.Version.Source {
+                return Err(MemoryQueryInvalid(
                     "Contribution original differs from accepted source",
                 ));
             }
-            bytes += document.version.bytes;
-            count += 1;
+            Bytes += Document.Version.Bytes;
+            Count += 1;
         }
-        if bytes > policy.maxBytes || count > policy.maxSources {
-            return Err(Fault::new(
-                "memory.contextBudget",
+        if Bytes > Policy.MaxBytes || Count > Policy.MaxSources {
+            return Err(Fault::New(
+                "Memory.ContextBudget",
                 "Contributions exceed configured original byte/source budget",
             ));
         }
     }
-    let text = crate::StableJson::toString(&json!({"sourceMemory":evidence}))
-        .map_err(memoryQueryInvalid)?;
-    if text.len() > policy.maxBytes as usize {
-        return Err(Fault::new(
-            "memory.contextBudget",
+    // The Run, its query message and digest stay in the snapshot: the model reads
+    // the evidence, and the same evidence renders the same text in every Run.
+    let mut Rendered = json!(Evidence);
+    if let Some(Context) = Rendered["Context"].as_object_mut() {
+        for Key in ["RunId", "QueryMessageId", "QueryDigest"] {
+            Context.remove(Key);
+        }
+    }
+    let Text = crate::StableJson::ToString(&json!({ "SourceMemory": Rendered }))
+        .map_err(MemoryQueryInvalid)?;
+    if Text.len() > Policy.MaxBytes as usize {
+        return Err(Fault::New(
+            "Memory.ContextBudget",
             "Source evidence frame exceeds configured byte budget",
         ));
     }
-    let mut message = textMessage("user", &text);
-    message.id = format!("sourceMemory:{}", digest(text.as_bytes()));
-    Ok(message)
+    let mut Message = TextMessage("User", &Text);
+    Message.Id = format!("sourceMemory:{}", Digest(Text.as_bytes()));
+    Ok(Message)
+}
+/// `messages` with the frames of the current Run before its first message. A
+/// first message the projection no longer holds was summarized, and what remains
+/// belongs to the current Run.
+pub fn Framed(mut Messages: Vec<Message>, Start: &RunStart, Frames: Vec<Message>) -> Vec<Message> {
+    let At = match Start {
+        RunStart::Conversation => 0,
+        RunStart::Message(Id) => Messages
+            .iter()
+            .position(|Message| &Message.Id == Id)
+            .unwrap_or(0),
+        RunStart::End => Messages.len(),
+    };
+    Messages.splice(At..At, Frames);
+    Messages
 }
 /// The one rule that projects a conversation onto its context window.
 ///
 /// Contract: the result is, in source order, every message of each retained
 /// round and nothing else. A round is a group delimited by
-/// `compaction::roundStarts`; the retained rounds are the `keepRecentRounds`
+/// `compaction::RoundStarts`; the retained rounds are the `keepRecentRounds`
 /// most recent ones and every round that holds a pinned message. A retained
 /// message is returned unchanged, so it still carries its own native
 /// continuation and a driver replays that round exactly. A dropped round
@@ -437,43 +460,43 @@ pub fn frame(evidence: &SourceMemoryEvidence, snapshot: &SessionSnapshot) -> Res
 /// assistant message that carries it, so a projected history is a valid
 /// history whose earlier rounds are absent, and every driver writes it as
 /// explicit request input.
-pub fn projectWindow(
-    source: &[Message],
-    policy: &SourceMemoryContextPolicy,
+pub fn ProjectWindow(
+    Source: &[Message],
+    Policy: &SourceMemoryContextPolicy,
 ) -> Result<Vec<Message>> {
-    let starts = Compaction::roundStarts(source)?;
-    let tail = starts
+    let Starts = Compaction::RoundStarts(Source)?;
+    let Tail = Starts
         .len()
-        .saturating_sub(policy.keepRecentRounds as usize);
-    let mut keep: std::collections::BTreeSet<usize> = (tail..starts.len()).collect();
-    let mut pins = policy.pinnedMessageIds.clone();
-    if policy.preserveInitialUser
-        && let Some(message) = source
+        .saturating_sub(Policy.KeepRecentRounds as usize);
+    let mut Keep: std::collections::BTreeSet<usize> = (Tail..Starts.len()).collect();
+    let mut Pins = Policy.PinnedMessageIds.clone();
+    if Policy.PreserveInitialUser
+        && let Some(Message) = Source
             .iter()
-            .find(|message| message.role == "user" && !message.id.starts_with("compaction:"))
+            .find(|Message| Message.Role == "User" && !Message.Id.starts_with("compaction:"))
     {
-        pins.push(message.id.clone());
+        Pins.push(Message.Id.clone());
     }
-    for pin in pins {
-        let index = source
+    for Pin in Pins {
+        let Index = Source
             .iter()
-            .position(|message| message.id == pin)
+            .position(|Message| Message.Id == Pin)
             .ok_or_else(|| {
-                Fault::new(
-                    "memory.contextPin",
+                Fault::New(
+                    "Memory.ContextPin",
                     "Pinned message is not present in active conversation",
                 )
             })?;
-        let group = starts
-            .partition_point(|start| *start <= index)
+        let Group = Starts
+            .partition_point(|Start| *Start <= Index)
             .saturating_sub(1);
-        keep.insert(group);
+        Keep.insert(Group);
     }
-    Ok(keep
+    Ok(Keep
         .into_iter()
-        .flat_map(|groupIndex| {
+        .flat_map(|GroupIndex| {
             // The last group runs to the end of the source.
-            source[starts[groupIndex]..starts.get(groupIndex + 1).copied().unwrap_or(source.len())]
+            Source[Starts[GroupIndex]..Starts.get(GroupIndex + 1).copied().unwrap_or(Source.len())]
                 .iter()
                 .cloned()
         })
@@ -481,118 +504,122 @@ pub fn projectWindow(
 }
 
 impl Runtime {
-    pub(crate) async fn prepareSourceMemory(
+    pub(crate) async fn PrepareSourceMemory(
         &self,
-        context: &mut SessionContext,
-        journal: &dyn Journal,
-        deadline: tokio::time::Instant,
+        Context: &mut SessionContext,
+        Journal: &dyn Journal,
+        Deadline: tokio::time::Instant,
     ) -> Result<()> {
-        let messages = journal.messages().await?;
-        if let Some(saved) = journal.sourceMemoryContext().await? {
-            validateContext(
-                &saved,
-                &context.snapshot,
-                &context.sessionId,
-                &context.runId,
+        let Messages = Journal.Messages().await?;
+        if let Some(Saved) = Journal.SourceMemoryContext().await? {
+            ValidateContext(
+                &Saved,
+                &Context.Snapshot,
+                &Context.SessionId,
+                &Context.RunId,
             )?;
-            context.snapshot.sourceMemoryContext = Some(saved);
+            Context.Snapshot.SourceMemoryContext = Some(Saved);
         }
-        let loaded = self
-            .within(
-                context,
-                deadline,
-                self.tools.loadSourceMemory(context, &messages),
+        let Loaded = self
+            .Within(
+                Context,
+                Deadline,
+                self.Tools.LoadSourceMemory(Context, &Messages),
             )
             .await?
             .ok_or_else(|| {
-                Fault::new(
-                    "memory.contextUnsupported",
+                Fault::New(
+                    "Memory.ContextUnsupported",
                     "Host has no source context provider",
                 )
             })?;
-        validateContext(
-            &loaded,
-            &context.snapshot,
-            &context.sessionId,
-            &context.runId,
+        ValidateContext(
+            &Loaded,
+            &Context.Snapshot,
+            &Context.SessionId,
+            &Context.RunId,
         )?;
         loop {
-            self.within(context, deadline, context.control.safePoint(journal))
+            self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
                 .await?;
-            match journal.freezeSourceMemory(&loaded).await {
-                Err(error) if error.code == "memory.paused" => continue,
-                result => {
-                    let frozen = result?;
-                    validateContext(
-                        &frozen,
-                        &context.snapshot,
-                        &context.sessionId,
-                        &context.runId,
+            match Journal.FreezeSourceMemory(&Loaded).await {
+                Err(Error) if Error.Code == "Memory.Paused" => continue,
+                Result => {
+                    let Frozen = Result?;
+                    ValidateContext(
+                        &Frozen,
+                        &Context.Snapshot,
+                        &Context.SessionId,
+                        &Context.RunId,
                     )?;
-                    context.snapshot.sourceMemoryContext = Some(frozen);
+                    Context.Snapshot.SourceMemoryContext = Some(Frozen);
                     return Ok(());
                 }
             }
         }
     }
-    pub(crate) async fn requestMessages(
+    pub(crate) async fn RequestMessages(
         &self,
-        context: &SessionContext,
-        journal: &dyn Journal,
-        source: &[Message],
-        remaining: u64,
-        requireFit: bool,
+        Context: &SessionContext,
+        Journal: &dyn Journal,
+        Source: &[Message],
+        Remaining: u64,
+        RequireFit: bool,
     ) -> Result<Vec<Message>> {
-        let Some(policy) = policy(&context.snapshot)? else {
-            return Ok(Skills::modelMessages(source));
+        let Start = Journal.RunStart().await?;
+        let Recall = Context.Snapshot.MemoryContext.as_ref().map(Memory::Frame);
+        let Some(Policy) = Policy(&Context.Snapshot)? else {
+            return Ok(Framed(
+                Skills::ModelMessages(Source),
+                &Start,
+                Recall.into_iter().collect(),
+            ));
         };
-        let evidence = self
-            .tools
-            .sourceMemoryEvidence(context)
+        let Evidence = self
+            .Tools
+            .SourceMemoryEvidence(Context)
             .await?
-            .ok_or_else(|| memoryQueryInvalid("Source context provider returned no evidence"))?;
-        let frame = frame(&evidence, &context.snapshot)?;
-        let project = |messages: &[Message]| {
-            let mut out = vec![frame.clone()];
-            out.extend(Skills::modelMessages(messages));
-            out
-        };
-        let mut selected = source.to_vec();
-        let mut messages = project(&selected);
-        let full = self
-            .model
-            .measureOwned(
+            .ok_or_else(|| MemoryQueryInvalid("Source context provider returned no evidence"))?;
+        let Frame = Frame(&Evidence, &Context.Snapshot)?;
+        let Frames: Vec<Message> = Recall.into_iter().chain([Frame.clone()]).collect();
+        let Project =
+            |Messages: &[Message]| Framed(Skills::ModelMessages(Messages), &Start, Frames.clone());
+        let mut Selected = Source.to_vec();
+        let mut Messages = Project(&Selected);
+        let Full = self
+            .Model
+            .MeasureOwned(
                 crate::Inference::ModelRequest {
-                    context,
-                    messages: &messages,
-                    tools: &context.snapshot.toolDefinitions,
-                    remainingTokens: remaining,
+                    Context,
+                    Messages: &Messages,
+                    Tools: &Context.Snapshot.ToolDefinitions,
+                    RemainingTokens: Remaining,
                 },
-                journal,
+                Journal,
             )
             .await?;
-        let measurement = if !full.fits && policy.historyMode == "window" {
-            selected = projectWindow(source, policy)?;
-            messages = project(&selected);
-            self.model
-                .measureOwned(
+        let Measurement = if !Full.Fits && Policy.HistoryMode == "Window" {
+            Selected = ProjectWindow(Source, Policy)?;
+            Messages = Project(&Selected);
+            self.Model
+                .MeasureOwned(
                     crate::Inference::ModelRequest {
-                        context,
-                        messages: &messages,
-                        tools: &context.snapshot.toolDefinitions,
-                        remainingTokens: remaining,
+                        Context,
+                        Messages: &Messages,
+                        Tools: &Context.Snapshot.ToolDefinitions,
+                        RemainingTokens: Remaining,
                     },
-                    journal,
+                    Journal,
                 )
                 .await?
         } else {
-            full
+            Full
         };
-        if requireFit {
-            crate::Context::requireFit(&measurement)?;
+        if RequireFit {
+            crate::Context::RequireFit(&Measurement)?;
         }
-        journal.emit("extension.sourceMemory.projection",json!({"runId":context.runId,"queryIds":evidence.context.recalls.iter().filter_map(|recall|recall.queryId.clone()).collect::<Vec<_>>(),"selectedMessageIds":selected.iter().map(|message|&message.id).collect::<Vec<_>>(),"omittedMessages":source.len()-selected.len(),"withheldEvidence":evidence.withheld,"evidenceBytes":frame.blocks[0].text.as_ref().expect("frame text").len(),"measurement":measurement})).await?;
-        Ok(messages)
+        Journal.Emit("Extension.SourceMemory.Projection",json!({"RunId":Context.RunId,"QueryIds":Evidence.Context.Recalls.iter().filter_map(|Recall|Recall.QueryId.clone()).collect::<Vec<_>>(),"SelectedMessageIds":Selected.iter().map(|Message|&Message.Id).collect::<Vec<_>>(),"OmittedMessages":Source.len()-Selected.len(),"WithheldEvidence":Evidence.Withheld,"EvidenceBytes":Frame.Blocks[0].Text.as_ref().expect("frame text").len(),"Measurement":Measurement})).await?;
+        Ok(Messages)
     }
 }
 
@@ -600,146 +627,146 @@ impl Runtime {
 mod Tests {
     use super::*;
     #[test]
-    fn windowPreservesPinnedToolGroupsAndRefusesIncompletePairs() {
-        let mut source = vec![
-            textMessage("user", "initial constraints"),
-            textMessage("assistant", "old answer"),
-            textMessage("user", "old request"),
+    fn WindowPreservesPinnedToolGroupsAndRefusesIncompletePairs() {
+        let mut Source = vec![
+            TextMessage("User", "initial constraints"),
+            TextMessage("Assistant", "old answer"),
+            TextMessage("User", "old request"),
         ];
-        let call = ToolCall {
-            id: "call".into(),
-            name: "Read".into(),
-            arguments: json!({"path":"a"}),
+        let Call = ToolCall {
+            Id: "Call".into(),
+            Name: "Read".into(),
+            Arguments: json!({"Path":"a"}),
         };
-        let mut assistant = textMessage("assistant", "");
-        assistant.blocks[0].kind = "toolCall".into();
-        assistant.blocks[0].text = None;
-        assistant.blocks[0].toolCall = Some(call);
-        source.push(assistant);
-        let mut result = textMessage("tool", "");
-        result.blocks[0].kind = "toolResult".into();
-        result.blocks[0].text = None;
-        result.blocks[0].toolResult = Some(ToolResult {
-            callId: "call".into(),
-            name: "Read".into(),
-            content: json!("proof"),
-            isError: false,
-            artifacts: vec![],
-            receipt: None,
-            skill: None,
+        let mut Assistant = TextMessage("Assistant", "");
+        Assistant.Blocks[0].Kind = "ToolCall".into();
+        Assistant.Blocks[0].Text = None;
+        Assistant.Blocks[0].ToolCall = Some(Call);
+        Source.push(Assistant);
+        let mut Result = TextMessage("Tool", "");
+        Result.Blocks[0].Kind = "ToolResult".into();
+        Result.Blocks[0].Text = None;
+        Result.Blocks[0].ToolResult = Some(ToolResult {
+            CallId: "Call".into(),
+            Name: "Read".into(),
+            Content: json!("proof"),
+            IsError: false,
+            Artifacts: vec![],
+            Receipt: None,
+            Skill: None,
         });
-        source.push(result);
-        source.extend([
-            textMessage("user", "next"),
-            textMessage("assistant", "next answer"),
-            textMessage("user", "current task"),
+        Source.push(Result);
+        Source.extend([
+            TextMessage("User", "Next"),
+            TextMessage("Assistant", "next answer"),
+            TextMessage("User", "current task"),
         ]);
-        let policy = SourceMemoryContextPolicy {
-            maxBytes: 8192,
-            historyMode: "window".into(),
-            keepRecentRounds: 1,
-            preserveInitialUser: true,
-            pinnedMessageIds: vec![source[4].id.clone()],
+        let Policy = SourceMemoryContextPolicy {
+            MaxBytes: 8192,
+            HistoryMode: "Window".into(),
+            KeepRecentRounds: 1,
+            PreserveInitialUser: true,
+            PinnedMessageIds: vec![Source[4].Id.clone()],
         };
-        let selected = projectWindow(&source, &policy).unwrap();
+        let Selected = ProjectWindow(&Source, &Policy).unwrap();
         assert_eq!(
-            selected
+            Selected
                 .iter()
-                .map(|message| &message.id)
+                .map(|Message| &Message.Id)
                 .collect::<Vec<_>>(),
-            [0, 3, 4, 5, 6, 7].map(|index| &source[index].id)
+            [0, 3, 4, 5, 6, 7].map(|Index| &Source[Index].Id)
         );
-        Compaction::roundStarts(&selected).unwrap();
-        assert_eq!(source.len(), 8);
+        Compaction::RoundStarts(&Selected).unwrap();
+        assert_eq!(Source.len(), 8);
         assert_eq!(
-            projectWindow(&source[..4], &policy).unwrap_err().code,
-            "compaction.pairing"
+            ProjectWindow(&Source[..4], &Policy).unwrap_err().Code,
+            "Compaction.Pairing"
         );
-        let mut missing = policy;
-        missing.pinnedMessageIds = vec!["missing".into()];
+        let mut Missing = Policy;
+        Missing.PinnedMessageIds = vec!["missing".into()];
         assert_eq!(
-            projectWindow(&source, &missing).unwrap_err().code,
-            "memory.contextPin"
+            ProjectWindow(&Source, &Missing).unwrap_err().Code,
+            "Memory.ContextPin"
         );
     }
     /// An assistant answer that carries an exact native continuation.
-    fn nativeAnswer(text: &str) -> Message {
-        let mut message = textMessage("assistant", text);
-        let origin = json!({"version":"1","driver":"vLLM","instance":{"id":"i","revision":1},"binding":{"id":"b","revision":1},"model":"m","profile":"agent","format":"openai.chat","runId":text});
-        let projectionSha256 = crate::Native::projectionDigest(&message);
-        message.native = Some(serde_json::from_value(json!({"origin":origin,"artifact":{"id":format!("artifact-{text}"),"owner":{"kind":"session","id":"s"},"sha256":digest(text.as_bytes()),"size":"1","mediaType":crate::Native::MEDIA_TYPE,"metadata":{"kind":"nativeModelResponse","origin":origin,"projectionSha256":projectionSha256}},"projectionSha256":projectionSha256,"replay":"exact"})).unwrap());
-        crate::Native::validateMessage(&crate::sessionArtifacts("s"), &message).unwrap();
-        message
+    fn NativeAnswer(Text: &str) -> Message {
+        let mut Message = TextMessage("Assistant", Text);
+        let Origin = json!({"Version":"1","Driver":"vLLM","Instance":{"Id":"i","Revision":1},"Binding":{"Id":"b","Revision":1},"Model":"m","Profile":"Agent","Format":"openai.chat","RunId":Text});
+        let ProjectionSha256 = crate::Native::ProjectionDigest(&Message);
+        Message.Native = Some(serde_json::from_value(json!({"Origin":Origin,"Artifact":{"Id":format!("artifact-{Text}"),"Owner":{"Kind":"Session","Id":"s"},"Sha256":Digest(Text.as_bytes()),"Size":"1","MediaType":crate::Native::ModelResponseMediaType,"Metadata":{"Kind":"NativeModelResponse","Origin":Origin,"ProjectionSha256":ProjectionSha256}},"ProjectionSha256":ProjectionSha256,"Replay":"Exact"})).unwrap());
+        crate::Native::ValidateMessage(&crate::SessionArtifacts("s"), &Message).unwrap();
+        Message
     }
-    fn nativeHistory() -> Vec<Message> {
+    fn NativeHistory() -> Vec<Message> {
         vec![
-            textMessage("user", "initial task"),
-            nativeAnswer("first"),
-            textMessage("user", "second task"),
-            nativeAnswer("second"),
-            textMessage("user", "third task"),
-            nativeAnswer("third"),
-            textMessage("user", "current task"),
+            TextMessage("User", "initial task"),
+            NativeAnswer("First"),
+            TextMessage("User", "second task"),
+            NativeAnswer("Second"),
+            TextMessage("User", "third task"),
+            NativeAnswer("third"),
+            TextMessage("User", "current task"),
         ]
     }
-    fn windowPolicy(rounds: u64, initial: bool) -> SourceMemoryContextPolicy {
-        serde_json::from_value(json!({"maxBytes":8192,"historyMode":"window","keepRecentRounds":rounds,"preserveInitialUser":initial,"pinnedMessageIds":[]})).unwrap()
+    fn WindowPolicy(Rounds: u64, Initial: bool) -> SourceMemoryContextPolicy {
+        serde_json::from_value(json!({"MaxBytes":8192,"HistoryMode":"Window","KeepRecentRounds":Rounds,"PreserveInitialUser":Initial,"PinnedMessageIds":[]})).unwrap()
     }
     #[test]
-    fn projectWindowKeepsNativeContinuationsOfRetainedRoundsOnly() {
-        let source = nativeHistory();
-        let original = source.clone();
-        let selected = projectWindow(&source, &windowPolicy(1, true)).unwrap();
+    fn ProjectWindowKeepsNativeContinuationsOfRetainedRoundsOnly() {
+        let Source = NativeHistory();
+        let Original = Source.clone();
+        let Selected = ProjectWindow(&Source, &WindowPolicy(1, true)).unwrap();
         assert_eq!(
-            selected,
-            [source[0].clone(), source[5].clone(), source[6].clone()]
+            Selected,
+            [Source[0].clone(), Source[5].clone(), Source[6].clone()]
         );
-        let natives: Vec<_> = selected
+        let Natives: Vec<_> = Selected
             .iter()
-            .filter_map(|message| message.native.as_ref())
-            .map(|native| native.artifact.id.as_str())
+            .filter_map(|Message| Message.Native.as_ref())
+            .map(|Native| Native.Artifact.Id.as_str())
             .collect();
-        assert_eq!(natives, ["artifact-third"]);
-        for message in &selected {
-            crate::Native::validateMessage(&crate::sessionArtifacts("s"), message).unwrap();
+        assert_eq!(Natives, ["artifact-third"]);
+        for Message in &Selected {
+            crate::Native::ValidateMessage(&crate::SessionArtifacts("s"), Message).unwrap();
         }
-        assert_eq!(source, original);
+        assert_eq!(Source, Original);
     }
     #[test]
-    fn projectWindowMayStartAtAnAssistantRoundAndKeepsPinnedNativeRounds() {
-        let source = nativeHistory();
-        let selected = projectWindow(&source, &windowPolicy(2, false)).unwrap();
-        assert_eq!(selected, source[3..]);
-        assert_eq!(selected[0].role, "assistant");
-        let mut pinned = windowPolicy(1, false);
-        pinned.pinnedMessageIds = vec![source[2].id.clone()];
-        let selected = projectWindow(&source, &pinned).unwrap();
+    fn ProjectWindowMayStartAtAnAssistantRoundAndKeepsPinnedNativeRounds() {
+        let Source = NativeHistory();
+        let Selected = ProjectWindow(&Source, &WindowPolicy(2, false)).unwrap();
+        assert_eq!(Selected, Source[3..]);
+        assert_eq!(Selected[0].Role, "Assistant");
+        let mut Pinned = WindowPolicy(1, false);
+        Pinned.PinnedMessageIds = vec![Source[2].Id.clone()];
+        let Selected = ProjectWindow(&Source, &Pinned).unwrap();
         assert_eq!(
-            selected,
+            Selected,
             [
-                source[1].clone(),
-                source[2].clone(),
-                source[5].clone(),
-                source[6].clone()
+                Source[1].clone(),
+                Source[2].clone(),
+                Source[5].clone(),
+                Source[6].clone()
             ]
         );
         assert_eq!(
-            selected
+            Selected
                 .iter()
-                .filter(|message| message.native.is_some())
+                .filter(|Message| Message.Native.is_some())
                 .count(),
             2
         );
     }
     #[test]
-    fn longMultilingualQueriesAreBoundedWithoutRewritingTheMessage() {
-        let text = "原文参数 7315 ".repeat(1000);
-        let message = textMessage("user", &text);
-        let (id, query, truncated) = query(std::slice::from_ref(&message)).unwrap();
-        assert_eq!(id, message.id);
-        assert!(truncated);
-        assert!(query.len() <= 8192);
-        assert!(text.starts_with(&query));
-        assert_eq!(message.blocks[0].text.as_deref(), Some(text.as_str()));
+    fn LongMultilingualQueriesAreBoundedWithoutRewritingTheMessage() {
+        let Text = "原文参数 7315 ".repeat(1000);
+        let Message = TextMessage("User", &Text);
+        let (Id, Query, Truncated) = Query(std::slice::from_ref(&Message)).unwrap();
+        assert_eq!(Id, Message.Id);
+        assert!(Truncated);
+        assert!(Query.len() <= 8192);
+        assert!(Text.starts_with(&Query));
+        assert_eq!(Message.Blocks[0].Text.as_deref(), Some(Text.as_str()));
     }
 }

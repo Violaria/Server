@@ -2,163 +2,163 @@ use super::*;
 use ArmillaryCore::SourceContext;
 
 impl StoreJournal {
-    pub(crate) async fn freezeSourceContext(
+    pub(crate) async fn FreezeSourceContext(
         &self,
-        context: &SourceMemoryContext,
+        Context: &SourceMemoryContext,
     ) -> Result<SourceMemoryContext> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
-            .map_err(database)?;
-        let row=sqlx::query("SELECT r.State,r.Snapshot,s.State AS SessionState,s.WorkspaceId,EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=r.Id) AS Cancelled FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.SessionId=?")
-            .bind(&self.runId).bind(&self.sessionId).fetch_one(&mut **transaction).await.map_err(database)?;
-        let mut snapshot: SessionSnapshot = decode(row.get("Snapshot"))?;
-        SourceContext::validateContext(context, &snapshot, &self.sessionId, &self.runId)?;
-        if let Some(saved) = snapshot.sourceMemoryContext {
-            return Ok(saved);
+            .map_err(Database)?;
+        let Row=sqlx::query("SELECT r.State,r.Snapshot,s.State AS SessionState,s.WorkspaceId,EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=r.Id) AS Cancelled FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.SessionId=?")
+            .bind(&self.RunId).bind(&self.SessionId).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        let mut Snapshot: SessionSnapshot = Decode(Row.get("Snapshot"))?;
+        SourceContext::ValidateContext(Context, &Snapshot, &self.SessionId, &self.RunId)?;
+        if let Some(Saved) = Snapshot.SourceMemoryContext {
+            return Ok(Saved);
         }
-        if row.get::<bool, _>("Cancelled") {
-            return Err(Fault::cancelled());
+        if Row.get::<bool, _>("Cancelled") {
+            return Err(Fault::Cancelled());
         }
-        if matches!(row.get::<&str, _>("SessionState"), "paused" | "pausing") {
-            return Err(Fault::new(
-                "memory.paused",
+        if matches!(Row.get::<&str, _>("SessionState"), "Paused" | "Pausing") {
+            return Err(Fault::New(
+                "Memory.Paused",
                 "Session paused before source selection commit",
             ));
         }
-        if row.get::<&str, _>("State") != "running"
-            || row.get::<&str, _>("SessionState") != "active"
+        if Row.get::<&str, _>("State") != "Running"
+            || Row.get::<&str, _>("SessionState") != "Active"
         {
-            return Err(Fault::new(
-                "memory.state",
+            return Err(Fault::New(
+                "Memory.State",
                 "Source selection does not own an active Run",
             ));
         }
-        let body: Option<String> =
+        let Body: Option<String> =
             sqlx::query_scalar("SELECT Body FROM Messages WHERE Id=? AND SessionId=?")
-                .bind(&context.queryMessageId)
-                .bind(&self.sessionId)
-                .fetch_optional(&mut **transaction)
+                .bind(&Context.QueryMessageId)
+                .bind(&self.SessionId)
+                .fetch_optional(&mut **Transaction)
                 .await
-                .map_err(database)?;
-        let message: Message = decode(body.as_deref().ok_or_else(|| {
-            Fault::new(
-                "memory.contextQuery",
+                .map_err(Database)?;
+        let Message: Message = Decode(Body.as_deref().ok_or_else(|| {
+            Fault::New(
+                "Memory.ContextQuery",
                 "Query input does not belong to this Session",
             )
         })?)?;
-        validateSelection(
-            &mut transaction,
-            &snapshot,
-            row.get("WorkspaceId"),
-            context,
-            message,
+        ValidateSelection(
+            &mut Transaction,
+            &Snapshot,
+            Row.get("WorkspaceId"),
+            Context,
+            Message,
         )
         .await?;
-        snapshot.sourceMemoryContext = Some(context.clone());
+        Snapshot.SourceMemoryContext = Some(Context.clone());
         sqlx::query("UPDATE Runs SET Snapshot=? WHERE Id=?")
-            .bind(encode(&snapshot)?)
-            .bind(&self.runId)
-            .execute(&mut **transaction)
+            .bind(Encode(&Snapshot)?)
+            .bind(&self.RunId)
+            .execute(&mut **Transaction)
             .await
-            .map_err(database)?;
-        eventTransaction(
-            &mut transaction,
-            &self.sessionId,
-            Some(&self.runId),
+            .map_err(Database)?;
+        EventTransaction(
+            &mut Transaction,
+            &self.SessionId,
+            Some(&self.RunId),
             None,
-            "extension.sourceMemory.loaded",
-            json!(context),
+            "Extension.SourceMemory.Loaded",
+            json!(Context),
         )
         .await?;
-        transaction.commit().await.map_err(database)?;
-        Ok(context.clone())
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(Context.clone())
     }
 }
 
-pub(super) async fn validateSelection(
-    transaction: &mut Transaction<'_, Sqlite>,
-    snapshot: &SessionSnapshot,
-    workspace: &str,
-    context: &SourceMemoryContext,
-    message: Message,
+pub(super) async fn ValidateSelection(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Snapshot: &SessionSnapshot,
+    Workspace: &str,
+    Context: &SourceMemoryContext,
+    Message: Message,
 ) -> Result<()> {
-    SourceContext::validateContext(context, snapshot, &context.sessionId, &context.runId)?;
-    let (_, queryText, truncated) = SourceContext::query(&[message])?;
-    if digest(queryText.as_bytes()) != context.queryDigest || truncated != context.queryTruncated {
-        return Err(Fault::new(
-            "memory.contextQuery",
+    SourceContext::ValidateContext(Context, Snapshot, &Context.SessionId, &Context.RunId)?;
+    let (_, QueryText, Truncated) = SourceContext::Query(&[Message])?;
+    if Digest(QueryText.as_bytes()) != Context.QueryDigest || Truncated != Context.QueryTruncated {
+        return Err(Fault::New(
+            "Memory.ContextQuery",
             "Query differs from original user input",
         ));
     }
-    for recall in &context.recalls {
-        let archive = &snapshot.memoryArchives.as_ref().expect("validated")[&recall.memory];
-        if recall.state == "unavailable" {
+    for Recall in &Context.Recalls {
+        let Archive = &Snapshot.MemoryArchives.as_ref().expect("validated")[&Recall.Memory];
+        if Recall.State == "Unavailable" {
             continue;
         }
-        let query = MemoryQuery::authorizedQuery(
-            transaction,
-            archive,
-            workspace,
-            recall.queryId.as_deref().expect("validated ready query"),
+        let Query = MemoryQuery::AuthorizedQuery(
+            Transaction,
+            Archive,
+            Workspace,
+            Recall.QueryId.as_deref().expect("validated ready query"),
         )
         .await?;
-        let planned = &snapshot
-            .recipe
-            .sourceMemory
+        let Planned = &Snapshot
+            .Recipe
+            .SourceMemory
             .as_ref()
             .expect("validated")
-            .bindings[&recall.memory]
-            .recall
+            .Bindings[&Recall.Memory]
+            .Recall
             .as_ref()
             .expect("validated")
-            .plan;
-        if query.request.plan != *planned || query.request.filter.is_some() {
-            return Err(Fault::new(
-                "memory.contextQuery",
+            .Plan;
+        if Query.Request.Plan != *Planned || Query.Request.Filter.is_some() {
+            return Err(Fault::New(
+                "Memory.ContextQuery",
                 "Query plan differs from pinned context policy",
             ));
         }
-        if query.view.state != MemoryQueryState::Ready
-            || query.request.query != queryText
-            || query.request.operationId
-                != SourceContext::scopedOperation(
-                    &context.sessionId,
-                    &context.runId,
-                    &recall.memory,
-                    context.execution.as_ref(),
+        if Query.View.State != MemoryQueryState::Ready
+            || Query.Request.Query != QueryText
+            || Query.Request.OperationId
+                != SourceContext::ScopedOperation(
+                    &Context.SessionId,
+                    &Context.RunId,
+                    &Recall.Memory,
+                    Context.Execution.as_ref(),
                 )
         {
-            return Err(Fault::new(
-                "memory.contextQuery",
+            return Err(Fault::New(
+                "Memory.ContextQuery",
                 "Source selection does not own a ready frozen query",
             ));
         }
-        let receipt = query
-            .view
-            .receipt
+        let Receipt = Query
+            .View
+            .Receipt
             .as_ref()
-            .ok_or_else(|| Fault::new("memory.contextQuery", "Ready query has no receipt"))?;
-        for selection in &recall.selections {
-            if !receipt
-                .matches
+            .ok_or_else(|| Fault::New("Memory.ContextQuery", "Ready query has no receipt"))?;
+        for Selection in &Recall.Selections {
+            if !Receipt
+                .Matches
                 .iter()
-                .any(|matched| matched.citation.source == selection.citation.source)
+                .any(|Matched| Matched.Citation.Source == Selection.Citation.Source)
             {
-                return Err(Fault::new(
-                    "memory.contextQuery",
+                return Err(Fault::New(
+                    "Memory.ContextQuery",
                     "Selected source is outside the frozen candidate set",
                 ));
             }
             // Recheck before freezing. A deleted selection may be omitted on
             // subsequent projection; it must never be replaced by a new hit.
-            MemoryEvidence::readCitation(
-                transaction,
-                archive,
-                &selection.citation,
-                ArmillaryCore::Limits::MEMORY_CITATION_BYTES,
+            MemoryEvidence::ReadCitation(
+                Transaction,
+                Archive,
+                &Selection.Citation,
+                ArmillaryCore::Limits::MemoryCitationBytes,
             )
             .await?;
         }

@@ -1,5 +1,5 @@
 mod NativeSupport;
-use ArmillaryCore::textMessage;
+use ArmillaryCore::TextMessage;
 use ArmillaryDrivers::ModelDriver;
 use ArmillaryProtocol::Message;
 use NativeSupport::*;
@@ -7,9 +7,9 @@ use serde_json::json;
 use std::time::Duration;
 
 #[tokio::test]
-async fn streamingRequestsDefaultToReportedUsageWithoutRewritingExplicitOptions() {
-    let mut fixture = Fixture::new().await;
-    for (params, expected) in [
+async fn StreamingRequestsDefaultToReportedUsageWithoutRewritingExplicitOptions() {
+    let mut Fixture = Fixture::New().await;
+    for (Params, Expected) in [
         (json!({}), json!({"include_usage":true})),
         (
             json!({"stream_options":{"continuous_usage_stats":true}}),
@@ -21,199 +21,207 @@ async fn streamingRequestsDefaultToReportedUsageWithoutRewritingExplicitOptions(
         ),
         (json!({"stream_options":null}), json!(null)),
     ] {
-        fixture.context.snapshot.binding.parameters = params;
-        fixture
-            .driver
-            .measure(&fixture.context.inference(), &[], &[], 64)
+        Fixture.Context.Snapshot.Binding.Parameters = Params;
+        Fixture
+            .Driver
+            .Measure(&Fixture.Context.Inference(), &[], &[], 64)
             .await
             .unwrap();
-        let requests = fixture.backend.requests.lock().await;
-        assert_eq!(requests.last().unwrap()["body"]["stream_options"], expected);
-        assert!(requests.last().unwrap()["body"].get("tools").is_none());
+        let Requests = Fixture.Backend.Requests.lock().await;
+        assert_eq!(Requests.last().unwrap()["body"]["stream_options"], Expected);
+        assert!(Requests.last().unwrap()["body"].get("tools").is_none());
     }
 }
 
 #[tokio::test]
-async fn refusalIsVisibleAndRetainsTheNativeResponse() {
-    let mut fixture = Fixture::new().await;
-    for streaming in [false, true] {
-        fixture.context.snapshot.binding.parameters = json!({"stream":streaming});
-        let native =
+async fn RefusalIsVisibleAndRetainsTheNativeResponse() {
+    let mut Fixture = Fixture::New().await;
+    for Streaming in [false, true] {
+        Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":Streaming});
+        let Native =
             json!({"role":"assistant","content":null,"refusal":"Request cannot be fulfilled."});
-        let raw = if streaming {
+        let Raw = if Streaming {
             format!(
                 "data: {}\n\ndata: [DONE]\n\n",
-                json!({"choices":[{"index":0,"delta":native,"finish_reason":"stop"}]})
+                json!({"choices":[{"index":0,"delta":Native,"finish_reason":"stop"}]})
             )
         } else {
-            response(native, "stop")
+            Response(Native, "stop")
         };
-        *fixture.backend.chat.lock().await = (200, raw);
-        let sink = Sink::default();
-        let out = fixture
-            .driver
-            .inferMeasured(&fixture.context.inference(), &[], &[], 64, &sink)
+        *Fixture.Backend.Chat.lock().await = (200, Raw);
+        let Recorder = Sink::default();
+        let Out = Fixture
+            .Driver
+            .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Recorder)
             .await
             .unwrap();
         assert!(
-            fixture.backend.requests.lock().await.last().unwrap()["body"]
+            Fixture.Backend.Requests.lock().await.last().unwrap()["body"]
                 .get("tools")
                 .is_none()
         );
-        assert!(out.message.blocks.iter().any(|block| block.kind == "text"
-            && block.text.as_deref() == Some("Request cannot be fulfilled.")));
+        assert!(Out.Message.Blocks.iter().any(|Block| Block.Kind == "Text"
+            && Block.Text.as_deref() == Some("Request cannot be fulfilled.")));
         assert!(
-            sink.0
+            Recorder
+                .0
                 .lock()
                 .await
                 .iter()
-                .any(|(kind, value)| kind == "model.text"
-                    && value["text"] == "Request cannot be fulfilled.")
+                .any(|(Kind, Value)| Kind == "Model.Text"
+                    && Value["text"] == "Request cannot be fulfilled.")
         );
-        let payload = fixture
-            .driver
-            .responses
-            .replay(&fixture.context.inference(), &out.message, "vllm.chat")
+        let Payload = Fixture
+            .Driver
+            .Responses
+            .Replay(&Fixture.Context.Inference(), &Out.Message, "vllm.chat")
             .await
             .unwrap()
             .unwrap();
         assert_eq!(
-            payload.continuation["message"]["refusal"],
+            Payload.Continuation["message"]["refusal"],
             "Request cannot be fulfilled."
         );
     }
 }
 
 #[tokio::test]
-async fn completeNativeRequestIsSharedByRenderAndGenerationWithExplicitBudget() {
-    let mut fixture = Fixture::new().await;
-    fixture.context.snapshot.binding.parameters = json!({"stream":false,"max_completion_tokens":17,"min_p":0.03,"chat_template_kwargs":{"enable_thinking":false,"future":null},"documents":[{"text":"retained"}],"response_format":{"type":"json_object"},"structured_outputs":{"regex":"[a-z]+"},"future_extension":{"zero":0,"empty":[],"false":false},"logprobs":true});
-    fixture.context.snapshot.binding.recipe.as_mut().unwrap().requestOptions=Some(serde_json::from_value(json!({"headers":{"x-fixture":{"value":"exact"}},"query":[{"name":"tag","value":{"value":"a"}},{"name":"tag","value":{"value":"b"}}]})).unwrap());
-    let history = [textMessage("user", "question")];
-    let sink = Sink::default();
-    let check = fixture
-        .driver
-        .preflight(&fixture.context.inference(), &history, &[tool()], 64)
+async fn CompleteNativeRequestIsSharedByRenderAndGenerationWithExplicitBudget() {
+    let mut Fixture = Fixture::New().await;
+    Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":false,"max_completion_tokens":17,"min_p":0.03,"chat_template_kwargs":{"enable_thinking":false,"future":null},"documents":[{"text":"retained"}],"response_format":{"type":"json_object"},"structured_outputs":{"regex":"[a-z]+"},"future_extension":{"zero":0,"empty":[],"false":false},"logprobs":true});
+    Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap().RequestOptions=Some(serde_json::from_value(json!({"headers":{"x-fixture":{"value":"exact"}},"query":[{"name":"tag","value":{"value":"a"}},{"name":"tag","value":{"value":"b"}}]})).unwrap());
+    let History = [TextMessage("User", "question")];
+    let Recorder = Sink::default();
+    let Check = Fixture
+        .Driver
+        .Preflight(&Fixture.Context.Inference(), &History, &[Tool()], 64)
         .unwrap();
-    assert_eq!(check.outputTokens, 17);
-    let measurement = fixture
-        .driver
-        .measure(&fixture.context.inference(), &history, &[tool()], 64)
+    assert_eq!(Check.OutputTokens, 17);
+    let Measurement = Fixture
+        .Driver
+        .Measure(&Fixture.Context.Inference(), &History, &[Tool()], 64)
         .await
         .unwrap();
-    assert_eq!(measurement.reservedOutputTokens, 17);
-    assert_eq!(measurement.inputTokens, 100);
-    assert_eq!(measurement.source, "vllmRender");
-    fixture
-        .driver
-        .inferMeasured(&fixture.context.inference(), &history, &[tool()], 64, &sink)
+    assert_eq!(Measurement.ReservedOutputTokens, 17);
+    assert_eq!(Measurement.InputTokens, 100);
+    assert_eq!(Measurement.Source, "vllmRender");
+    Fixture
+        .Driver
+        .InferMeasured(
+            &Fixture.Context.Inference(),
+            &History,
+            &[Tool()],
+            64,
+            &Recorder,
+        )
         .await
         .unwrap();
-    let requests = fixture.backend.requests.lock().await;
-    assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0]["body"], requests[1]["body"]);
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 2);
+    assert_eq!(Requests[0]["body"], Requests[1]["body"]);
     assert_eq!(
-        requests[0]["body"]["future_extension"],
-        fixture.context.snapshot.binding.parameters["future_extension"]
+        Requests[0]["body"]["future_extension"],
+        Fixture.Context.Snapshot.Binding.Parameters["future_extension"]
     );
-    assert_eq!(requests[0]["header"], "exact");
-    assert_eq!(requests[0]["query"], "tag=a&tag=b");
-    assert_eq!(fixture.artifacts.0.lock().await.len(), 1);
+    assert_eq!(Requests[0]["header"], "exact");
+    assert_eq!(Requests[0]["query"], "tag=a&tag=b");
+    assert_eq!(Fixture.Artifacts.0.lock().await.len(), 1);
 }
 
 #[tokio::test]
-async fn nativeResponseAndToolContinuationSurviveExactlyAndTamperingFails() {
-    let fixture = Fixture::new().await;
-    let native = json!({"role":"assistant","content":null,"reasoning":"private trace","unknown_message":{"x":false},"tool_calls":[{"id":"call1","type":"function","function":{"name":"Read","arguments":"{\"path\":\"evidence.txt\"}"}}]});
-    let raw = response(native.clone(), "tool_calls");
-    *fixture.backend.chat.lock().await = (200, raw.clone());
-    let sink = Sink::default();
-    let out = fixture
-        .driver
-        .inferMeasured(&fixture.context.inference(), &[], &[tool()], 64, &sink)
+async fn NativeResponseAndToolContinuationSurviveExactlyAndTamperingFails() {
+    let Fixture = Fixture::New().await;
+    let Native = json!({"role":"assistant","content":null,"reasoning":"private trace","unknown_message":{"x":false},"tool_calls":[{"id":"call1","type":"function","function":{"name":"Read","arguments":"{\"path\":\"evidence.txt\"}"}}]});
+    let Raw = Response(Native.clone(), "tool_calls");
+    *Fixture.Backend.Chat.lock().await = (200, Raw.clone());
+    let Recorder = Sink::default();
+    let Out = Fixture
+        .Driver
+        .InferMeasured(&Fixture.Context.Inference(), &[], &[Tool()], 64, &Recorder)
         .await
         .unwrap();
-    let payload = fixture
-        .driver
-        .responses
-        .replay(&fixture.context.inference(), &out.message, "vllm.chat")
+    let Payload = Fixture
+        .Driver
+        .Responses
+        .Replay(&Fixture.Context.Inference(), &Out.Message, "vllm.chat")
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(payload.response.as_deref(), Some(raw.as_str()));
-    assert_eq!(payload.continuation["message"], native);
-    let toolResult:Message=serde_json::from_value(json!({"id":"t","role":"tool","blocks":[{"kind":"toolResult","toolResult":{"callId":"call1","name":"Read","isError":false,"artifacts":[],"content":{"text":"evidence"}}}]})).unwrap();
-    let history = [out.message.clone(), toolResult];
-    fixture
-        .driver
-        .measure(&fixture.context.inference(), &history, &[tool()], 64)
+    assert_eq!(Payload.Response.as_deref(), Some(Raw.as_str()));
+    assert_eq!(Payload.Continuation["message"], Native);
+    let ToolResult:Message=serde_json::from_value(json!({"id":"t","role":"tool","blocks":[{"kind":"toolResult","toolResult":{"callId":"call1","name":"Read","isError":false,"artifacts":[],"content":{"text":"evidence"}}}]})).unwrap();
+    let History = [Out.Message.clone(), ToolResult];
+    Fixture
+        .Driver
+        .Measure(&Fixture.Context.Inference(), &History, &[Tool()], 64)
         .await
         .unwrap();
     assert_eq!(
-        fixture.backend.requests.lock().await[1]["body"]["messages"][0],
-        native
+        Fixture.Backend.Requests.lock().await[1]["body"]["messages"][0],
+        Native
     );
-    let mut changed = out.message;
-    changed.blocks[0].text = Some("changed".into());
+    let mut Changed = Out.Message;
+    Changed.Blocks[0].Text = Some("changed".into());
     assert!(
-        fixture
-            .driver
-            .preflight(&fixture.context.inference(), &[changed], &[tool()], 64)
+        Fixture
+            .Driver
+            .Preflight(&Fixture.Context.Inference(), &[Changed], &[Tool()], 64)
             .is_err()
     );
-    assert_eq!(fixture.backend.requests.lock().await.len(), 2);
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 2);
 }
 
 #[tokio::test]
-async fn streamKeepsOrderUnknownFieldsReasoningAndToolFragments() {
-    let mut fixture = Fixture::new().await;
-    fixture.context.snapshot.binding.parameters = json!({"stream":true});
-    let values = [
+async fn StreamKeepsOrderUnknownFieldsReasoningAndToolFragments() {
+    let mut Fixture = Fixture::New().await;
+    Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":true});
+    let Values = [
         json!({"model":"opaque","choices":[{"index":0,"delta":{"role":"assistant","reasoning":"thought","tool_calls":[{"index":0,"id":"call1","type":"function","function":{"name":"Read","arguments":"{\"path\":"}}]},"finish_reason":null}],"unknown":1}),
         json!({"choices":[{"index":0,"delta":{"content":"星","tool_calls":[{"index":0,"function":{"arguments":"\"file\"}"}}]},"finish_reason":"tool_calls"}]}),
         json!({"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":8,"future_units":3}}),
     ];
-    let raw = values
+    let Raw = Values
         .iter()
         .enumerate()
-        .map(|(index, value)| format!("id: {index}\nevent: chunk\ndata: {value}\n\n"))
+        .map(|(Index, Value)| format!("id: {Index}\nevent: chunk\ndata: {Value}\n\n"))
         .collect::<String>()
         + "data: [DONE]\n\n";
-    *fixture.backend.chat.lock().await = (200, raw);
-    let sink = Sink::default();
-    let out = fixture
-        .driver
-        .inferMeasured(&fixture.context.inference(), &[], &[tool()], 64, &sink)
+    *Fixture.Backend.Chat.lock().await = (200, Raw);
+    let Recorder = Sink::default();
+    let Out = Fixture
+        .Driver
+        .InferMeasured(&Fixture.Context.Inference(), &[], &[Tool()], 64, &Recorder)
         .await
         .unwrap();
-    assert_eq!(out.outputTokens, 8);
-    let payload = fixture
-        .driver
-        .responses
-        .replay(&fixture.context.inference(), &out.message, "vllm.chat")
+    assert_eq!(Out.OutputTokens, 8);
+    let Payload = Fixture
+        .Driver
+        .Responses
+        .Replay(&Fixture.Context.Inference(), &Out.Message, "vllm.chat")
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(payload.events.len(), 4);
-    assert_eq!(payload.events[0].id.as_deref(), Some("0"));
-    assert_eq!(payload.events[0].data, values[0].to_string());
+    assert_eq!(Payload.Events.len(), 4);
+    assert_eq!(Payload.Events[0].Id.as_deref(), Some("0"));
+    assert_eq!(Payload.Events[0].Data, Values[0].to_string());
     assert_eq!(
-        payload.continuation["message"]["tool_calls"][0]["function"]["arguments"],
+        Payload.Continuation["message"]["tool_calls"][0]["function"]["arguments"],
         "{\"path\":\"file\"}"
     );
     assert!(
-        sink.0
+        Recorder
+            .0
             .lock()
             .await
             .iter()
-            .any(|(key, value)| key == "model.reasoning" && value["text"] == "thought")
+            .any(|(Key, Value)| Key == "Model.Reasoning" && Value["text"] == "thought")
     );
 }
 
 #[tokio::test]
-async fn outputProfileAndAuthorityConflictsFailWithoutHttp() {
-    let mut fixture = Fixture::new().await;
-    for parameters in [
+async fn OutputProfileAndAuthorityConflictsFailWithoutHttp() {
+    let mut Fixture = Fixture::New().await;
+    for Parameters in [
         json!({"n":2}),
         json!({"use_beam_search":true}),
         json!({"max_tokens":65}),
@@ -224,62 +232,62 @@ async fn outputProfileAndAuthorityConflictsFailWithoutHttp() {
         json!({"chat_template_kwargs":{"tools":[]}}),
         json!({"tool_choice":{"type":"function","function":{"name":"Unauthorized"}}}),
     ] {
-        fixture.context.snapshot.binding.parameters = parameters;
+        Fixture.Context.Snapshot.Binding.Parameters = Parameters;
         assert!(
-            fixture
-                .driver
-                .preflight(&fixture.context.inference(), &[], &[tool()], 64)
+            Fixture
+                .Driver
+                .Preflight(&Fixture.Context.Inference(), &[], &[Tool()], 64)
                 .is_err()
         );
     }
-    assert!(fixture.backend.requests.lock().await.is_empty());
+    assert!(Fixture.Backend.Requests.lock().await.is_empty());
 }
 
 #[tokio::test]
-async fn rendererOverflowIsALabeledBoundAndBackendOutputClampingCannotFit() {
-    let fixture = Fixture::new().await;
-    *fixture.backend.render.lock().await = (
+async fn RendererOverflowIsALabeledBoundAndBackendOutputClampingCannotFit() {
+    let Fixture = Fixture::New().await;
+    *Fixture.Backend.Render.lock().await = (
         400,
         json!({"error":{"param":"input_tokens","message":"This model's maximum context length is 256 tokens. However, your prompt contains at least 257 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt."}}),
     );
-    let measurement = fixture
-        .driver
-        .measure(&fixture.context.inference(), &[], &[], 64)
+    let Measurement = Fixture
+        .Driver
+        .Measure(&Fixture.Context.Inference(), &[], &[], 64)
         .await
         .unwrap();
-    assert!(!measurement.fits);
-    assert_eq!(measurement.source, "vllmRenderLowerBound");
-    assert_eq!(measurement.inputTokens, 257);
-    *fixture.backend.render.lock().await = (
+    assert!(!Measurement.Fits);
+    assert_eq!(Measurement.Source, "vllmRenderLowerBound");
+    assert_eq!(Measurement.InputTokens, 257);
+    *Fixture.Backend.Render.lock().await = (
         200,
         json!({"token_ids":vec![1;240],"sampling_params":{"max_tokens":16}}),
     );
-    let measurement = fixture
-        .driver
-        .measure(&fixture.context.inference(), &[], &[], 64)
+    let Measurement = Fixture
+        .Driver
+        .Measure(&Fixture.Context.Inference(), &[], &[], 64)
         .await
         .unwrap();
-    assert!(!measurement.fits);
-    assert_eq!(measurement.effectiveContextTokens, 256);
-    assert_eq!(measurement.reservedOutputTokens, 64);
-    *fixture.backend.render.lock().await = (
+    assert!(!Measurement.Fits);
+    assert_eq!(Measurement.EffectiveContextTokens, 256);
+    assert_eq!(Measurement.ReservedOutputTokens, 64);
+    *Fixture.Backend.Render.lock().await = (
         200,
         json!({"token_ids":vec![1;192],"sampling_params":{"max_tokens":64}}),
     );
     assert!(
-        fixture
-            .driver
-            .measure(&fixture.context.inference(), &[], &[], 64)
+        Fixture
+            .Driver
+            .Measure(&Fixture.Context.Inference(), &[], &[], 64)
             .await
             .unwrap()
-            .fits
+            .Fits
     );
 }
 
 #[tokio::test]
-async fn disabledOrInvalidRendererNeverFallsBackToEstimate() {
-    let fixture = Fixture::new().await;
-    for (status, value) in [
+async fn DisabledOrInvalidRendererNeverFallsBackToEstimate() {
+    let Fixture = Fixture::New().await;
+    for (Status, Value) in [
         (403, json!({"error":{"message":"disabled"}})),
         (
             400,
@@ -287,119 +295,119 @@ async fn disabledOrInvalidRendererNeverFallsBackToEstimate() {
         ),
         (200, json!({"token_ids":[1],"sampling_params":{}})),
     ] {
-        *fixture.backend.render.lock().await = (status, value);
+        *Fixture.Backend.Render.lock().await = (Status, Value);
         assert!(
-            fixture
-                .driver
-                .measure(&fixture.context.inference(), &[], &[], 64)
+            Fixture
+                .Driver
+                .Measure(&Fixture.Context.Inference(), &[], &[], 64)
                 .await
                 .is_err()
         );
     }
     assert!(
-        fixture
-            .backend
-            .requests
+        Fixture
+            .Backend
+            .Requests
             .lock()
             .await
             .iter()
-            .all(|request| request["path"].as_str().unwrap().ends_with("/render"))
+            .all(|Request| Request["path"].as_str().unwrap().ends_with("/render"))
     );
 }
 
 #[tokio::test]
-async fn malformedTerminalOrForeignResponsesCannotPublishOrExecuteTools() {
-    let mut fixture = Fixture::new().await;
-    fixture.context.snapshot.binding.parameters = json!({"stream":true});
-    for raw in [
+async fn MalformedTerminalOrForeignResponsesCannotPublishOrExecuteTools() {
+    let mut Fixture = Fixture::New().await;
+    Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":true});
+    for Raw in [
         "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"},\"finish_reason\":null}]}\n\n",
         "data: [DONE]\n\n",
         "data: {\"choices\":[{\"index\":1,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
         "data: {\"error\":{\"message\":\"private body\"}}\n\n",
     ] {
-        *fixture.backend.chat.lock().await = (200, raw.into());
+        *Fixture.Backend.Chat.lock().await = (200, Raw.into());
         assert!(
-            fixture
-                .driver
-                .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+            Fixture
+                .Driver
+                .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
                 .await
                 .is_err()
         );
     }
-    fixture.context.snapshot.binding.parameters = json!({"stream":false});
-    for raw in [
-        response(
+    Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":false});
+    for Raw in [
+        Response(
             json!({"role":"assistant","content":[{"image":"x"}]}),
             "stop",
         ),
-        response(
+        Response(
             json!({"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"Read","arguments":"{"}}]}),
             "tool_calls",
         ),
-        response(json!({"role":"assistant","content":"x"}), "stop")
+        Response(json!({"role":"assistant","content":"x"}), "stop")
             .replace("opaque", "other-model"),
     ] {
-        *fixture.backend.chat.lock().await = (200, raw);
+        *Fixture.Backend.Chat.lock().await = (200, Raw);
         assert!(
-            fixture
-                .driver
-                .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+            Fixture
+                .Driver
+                .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
                 .await
                 .is_err()
         );
     }
-    assert!(fixture.artifacts.0.lock().await.is_empty());
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
 }
 
 #[tokio::test]
-async fn cancellationAndTimeoutLeaveNoNativeSuccess() {
-    let fixture = Fixture::new().await;
-    *fixture.backend.delay.lock().await = Duration::from_secs(3);
-    let cancel = fixture.context.control.cancel.clone();
+async fn CancellationAndTimeoutLeaveNoNativeSuccess() {
+    let Fixture = Fixture::New().await;
+    *Fixture.Backend.Delay.lock().await = Duration::from_secs(3);
+    let Cancel = Fixture.Context.Control.Cancel.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(50)).await;
-        cancel.cancel();
+        Cancel.cancel();
     });
     assert_eq!(
-        fixture
-            .driver
-            .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+        Fixture
+            .Driver
+            .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
             .await
             .unwrap_err()
-            .code,
-        "run.cancelled"
+            .Code,
+        "Run.Cancelled"
     );
-    assert!(fixture.artifacts.0.lock().await.is_empty());
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
     // A non-streaming generation answers only when it is complete: it outlasts
     // the one-second stream idle limit and settles once under the generation limit.
-    let fixture = Fixture::new().await;
-    *fixture.backend.delay.lock().await = Duration::from_millis(1500);
-    fixture
-        .driver
-        .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+    let Fixture = Fixture::New().await;
+    *Fixture.Backend.Delay.lock().await = Duration::from_millis(1500);
+    Fixture
+        .Driver
+        .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
         .await
         .unwrap();
-    assert_eq!(fixture.backend.requests.lock().await.len(), 1);
-    assert_eq!(fixture.artifacts.0.lock().await.len(), 1);
+    assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
+    assert_eq!(Fixture.Artifacts.0.lock().await.len(), 1);
     // A stream sends headers before output, so silence is an idle failure.
-    let mut fixture = Fixture::new().await;
-    fixture.context.snapshot.binding.parameters = json!({"stream":true});
-    *fixture.backend.delay.lock().await = Duration::from_secs(3);
+    let mut Fixture = Fixture::New().await;
+    Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":true});
+    *Fixture.Backend.Delay.lock().await = Duration::from_secs(3);
     assert_eq!(
-        fixture
-            .driver
-            .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+        Fixture
+            .Driver
+            .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
             .await
             .unwrap_err()
-            .code,
-        "model.idleTimeout"
+            .Code,
+        "Model.IdleTimeout"
     );
-    assert!(fixture.artifacts.0.lock().await.is_empty());
+    assert!(Fixture.Artifacts.0.lock().await.is_empty());
 }
 #[tokio::test]
-async fn onlyRefusalsThatStateNonExecutionAreRejectedBeforeExecution() {
+async fn OnlyRefusalsThatStateNonExecutionAreRejectedBeforeExecution() {
     use ArmillaryCore::Gateway::Health::FailureKind;
-    for (status, kind) in [
+    for (Status, Kind) in [
         (401, FailureKind::RejectedBeforeExecution),
         (404, FailureKind::RejectedBeforeExecution),
         (400, FailureKind::Unknown),
@@ -407,142 +415,142 @@ async fn onlyRefusalsThatStateNonExecutionAreRejectedBeforeExecution() {
         (500, FailureKind::Unknown),
         (503, FailureKind::Unknown),
     ] {
-        let fixture = Fixture::new().await;
-        *fixture.backend.chat.lock().await = (status, "{}".into());
-        let fault = fixture
-            .driver
-            .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+        let Fixture = Fixture::New().await;
+        *Fixture.Backend.Chat.lock().await = (Status, "{}".into());
+        let Fault = Fixture
+            .Driver
+            .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
             .await
             .unwrap_err();
-        assert_eq!(fault.code, "model.http");
-        assert_eq!(fault.inference.unwrap().kind, kind, "{status}");
-        assert_eq!(fixture.backend.requests.lock().await.len(), 1);
+        assert_eq!(Fault.Code, "Model.Http");
+        assert_eq!(Fault.Inference.unwrap().Kind, Kind, "{Status}");
+        assert_eq!(Fixture.Backend.Requests.lock().await.len(), 1);
     }
 }
 
 /// A forced call in the shape vLLM 0.32.0 sends: one `tool_calls` delta naming
 /// the function, argument fragments, then `finish_reason: "stop"`.
-fn forcedStream(calls: &[(&str, &str)], reason: &str) -> String {
-    let mut values = vec![
+fn ForcedStream(Calls: &[(&str, &str)], Reason: &str) -> String {
+    let mut Values = vec![
         json!({"model":"opaque","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}),
     ];
-    for (index, (name, arguments)) in calls.iter().enumerate() {
-        let (head, tail) = arguments.split_at(arguments.len() / 2);
-        values.push(json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":index,"id":format!("chatcmpl-tool-{index}"),"type":"function","function":{"name":name,"arguments":head}}]},"finish_reason":null}]}));
-        values.push(json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":index,"function":{"arguments":tail}}]},"finish_reason":null}]}));
+    for (Index, (Name, Arguments)) in Calls.iter().enumerate() {
+        let (Head, Tail) = Arguments.split_at(Arguments.len() / 2);
+        Values.push(json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":Index,"id":format!("chatcmpl-tool-{Index}"),"type":"function","function":{"name":Name,"arguments":Head}}]},"finish_reason":null}]}));
+        Values.push(json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":Index,"function":{"arguments":Tail}}]},"finish_reason":null}]}));
     }
-    values.push(
-        json!({"choices":[{"index":0,"delta":{},"finish_reason":reason,"stop_reason":248046}]}),
+    Values.push(
+        json!({"choices":[{"index":0,"delta":{},"finish_reason":Reason,"stop_reason":248046}]}),
     );
-    values.push(json!({"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":9}}));
-    values
+    Values.push(json!({"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":9}}));
+    Values
         .iter()
-        .map(|value| format!("data: {value}\n\n"))
+        .map(|Value| format!("data: {Value}\n\n"))
         .collect::<String>()
         + "data: [DONE]\n\n"
 }
 
-fn forcedResponse(calls: &[(&str, &str)], reason: &str) -> String {
-    let calls: Vec<_> = calls
+fn ForcedResponse(Calls: &[(&str, &str)], Reason: &str) -> String {
+    let Calls: Vec<_> = Calls
         .iter()
         .enumerate()
-        .map(|(index, (name, arguments))| json!({"id":format!("chatcmpl-tool-{index}"),"type":"function","function":{"name":name,"arguments":arguments}}))
+        .map(|(Index, (Name, Arguments))| json!({"id":format!("chatcmpl-tool-{Index}"),"type":"function","function":{"name":Name,"arguments":Arguments}}))
         .collect();
-    response(
-        json!({"role":"assistant","content":"","tool_calls":calls}),
-        reason,
+    Response(
+        json!({"role":"assistant","content":"","tool_calls":Calls}),
+        Reason,
     )
 }
 
 #[tokio::test]
-async fn forcedNamedCallCompletesWithStopAndKeepsTheNativeReason() {
-    let mut fixture = Fixture::new().await;
-    let calls = [("Read", "{\"path\":\"forced.txt\"}")];
-    for streaming in [false, true] {
-        fixture.context.snapshot.binding.parameters = json!({"stream":streaming,"tool_choice":{"type":"function","function":{"name":"Read"}}});
-        let raw = if streaming {
-            forcedStream(&calls, "stop")
+async fn ForcedNamedCallCompletesWithStopAndKeepsTheNativeReason() {
+    let mut Fixture = Fixture::New().await;
+    let Calls = [("Read", "{\"path\":\"forced.txt\"}")];
+    for Streaming in [false, true] {
+        Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":Streaming,"tool_choice":{"type":"function","function":{"name":"Read"}}});
+        let Raw = if Streaming {
+            ForcedStream(&Calls, "stop")
         } else {
-            forcedResponse(&calls, "stop")
+            ForcedResponse(&Calls, "stop")
         };
-        *fixture.backend.chat.lock().await = (200, raw.clone());
-        let out = fixture
-            .driver
-            .inferMeasured(
-                &fixture.context.inference(),
+        *Fixture.Backend.Chat.lock().await = (200, Raw.clone());
+        let Out = Fixture
+            .Driver
+            .InferMeasured(
+                &Fixture.Context.Inference(),
                 &[],
-                &[tool()],
+                &[Tool()],
                 64,
                 &Sink::default(),
             )
             .await
             .unwrap();
-        let call = out
-            .message
-            .blocks
+        let Call = Out
+            .Message
+            .Blocks
             .iter()
-            .find(|block| block.kind == "toolCall")
-            .and_then(|block| block.toolCall.as_ref())
+            .find(|Block| Block.Kind == "ToolCall")
+            .and_then(|Block| Block.ToolCall.as_ref())
             .expect("forced call executes");
-        assert_eq!(call.name, "Read");
-        assert_eq!(call.arguments, json!({"path":"forced.txt"}));
-        let payload = fixture
-            .driver
-            .responses
-            .replay(&fixture.context.inference(), &out.message, "vllm.chat")
+        assert_eq!(Call.Name, "Read");
+        assert_eq!(Call.Arguments, json!({"path":"forced.txt"}));
+        let Payload = Fixture
+            .Driver
+            .Responses
+            .Replay(&Fixture.Context.Inference(), &Out.Message, "vllm.chat")
             .await
             .unwrap()
             .unwrap();
-        if streaming {
+        if Streaming {
             assert!(
-                payload
-                    .events
+                Payload
+                    .Events
                     .iter()
-                    .any(|event| event.data.contains("\"finish_reason\":\"stop\""))
+                    .any(|Event| Event.Data.contains("\"finish_reason\":\"stop\""))
             );
         } else {
-            assert_eq!(payload.response.as_deref(), Some(raw.as_str()));
+            assert_eq!(Payload.Response.as_deref(), Some(Raw.as_str()));
         }
     }
 }
 
 #[tokio::test]
-async fn stopCompletesOnlyTheSingleForcedCall() {
-    let mut fixture = Fixture::new().await;
-    let forced = json!({"type":"function","function":{"name":"Read"}});
-    let read = ("Read", "{\"path\":\"a\"}");
-    for (choice, calls, reason) in [
-        (forced.clone(), vec![("Write", "{\"path\":\"a\"}")], "stop"),
-        (forced.clone(), vec![read, read], "stop"),
-        (forced.clone(), vec![read], "length"),
-        (json!("auto"), vec![read], "stop"),
-        (json!("required"), vec![read], "stop"),
+async fn StopCompletesOnlyTheSingleForcedCall() {
+    let mut Fixture = Fixture::New().await;
+    let Forced = json!({"type":"function","function":{"name":"Read"}});
+    let Read = ("Read", "{\"path\":\"a\"}");
+    for (Choice, Calls, Reason) in [
+        (Forced.clone(), vec![("Write", "{\"path\":\"a\"}")], "stop"),
+        (Forced.clone(), vec![Read, Read], "stop"),
+        (Forced.clone(), vec![Read], "length"),
+        (json!("auto"), vec![Read], "stop"),
+        (json!("required"), vec![Read], "stop"),
     ] {
-        for streaming in [false, true] {
-            fixture.context.snapshot.binding.parameters =
-                json!({"stream":streaming,"tool_choice":choice});
-            *fixture.backend.chat.lock().await = (
+        for Streaming in [false, true] {
+            Fixture.Context.Snapshot.Binding.Parameters =
+                json!({"stream":Streaming,"tool_choice":Choice});
+            *Fixture.Backend.Chat.lock().await = (
                 200,
-                if streaming {
-                    forcedStream(&calls, reason)
+                if Streaming {
+                    ForcedStream(&Calls, Reason)
                 } else {
-                    forcedResponse(&calls, reason)
+                    ForcedResponse(&Calls, Reason)
                 },
             );
-            let fault = fixture
-                .driver
-                .inferMeasured(
-                    &fixture.context.inference(),
+            let Fault = Fixture
+                .Driver
+                .InferMeasured(
+                    &Fixture.Context.Inference(),
                     &[],
-                    &[tool()],
+                    &[Tool()],
                     64,
                     &Sink::default(),
                 )
                 .await
                 .unwrap_err();
             assert_eq!(
-                fault.code, "model.nativeResponse",
-                "{choice} {calls:?} {reason} {streaming}"
+                Fault.Code, "Model.NativeResponse",
+                "{Choice} {Calls:?} {Reason} {Streaming}"
             );
         }
     }

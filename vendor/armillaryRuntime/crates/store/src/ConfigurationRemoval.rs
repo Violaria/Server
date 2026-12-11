@@ -3,154 +3,155 @@
 //! reads skip a name whose newest revision is deleted, and publishing the name
 //! again continues its revisions.
 use super::*;
-use ArmillaryCore::Gateway::{Kinds, targetReference};
+use ArmillaryCore::Gateway::{Kinds, TargetReference};
 use std::collections::BTreeSet;
 
 /// Kinds whose configurations can be deleted.
-const DELETABLE: &[&str] = &[
-    "recipeFamilies",
-    "recipes",
-    "bindings",
-    "capabilityBindings",
-    "instances",
-    Kinds::ROUTES,
-    Kinds::POLICIES,
+const Deletable: &[&str] = &[
+    "RecipeFamilies",
+    "Recipes",
+    "Bindings",
+    "CapabilityBindings",
+    "Instances",
+    "Prompts",
+    Kinds::Routes,
+    Kinds::Policies,
 ];
 
 /// SQL condition, over a `configs` row aliased `c`, that holds when the newest
 /// revision of its configuration is deleted.
-pub(super) const DELETED: &str =
+pub(super) const DeletedCondition: &str =
     "EXISTS(SELECT 1 FROM ConfigDeletions d WHERE d.Kind=c.Kind AND d.Id=c.Id
     AND d.Revision=(SELECT MAX(Revision) FROM Configs WHERE Kind=c.Kind AND Id=c.Id))";
 
-fn nowMs() -> Result<i64> {
+fn NowMs() -> Result<i64> {
     i64::try_from(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_err(database)?
+            .map_err(Database)?
             .as_millis(),
     )
-    .map_err(database)
+    .map_err(Database)
 }
 
 /// The newest stored revision of a configuration, whether or not it is deleted.
-async fn newest(tx: &mut SqliteConnection, kind: &str, id: &str) -> Result<Option<i64>> {
+async fn Newest(Tx: &mut SqliteConnection, Kind: &str, Id: &str) -> Result<Option<i64>> {
     sqlx::query_scalar("SELECT MAX(Revision) FROM Configs WHERE Kind=? AND Id=?")
-        .bind(kind)
-        .bind(id)
-        .fetch_one(&mut *tx)
+        .bind(Kind)
+        .bind(Id)
+        .fetch_one(&mut *Tx)
         .await
-        .map_err(database)
+        .map_err(Database)
 }
 
 /// Whether the newest revision of a configuration is deleted.
-pub(super) async fn deleted(tx: &mut SqliteConnection, kind: &str, id: &str) -> Result<bool> {
+pub(super) async fn Deleted(Tx: &mut SqliteConnection, Kind: &str, Id: &str) -> Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM ConfigDeletions WHERE Kind=? AND Id=?
             AND Revision=(SELECT MAX(Revision) FROM Configs WHERE Kind=? AND Id=?))",
     )
-    .bind(kind)
-    .bind(id)
-    .bind(kind)
-    .bind(id)
-    .fetch_one(&mut *tx)
+    .bind(Kind)
+    .bind(Id)
+    .bind(Kind)
+    .bind(Id)
+    .fetch_one(&mut *Tx)
     .await
-    .map_err(database)
+    .map_err(Database)
 }
 
-async fn record(
-    tx: &mut SqliteConnection,
-    removed: &DeletedConfig,
-    actor: Option<&str>,
-    at: i64,
+async fn Record(
+    Tx: &mut SqliteConnection,
+    Removed: &DeletedConfig,
+    Actor: Option<&str>,
+    At: i64,
 ) -> Result<()> {
     sqlx::query(
         "INSERT INTO ConfigDeletions(Kind,Id,Revision,DeletedAtUnixMs,Actor) VALUES(?,?,?,?,?)",
     )
-    .bind(&removed.kind)
-    .bind(&removed.id)
-    .bind(i64::try_from(removed.revision).map_err(database)?)
-    .bind(at)
-    .bind(actor)
-    .execute(&mut *tx)
+    .bind(&Removed.Kind)
+    .bind(&Removed.Id)
+    .bind(i64::try_from(Removed.Revision).map_err(Database)?)
+    .bind(At)
+    .bind(Actor)
+    .execute(&mut *Tx)
     .await
-    .map_err(database)?;
+    .map_err(Database)?;
     Ok(())
 }
 
-fn inUse(references: Vec<(String, String)>) -> Fault {
-    Fault::new("config.inUse", "Other configurations still name it").param(
-        "references",
-        references
+fn InUse(References: Vec<(String, String)>) -> Fault {
+    Fault::New("Config.InUse", "Other configurations still name it").Param(
+        "References",
+        References
             .into_iter()
-            .map(|(kind, id)| json!({"kind": kind, "id": id}))
+            .map(|(Kind, Id)| json!({"Kind": Kind, "Id": Id}))
             .collect::<Vec<_>>(),
     )
 }
 
 /// The ways grants and trigger definitions may spell the recipes `names`: a
 /// family root is also reachable as `Family@root`.
-fn spellings(names: &BTreeSet<String>) -> BTreeSet<String> {
-    names
+fn Spellings(Names: &BTreeSet<String>) -> BTreeSet<String> {
+    Names
         .iter()
-        .flat_map(|name| {
-            let root = (!name.contains('@')).then(|| format!("{name}@root"));
-            std::iter::once(name.clone()).chain(root)
+        .flat_map(|Name| {
+            let Root = (!Name.contains('@')).then(|| format!("{Name}@root"));
+            std::iter::once(Name.clone()).chain(Root)
         })
         .collect()
 }
 
 /// Refuses while a current trigger definition names one of the recipes.
-async fn checkTriggers(tx: &mut SqliteConnection, names: &BTreeSet<String>) -> Result<()> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
+async fn CheckTriggers(Tx: &mut SqliteConnection, Names: &BTreeSet<String>) -> Result<()> {
+    let Rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT d.TriggerId,d.Body FROM Triggers t
             JOIN TriggerDefinitions d ON d.TriggerId=t.Id AND d.Revision=t.Revision
-            WHERE t.State!='deleted' ORDER BY d.TriggerId",
+            WHERE t.State!='Deleted' ORDER BY d.TriggerId",
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut *Tx)
     .await
-    .map_err(database)?;
-    let names = spellings(names);
-    let mut references = Vec::new();
-    for (trigger, body) in rows {
-        let body: Value = decode(&body)?;
-        if body["recipe"]["id"]
+    .map_err(Database)?;
+    let Names = Spellings(Names);
+    let mut References = Vec::new();
+    for (Trigger, Body) in Rows {
+        let Body: Value = Decode(&Body)?;
+        if Body["Recipe"]["Id"]
             .as_str()
-            .is_some_and(|recipe| names.contains(recipe))
+            .is_some_and(|Recipe| Names.contains(Recipe))
         {
-            references.push(("triggers".to_owned(), trigger));
+            References.push(("Triggers".to_owned(), Trigger));
         }
     }
-    if references.is_empty() {
+    if References.is_empty() {
         Ok(())
     } else {
-        Err(inUse(references))
+        Err(InUse(References))
     }
 }
 
 /// Recipe grants of principals and keys no longer list deleted recipes.
-async fn dropGrants(tx: &mut SqliteConnection, names: &BTreeSet<String>) -> Result<()> {
-    let names = spellings(names);
-    for (table, column) in [("principals", "id"), ("principalKeys", "keyId")] {
-        let rows: Vec<(String, String)> =
-            sqlx::query_as(&format!("SELECT {column},Access FROM {table}"))
-                .fetch_all(&mut *tx)
+async fn DropGrants(Tx: &mut SqliteConnection, Names: &BTreeSet<String>) -> Result<()> {
+    let Names = Spellings(Names);
+    for (Table, Column) in [("Principals", "Id"), ("PrincipalKeys", "KeyId")] {
+        let Rows: Vec<(String, String)> =
+            sqlx::query_as(&format!("SELECT {Column},Access FROM {Table}"))
+                .fetch_all(&mut *Tx)
                 .await
-                .map_err(database)?;
-        for (key, access) in rows {
-            let mut access: Value = decode(&access)?;
-            let Some(ids) = access["grants"]["recipes"]["ids"].as_array_mut() else {
+                .map_err(Database)?;
+        for (Key, Access) in Rows {
+            let mut Access: Value = Decode(&Access)?;
+            let Some(Ids) = Access["Grants"]["Recipes"]["Ids"].as_array_mut() else {
                 continue;
             };
-            let before = ids.len();
-            ids.retain(|id| id.as_str().is_none_or(|id| !names.contains(id)));
-            if ids.len() != before {
-                sqlx::query(&format!("UPDATE {table} SET Access=? WHERE {column}=?"))
-                    .bind(encode(&access)?)
-                    .bind(key)
-                    .execute(&mut *tx)
+            let Before = Ids.len();
+            Ids.retain(|Id| Id.as_str().is_none_or(|Id| !Names.contains(Id)));
+            if Ids.len() != Before {
+                sqlx::query(&format!("UPDATE {Table} SET Access=? WHERE {Column}=?"))
+                    .bind(Encode(&Access)?)
+                    .bind(Key)
+                    .execute(&mut *Tx)
                     .await
-                    .map_err(database)?;
+                    .map_err(Database)?;
             }
         }
     }
@@ -159,320 +160,320 @@ async fn dropGrants(tx: &mut SqliteConnection, names: &BTreeSet<String>) -> Resu
 
 /// Records the deletion of recipes that are not deleted yet, after checking
 /// that no current trigger names them, and removes them from grants.
-pub(super) async fn retireRecipes(
-    tx: &mut SqliteConnection,
-    names: &BTreeSet<String>,
-    actor: Option<&str>,
-    at: Option<i64>,
+pub(super) async fn RetireRecipes(
+    Tx: &mut SqliteConnection,
+    Names: &BTreeSet<String>,
+    Actor: Option<&str>,
+    At: Option<i64>,
 ) -> Result<Vec<DeletedConfig>> {
-    let mut removed = Vec::new();
-    for name in names {
-        if let Some(revision) = newest(tx, "recipes", name).await?
-            && !deleted(tx, "recipes", name).await?
+    let mut Removed = Vec::new();
+    for Name in Names {
+        if let Some(Revision) = Newest(Tx, "Recipes", Name).await?
+            && !Deleted(Tx, "Recipes", Name).await?
         {
-            removed.push(DeletedConfig {
-                kind: "recipes".into(),
-                id: name.clone(),
-                revision: u64::try_from(revision).map_err(database)?,
+            Removed.push(DeletedConfig {
+                Kind: "Recipes".into(),
+                Id: Name.clone(),
+                Revision: u64::try_from(Revision).map_err(Database)?,
             });
         }
     }
-    if removed.is_empty() {
-        return Ok(removed);
+    if Removed.is_empty() {
+        return Ok(Removed);
     }
-    let retired = removed.iter().map(|item| item.id.clone()).collect();
-    checkTriggers(tx, &retired).await?;
-    let at = match at {
-        Some(at) => at,
-        None => nowMs()?,
+    let Retired = Removed.iter().map(|Item| Item.Id.clone()).collect();
+    CheckTriggers(Tx, &Retired).await?;
+    let At = match At {
+        Some(At) => At,
+        None => NowMs()?,
     };
-    for item in &removed {
-        record(tx, item, actor, at).await?;
+    for Item in &Removed {
+        Record(Tx, Item, Actor, At).await?;
     }
-    dropGrants(tx, &retired).await?;
-    Ok(removed)
+    DropGrants(Tx, &Retired).await?;
+    Ok(Removed)
 }
 
 /// Refuses while the newest revision of a configuration, or a current gateway
 /// Route, names configuration `id` of `kind`.
-async fn checkReferences(tx: &mut SqliteConnection, kind: &str, id: &str) -> Result<()> {
-    let mut references = Vec::new();
-    for referring in ArmillaryCore::Configuration::referringKinds(kind) {
+async fn CheckReferences(Tx: &mut SqliteConnection, Kind: &str, Id: &str) -> Result<()> {
+    let mut References = Vec::new();
+    for Referring in ArmillaryCore::Configuration::ReferringKinds(Kind) {
         // Members of a family that no longer list them are not current.
-        let query = format!(
-            "SELECT c.Id,c.Body FROM Configs c LEFT JOIN RecipeMembers m ON c.Kind='recipes' AND m.Id=c.Id
-                WHERE c.Kind=? AND COALESCE(m.Active,1)=1 AND NOT {DELETED}
+        let Query = format!(
+            "SELECT c.Id,c.Body FROM Configs c LEFT JOIN RecipeMembers m ON c.Kind='Recipes' AND m.Id=c.Id
+                WHERE c.Kind=? AND COALESCE(m.Active,1)=1 AND NOT {DeletedCondition}
                     AND c.Revision=(SELECT MAX(Revision) FROM Configs WHERE Kind=c.Kind AND Id=c.Id)
                 ORDER BY c.Id"
         );
-        let rows: Vec<(String, String)> = sqlx::query_as(&query)
-            .bind(referring)
-            .fetch_all(&mut *tx)
+        let Rows: Vec<(String, String)> = sqlx::query_as(&Query)
+            .bind(Referring)
+            .fetch_all(&mut *Tx)
             .await
-            .map_err(database)?;
-        for (other, body) in rows {
-            if referring == kind && other == id {
+            .map_err(Database)?;
+        for (Other, Body) in Rows {
+            if Referring == Kind && Other == Id {
                 continue;
             }
-            if ArmillaryCore::Configuration::names(referring, &decode(&body)?, kind, id) {
-                references.push((referring.to_owned(), other));
+            if ArmillaryCore::Configuration::Names(Referring, &Decode(&Body)?, Kind, Id) {
+                References.push((Referring.to_owned(), Other));
             }
         }
     }
-    let routes: Vec<(String, String)> = sqlx::query_as(
+    let Routes: Vec<(String, String)> = sqlx::query_as(
         "SELECT h.Id,v.Body FROM GatewayConfigHeads h JOIN GatewayConfigVersions v USING(Kind,Id,Revision)
             WHERE h.Kind=? ORDER BY h.Id",
     )
-    .bind(Kinds::ROUTES)
-    .fetch_all(&mut *tx)
+    .bind(Kinds::Routes)
+    .fetch_all(&mut *Tx)
     .await
-    .map_err(database)?;
-    for (route, body) in routes {
-        let GatewayConfiguration::Routes(entry) = decode(&body)? else {
+    .map_err(Database)?;
+    for (Route, Body) in Routes {
+        let GatewayConfiguration::Routes(Entry) = Decode(&Body)? else {
             continue;
         };
         // A route names its policy and its candidates.
-        if (kind == Kinds::POLICIES && entry.value.policy.id == id)
-            || entry.value.candidates.iter().any(|candidate| {
-                let (named, reference) = targetReference(&candidate.target);
-                named == kind && reference.id == id
+        if (Kind == Kinds::Policies && Entry.Value.Policy.Id == Id)
+            || Entry.Value.Candidates.iter().any(|Candidate| {
+                let (Named, Reference) = TargetReference(&Candidate.Target);
+                Named == Kind && Reference.Id == Id
             })
         {
-            references.push((Kinds::ROUTES.to_owned(), route));
+            References.push((Kinds::Routes.to_owned(), Route));
         }
     }
-    if references.is_empty() {
+    if References.is_empty() {
         Ok(())
     } else {
-        Err(inUse(references))
+        Err(InUse(References))
     }
 }
 
 /// Withdraws the current instance policy and prices of a deleted instance from
 /// the gateway configuration; their revisions stay readable.
-async fn retireGatewayConfigs(
-    tx: &mut SqliteConnection,
-    instance: &str,
-    actor: Option<&str>,
-    at: i64,
+async fn RetireGatewayConfigs(
+    Tx: &mut SqliteConnection,
+    Instance: &str,
+    Actor: Option<&str>,
+    At: i64,
 ) -> Result<Vec<DeletedConfig>> {
-    let rows: Vec<(String, String, i64, String)> = sqlx::query_as(
+    let Rows: Vec<(String, String, i64, String)> = sqlx::query_as(
         "SELECT h.Kind,h.Id,h.Revision,v.Body FROM GatewayConfigHeads h
             JOIN GatewayConfigVersions v USING(Kind,Id,Revision)
             WHERE h.Kind IN (?,?) ORDER BY h.Kind,h.Id",
     )
-    .bind(Kinds::INSTANCE_POLICIES)
-    .bind(Kinds::PRICES)
-    .fetch_all(&mut *tx)
+    .bind(Kinds::InstancePolicies)
+    .bind(Kinds::Prices)
+    .fetch_all(&mut *Tx)
     .await
-    .map_err(database)?;
-    let mut removed = Vec::new();
-    for (kind, id, revision, body) in rows {
-        let owner = match decode(&body)? {
-            GatewayConfiguration::InstancePolicies(entry) => entry.value.instance.id,
-            GatewayConfiguration::Prices(entry) => entry.value.instance.id,
+    .map_err(Database)?;
+    let mut Removed = Vec::new();
+    for (Kind, Id, Revision, Body) in Rows {
+        let Owner = match Decode(&Body)? {
+            GatewayConfiguration::InstancePolicies(Entry) => Entry.Value.Instance.Id,
+            GatewayConfiguration::Prices(Entry) => Entry.Value.Instance.Id,
             _ => continue,
         };
-        if owner != instance {
+        if Owner != Instance {
             continue;
         }
         sqlx::query("DELETE FROM GatewayConfigHeads WHERE Kind=? AND Id=?")
-            .bind(&kind)
-            .bind(&id)
-            .execute(&mut *tx)
+            .bind(&Kind)
+            .bind(&Id)
+            .execute(&mut *Tx)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
         // The policy's hold on its instance revision ends with it, so the
         // name can serve a re-created instance.
-        if kind == Kinds::INSTANCE_POLICIES {
+        if Kind == Kinds::InstancePolicies {
             sqlx::query("DELETE FROM GatewayInstances WHERE ConfigId=?")
-                .bind(&id)
-                .execute(&mut *tx)
+                .bind(&Id)
+                .execute(&mut *Tx)
                 .await
-                .map_err(database)?;
+                .map_err(Database)?;
         }
-        let item = DeletedConfig {
-            kind,
-            id,
-            revision: u64::try_from(revision).map_err(database)?,
+        let Item = DeletedConfig {
+            Kind,
+            Id,
+            Revision: u64::try_from(Revision).map_err(Database)?,
         };
-        record(tx, &item, actor, at).await?;
-        removed.push(item);
+        Record(Tx, &Item, Actor, At).await?;
+        Removed.push(Item);
     }
-    Ok(removed)
+    Ok(Removed)
 }
 
 /// The revision a gateway configuration had when it was withdrawn, if its
 /// head was removed by a deletion.
-pub(super) async fn retiredGatewayRevision(
-    tx: &mut SqliteConnection,
-    kind: &str,
-    id: &str,
+pub(super) async fn RetiredGatewayRevision(
+    Tx: &mut SqliteConnection,
+    Kind: &str,
+    Id: &str,
 ) -> Result<Option<i64>> {
     sqlx::query_scalar("SELECT MAX(Revision) FROM ConfigDeletions WHERE Kind=? AND Id=?")
-        .bind(kind)
-        .bind(id)
-        .fetch_one(&mut *tx)
+        .bind(Kind)
+        .bind(Id)
+        .fetch_one(&mut *Tx)
         .await
-        .map_err(database)
+        .map_err(Database)
 }
 
 /// Withdraws gateway route or policy `id` at revision `expected`: its head
 /// and a route's names go, its revisions stay readable.
-async fn deleteGatewayHead(
-    tx: &mut SqliteConnection,
-    kind: &str,
-    id: &str,
-    expected: u64,
-    actor: Option<&str>,
-    at: i64,
+async fn DeleteGatewayHead(
+    Tx: &mut SqliteConnection,
+    Kind: &str,
+    Id: &str,
+    Expected: u64,
+    Actor: Option<&str>,
+    At: i64,
 ) -> Result<DeletedConfig> {
-    let current: Option<i64> =
+    let Current: Option<i64> =
         sqlx::query_scalar("SELECT Revision FROM GatewayConfigHeads WHERE Kind=? AND Id=?")
-            .bind(kind)
-            .bind(id)
-            .fetch_optional(&mut *tx)
+            .bind(Kind)
+            .bind(Id)
+            .fetch_optional(&mut *Tx)
             .await
-            .map_err(database)?;
-    let Some(current) = current else {
-        return Err(Fault::new("config.missing", "Configuration does not exist")
-            .param("kind", kind)
-            .param("id", id));
+            .map_err(Database)?;
+    let Some(Current) = Current else {
+        return Err(Fault::New("Config.Missing", "Configuration does not exist")
+            .Param("Kind", Kind)
+            .Param("Id", Id));
     };
-    let current = u64::try_from(current).map_err(database)?;
-    if current != expected {
+    let Current = u64::try_from(Current).map_err(Database)?;
+    if Current != Expected {
         return Err(
-            Fault::new("config.revisionConflict", "Configuration has changed")
-                .param("currentRevision", current),
+            Fault::New("Config.RevisionConflict", "Configuration has changed")
+                .Param("CurrentRevision", Current),
         );
     }
-    checkReferences(tx, kind, id).await?;
+    CheckReferences(Tx, Kind, Id).await?;
     sqlx::query("DELETE FROM GatewayConfigHeads WHERE Kind=? AND Id=?")
-        .bind(kind)
-        .bind(id)
-        .execute(&mut *tx)
+        .bind(Kind)
+        .bind(Id)
+        .execute(&mut *Tx)
         .await
-        .map_err(database)?;
-    if kind == Kinds::ROUTES {
+        .map_err(Database)?;
+    if Kind == Kinds::Routes {
         sqlx::query("DELETE FROM GatewayRouteNames WHERE RouteId=?")
-            .bind(id)
-            .execute(&mut *tx)
+            .bind(Id)
+            .execute(&mut *Tx)
             .await
-            .map_err(database)?;
+            .map_err(Database)?;
     }
-    let removed = DeletedConfig {
-        kind: kind.into(),
-        id: id.into(),
-        revision: current,
+    let Removed = DeletedConfig {
+        Kind: Kind.into(),
+        Id: Id.into(),
+        Revision: Current,
     };
-    record(tx, &removed, actor, at).await?;
-    Ok(removed)
+    Record(Tx, &Removed, Actor, At).await?;
+    Ok(Removed)
 }
 
 impl Store {
     /// Deletes configuration `id` of `kind` at its current revision. A recipe
     /// family takes its member recipes with it, an instance its instance
     /// policy and prices.
-    pub async fn deleteConfig(
+    pub async fn DeleteConfig(
         &self,
-        kind: &str,
-        id: &str,
-        expected: u64,
-        actor: Option<&str>,
+        Kind: &str,
+        Id: &str,
+        Expected: u64,
+        Actor: Option<&str>,
     ) -> Result<ConfigDeletion> {
-        if !DELETABLE.contains(&kind) {
-            return Err(Fault::new(
-                "config.kind",
+        if !Deletable.contains(&Kind) {
+            return Err(Fault::New(
+                "Config.Kind",
                 "Configurations of this kind cannot be deleted",
             )
-            .param("kind", kind));
+            .Param("Kind", Kind));
         }
-        let at = nowMs()?;
-        let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let tx: &mut SqliteConnection = &mut transaction;
-        if kind == Kinds::ROUTES || kind == Kinds::POLICIES {
-            let removed = deleteGatewayHead(tx, kind, id, expected, actor, at).await?;
-            transaction.commit().await.map_err(database)?;
+        let At = NowMs()?;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Tx: &mut SqliteConnection = &mut Transaction;
+        if Kind == Kinds::Routes || Kind == Kinds::Policies {
+            let Removed = DeleteGatewayHead(Tx, Kind, Id, Expected, Actor, At).await?;
+            Transaction.Commit().await.map_err(Database)?;
             return Ok(ConfigDeletion {
-                kind: kind.into(),
-                id: id.into(),
-                revision: removed.revision,
-                deleted: vec![removed],
+                Kind: Kind.into(),
+                Id: Id.into(),
+                Revision: Removed.Revision,
+                Deleted: vec![Removed],
             });
         }
-        let current = match newest(tx, kind, id).await? {
-            Some(revision) if !deleted(tx, kind, id).await? => {
-                u64::try_from(revision).map_err(database)?
+        let Current = match Newest(Tx, Kind, Id).await? {
+            Some(Revision) if !Deleted(Tx, Kind, Id).await? => {
+                u64::try_from(Revision).map_err(Database)?
             }
             _ => {
-                return Err(Fault::new("config.missing", "Configuration does not exist")
-                    .param("kind", kind)
-                    .param("id", id));
+                return Err(Fault::New("Config.Missing", "Configuration does not exist")
+                    .Param("Kind", Kind)
+                    .Param("Id", Id));
             }
         };
-        if current != expected {
+        if Current != Expected {
             return Err(
-                Fault::new("config.revisionConflict", "Configuration has changed")
-                    .param("currentRevision", current),
+                Fault::New("Config.RevisionConflict", "Configuration has changed")
+                    .Param("CurrentRevision", Current),
             );
         }
-        let main = DeletedConfig {
-            kind: kind.into(),
-            id: id.into(),
-            revision: current,
+        let Main = DeletedConfig {
+            Kind: Kind.into(),
+            Id: Id.into(),
+            Revision: Current,
         };
-        let mut removed = Vec::new();
-        match kind {
-            "recipes" => {
-                let family: Option<String> =
+        let mut Removed = Vec::new();
+        match Kind {
+            "Recipes" => {
+                let Family: Option<String> =
                     sqlx::query_scalar("SELECT Family FROM RecipeMembers WHERE Id=?")
-                        .bind(id)
-                        .fetch_optional(&mut *tx)
+                        .bind(Id)
+                        .fetch_optional(&mut *Tx)
                         .await
-                        .map_err(database)?;
-                if let Some(family) = family {
-                    return Err(Fault::new(
-                        "config.invalid",
+                        .map_err(Database)?;
+                if let Some(Family) = Family {
+                    return Err(Fault::New(
+                        "Config.Invalid",
                         "Delete or edit the owning recipe family",
                     )
-                    .param("family", family));
+                    .Param("Family", Family));
                 }
-                removed =
-                    retireRecipes(tx, &BTreeSet::from([id.to_owned()]), actor, Some(at)).await?;
+                Removed =
+                    RetireRecipes(Tx, &BTreeSet::from([Id.to_owned()]), Actor, Some(At)).await?;
             }
-            "recipeFamilies" => {
-                let members: BTreeSet<String> =
+            "RecipeFamilies" => {
+                let Members: BTreeSet<String> =
                     sqlx::query_scalar("SELECT Id FROM RecipeMembers WHERE Family=? AND Active=1")
-                        .bind(id)
-                        .fetch_all(&mut *tx)
+                        .bind(Id)
+                        .fetch_all(&mut *Tx)
                         .await
-                        .map_err(database)?
+                        .map_err(Database)?
                         .into_iter()
                         .collect();
-                record(tx, &main, actor, at).await?;
-                removed.push(main);
-                removed.extend(retireRecipes(tx, &members, actor, Some(at)).await?);
+                Record(Tx, &Main, Actor, At).await?;
+                Removed.push(Main);
+                Removed.extend(RetireRecipes(Tx, &Members, Actor, Some(At)).await?);
                 sqlx::query("UPDATE RecipeMembers SET Active=0 WHERE Family=?")
-                    .bind(id)
-                    .execute(&mut *tx)
+                    .bind(Id)
+                    .execute(&mut *Tx)
                     .await
-                    .map_err(database)?;
+                    .map_err(Database)?;
             }
             _ => {
-                checkReferences(tx, kind, id).await?;
-                record(tx, &main, actor, at).await?;
-                removed.push(main);
-                if kind == "instances" {
-                    removed.extend(retireGatewayConfigs(tx, id, actor, at).await?);
+                CheckReferences(Tx, Kind, Id).await?;
+                Record(Tx, &Main, Actor, At).await?;
+                Removed.push(Main);
+                if Kind == "Instances" {
+                    Removed.extend(RetireGatewayConfigs(Tx, Id, Actor, At).await?);
                 }
             }
         }
-        transaction.commit().await.map_err(database)?;
+        Transaction.Commit().await.map_err(Database)?;
         Ok(ConfigDeletion {
-            kind: kind.into(),
-            id: id.into(),
-            revision: current,
-            deleted: removed,
+            Kind: Kind.into(),
+            Id: Id.into(),
+            Revision: Current,
+            Deleted: Removed,
         })
     }
 }

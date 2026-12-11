@@ -1,9 +1,10 @@
 //! What the workspace tool host declares for each tool it owns.
-use ArmillaryCore::{ToolAttributeRules, ToolHost, digest};
+use ArmillaryCore::{Digest, ToolAttributeRules, ToolHost};
 use ArmillaryProtocol::{SideEffect, ToolApprovalKind, ToolAttributes, ToolScope};
 use ArmillaryTools::{
-    Executable, ExecutionConfig, Tools, WorkerConfig, Workers,
+    Executable, ExecutionConfig,
     Mcp::{Mcp, McpBinding, McpConfig, McpTransport},
+    Tools, WorkerConfig, Workers,
 };
 use serde_json::json;
 use std::{
@@ -12,88 +13,88 @@ use std::{
     sync::Arc,
 };
 
-fn executable(path: &str) -> Executable {
-    let path = PathBuf::from(path).canonicalize().unwrap();
+fn Executable(Path: &str) -> Executable {
+    let Path = PathBuf::from(Path).canonicalize().unwrap();
     Executable {
-        sha256: digest(&std::fs::read(&path).unwrap()),
-        path,
+        Sha256: Digest(&std::fs::read(&Path).unwrap()),
+        Path,
     }
 }
-fn worker(id: &str, effect: SideEffect) -> WorkerConfig {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+fn Worker(Id: &str, Effect: SideEffect) -> WorkerConfig {
+    let Root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../workers/vector-fixture")
         .canonicalize()
         .unwrap();
-    let mut capability: ArmillaryProtocol::CapabilityDefinition =
-        serde_json::from_slice(&std::fs::read(root.join("capability.json")).unwrap()).unwrap();
-    capability.id = id.into();
-    capability.sideEffect = effect;
+    let mut Capability: ArmillaryProtocol::CapabilityDefinition =
+        serde_json::from_slice(&std::fs::read(Root.join("capability.json")).unwrap()).unwrap();
+    Capability.Id = Id.into();
+    Capability.SideEffect = Effect;
     WorkerConfig {
-        id: id.into(),
-        program: executable("/usr/bin/python3").path,
-        arguments: vec!["-u".into(), "worker.py".into()],
-        timeoutSeconds: 2,
-        description: id.into(),
-        capability,
-        artifactMediaType: None,
-        isolation: ArmillaryTools::WorkerIsolation::Process {},
-        files: ["worker.py", "capability.json"]
+        Id: Id.into(),
+        Program: Executable("/usr/bin/python3").Path,
+        Arguments: vec!["-u".into(), "worker.py".into()],
+        TimeoutSeconds: 2,
+        Description: Id.into(),
+        Capability,
+        ArtifactMediaType: None,
+        Isolation: ArmillaryTools::WorkerIsolation::Process {},
+        Files: ["worker.py", "capability.json"]
             .into_iter()
-            .map(|file| {
+            .map(|File| {
                 (
-                    file.to_string(),
-                    digest(&std::fs::read(root.join(file)).unwrap()),
+                    File.to_string(),
+                    Digest(&std::fs::read(Root.join(File)).unwrap()),
                 )
             })
             .collect(),
-        directory: root,
+        Directory: Root,
     }
 }
-fn mcp(root: &Path) -> Mcp {
-    let code = include_bytes!("fixtures/mcp.py");
-    std::fs::write(root.join("mcp.py"), code).unwrap();
-    let binding = |name: &str, sideEffect| McpBinding {
-        name: name.into(),
-        description: "Operator-owned echo".into(),
-        descriptor: json!({"name":"echo","description":"remote","inputSchema":{"type":"object","properties":{"message":{"type":"string"}},"required":["message"],"additionalProperties":false},"outputSchema":{"type":"object"}}),
-        sideEffect,
+fn Mcp(Root: &Path) -> Mcp {
+    let Code = include_bytes!("fixtures/mcp.py");
+    std::fs::write(Root.join("mcp.py"), Code).unwrap();
+    let Binding = |Name: &str, SideEffect| McpBinding {
+        Name: Name.into(),
+        Description: "Operator-owned echo".into(),
+        Descriptor: json!({"Name":"echo","Description":"remote","InputSchema":{"type":"object","properties":{"Message":{"type":"string"}},"required":["Message"],"additionalProperties":false},"OutputSchema":{"type":"object"}}),
+        SideEffect,
     };
-    Mcp::new(
+    Mcp::New(
         vec![McpConfig {
-            id: "local".into(),
-            protocolVersion: "2025-11-25".into(),
-            transport: McpTransport::Stdio {
-                program: executable("/usr/bin/python3"),
-                directory: root.to_owned(),
-                arguments: vec!["-u".into(), "mcp.py".into(), "normal".into()],
-                files: BTreeMap::from([("mcp.py".into(), digest(code))]),
-                environment: BTreeMap::new(),
-                secretEnvironment: BTreeMap::new(),
+            Id: "local".into(),
+            ProtocolVersion: "2025-11-25".into(),
+            Transport: McpTransport::Stdio {
+                Program: Executable("/usr/bin/python3"),
+                Directory: Root.to_owned(),
+                Arguments: vec!["-u".into(), "mcp.py".into(), "normal".into()],
+                Files: BTreeMap::from([("mcp.py".into(), Digest(Code))]),
+                Environment: BTreeMap::new(),
+                SecretEnvironment: BTreeMap::new(),
             },
-            workspaces: vec!["a".into()],
-            timeoutSeconds: 1,
-            maxConnections: 1,
-            resources: false,
-            tools: vec![
-                binding("local.read", SideEffect::None),
-                binding("local.write", SideEffect::Reconcile),
+            Workspaces: vec!["a".into()],
+            TimeoutSeconds: 1,
+            MaxConnections: 1,
+            Resources: false,
+            Tools: vec![
+                Binding("Local.Read", SideEffect::None),
+                Binding("Local.Write", SideEffect::Reconcile),
             ],
         }],
         BTreeMap::new(),
     )
     .unwrap()
 }
-fn tools(root: &Path) -> Tools {
-    let descriptions = ["InspectFile", "Write", "Edit", "Glob", "Grep"]
+fn Tools(Root: &Path) -> Tools {
+    let Descriptions = ["InspectFile", "Write", "Edit", "Glob", "Grep"]
         .into_iter()
-        .map(|name| (name.to_string(), format!("{name} description")))
+        .map(|Name| (Name.to_string(), format!("{Name} description")))
         .collect();
-    Tools::new(
+    Tools::New(
         BTreeMap::new(),
-        Workers::new(
+        Workers::New(
             vec![
-                worker("laboratory.read", SideEffect::None),
-                worker("laboratory.write", SideEffect::Idempotent),
+                Worker("Laboratory.Read", SideEffect::None),
+                Worker("Laboratory.Write", SideEffect::Idempotent),
             ],
             None,
         )
@@ -101,88 +102,88 @@ fn tools(root: &Path) -> Tools {
         "Read text".into(),
     )
     .unwrap()
-    .withFileTools(descriptions)
+    .WithFileTools(Descriptions)
     .unwrap()
-    .withExecution(Some(ExecutionConfig {
-        driver: "bubblewrap".into(),
-        launcher: executable("/usr/bin/bwrap"),
-        programs: BTreeMap::from([("bash".into(), executable("/usr/bin/bash"))]),
-        description: "Execute approved commands".into(),
-        timeoutSeconds: 3,
-        outputLimitBytes: 4096,
+    .WithExecution(Some(ExecutionConfig {
+        Driver: "Bubblewrap".into(),
+        Launcher: Executable("/usr/bin/bwrap"),
+        Programs: BTreeMap::from([("bash".into(), Executable("/usr/bin/bash"))]),
+        Description: "Execute approved commands".into(),
+        TimeoutSeconds: 3,
+        OutputLimitBytes: 4096,
     }))
     .unwrap()
-    .withMcp(Arc::new(mcp(root)))
+    .WithMcp(Arc::new(Mcp(Root)))
     .unwrap()
 }
-fn declared(key: &str, approval: ToolApprovalKind) -> ToolAttributes {
-    ArmillaryCore::ToolAttributePolicy::declared(key, approval, ToolScope::Both)
+fn Declared(Key: &str, Approval: ToolApprovalKind) -> ToolAttributes {
+    ArmillaryCore::ToolAttributePolicy::Declared(Key, Approval, ToolScope::Both)
 }
 /// A worker tool declared `process`: plain worker attributes that say so.
-fn processWorker(approval: ToolApprovalKind) -> ToolAttributes {
+fn ProcessWorker(Approval: ToolApprovalKind) -> ToolAttributes {
     ToolAttributes {
-        isolation: Some(ArmillaryProtocol::ToolIsolation::Process),
-        ..declared("worker", approval)
+        Isolation: Some(ArmillaryProtocol::ToolIsolation::Process),
+        ..Declared("worker", Approval)
     }
 }
-fn attributes(tools: &Tools, name: &str) -> ToolAttributes {
-    tools
-        .describe()
+fn Attributes(Tools: &Tools, Name: &str) -> ToolAttributes {
+    Tools
+        .Describe()
         .into_iter()
-        .find(|spec| spec.name == name)
+        .find(|Spec| Spec.Name == Name)
         .expect("Configured tool is described")
-        .attributes
+        .Attributes
 }
 #[test]
-fn everyBuiltInToolDeclaresItsAttributes() {
-    let root = tempfile::tempdir().unwrap();
-    let tools = tools(root.path());
-    let command = ArmillaryCore::ToolAttributePolicy::alwaysApproved(
-        "command",
-        "permission.execApproval",
+fn EveryBuiltInToolDeclaresItsAttributes() {
+    let Root = tempfile::tempdir().unwrap();
+    let Tools = Tools(Root.path());
+    let Command = ArmillaryCore::ToolAttributePolicy::AlwaysApproved(
+        "Command",
+        "Permission.ExecApproval",
         ToolScope::Both,
     );
-    for (name, expected) in [
-        ("Read", declared("file.read", ToolApprovalKind::Never)),
-        ("Glob", declared("file.glob", ToolApprovalKind::Never)),
-        ("Grep", declared("file.grep", ToolApprovalKind::Never)),
+    for (Name, Expected) in [
+        ("Read", Declared("File.Read", ToolApprovalKind::Never)),
+        ("Glob", Declared("File.Glob", ToolApprovalKind::Never)),
+        ("Grep", Declared("File.Grep", ToolApprovalKind::Never)),
         (
             "InspectFile",
-            declared("file.inspect", ToolApprovalKind::Never),
+            Declared("File.Inspect", ToolApprovalKind::Never),
         ),
-        ("Write", declared("file.write", ToolApprovalKind::Effect)),
-        ("Edit", declared("file.edit", ToolApprovalKind::Effect)),
-        ("Exec", command),
-        ("local.read", declared("mcp", ToolApprovalKind::Never)),
-        ("local.write", declared("mcp", ToolApprovalKind::Effect)),
-        ("laboratory.read", processWorker(ToolApprovalKind::Never)),
-        ("laboratory.write", processWorker(ToolApprovalKind::Effect)),
+        ("Write", Declared("File.Write", ToolApprovalKind::Effect)),
+        ("Edit", Declared("File.Edit", ToolApprovalKind::Effect)),
+        ("Exec", Command),
+        ("Local.Read", Declared("Mcp", ToolApprovalKind::Never)),
+        ("Local.Write", Declared("Mcp", ToolApprovalKind::Effect)),
+        ("Laboratory.Read", ProcessWorker(ToolApprovalKind::Never)),
+        ("Laboratory.Write", ProcessWorker(ToolApprovalKind::Effect)),
     ] {
-        let actual = attributes(&tools, name);
-        assert_eq!(actual, expected, "{name}");
-        assert!(actual.capture && !actual.selfRecorded, "{name}");
+        let Actual = Attributes(&Tools, Name);
+        assert_eq!(Actual, Expected, "{Name}");
+        assert!(Actual.Capture && !Actual.SelfRecorded, "{Name}");
     }
-    for spec in tools.describe() {
-        ArmillaryProtocol::ValidateDocument("ToolDefinition", &json!(spec)).unwrap();
+    for Spec in Tools.Describe() {
+        ArmillaryProtocol::ValidateDocument("ToolDefinition", &json!(Spec)).unwrap();
         assert_ne!(
-            spec.attributes,
-            ArmillaryCore::ToolAttributePolicy::plain(&spec.name)
+            Spec.Attributes,
+            ArmillaryCore::ToolAttributePolicy::Plain(&Spec.Name)
         );
     }
     assert_eq!(
-        attributes(&tools, "Exec")
-            .requireApproval("Exec", &[])
+        Attributes(&Tools, "Exec")
+            .RequireApproval("Exec", &[])
             .unwrap_err()
-            .code,
-        "permission.execApproval"
+            .Code,
+        "Permission.ExecApproval"
     );
-    assert!(!tools.describe().iter().any(|spec| spec.name == "Unknown"));
+    assert!(!Tools.Describe().iter().any(|Spec| Spec.Name == "Unknown"));
 }
 #[test]
-fn unconfiguredToolsCannotAdvertiseExecutionAuthority() {
-    let tools = Tools::new(BTreeMap::new(), Workers::default(), "Read text".into()).unwrap();
-    for name in ["Write", "Grep", "InspectFile", "Exec"] {
-        assert!(!tools.describe().iter().any(|spec| spec.name == name));
+fn UnconfiguredToolsCannotAdvertiseExecutionAuthority() {
+    let Tools = Tools::New(BTreeMap::new(), Workers::default(), "Read text".into()).unwrap();
+    for Name in ["Write", "Grep", "InspectFile", "Exec"] {
+        assert!(!Tools.Describe().iter().any(|Spec| Spec.Name == Name));
     }
-    assert_eq!(attributes(&tools, "Read").displayKey, "file.read");
+    assert_eq!(Attributes(&Tools, "Read").DisplayKey, "File.Read");
 }

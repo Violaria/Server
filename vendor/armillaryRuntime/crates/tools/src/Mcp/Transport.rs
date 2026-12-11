@@ -17,37 +17,37 @@ type BytesStream = Pin<Box<dyn Stream<Item = std::result::Result<Vec<u8>, reqwes
 /// Owns its process group; dropping a cancelled request cannot leave a reusable
 /// half-read stream or an orphaned subprocess behind.
 pub(super) struct Process {
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    modern: bool,
+    Input: ChildStdin,
+    Output: BufReader<ChildStdout>,
+    Modern: bool,
     // Dropped in this order: the group and all its descendants, then the child handle.
-    _group: ProcessGroup,
-    _child: Child,
+    _Group: ProcessGroup,
+    _Child: Child,
 }
 pub(super) struct Http {
-    client: Client,
-    endpoint: Url,
-    credentials: HeaderMap,
-    revision: String,
-    session: Option<HeaderValue>,
+    Client: Client,
+    Endpoint: Url,
+    Credentials: HeaderMap,
+    Revision: String,
+    Session: Option<HeaderValue>,
 }
 impl Drop for Http {
     fn drop(&mut self) {
         // A cancelled future may bypass ordinary close. DELETE is cleanup only;
         // it never retries an invocation or asserts that an effect was undone.
-        if let Some(session) = self.session.take()
-            && let Ok(handle) = tokio::runtime::Handle::try_current()
+        if let Some(Session) = self.Session.take()
+            && let Ok(Handle) = tokio::runtime::Handle::try_current()
         {
-            let request = self
-                .client
-                .delete(self.endpoint.clone())
-                .headers(self.credentials.clone())
-                .header("MCP-Session-Id", session)
-                .header("MCP-Protocol-Version", &self.revision)
+            let Request = self
+                .Client
+                .delete(self.Endpoint.clone())
+                .headers(self.Credentials.clone())
+                .header("MCP-Session-Id", Session)
+                .header("MCP-Protocol-Version", &self.Revision)
                 .timeout(Duration::from_secs(2));
-            handle.spawn(async move {
+            Handle.spawn(async move {
                 // Drop path: ending the server session is a courtesy with no caller left to hear its result.
-                let _ = request.send().await;
+                let _ = Request.send().await;
             });
         }
     }
@@ -57,140 +57,140 @@ pub(super) enum Transport {
     Http(Http),
 }
 impl Transport {
-    pub async fn open(config: &McpConfig, secrets: &BTreeMap<String, PathBuf>) -> Result<Self> {
-        config.verifyFiles()?;
-        match &config.transport {
+    pub async fn Open(Config: &McpConfig, Secrets: &BTreeMap<String, PathBuf>) -> Result<Self> {
+        Config.VerifyFiles()?;
+        match &Config.Transport {
             McpTransport::Stdio {
-                program,
-                directory,
-                arguments,
-                environment,
-                secretEnvironment,
+                Program,
+                Directory,
+                Arguments,
+                Environment,
+                SecretEnvironment,
                 ..
             } => {
-                let mut command = Command::new(&program.path);
-                command
-                    .args(arguments)
-                    .current_dir(directory)
+                let mut Command = Command::new(&Program.Path);
+                Command
+                    .args(Arguments)
+                    .current_dir(Directory)
                     .env_clear()
                     .env("PATH", "/usr/bin:/bin")
                     .env("LANG", "C.UTF-8")
-                    .envs(environment)
+                    .envs(Environment)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())
                     .kill_on_drop(true)
                     .process_group(0);
-                for (name, key) in secretEnvironment {
-                    command.env(name, secret(key, secrets).await?);
+                for (Name, Key) in SecretEnvironment {
+                    Command.env(Name, Secret(Key, Secrets).await?);
                 }
-                let mut child = command
+                let mut Child = Command
                     .spawn()
-                    .map_err(|_| fault("mcp.transport", "MCP subprocess could not start"))?;
-                let group = ProcessGroup::of(&child)
-                    .ok_or_else(|| fault("mcp.transport", "MCP subprocess has no process ID"))?;
-                let input = child.stdin.take().expect("piped stdin");
-                let output = BufReader::new(child.stdout.take().expect("piped stdout"));
+                    .map_err(|_| Fault("Mcp.Transport", "MCP subprocess could not start"))?;
+                let Group = ProcessGroup::Of(&Child)
+                    .ok_or_else(|| Fault("Mcp.Transport", "MCP subprocess has no process ID"))?;
+                let Input = Child.stdin.take().expect("piped stdin");
+                let Output = BufReader::new(Child.stdout.take().expect("piped stdout"));
                 Ok(Self::Stdio(Process {
-                    input,
-                    output,
-                    modern: config.protocolVersion == MODERN,
-                    _group: group,
-                    _child: child,
+                    Input,
+                    Output,
+                    Modern: Config.ProtocolVersion == ModernVersion,
+                    _Group: Group,
+                    _Child: Child,
                 }))
             }
             McpTransport::StreamableHttp {
-                endpoint,
-                headerSecrets,
-                enterprise,
+                Endpoint,
+                HeaderSecrets,
+                Enterprise,
             } => {
-                let endpoint = endpointUrl(endpoint)?;
-                let mut builder = Client::builder()
+                let Endpoint = EndpointUrl(Endpoint)?;
+                let mut Builder = Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
                     .retry(reqwest::retry::never())
                     .connect_timeout(Duration::from_secs(10));
-                if endpoint.host_str().is_some_and(|host| {
-                    host == "localhost"
-                        || host
+                if Endpoint.host_str().is_some_and(|Host| {
+                    Host == "localhost"
+                        || Host
                             .trim_matches(['[', ']'])
                             .parse::<std::net::IpAddr>()
-                            .is_ok_and(|ip| ip.is_loopback())
+                            .is_ok_and(|Ip| Ip.is_loopback())
                 }) {
-                    builder = builder.no_proxy();
+                    Builder = Builder.no_proxy();
                 }
-                let client = builder
+                let Client = Builder
                     .build()
-                    .map_err(|_| fault("mcp.config", "MCP HTTP client could not initialize"))?;
-                let mut credentials = HeaderMap::new();
-                for (name, key) in headerSecrets {
-                    let mut value = HeaderValue::from_str(&secret(key, secrets).await?)
-                        .map_err(|_| fault("mcp.secret", "Invalid MCP credential header value"))?;
-                    value.set_sensitive(true);
-                    credentials.insert(
-                        reqwest::header::HeaderName::from_bytes(name.as_bytes()).map_err(|_| {
-                            fault("mcp.config", "Invalid MCP credential header name")
+                    .map_err(|_| Fault("Mcp.Config", "MCP HTTP client could not initialize"))?;
+                let mut Credentials = HeaderMap::new();
+                for (Name, Key) in HeaderSecrets {
+                    let mut Value = HeaderValue::from_str(&Secret(Key, Secrets).await?)
+                        .map_err(|_| Fault("Mcp.Secret", "Invalid MCP credential header value"))?;
+                    Value.set_sensitive(true);
+                    Credentials.insert(
+                        reqwest::header::HeaderName::from_bytes(Name.as_bytes()).map_err(|_| {
+                            Fault("Mcp.Config", "Invalid MCP credential header name")
                         })?,
-                        value,
+                        Value,
                     );
                 }
-                if let Some(identity) = enterprise {
-                    let token = identity.accessToken(&endpoint, secrets).await?;
-                    let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
-                        .map_err(|_| fault("mcp.identity", "Invalid access token"))?;
-                    value.set_sensitive(true);
-                    credentials.insert(reqwest::header::AUTHORIZATION, value);
+                if let Some(Identity) = Enterprise {
+                    let Token = Identity.AccessToken(&Endpoint, Secrets).await?;
+                    let mut Value = HeaderValue::from_str(&format!("Bearer {Token}"))
+                        .map_err(|_| Fault("Mcp.Identity", "Invalid access token"))?;
+                    Value.set_sensitive(true);
+                    Credentials.insert(reqwest::header::AUTHORIZATION, Value);
                 }
                 Ok(Self::Http(Http {
-                    client,
-                    endpoint,
-                    credentials,
-                    revision: config.protocolVersion.clone(),
-                    session: None,
+                    Client,
+                    Endpoint,
+                    Credentials,
+                    Revision: Config.ProtocolVersion.clone(),
+                    Session: None,
                 }))
             }
         }
     }
-    pub async fn exchange(&mut self, message: &Value, extra: HeaderMap) -> Result<Value> {
-        let id = &message["id"];
+    pub async fn Exchange(&mut self, Message: &Value, Extra: HeaderMap) -> Result<Value> {
+        let Id = &Message["id"];
         match self {
-            Self::Stdio(process) => {
-                write(&mut process.input, message).await?;
+            Self::Stdio(Process) => {
+                Write(&mut Process.Input, Message).await?;
                 for _ in 0..64 {
-                    let mut bytes = Vec::new();
-                    (&mut process.output)
-                        .take(MAX_MESSAGE as u64 + 1)
-                        .read_until(b'\n', &mut bytes)
+                    let mut Bytes = Vec::new();
+                    (&mut Process.Output)
+                        .take(MaxMessage as u64 + 1)
+                        .read_until(b'\n', &mut Bytes)
                         .await
-                        .map_err(|_| unavailable())?;
-                    if bytes.len() > MAX_MESSAGE {
-                        return Err(fault("mcp.limit", "MCP message exceeds its limit"));
+                        .map_err(|_| Unavailable())?;
+                    if Bytes.len() > MaxMessage {
+                        return Err(Fault("Mcp.Limit", "MCP message exceeds its limit"));
                     }
-                    if bytes.is_empty() || bytes.last() != Some(&b'\n') {
-                        return Err(unavailable());
+                    if Bytes.is_empty() || Bytes.last() != Some(&b'\n') {
+                        return Err(Unavailable());
                     }
-                    let value = parse(&bytes)?;
-                    if let Some(response) = serverRequest(&value, process.modern)? {
-                        write(&mut process.input, &response).await?;
-                    } else if let Some(reply) = classify(value, id)? {
-                        return Ok(reply);
+                    let Value = Parse(&Bytes)?;
+                    if let Some(Response) = ServerRequest(&Value, Process.Modern)? {
+                        Write(&mut Process.Input, &Response).await?;
+                    } else if let Some(Reply) = Classify(Value, Id)? {
+                        return Ok(Reply);
                     }
                 }
-                Err(fault("mcp.limit", "Too many MCP notifications"))
+                Err(Fault("Mcp.Limit", "Too many MCP notifications"))
             }
-            Self::Http(http) => http.exchange(message, extra).await,
+            Self::Http(Http) => Http.Exchange(Message, Extra).await,
         }
     }
-    pub async fn notify(&mut self, message: &Value) -> Result<()> {
+    pub async fn Notify(&mut self, Message: &Value) -> Result<()> {
         match self {
-            Self::Stdio(process) => write(&mut process.input, message).await,
-            Self::Http(http) => {
-                let response = http
-                    .request(message, HeaderMap::new())
+            Self::Stdio(Process) => Write(&mut Process.Input, Message).await,
+            Self::Http(Http) => {
+                let Response = Http
+                    .Request(Message, HeaderMap::new())
                     .send()
                     .await
-                    .map_err(|_| unavailable())?;
-                if response.status() != reqwest::StatusCode::ACCEPTED {
-                    return Err(fault("mcp.protocol", "MCP notification was not accepted"));
+                    .map_err(|_| Unavailable())?;
+                if Response.status() != reqwest::StatusCode::ACCEPTED {
+                    return Err(Fault("Mcp.Protocol", "MCP notification was not accepted"));
                 }
                 Ok(())
             }
@@ -198,119 +198,121 @@ impl Transport {
     }
 }
 impl Http {
-    async fn incoming(&mut self, value: Value, id: &Value) -> Result<Option<Value>> {
-        if let Some(reply) = serverRequest(&value, self.revision == MODERN)? {
-            let response = self
-                .request(&reply, HeaderMap::new())
+    async fn Incoming(&mut self, Value: Value, Id: &Value) -> Result<Option<Value>> {
+        if let Some(Reply) = ServerRequest(&Value, self.Revision == ModernVersion)? {
+            let Response = self
+                .Request(&Reply, HeaderMap::new())
                 .send()
                 .await
-                .map_err(|_| unavailable())?;
-            if response.status() != reqwest::StatusCode::ACCEPTED {
-                return Err(fault(
-                    "mcp.protocol",
+                .map_err(|_| Unavailable())?;
+            if Response.status() != reqwest::StatusCode::ACCEPTED {
+                return Err(Fault(
+                    "Mcp.Protocol",
                     "MCP server did not accept a client response",
                 ));
             }
             Ok(None)
         } else {
-            classify(value, id)
+            Classify(Value, Id)
         }
     }
-    fn request(&self, message: &Value, extra: HeaderMap) -> reqwest::RequestBuilder {
-        let mut request = self
-            .client
-            .post(self.endpoint.clone())
-            .headers(self.credentials.clone())
-            .headers(extra)
+    fn Request(&self, Message: &Value, Extra: HeaderMap) -> reqwest::RequestBuilder {
+        let mut Request = self
+            .Client
+            .post(self.Endpoint.clone())
+            .headers(self.Credentials.clone())
+            .headers(Extra)
             .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", &self.revision)
-            .json(message);
-        if let Some(session) = &self.session {
-            request = request.header("MCP-Session-Id", session);
+            .header("MCP-Protocol-Version", &self.Revision)
+            .json(Message);
+        if let Some(Session) = &self.Session {
+            Request = Request.header("MCP-Session-Id", Session);
         }
-        if self.revision == MODERN {
-            if let Some(method) = message["method"].as_str() {
-                request = request.header("Mcp-Method", method);
+        if self.Revision == ModernVersion {
+            if let Some(Method) = Message["method"].as_str() {
+                Request = Request.header("Mcp-Method", Method);
             }
-            if let Some(name) = message
+            if let Some(Name) = Message
                 .pointer("/params/name")
-                .or_else(|| message.pointer("/params/uri"))
+                .or_else(|| Message.pointer("/params/uri"))
                 .and_then(Value::as_str)
-                && let Ok(value) = Headers::encoded(name)
+                && let Ok(Value) = Headers::Encoded(Name)
             {
-                request = request.header("Mcp-Name", value);
+                Request = Request.header("Mcp-Name", Value);
             }
         }
-        request
+        Request
     }
-    async fn exchange(&mut self, message: &Value, extra: HeaderMap) -> Result<Value> {
-        let response = self
-            .request(message, extra)
+    async fn Exchange(&mut self, Message: &Value, Extra: HeaderMap) -> Result<Value> {
+        let Response = self
+            .Request(Message, Extra)
             .send()
             .await
-            .map_err(|_| unavailable())?;
-        success(&response)?;
-        if message["method"] == "initialize" {
-            if let Some(session) = response.headers().get("MCP-Session-Id") {
-                if session.is_empty()
-                    || session.len() > 1024
-                    || !session
+            .map_err(|_| Unavailable())?;
+        Success(&Response)?;
+        if Message["method"] == "initialize" {
+            if let Some(Session) = Response.headers().get("MCP-Session-Id") {
+                if Session.is_empty()
+                    || Session.len() > 1024
+                    || !Session
                         .as_bytes()
                         .iter()
-                        .all(|byte| (33..=126).contains(byte))
+                        .all(|Byte| (33..=126).contains(Byte))
                 {
-                    return Err(fault("mcp.protocol", "Invalid MCP session header"));
+                    return Err(Fault("Mcp.Protocol", "Invalid MCP session header"));
                 }
-                let mut session = session.clone();
-                session.set_sensitive(true);
-                self.session = Some(session);
+                let mut Session = Session.clone();
+                Session.set_sensitive(true);
+                self.Session = Some(Session);
             }
-        } else if self.revision == MODERN && response.headers().contains_key("MCP-Session-Id") {
-            return Err(fault(
-                "mcp.protocol",
+        } else if self.Revision == ModernVersion
+            && Response.headers().contains_key("MCP-Session-Id")
+        {
+            return Err(Fault(
+                "Mcp.Protocol",
                 "Modern MCP cannot use legacy sessions",
             ));
         }
-        if mediaType(&response).eq_ignore_ascii_case("application/json") {
-            let value = parse(&limitedBody(response).await?)?;
-            classify(value, &message["id"])?
-                .ok_or_else(|| fault("mcp.protocol", "MCP HTTP response has no matching result"))
+        if MediaType(&Response).eq_ignore_ascii_case("application/json") {
+            let Value = Parse(&LimitedBody(Response).await?)?;
+            Classify(Value, &Message["id"])?
+                .ok_or_else(|| Fault("Mcp.Protocol", "MCP HTTP response has no matching result"))
         } else {
-            requireType(&response, "text/event-stream")?;
-            let mut events = Sse::new(response);
+            RequireType(&Response, "text/event-stream")?;
+            let mut Events = Sse::New(Response);
             for _ in 0..64 {
-                let event = events.next().await?;
-                if event.kind == "message"
-                    && let Some(reply) = self
-                        .incoming(parse(event.data.as_bytes())?, &message["id"])
+                let Event = Events.Next().await?;
+                if Event.Kind == "message"
+                    && let Some(Reply) = self
+                        .Incoming(Parse(Event.Data.as_bytes())?, &Message["id"])
                         .await?
                 {
-                    return Ok(reply);
+                    return Ok(Reply);
                 }
             }
-            Err(fault("mcp.limit", "Too many MCP SSE notifications"))
+            Err(Fault("Mcp.Limit", "Too many MCP SSE notifications"))
         }
     }
 }
-fn unavailable() -> ArmillaryCore::Fault {
-    fault("mcp.transport", "MCP transport disconnected or failed")
+fn Unavailable() -> ArmillaryCore::Fault {
+    Fault("Mcp.Transport", "MCP transport disconnected or failed")
 }
-fn success(response: &Response) -> Result<()> {
-    if response.status().is_success() {
+fn Success(Response: &Response) -> Result<()> {
+    if Response.status().is_success() {
         Ok(())
     } else {
-        Err(match response.status().as_u16() {
-            401 | 403 => fault("mcp.transport", "MCP authentication failed"),
-            404 => fault("mcp.transport", "MCP endpoint or session is unavailable"),
-            _ => unavailable(),
+        Err(match Response.status().as_u16() {
+            401 | 403 => Fault("Mcp.Transport", "MCP authentication failed"),
+            404 => Fault("Mcp.Transport", "MCP endpoint or session is unavailable"),
+            _ => Unavailable(),
         })
     }
 }
-fn mediaType(response: &Response) -> &str {
-    response
+fn MediaType(Response: &Response) -> &str {
+    Response
         .headers()
         .get("Content-Type")
-        .and_then(|value| value.to_str().ok())
+        .and_then(|Value| Value.to_str().ok())
         // A response without a readable Content-Type has no media type and matches none.
         .unwrap_or("")
         .split(';')
@@ -319,189 +321,189 @@ fn mediaType(response: &Response) -> &str {
         .unwrap_or("")
         .trim()
 }
-fn requireType(response: &Response, expected: &str) -> Result<()> {
-    if mediaType(response).eq_ignore_ascii_case(expected) {
+fn RequireType(Response: &Response, Expected: &str) -> Result<()> {
+    if MediaType(Response).eq_ignore_ascii_case(Expected) {
         Ok(())
     } else {
-        Err(fault("mcp.protocol", "Unexpected MCP response media type"))
+        Err(Fault("Mcp.Protocol", "Unexpected MCP response media type"))
     }
 }
-async fn write(input: &mut ChildStdin, value: &Value) -> Result<()> {
-    let mut bytes = serde_json::to_vec(value)
-        .map_err(|_| fault("mcp.protocol", "Cannot encode MCP message"))?;
-    if bytes.len() >= MAX_MESSAGE {
-        return Err(fault("mcp.limit", "MCP message exceeds its limit"));
+async fn Write(Input: &mut ChildStdin, Value: &Value) -> Result<()> {
+    let mut Bytes = serde_json::to_vec(Value)
+        .map_err(|_| Fault("Mcp.Protocol", "Cannot encode MCP message"))?;
+    if Bytes.len() >= MaxMessage {
+        return Err(Fault("Mcp.Limit", "MCP message exceeds its limit"));
     }
-    bytes.push(b'\n');
-    input.write_all(&bytes).await.map_err(|_| unavailable())?;
-    input.flush().await.map_err(|_| unavailable())
+    Bytes.push(b'\n');
+    Input.write_all(&Bytes).await.map_err(|_| Unavailable())?;
+    Input.flush().await.map_err(|_| Unavailable())
 }
-fn parse(bytes: &[u8]) -> Result<Value> {
-    serde_json::from_slice(bytes).map_err(|_| fault("mcp.protocol", "Malformed MCP JSON message"))
+fn Parse(Bytes: &[u8]) -> Result<Value> {
+    serde_json::from_slice(Bytes).map_err(|_| Fault("Mcp.Protocol", "Malformed MCP JSON message"))
 }
-fn serverRequest(value: &Value, modern: bool) -> Result<Option<Value>> {
-    if value.get("method").is_none() || value.get("id").is_none() {
+fn ServerRequest(Value: &Value, Modern: bool) -> Result<Option<Value>> {
+    if Value.get("method").is_none() || Value.get("id").is_none() {
         return Ok(None);
     }
-    if modern
-        || value["jsonrpc"] != "2.0"
-        || !value["method"].is_string()
-        || !(value["id"].is_string() || value["id"].is_i64())
-        || value.get("result").is_some()
-        || value.get("error").is_some()
+    if Modern
+        || Value["jsonrpc"] != "2.0"
+        || !Value["method"].is_string()
+        || !(Value["id"].is_string() || Value["id"].is_i64())
+        || Value.get("result").is_some()
+        || Value.get("error").is_some()
     {
-        return Err(fault(
-            "mcp.protocol",
+        return Err(Fault(
+            "Mcp.Protocol",
             "Invalid or unsupported MCP server request",
         ));
     }
-    Ok(Some(if value["method"] == "ping" {
-        json!({"jsonrpc":"2.0","id":value["id"],"result":{}})
+    Ok(Some(if Value["method"] == "ping" {
+        json!({"jsonrpc":"2.0","id":Value["id"],"result":{}})
     } else {
-        json!({"jsonrpc":"2.0","id":value["id"],"error":{"code":-32601,"message":"Client capability is not enabled"}})
+        json!({"jsonrpc":"2.0","id":Value["id"],"error":{"code":-32601,"message":"Client capability is not enabled"}})
     }))
 }
-fn classify(value: Value, id: &Value) -> Result<Option<Value>> {
-    if !value.is_object() || value["jsonrpc"] != "2.0" {
-        return Err(fault("mcp.protocol", "Invalid MCP JSON-RPC envelope"));
+fn Classify(Value: Value, Id: &Value) -> Result<Option<Value>> {
+    if !Value.is_object() || Value["jsonrpc"] != "2.0" {
+        return Err(Fault("Mcp.Protocol", "Invalid MCP JSON-RPC envelope"));
     }
-    if value.get("method").is_some() {
-        if value.get("id").is_some() {
-            return Err(fault("mcp.protocol", "MCP server requests are not enabled"));
+    if Value.get("method").is_some() {
+        if Value.get("id").is_some() {
+            return Err(Fault("Mcp.Protocol", "MCP server requests are not enabled"));
         }
-        if !value["method"].is_string()
-            || value.get("result").is_some()
-            || value.get("error").is_some()
+        if !Value["method"].is_string()
+            || Value.get("result").is_some()
+            || Value.get("error").is_some()
         {
-            return Err(fault("mcp.protocol", "Invalid MCP notification"));
+            return Err(Fault("Mcp.Protocol", "Invalid MCP notification"));
         }
         return Ok(None);
     }
-    if value.get("id") != Some(id) || value.get("result").is_some() == value.get("error").is_some()
+    if Value.get("id") != Some(Id) || Value.get("result").is_some() == Value.get("error").is_some()
     {
-        return Err(fault(
-            "mcp.protocol",
+        return Err(Fault(
+            "Mcp.Protocol",
             "MCP response ID or result envelope does not match",
         ));
     }
-    if value.get("error").is_some() {
-        return Err(fault(
-            "mcp.remoteError",
+    if Value.get("error").is_some() {
+        return Err(Fault(
+            "Mcp.RemoteError",
             "MCP server returned a JSON-RPC error",
         ));
     }
-    Ok(Some(value["result"].clone()))
+    Ok(Some(Value["result"].clone()))
 }
-pub(super) async fn limitedBody(response: Response) -> Result<Vec<u8>> {
-    if response
+pub(super) async fn LimitedBody(Response: Response) -> Result<Vec<u8>> {
+    if Response
         .content_length()
-        .is_some_and(|length| length > MAX_MESSAGE as u64)
+        .is_some_and(|Length| Length > MaxMessage as u64)
     {
-        return Err(fault("mcp.limit", "MCP response exceeds its limit"));
+        return Err(Fault("Mcp.Limit", "MCP response exceeds its limit"));
     }
-    let mut bytes = Vec::new();
-    let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| unavailable())?;
-        if bytes.len() + chunk.len() > MAX_MESSAGE {
-            return Err(fault("mcp.limit", "MCP response exceeds its limit"));
+    let mut Bytes = Vec::new();
+    let mut Stream = Response.bytes_stream();
+    while let Some(Chunk) = Stream.next().await {
+        let Chunk = Chunk.map_err(|_| Unavailable())?;
+        if Bytes.len() + Chunk.len() > MaxMessage {
+            return Err(Fault("Mcp.Limit", "MCP response exceeds its limit"));
         }
-        bytes.extend_from_slice(&chunk);
+        Bytes.extend_from_slice(&Chunk);
     }
-    Ok(bytes)
+    Ok(Bytes)
 }
 struct Event {
-    kind: String,
-    data: String,
+    Kind: String,
+    Data: String,
 }
 struct Sse {
-    stream: BytesStream,
-    buffer: Vec<u8>,
-    used: usize,
-    skipLf: bool,
-    firstLine: bool,
+    Stream: BytesStream,
+    Buffer: Vec<u8>,
+    Used: usize,
+    SkipLf: bool,
+    FirstLine: bool,
 }
 impl Sse {
-    fn new(response: Response) -> Self {
+    fn New(Response: Response) -> Self {
         Self {
-            stream: Box::pin(
-                response
+            Stream: Box::pin(
+                Response
                     .bytes_stream()
-                    .map(|chunk| chunk.map(|bytes| bytes.to_vec())),
+                    .map(|Chunk| Chunk.map(|Bytes| Bytes.to_vec())),
             ),
-            buffer: vec![],
-            used: 0,
-            skipLf: false,
-            firstLine: true,
+            Buffer: vec![],
+            Used: 0,
+            SkipLf: false,
+            FirstLine: true,
         }
     }
-    async fn line(&mut self) -> Result<String> {
+    async fn Line(&mut self) -> Result<String> {
         loop {
-            if self.skipLf && !self.buffer.is_empty() {
-                if self.buffer[0] == b'\n' {
-                    self.buffer.remove(0);
+            if self.SkipLf && !self.Buffer.is_empty() {
+                if self.Buffer[0] == b'\n' {
+                    self.Buffer.remove(0);
                 }
-                self.skipLf = false;
+                self.SkipLf = false;
             }
-            if let Some(index) = self
-                .buffer
+            if let Some(Index) = self
+                .Buffer
                 .iter()
-                .position(|buffer| *buffer == b'\n' || *buffer == b'\r')
+                .position(|Buffer| *Buffer == b'\n' || *Buffer == b'\r')
             {
-                let mut line: Vec<_> = self.buffer.drain(..=index).collect();
-                self.skipLf = line.pop() == Some(b'\r');
-                let mut line = String::from_utf8(line)
-                    .map_err(|_| fault("mcp.protocol", "MCP SSE is not UTF-8"))?;
-                if self.firstLine {
-                    self.firstLine = false;
-                    if line.starts_with('\u{feff}') {
-                        line.remove(0);
+                let mut Line: Vec<_> = self.Buffer.drain(..=Index).collect();
+                self.SkipLf = Line.pop() == Some(b'\r');
+                let mut Line = String::from_utf8(Line)
+                    .map_err(|_| Fault("Mcp.Protocol", "MCP SSE is not UTF-8"))?;
+                if self.FirstLine {
+                    self.FirstLine = false;
+                    if Line.starts_with('\u{feff}') {
+                        Line.remove(0);
                     }
                 }
-                return Ok(line);
+                return Ok(Line);
             }
-            let chunk = self
-                .stream
+            let Chunk = self
+                .Stream
                 .next()
                 .await
-                .ok_or_else(unavailable)?
-                .map_err(|_| unavailable())?;
-            self.used += chunk.len();
-            if self.buffer.len() + chunk.len() > 2 * MAX_MESSAGE || self.used > 8 * MAX_MESSAGE {
-                return Err(fault("mcp.limit", "MCP SSE exceeds its limit"));
+                .ok_or_else(Unavailable)?
+                .map_err(|_| Unavailable())?;
+            self.Used += Chunk.len();
+            if self.Buffer.len() + Chunk.len() > 2 * MaxMessage || self.Used > 8 * MaxMessage {
+                return Err(Fault("Mcp.Limit", "MCP SSE exceeds its limit"));
             }
-            self.buffer.extend_from_slice(&chunk);
+            self.Buffer.extend_from_slice(&Chunk);
         }
     }
-    async fn next(&mut self) -> Result<Event> {
-        let mut kind = "message".to_owned();
-        let mut data = String::new();
-        let mut size = 0;
+    async fn Next(&mut self) -> Result<Event> {
+        let mut Kind = "message".to_owned();
+        let mut Data = String::new();
+        let mut Size = 0;
         loop {
-            let line = self.line().await?;
-            size += line.len();
-            if size > MAX_MESSAGE {
-                return Err(fault("mcp.limit", "MCP SSE event exceeds its limit"));
+            let Line = self.Line().await?;
+            Size += Line.len();
+            if Size > MaxMessage {
+                return Err(Fault("Mcp.Limit", "MCP SSE event exceeds its limit"));
             }
-            if line.is_empty() {
-                if data.is_empty() {
+            if Line.is_empty() {
+                if Data.is_empty() {
                     continue;
                 }
-                data.pop();
-                return Ok(Event { kind, data });
+                Data.pop();
+                return Ok(Event { Kind, Data });
             }
-            if line.starts_with(':') {
+            if Line.starts_with(':') {
                 continue;
             }
             // SSE: a line without a colon is a field name with an empty value.
-            let (key, value) = line.split_once(':').unwrap_or((&line, ""));
+            let (Key, Value) = Line.split_once(':').unwrap_or((&Line, ""));
             // SSE: one leading space is a separator, not part of the value.
-            let value = value.strip_prefix(' ').unwrap_or(value);
-            match key {
-                "event" => kind = value.into(),
+            let Value = Value.strip_prefix(' ').unwrap_or(Value);
+            match Key {
+                "event" => Kind = Value.into(),
                 "data" => {
-                    data.push_str(value);
-                    data.push('\n');
+                    Data.push_str(Value);
+                    Data.push('\n');
                 }
                 _ => {}
             }
@@ -513,48 +515,48 @@ impl Sse {
 mod Tests {
     use super::*;
     #[tokio::test]
-    async fn fragmentedUtf8CommentsAndMultilineSseAreBounded() {
-        let text = ": keepalive\r\n\r\nevent: message\r\ndata: 星\r\ndata: 月\r\n\r\n";
-        let chunks: Vec<_> = text.as_bytes().iter().map(|byte| Ok(vec![*byte])).collect();
-        let mut sse = Sse {
-            stream: Box::pin(futures_util::stream::iter(chunks)),
-            buffer: vec![],
-            used: 0,
-            skipLf: false,
-            firstLine: true,
+    async fn FragmentedUtf8CommentsAndMultilineSseAreBounded() {
+        let Text = ": keepalive\r\n\r\nevent: message\r\ndata: 星\r\ndata: 月\r\n\r\n";
+        let Chunks: Vec<_> = Text.as_bytes().iter().map(|Byte| Ok(vec![*Byte])).collect();
+        let mut Sse = Sse {
+            Stream: Box::pin(futures_util::stream::iter(Chunks)),
+            Buffer: vec![],
+            Used: 0,
+            SkipLf: false,
+            FirstLine: true,
         };
-        let event = sse.next().await.unwrap();
-        assert_eq!(event.kind, "message");
-        assert_eq!(event.data, "星\n月");
-        let chunks: Vec<_> = "\u{feff}data: bare CR\r\r"
+        let Event = Sse.Next().await.unwrap();
+        assert_eq!(Event.Kind, "message");
+        assert_eq!(Event.Data, "星\n月");
+        let Chunks: Vec<_> = "\u{feff}data: bare CR\r\r"
             .as_bytes()
             .iter()
-            .map(|byte| Ok(vec![*byte]))
+            .map(|Byte| Ok(vec![*Byte]))
             .collect();
-        let mut bare = Sse {
-            stream: Box::pin(futures_util::stream::iter(chunks)),
-            buffer: vec![],
-            used: 0,
-            skipLf: false,
-            firstLine: true,
+        let mut Bare = Sse {
+            Stream: Box::pin(futures_util::stream::iter(Chunks)),
+            Buffer: vec![],
+            Used: 0,
+            SkipLf: false,
+            FirstLine: true,
         };
-        assert_eq!(bare.next().await.unwrap().data, "bare CR");
-        let mut sse = Sse {
-            stream: Box::pin(futures_util::stream::iter(vec![Ok(vec![
+        assert_eq!(Bare.Next().await.unwrap().Data, "bare CR");
+        let mut Sse = Sse {
+            Stream: Box::pin(futures_util::stream::iter(vec![Ok(vec![
                 b':';
-                MAX_MESSAGE + 1
+                MaxMessage + 1
             ])])),
-            buffer: vec![],
-            used: 0,
-            skipLf: false,
-            firstLine: true,
+            Buffer: vec![],
+            Used: 0,
+            SkipLf: false,
+            FirstLine: true,
         };
-        assert!(sse.next().await.is_err());
+        assert!(Sse.Next().await.is_err());
     }
     #[test]
-    fn sessionPingAndUnsupportedRequestsNeverGrantCapabilities() {
+    fn SessionPingAndUnsupportedRequestsNeverGrantCapabilities() {
         assert_eq!(
-            serverRequest(
+            ServerRequest(
                 &json!({"jsonrpc":"2.0","id":"server","method":"ping"}),
                 false
             )
@@ -563,7 +565,7 @@ mod Tests {
             json!({})
         );
         assert_eq!(
-            serverRequest(
+            ServerRequest(
                 &json!({"jsonrpc":"2.0","id":"server","method":"sampling/createMessage"}),
                 false
             )
@@ -572,7 +574,7 @@ mod Tests {
             -32601
         );
         assert!(
-            serverRequest(
+            ServerRequest(
                 &json!({"jsonrpc":"2.0","id":"server","method":"ping"}),
                 true
             )

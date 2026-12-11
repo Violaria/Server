@@ -1,7 +1,7 @@
 mod NativeSupport;
 #[path = "NativeChatApis/OutputSchema.rs"]
 mod OutputSchema;
-use ArmillaryCore::textMessage;
+use ArmillaryCore::TextMessage;
 use ArmillaryDrivers::{
     ModelDriver,
     Native::{DeepSeekDriver, TensorRtDriver},
@@ -9,231 +9,231 @@ use ArmillaryDrivers::{
 use NativeSupport::*;
 use serde_json::{Value, json};
 
-async fn fixture(deepseek: bool) -> (Fixture, Box<dyn ModelDriver>) {
-    let mut fixture = Fixture::new().await;
-    fixture.context.snapshot.instance.driver =
-        if deepseek { "DeepSeek" } else { "TensorRT-LLM" }.into();
-    fixture.context.snapshot.instance.parameters["contextMeter"] = json!("utf8Estimate");
-    fixture.context.snapshot.binding.contextTokens = 16384;
-    let driver: Box<dyn ModelDriver> = if deepseek {
+async fn Fixture(Deepseek: bool) -> (Fixture, Box<dyn ModelDriver>) {
+    let mut Fixture = Fixture::New().await;
+    Fixture.Context.Snapshot.Instance.Driver =
+        if Deepseek { "DeepSeek" } else { "TensorRT-LLM" }.into();
+    Fixture.Context.Snapshot.Instance.Parameters["ContextMeter"] = json!("Utf8Estimate");
+    Fixture.Context.Snapshot.Binding.ContextTokens = 16384;
+    let Driver: Box<dyn ModelDriver> = if Deepseek {
         Box::new(DeepSeekDriver {
-            transport: fixture.driver.transport.clone(),
-            responses: fixture.driver.responses.clone(),
+            Transport: Fixture.Driver.Transport.clone(),
+            Responses: Fixture.Driver.Responses.clone(),
         })
     } else {
         Box::new(TensorRtDriver {
-            transport: fixture.driver.transport.clone(),
-            responses: fixture.driver.responses.clone(),
+            Transport: Fixture.Driver.Transport.clone(),
+            Responses: Fixture.Driver.Responses.clone(),
         })
     };
-    (fixture, driver)
+    (Fixture, Driver)
 }
 #[tokio::test]
-async fn independentNativeParametersRemainLosslessInActualRequests() {
-    for deepseek in [true, false] {
-        let (mut fixture, driver) = fixture(deepseek).await;
-        fixture.context.snapshot.binding.parameters = if deepseek {
+async fn IndependentNativeParametersRemainLosslessInActualRequests() {
+    for Deepseek in [true, false] {
+        let (mut Fixture, Driver) = Fixture(Deepseek).await;
+        Fixture.Context.Snapshot.Binding.Parameters = if Deepseek {
             json!({"stream":false,"thinking":{"type":"enabled"},"reasoning_effort":"high","temperature":0.3,"response_format":{"type":"json_object"},"future":{"a":null,"b":false}})
         } else {
             json!({"stream":false,"top_k":16,"min_p":0.03,"repetition_penalty":1.1,"chat_template_kwargs":{"enable_thinking":true},"guided_decoding":{"regex":"[a-z]+"},"future":{"a":null,"b":false}})
         };
-        let recipe = fixture.context.snapshot.binding.recipe.as_mut().unwrap();
-        recipe.requestOptions=Some(serde_json::from_value(json!({"headers":{"x-fixture":{"value":"native"}},"query":[{"name":"engine","value":{"value":"test"}}]})).unwrap());
-        let out = driver
-            .inferMeasured(
-                &fixture.context.inference(),
-                &[textMessage("user", "read")],
-                &[tool()],
+        let Recipe = Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap();
+        Recipe.RequestOptions=Some(serde_json::from_value(json!({"headers":{"x-fixture":{"value":"native"}},"query":[{"name":"engine","value":{"value":"test"}}]})).unwrap());
+        let Out = Driver
+            .InferMeasured(
+                &Fixture.Context.Inference(),
+                &[TextMessage("User", "read")],
+                &[Tool()],
                 64,
                 &Sink::default(),
             )
             .await
             .unwrap();
-        assert_eq!(fixture.artifacts.0.lock().await.len(), 1);
+        assert_eq!(Fixture.Artifacts.0.lock().await.len(), 1);
         assert_eq!(
-            out.message.native.as_ref().unwrap().origin.driver,
-            fixture.context.snapshot.instance.driver
+            Out.Message.Native.as_ref().unwrap().Origin.Driver,
+            Fixture.Context.Snapshot.Instance.Driver
         );
-        let requests = fixture.backend.requests.lock().await;
-        let body = &requests[0]["body"];
-        for (key, value) in fixture
-            .context
-            .snapshot
-            .binding
-            .parameters
+        let Requests = Fixture.Backend.Requests.lock().await;
+        let Body = &Requests[0]["body"];
+        for (Key, Value) in Fixture
+            .Context
+            .Snapshot
+            .Binding
+            .Parameters
             .as_object()
             .unwrap()
         {
-            assert_eq!(&body[key], value);
+            assert_eq!(&Body[Key], Value);
         }
-        assert_eq!(requests[0]["header"], "native");
-        assert_eq!(requests[0]["query"], "engine=test");
-        assert_eq!(body["max_tokens"], 64);
-        assert!(body.get("beam_width").is_none());
-        assert!(body.get("best_of").is_none());
+        assert_eq!(Requests[0]["header"], "native");
+        assert_eq!(Requests[0]["query"], "engine=test");
+        assert_eq!(Body["max_tokens"], 64);
+        assert!(Body.get("beam_width").is_none());
+        assert!(Body.get("best_of").is_none());
         assert_eq!(
-            driver.manifest().id,
-            fixture.context.snapshot.instance.driver
+            Driver.Manifest().Id,
+            Fixture.Context.Snapshot.Instance.Driver
         );
     }
 }
 #[tokio::test]
-async fn deepseekReasoningAndCacheCountersSurviveNativeToolRoundtrip() {
-    let (secondFixture, driver) = fixture(true).await;
-    let native = json!({"role":"assistant","content":"","reasoning_content":"private reasoning","tool_calls":[{"id":"call1","type":"function","function":{"name":"Read","arguments":"{\"path\":\"evidence.txt\"}"}}],"future":{"opaque":true}});
-    let mut value: Value = serde_json::from_str(&response(native.clone(), "tool_calls")).unwrap();
-    value["usage"]["prompt_cache_hit_tokens"] = json!(60);
-    value["usage"]["prompt_cache_miss_tokens"] = json!(40);
-    *secondFixture.backend.chat.lock().await = (200, value.to_string());
-    let sink = Sink::default();
-    let out = driver
-        .inferMeasured(
-            &secondFixture.context.inference(),
+async fn DeepseekReasoningAndCacheCountersSurviveNativeToolRoundtrip() {
+    let (SecondFixture, Driver) = Fixture(true).await;
+    let Native = json!({"role":"assistant","content":"","reasoning_content":"private reasoning","tool_calls":[{"id":"call1","type":"function","function":{"name":"Read","arguments":"{\"path\":\"evidence.txt\"}"}}],"future":{"opaque":true}});
+    let mut Value: Value = serde_json::from_str(&Response(Native.clone(), "tool_calls")).unwrap();
+    Value["usage"]["prompt_cache_hit_tokens"] = json!(60);
+    Value["usage"]["prompt_cache_miss_tokens"] = json!(40);
+    *SecondFixture.Backend.Chat.lock().await = (200, Value.to_string());
+    let Recorder = Sink::default();
+    let Out = Driver
+        .InferMeasured(
+            &SecondFixture.Context.Inference(),
             &[],
-            &[tool()],
+            &[Tool()],
             64,
-            &sink,
+            &Recorder,
         )
         .await
         .unwrap();
-    let result=serde_json::from_value(json!({"id":"result","role":"tool","blocks":[{"kind":"toolResult","toolResult":{"callId":"call1","name":"Read","isError":false,"artifacts":[],"content":{"text":"evidence"}}}]})).unwrap();
-    driver
-        .inferMeasured(
-            &secondFixture.context.inference(),
-            &[out.message.clone(), result],
-            &[tool()],
+    let Result=serde_json::from_value(json!({"id":"result","role":"tool","blocks":[{"kind":"toolResult","toolResult":{"callId":"call1","name":"Read","isError":false,"artifacts":[],"content":{"text":"evidence"}}}]})).unwrap();
+    Driver
+        .InferMeasured(
+            &SecondFixture.Context.Inference(),
+            &[Out.Message.clone(), Result],
+            &[Tool()],
             64,
-            &sink,
+            &Recorder,
         )
         .await
         .unwrap();
     assert_eq!(
-        secondFixture.backend.requests.lock().await[1]["body"]["messages"][0],
-        native
+        SecondFixture.Backend.Requests.lock().await[1]["body"]["messages"][0],
+        Native
     );
-    let events = sink.0.lock().await;
-    let usage = &events.iter().find(|(key, _)| key == "usage").unwrap().1;
-    let quantities = usage["quantities"].as_array().unwrap();
+    let Events = Recorder.0.lock().await;
+    let Usage = &Events.iter().find(|(Key, _)| Key == "usage").unwrap().1;
+    let Quantities = Usage["quantities"].as_array().unwrap();
     assert!(
-        quantities
+        Quantities
             .iter()
-            .any(|quantity| quantity["metric"] == "cacheRead"
-                && quantity["quantity"] == "60"
-                && quantity["includedIn"] == "input")
+            .any(|Quantity| Quantity["metric"] == "cacheRead"
+                && Quantity["quantity"] == "60"
+                && Quantity["includedIn"] == "input")
     );
     assert!(
-        quantities
+        Quantities
             .iter()
-            .any(|quantity| quantity["metric"] == "cacheMiss" && quantity["quantity"] == "40")
+            .any(|Quantity| Quantity["metric"] == "cacheMiss" && Quantity["quantity"] == "40")
     );
-    let (mut other, trt) = fixture(false).await;
-    other.context.sessionId = secondFixture.context.sessionId.clone();
+    let (mut Other, Trt) = Fixture(false).await;
+    Other.Context.SessionId = SecondFixture.Context.SessionId.clone();
     assert!(
-        trt.preflight(&other.context.inference(), &[out.message], &[tool()], 64)
+        Trt.Preflight(&Other.Context.Inference(), &[Out.Message], &[Tool()], 64)
             .is_err()
     );
 }
 #[tokio::test]
-async fn eachApiSupportsStreamedReasoningToolsAndUsageWithoutLosingExtensions() {
-    for deepseek in [true, false] {
-        let (mut fixture, driver) = fixture(deepseek).await;
-        fixture.context.snapshot.binding.parameters = json!({"stream":true});
-        let values = [
+async fn EachApiSupportsStreamedReasoningToolsAndUsageWithoutLosingExtensions() {
+    for Deepseek in [true, false] {
+        let (mut Fixture, Driver) = Fixture(Deepseek).await;
+        Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":true});
+        let Values = [
             json!({"model":"opaque","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"thought","tool_calls":[{"index":0,"id":"c","type":"function","function":{"name":"Read","arguments":"{"}}]},"finish_reason":null}],"native_extra":null}),
             json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"path\":\"evidence.txt\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":30,"completion_tokens":4}}),
         ];
-        *fixture.backend.chat.lock().await = (
+        *Fixture.Backend.Chat.lock().await = (
             200,
-            values
+            Values
                 .iter()
-                .map(|value| format!("data: {value}\n\n"))
+                .map(|Value| format!("data: {Value}\n\n"))
                 .collect::<String>()
                 + "data: [DONE]\n\n",
         );
-        let out = driver
-            .inferMeasured(
-                &fixture.context.inference(),
+        let Out = Driver
+            .InferMeasured(
+                &Fixture.Context.Inference(),
                 &[],
-                &[tool()],
+                &[Tool()],
                 64,
                 &Sink::default(),
             )
             .await
             .unwrap();
-        assert_eq!(out.outputTokens, 4);
+        assert_eq!(Out.OutputTokens, 4);
         assert!(
-            out.message
-                .blocks
+            Out.Message
+                .Blocks
                 .iter()
-                .any(|block| block.kind == "reasoning")
+                .any(|Block| Block.Kind == "Reasoning")
         );
-        let payload = fixture
-            .driver
-            .responses
-            .replay(
-                &fixture.context.inference(),
-                &out.message,
-                driver.nativeFormats()[0],
+        let Payload = Fixture
+            .Driver
+            .Responses
+            .Replay(
+                &Fixture.Context.Inference(),
+                &Out.Message,
+                Driver.NativeFormats()[0],
             )
             .await
             .unwrap()
             .unwrap();
         assert_eq!(
-            payload.continuation["message"]["reasoning_content"],
+            Payload.Continuation["message"]["reasoning_content"],
             "thought"
         );
-        assert_eq!(payload.events.len(), 3);
+        assert_eq!(Payload.Events.len(), 3);
     }
 }
 #[tokio::test]
-async fn profilesAuthorityAndBudgetsRejectBeforeDispatchForBothApis() {
-    for deepseek in [true, false] {
-        let (mut fixture, driver) = fixture(deepseek).await;
-        for params in [
+async fn ProfilesAuthorityAndBudgetsRejectBeforeDispatchForBothApis() {
+    for Deepseek in [true, false] {
+        let (mut Fixture, Driver) = Fixture(Deepseek).await;
+        for Params in [
             json!({"n":2}),
             json!({"tools":[]}),
             json!({"messages":[]}),
             json!({"tool_choice":{"type":"function","function":{"name":"Shell"}}}),
             json!({"max_tokens":1000}),
         ] {
-            fixture.context.snapshot.binding.parameters = params;
+            Fixture.Context.Snapshot.Binding.Parameters = Params;
             assert!(
-                driver
-                    .preflight(&fixture.context.inference(), &[], &[tool()], 64)
+                Driver
+                    .Preflight(&Fixture.Context.Inference(), &[], &[Tool()], 64)
                     .is_err()
             );
         }
-        if !deepseek {
-            for params in [
+        if !Deepseek {
+            for Params in [
                 json!({"beam_width":2}),
                 json!({"best_of":2}),
                 json!({"chat_template_kwargs":{"tools":[]}}),
             ] {
-                fixture.context.snapshot.binding.parameters = params;
+                Fixture.Context.Snapshot.Binding.Parameters = Params;
                 assert!(
-                    driver
-                        .preflight(&fixture.context.inference(), &[], &[tool()], 64)
+                    Driver
+                        .Preflight(&Fixture.Context.Inference(), &[], &[Tool()], 64)
                         .is_err()
                 );
             }
         }
-        fixture.context.snapshot.binding.parameters = json!({"stream":false});
-        fixture.context.control.cancel.cancel();
+        Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":false});
+        Fixture.Context.Control.Cancel.cancel();
         assert_eq!(
-            driver
-                .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+            Driver
+                .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
                 .await
                 .unwrap_err()
-                .code,
-            "run.cancelled"
+                .Code,
+            "Run.Cancelled"
         );
-        assert!(fixture.backend.requests.lock().await.is_empty());
+        assert!(Fixture.Backend.Requests.lock().await.is_empty());
     }
 }
 
 #[tokio::test]
-async fn deepseekStreamsRequestUsageUnlessTheRecipeDecides() {
-    for (parameters, expected) in [
+async fn DeepseekStreamsRequestUsageUnlessTheRecipeDecides() {
+    for (Parameters, Expected) in [
         (json!({}), json!({"include_usage":true})),
         (json!({"stream":true}), json!({"include_usage":true})),
         (
@@ -242,49 +242,49 @@ async fn deepseekStreamsRequestUsageUnlessTheRecipeDecides() {
         ),
         (json!({"stream":false}), Value::Null),
     ] {
-        let (mut fixture, driver) = fixture(true).await;
-        fixture.context.snapshot.binding.parameters = parameters;
+        let (mut Fixture, Driver) = Fixture(true).await;
+        Fixture.Context.Snapshot.Binding.Parameters = Parameters;
         // Only the dispatched body matters here; the fixture reply is not a stream.
-        let _ = driver
-            .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+        let _ = Driver
+            .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
             .await;
-        let requests = fixture.backend.requests.lock().await;
-        assert_eq!(requests[0]["body"]["stream_options"], expected);
+        let Requests = Fixture.Backend.Requests.lock().await;
+        assert_eq!(Requests[0]["body"]["stream_options"], Expected);
     }
 }
 #[tokio::test]
-async fn deepseekBalanceAndRateRefusalsAreRejectedBeforeExecution() {
+async fn DeepseekBalanceAndRateRefusalsAreRejectedBeforeExecution() {
     use ArmillaryCore::Gateway::Health::FailureKind;
-    for (status, kind) in [
+    for (Status, Kind) in [
         (402, FailureKind::RejectedBeforeExecution),
         (429, FailureKind::RejectedBeforeExecution),
         (400, FailureKind::Unknown),
         (422, FailureKind::Unknown),
         (503, FailureKind::Unknown),
     ] {
-        let (fixture, driver) = fixture(true).await;
-        *fixture.backend.chat.lock().await = (status, "{}".into());
-        let fault = driver
-            .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+        let (Fixture, Driver) = Fixture(true).await;
+        *Fixture.Backend.Chat.lock().await = (Status, "{}".into());
+        let Fault = Driver
+            .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
             .await
             .unwrap_err();
-        assert_eq!(fault.inference.unwrap().kind, kind, "{status}");
+        assert_eq!(Fault.Inference.unwrap().Kind, Kind, "{Status}");
     }
 }
 
 #[tokio::test]
-async fn anEndpointWithoutAnErrorContractNeverProvesNonExecution() {
-    for status in [401, 404, 429, 500] {
-        let (fixture, driver) = fixture(false).await;
-        *fixture.backend.chat.lock().await = (status, "{}".into());
-        let fault = driver
-            .inferMeasured(&fixture.context.inference(), &[], &[], 64, &Sink::default())
+async fn AnEndpointWithoutAnErrorContractNeverProvesNonExecution() {
+    for Status in [401, 404, 429, 500] {
+        let (Fixture, Driver) = Fixture(false).await;
+        *Fixture.Backend.Chat.lock().await = (Status, "{}".into());
+        let Fault = Driver
+            .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
             .await
             .unwrap_err();
         assert_eq!(
-            fault.inference.unwrap().kind,
+            Fault.Inference.unwrap().Kind,
             ArmillaryCore::Gateway::Health::FailureKind::Unknown,
-            "{status}"
+            "{Status}"
         );
     }
 }

@@ -1,374 +1,384 @@
 use super::*;
 use ArmillaryCore::Gateway::GatewayConfigurationStore;
 
-pub(super) async fn publish(host: &Host, kind: &str, value: Value) {
-    host.store.publishGatewayConfiguration(&serde_json::from_value(json!({"operationId":id(),"expectedRevision":value["revision"].as_u64().unwrap()-1,"configuration":{"kind":kind,"value":value}})).unwrap()).await.unwrap();
+pub(super) async fn Publish(Host: &Host, Kind: &str, Value: Value) {
+    Host.Store.PublishGatewayConfiguration(&serde_json::from_value(json!({"OperationId":Id(),"ExpectedRevision":Value["Revision"].as_u64().unwrap()-1,"Configuration":{"Kind":Kind,"Value":Value}})).unwrap()).await.unwrap();
 }
 struct Fixture {
-    _dir: tempfile::TempDir,
-    host: Arc<Host>,
-    evidence: Arc<Evidence>,
-    session: String,
+    _Dir: tempfile::TempDir,
+    Host: Arc<Host>,
+    Evidence: Arc<Evidence>,
+    Session: String,
 }
 impl Fixture {
-    async fn new(native: bool) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let config: HostConfig = serde_json::from_value(json!({"dataDir":dir.path().join("data"),"workspaces":{"w":dir.path()},"readDescription":"Read text."})).unwrap();
-        let evidence = Arc::new(Evidence::default());
-        let host = Host::open(config, extensions(&evidence)).await.unwrap();
-        if native {
-            *evidence.responses.lock().await = Some(Arc::new(
-                ArmillaryCore::Native::NativeResponses::new(Arc::new(host.store.clone())),
+    async fn New(Native: bool) -> Self {
+        let Dir = tempfile::tempdir().unwrap();
+        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text."})).unwrap();
+        let Evidence = Arc::new(Evidence::default());
+        let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
+        if Native {
+            *Evidence.Responses.lock().await = Some(Arc::new(
+                ArmillaryCore::Native::NativeResponses::New(Arc::new(Host.Store.clone())),
             ));
         }
-        for (id, driver, window) in [("a", "fixtureMain", 8192), ("b", "fixtureChild", 32768)] {
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "instances",0,json!({"id":id,"revision":1,"driver":driver,"endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
-            host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":id,"revision":1,"instance":{"id":id,"revision":1},"providerModel":id,"contextTokens":window,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{"future_setting":{"nested":[false,null,0]},"top_k":17},"recipe":{"version":"1","profile":"agent","controls":{"topK":{"kind":"integer","minimum":1,"maximum":100,"default":17,"path":"/top_k"}}}})).await.unwrap();
-            publish(&host,"instancePolicies",json!({"id":id,"revision":1,"instance":{"id":id,"revision":1},"enabled":true})).await;
+        for (Id, Driver, Window) in [("a", "fixtureMain", 8192), ("b", "fixtureChild", 32768)] {
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":Id,"Revision":1,"Driver":Driver,"Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":Id,"Revision":1,"Instance":{"Id":Id,"Revision":1},"ProviderModel":Id,"ContextTokens":Window,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{"future_setting":{"nested":[false,null,0]},"top_k":17},"Recipe":{"Version":"1","Profile":"Agent","Controls":{"topK":{"Kind":"integer","Minimum":1,"Maximum":100,"Default":17,"Path":"/top_k"}}}})).await.unwrap();
+            Publish(
+                &Host,
+                "InstancePolicies",
+                json!({"Id":Id,"Revision":1,"Instance":{"Id":Id,"Revision":1},"Enabled":true}),
+            )
+            .await;
         }
-        publish(&host,"policies",json!({"id":"p","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16})).await;
-        publish(&host,"routes",json!({"id":"pool","revision":1,"enabled":true,"aliases":[],"strategy":"roundRobin","policy":{"id":"p","revision":1},"requirements":{"capabilities":["chat"],"profiles":["agent"],"continuationFormats":[]},"candidates":[{"id":"a","target":{"kind":"model","reference":{"id":"a","revision":1}},"priority":0,"weight":1},{"id":"b","target":{"kind":"model","reference":{"id":"b","revision":1}},"priority":0,"weight":1}]})).await;
-        host.publishConfig(
+        Publish(&Host,"Policies",json!({"Id":"p","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":1000,"MaxQueued":16})).await;
+        Publish(&Host,"Routes",json!({"Id":"pool","Revision":1,"Enabled":true,"Aliases":[],"Strategy":"RoundRobin","Policy":{"Id":"p","Revision":1},"Requirements":{"Capabilities":["Chat"],"Profiles":["Agent"],"ContinuationFormats":[]},"Candidates":[{"Id":"a","Target":{"Kind":"Model","Reference":{"Id":"a","Revision":1}},"Priority":0,"Weight":1},{"Id":"b","Target":{"Kind":"Model","Reference":{"Id":"b","Revision":1}},"Priority":0,"Weight":1}]})).await;
+        Host.PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "prompts",
+            "Prompts",
             0,
-            json!({"id":"summary","revision":1,"content":"Summarize evidence.","variables":[]}),
+            json!({"Id":"Summary","Revision":1,"Content":"Summarize evidence.","Variables":[]}),
         )
         .await
         .unwrap();
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"pool","revision":1},"prompts":{"system":{"mode":"none"},"compact":{"mode":"reference","reference":{"id":"summary","revision":1}}},"compaction":{"keepRecentRounds":0,"maxSummaryTokens":128},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":8,"maxOutputTokens":4096,"timeoutSeconds":30}})).await.unwrap();
-        for id in ["alice", "bob", "owner", "someoneElse"] {
-            host.createPrincipal(
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"pool","Revision":1},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}}},"Compaction":{"KeepRecentRounds":0,"MaxSummaryTokens":128},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"TimeoutSeconds":30}})).await.unwrap();
+        for Id in ["alice", "bob", "owner", "someoneElse"] {
+            Host.CreatePrincipal(
                 &ArmillaryHost::Caller::LocalOwner,
-                serde_json::from_value(json!({"id":id,"name":id,"access":{"scopes":["configuration:read","calls:write","sessions:write"],
-                    "grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}}}))
+                serde_json::from_value(json!({"Id":Id,"Name":Id,"Access":{"Scopes":["Configuration:Read","Calls:Write","Sessions:Write"],
+                    "Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}}}))
                 .unwrap(),
             )
             .await
             .unwrap();
         }
-        let session = host
-            .createSession(
+        let Session = Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
-                serde_json::from_value(json!({"recipe":{"id":"r","revision":1},"workspaceId":"w"}))
+                serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w"}))
                     .unwrap(),
             )
             .await
             .unwrap()
-            .id;
+            .Id;
         Self {
-            _dir: dir,
-            host,
-            evidence,
-            session,
+            _Dir: Dir,
+            Host,
+            Evidence,
+            Session,
         }
     }
-    async fn run(&self, key: &str, input: Value) -> RunView {
-        let run = self
-            .host
-            .startRun(
+    async fn Run(&self, Key: &str, Input: Value) -> RunView {
+        let Run = self
+            .Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                &self.session,
-                key,
-                serde_json::from_value(input).unwrap(),
+                &self.Session,
+                Key,
+                serde_json::from_value(Input).unwrap(),
             )
             .await
             .unwrap();
-        wait(&self.host, &self.session, &run.id, false).await;
-        run
+        Wait(&self.Host, &self.Session, &Run.Id, false).await;
+        Run
     }
-    async fn attempts(&self) -> Vec<GatewayAttempt> {
-        self.host
-            .store
-            .gatewayUsage(
+    async fn Attempts(&self) -> Vec<GatewayAttempt> {
+        self.Host
+            .Store
+            .GatewayUsage(
                 &serde_json::from_value(
-                    json!({"fromUnixMs":0,"untilUnixMs":9007199254740991_u64,"limit":100}),
+                    json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991_u64,"Limit":100}),
                 )
                 .unwrap(),
             )
             .await
             .unwrap()
-            .items
+            .Items
             .into_iter()
-            .map(|value| value.attempt)
+            .map(|Value| Value.Attempt)
             .collect()
     }
 }
 
 #[tokio::test]
-async fn anEnrolledModelRequiresAnEnabledChatRouteEvenForTheLocalOwner() {
-    let fixture = Fixture::new(false).await;
-    let host = &fixture.host;
-    let mut recipe = host.store.config("recipes", "r", 1).await.unwrap();
-    recipe["id"] = json!("Unrouted");
-    recipe.as_object_mut().unwrap().remove("modelRoute");
-    recipe["modelBinding"] = json!({"id":"a","revision":1});
+async fn AnEnrolledModelRequiresAnEnabledChatRouteEvenForTheLocalOwner() {
+    let Fixture = Fixture::New(false).await;
+    let Host = &Fixture.Host;
+    let mut Recipe = Host.Store.Config("Recipes", "r", 1).await.unwrap();
+    Recipe["Id"] = json!("Unrouted");
+    Recipe.as_object_mut().unwrap().remove("ModelRoute");
+    Recipe["ModelBinding"] = json!({"Id":"a","Revision":1});
     assert_eq!(
-        host.publishConfig(
+        Host.PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "recipes",
+            "Recipes",
             0,
-            recipe.clone()
+            Recipe.clone()
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.modelRoute"
+        .Code,
+        "Gateway.ModelRoute"
     );
     // Pre-upgrade records remain readable, but cannot start inference by binding.
-    host.store
-        .publishConfig("recipes", 0, recipe.clone())
+    Host.Store
+        .PublishConfig("Recipes", 0, Recipe.clone())
         .await
         .unwrap();
     assert_eq!(
-        host.createSession(
+        Host.CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
             serde_json::from_value(
-                json!({"recipe":{"id":"Unrouted","revision":1},"workspaceId":"w"})
+                json!({"Recipe":{"Id":"Unrouted","Revision":1},"WorkspaceId":"w"})
             )
             .unwrap()
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.modelRoute"
+        .Code,
+        "Gateway.ModelRoute"
     );
-    recipe.as_object_mut().unwrap().remove("modelBinding");
-    recipe["id"] = json!("DisabledRoute");
-    let reference = VersionRef {
-        id: "pool".into(),
-        revision: 1,
+    Recipe.as_object_mut().unwrap().remove("ModelBinding");
+    Recipe["Id"] = json!("DisabledRoute");
+    let Reference = VersionRef {
+        Id: "pool".into(),
+        Revision: 1,
     };
-    let GatewayConfiguration::Routes(existing) = host
-        .store
-        .gatewayConfiguration("routes", &reference)
+    let GatewayConfiguration::Routes(Existing) = Host
+        .Store
+        .GatewayConfiguration("Routes", &Reference)
         .await
         .unwrap()
     else {
         panic!()
     };
-    let mut disabled = json!(existing.value);
-    disabled["enabled"] = json!(false);
-    disabled["revision"] = json!(2);
-    publish(host, "routes", disabled).await;
-    recipe["modelRoute"] = json!({"id":"pool","revision":2});
+    let mut Disabled = json!(Existing.Value);
+    Disabled["Enabled"] = json!(false);
+    Disabled["Revision"] = json!(2);
+    Publish(Host, "Routes", Disabled).await;
+    Recipe["ModelRoute"] = json!({"Id":"pool","Revision":2});
     assert_eq!(
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 0, recipe)
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, Recipe)
             .await
             .unwrap_err()
-            .code,
-        "gateway.routeDisabled"
+            .Code,
+        "Gateway.RouteDisabled"
     );
-    let mut agent = json!({"id":"Helper","revision":1,"modelBinding":{"id":"a","revision":1},"prompt":{"mode":"none"},"tools":[],"delegates":[],"budget":{"maxTurns":1,"maxOutputTokens":64,"maxTokensPerTurn":64,"timeoutSeconds":5}});
+    let mut Agent = json!({"Id":"Helper","Revision":1,"ModelBinding":{"Id":"a","Revision":1},"Prompt":{"Mode":"None"},"Tools":[],"Delegates":[],"Budget":{"MaxTurns":1,"MaxOutputTokens":64,"MaxTokensPerTurn":64,"TimeoutSeconds":5}});
     assert_eq!(
-        host.publishConfig(
+        Host.PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
-            "agents",
+            "Agents",
             0,
-            agent.clone()
+            Agent.clone()
         )
         .await
         .unwrap_err()
-        .code,
-        "gateway.modelRoute"
+        .Code,
+        "Gateway.ModelRoute"
     );
-    agent.as_object_mut().unwrap().remove("modelBinding");
-    agent["modelRoute"] = json!({"id":"pool","revision":1});
+    Agent.as_object_mut().unwrap().remove("ModelBinding");
+    Agent["ModelRoute"] = json!({"Id":"pool","Revision":1});
     assert_eq!(
-        host.publishConfig(&ArmillaryHost::Caller::LocalOwner, "agents", 0, agent)
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents", 0, Agent)
             .await
             .unwrap_err()
-            .code,
-        "gateway.routeDisabled"
+            .Code,
+        "Gateway.RouteDisabled"
     );
-    assert!(fixture.evidence.calls.lock().await.is_empty());
-    fixture.host.stop().await;
+    assert!(Fixture.Evidence.Calls.lock().await.is_empty());
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn sessionRotatesOncePerTurnAndMetersTheExactNativeTarget() {
-    let fixture = Fixture::new(false).await;
-    for index in 0..2 {
-        fixture
-            .run(
-                &format!("r{index}"),
-                json!({"input":"hello","controls":{"topK":23}}),
+async fn SessionRotatesOncePerTurnAndMetersTheExactNativeTarget() {
+    let Fixture = Fixture::New(false).await;
+    for Index in 0..2 {
+        Fixture
+            .Run(
+                &format!("r{Index}"),
+                json!({"Input":"hello","Controls":{"topK":23}}),
             )
             .await;
     }
-    let attempts = fixture.attempts().await;
-    let generated: Vec<_> = attempts
+    let Attempts = Fixture.Attempts().await;
+    let Generated: Vec<_> = Attempts
         .iter()
-        .filter(|attempt| attempt.decision.consumer == "deferent.generate")
+        .filter(|Attempt| Attempt.Decision.Consumer == "Deferent.Generate")
         .collect();
-    assert_eq!(generated.len(), 2);
+    assert_eq!(Generated.len(), 2);
     assert_eq!(
-        generated
+        Generated
             .iter()
-            .map(|attempt| attempt.decision.selectionOrdinal)
+            .map(|Attempt| Attempt.Decision.SelectionOrdinal)
             .collect::<Vec<_>>(),
         vec![0, 1]
     );
     assert_eq!(
-        generated
+        Generated
             .iter()
-            .map(|attempt| attempt.decision.target.instance.id.as_str())
+            .map(|Attempt| Attempt.Decision.Target.Instance.Id.as_str())
             .collect::<Vec<_>>(),
         vec!["a", "b"]
     );
-    for attempt in &generated {
-        let selection = fixture
-            .host
-            .store
-            .modelSelection(attempt.decision.selectionId.as_deref().unwrap())
+    for Attempt in &Generated {
+        let Selection = Fixture
+            .Host
+            .Store
+            .ModelSelection(Attempt.Decision.SelectionId.as_deref().unwrap())
             .await
             .unwrap();
-        let group: Vec<_> = attempts
+        let Group: Vec<_> = Attempts
             .iter()
-            .filter(|member| member.decision.selectionId == attempt.decision.selectionId)
+            .filter(|Member| Member.Decision.SelectionId == Attempt.Decision.SelectionId)
             .collect();
-        assert!(group.len() >= 2);
-        for member in group {
+        assert!(Group.len() >= 2);
+        for Member in Group {
             assert_eq!(
-                member.decision.target,
-                selection.choice.as_ref().unwrap().target
+                Member.Decision.Target,
+                Selection.Choice.as_ref().unwrap().Target
             );
-            assert_eq!(member.decision.selectionOrdinal, selection.ordinal);
+            assert_eq!(Member.Decision.SelectionOrdinal, Selection.Ordinal);
         }
     }
-    let calls = fixture.evidence.calls.lock().await;
-    for call in calls.iter().filter(|call| call["kind"] == "infer") {
+    let Calls = Fixture.Evidence.Calls.lock().await;
+    for Call in Calls.iter().filter(|Call| Call["Kind"] == "infer") {
         assert_eq!(
-            call["parameters"]["future_setting"]["nested"],
+            Call["Parameters"]["future_setting"]["nested"],
             json!([false, null, 0])
         );
-        assert_eq!(call["effective"]["top_k"], 23);
+        assert_eq!(Call["effective"]["top_k"], 23);
     }
-    drop(calls);
-    fixture.host.stop().await;
+    drop(Calls);
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn nativeExactContinuationKeepsItsOriginDespiteRoundRobinOrdinal() {
-    let fixture = Fixture::new(true).await;
-    fixture.run("one", json!({"input":"hello"})).await;
-    fixture.run("two", json!({"input":"continue"})).await;
-    let attempts = fixture.attempts().await;
-    let generated: Vec<_> = attempts
+async fn NativeExactContinuationKeepsItsOriginDespiteRoundRobinOrdinal() {
+    let Fixture = Fixture::New(true).await;
+    Fixture.Run("one", json!({"Input":"hello"})).await;
+    Fixture.Run("two", json!({"Input":"Continue"})).await;
+    let Attempts = Fixture.Attempts().await;
+    let Generated: Vec<_> = Attempts
         .iter()
-        .filter(|attempt| attempt.decision.consumer == "deferent.generate")
+        .filter(|Attempt| Attempt.Decision.Consumer == "Deferent.Generate")
         .collect();
-    assert_eq!(generated.len(), 2);
-    assert_eq!(generated[1].decision.selectionOrdinal, 1);
-    assert_eq!(generated[1].decision.target.instance.id, "a");
+    assert_eq!(Generated.len(), 2);
+    assert_eq!(Generated[1].Decision.SelectionOrdinal, 1);
+    assert_eq!(Generated[1].Decision.Target.Instance.Id, "a");
     assert!(
-        generated[1]
-            .decision
-            .candidates
+        Generated[1]
+            .Decision
+            .Candidates
             .iter()
-            .any(|candidate| candidate.candidateId == "b"
-                && candidate.state == GatewayCandidateState::Rejected)
+            .any(|Candidate| Candidate.CandidateId == "b"
+                && Candidate.State == GatewayCandidateState::Rejected)
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn manualCompactionUsesItsSelectedWindowAndPersistsTheSelection() {
-    let fixture = Fixture::new(false).await;
-    fixture
-        .run("one", json!({"input":"long evidence ".repeat(100)}))
+async fn ManualCompactionUsesItsSelectedWindowAndPersistsTheSelection() {
+    let Fixture = Fixture::New(false).await;
+    Fixture
+        .Run("one", json!({"Input":"long evidence ".repeat(100)}))
         .await;
-    let run = fixture
-        .run("compact", json!({"input":"/compact","compaction":{}}))
+    let Run = Fixture
+        .Run("Compact", json!({"Input":"/compact","Compaction":{}}))
         .await;
-    let snapshot = fixture
-        .host
-        .snapshot(&ArmillaryHost::Caller::LocalOwner, &fixture.session)
+    let Snapshot = Fixture
+        .Host
+        .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Fixture.Session)
         .await
         .unwrap();
-    let checkpoint = &snapshot["compaction"];
+    let Checkpoint = &Snapshot["Compaction"];
     // Read the typed persisted checkpoint through its journal projection as well.
-    let attempts = fixture.attempts().await;
-    let summary = attempts
+    let Attempts = Fixture.Attempts().await;
+    let Summary = Attempts
         .iter()
-        .find(|attempt| attempt.decision.consumer == "deferent.summarize")
+        .find(|Attempt| Attempt.Decision.Consumer == "Deferent.Summarize")
         .unwrap();
-    let call = fixture
-        .host
-        .store
-        .gatewayCall(&summary.callId)
+    let Call = Fixture
+        .Host
+        .Store
+        .GatewayCall(&Summary.CallId)
         .await
         .unwrap();
     assert!(
-        matches!(call.spec.intent.owner,GatewayCallOwner::Run(ref owner) if owner.runId==run.id)
+        matches!(Call.Spec.Intent.Owner,GatewayCallOwner::Run(ref Owner) if Owner.RunId==Run.Id)
     );
-    assert_eq!(summary.decision.target.instance.id, "b");
-    assert_eq!(summary.decision.selectionOrdinal, 1);
+    assert_eq!(Summary.Decision.Target.Instance.Id, "b");
+    assert_eq!(Summary.Decision.SelectionOrdinal, 1);
     assert_eq!(
-        checkpoint["modelSelectionId"],
-        json!(summary.decision.selectionId)
+        Checkpoint["ModelSelectionId"],
+        json!(Summary.Decision.SelectionId)
     );
-    assert_eq!(checkpoint["before"]["configuredContextTokens"], 32768);
-    assert_eq!(checkpoint["after"]["binding"]["id"], "b");
-    fixture.host.stop().await;
+    assert_eq!(Checkpoint["Before"]["ConfiguredContextTokens"], 32768);
+    assert_eq!(Checkpoint["After"]["Binding"]["Id"], "b");
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn newInstancePolicyDoesNotRewriteFrozenSessionAndDisabledCandidateIsExcluded() {
-    let fixture = Fixture::new(false).await;
-    publish(&fixture.host,"instancePolicies",json!({"id":"a","revision":2,"instance":{"id":"a","revision":1},"enabled":false})).await;
-    fixture.run("one", json!({"input":"hello"})).await;
-    let snapshot = fixture
-        .host
-        .store
-        .sessionSnapshot(&fixture.session)
+async fn NewInstancePolicyDoesNotRewriteFrozenSessionAndDisabledCandidateIsExcluded() {
+    let Fixture = Fixture::New(false).await;
+    Publish(
+        &Fixture.Host,
+        "InstancePolicies",
+        json!({"Id":"a","Revision":2,"Instance":{"Id":"a","Revision":1},"Enabled":false}),
+    )
+    .await;
+    Fixture.Run("one", json!({"Input":"hello"})).await;
+    let Snapshot = Fixture
+        .Host
+        .Store
+        .SessionSnapshot(&Fixture.Session)
         .await
         .unwrap();
     assert_eq!(
-        snapshot.gatewayRoutes.unwrap()["a@1"]
-            .targets
+        Snapshot.GatewayRoutes.unwrap()["a@1"]
+            .Targets
             .iter()
-            .find_map(|target| match target {
-                GatewayFrozenTarget::Model(target) if target.id == "a" =>
-                    Some(target.instancePolicy.revision),
+            .find_map(|Target| match Target {
+                GatewayFrozenTarget::Model(Target) if Target.Id == "a" =>
+                    Some(Target.InstancePolicy.Revision),
                 _ => None,
             }),
         Some(1)
     );
-    let attempts = fixture.attempts().await;
+    let Attempts = Fixture.Attempts().await;
     assert!(
-        attempts
+        Attempts
             .iter()
-            .all(|attempt| attempt.decision.target.instance.id == "b")
+            .all(|Attempt| Attempt.Decision.Target.Instance.Id == "b")
     );
-    assert!(attempts.iter().all(|attempt| {
-        attempt.decision.candidates.iter().any(|candidate| {
-            candidate.candidateId == "a" && candidate.reason == Some(GatewayRejection::Disabled)
+    assert!(Attempts.iter().all(|Attempt| {
+        Attempt.Decision.Candidates.iter().any(|Candidate| {
+            Candidate.CandidateId == "a" && Candidate.Reason == Some(GatewayRejection::Disabled)
         })
     }));
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn automaticSummaryReservesSelectedModelBudgetAndGenerationKeepsTheSameChoice() {
-    let mut fixture = Fixture::new(false).await;
-    let mut binding = fixture.host.store.config("bindings", "b", 1).await.unwrap();
-    binding["revision"] = json!(2);
-    binding["contextTokens"] = json!(4096);
-    binding["maxOutputTokens"] = json!(768);
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "bindings", 1, binding)
+async fn AutomaticSummaryReservesSelectedModelBudgetAndGenerationKeepsTheSameChoice() {
+    let mut Fixture = Fixture::New(false).await;
+    let mut Binding = Fixture.Host.Store.Config("Bindings", "b", 1).await.unwrap();
+    Binding["Revision"] = json!(2);
+    Binding["ContextTokens"] = json!(4096);
+    Binding["MaxOutputTokens"] = json!(768);
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings", 1, Binding)
         .await
         .unwrap();
-    let GatewayConfiguration::Routes(routeConfig) = fixture
-        .host
-        .store
-        .gatewayConfiguration(
-            "routes",
+    let GatewayConfiguration::Routes(RouteConfig) = Fixture
+        .Host
+        .Store
+        .GatewayConfiguration(
+            "Routes",
             &VersionRef {
-                id: "pool".into(),
-                revision: 1,
+                Id: "pool".into(),
+                Revision: 1,
             },
         )
         .await
@@ -376,859 +386,901 @@ async fn automaticSummaryReservesSelectedModelBudgetAndGenerationKeepsTheSameCho
     else {
         panic!()
     };
-    let mut route = json!(routeConfig.value);
-    route["revision"] = json!(2);
-    route["candidates"][1]["target"]["reference"]["revision"] = json!(2);
-    publish(&fixture.host, "routes", route).await;
-    let mut recipe = fixture.host.store.config("recipes", "r", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    recipe["modelRoute"]["revision"] = json!(2);
-    recipe["compaction"] = json!({"keepRecentRounds":1,"maxSummaryTokens":700,"automatic":{"headroomTokens":1500,"maxAttemptsPerRun":2,"maxConsecutiveFailures":2}});
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+    let mut Route = json!(RouteConfig.Value);
+    Route["Revision"] = json!(2);
+    Route["Candidates"][1]["Target"]["Reference"]["Revision"] = json!(2);
+    Publish(&Fixture.Host, "Routes", Route).await;
+    let mut Recipe = Fixture.Host.Store.Config("Recipes", "r", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    Recipe["ModelRoute"]["Revision"] = json!(2);
+    Recipe["Compaction"] = json!({"KeepRecentRounds":1,"MaxSummaryTokens":700,"Automatic":{"HeadroomTokens":1500,"MaxAttemptsPerRun":2,"MaxConsecutiveFailures":2}});
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
-    fixture.session = fixture
-        .host
-        .createSession(
+    Fixture.Session = Fixture
+        .Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
-            serde_json::from_value(json!({"recipe":{"id":"r","revision":2},"workspaceId":"w"}))
+            serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":2},"WorkspaceId":"w"}))
                 .unwrap(),
         )
         .await
         .unwrap()
-        .id;
-    fixture
-        .run(
+        .Id;
+    Fixture
+        .Run(
             "one",
-            json!({"input":"Detailed original evidence. ".repeat(340)}),
+            json!({"Input":"Detailed original evidence. ".repeat(340)}),
         )
         .await;
-    fixture.run("two", json!({"input":"continue"})).await;
-    let attempts = fixture.attempts().await;
-    let summary = attempts
+    Fixture.Run("two", json!({"Input":"Continue"})).await;
+    let Attempts = Fixture.Attempts().await;
+    let Summary = Attempts
         .iter()
-        .find(|attempt| attempt.decision.consumer == "deferent.summarize")
+        .find(|Attempt| Attempt.Decision.Consumer == "Deferent.Summarize")
         .expect("automatic summary");
-    let generated = attempts
+    let Generated = Attempts
         .iter()
-        .find(|attempt| {
-            attempt.decision.consumer == "deferent.generate"
-                && attempt.decision.selectionId == summary.decision.selectionId
+        .find(|Attempt| {
+            Attempt.Decision.Consumer == "Deferent.Generate"
+                && Attempt.Decision.SelectionId == Summary.Decision.SelectionId
         })
         .unwrap();
-    assert_eq!(summary.decision.target, generated.decision.target);
-    assert_eq!(summary.decision.target.instance.id, "b");
-    let state = fixture
-        .host
-        .snapshot(&ArmillaryHost::Caller::LocalOwner, &fixture.session)
+    assert_eq!(Summary.Decision.Target, Generated.Decision.Target);
+    assert_eq!(Summary.Decision.Target.Instance.Id, "b");
+    let State = Fixture
+        .Host
+        .Snapshot(&ArmillaryHost::Caller::LocalOwner, &Fixture.Session)
         .await
         .unwrap();
-    assert_eq!(state["compaction"]["trigger"], "automatic");
+    assert_eq!(State["Compaction"]["Trigger"], "Automatic");
     assert_eq!(
-        state["compaction"]["before"]["configuredContextTokens"],
+        State["Compaction"]["Before"]["ConfiguredContextTokens"],
         4096
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn recipeRoutesRejectDuplicateAndUnrelatedAnchorsBeforeSessionCreation() {
-    let fixture = Fixture::new(false).await;
-    let original = fixture.host.store.config("recipes", "r", 1).await.unwrap();
-    for (revision, duplicate) in [(2, true), (3, false)] {
-        let mut recipe = original.clone();
-        recipe["revision"] = json!(revision);
-        recipe["modelRoutes"] =
-            json!([{"modelBinding":{"id":"b","revision":1},"route":{"id":"pool","revision":1}}]);
-        if duplicate {
-            recipe["modelBindings"] = json!({"helper":{"id":"b","revision":1}});
-            let copy = recipe["modelRoutes"][0].clone();
-            recipe["modelRoutes"].as_array_mut().unwrap().push(copy);
+async fn RecipeRoutesRejectDuplicateAndUnrelatedAnchorsBeforeSessionCreation() {
+    let Fixture = Fixture::New(false).await;
+    let Original = Fixture.Host.Store.Config("Recipes", "r", 1).await.unwrap();
+    for (Revision, Duplicate) in [(2, true), (3, false)] {
+        let mut Recipe = Original.clone();
+        Recipe["Revision"] = json!(Revision);
+        Recipe["ModelRoutes"] =
+            json!([{"ModelBinding":{"Id":"b","Revision":1},"Route":{"Id":"pool","Revision":1}}]);
+        if Duplicate {
+            Recipe["ModelBindings"] = json!({"helper":{"Id":"b","Revision":1}});
+            let Copy = Recipe["ModelRoutes"][0].clone();
+            Recipe["ModelRoutes"].as_array_mut().unwrap().push(Copy);
         } else {
-            recipe["modelRoutes"][0]["modelBinding"]["id"] = json!("unrelated");
+            Recipe["ModelRoutes"][0]["ModelBinding"]["Id"] = json!("unrelated");
         }
-        fixture
-            .host
-            .publishConfig(
+        Fixture
+            .Host
+            .PublishConfig(
                 &ArmillaryHost::Caller::LocalOwner,
-                "recipes",
-                revision - 1,
-                recipe,
+                "Recipes",
+                Revision - 1,
+                Recipe,
             )
             .await
             .unwrap();
         assert_eq!(
-            fixture
-                .host
-                .createSession(
+            Fixture
+                .Host
+                .CreateSession(
                     &ArmillaryHost::Caller::LocalOwner,
                     serde_json::from_value(
-                        json!({"recipe":{"id":"r","revision":revision},"workspaceId":"w"})
+                        json!({"Recipe":{"Id":"r","Revision":Revision},"WorkspaceId":"w"})
                     )
                     .unwrap()
                 )
                 .await
                 .unwrap_err()
-                .code,
-            "gateway.modelRoute"
+                .Code,
+            "Gateway.ModelRoute"
         );
     }
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn auxiliaryRouteDoesNotInheritDeferentsCompactionWindowPolicy() {
-    let fixture = Fixture::new(false).await;
-    let mut recipe = fixture.host.store.config("recipes", "r", 1).await.unwrap();
-    recipe["revision"] = json!(2);
-    crate::ModelRoutes::single(&fixture.host.store, "b", 1).await;
-    recipe["modelRoute"] = json!({"id":"b","revision":1});
-    recipe["modelRoutes"] =
-        json!([{"modelBinding":{"id":"a","revision":1},"route":{"id":"pool","revision":1}}]);
-    recipe["modelBindings"] = json!({"helper":{"id":"a","revision":1}});
+async fn AuxiliaryRouteDoesNotInheritDeferentsCompactionWindowPolicy() {
+    let Fixture = Fixture::New(false).await;
+    let mut Recipe = Fixture.Host.Store.Config("Recipes", "r", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    crate::ModelRoutes::Single(&Fixture.Host.Store, "b", 1).await;
+    Recipe["ModelRoute"] = json!({"Id":"b","Revision":1});
+    Recipe["ModelRoutes"] =
+        json!([{"ModelBinding":{"Id":"a","Revision":1},"Route":{"Id":"pool","Revision":1}}]);
+    Recipe["ModelBindings"] = json!({"helper":{"Id":"a","Revision":1}});
     // Valid for the 32768-token main model; the auxiliary 8192-token candidate
     // never runs Deferent's automatic compaction and must not constrain it.
-    recipe["compaction"] = json!({"keepRecentRounds":1,"maxSummaryTokens":128,"automatic":{"headroomTokens":9000,"maxAttemptsPerRun":2,"maxConsecutiveFailures":2}});
-    fixture
-        .host
-        .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+    Recipe["Compaction"] = json!({"KeepRecentRounds":1,"MaxSummaryTokens":128,"Automatic":{"HeadroomTokens":9000,"MaxAttemptsPerRun":2,"MaxConsecutiveFailures":2}});
+    Fixture
+        .Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
-    fixture
-        .host
-        .createSession(
+    Fixture
+        .Host
+        .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
-            serde_json::from_value(json!({"recipe":{"id":"r","revision":2},"workspaceId":"w"}))
+            serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":2},"WorkspaceId":"w"}))
                 .unwrap(),
         )
         .await
         .unwrap();
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 impl Fixture {
     /// Publishes a copy of the fixture Recipe under `id` with `changes` applied.
-    async fn recipe(&self, id: &str, changes: Value) {
-        let mut recipe = self.host.store.config("recipes", "r", 1).await.unwrap();
-        recipe["id"] = json!(id);
-        for (key, value) in changes.as_object().unwrap() {
-            recipe[key] = value.clone();
+    async fn Recipe(&self, Id: &str, Changes: Value) {
+        let mut Recipe = self.Host.Store.Config("Recipes", "r", 1).await.unwrap();
+        Recipe["Id"] = json!(Id);
+        for (Key, Value) in Changes.as_object().unwrap() {
+            Recipe[Key] = Value.clone();
         }
-        self.host
-            .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 0, recipe)
+        self.Host
+            .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, Recipe)
             .await
             .unwrap();
     }
-    async fn session(&self, request: Value) -> ArmillaryCore::Result<SessionView> {
-        self.host
-            .createSession(
+    async fn Session(&self, Request: Value) -> ArmillaryCore::Result<SessionView> {
+        self.Host
+            .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
-                serde_json::from_value(request).unwrap(),
+                serde_json::from_value(Request).unwrap(),
             )
             .await
     }
-    async fn effectiveTopK(&self, session: &str, key: &str, input: Value) -> Value {
-        let before = self.evidence.calls.lock().await.len();
-        let run = self
-            .host
-            .startRun(
+    async fn EffectiveTopK(&self, Session: &str, Key: &str, Input: Value) -> Value {
+        let Before = self.Evidence.Calls.lock().await.len();
+        let Run = self
+            .Host
+            .StartRun(
                 &ArmillaryHost::Caller::LocalOwner,
-                session,
-                key,
-                serde_json::from_value(input).unwrap(),
+                Session,
+                Key,
+                serde_json::from_value(Input).unwrap(),
             )
             .await
             .unwrap();
-        wait(&self.host, session, &run.id, false).await;
-        let calls = self.evidence.calls.lock().await;
-        calls[before..]
+        Wait(&self.Host, Session, &Run.Id, false).await;
+        let Calls = self.Evidence.Calls.lock().await;
+        Calls[Before..]
             .iter()
-            .find(|call| call["kind"] == "infer" && call["summary"] == false)
+            .find(|Call| Call["Kind"] == "infer" && Call["Summary"] == false)
             .unwrap()["effective"]["top_k"]
             .clone()
     }
 }
 
 #[tokio::test]
-async fn clientsChooseAnOfferedRouteAndItsControlsLayerUnderRunValues() {
-    let fixture = Fixture::new(false).await;
-    fixture
-        .recipe("chooser", json!({"modelSelection":{"routes":["pool"]}}))
+async fn ClientsChooseAnOfferedRouteAndItsControlsLayerUnderRunValues() {
+    let Fixture = Fixture::New(false).await;
+    Fixture
+        .Recipe("chooser", json!({"ModelSelection":{"Routes":["pool"]}}))
         .await;
-    crate::ModelRoutes::single(&fixture.host.store, "b", 1).await;
-    for (request, code) in [
+    crate::ModelRoutes::Single(&Fixture.Host.Store, "b", 1).await;
+    for (Request, Code) in [
         (
-            json!({"recipe":{"id":"r","revision":1},"workspaceId":"w","model":"b"}),
-            "session.modelNotSelectable",
+            json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w","Model":"b"}),
+            "Session.ModelNotSelectable",
         ),
         (
-            json!({"recipe":{"id":"chooser","revision":1},"workspaceId":"w","model":"absent"}),
-            "session.modelNotSelectable",
+            json!({"Recipe":{"Id":"chooser","Revision":1},"WorkspaceId":"w","Model":"absent"}),
+            "Session.ModelNotSelectable",
         ),
         (
-            json!({"recipe":{"id":"chooser","revision":1},"workspaceId":"w","model":"pool","controls":{"topK":500}}),
-            "controls.invalid",
+            json!({"Recipe":{"Id":"chooser","Revision":1},"WorkspaceId":"w","Model":"pool","Controls":{"topK":500}}),
+            "Controls.Invalid",
         ),
         (
-            json!({"recipe":{"id":"chooser","revision":1},"workspaceId":"w","model":"pool","controls":{"seed":1}}),
-            "controls.unknown",
+            json!({"Recipe":{"Id":"chooser","Revision":1},"WorkspaceId":"w","Model":"pool","Controls":{"seed":1}}),
+            "Controls.Unknown",
         ),
     ] {
-        assert_eq!(fixture.session(request).await.unwrap_err().code, code);
+        assert_eq!(Fixture.Session(Request).await.unwrap_err().Code, Code);
     }
-    let view = fixture
-        .session(json!({"recipe":{"id":"chooser","revision":1},"workspaceId":"w","model":"pool@1","controls":{"topK":30}}))
+    let View = Fixture
+        .Session(json!({"Recipe":{"Id":"chooser","Revision":1},"WorkspaceId":"w","Model":"pool@1","Controls":{"topK":30}}))
         .await
         .unwrap();
-    assert_eq!(json!(view.model), json!({"id":"pool","revision":1}));
-    assert_eq!(view.lifetime, SessionLifetime::Persistent);
+    assert_eq!(json!(View.Model), json!({"Id":"pool","Revision":1}));
+    assert_eq!(View.Lifetime, SessionLifetime::Persistent);
     assert_eq!(
-        fixture
-            .effectiveTopK(&view.id, "first", json!({"input":"hello"}))
+        Fixture
+            .EffectiveTopK(&View.Id, "First", json!({"Input":"hello"}))
             .await,
         30
     );
     assert_eq!(
-        fixture
-            .effectiveTopK(
-                &view.id,
-                "second",
-                json!({"input":"again","controls":{"topK":40}})
+        Fixture
+            .EffectiveTopK(
+                &View.Id,
+                "Second",
+                json!({"Input":"again","Controls":{"topK":40}})
             )
             .await,
         40
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn pinnedControlsWinAndAreClosedToClients() {
-    let fixture = Fixture::new(false).await;
-    fixture
-        .recipe(
+async fn PinnedControlsWinAndAreClosedToClients() {
+    let Fixture = Fixture::New(false).await;
+    Fixture
+        .Recipe(
             "pinned",
-            json!({"modelSelection":{"routes":["pool"]},"pinnedControls":{"topK":5}}),
+            json!({"ModelSelection":{"Routes":["pool"]},"PinnedControls":{"topK":5}}),
         )
         .await;
-    let refused = fixture
-        .session(
-            json!({"recipe":{"id":"pinned","revision":1},"workspaceId":"w","controls":{"topK":30}}),
+    let Refused = Fixture
+        .Session(
+            json!({"Recipe":{"Id":"pinned","Revision":1},"WorkspaceId":"w","Controls":{"topK":30}}),
         )
         .await
         .unwrap_err();
-    assert_eq!(refused.code, "controls.unknown");
-    let view = fixture
-        .session(json!({"recipe":{"id":"pinned","revision":1},"workspaceId":"w","model":"pool"}))
+    assert_eq!(Refused.Code, "Controls.Unknown");
+    let View = Fixture
+        .Session(json!({"Recipe":{"Id":"pinned","Revision":1},"WorkspaceId":"w","Model":"pool"}))
         .await
         .unwrap();
     assert_eq!(
-        fixture
-            .effectiveTopK(&view.id, "first", json!({"input":"hello"}))
+        Fixture
+            .EffectiveTopK(&View.Id, "First", json!({"Input":"hello"}))
             .await,
         5
     );
-    let mut invalid = fixture.host.store.config("recipes", "r", 1).await.unwrap();
-    invalid["id"] = json!("badPin");
-    invalid["pinnedControls"] = json!({"topK": 500});
+    let mut Invalid = Fixture.Host.Store.Config("Recipes", "r", 1).await.unwrap();
+    Invalid["Id"] = json!("badPin");
+    Invalid["PinnedControls"] = json!({"topK": 500});
     assert_eq!(
-        fixture
-            .host
-            .publishConfig(&ArmillaryHost::Caller::LocalOwner, "recipes", 0, invalid)
+        Fixture
+            .Host
+            .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, Invalid)
             .await
             .unwrap_err()
-            .code,
-        "controls.invalid"
+            .Code,
+        "Controls.Invalid"
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn aRecipeRunClosesItsSessionAndReplaysItsReceipt() {
-    let fixture = Fixture::new(false).await;
-    fixture
-        .recipe("chooser", json!({"modelSelection":{"routes":["pool"]}}))
+async fn ARecipeRunClosesItsSessionAndReplaysItsReceipt() {
+    let Fixture = Fixture::New(false).await;
+    Fixture
+        .Recipe("chooser", json!({"ModelSelection":{"Routes":["pool"]}}))
         .await;
-    let request = || {
+    let Request = || {
         serde_json::from_value::<RecipeRunRequest>(
-            json!({"workspaceId":"w","model":"pool","controls":{"topK":12},"run":{"input":"hello"}}),
+            json!({"WorkspaceId":"w","Model":"pool","Controls":{"topK":12},"Run":{"Input":"hello"}}),
         )
         .unwrap()
     };
-    let catalog = fixture
-        .host
-        .recipes(&principal("owner"), None)
+    let Catalog = Fixture
+        .Host
+        .Recipes(&Principal("owner"), None)
         .await
         .unwrap();
-    let chooser = catalog
-        .items
+    let Chooser = Catalog
+        .Items
         .iter()
-        .find(|item| item.recipe.id == "chooser")
+        .find(|Item| Item.Recipe.Id == "chooser")
         .unwrap();
-    assert_eq!(chooser.selectableModels, ["pool"]);
+    assert_eq!(Chooser.SelectableModels, ["pool"]);
     assert_eq!(
-        fixture
-            .host
-            .recipe(&principal("owner"), "chooser")
+        Fixture
+            .Host
+            .Recipe(&Principal("owner"), "chooser")
             .await
             .unwrap(),
-        *chooser
+        *Chooser
     );
-    let first = fixture
-        .host
-        .runRecipe(&principal("owner"), "chooser", "once", request())
+    let First = Fixture
+        .Host
+        .RunRecipe(&Principal("owner"), "chooser", "Once", Request())
         .await
         .unwrap();
-    wait(&fixture.host, &first.sessionId, &first.run.id, false).await;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let view = loop {
-        let view = fixture.host.store.session(&first.sessionId).await.unwrap();
-        if view.state == SessionState::Closed || std::time::Instant::now() > deadline {
-            break view;
+    Wait(&Fixture.Host, &First.SessionId, &First.Run.Id, false).await;
+    let Deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let View = loop {
+        let View = Fixture.Host.Store.Session(&First.SessionId).await.unwrap();
+        if View.State == SessionState::Closed || std::time::Instant::now() > Deadline {
+            break View;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     };
-    assert_eq!(view.state, SessionState::Closed);
-    assert_eq!(view.lifetime, SessionLifetime::Run);
-    assert_eq!(json!(view.controls), json!({"topK":12}));
-    let replay = fixture
-        .host
-        .runRecipe(&principal("owner"), "chooser", "once", request())
+    assert_eq!(View.State, SessionState::Closed);
+    assert_eq!(View.Lifetime, SessionLifetime::Run);
+    assert_eq!(json!(View.Controls), json!({"topK":12}));
+    let Replay = Fixture
+        .Host
+        .RunRecipe(&Principal("owner"), "chooser", "Once", Request())
         .await
         .unwrap();
-    assert_eq!(replay.sessionId, first.sessionId);
-    assert_eq!(replay.run.id, first.run.id);
-    let other = fixture
-        .host
-        .runRecipe(&principal("someoneElse"), "chooser", "once", request())
+    assert_eq!(Replay.SessionId, First.SessionId);
+    assert_eq!(Replay.Run.Id, First.Run.Id);
+    let Other = Fixture
+        .Host
+        .RunRecipe(&Principal("someoneElse"), "chooser", "Once", Request())
         .await
         .unwrap();
-    assert_ne!(other.sessionId, first.sessionId);
-    wait(&fixture.host, &other.sessionId, &other.run.id, false).await;
-    let calls = fixture.evidence.calls.lock().await;
+    assert_ne!(Other.SessionId, First.SessionId);
+    Wait(&Fixture.Host, &Other.SessionId, &Other.Run.Id, false).await;
+    let Calls = Fixture.Evidence.Calls.lock().await;
     assert!(
-        calls
+        Calls
             .iter()
-            .filter(|call| call["kind"] == "infer" && call["summary"] == false)
-            .all(|call| call["effective"]["top_k"] == 12)
+            .filter(|Call| Call["Kind"] == "infer" && Call["Summary"] == false)
+            .all(|Call| Call["effective"]["top_k"] == 12)
     );
-    drop(calls);
-    fixture.host.stop().await;
+    drop(Calls);
+    Fixture.Host.Stop().await;
 }
 
 /// A principal holding every scope and grant.
-fn principal(id: &str) -> ArmillaryHost::Caller {
+fn Principal(Id: &str) -> ArmillaryHost::Caller {
     ArmillaryHost::Caller::Principal {
-        keyId: None, id: id.into(),
-        access: serde_json::from_value(json!({"scopes":["configuration:read","calls:write","sessions:write"],
-            "grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}})).unwrap(),
+        KeyId: None, Id: Id.into(),
+        Access: serde_json::from_value(json!({"Scopes":["Configuration:Read","Calls:Write","Sessions:Write"],
+            "Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}})).unwrap(),
     }
 }
 
-async fn settled(host: &Host, principal: &str, id: &str) -> ModelCall {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+async fn Settled(Host: &Host, Principal: &str, Id: &str) -> ModelCall {
+    let Deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
-        let call = host
-            .modelCall(&self::principal(principal), id)
+        let Call = Host
+            .ModelCall(&self::Principal(Principal), Id)
             .await
             .unwrap();
         if !matches!(
-            call.status,
+            Call.Status,
             ModelCallStatus::Queued | ModelCallStatus::Running
-        ) || std::time::Instant::now() > deadline
+        ) || std::time::Instant::now() > Deadline
         {
-            return call;
+            return Call;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 }
 
 #[tokio::test]
-async fn aClientCallRunsOnAChosenCandidateWithItsControlsAndStaysWithItsPrincipal() {
-    let fixture = Fixture::new(false).await;
-    let host = &fixture.host;
-    let models = host.models(&principal("alice"), None).await.unwrap();
-    let pool = models
-        .items
+async fn AClientCallRunsOnAChosenCandidateWithItsControlsAndStaysWithItsPrincipal() {
+    let Fixture = Fixture::New(false).await;
+    let Host = &Fixture.Host;
+    let Models = Host.Models(&Principal("alice"), None).await.unwrap();
+    let Pool = Models
+        .Items
         .iter()
-        .find(|model| model.model == "pool")
+        .find(|Model| Model.Model == "pool")
         .unwrap();
     assert_eq!(
-        json!(pool.controls["topK"]),
-        json!({"kind":"integer","minimum":1.0,"maximum":100.0,"default":17})
+        json!(Pool.Controls["topK"]),
+        json!({"Kind":"integer","Minimum":1.0,"Maximum":100.0,"Default":17})
     );
-    assert_eq!(pool.maxOutputTokens, 512);
-    let request = |text: &str, controls: Value| {
+    assert_eq!(Pool.MaxOutputTokens, 512);
+    let Request = |Text: &str, Controls: Value| {
         serde_json::from_value::<ModelCallRequest>(json!({
-            "system": "Answer briefly.",
-            "messages": [{"role":"user","blocks":[{"kind":"text","text":text}]}],
-            "controls": controls,
-            "maxOutputTokens": 64
+            "System": "Answer briefly.",
+            "Messages": [{"Role":"User","Blocks":[{"Kind":"Text","Text":Text}]}],
+            "Controls": Controls,
+            "MaxOutputTokens": 64
         }))
         .unwrap()
     };
-    for (model, body, code) in [
-        ("absent", request("hello", json!({})), "model.notFound"),
+    for (Model, Body, Code) in [
+        ("absent", Request("hello", json!({})), "Model.NotFound"),
         (
             "pool",
-            request("hello", json!({"topK": 500})),
-            "controls.invalid",
+            Request("hello", json!({"topK": 500})),
+            "Controls.Invalid",
         ),
         (
             "pool",
-            request("hello", json!({"seed": 1})),
-            "controls.unknown",
+            Request("hello", json!({"seed": 1})),
+            "Controls.Unknown",
         ),
     ] {
         assert_eq!(
-            host.createModelCall(&principal("alice"), model, "bad", body)
+            Host.CreateModelCall(&Principal("alice"), Model, "bad", Body)
                 .await
                 .unwrap_err()
-                .code,
-            code
+                .Code,
+            Code
         );
     }
-    let accepted = host
-        .createModelCall(
-            &principal("alice"),
+    let Accepted = Host
+        .CreateModelCall(
+            &Principal("alice"),
             "pool",
-            "first",
-            request("hello", json!({"topK": 9})),
+            "First",
+            Request("hello", json!({"topK": 9})),
         )
         .await
         .unwrap();
-    assert_eq!(accepted.status, ModelCallStatus::Queued);
+    assert_eq!(Accepted.Status, ModelCallStatus::Queued);
     assert_eq!(
-        json!(accepted.model.route),
-        json!({"id":"pool","revision":1})
+        json!(Accepted.Model.Route),
+        json!({"Id":"pool","Revision":1})
     );
-    let call = settled(host, "alice", &accepted.id).await;
-    assert_eq!(call.status, ModelCallStatus::Completed, "{:?}", call.error);
-    assert!(call.output.is_some());
-    assert!(call.usage.is_some());
-    let replay = host
-        .createModelCall(
-            &principal("alice"),
+    let Call = Settled(Host, "alice", &Accepted.Id).await;
+    assert_eq!(Call.Status, ModelCallStatus::Completed, "{:?}", Call.Error);
+    assert!(Call.Output.is_some());
+    assert!(Call.Usage.is_some());
+    let Replay = Host
+        .CreateModelCall(
+            &Principal("alice"),
             "pool",
-            "first",
-            request("hello", json!({"topK": 9})),
+            "First",
+            Request("hello", json!({"topK": 9})),
         )
         .await
         .unwrap();
-    assert_eq!(replay.id, accepted.id);
+    assert_eq!(Replay.Id, Accepted.Id);
     assert_eq!(
-        host.createModelCall(
-            &principal("alice"),
+        Host.CreateModelCall(
+            &Principal("alice"),
             "pool",
-            "first",
-            request("changed", json!({"topK": 9}))
+            "First",
+            Request("changed", json!({"topK": 9}))
         )
         .await
         .unwrap_err()
-        .code,
-        "idempotency.conflict"
+        .Code,
+        "Idempotency.Conflict"
     );
     assert_eq!(
-        host.modelCall(&principal("bob"), &accepted.id)
+        Host.ModelCall(&Principal("bob"), &Accepted.Id)
             .await
             .unwrap_err()
-            .code,
-        "call.notFound"
+            .Code,
+        "Call.NotFound"
     );
     assert!(
-        host.modelCalls(&principal("bob"), None, 10)
+        Host.ModelCalls(&Principal("bob"), None, 10)
             .await
             .unwrap()
-            .items
+            .Items
             .is_empty()
     );
     assert_eq!(
-        host.modelCalls(&principal("alice"), None, 10)
+        Host.ModelCalls(&Principal("alice"), None, 10)
             .await
             .unwrap()
-            .items
+            .Items
             .len(),
         1
     );
-    let kinds: Vec<_> = host
-        .modelCallEvents(&principal("alice"), &accepted.id, 0)
+    let Kinds: Vec<_> = Host
+        .ModelCallEvents(&Principal("alice"), &Accepted.Id, 0)
         .await
         .unwrap()
         .into_iter()
-        .map(|event| event.kind)
+        .map(|Event| Event.Kind)
         .collect();
-    assert_eq!(kinds, ["call.accepted", "call.accepted", "call.completed"]);
+    assert_eq!(Kinds, ["Call.Accepted", "Call.Accepted", "Call.Completed"]);
     assert!(
-        host.modelCallDeltas(&principal("alice"), &accepted.id)
+        Host.ModelCallDeltas(&Principal("alice"), &Accepted.Id)
             .await
             .unwrap()
             .is_none()
     );
     assert_eq!(
-        host.modelCallDeltas(&principal("bob"), &accepted.id)
+        Host.ModelCallDeltas(&Principal("bob"), &Accepted.Id)
             .await
             .unwrap_err()
-            .code,
-        "call.notFound"
+            .Code,
+        "Call.NotFound"
     );
-    let calls = fixture.evidence.calls.lock().await;
-    let infer = calls
+    let Calls = Fixture.Evidence.Calls.lock().await;
+    let Infer = Calls
         .iter()
-        .find(|call| call["kind"] == "infer" && call["system"] == "Answer briefly.")
+        .find(|Call| Call["Kind"] == "infer" && Call["System"] == "Answer briefly.")
         .unwrap();
-    assert_eq!(infer["effective"]["top_k"], 9);
-    drop(calls);
-    let attempts = fixture.attempts().await;
+    assert_eq!(Infer["effective"]["top_k"], 9);
+    drop(Calls);
+    let Attempts = Fixture.Attempts().await;
     assert!(
-        attempts
+        Attempts
             .iter()
-            .any(|attempt| attempt.decision.consumer == "client.generate")
+            .any(|Attempt| Attempt.Decision.Consumer == "Client.Generate")
     );
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn aContinuationKeepsItsCandidateAndReplaysTheConversation() {
-    let fixture = Fixture::new(false).await;
-    let host = &fixture.host;
-    let ask = |text: &str, after: Option<&str>| {
-        let mut body = json!({"messages":[{"role":"user","blocks":[{"kind":"text","text":text}]}]});
-        if let Some(after) = after {
-            body["after"] = json!(after);
+async fn AContinuationKeepsItsCandidateAndReplaysTheConversation() {
+    let Fixture = Fixture::New(false).await;
+    let Host = &Fixture.Host;
+    let Ask = |Text: &str, After: Option<&str>| {
+        let mut Body = json!({"Messages":[{"Role":"User","Blocks":[{"Kind":"Text","Text":Text}]}]});
+        if let Some(After) = After {
+            Body["After"] = json!(After);
         }
-        serde_json::from_value::<ModelCallRequest>(body).unwrap()
+        serde_json::from_value::<ModelCallRequest>(Body).unwrap()
     };
-    let first = host
-        .createModelCall(
-            &principal("alice"),
+    let First = Host
+        .CreateModelCall(
+            &Principal("alice"),
             "pool",
             "one",
-            ask("first question", None),
+            Ask("first question", None),
         )
         .await
         .unwrap();
     assert_eq!(
-        settled(host, "alice", &first.id).await.status,
+        Settled(Host, "alice", &First.Id).await.Status,
         ModelCallStatus::Completed
     );
     // Round robin would move a fresh call to the other candidate.
-    let fresh = host
-        .createModelCall(&principal("alice"), "pool", "fresh", ask("unrelated", None))
+    let Fresh = Host
+        .CreateModelCall(&Principal("alice"), "pool", "fresh", Ask("unrelated", None))
         .await
         .unwrap();
-    assert_ne!(fresh.model.candidate, first.model.candidate);
-    settled(host, "alice", &fresh.id).await;
-    let second = host
-        .createModelCall(
-            &principal("alice"),
+    assert_ne!(Fresh.Model.Candidate, First.Model.Candidate);
+    Settled(Host, "alice", &Fresh.Id).await;
+    let Second = Host
+        .CreateModelCall(
+            &Principal("alice"),
             "pool",
             "two",
-            ask("second question", Some(&first.id)),
+            Ask("second question", Some(&First.Id)),
         )
         .await
         .unwrap();
-    assert_eq!(second.model.candidate, first.model.candidate);
-    assert_eq!(second.after.as_deref(), Some(first.id.as_str()));
+    assert_eq!(Second.Model.Candidate, First.Model.Candidate);
+    assert_eq!(Second.After.as_deref(), Some(First.Id.as_str()));
     assert_eq!(
-        settled(host, "alice", &second.id).await.status,
+        Settled(Host, "alice", &Second.Id).await.Status,
         ModelCallStatus::Completed
     );
-    let calls = fixture.evidence.calls.lock().await;
-    let replayed = calls
+    let Calls = Fixture.Evidence.Calls.lock().await;
+    let Replayed = Calls
         .iter()
         .rev()
-        .find(|call| call["kind"] == "infer" && call["summary"] == false)
+        .find(|Call| Call["Kind"] == "infer" && Call["Summary"] == false)
         .unwrap();
-    let texts: Vec<_> = replayed["messages"]
+    let Texts: Vec<_> = Replayed["Messages"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|message| {
+        .map(|Message| {
             (
-                message["role"].as_str().unwrap().to_string(),
-                message["blocks"][0]["text"].clone(),
+                Message["Role"].as_str().unwrap().to_string(),
+                Message["Blocks"][0]["Text"].clone(),
             )
         })
         .collect();
-    assert_eq!(texts.len(), 3);
-    assert_eq!(texts[0].1, "first question");
-    assert_eq!(texts[1].0, "assistant");
-    assert_eq!(texts[2].1, "second question");
-    drop(calls);
-    for (principal, after, code) in [
-        ("bob", first.id.as_str(), "call.notFound"),
-        ("alice", "call_absent", "call.notFound"),
+    assert_eq!(Texts.len(), 3);
+    assert_eq!(Texts[0].1, "first question");
+    assert_eq!(Texts[1].0, "Assistant");
+    assert_eq!(Texts[2].1, "second question");
+    drop(Calls);
+    for (Principal, After, Code) in [
+        ("bob", First.Id.as_str(), "Call.NotFound"),
+        ("alice", "call_absent", "Call.NotFound"),
     ] {
         assert_eq!(
-            host.createModelCall(
-                &self::principal(principal),
+            Host.CreateModelCall(
+                &self::Principal(Principal),
                 "pool",
                 "x",
-                ask("again", Some(after))
+                Ask("again", Some(After))
             )
             .await
             .unwrap_err()
-            .code,
-            code
+            .Code,
+            Code
         );
     }
-    fixture.host.stop().await;
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn aPreviewCompilesEveryCandidateWithFieldSourcesAndNoCall() {
-    let fixture = Fixture::new(false).await;
-    let host = &fixture.host;
-    let body = serde_json::from_value::<ModelCallRequest>(json!({
-        "messages": [{"role":"user","blocks":[{"kind":"text","text":"hello"}]}],
-        "controls": {"topK": 9},
-        "maxOutputTokens": 64
+async fn APreviewCompilesEveryCandidateWithFieldSourcesAndNoCall() {
+    let Fixture = Fixture::New(false).await;
+    let Host = &Fixture.Host;
+    let Body = serde_json::from_value::<ModelCallRequest>(json!({
+        "Messages": [{"Role":"User","Blocks":[{"Kind":"Text","Text":"hello"}]}],
+        "Controls": {"topK": 9},
+        "MaxOutputTokens": 64
     }))
     .unwrap();
-    let preview = host
-        .previewModelCall(&principal("alice"), "pool", body.clone())
+    let Preview = Host
+        .PreviewModelCall(&Principal("alice"), "pool", Body.clone())
         .await
         .unwrap();
     assert_eq!(
-        preview
-            .candidates
+        Preview
+            .Candidates
             .iter()
-            .map(|candidate| candidate.candidate.as_str())
+            .map(|Candidate| Candidate.Candidate.as_str())
             .collect::<Vec<_>>(),
         ["a", "b"]
     );
-    for candidate in &preview.candidates {
-        assert!(candidate.conflicts.is_empty(), "{:?}", candidate.conflicts);
-        let request = candidate.request.as_ref().unwrap();
-        assert_eq!(request["top_k"], 9);
-        assert_eq!(request["max_tokens"], 64);
-        let source = |path: &str| {
-            candidate
-                .fields
+    for Candidate in &Preview.Candidates {
+        assert!(Candidate.Conflicts.is_empty(), "{:?}", Candidate.Conflicts);
+        let Request = Candidate.Request.as_ref().unwrap();
+        assert_eq!(Request["top_k"], 9);
+        assert_eq!(Request["max_tokens"], 64);
+        let Source = |Path: &str| {
+            Candidate
+                .Fields
                 .iter()
-                .find(|field| field.path == path)
-                .map(|field| field.source.as_str())
+                .find(|Field| Field.Path == Path)
+                .map(|Field| Field.Source.as_str())
         };
-        assert_eq!(source("/top_k"), Some("control"));
-        assert_eq!(source("/future_setting/nested"), Some("recipe"));
-        assert_eq!(source("/model"), Some("runtime"));
-        assert_eq!(source("/max_tokens"), Some("runtime"));
+        assert_eq!(Source("/top_k"), Some("Control"));
+        assert_eq!(Source("/future_setting/nested"), Some("Recipe"));
+        assert_eq!(Source("/Model"), Some("Runtime"));
+        assert_eq!(Source("/max_tokens"), Some("Runtime"));
     }
     // A caller that may not read configuration sees no native request.
-    let reader = ArmillaryHost::Caller::Principal {
-        keyId: None, id: "reader".into(),
-        access: serde_json::from_value(json!({"scopes":["models:read"],
-            "grants":{"models":{"kind":"ids","ids":["pool"]},"recipes":{"kind":"ids","ids":[]},"workspaces":{"kind":"ids","ids":[]}}})).unwrap(),
+    let Reader = ArmillaryHost::Caller::Principal {
+        KeyId: None, Id: "reader".into(),
+        Access: serde_json::from_value(json!({"Scopes":["Models:Read"],
+            "Grants":{"Models":{"Kind":"Ids","Ids":["pool"]},"Recipes":{"Kind":"Ids","Ids":[]},"Workspaces":{"Kind":"Ids","Ids":[]}}})).unwrap(),
     };
-    let hidden = host
-        .previewModelCall(&reader, "pool", body.clone())
+    let Hidden = Host
+        .PreviewModelCall(&Reader, "pool", Body.clone())
         .await
         .unwrap();
     assert!(
-        hidden
-            .candidates
+        Hidden
+            .Candidates
             .iter()
-            .all(|candidate| candidate.request.is_none())
+            .all(|Candidate| Candidate.Request.is_none())
     );
     assert!(
-        host.modelCalls(&principal("alice"), None, 10)
+        Host.ModelCalls(&Principal("alice"), None, 10)
             .await
             .unwrap()
-            .items
+            .Items
             .is_empty()
     );
-    assert!(fixture.attempts().await.is_empty());
-    fixture.host.stop().await;
+    assert!(Fixture.Attempts().await.is_empty());
+    Fixture.Host.Stop().await;
 }
 
 #[tokio::test]
-async fn grantsBoundWhatACallerReachesAndEveryDispatchRechecksThePrincipal() {
-    let fixture = Fixture::new(false).await;
-    let host = &fixture.host;
-    let access: PrincipalAccess = serde_json::from_value(json!({"scopes":["models:read","calls:write","sessions:write"],
-        "grants":{"models":{"kind":"ids","ids":["pool"]},"recipes":{"kind":"ids","ids":["r"]},"workspaces":{"kind":"ids","ids":["w"]}}})).unwrap();
-    host.createPrincipal(
+async fn GrantsBoundWhatACallerReachesAndEveryDispatchRechecksThePrincipal() {
+    let Fixture = Fixture::New(false).await;
+    let Host = &Fixture.Host;
+    let Access: PrincipalAccess = serde_json::from_value(json!({"Scopes":["Models:Read","Calls:Write","Sessions:Write"],
+        "Grants":{"Models":{"Kind":"Ids","Ids":["pool"]},"Recipes":{"Kind":"Ids","Ids":["r"]},"Workspaces":{"Kind":"Ids","Ids":["w"]}}})).unwrap();
+    Host.CreatePrincipal(
         &ArmillaryHost::Caller::LocalOwner,
-        serde_json::from_value(json!({"id":"carol","name":"Carol","access":access})).unwrap(),
+        serde_json::from_value(json!({"Id":"carol","Name":"Carol","Access":Access})).unwrap(),
     )
     .await
     .unwrap();
-    let carol = ArmillaryHost::Caller::Principal {
-        keyId: None,
-        id: "carol".into(),
-        access: access.clone(),
+    let Carol = ArmillaryHost::Caller::Principal {
+        KeyId: None,
+        Id: "carol".into(),
+        Access: Access.clone(),
     };
-    let nobody = ArmillaryHost::Caller::Principal {
-        keyId: None, id: "nobody".into(),
-        access: serde_json::from_value(json!({"scopes":[],
-            "grants":{"models":{"kind":"ids","ids":[]},"recipes":{"kind":"ids","ids":[]},"workspaces":{"kind":"ids","ids":[]}}})).unwrap(),
+    let Nobody = ArmillaryHost::Caller::Principal {
+        KeyId: None, Id: "nobody".into(),
+        Access: serde_json::from_value(json!({"Scopes":[],
+            "Grants":{"Models":{"Kind":"Ids","Ids":[]},"Recipes":{"Kind":"Ids","Ids":[]},"Workspaces":{"Kind":"Ids","Ids":[]}}})).unwrap(),
     };
-    let ask = || {
+    let Ask = || {
         serde_json::from_value::<ModelCallRequest>(
-            json!({"messages":[{"role":"user","blocks":[{"kind":"text","text":"hi"}]}]}),
+            json!({"Messages":[{"Role":"User","Blocks":[{"Kind":"Text","Text":"hi"}]}]}),
         )
         .unwrap()
     };
-    assert!(host.models(&nobody, None).await.unwrap().items.is_empty());
+    assert!(Host.Models(&Nobody, None).await.unwrap().Items.is_empty());
     assert_eq!(
-        host.model(&nobody, "pool").await.unwrap_err().code,
-        "model.notFound"
+        Host.Model(&Nobody, "pool").await.unwrap_err().Code,
+        "Model.NotFound"
     );
     assert_eq!(
-        host.createModelCall(&nobody, "pool", "k", ask())
+        Host.CreateModelCall(&Nobody, "pool", "k", Ask())
             .await
             .unwrap_err()
-            .code,
-        "auth.scopeMissing"
+            .Code,
+        "Auth.ScopeMissing"
     );
     assert_eq!(
-        host.createSession(
-            &nobody,
-            serde_json::from_value(json!({"recipe":{"id":"r","revision":1},"workspaceId":"w"}))
+        Host.CreateSession(
+            &Nobody,
+            serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w"}))
                 .unwrap()
         )
         .await
         .unwrap_err()
-        .code,
-        "recipe.notFound"
+        .Code,
+        "Recipe.NotFound"
     );
-    let session = host
-        .createSession(
-            &carol,
-            serde_json::from_value(json!({"recipe":{"id":"r","revision":1},"workspaceId":"w"}))
+    let Session = Host
+        .CreateSession(
+            &Carol,
+            serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w"}))
                 .unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(
-        host.sessions(&carol)
+        Host.Sessions(&Carol)
             .await
             .unwrap()
             .iter()
-            .filter(|view| view.id == session.id)
+            .filter(|View| View.Id == Session.Id)
             .count(),
         1
     );
     assert!(
-        host.sessions(&nobody)
+        Host.Sessions(&Nobody)
             .await
             .unwrap()
             .iter()
-            .all(|view| view.id != session.id)
+            .all(|View| View.Id != Session.Id)
     );
 
-    let run = host
-        .startRun(
-            &carol,
-            &session.id,
-            "first",
-            serde_json::from_value(json!({"input":"hello"})).unwrap(),
+    let Run = Host
+        .StartRun(
+            &Carol,
+            &Session.Id,
+            "First",
+            serde_json::from_value(json!({"Input":"hello"})).unwrap(),
         )
         .await
         .unwrap();
-    wait(host, &session.id, &run.id, false).await;
-    for code in [
-        host.snapshot(&nobody, &session.id).await.unwrap_err().code,
-        host.events(&nobody, &session.id, 0, 10)
+    Wait(Host, &Session.Id, &Run.Id, false).await;
+    for Code in [
+        Host.Snapshot(&Nobody, &Session.Id).await.unwrap_err().Code,
+        Host.Events(&Nobody, &Session.Id, 0, 10)
             .await
             .unwrap_err()
-            .code,
-        host.startRun(
-            &nobody,
-            &session.id,
+            .Code,
+        Host.StartRun(
+            &Nobody,
+            &Session.Id,
             "intruder",
-            serde_json::from_value(json!({"input":"x"})).unwrap(),
+            serde_json::from_value(json!({"Input":"x"})).unwrap(),
         )
         .await
         .unwrap_err()
-        .code,
-        host.lifecycle(&nobody, &session.id, "close")
+        .Code,
+        Host.Lifecycle(&Nobody, &Session.Id, "close")
             .await
             .unwrap_err()
-            .code,
-        host.jobs(&nobody, &session.id, None)
+            .Code,
+        Host.Jobs(&Nobody, &Session.Id, None)
             .await
             .unwrap_err()
-            .code,
+            .Code,
     ] {
-        assert_eq!(code, "session.notFound");
+        assert_eq!(Code, "Session.NotFound");
     }
     assert_eq!(
-        host.run(&nobody, &run.id).await.unwrap_err().code,
-        "run.notFound"
+        Host.Run(&Nobody, &Run.Id).await.unwrap_err().Code,
+        "Run.NotFound"
     );
-    assert_eq!(host.run(&carol, &run.id).await.unwrap().id, run.id);
-    let first = host
-        .createModelCall(&carol, "pool", "one", ask())
+    assert_eq!(Host.Run(&Carol, &Run.Id).await.unwrap().Id, Run.Id);
+    let First = Host
+        .CreateModelCall(&Carol, "pool", "one", Ask())
         .await
         .unwrap();
     assert_eq!(
-        settled(host, "carol", &first.id).await.status,
+        Settled(Host, "carol", &First.Id).await.Status,
         ModelCallStatus::Completed
     );
 
-    let key = host
-        .createKey(
+    let Key = Host
+        .CreateKey(
             &ArmillaryHost::Caller::LocalOwner,
             "carol",
-            serde_json::from_value(json!({"name":"narrow","access":access})).unwrap(),
+            serde_json::from_value(json!({"Name":"narrow","Access":Access})).unwrap(),
         )
         .await
         .unwrap();
-    let (admitted, _) = host.authenticate(&key.secret).await.unwrap();
-    host.revokeKey(&ArmillaryHost::Caller::LocalOwner, "carol", &key.key.keyId)
+    let (Admitted, _) = Host.Authenticate(&Key.Secret).await.unwrap();
+    Host.RevokeKey(&ArmillaryHost::Caller::LocalOwner, "carol", &Key.Key.KeyId)
         .await
         .unwrap();
-    let before = fixture.evidence.calls.lock().await.len();
-    let pending = host
-        .createModelCall(&admitted, "pool", "revoked-key", ask())
+    let Before = Fixture.Evidence.Calls.lock().await.len();
+    let Pending = Host
+        .CreateModelCall(&Admitted, "pool", "revoked-key", Ask())
         .await
         .unwrap();
-    let failed = settled(host, "carol", &pending.id).await;
-    assert_eq!(failed.status, ModelCallStatus::Failed);
-    assert_eq!(failed.error.unwrap().code, "auth.scopeMissing");
-    assert_eq!(fixture.evidence.calls.lock().await.len(), before);
+    let Failed = Settled(Host, "carol", &Pending.Id).await;
+    assert_eq!(Failed.Status, ModelCallStatus::Failed);
+    assert_eq!(Failed.Error.unwrap().Code, "Auth.ScopeMissing");
+    assert_eq!(Fixture.Evidence.Calls.lock().await.len(), Before);
     assert_eq!(
-        host.createModelCall(&carol, "pool", "revoked-key", ask())
+        Host.CreateModelCall(&Carol, "pool", "revoked-key", Ask())
             .await
             .unwrap()
-            .id,
-        pending.id
+            .Id,
+        Pending.Id
     );
-    host.setPrincipalStatus(
+    Host.SetPrincipalStatus(
         &ArmillaryHost::Caller::LocalOwner,
         "carol",
         PrincipalStatus::Disabled,
     )
     .await
     .unwrap();
-    let refused = host
-        .createModelCall(&carol, "pool", "two", ask())
+    let Refused = Host
+        .CreateModelCall(&Carol, "pool", "two", Ask())
         .await
         .unwrap();
-    let refused = settled(host, "carol", &refused.id).await;
-    assert_eq!(refused.status, ModelCallStatus::Failed);
-    assert_eq!(refused.error.unwrap().code, "auth.principalDisabled");
+    let Refused = Settled(Host, "carol", &Refused.Id).await;
+    assert_eq!(Refused.Status, ModelCallStatus::Failed);
+    assert_eq!(Refused.Error.unwrap().Code, "Auth.PrincipalDisabled");
 
-    host.setPrincipalStatus(
+    Host.SetPrincipalStatus(
         &ArmillaryHost::Caller::LocalOwner,
         "carol",
         PrincipalStatus::Active,
     )
     .await
     .unwrap();
-    let mut narrowed = access.clone();
-    narrowed.grants.models = serde_json::from_value(json!({"kind":"ids","ids":[]})).unwrap();
-    host.setPrincipalAccess(&ArmillaryHost::Caller::LocalOwner, "carol", narrowed)
+    let mut Narrowed = Access.clone();
+    Narrowed.Grants.Models = serde_json::from_value(json!({"Kind":"Ids","Ids":[]})).unwrap();
+    Host.SetPrincipalAccess(&ArmillaryHost::Caller::LocalOwner, "carol", Narrowed)
         .await
         .unwrap();
-    let revoked = host
-        .createModelCall(&carol, "pool", "three", ask())
+    let Revoked = Host
+        .CreateModelCall(&Carol, "pool", "three", Ask())
         .await
         .unwrap();
-    let revoked = settled(host, "carol", &revoked.id).await;
-    assert_eq!(revoked.status, ModelCallStatus::Failed);
-    assert_eq!(revoked.error.unwrap().code, "auth.grantRevoked");
-    fixture.host.stop().await;
+    let Revoked = Settled(Host, "carol", &Revoked.Id).await;
+    assert_eq!(Revoked.Status, ModelCallStatus::Failed);
+    assert_eq!(Revoked.Error.unwrap().Code, "Auth.GrantRevoked");
+    Fixture.Host.Stop().await;
+}
+
+#[tokio::test]
+async fn HostAssignsInstanceIds() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text."})).unwrap();
+    let Evidence = Arc::new(Evidence::default());
+    let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
+    let Owner = ArmillaryHost::Caller::LocalOwner;
+    let Body = json!({"Revision":1,"DisplayName":"Platform","Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}});
+    let First = Host
+        .PublishConfig(&Owner, "Instances", 0, Body.clone())
+        .await
+        .unwrap();
+    let Second = Host
+        .PublishConfig(&Owner, "Instances", 0, Body)
+        .await
+        .unwrap();
+    let Id = First["Id"].as_str().unwrap().to_owned();
+    assert!(uuid::Uuid::parse_str(&Id).is_ok(), "{Id}");
+    assert_eq!(Id, Id.to_lowercase());
+    assert_ne!(Second["Id"], First["Id"]);
+    assert_eq!(
+        Host.Config("Instances", &Id, 1).await.unwrap()["DisplayName"],
+        "Platform"
+    );
+    // The name changes in a new revision; the ID stays.
+    let mut Renamed = First.clone();
+    Renamed["Revision"] = json!(2);
+    Renamed["DisplayName"] = json!("Johor");
+    assert_eq!(
+        Host.PublishConfig(&Owner, "Instances", 1, Renamed)
+            .await
+            .unwrap()["Id"],
+        Id
+    );
+    // The assigned ID is referable.
+    Host.PublishConfig(&Owner, "Bindings", 0, json!({"Id":"m","Revision":1,"Instance":{"Id":Id,"Revision":2},"ProviderModel":"m","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+    // A supplied ID is kept, and a later revision without an ID is refused.
+    let Supplied = Host.PublishConfig(&Owner, "Instances", 0, json!({"Id":"vLLM@Local","Revision":1,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
+    assert_eq!(Supplied["Id"], "vLLM@Local");
+    assert!(Host.PublishConfig(&Owner, "Instances", 1, json!({"Revision":2,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.is_err());
 }

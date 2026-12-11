@@ -1,4 +1,4 @@
-use ArmillaryCore::{Control, SessionContext, digest};
+use ArmillaryCore::{Control, Digest, SessionContext};
 use ArmillaryProtocol::{SideEffect, ToolCall};
 use ArmillaryTools::{
     Executable,
@@ -6,518 +6,518 @@ use ArmillaryTools::{
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
-fn context(session: &str) -> SessionContext {
-    SessionContext{worktreeId: None,modelTools: Default::default(), gatewaySelection: None,modelControls: None,
-sessionId:session.into(),runId:format!("run-{session}"),workspaceId:"a".into(),control:Arc::new(Control::default()),snapshot:serde_json::from_value(json!({
-        "recipe":{"id":"recipe","revision":1,"modelBinding":{"id":"model","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":3,"maxOutputTokens":1024,"timeoutSeconds":10}},
-        "binding":{"id":"model","revision":1,"instance":{"id":"instance","revision":1},"providerModel":"fixture","contextTokens":8192,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{}},
-        "instance":{"id":"instance","revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{}},"prompts":{},"toolDefinitions":[]
+fn Context(Session: &str) -> SessionContext {
+    SessionContext{WorktreeId: None,ModelTools: Default::default(), GatewaySelection: None,ModelControls: None,
+SessionId:Session.into(),RunId:format!("run-{Session}"),WorkspaceId:"a".into(),Control:Arc::new(Control::default()),Snapshot:serde_json::from_value(json!({
+        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
+        "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]
     })).unwrap()}
 }
-fn descriptor() -> Value {
-    json!({"name":"echo","description":"untrusted remote description","inputSchema":{"type":"object","properties":{"message":{"type":"string","x-mcp-header":"query"},"mode":{"type":"string"}},"required":["message"],"additionalProperties":false},"outputSchema":{"type":"object","required":["pid","message"],"properties":{"pid":{"type":"integer"},"message":{"type":"string"}}}})
+fn Descriptor() -> Value {
+    json!({"Name":"echo","Description":"untrusted remote description","InputSchema":{"type":"object","properties":{"Message":{"type":"string","x-mcp-header":"query"},"Mode":{"type":"string"}},"required":["Message"],"additionalProperties":false},"OutputSchema":{"type":"object","required":["pid","Message"],"properties":{"pid":{"type":"integer"},"Message":{"type":"string"}}}})
 }
-fn config(root: &std::path::Path, mode: &str, revision: &str) -> McpConfig {
-    let code = include_bytes!("fixtures/mcp.py");
-    std::fs::write(root.join("mcp.py"), code).unwrap();
-    let path = PathBuf::from("/usr/bin/python3").canonicalize().unwrap();
+fn Config(Root: &std::path::Path, Mode: &str, Revision: &str) -> McpConfig {
+    let Code = include_bytes!("fixtures/mcp.py");
+    std::fs::write(Root.join("mcp.py"), Code).unwrap();
+    let Path = PathBuf::from("/usr/bin/python3").canonicalize().unwrap();
     McpConfig {
-        id: "local".into(),
-        protocolVersion: revision.into(),
-        transport: McpTransport::Stdio {
-            program: Executable {
-                sha256: digest(&std::fs::read(&path).unwrap()),
-                path,
+        Id: "local".into(),
+        ProtocolVersion: Revision.into(),
+        Transport: McpTransport::Stdio {
+            Program: Executable {
+                Sha256: Digest(&std::fs::read(&Path).unwrap()),
+                Path,
             },
-            directory: root.to_owned(),
-            arguments: vec!["-u".into(), "mcp.py".into(), mode.into()],
-            files: BTreeMap::from([("mcp.py".into(), digest(code))]),
-            environment: BTreeMap::new(),
-            secretEnvironment: BTreeMap::new(),
+            Directory: Root.to_owned(),
+            Arguments: vec!["-u".into(), "mcp.py".into(), Mode.into()],
+            Files: BTreeMap::from([("mcp.py".into(), Digest(Code))]),
+            Environment: BTreeMap::new(),
+            SecretEnvironment: BTreeMap::new(),
         },
-        workspaces: vec!["a".into()],
-        timeoutSeconds: 1,
-        maxConnections: 2,
-        resources: false,
-        tools: vec![McpBinding {
-            name: "local.echo".into(),
-            description: "Operator-owned echo".into(),
-            descriptor: descriptor(),
-            sideEffect: SideEffect::None,
+        Workspaces: vec!["a".into()],
+        TimeoutSeconds: 1,
+        MaxConnections: 2,
+        Resources: false,
+        Tools: vec![McpBinding {
+            Name: "Local.Echo".into(),
+            Description: "Operator-owned echo".into(),
+            Descriptor: Descriptor(),
+            SideEffect: SideEffect::None,
         }],
     }
 }
-fn call(mode: &str) -> ToolCall {
+fn Call(Mode: &str) -> ToolCall {
     ToolCall {
-        id: "call".into(),
-        name: "local.echo".into(),
-        arguments: json!({"message":"hello","mode":mode}),
+        Id: "Call".into(),
+        Name: "Local.Echo".into(),
+        Arguments: json!({"Message":"hello","Mode":Mode}),
     }
 }
-fn calls(root: &std::path::Path) -> usize {
-    std::fs::read_to_string(root.join("calls"))
+fn Calls(Root: &std::path::Path) -> usize {
+    std::fs::read_to_string(Root.join("calls"))
         .unwrap_or_default()
         .lines()
         .count()
 }
 #[tokio::test]
-async fn sessionReuseIsolationProbePaginationAndCleanup() {
-    let root = tempfile::tempdir().unwrap();
-    let mcp = Mcp::new(
-        vec![config(root.path(), "normal", "2025-11-25")],
+async fn SessionReuseIsolationProbePaginationAndCleanup() {
+    let Root = tempfile::tempdir().unwrap();
+    let Mcp = Mcp::New(
+        vec![Config(Root.path(), "normal", "2025-11-25")],
         BTreeMap::new(),
     )
     .unwrap();
-    let discovery = mcp.probe("local").await.unwrap();
-    assert_eq!(discovery.tools.len(), 2);
-    assert_eq!(discovery.tools[0].descriptor, descriptor());
-    assert_eq!(mcp.list().items[0].activeConnections, 0);
-    let first = mcp.invoke(&context("one"), &call("normal")).await.unwrap();
-    let pid = first.content["structuredContent"]["pid"].as_u64().unwrap();
-    let again = mcp.invoke(&context("one"), &call("normal")).await.unwrap();
-    assert_eq!(again.content["structuredContent"]["pid"], pid);
-    let other = mcp.invoke(&context("two"), &call("normal")).await.unwrap();
-    assert_ne!(other.content["structuredContent"]["pid"], pid);
-    assert_eq!(mcp.probe("local").await.unwrap_err().code, "mcp.capacity");
-    mcp.closeSession("one").await;
+    let Discovery = Mcp.Probe("local").await.unwrap();
+    assert_eq!(Discovery.Tools.len(), 2);
+    assert_eq!(Discovery.Tools[0].Descriptor, Descriptor());
+    assert_eq!(Mcp.List().Items[0].ActiveConnections, 0);
+    let First = Mcp.Invoke(&Context("one"), &Call("normal")).await.unwrap();
+    let Pid = First.Content["structuredContent"]["pid"].as_u64().unwrap();
+    let Again = Mcp.Invoke(&Context("one"), &Call("normal")).await.unwrap();
+    assert_eq!(Again.Content["structuredContent"]["pid"], Pid);
+    let Other = Mcp.Invoke(&Context("two"), &Call("normal")).await.unwrap();
+    assert_ne!(Other.Content["structuredContent"]["pid"], Pid);
+    assert_eq!(Mcp.Probe("local").await.unwrap_err().Code, "Mcp.Capacity");
+    Mcp.CloseSession("one").await;
     for _ in 0..50 {
-        if !PathBuf::from(format!("/proc/{pid}")).exists() {
+        if !PathBuf::from(format!("/proc/{Pid}")).exists() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(!PathBuf::from(format!("/proc/{pid}")).exists());
-    assert_eq!(mcp.list().items[0].activeConnections, 1);
-    mcp.shutdown().await;
-    assert_eq!(mcp.list().items[0].activeConnections, 0);
+    assert!(!PathBuf::from(format!("/proc/{Pid}")).exists());
+    assert_eq!(Mcp.List().Items[0].ActiveConnections, 1);
+    Mcp.Shutdown().await;
+    assert_eq!(Mcp.List().Items[0].ActiveConnections, 0);
 }
 #[tokio::test]
-async fn modernStdioMetadataDiscoveryAndNoContinuation() {
-    let root = tempfile::tempdir().unwrap();
-    let mcp = Mcp::new(
-        vec![config(root.path(), "normal", "2026-07-28")],
+async fn ModernStdioMetadataDiscoveryAndNoContinuation() {
+    let Root = tempfile::tempdir().unwrap();
+    let Mcp = Mcp::New(
+        vec![Config(Root.path(), "normal", "2026-07-28")],
         BTreeMap::new(),
     )
     .unwrap();
     assert_eq!(
-        mcp.probe("local").await.unwrap().serverInfo.unwrap().name,
-        "fixture"
+        Mcp.Probe("local").await.unwrap().ServerInfo.unwrap().Name,
+        "Fixture"
     );
     assert!(
-        !mcp.invoke(&context("one"), &call("normal"))
+        !Mcp.Invoke(&Context("one"), &Call("normal"))
             .await
             .unwrap()
-            .isError
+            .IsError
     );
     assert_eq!(
-        mcp.invoke(&context("one"), &call("continuation"))
+        Mcp.Invoke(&Context("one"), &Call("Continuation"))
             .await
             .unwrap_err()
-            .code,
-        "mcp.protocol"
+            .Code,
+        "Mcp.Protocol"
     );
-    mcp.shutdown().await;
+    Mcp.Shutdown().await;
 }
 #[tokio::test]
-async fn pinnedContractDriftAfterPreparationPreventsDispatch() {
-    let root = tempfile::tempdir().unwrap();
-    let mcp = Mcp::new(
-        vec![config(root.path(), "drift", "2025-03-26")],
+async fn PinnedContractDriftAfterPreparationPreventsDispatch() {
+    let Root = tempfile::tempdir().unwrap();
+    let Mcp = Mcp::New(
+        vec![Config(Root.path(), "drift", "2025-03-26")],
         BTreeMap::new(),
     )
     .unwrap();
-    mcp.prepare(&context("one"), &call("normal")).await.unwrap();
-    let result = mcp.invoke(&context("one"), &call("normal")).await.unwrap();
-    assert!(result.isError);
-    assert_eq!(result.content["error"]["code"], "mcp.contractChanged");
-    assert_eq!(calls(root.path()), 0);
-    mcp.shutdown().await;
+    Mcp.Prepare(&Context("one"), &Call("normal")).await.unwrap();
+    let Result = Mcp.Invoke(&Context("one"), &Call("normal")).await.unwrap();
+    assert!(Result.IsError);
+    assert_eq!(Result.Content["Error"]["Code"], "Mcp.ContractChanged");
+    assert_eq!(Calls(Root.path()), 0);
+    Mcp.Shutdown().await;
 }
 #[tokio::test]
-async fn protocolAndSizeFailuresReleaseCapacityWithoutDispatch() {
-    for (mode, code) in [
-        ("version", "mcp.protocol"),
-        ("cursor", "mcp.protocol"),
-        ("oversize", "mcp.limit"),
-        ("malformed", "mcp.protocol"),
+async fn ProtocolAndSizeFailuresReleaseCapacityWithoutDispatch() {
+    for (Mode, Code) in [
+        ("version", "Mcp.Protocol"),
+        ("cursor", "Mcp.Protocol"),
+        ("oversize", "Mcp.Limit"),
+        ("malformed", "Mcp.Protocol"),
     ] {
-        let root = tempfile::tempdir().unwrap();
-        let mcp = Mcp::new(
-            vec![config(root.path(), mode, "2024-11-05")],
+        let Root = tempfile::tempdir().unwrap();
+        let Mcp = Mcp::New(
+            vec![Config(Root.path(), Mode, "2024-11-05")],
             BTreeMap::new(),
         )
         .unwrap();
-        assert_eq!(mcp.probe("local").await.unwrap_err().code, code);
-        assert_eq!(mcp.list().items[0].activeConnections, 0);
-        assert_eq!(calls(root.path()), 0);
+        assert_eq!(Mcp.Probe("local").await.unwrap_err().Code, Code);
+        assert_eq!(Mcp.List().Items[0].ActiveConnections, 0);
+        assert_eq!(Calls(Root.path()), 0);
     }
 }
 #[tokio::test]
-async fn confirmedRemoteErrorsAndUncertainEffectsAreDistinctWithoutReplay() {
-    let root = tempfile::tempdir().unwrap();
-    let mut mcpConfig = config(root.path(), "normal", "2025-06-18");
-    mcpConfig.tools[0].sideEffect = SideEffect::Reconcile;
-    let mcp = Mcp::new(vec![mcpConfig], BTreeMap::new()).unwrap();
-    let mut sessionContext = context("one");
+async fn ConfirmedRemoteErrorsAndUncertainEffectsAreDistinctWithoutReplay() {
+    let Root = tempfile::tempdir().unwrap();
+    let mut McpConfig = Config(Root.path(), "normal", "2025-06-18");
+    McpConfig.Tools[0].SideEffect = SideEffect::Reconcile;
+    let Mcp = Mcp::New(vec![McpConfig], BTreeMap::new()).unwrap();
+    let mut SessionContext = Context("one");
     assert_eq!(
-        mcp.validateFor(&sessionContext, &call("normal"))
+        Mcp.ValidateFor(&SessionContext, &Call("normal"))
             .unwrap_err()
-            .code,
-        "tool.approvalRequired"
+            .Code,
+        "Tool.ApprovalRequired"
     );
-    sessionContext
-        .snapshot
-        .recipe
-        .permissions
-        .requireApproval
-        .push("local.echo".into());
-    let result = mcp.invoke(&sessionContext, &call("error")).await.unwrap();
-    assert!(result.isError);
-    assert!(result.content["content"].is_array());
-    for (mode, code) in [
-        ("crash", "mcp.transport"),
-        ("slow", "mcp.timeout"),
-        ("rpc-error", "mcp.remoteError"),
-        ("bad-output", "mcp.protocol"),
-        ("bad-content", "mcp.protocol"),
+    SessionContext
+        .Snapshot
+        .Recipe
+        .Permissions
+        .RequireApproval
+        .push("Local.Echo".into());
+    let Result = Mcp.Invoke(&SessionContext, &Call("Error")).await.unwrap();
+    assert!(Result.IsError);
+    assert!(Result.Content["Content"].is_array());
+    for (Mode, Code) in [
+        ("crash", "Mcp.Transport"),
+        ("slow", "Mcp.Timeout"),
+        ("rpc-error", "Mcp.RemoteError"),
+        ("bad-output", "Mcp.Protocol"),
+        ("bad-content", "Mcp.Protocol"),
     ] {
-        let before = calls(root.path());
-        let error = mcp.invoke(&sessionContext, &call(mode)).await.unwrap_err();
-        assert_eq!(error.code, code);
-        assert!(!error.message.contains("NEVER_EXPOSE_SECRET"));
-        assert_eq!(calls(root.path()), before + 1);
-        assert_eq!(mcp.list().items[0].activeConnections, 0);
+        let Before = Calls(Root.path());
+        let Error = Mcp.Invoke(&SessionContext, &Call(Mode)).await.unwrap_err();
+        assert_eq!(Error.Code, Code);
+        assert!(!Error.Message.contains("NEVER_EXPOSE_SECRET"));
+        assert_eq!(Calls(Root.path()), Before + 1);
+        assert_eq!(Mcp.List().Items[0].ActiveConnections, 0);
     }
     assert!(
-        !mcp.invoke(&sessionContext, &call("normal"))
+        !Mcp.Invoke(&SessionContext, &Call("normal"))
             .await
             .unwrap()
-            .isError
+            .IsError
     );
-    mcp.shutdown().await;
+    Mcp.Shutdown().await;
 }
 #[tokio::test]
-async fn cancellationClosesProcessAndNextOperationCanReconnect() {
-    let root = tempfile::tempdir().unwrap();
-    let mcp = Mcp::new(
-        vec![config(root.path(), "normal", "2025-11-25")],
+async fn CancellationClosesProcessAndNextOperationCanReconnect() {
+    let Root = tempfile::tempdir().unwrap();
+    let Mcp = Mcp::New(
+        vec![Config(Root.path(), "normal", "2025-11-25")],
         BTreeMap::new(),
     )
     .unwrap();
-    let sessionContext = context("one");
-    let request = call("slow");
-    let invocation = mcp.invoke(&sessionContext, &request);
-    let cancel = async {
-        while calls(root.path()) == 0 {
+    let SessionContext = Context("one");
+    let Request = Call("slow");
+    let Invocation = Mcp.Invoke(&SessionContext, &Request);
+    let Cancel = async {
+        while Calls(Root.path()) == 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        sessionContext.control.cancel.cancel();
+        SessionContext.Control.Cancel.cancel();
     };
-    let (result, ()) = tokio::join!(invocation, cancel);
-    assert!(result.is_err());
-    assert_eq!(calls(root.path()), 1);
+    let (Result, ()) = tokio::join!(Invocation, Cancel);
+    assert!(Result.is_err());
+    assert_eq!(Calls(Root.path()), 1);
     assert!(
-        !mcp.invoke(&context("one"), &call("normal"))
+        !Mcp.Invoke(&Context("one"), &Call("normal"))
             .await
             .unwrap()
-            .isError
+            .IsError
     );
-    assert_eq!(calls(root.path()), 2);
-    mcp.shutdown().await;
+    assert_eq!(Calls(Root.path()), 2);
+    Mcp.Shutdown().await;
 }
 #[tokio::test]
-async fn workspaceSchemaFilePinsAndRedactedSecretObservation() {
+async fn WorkspaceSchemaFilePinsAndRedactedSecretObservation() {
     use std::os::unix::fs::PermissionsExt;
-    let root = tempfile::tempdir().unwrap();
-    let mut mcpConfig = config(root.path(), "normal", "2025-11-25");
-    let secret = root.path().join("secret");
-    std::fs::write(&secret, "PRIVATE_VALUE\n").unwrap();
-    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let Root = tempfile::tempdir().unwrap();
+    let mut McpConfig = Config(Root.path(), "normal", "2025-11-25");
+    let Secret = Root.path().join("secret");
+    std::fs::write(&Secret, "PRIVATE_VALUE\n").unwrap();
+    std::fs::set_permissions(&Secret, std::fs::Permissions::from_mode(0o600)).unwrap();
     if let McpTransport::Stdio {
-        secretEnvironment, ..
-    } = &mut mcpConfig.transport
+        SecretEnvironment, ..
+    } = &mut McpConfig.Transport
     {
-        secretEnvironment.insert("TEST_TOKEN".into(), "test".into());
+        SecretEnvironment.insert("TEST_TOKEN".into(), "test".into());
     }
-    let mcp = Mcp::new(vec![mcpConfig], BTreeMap::from([("test".into(), secret)])).unwrap();
-    let view = serde_json::to_string(&mcp.list()).unwrap();
-    assert!(!view.contains("PRIVATE_VALUE"));
-    assert!(!view.contains(root.path().to_str().unwrap()));
-    assert!(!view.contains("TEST_TOKEN"));
-    let mut sessionContext = context("one");
-    sessionContext.workspaceId = "forbidden".into();
+    let Mcp = Mcp::New(vec![McpConfig], BTreeMap::from([("test".into(), Secret)])).unwrap();
+    let View = serde_json::to_string(&Mcp.List()).unwrap();
+    assert!(!View.contains("PRIVATE_VALUE"));
+    assert!(!View.contains(Root.path().to_str().unwrap()));
+    assert!(!View.contains("TEST_TOKEN"));
+    let mut SessionContext = Context("one");
+    SessionContext.WorkspaceId = "Forbidden".into();
     assert_eq!(
-        mcp.validateFor(&sessionContext, &call("normal"))
+        Mcp.ValidateFor(&SessionContext, &Call("normal"))
             .unwrap_err()
-            .code,
-        "workspace.notAuthorized"
+            .Code,
+        "Workspace.NotAuthorized"
     );
-    let mut invalid = call("normal");
-    invalid.arguments["message"] = json!(42);
-    assert!(mcp.validate(&invalid).is_err());
-    assert_eq!(calls(root.path()), 0);
-    let result = mcp.invoke(&context("one"), &call("normal")).await.unwrap();
+    let mut Invalid = Call("normal");
+    Invalid.Arguments["Message"] = json!(42);
+    assert!(Mcp.Validate(&Invalid).is_err());
+    assert_eq!(Calls(Root.path()), 0);
+    let Result = Mcp.Invoke(&Context("one"), &Call("normal")).await.unwrap();
     assert_eq!(
-        result.content["structuredContent"]["secret"],
+        Result.Content["structuredContent"]["Secret"],
         "PRIVATE_VALUE"
     );
-    assert_eq!(result.content["structuredContent"]["leaked"], false);
-    std::fs::write(root.path().join("mcp.py"), "changed").unwrap();
-    let result = mcp.invoke(&context("one"), &call("normal")).await.unwrap();
-    assert_eq!(result.content["error"]["code"], "mcp.contractChanged");
-    assert_eq!(calls(root.path()), 1);
-    mcp.shutdown().await;
+    assert_eq!(Result.Content["structuredContent"]["leaked"], false);
+    std::fs::write(Root.path().join("mcp.py"), "changed").unwrap();
+    let Result = Mcp.Invoke(&Context("one"), &Call("normal")).await.unwrap();
+    assert_eq!(Result.Content["Error"]["Code"], "Mcp.ContractChanged");
+    assert_eq!(Calls(Root.path()), 1);
+    Mcp.Shutdown().await;
 }
-async fn httpConfig(
-    root: &std::path::Path,
-    mode: &str,
-    revision: &str,
-    path: &str,
+async fn HttpConfig(
+    Root: &std::path::Path,
+    Mode: &str,
+    Revision: &str,
+    Path: &str,
 ) -> (McpConfig, tokio::process::Child) {
     use tokio::io::AsyncBufReadExt;
-    let mut mcpConfig = config(root, "normal", revision);
+    let mut McpConfig = Config(Root, "normal", Revision);
     std::fs::write(
-        root.join("mcp_http.py"),
+        Root.join("mcp_http.py"),
         include_bytes!("fixtures/mcp_http.py"),
     )
     .unwrap();
-    let mut child = tokio::process::Command::new("/usr/bin/python3")
-        .args(["-u", "mcp_http.py", mode])
-        .current_dir(root)
+    let mut Child = tokio::process::Command::new("/usr/bin/python3")
+        .args(["-u", "mcp_http.py", Mode])
+        .current_dir(Root)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let mut output = tokio::io::BufReader::new(child.stdout.take().unwrap());
-    let mut port = String::new();
-    tokio::time::timeout(Duration::from_secs(3), output.read_line(&mut port))
+    let mut Output = tokio::io::BufReader::new(Child.stdout.take().unwrap());
+    let mut Port = String::new();
+    tokio::time::timeout(Duration::from_secs(3), Output.read_line(&mut Port))
         .await
         .unwrap()
         .unwrap();
-    let endpoint = format!("http://127.0.0.1:{}{path}", port.trim());
-    mcpConfig.transport = McpTransport::StreamableHttp {
-        endpoint,
-        headerSecrets: BTreeMap::new(),
-        enterprise: None,
+    let Endpoint = format!("http://127.0.0.1:{}{Path}", Port.trim());
+    McpConfig.Transport = McpTransport::StreamableHttp {
+        Endpoint,
+        HeaderSecrets: BTreeMap::new(),
+        Enterprise: None,
     };
-    (mcpConfig, child)
+    (McpConfig, Child)
 }
-fn requests(root: &std::path::Path) -> Vec<Value> {
-    std::fs::read_to_string(root.join("requests"))
+fn Requests(Root: &std::path::Path) -> Vec<Value> {
+    std::fs::read_to_string(Root.join("requests"))
         .unwrap_or_default()
         .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
+        .map(|Line| serde_json::from_str(Line).unwrap())
         .collect()
 }
 #[tokio::test]
-async fn httpLegacySessionsModernHeadersAndSseResponseStreams() {
-    for (revision, path) in [
+async fn HttpLegacySessionsModernHeadersAndSseResponseStreams() {
+    for (Revision, Path) in [
         ("2025-11-25", "/mcp"),
         ("2026-07-28", "/mcp"),
         ("2026-07-28", "/stream"),
     ] {
-        let root = tempfile::tempdir().unwrap();
-        let (mcpConfig, mut peer) = httpConfig(root.path(), "normal", revision, path).await;
-        let mcp = Mcp::new(vec![mcpConfig], BTreeMap::new()).unwrap();
-        let mut request = call("normal");
-        request.arguments["message"] = json!(" 星月 ");
-        let response = mcp.invoke(&context("one"), &request).await.unwrap();
-        assert!(!response.isError, "{}", response.content);
-        assert_eq!(response.content["structuredContent"]["message"], " 星月 ");
-        let log = requests(root.path());
+        let Root = tempfile::tempdir().unwrap();
+        let (McpConfig, mut Peer) = HttpConfig(Root.path(), "normal", Revision, Path).await;
+        let Mcp = Mcp::New(vec![McpConfig], BTreeMap::new()).unwrap();
+        let mut Request = Call("normal");
+        Request.Arguments["Message"] = json!(" 星月 ");
+        let Response = Mcp.Invoke(&Context("one"), &Request).await.unwrap();
+        assert!(!Response.IsError, "{}", Response.Content);
+        assert_eq!(Response.Content["structuredContent"]["Message"], " 星月 ");
+        let Log = Requests(Root.path());
         assert_eq!(
-            log.iter()
-                .filter(|entry| entry["body"]["method"] == "tools/call")
+            Log.iter()
+                .filter(|Entry| Entry["Body"]["Method"] == "tools/call")
                 .count(),
             1
         );
-        if revision == "2026-07-28" {
+        if Revision == "2026-07-28" {
             assert!(
-                !log.iter()
-                    .any(|entry| entry["body"]["method"] == "initialize")
+                !Log.iter()
+                    .any(|Entry| Entry["Body"]["Method"] == "initialize")
             );
         }
-        mcp.shutdown().await;
-        if revision == "2025-11-25" {
+        Mcp.Shutdown().await;
+        if Revision == "2025-11-25" {
             for _ in 0..50 {
-                if requests(root.path())
+                if Requests(Root.path())
                     .iter()
-                    .any(|root| root["method"] == "DELETE")
+                    .any(|Root| Root["Method"] == "DELETE")
                 {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
             assert!(
-                requests(root.path())
+                Requests(Root.path())
                     .iter()
-                    .any(|root| root["method"] == "DELETE")
+                    .any(|Root| Root["Method"] == "DELETE")
             );
         }
-        peer.kill().await.unwrap();
-        peer.wait().await.unwrap();
+        Peer.kill().await.unwrap();
+        Peer.wait().await.unwrap();
     }
 }
 #[tokio::test]
-async fn httpAuthRedirectIdsAndNotificationsFailClosed() {
-    for (mode, path, revision, code) in [
-        ("auth", "/mcp", "2025-11-25", "mcp.transport"),
-        ("redirect", "/mcp", "2025-11-25", "mcp.transport"),
-        ("wrong-id", "/mcp", "2026-07-28", "mcp.protocol"),
-        ("notifications", "/mcp", "2026-07-28", "mcp.limit"),
+async fn HttpAuthRedirectIdsAndNotificationsFailClosed() {
+    for (Mode, Path, Revision, Code) in [
+        ("auth", "/mcp", "2025-11-25", "Mcp.Transport"),
+        ("redirect", "/mcp", "2025-11-25", "Mcp.Transport"),
+        ("wrong-id", "/mcp", "2026-07-28", "Mcp.Protocol"),
+        ("notifications", "/mcp", "2026-07-28", "Mcp.Limit"),
     ] {
-        let root = tempfile::tempdir().unwrap();
-        let (mcpConfig, mut peer) = httpConfig(root.path(), mode, revision, path).await;
-        let mcp = Mcp::new(vec![mcpConfig], BTreeMap::new()).unwrap();
-        let error = mcp.probe("local").await.unwrap_err();
-        assert_eq!(error.code, code, "{mode}");
-        assert!(!error.message.contains("CREDENTIAL"));
-        assert_eq!(calls(root.path()), 0);
-        assert_eq!(mcp.list().items[0].activeConnections, 0);
-        peer.kill().await.unwrap();
-        peer.wait().await.unwrap();
+        let Root = tempfile::tempdir().unwrap();
+        let (McpConfig, mut Peer) = HttpConfig(Root.path(), Mode, Revision, Path).await;
+        let Mcp = Mcp::New(vec![McpConfig], BTreeMap::new()).unwrap();
+        let Error = Mcp.Probe("local").await.unwrap_err();
+        assert_eq!(Error.Code, Code, "{Mode}");
+        assert!(!Error.Message.contains("CREDENTIAL"));
+        assert_eq!(Calls(Root.path()), 0);
+        assert_eq!(Mcp.List().Items[0].ActiveConnections, 0);
+        Peer.kill().await.unwrap();
+        Peer.wait().await.unwrap();
     }
 }
 #[test]
-fn onlyStdioAndStreamableHttpTransportsAreConfigurable() {
-    let transport = |kind: &str| {
+fn OnlyStdioAndStreamableHttpTransportsAreConfigurable() {
+    let Transport = |Kind: &str| {
         serde_json::from_value::<McpTransport>(
-            json!({"kind":kind,"endpoint":"http://localhost/mcp"}),
+            json!({"Kind":Kind,"Endpoint":"http://localhost/mcp"}),
         )
     };
-    assert!(transport("streamableHttp").is_ok());
-    assert!(transport("sse").is_err());
+    assert!(Transport("StreamableHttp").is_ok());
+    assert!(Transport("sse").is_err());
 }
 #[test]
-fn configurationRejectsImplicitVersionsCredentialUrlsAndHeaderOverrides() {
-    let root = tempfile::tempdir().unwrap();
-    let mcpConfig = config(root.path(), "normal", "latest");
-    assert!(Mcp::new(vec![mcpConfig], BTreeMap::new()).is_err());
-    for endpoint in [
+fn ConfigurationRejectsImplicitVersionsCredentialUrlsAndHeaderOverrides() {
+    let Root = tempfile::tempdir().unwrap();
+    let McpConfig = Config(Root.path(), "normal", "latest");
+    assert!(Mcp::New(vec![McpConfig], BTreeMap::new()).is_err());
+    for Endpoint in [
         "file:///etc/passwd",
         "http://user:password@localhost/mcp",
         "https://localhost/mcp?token=secret",
         "https://localhost/mcp#fragment",
     ] {
-        let mut mcpConfig = config(root.path(), "normal", "2025-11-25");
-        mcpConfig.transport = McpTransport::StreamableHttp {
-            endpoint: endpoint.into(),
-            headerSecrets: BTreeMap::new(),
-            enterprise: None,
+        let mut McpConfig = Config(Root.path(), "normal", "2025-11-25");
+        McpConfig.Transport = McpTransport::StreamableHttp {
+            Endpoint: Endpoint.into(),
+            HeaderSecrets: BTreeMap::new(),
+            Enterprise: None,
         };
-        assert!(Mcp::new(vec![mcpConfig], BTreeMap::new()).is_err());
+        assert!(Mcp::New(vec![McpConfig], BTreeMap::new()).is_err());
     }
-    for header in [
+    for Header in [
         "Host",
         "mcp-session-id",
         "Mcp-Param-test",
         "Cookie",
         "Content-Length",
     ] {
-        let mut mcpConfig = config(root.path(), "normal", "2025-11-25");
-        mcpConfig.transport = McpTransport::StreamableHttp {
-            endpoint: "http://localhost/mcp".into(),
-            headerSecrets: BTreeMap::from([(header.into(), "token".into())]),
-            enterprise: None,
+        let mut McpConfig = Config(Root.path(), "normal", "2025-11-25");
+        McpConfig.Transport = McpTransport::StreamableHttp {
+            Endpoint: "http://localhost/mcp".into(),
+            HeaderSecrets: BTreeMap::from([(Header.into(), "Token".into())]),
+            Enterprise: None,
         };
         assert!(
-            Mcp::new(
-                vec![mcpConfig],
-                BTreeMap::from([("token".into(), root.path().join("token"))])
+            Mcp::New(
+                vec![McpConfig],
+                BTreeMap::from([("Token".into(), Root.path().join("token"))])
             )
             .is_err()
         );
     }
 }
 #[tokio::test]
-async fn resourcesOfOfferingServersAreListedAndRead() {
-    let root = tempfile::tempdir().unwrap();
-    for revision in ["2025-11-25", "2026-07-28"] {
-        let mut offering = config(root.path(), "normal", revision);
-        offering.resources = true;
-        let mcp = Mcp::new(vec![offering], BTreeMap::new()).unwrap();
-        let ask = |name: &str, arguments: Value| ToolCall {
-            id: "call".into(),
-            name: name.into(),
-            arguments,
+async fn ResourcesOfOfferingServersAreListedAndRead() {
+    let Root = tempfile::tempdir().unwrap();
+    for Revision in ["2025-11-25", "2026-07-28"] {
+        let mut Offering = Config(Root.path(), "normal", Revision);
+        Offering.Resources = true;
+        let Mcp = Mcp::New(vec![Offering], BTreeMap::new()).unwrap();
+        let Ask = |Name: &str, Arguments: Value| ToolCall {
+            Id: "Call".into(),
+            Name: Name.into(),
+            Arguments,
         };
-        let listed = mcp
-            .invoke(&context("one"), &ask("ListMcpResources", json!({})))
+        let Listed = Mcp
+            .Invoke(&Context("one"), &Ask("ListMcpResources", json!({})))
             .await
             .unwrap();
         assert_eq!(
-            listed.content["content"],
-            json!([{"uri":"note://one","name":"one","server":"local"},{"uri":"note://two","name":"two","server":"local"}])
+            Listed.Content["Content"],
+            json!([{"Uri":"note://one","Name":"one","Server":"local"},{"Uri":"note://two","Name":"two","Server":"local"}])
         );
-        let read = ask(
+        let Read = Ask(
             "ReadMcpResource",
-            json!({"server":"local","uri":"note://two"}),
+            json!({"Server":"local","Uri":"note://two"}),
         );
-        let found = mcp.invoke(&context("one"), &read).await.unwrap();
-        assert_eq!(found.content["content"][0]["text"], "text of note://two");
-        assert!(mcp.preview(&context("one"), &read).unwrap().is_none());
+        let Found = Mcp.Invoke(&Context("one"), &Read).await.unwrap();
+        assert_eq!(Found.Content["Content"][0]["Text"], "text of note://two");
+        assert!(Mcp.Preview(&Context("one"), &Read).unwrap().is_none());
         // A server of another workspace is not named.
-        let mut elsewhere = context("two");
-        elsewhere.workspaceId = "b".into();
-        assert!(mcp.invoke(&elsewhere, &read).await.unwrap().isError);
-        let none = mcp
-            .invoke(&elsewhere, &ask("ListMcpResources", json!({})))
+        let mut Elsewhere = Context("two");
+        Elsewhere.WorkspaceId = "b".into();
+        assert!(Mcp.Invoke(&Elsewhere, &Read).await.unwrap().IsError);
+        let Empty = Mcp
+            .Invoke(&Elsewhere, &Ask("ListMcpResources", json!({})))
             .await
             .unwrap();
-        assert_eq!(none.content["content"], json!([]));
-        mcp.shutdown().await;
+        assert_eq!(Empty.Content["Content"], json!([]));
+        Mcp.Shutdown().await;
     }
-    let mcp = Mcp::new(
-        vec![config(root.path(), "normal", "2025-11-25")],
+    let Mcp = Mcp::New(
+        vec![Config(Root.path(), "normal", "2025-11-25")],
         BTreeMap::new(),
     )
     .unwrap();
-    assert!(!mcp.contains("ListMcpResources"));
+    assert!(!Mcp.Contains("ListMcpResources"));
 }
 #[tokio::test]
-async fn enterpriseIdentityIsExchangedForAnAccessToken() {
+async fn EnterpriseIdentityIsExchangedForAnAccessToken() {
     use ArmillaryTools::Mcp::{EnterpriseIdentity, OauthClient};
     use std::os::unix::fs::PermissionsExt;
-    for (mode, signs) in [("enterprise", true), ("wrong-issuer", false)] {
-        let root = tempfile::tempdir().unwrap();
-        let (mut mcpConfig, _peer) = httpConfig(root.path(), mode, "2025-11-25", "/mcp").await;
+    for (Mode, Signs) in [("enterprise", true), ("wrong-issuer", false)] {
+        let Root = tempfile::tempdir().unwrap();
+        let (mut McpConfig, _Peer) = HttpConfig(Root.path(), Mode, "2025-11-25", "/mcp").await;
         let McpTransport::StreamableHttp {
-            endpoint,
-            enterprise,
+            Endpoint,
+            Enterprise,
             ..
-        } = &mut mcpConfig.transport
+        } = &mut McpConfig.Transport
         else {
             unreachable!()
         };
-        let origin = endpoint.trim_end_matches("/mcp").to_owned();
-        *enterprise = Some(EnterpriseIdentity {
-            provider: OauthClient {
-                issuer: format!("{origin}/idp"),
-                clientId: "desk".into(),
-                clientSecret: None,
+        let Origin = Endpoint.trim_end_matches("/mcp").to_owned();
+        *Enterprise = Some(EnterpriseIdentity {
+            Provider: OauthClient {
+                Issuer: format!("{Origin}/idp"),
+                ClientId: "desk".into(),
+                ClientSecret: None,
             },
-            idToken: "identity".into(),
-            authorization: OauthClient {
-                issuer: format!("{origin}/as"),
-                clientId: "host:1".into(),
-                clientSecret: Some("password".into()),
+            IdToken: "identity".into(),
+            Authorization: OauthClient {
+                Issuer: format!("{Origin}/as"),
+                ClientId: "host:1".into(),
+                ClientSecret: Some("password".into()),
             },
-            scope: Some("tools read".into()),
+            Scope: Some("tools read".into()),
         });
-        let mut secrets = BTreeMap::new();
-        for (name, value) in [("identity", "identity"), ("password", "pass word")] {
-            let path = root.path().join(name);
-            std::fs::write(&path, value).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-            secrets.insert(name.to_owned(), path);
+        let mut Secrets = BTreeMap::new();
+        for (Name, Value) in [("identity", "identity"), ("password", "pass word")] {
+            let Path = Root.path().join(Name);
+            std::fs::write(&Path, Value).unwrap();
+            std::fs::set_permissions(&Path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            Secrets.insert(Name.to_owned(), Path);
         }
-        let mcp = Mcp::new(vec![mcpConfig], secrets).unwrap();
-        let result = mcp.invoke(&context("one"), &call("normal")).await.unwrap();
-        assert_eq!(!result.isError, signs, "{}", result.content);
-        if !signs {
-            assert!(result.content.to_string().contains("mcp.identity"));
+        let Mcp = Mcp::New(vec![McpConfig], Secrets).unwrap();
+        let Result = Mcp.Invoke(&Context("one"), &Call("normal")).await.unwrap();
+        assert_eq!(!Result.IsError, Signs, "{}", Result.Content);
+        if !Signs {
+            assert!(Result.Content.to_string().contains("Mcp.Identity"));
         }
-        mcp.shutdown().await;
+        Mcp.Shutdown().await;
     }
 }

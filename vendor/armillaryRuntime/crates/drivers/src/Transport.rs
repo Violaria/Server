@@ -1,467 +1,467 @@
 //! HTTP connections, credential references and resource capacity shared by adapters.
-use crate::{apiUrl, boundedBody};
+use crate::{ApiUrl, BoundedBody};
 use ArmillaryCore::{Fault, ResourceScheduler, Result};
 use ArmillaryProtocol::BackendInstance;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
-const MAX_EVENT: usize = 1_048_576;
+const MaxEvent: usize = 1_048_576;
 /// Longest wait for a TCP/TLS connection to any model endpoint.
-pub(crate) const CONNECT_LIMIT: Duration = Duration::from_secs(10);
+pub(crate) const ConnectLimit: Duration = Duration::from_secs(10);
 /// Longest wait for a complete model roster during an instance probe.
-pub(crate) const PROBE_LIMIT: Duration = Duration::from_secs(10);
+pub(crate) const ProbeLimit: Duration = Duration::from_secs(10);
 /// Pages of a model list one probe reads.
-pub(crate) const MODEL_LIST_PAGES: usize = 10;
+pub(crate) const ModelListPages: usize = 10;
 /// OpenAI "Error codes" guide, API errors table: 401 invalid authentication or
 /// API key, 403 unsupported country or region, 429 rate limit or exhausted
 /// quota. Each is decided before a request reaches a model.
-pub(crate) const OPENAI_REFUSALS: &[u16] = &[401, 403, 429];
+pub(crate) const OpenaiRefusals: &[u16] = &[401, 403, 429];
 
 #[derive(Clone)]
 pub struct HttpTransport {
-    client: reqwest::Client,
-    localClient: reqwest::Client,
-    secrets: Arc<BTreeMap<String, PathBuf>>,
-    credentials: Option<Arc<dyn ArmillaryCore::Credentials::CredentialProvider>>,
-    pub scheduler: Arc<ResourceScheduler>,
+    Client: reqwest::Client,
+    LocalClient: reqwest::Client,
+    Secrets: Arc<BTreeMap<String, PathBuf>>,
+    Credentials: Option<Arc<dyn ArmillaryCore::Credentials::CredentialProvider>>,
+    pub Scheduler: Arc<ResourceScheduler>,
 }
 impl HttpTransport {
-    pub fn new(secrets: BTreeMap<String, PathBuf>) -> Result<Self> {
-        let client = reqwest::Client::builder()
+    pub fn New(Secrets: BTreeMap<String, PathBuf>) -> Result<Self> {
+        let Client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(CONNECT_LIMIT)
+            .connect_timeout(ConnectLimit)
             .build()
-            .map_err(|_| Fault::new("driver.client", "Could not initialize HTTP transport"))?;
-        let localClient = reqwest::Client::builder()
+            .map_err(|_| Fault::New("Driver.Client", "Could not initialize HTTP transport"))?;
+        let LocalClient = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(CONNECT_LIMIT)
+            .connect_timeout(ConnectLimit)
             .build()
             .map_err(|_| {
-                Fault::new("driver.client", "Could not initialize local HTTP transport")
+                Fault::New("Driver.Client", "Could not initialize local HTTP transport")
             })?;
         Ok(Self {
-            client,
-            localClient,
-            secrets: Arc::new(secrets),
-            credentials: None,
-            scheduler: Arc::new(ResourceScheduler::default()),
+            Client,
+            LocalClient,
+            Secrets: Arc::new(Secrets),
+            Credentials: None,
+            Scheduler: Arc::new(ResourceScheduler::default()),
         })
     }
-    pub fn withCredentials(
+    pub fn WithCredentials(
         mut self,
-        provider: Arc<dyn ArmillaryCore::Credentials::CredentialProvider>,
+        Provider: Arc<dyn ArmillaryCore::Credentials::CredentialProvider>,
     ) -> Self {
-        self.credentials = Some(provider);
+        self.Credentials = Some(Provider);
         self
     }
-    pub fn validateInstance(&self, instance: &BackendInstance, allowed: &[&str]) -> Result<()> {
-        let url = reqwest::Url::parse(&instance.endpoint)
-            .map_err(|_| Fault::new("instance.endpoint", "Endpoint URL is invalid"))?;
-        if !["http", "https"].contains(&url.scheme())
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
+    pub fn ValidateInstance(&self, Instance: &BackendInstance, Allowed: &[&str]) -> Result<()> {
+        let Url = reqwest::Url::parse(&Instance.Endpoint)
+            .map_err(|_| Fault::New("Instance.Endpoint", "Endpoint URL is invalid"))?;
+        if !["http", "https"].contains(&Url.scheme())
+            || !Url.username().is_empty()
+            || Url.password().is_some()
+            || Url.query().is_some()
+            || Url.fragment().is_some()
         {
-            return Err(Fault::new(
-                "instance.endpoint",
+            return Err(Fault::New(
+                "Instance.Endpoint",
                 "Endpoint must be HTTP(S) without embedded credentials, query or fragment",
             ));
         }
-        if instance.maxConcurrency == 0
-            || instance.maxConcurrency > ArmillaryCore::Limits::RESOURCE_GROUP_CAPACITY
-            || instance.resourceGroup.is_empty()
+        if Instance.MaxConcurrency == 0
+            || Instance.MaxConcurrency > ArmillaryCore::Limits::ResourceGroupCapacity
+            || Instance.ResourceGroup.is_empty()
         {
-            return Err(Fault::new(
-                "instance.capacity",
+            return Err(Fault::New(
+                "Instance.Capacity",
                 format!(
                     "Resource capacity must be between 1 and {}",
-                    ArmillaryCore::Limits::RESOURCE_GROUP_CAPACITY
+                    ArmillaryCore::Limits::ResourceGroupCapacity
                 ),
             ));
         }
-        let parameters = instance.parameters.as_object().ok_or_else(|| {
-            Fault::new(
-                "instance.parameters",
+        let Parameters = Instance.Parameters.as_object().ok_or_else(|| {
+            Fault::New(
+                "Instance.Parameters",
                 "Instance parameters must be an object",
             )
         })?;
-        for (key, value) in parameters {
-            let valid = match key.as_str() {
-                "idleTimeoutSeconds" => value.as_u64().is_some_and(|number| {
-                    (1..=crate::Limits::IDLE_TIMEOUT_SECONDS).contains(&number)
+        for (Key, Value) in Parameters {
+            let Valid = match Key.as_str() {
+                "IdleTimeoutSeconds" => Value.as_u64().is_some_and(|Number| {
+                    (1..=crate::Limits::IdleTimeoutSeconds).contains(&Number)
                 }),
-                "keepAliveSeconds" => value
+                "KeepAliveSeconds" => Value
                     .as_u64()
-                    .is_some_and(|number| number <= crate::Limits::KEEP_ALIVE_SECONDS),
-                "numGpu" => value
+                    .is_some_and(|Number| Number <= crate::Limits::KeepAliveSeconds),
+                "NumGpu" => Value
                     .as_u64()
-                    .is_some_and(|number| number <= crate::Limits::GPU_COUNT),
+                    .is_some_and(|Number| Number <= crate::Limits::GpuCount),
                 _ => false,
             };
-            if !allowed.contains(&key.as_str()) || !valid {
-                return Err(Fault::new(
-                    "instance.parameters",
+            if !Allowed.contains(&Key.as_str()) || !Valid {
+                return Err(Fault::New(
+                    "Instance.Parameters",
                     "Unknown or invalid transport parameter",
                 )
-                .param("parameter", key.clone()));
+                .Param("Parameter", Key.clone()));
             }
         }
-        if let Some(key) = &instance.secretRef
-            && !self.secrets.contains_key(key)
+        if let Some(Key) = &Instance.SecretRef
+            && !self.Secrets.contains_key(Key)
             && !self
-                .credentials
+                .Credentials
                 .as_ref()
-                .is_some_and(|credentials| credentials.acceptsReference(key))
+                .is_some_and(|Credentials| Credentials.AcceptsReference(Key))
         {
             return Err(
-                Fault::new("secret.missing", "Secret reference is not configured")
-                    .param("secretRef", key.clone()),
+                Fault::New("Secret.Missing", "Secret reference is not configured")
+                    .Param("SecretRef", Key.clone()),
             );
         }
         Ok(())
     }
-    pub(crate) async fn secret(&self, instance: &BackendInstance) -> Result<Option<String>> {
-        let Some(key) = &instance.secretRef else {
+    pub(crate) async fn Secret(&self, Instance: &BackendInstance) -> Result<Option<String>> {
+        let Some(Key) = &Instance.SecretRef else {
             return Ok(None);
         };
-        self.secretValue(key).await.map(Some)
+        self.SecretValue(Key).await.map(Some)
     }
     /// Status uses the same bounded reader as dispatch and never returns paths or values.
-    pub async fn credentialStatus(
+    pub async fn CredentialStatus(
         &self,
-        key: &str,
+        Key: &str,
     ) -> Result<ArmillaryProtocol::GatewayCredentialStatus> {
-        if !self.secrets.contains_key(key)
-            && let Some(provider) = self
-                .credentials
+        if !self.Secrets.contains_key(Key)
+            && let Some(Provider) = self
+                .Credentials
                 .as_ref()
-                .filter(|credentials| credentials.acceptsReference(key))
+                .filter(|Credentials| Credentials.AcceptsReference(Key))
         {
-            return provider.status(key).await;
+            return Provider.Status(Key).await;
         }
         Ok(ArmillaryProtocol::GatewayCredentialStatus {
-            secretRef: key.into(),
-            configured: self.secrets.contains_key(key),
-            ready: Some(self.secretValue(key).await.is_ok()),
-            revision: None,
-            writable: Some(false),
+            SecretRef: Key.into(),
+            Configured: self.Secrets.contains_key(Key),
+            Ready: Some(self.SecretValue(Key).await.is_ok()),
+            Revision: None,
+            Writable: Some(false),
         })
     }
-    pub(crate) async fn secretValue(&self, key: &str) -> Result<String> {
-        if !self.secrets.contains_key(key)
-            && let Some(provider) = self
-                .credentials
+    pub(crate) async fn SecretValue(&self, Key: &str) -> Result<String> {
+        if !self.Secrets.contains_key(Key)
+            && let Some(Provider) = self
+                .Credentials
                 .as_ref()
-                .filter(|credentials| credentials.acceptsReference(key))
+                .filter(|Credentials| Credentials.AcceptsReference(Key))
         {
-            return provider.value(key).await;
+            return Provider.Value(Key).await;
         }
-        let path = self
-            .secrets
-            .get(key)
-            .ok_or_else(|| Fault::new("secret.missing", "Secret reference is not configured"))?;
-        let meta = tokio::fs::metadata(path)
+        let Path = self
+            .Secrets
+            .get(Key)
+            .ok_or_else(|| Fault::New("Secret.Missing", "Secret reference is not configured"))?;
+        let Meta = tokio::fs::metadata(Path)
             .await
-            .map_err(|_| Fault::new("secret.unreadable", "Secret file is unavailable"))?;
-        if !meta.is_file() || meta.len() > 16384 {
-            return Err(Fault::new(
-                "secret.invalid",
+            .map_err(|_| Fault::New("Secret.Unreadable", "Secret file is unavailable"))?;
+        if !Meta.is_file() || Meta.len() > 16384 {
+            return Err(Fault::New(
+                "Secret.Invalid",
                 "Secret file has an invalid type or size",
             ));
         }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            if meta.permissions().mode() & 0o077 != 0 {
-                return Err(Fault::new(
-                    "secret.permissions",
+            if Meta.permissions().mode() & 0o077 != 0 {
+                return Err(Fault::New(
+                    "Secret.Permissions",
                     "Secret file must not be accessible by group or others",
                 ));
             }
         }
-        let value = tokio::fs::read_to_string(path)
+        let Value = tokio::fs::read_to_string(Path)
             .await
-            .map_err(|_| Fault::new("secret.unreadable", "Secret file is unavailable"))?;
-        let value = value.trim();
-        if value.is_empty() || value.contains(['\r', '\n']) {
-            return Err(Fault::new(
-                "secret.invalid",
+            .map_err(|_| Fault::New("Secret.Unreadable", "Secret file is unavailable"))?;
+        let Value = Value.trim();
+        if Value.is_empty() || Value.contains(['\r', '\n']) {
+            return Err(Fault::New(
+                "Secret.Invalid",
                 "Secret must be a nonempty single line",
             ));
         }
-        Ok(value.to_string())
+        Ok(Value.to_string())
     }
     /// Resolve Recipe references at dispatch. Existing adapter-owned headers cannot
     /// be silently replaced. The returned request contains secrets; never log it.
-    pub async fn applyModelOptions(
+    pub async fn ApplyModelOptions(
         &self,
-        mut request: reqwest::Request,
-        options: &crate::Recipes::EffectiveRequest,
+        mut Request: reqwest::Request,
+        Options: &crate::Recipes::EffectiveRequest,
     ) -> Result<reqwest::Request> {
-        crate::Recipes::validateOptions(Some(&ArmillaryProtocol::ModelRequestOptions {
-            headers: Some(options.headers.clone()),
-            query: Some(options.query.clone()),
-            removeHeaders: None,
+        crate::Recipes::ValidateOptions(Some(&ArmillaryProtocol::ModelRequestOptions {
+            Headers: Some(Options.Headers.clone()),
+            Query: Some(Options.Query.clone()),
+            RemoveHeaders: None,
         }))?;
-        for (name, value) in &options.headers {
-            let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
-                .map_err(|_| Fault::new("model.requestHeader", "Invalid request header name"))?;
-            if request.headers().contains_key(&name) {
-                return Err(Fault::new(
-                    "model.requestHeader",
+        for (Name, Value) in &Options.Headers {
+            let Name = reqwest::header::HeaderName::from_bytes(Name.as_bytes())
+                .map_err(|_| Fault::New("Model.RequestHeader", "Invalid request header name"))?;
+            if Request.headers().contains_key(&Name) {
+                return Err(Fault::New(
+                    "Model.RequestHeader",
                     "Recipe conflicts with an adapter-owned request header",
                 ));
             }
-            let mut resolved = reqwest::header::HeaderValue::from_str(
-                &self.optionValue(value).await?,
+            let mut Resolved = reqwest::header::HeaderValue::from_str(
+                &self.OptionValue(Value).await?,
             )
-            .map_err(|_| Fault::new("model.requestHeader", "Invalid resolved request header"))?;
-            resolved.set_sensitive(true);
-            request.headers_mut().insert(name, resolved);
+            .map_err(|_| Fault::New("Model.RequestHeader", "Invalid resolved request header"))?;
+            Resolved.set_sensitive(true);
+            Request.headers_mut().insert(Name, Resolved);
         }
-        for parameter in &options.query {
-            let value = self.optionValue(&parameter.value).await?;
-            request
+        for Parameter in &Options.Query {
+            let Value = self.OptionValue(&Parameter.Value).await?;
+            Request
                 .url_mut()
                 .query_pairs_mut()
-                .append_pair(&parameter.name, &value);
+                .append_pair(&Parameter.Name, &Value);
         }
-        Ok(request)
+        Ok(Request)
     }
-    async fn optionValue(&self, value: &ArmillaryProtocol::ModelRequestValue) -> Result<String> {
-        if let Some(reference) = &value.secretRef {
+    async fn OptionValue(&self, Value: &ArmillaryProtocol::ModelRequestValue) -> Result<String> {
+        if let Some(Reference) = &Value.SecretRef {
             Ok(format!(
                 "{}{}",
                 // A secret option that states no prefix is sent bare.
-                value.prefix.as_deref().unwrap_or_default(),
-                self.secretValue(reference).await?
+                Value.Prefix.as_deref().unwrap_or_default(),
+                self.SecretValue(Reference).await?
             ))
         } else {
-            value.value.clone().ok_or_else(|| {
-                Fault::new("model.requestSecret", "Request option has no value source")
+            Value.Value.clone().ok_or_else(|| {
+                Fault::New("Model.RequestSecret", "Request option has no value source")
             })
         }
     }
-    pub(crate) fn clientFor(&self, endpoint: &str) -> &reqwest::Client {
-        let local = reqwest::Url::parse(endpoint)
+    pub(crate) fn ClientFor(&self, Endpoint: &str) -> &reqwest::Client {
+        let Local = reqwest::Url::parse(Endpoint)
             .ok()
-            .and_then(|url| url.host().map(|host| host.to_owned()))
-            .is_some_and(|host| match host {
-                url::Host::Domain(name) => name == "localhost",
-                url::Host::Ipv4(ip) => ip.is_loopback(),
-                url::Host::Ipv6(ip) => ip.is_loopback(),
+            .and_then(|Url| Url.host().map(|Host| Host.to_owned()))
+            .is_some_and(|Host| match Host {
+                url::Host::Domain(Name) => Name == "localhost",
+                url::Host::Ipv4(Ip) => Ip.is_loopback(),
+                url::Host::Ipv6(Ip) => Ip.is_loopback(),
             });
-        if local {
-            &self.localClient
+        if Local {
+            &self.LocalClient
         } else {
-            &self.client
+            &self.Client
         }
     }
-    pub async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        let endpoint = apiUrl(&instance.endpoint, "models");
-        self.probeModels(instance, &endpoint).await
+    pub async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        let Endpoint = ApiUrl(&Instance.Endpoint, "models");
+        self.ProbeModels(Instance, &Endpoint).await
     }
-    pub(crate) async fn probeModels(
+    pub(crate) async fn ProbeModels(
         &self,
-        instance: &BackendInstance,
-        endpoint: &str,
+        Instance: &BackendInstance,
+        Endpoint: &str,
     ) -> Result<Value> {
-        self.probeModelsWith(instance, endpoint, |_| None).await
+        self.ProbeModelsWith(Instance, Endpoint, |_| None).await
     }
     /// The model list at `endpoint`, keeping what `capabilities` reads from
     /// each entry under `modelCapabilities` by model.
-    pub(crate) async fn probeModelsWith(
+    pub(crate) async fn ProbeModelsWith(
         &self,
-        instance: &BackendInstance,
-        endpoint: &str,
-        capabilities: fn(&Value) -> Option<Value>,
+        Instance: &BackendInstance,
+        Endpoint: &str,
+        Capabilities: fn(&Value) -> Option<Value>,
     ) -> Result<Value> {
-        let secret = self.secret(instance).await?;
-        let mut ids = Vec::new();
-        let mut reported = serde_json::Map::new();
-        let mut after: Option<String> = None;
+        let Secret = self.Secret(Instance).await?;
+        let mut Ids = Vec::new();
+        let mut Reported = serde_json::Map::new();
+        let mut After: Option<String> = None;
         // A paged list (`has_more`, continued `after` its last ID) is read to its end.
-        for _ in 0..MODEL_LIST_PAGES {
-            let mut request = self.clientFor(endpoint).get(endpoint).timeout(PROBE_LIMIT);
-            if let Some(last) = &after {
-                request = request.query(&[("after", last)]);
+        for _ in 0..ModelListPages {
+            let mut Request = self.ClientFor(Endpoint).get(Endpoint).timeout(ProbeLimit);
+            if let Some(Last) = &After {
+                Request = Request.query(&[("after", Last)]);
             }
-            if let Some(secret) = &secret {
-                request = request.bearer_auth(secret);
+            if let Some(Secret) = &Secret {
+                Request = Request.bearer_auth(Secret);
             }
-            let response = request
+            let Response = Request
                 .send()
                 .await
-                .map_err(|_| Fault::new("model.unavailable", "Model endpoint is unavailable"))?;
-            if !response.status().is_success() {
+                .map_err(|_| Fault::New("Model.Unavailable", "Model endpoint is unavailable"))?;
+            if !Response.status().is_success() {
                 return Err(
-                    Fault::new("model.http", "Model endpoint rejected the probe")
-                        .param("status", response.status().as_u16() as u64),
+                    Fault::New("Model.Http", "Model endpoint rejected the probe")
+                        .Param("Status", Response.status().as_u16() as u64),
                 );
             }
-            let bytes = boundedBody(response, MAX_EVENT).await?;
-            let body: Value = serde_json::from_slice(&bytes).map_err(|_| {
-                Fault::new("model.invalidJson", "Model probe returned invalid JSON")
+            let Bytes = BoundedBody(Response, MaxEvent).await?;
+            let Body: Value = serde_json::from_slice(&Bytes).map_err(|_| {
+                Fault::New("Model.InvalidJson", "Model probe returned invalid JSON")
             })?;
-            let mut page = Vec::new();
-            for model in body["data"].as_array().into_iter().flatten() {
-                let Some(id) = model["id"].as_str() else {
+            let mut Page = Vec::new();
+            for Model in Body["data"].as_array().into_iter().flatten() {
+                let Some(Id) = Model["id"].as_str() else {
                     continue;
                 };
-                if let Some(value) = capabilities(model) {
-                    reported.insert(id.into(), value);
+                if let Some(Value) = Capabilities(Model) {
+                    Reported.insert(Id.into(), Value);
                 }
-                page.push(id.to_owned());
+                Page.push(Id.to_owned());
             }
-            after = page.last().cloned().filter(|_| body["has_more"] == true);
-            ids.extend(page);
-            if after.is_none() {
+            After = Page.last().cloned().filter(|_| Body["has_more"] == true);
+            Ids.extend(Page);
+            if After.is_none() {
                 break;
             }
         }
-        let mut observation = json!({"reachable":true,"models":ids,"capabilitiesVerified":false,"driver":instance.driver});
-        if !reported.is_empty() {
-            observation["modelCapabilities"] = Value::Object(reported);
+        let mut Observation = json!({"Reachable":true,"Models":Ids,"CapabilitiesVerified":false,"Driver":Instance.Driver});
+        if !Reported.is_empty() {
+            Observation["ModelCapabilities"] = Value::Object(Reported);
         }
-        Ok(observation)
+        Ok(Observation)
     }
-    pub async fn group(&self, instance: &BackendInstance) -> Result<Arc<Semaphore>> {
-        self.scheduler
-            .group(&instance.resourceGroup, instance.maxConcurrency)
+    pub async fn Group(&self, Instance: &BackendInstance) -> Result<Arc<Semaphore>> {
+        self.Scheduler
+            .Group(&Instance.ResourceGroup, Instance.MaxConcurrency)
             .await
     }
 }
 
 /// A connect failure proves that this request did not reach the HTTP peer.
 /// Timeout/read/status failures do not carry that proof. Secrets/URLs never enter facts.
-pub(crate) fn requestFailure(error: reqwest::Error, code: &str, message: &str) -> Fault {
-    let mut fault = Fault::new(code, message);
-    fault.inference = Some(Box::new(ArmillaryCore::Gateway::Health::DriverFailure {
-        kind: if error.is_connect() {
+pub(crate) fn RequestFailure(Error: reqwest::Error, Code: &str, Message: &str) -> Fault {
+    let mut Fault = Fault::New(Code, Message);
+    Fault.Inference = Some(Box::new(ArmillaryCore::Gateway::Health::DriverFailure {
+        Kind: if Error.is_connect() {
             ArmillaryCore::Gateway::Health::FailureKind::BeforeRequest
         } else {
             ArmillaryCore::Gateway::Health::FailureKind::Unknown
         },
-        retryAfterMs: None,
+        RetryAfterMs: None,
     }));
-    fault
+    Fault
 }
-fn retryAfter(value: &str, reference: std::time::SystemTime) -> Option<u64> {
-    let now = reference
+fn RetryAfter(Value: &str, Reference: std::time::SystemTime) -> Option<u64> {
+    let Now = Reference
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?
         .as_millis() as u64;
-    let delay = if value.bytes().all(|byte| byte.is_ascii_digit()) && !value.is_empty() {
-        value.parse::<u64>().ok()?.checked_mul(1000)?
+    let Delay = if Value.bytes().all(|Byte| Byte.is_ascii_digit()) && !Value.is_empty() {
+        Value.parse::<u64>().ok()?.checked_mul(1000)?
     } else {
-        let date = chrono::DateTime::parse_from_rfc2822(value)
+        let Date = chrono::DateTime::parse_from_rfc2822(Value)
             .ok()?
             .timestamp_millis();
-        u64::try_from(date).ok()?.saturating_sub(now)
+        u64::try_from(Date).ok()?.saturating_sub(Now)
     };
-    Some(delay.min(ArmillaryCore::Limits::EXACT_INTEGER.saturating_sub(now)))
+    Some(Delay.min(ArmillaryCore::Limits::ExactInteger.saturating_sub(Now)))
 }
 /// `refusals` are the statuses with which this provider documents that the
 /// request was not executed. Any other status after dispatch proves nothing.
-pub(crate) fn responseFailure(
-    response: &reqwest::Response,
-    refusals: &[u16],
-    code: &str,
-    message: &str,
+pub(crate) fn ResponseFailure(
+    Response: &reqwest::Response,
+    Refusals: &[u16],
+    Code: &str,
+    Message: &str,
 ) -> Fault {
-    statusFailure(
-        response.status().as_u16(),
-        response
+    StatusFailure(
+        Response.status().as_u16(),
+        Response
             .headers()
             .get(reqwest::header::RETRY_AFTER)
-            .and_then(|header| header.to_str().ok()),
-        refusals,
-        code,
-        message,
+            .and_then(|Header| Header.to_str().ok()),
+        Refusals,
+        Code,
+        Message,
     )
 }
-fn statusFailure(
-    status: u16,
-    retry: Option<&str>,
-    refusals: &[u16],
-    code: &str,
-    message: &str,
+fn StatusFailure(
+    Status: u16,
+    Retry: Option<&str>,
+    Refusals: &[u16],
+    Code: &str,
+    Message: &str,
 ) -> Fault {
     use ArmillaryCore::Gateway::Health::{DriverFailure, FailureKind};
-    let mut fault = Fault::new(code, message).param("status", u64::from(status));
-    fault.inference = Some(Box::new(DriverFailure {
-        kind: if refusals.contains(&status) {
+    let mut Fault = Fault::New(Code, Message).Param("Status", u64::from(Status));
+    Fault.Inference = Some(Box::new(DriverFailure {
+        Kind: if Refusals.contains(&Status) {
             FailureKind::RejectedBeforeExecution
         } else {
             FailureKind::Unknown
         },
-        retryAfterMs: retry
-            .and_then(|value| retryAfter(value.trim(), std::time::SystemTime::now())),
+        RetryAfterMs: Retry
+            .and_then(|Value| RetryAfter(Value.trim(), std::time::SystemTime::now())),
     }));
-    fault
+    Fault
 }
 #[cfg(test)]
 mod FailureTests {
     use super::*;
     #[test]
-    fn onlyDocumentedRefusalsProveNonExecution() {
+    fn OnlyDocumentedRefusalsProveNonExecution() {
         use ArmillaryCore::Gateway::Health::FailureKind;
-        for (status, kind) in [
+        for (Status, Kind) in [
             (429, FailureKind::RejectedBeforeExecution),
             (401, FailureKind::RejectedBeforeExecution),
             (500, FailureKind::Unknown),
             (400, FailureKind::Unknown),
         ] {
-            let fault = statusFailure(status, Some("2"), OPENAI_REFUSALS, "model.http", "rejected");
-            let evidence = fault.inference.unwrap();
-            assert_eq!(evidence.kind, kind, "{status}");
-            assert_eq!(evidence.retryAfterMs, Some(2000));
+            let Fault = StatusFailure(Status, Some("2"), OpenaiRefusals, "Model.Http", "rejected");
+            let Evidence = Fault.Inference.unwrap();
+            assert_eq!(Evidence.Kind, Kind, "{Status}");
+            assert_eq!(Evidence.RetryAfterMs, Some(2000));
         }
     }
     #[test]
-    fn bracketedIpv6LoopbackUsesTheLocalClient() {
-        let transport = HttpTransport::new(BTreeMap::new()).unwrap();
-        for endpoint in [
+    fn BracketedIpv6LoopbackUsesTheLocalClient() {
+        let Transport = HttpTransport::New(BTreeMap::new()).unwrap();
+        for Endpoint in [
             "http://[::1]:11434",
             "http://127.0.0.1:8000/v1",
             "http://localhost:1",
         ] {
             assert!(
-                std::ptr::eq(transport.clientFor(endpoint), &transport.localClient),
-                "{endpoint}"
+                std::ptr::eq(Transport.ClientFor(Endpoint), &Transport.LocalClient),
+                "{Endpoint}"
             );
         }
-        for endpoint in ["http://[2001:db8::1]:1", "http://10.0.0.7:8000"] {
+        for Endpoint in ["http://[2001:db8::1]:1", "http://10.0.0.7:8000"] {
             assert!(std::ptr::eq(
-                transport.clientFor(endpoint),
-                &transport.client
+                Transport.ClientFor(Endpoint),
+                &Transport.Client
             ));
         }
     }
     #[test]
-    fn retryAfterSecondsDatesAndInvalidValues() {
-        let reference = std::time::UNIX_EPOCH + Duration::from_secs(784111777);
-        assert_eq!(retryAfter("120", reference), Some(120000));
+    fn RetryAfterSecondsDatesAndInvalidValues() {
+        let Reference = std::time::UNIX_EPOCH + Duration::from_secs(784111777);
+        assert_eq!(RetryAfter("120", Reference), Some(120000));
         assert_eq!(
-            retryAfter("Sun, 06 Nov 1994 08:51:37 GMT", reference),
+            RetryAfter("Sun, 06 Nov 1994 08:51:37 GMT", Reference),
             Some(120000)
         );
-        assert_eq!(retryAfter("-1", reference), None);
-        assert_eq!(retryAfter("1.5", reference), None);
-        assert_eq!(retryAfter("18446744073709551615", reference), None);
-        let mut fault = Fault::new("example", "opaque");
-        fault.inference = Some(Box::new(ArmillaryCore::Gateway::Health::DriverFailure {
-            kind: ArmillaryCore::Gateway::Health::FailureKind::BeforeRequest,
-            retryAfterMs: None,
+        assert_eq!(RetryAfter("-1", Reference), None);
+        assert_eq!(RetryAfter("1.5", Reference), None);
+        assert_eq!(RetryAfter("18446744073709551615", Reference), None);
+        let mut Fault = Fault::New("example", "opaque");
+        Fault.Inference = Some(Box::new(ArmillaryCore::Gateway::Health::DriverFailure {
+            Kind: ArmillaryCore::Gateway::Health::FailureKind::BeforeRequest,
+            RetryAfterMs: None,
         }));
-        let wire = serde_json::to_value(&fault).unwrap();
-        assert!(wire.get("inference").is_none());
+        let Wire = serde_json::to_value(&Fault).unwrap();
+        assert!(Wire.get("inference").is_none());
         assert!(
-            serde_json::from_value::<Fault>(wire)
+            serde_json::from_value::<Fault>(Wire)
                 .unwrap()
-                .inference
+                .Inference
                 .is_none()
         );
     }

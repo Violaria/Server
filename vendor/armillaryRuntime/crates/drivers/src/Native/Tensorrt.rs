@@ -1,154 +1,154 @@
 use super::*;
 use crate::Recipes::{FieldConstraint, OutputBudget};
 use ArmillaryCore::ModelControls::ControlValues;
-use ArmillaryCore::{ModelOutcome, ToolSpec, Native::NativeResponses};
+use ArmillaryCore::{ModelOutcome, Native::NativeResponses, ToolSpec};
 use ArmillaryProtocol::{Message, ModelBinding};
 use async_trait::async_trait;
 use std::sync::Arc;
 
 /// TensorRT-LLM `trtllm-serve` Chat Completions.
 pub struct TensorRtDriver {
-    pub transport: Arc<HttpTransport>,
-    pub responses: Arc<NativeResponses>,
+    pub Transport: Arc<HttpTransport>,
+    pub Responses: Arc<NativeResponses>,
 }
-const WIRE: History::ChatWire = History::ChatWire {
-    reasoning: "reasoning_content",
-    responseReasoning: "reasoning",
-    calls: History::CallWire::Identified,
+const Wire: History::ChatWire = History::ChatWire {
+    Reasoning: "reasoning_content",
+    ResponseReasoning: "reasoning",
+    Calls: History::CallWire::Identified,
 };
-fn endpoint(base: &str, path: &str) -> String {
-    crate::apiUrl(base, path)
+fn Endpoint(Base: &str, Path: &str) -> String {
+    crate::ApiUrl(Base, Path)
 }
 #[async_trait]
 impl NativeApi for TensorRtDriver {
-    const ID: &'static str = "TensorRT-LLM";
-    const FAMILY: &'static str = "openaiCompatible";
-    const IMPLEMENTATION_DIGEST: &'static str =
+    const Id: &'static str = "TensorRT-LLM";
+    const Family: &'static str = "OpenAICompatible";
+    const ImplementationDigest: &'static str =
         "a79858e9e880893506ecfbce38075a81c10ba601741aa7a619fd5ec46ec9009b";
-    const FORMAT: &'static str = "tensorrtLlm.chat";
-    const PROTOCOL: &'static str = "chatCompletions";
+    const Format: &'static str = "tensorrtLlm.chat";
+    const Protocol: &'static str = "chatCompletions";
     /// trtllm-serve publishes no error contract, so no status proves that a
     /// request was not executed.
-    const REFUSALS: &'static [u16] = &[];
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Refusals: &'static [u16] = &[];
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn responses(&self) -> &NativeResponses {
-        &self.responses
+    fn Responses(&self) -> &NativeResponses {
+        &self.Responses
     }
-    fn namedTools(
+    fn NamedTools(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
     ) -> Result<Vec<String>> {
-        ChatApi::namedTools(self, instance, binding)
+        ChatApi::NamedTools(self, Instance, Binding)
     }
-    fn prepare(
+    fn Prepare(
         &self,
-        instance: &BackendInstance,
-        binding: &ModelBinding,
-        controls: Option<&ControlValues>,
-        tools: &[ToolSpec],
-        remaining: u64,
-        _context: Option<&InferenceContext<'_>>,
+        Instance: &BackendInstance,
+        Binding: &ModelBinding,
+        Controls: Option<&ControlValues>,
+        Tools: &[ToolSpec],
+        Remaining: u64,
+        _Context: Option<&InferenceContext<'_>>,
     ) -> Result<EffectiveRequest> {
-        let mut recipe = ChatApi::resolved(self, instance, binding, controls, tools)?;
-        let parameters = &recipe.parameters;
-        for name in ["n", "best_of", "beam_width"] {
-            if parameters.get(name).is_some_and(|value| value != 1) {
-                return Err(Fault::new(
-                    "model.profileUnsupported",
+        let mut Recipe = ChatApi::Resolved(self, Instance, Binding, Controls, Tools)?;
+        let Parameters = &Recipe.Parameters;
+        for Name in ["n", "best_of", "beam_width"] {
+            if Parameters.get(Name).is_some_and(|Value| Value != 1) {
+                return Err(Fault::New(
+                    "Model.ProfileUnsupported",
                     "Multiple candidates or beams require another profile",
                 )
-                .param("path", name));
+                .Param("Path", Name));
             }
         }
-        if parameters["chat_template_kwargs"]
+        if Parameters["chat_template_kwargs"]
             .as_object()
-            .is_some_and(|object| object.contains_key("messages") || object.contains_key("tools"))
+            .is_some_and(|Object| Object.contains_key("messages") || Object.contains_key("tools"))
         {
-            return Err(Fault::new(
-                "model.parameterOwned",
+            return Err(Fault::New(
+                "Model.ParameterOwned",
                 "Template arguments cannot replace history or tools",
             ));
         }
-        for name in ["prompt_embeds", "multi_modal_data", "mm_processor_kwargs"] {
-            if parameters.get(name).is_some_and(|value| !value.is_null()) {
-                return Err(Fault::new(
-                    "model.profileUnsupported",
+        for Name in ["prompt_embeds", "multi_modal_data", "mm_processor_kwargs"] {
+            if Parameters.get(Name).is_some_and(|Value| !Value.is_null()) {
+                return Err(Fault::New(
+                    "Model.ProfileUnsupported",
                     "Media input requires an implemented profile",
                 )
-                .param("path", name));
+                .Param("Path", Name));
             }
         }
-        let path = if parameters
+        let Path = if Parameters
             .get("max_completion_tokens")
-            .is_some_and(|value| !value.is_null())
+            .is_some_and(|Value| !Value.is_null())
         {
             "/max_completion_tokens"
         } else {
             "/max_tokens"
         };
-        if path == "/max_completion_tokens"
-            && parameters.get("max_tokens").is_some_and(|value| {
-                !value.is_null()
-                    && !value.as_u64().is_some_and(|number| {
-                        number > 0 && number <= remaining.min(binding.maxOutputTokens)
+        if Path == "/max_completion_tokens"
+            && Parameters.get("max_tokens").is_some_and(|Value| {
+                !Value.is_null()
+                    && !Value.as_u64().is_some_and(|Number| {
+                        Number > 0 && Number <= Remaining.min(Binding.MaxOutputTokens)
                     })
             })
         {
-            return Err(Fault::new(
-                "model.budgetConflict",
+            return Err(Fault::New(
+                "Model.BudgetConflict",
                 "Conflicting native output budget",
             ));
         }
-        let stream = streamParameter(parameters);
-        requestStreamUsage(&mut recipe.parameters);
-        recipe.finish(
-            json!({"model":binding.providerModel,"messages":[],"tools":History::tools(tools)}),
+        let Stream = StreamParameter(Parameters);
+        RequestStreamUsage(&mut Recipe.Parameters);
+        Recipe.Finish(
+            json!({"model":Binding.ProviderModel,"messages":[],"tools":History::Tools(Tools)}),
             &[FieldConstraint {
-                pointer: "/stream",
-                value: stream,
+                Pointer: "/stream",
+                Value: Stream,
             }],
             OutputBudget {
-                pointer: path,
-                maximum: binding.maxOutputTokens,
-                remaining,
+                Pointer: Path,
+                Maximum: Binding.MaxOutputTokens,
+                Remaining,
             },
         )
     }
-    fn validateHistory(&self, context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> {
-        History::validate(context, messages, Self::FORMAT, &WIRE)
+    fn ValidateHistory(&self, Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()> {
+        History::Validate(Context, Messages, Self::Format, &Wire)
     }
-    async fn encode(
+    async fn Encode(
         &self,
-        context: &InferenceContext<'_>,
-        messages: &[Message],
-        request: &mut EffectiveRequest,
+        Context: &InferenceContext<'_>,
+        Messages: &[Message],
+        Request: &mut EffectiveRequest,
     ) -> Result<()> {
-        ChatApi::encode(self, context, messages, &WIRE, request).await
+        ChatApi::Encode(self, Context, Messages, &Wire, Request).await
     }
-    async fn send(
+    async fn Send(
         &self,
-        context: &InferenceContext<'_>,
-        request: EffectiveRequest,
-        sink: &dyn EventSink,
+        Context: &InferenceContext<'_>,
+        Request: EffectiveRequest,
+        Sink: &dyn EventSink,
     ) -> Result<ModelOutcome> {
-        let url = endpoint(&context.instance.endpoint, "chat/completions");
-        ChatApi::send(
+        let Url = Endpoint(&Context.Instance.Endpoint, "chat/completions");
+        ChatApi::Send(
             self,
-            context,
-            &url,
-            &request,
-            crate::Usage::chat,
-            &WIRE,
-            sink,
+            Context,
+            &Url,
+            &Request,
+            crate::Usage::Chat,
+            &Wire,
+            Sink,
         )
         .await
     }
-    async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        self.transport
-            .probeModels(instance, &endpoint(&instance.endpoint, "models"))
+    async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        self.Transport
+            .ProbeModels(Instance, &Endpoint(&Instance.Endpoint, "models"))
             .await
     }
 }

@@ -1,5 +1,5 @@
 use ArmillaryCore::{
-    Control, Journal, SessionContext, Gateway::Ledger::DispatchAuthority, Research::Ledger::*,
+    Control, Gateway::Ledger::DispatchAuthority, Journal, Research::Ledger::*, SessionContext,
 };
 use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
@@ -7,364 +7,364 @@ use serde_json::json;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
-fn snapshot(requests: u64, bytes: u64) -> SessionSnapshot {
-    let mut value: serde_json::Value =
+fn Snapshot(Requests: u64, Bytes: u64) -> SessionSnapshot {
+    let mut Value: serde_json::Value =
         serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
-    let scope = json!({"id":"web","revision":1,"publicWeb":true,"allowedOrigins":[],"allowedPorts":[443],"egressRef":"proxy","maxRedirects":3,"timeoutMs":1000,"maxWireBytes":2048,"maxDecodedBytes":4096,"maxTextBytes":1024});
-    value["recipe"]["research"] = json!({"search":{},"fetchScope":{"id":"web","revision":1},"budget":{"maxRequests":requests,"maxTotalBytes":bytes}});
-    value["research"] =
-        json!({"search":{},"fetchScope":scope,"egressDigests":{"proxy":"a".repeat(64)}});
-    serde_json::from_value(value).unwrap()
+    let Scope = json!({"Id":"web","Revision":1,"PublicWeb":true,"AllowedOrigins":[],"AllowedPorts":[443],"EgressRef":"proxy","MaxRedirects":3,"TimeoutMs":1000,"MaxWireBytes":2048,"MaxDecodedBytes":4096,"MaxTextBytes":1024});
+    Value["Recipe"]["Research"] = json!({"Search":{},"FetchScope":{"Id":"web","Revision":1},"Budget":{"MaxRequests":Requests,"MaxTotalBytes":Bytes}});
+    Value["Research"] =
+        json!({"Search":{},"FetchScope":Scope,"EgressDigests":{"proxy":"a".repeat(64)}});
+    serde_json::from_value(Value).unwrap()
 }
-async fn seed(requests: u64, bytes: u64) -> (tempfile::TempDir, Store, RunView, DispatchAuthority) {
-    let root = tempfile::tempdir().unwrap();
-    let store = Store::open(root.path()).await.unwrap();
-    store
-        .createSession(
+async fn Seed(Requests: u64, Bytes: u64) -> (tempfile::TempDir, Store, RunView, DispatchAuthority) {
+    let Root = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Root.path()).await.unwrap();
+    Store
+        .CreateSession(
             "s",
             "w",
-            &snapshot(requests, bytes),
-            &ArmillaryStore::SessionTerms::persistent(),
+            &Snapshot(Requests, Bytes),
+            &ArmillaryStore::SessionTerms::Persistent(),
         )
         .await
         .unwrap();
-    let (run, _) = store
-        .acceptRun(
+    let (Run, _) = Store
+        .AcceptRun(
             "s",
             "root",
-            &serde_json::from_value(json!({"input":"research"})).unwrap(),
+            &serde_json::from_value(json!({"Input":"Research"})).unwrap(),
         )
         .await
         .unwrap();
-    let journal = store.journal("s", &run.id);
-    journal.transition(RunState::Running, None).await.unwrap();
-    let owner = journal.inferenceAuthority().unwrap();
-    (root, store, run, owner)
+    let Journal = Store.Journal("s", &Run.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
+    let Owner = Journal.InferenceAuthority().unwrap();
+    (Root, Store, Run, Owner)
 }
-fn request(call: &str) -> Request {
+fn Request(Call: &str) -> Request {
     Request {
-        callId: call.into(),
-        inputDigest: ArmillaryCore::digest(call.as_bytes()),
-        operation: Operation::Fetch,
+        CallId: Call.into(),
+        InputDigest: ArmillaryCore::Digest(Call.as_bytes()),
+        Operation: Operation::Fetch,
     }
 }
-fn reserved(value: Admission) -> Reservation {
-    match value {
-        Admission::Reserved(reservation) => reservation,
+fn Reserved(Value: Admission) -> Reservation {
+    match Value {
+        Admission::Reserved(Reservation) => Reservation,
         Admission::Saved(_) => panic!("expected new reservation"),
     }
 }
 
 #[tokio::test]
-async fn boundedReservationsSettleOncePreserveReceiptsAndChargeDecodedBytes() {
-    let (root, store, _, owner) = seed(4, 6144).await;
-    let first = reserved(
-        store
-            .reserveResearch(&owner, &request("first"))
+async fn BoundedReservationsSettleOncePreserveReceiptsAndChargeDecodedBytes() {
+    let (Root, Store, _, Owner) = Seed(4, 6144).await;
+    let First = Reserved(
+        Store
+            .ReserveResearch(&Owner, &Request("First"))
             .await
             .unwrap(),
     );
-    assert_eq!((first.maxWireBytes, first.maxDecodedBytes), (2048, 4096));
-    let second = reserved(
-        store
-            .reserveResearch(&owner, &request("second"))
+    assert_eq!((First.MaxWireBytes, First.MaxDecodedBytes), (2048, 4096));
+    let Second = Reserved(
+        Store
+            .ReserveResearch(&Owner, &Request("Second"))
             .await
             .unwrap(),
     );
-    assert_eq!(second.maxDecodedBytes, 2048);
+    assert_eq!(Second.MaxDecodedBytes, 2048);
     assert_eq!(
-        store
-            .reserveResearch(&owner, &request("third"))
+        Store
+            .ReserveResearch(&Owner, &Request("third"))
             .await
             .unwrap_err()
-            .code,
-        "research.budgetExhausted"
+            .Code,
+        "Research.BudgetExhausted"
     );
-    store.dispatchResearch(&owner, &first).await.unwrap();
+    Store.DispatchResearch(&Owner, &First).await.unwrap();
     assert_eq!(
-        store
-            .dispatchResearch(&owner, &first)
+        Store
+            .DispatchResearch(&Owner, &First)
             .await
             .unwrap_err()
-            .code,
-        "research.uncertain"
+            .Code,
+        "Research.Uncertain"
     );
     assert_eq!(
-        store
-            .releaseResearch(&owner, &first)
+        Store
+            .ReleaseResearch(&Owner, &First)
             .await
             .unwrap_err()
-            .code,
-        "research.uncertain"
+            .Code,
+        "Research.Uncertain"
     );
     assert_eq!(
-        store
-            .settleResearch(&owner, &first, 100, 4097, &json!({}))
+        Store
+            .SettleResearch(&Owner, &First, 100, 4097, &json!({}))
             .await
             .unwrap_err()
-            .code,
-        "research.byteLimit"
+            .Code,
+        "Research.ByteLimit"
     );
-    let result = json!({"evidence":"session-artifact"});
-    store
-        .settleResearch(&owner, &first, 100, 3000, &result)
+    let Result = json!({"Evidence":"session-artifact"});
+    Store
+        .SettleResearch(&Owner, &First, 100, 3000, &Result)
         .await
         .unwrap();
-    store
-        .settleResearch(&owner, &first, 100, 3000, &result)
+    Store
+        .SettleResearch(&Owner, &First, 100, 3000, &Result)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .settleResearch(&owner, &first, 100, 3000, &json!({"changed":true}))
+        Store
+            .SettleResearch(&Owner, &First, 100, 3000, &json!({"changed":true}))
             .await
             .unwrap_err()
-            .code,
-        "research.resultConflict"
+            .Code,
+        "Research.ResultConflict"
     );
-    let third = reserved(
-        store
-            .reserveResearch(&owner, &request("third"))
+    let Third = Reserved(
+        Store
+            .ReserveResearch(&Owner, &Request("third"))
             .await
             .unwrap(),
     );
-    assert_eq!(third.maxDecodedBytes, 1096);
-    store.close().await;
-    let reopened = Store::open(root.path()).await.unwrap();
-    match reopened
-        .reserveResearch(&owner, &request("first"))
+    assert_eq!(Third.MaxDecodedBytes, 1096);
+    Store.Close().await;
+    let Reopened = Store::Open(Root.path()).await.unwrap();
+    match Reopened
+        .ReserveResearch(&Owner, &Request("First"))
         .await
         .unwrap()
     {
-        Admission::Saved(value) => assert_eq!(value, result),
+        Admission::Saved(Value) => assert_eq!(Value, Result),
         _ => panic!("durable receipt missing"),
     }
-    let mut changed = request("first");
-    changed.inputDigest = "b".repeat(64);
+    let mut Changed = Request("First");
+    Changed.InputDigest = "b".repeat(64);
     assert_eq!(
-        reopened
-            .reserveResearch(&owner, &changed)
+        Reopened
+            .ReserveResearch(&Owner, &Changed)
             .await
             .unwrap_err()
-            .code,
-        "research.requestConflict"
+            .Code,
+        "Research.RequestConflict"
     );
-    let mut forged = second.clone();
-    forged.maxDecodedBytes += 1;
+    let mut Forged = Second.clone();
+    Forged.MaxDecodedBytes += 1;
     assert_eq!(
-        reopened
-            .dispatchResearch(&owner, &forged)
+        Reopened
+            .DispatchResearch(&Owner, &Forged)
             .await
             .unwrap_err()
-            .code,
-        "research.reservation"
+            .Code,
+        "Research.Reservation"
     );
 }
 
 #[tokio::test]
-async fn parentAndChildCannotReserveTheSameRequestAllowance() {
-    let (_root, store, run, parent) = seed(1, 8192).await;
-    let child = store.acceptAgent("s", "child", &serde_json::from_value(json!({"agent":"research","input":"work","origin":{"kind":"run","runId":run.id},"budget":{"maxTurns":8,"maxOutputTokens":100,"maxTokensPerTurn":100,"timeoutSeconds":300},"contextMode":"empty","mode":"background"})).unwrap()).await.unwrap();
+async fn ParentAndChildCannotReserveTheSameRequestAllowance() {
+    let (_Root, Store, Run, Parent) = Seed(1, 8192).await;
+    let Child = Store.AcceptAgent("s", "Child", &serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":8,"MaxOutputTokens":100,"MaxTokensPerTurn":100,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap()).await.unwrap();
     assert_eq!(
-        store
-            .claimAgentExecution("s", &child.agentId, &child.executionId)
+        Store
+            .ClaimAgentExecution("s", &Child.AgentId, &Child.ExecutionId)
             .await
             .unwrap()
-            .state,
+            .State,
         AgentExecutionState::Running
     );
-    let journal = store
-        .agentJournal(
+    let Journal = Store
+        .AgentJournal(
             "s",
-            &child.agentId,
-            &child.executionId,
+            &Child.AgentId,
+            &Child.ExecutionId,
             CancellationToken::new(),
         )
         .await
         .unwrap();
-    let owner = journal.inferenceAuthority().unwrap();
-    let parentRequest = request("parent");
-    let childRequest = request("child");
-    let (first, second) = tokio::join!(
-        store.reserveResearch(&parent, &parentRequest),
-        store.reserveResearch(&owner, &childRequest)
+    let Owner = Journal.InferenceAuthority().unwrap();
+    let ParentRequest = Request("Parent");
+    let ChildRequest = Request("Child");
+    let (First, Second) = tokio::join!(
+        Store.ReserveResearch(&Parent, &ParentRequest),
+        Store.ReserveResearch(&Owner, &ChildRequest)
     );
-    assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
-    let (winner, loser, reservation) = match (first, second) {
-        (Ok(admission), Err(error)) => {
-            assert_eq!(error.code, "research.budgetExhausted");
-            (&parent, &owner, reserved(admission))
+    assert_eq!(usize::from(First.is_ok()) + usize::from(Second.is_ok()), 1);
+    let (Winner, Loser, Reservation) = match (First, Second) {
+        (Ok(Admission), Err(Error)) => {
+            assert_eq!(Error.Code, "Research.BudgetExhausted");
+            (&Parent, &Owner, Reserved(Admission))
         }
-        (Err(error), Ok(admission)) => {
-            assert_eq!(error.code, "research.budgetExhausted");
-            (&owner, &parent, reserved(admission))
+        (Err(Error), Ok(Admission)) => {
+            assert_eq!(Error.Code, "Research.BudgetExhausted");
+            (&Owner, &Parent, Reserved(Admission))
         }
         _ => panic!("shared limit was bypassed"),
     };
-    store.releaseResearch(winner, &reservation).await.unwrap();
-    store.releaseResearch(winner, &reservation).await.unwrap();
-    let next = reserved(
-        store
-            .reserveResearch(loser, &request("after-release"))
+    Store.ReleaseResearch(Winner, &Reservation).await.unwrap();
+    Store.ReleaseResearch(Winner, &Reservation).await.unwrap();
+    let Next = Reserved(
+        Store
+            .ReserveResearch(Loser, &Request("after-release"))
             .await
             .unwrap(),
     );
-    assert_eq!(next.accountId, reservation.accountId);
-    let mut stale = owner.clone();
-    stale.fence.as_mut().unwrap().epoch += 1;
+    assert_eq!(Next.AccountId, Reservation.AccountId);
+    let mut Stale = Owner.clone();
+    Stale.Fence.as_mut().unwrap().Epoch += 1;
     assert!(
-        store
-            .reserveResearch(&stale, &request("stale"))
+        Store
+            .ReserveResearch(&Stale, &Request("stale"))
             .await
             .is_err()
     );
 }
 
 #[tokio::test]
-async fn recoveryRefundsOnlyUnsentRequestsAndExplicitRetryKeepsUnknownCost() {
-    let (root, store, run, owner) = seed(5, 8192).await;
-    let sent = reserved(
-        store
-            .reserveResearch(&owner, &request("sent"))
+async fn RecoveryRefundsOnlyUnsentRequestsAndExplicitRetryKeepsUnknownCost() {
+    let (Root, Store, Run, Owner) = Seed(5, 8192).await;
+    let Sent = Reserved(
+        Store
+            .ReserveResearch(&Owner, &Request("sent"))
             .await
             .unwrap(),
     );
-    store.dispatchResearch(&owner, &sent).await.unwrap();
-    let unsent = reserved(
-        store
-            .reserveResearch(&owner, &request("unsent"))
+    Store.DispatchResearch(&Owner, &Sent).await.unwrap();
+    let Unsent = Reserved(
+        Store
+            .ReserveResearch(&Owner, &Request("unsent"))
             .await
             .unwrap(),
     );
-    store.close().await;
-    let store = Store::open(root.path()).await.unwrap();
-    store.recover().await.unwrap();
-    let (retry, _) = store
-        .acceptRun(
+    Store.Close().await;
+    let Store = Store::Open(Root.path()).await.unwrap();
+    Store.Recover().await.unwrap();
+    let (Retry, _) = Store
+        .AcceptRun(
             "s",
-            "retry",
-            &serde_json::from_value(json!({"input":"retry","attemptOf":run.id})).unwrap(),
+            "Retry",
+            &serde_json::from_value(json!({"Input":"Retry","AttemptOf":Run.Id})).unwrap(),
         )
         .await
         .unwrap();
-    let journal = store.journal("s", &retry.id);
-    journal.transition(RunState::Running, None).await.unwrap();
-    let retryOwner = journal.inferenceAuthority().unwrap();
-    let next = reserved(
-        store
-            .reserveResearch(&retryOwner, &request("retry"))
+    let Journal = Store.Journal("s", &Retry.Id);
+    Journal.Transition(RunState::Running, None).await.unwrap();
+    let RetryOwner = Journal.InferenceAuthority().unwrap();
+    let Next = Reserved(
+        Store
+            .ReserveResearch(&RetryOwner, &Request("Retry"))
             .await
             .unwrap(),
     );
-    assert_eq!(next.accountId, sent.accountId);
-    assert_eq!(next.maxDecodedBytes, 4096);
+    assert_eq!(Next.AccountId, Sent.AccountId);
+    assert_eq!(Next.MaxDecodedBytes, 4096);
     assert_eq!(
-        store
-            .reserveResearch(&retryOwner, &request("over"))
+        Store
+            .ReserveResearch(&RetryOwner, &Request("over"))
             .await
             .unwrap_err()
-            .code,
-        "research.budgetExhausted"
+            .Code,
+        "Research.BudgetExhausted"
     );
     // The old dispatched request retains its hold; a lost response cannot refund it.
     assert_eq!(
-        store.releaseResearch(&owner, &sent).await.unwrap_err().code,
-        "research.uncertain"
+        Store.ReleaseResearch(&Owner, &Sent).await.unwrap_err().Code,
+        "Research.Uncertain"
     );
-    store.releaseResearch(&owner, &unsent).await.unwrap();
+    Store.ReleaseResearch(&Owner, &Unsent).await.unwrap();
     // A delayed accepted response may still be stored under its original identity.
-    store
-        .settleResearch(&owner, &sent, 100, 1000, &json!({"late":true}))
+    Store
+        .SettleResearch(&Owner, &Sent, 100, 1000, &json!({"late":true}))
         .await
         .unwrap();
-    let more = reserved(
-        store
-            .reserveResearch(&retryOwner, &request("after-confirmation"))
+    let More = Reserved(
+        Store
+            .ReserveResearch(&RetryOwner, &Request("after-confirmation"))
             .await
             .unwrap(),
     );
-    assert_eq!(more.maxDecodedBytes, 3096);
+    assert_eq!(More.MaxDecodedBytes, 3096);
 }
 
 #[tokio::test]
-async fn workflowAndOriginatingRunShareResearchBudgetWithAttemptFencing() {
-    let (_root, store, run, parent) = seed(1, 8192).await;
-    let context = SessionContext {
-        worktreeId: None,
-        sessionId: "s".into(),
-        runId: run.id.clone(),
-        workspaceId: "w".into(),
-        snapshot: store.sessionSnapshot("s").await.unwrap(),
-        control: Arc::new(Control::default()),
-        modelTools: Default::default(),
-        gatewaySelection: None,
-        modelControls: None,
+async fn WorkflowAndOriginatingRunShareResearchBudgetWithAttemptFencing() {
+    let (_Root, Store, Run, Parent) = Seed(1, 8192).await;
+    let Context = SessionContext {
+        WorktreeId: None,
+        SessionId: "s".into(),
+        RunId: Run.Id.clone(),
+        WorkspaceId: "w".into(),
+        Snapshot: Store.SessionSnapshot("s").await.unwrap(),
+        Control: Arc::new(Control::default()),
+        ModelTools: Default::default(),
+        GatewaySelection: None,
+        ModelControls: None,
     };
-    let call: ToolCall =
-        serde_json::from_value(json!({"id":"job","name":"StartJob","arguments":{}})).unwrap();
-    let preview = ArmillaryCore::jobPreview(serde_json::from_value(json!({"kind":"escapement","executorDigest":"fixture","sideEffect":"none","input":{},"prepared":{"workflowBudget":{"maxTurns":4,"maxOutputTokens":4096}},"timeoutSeconds":300,"outputLimitBytes":4096})).unwrap());
-    let journal = store.journal("s", &run.id);
-    journal
-        .beginPreparedCall(
-            &call,
+    let Call: ToolCall =
+        serde_json::from_value(json!({"Id":"Job","Name":"StartJob","Arguments":{}})).unwrap();
+    let Preview = ArmillaryCore::JobPreview(serde_json::from_value(json!({"Kind":"Escapement","ExecutorDigest":"Fixture","SideEffect":"None","Input":{},"Prepared":{"WorkflowBudget":{"MaxTurns":4,"MaxOutputTokens":4096}},"TimeoutSeconds":300,"OutputLimitBytes":4096})).unwrap());
+    let Journal = Store.Journal("s", &Run.Id);
+    Journal
+        .BeginPreparedCall(
+            &Call,
             &SideEffect::Idempotent,
-            Some(&preview),
-            &ArmillaryCore::ToolAttributePolicy::plain(&call.name),
+            Some(&Preview),
+            &ArmillaryCore::ToolAttributePolicy::Plain(&Call.Name),
         )
         .await
         .unwrap();
-    let ToolPreview::Job(plan) = preview else {
+    let ToolPreview::Job(Plan) = Preview else {
         panic!("job preview")
     };
-    let mut jobs = store.subscribe(ArmillaryStore::Topic::Jobs).await.unwrap();
-    let (job, _, _) = store.acceptJob(&context, &call, &plan, 4).await.unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(3), jobs.changed())
+    let mut Jobs = Store.Subscribe(ArmillaryStore::Topic::Jobs).await.unwrap();
+    let (Job, _, _) = Store.AcceptJob(&Context, &Call, &Plan, 4).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(3), Jobs.Changed())
         .await
         .unwrap();
-    assert!(store.startJob("s", &job.summary.id).await.unwrap());
-    tokio::time::timeout(std::time::Duration::from_secs(3), jobs.changed())
+    assert!(Store.StartJob("s", &Job.Summary.Id).await.unwrap());
+    tokio::time::timeout(std::time::Duration::from_secs(3), Jobs.Changed())
         .await
         .unwrap();
-    let node: WorkflowNode = serde_json::from_value(json!({"id":"research","kind":"toolWithEffects","dependsOn":[],"config":{},"input":{},"maxAttempts":2,"timeoutSeconds":20})).unwrap();
-    store
-        .beginWorkflowStep("s", &job.summary.id, "research", &node, &json!({}), false)
+    let Node: WorkflowNode = serde_json::from_value(json!({"Id":"Research","Kind":"ToolWithEffects","DependsOn":[],"Config":{},"Input":{},"MaxAttempts":2,"TimeoutSeconds":20})).unwrap();
+    Store
+        .BeginWorkflowStep("s", &Job.Summary.Id, "Research", &Node, &json!({}), false)
         .await
         .unwrap();
-    let owner = DispatchAuthority {
-        owner: GatewayCallOwner::Workflow(GatewayWorkflowOwner {
-            kind: "workflow".into(),
-            sessionId: "s".into(),
-            jobId: job.summary.id,
-            stepId: "research".into(),
+    let Owner = DispatchAuthority {
+        Owner: GatewayCallOwner::Workflow(GatewayWorkflowOwner {
+            Kind: "Workflow".into(),
+            SessionId: "s".into(),
+            JobId: Job.Summary.Id,
+            StepId: "Research".into(),
         }),
-        fence: Some(GatewayExecutionFence {
-            kind: "workflow".into(),
-            epoch: 1,
+        Fence: Some(GatewayExecutionFence {
+            Kind: "Workflow".into(),
+            Epoch: 1,
         }),
     };
-    let reservation = reserved(
-        store
-            .reserveResearch(&owner, &request("workflow"))
+    let Reservation = Reserved(
+        Store
+            .ReserveResearch(&Owner, &Request("Workflow"))
             .await
             .unwrap(),
     );
     assert_eq!(
-        store
-            .reserveResearch(&parent, &request("parent"))
+        Store
+            .ReserveResearch(&Parent, &Request("Parent"))
             .await
             .unwrap_err()
-            .code,
-        "research.budgetExhausted"
+            .Code,
+        "Research.BudgetExhausted"
     );
-    let mut stale = owner.clone();
-    stale.fence.as_mut().unwrap().epoch = 2;
+    let mut Stale = Owner.clone();
+    Stale.Fence.as_mut().unwrap().Epoch = 2;
     assert_eq!(
-        store
-            .dispatchResearch(&stale, &reservation)
+        Store
+            .DispatchResearch(&Stale, &Reservation)
             .await
             .unwrap_err()
-            .code,
-        "gateway.executionFence"
+            .Code,
+        "Gateway.ExecutionFence"
     );
-    store.dispatchResearch(&owner, &reservation).await.unwrap();
+    Store.DispatchResearch(&Owner, &Reservation).await.unwrap();
 }

@@ -1,471 +1,472 @@
 use super::*;
-use ArmillaryCore::{EventSink, ToolSpec, digest};
+use ArmillaryCore::{Digest, EventSink, ToolSpec};
 use async_trait::async_trait;
 use std::sync::{OnceLock, Weak};
 
 pub(crate) struct AgentTools {
-    pub inner: Arc<Memory::MemoryTools>,
-    descriptions: BTreeMap<String, String>,
-    pub host: Arc<OnceLock<Weak<Host>>>,
-    execution: Option<String>,
+    pub Inner: Arc<Memory::MemoryTools>,
+    Descriptions: BTreeMap<String, String>,
+    pub Host: Arc<OnceLock<Weak<Host>>>,
+    Execution: Option<String>,
 }
 /// Arguments of the team tools besides the team.
 #[derive(Default, serde::Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default)]
 struct TeamArguments {
-    team: String,
-    description: Option<String>,
-    input: String,
-    stop: bool,
+    Team: String,
+    Description: Option<String>,
+    Input: String,
+    Stop: bool,
 }
 /// The states of an execution that is over.
-const OVER: [&str; 3] = ["completed", "failed", "cancelled"];
+const Over: [&str; 3] = ["Completed", "Failed", "Cancelled"];
 
 /// Arguments of AgentResult besides the addressed Agent; a read that states no
 /// wait returns the current state at once.
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct ResultArguments {
-    executionId: Option<String>,
+    ExecutionId: Option<String>,
     #[serde(default)]
-    waitMs: u64,
+    WaitMs: u64,
 }
 impl std::ops::Deref for AgentTools {
     type Target = Memory::MemoryTools;
     fn deref(&self) -> &Self::Target {
-        &self.inner
+        &self.Inner
     }
 }
 impl AgentTools {
-    fn owningHost(&self) -> Result<Arc<Host>> {
-        self.host
+    fn OwningHost(&self) -> Result<Arc<Host>> {
+        self.Host
             .get()
             .and_then(Weak::upgrade)
-            .ok_or_else(|| Fault::new("server.stopping", "Agent Host is unavailable"))
+            .ok_or_else(|| Fault::New("Server.Stopping", "Agent Host is unavailable"))
     }
-    pub fn new(
-        inner: Arc<Memory::MemoryTools>,
-        descriptions: BTreeMap<String, String>,
+    pub fn New(
+        Inner: Arc<Memory::MemoryTools>,
+        Descriptions: BTreeMap<String, String>,
     ) -> Result<Self> {
-        if inner
-            .describe()
+        if Inner
+            .Describe()
             .iter()
-            .any(|toolSpec| TOOLS.contains(&toolSpec.name.as_str()))
+            .any(|ToolSpec| Tools.contains(&ToolSpec.Name.as_str()))
         {
-            return Err(Fault::new(
-                "tool.duplicate",
+            return Err(Fault::New(
+                "Tool.Duplicate",
                 "Worker duplicates reserved Agent tool",
             ));
         }
         Ok(Self {
-            inner,
-            descriptions,
-            host: Arc::new(OnceLock::new()),
-            execution: None,
+            Inner,
+            Descriptions,
+            Host: Arc::new(OnceLock::new()),
+            Execution: None,
         })
     }
-    pub fn scoped(&self, execution: &str) -> Self {
+    pub fn Scoped(&self, Execution: &str) -> Self {
         Self {
-            inner: self.inner.clone(),
-            descriptions: self.descriptions.clone(),
-            host: self.host.clone(),
-            execution: Some(execution.into()),
+            Inner: self.Inner.clone(),
+            Descriptions: self.Descriptions.clone(),
+            Host: self.Host.clone(),
+            Execution: Some(Execution.into()),
         }
     }
-    fn origin(&self, context: &SessionContext) -> AgentOrigin {
-        if let Some(id) = &self.execution {
+    fn Origin(&self, Context: &SessionContext) -> AgentOrigin {
+        if let Some(Id) = &self.Execution {
             AgentOrigin::Execution(AgentExecutionOrigin {
-                kind: "execution".into(),
-                executionId: id.clone(),
+                Kind: "Execution".into(),
+                ExecutionId: Id.clone(),
             })
         } else {
             AgentOrigin::Run(AgentRunOrigin {
-                kind: "run".into(),
-                runId: context.runId.clone(),
+                Kind: "Run".into(),
+                RunId: Context.RunId.clone(),
             })
         }
     }
-    fn owns(&self, name: &str) -> bool {
-        TOOLS.contains(&name) && self.descriptions.contains_key(name)
+    fn Owns(&self, Name: &str) -> bool {
+        Tools.contains(&Name) && self.Descriptions.contains_key(Name)
     }
-    fn specifications(&self, snapshot: Option<&SessionSnapshot>) -> Vec<ToolSpec> {
-        let skill = snapshot.is_some_and(ArmillaryCore::Agents::canDelegateSkill);
-        let defs: Value = serde_json::from_str(ArmillaryProtocol::ProtocolSchema).expect("Protocol");
-        TOOLS.iter().filter_map(|name| {
-            let description=self.descriptions.get(*name)?.clone();
-            let id=json!({"type":"string","minLength":1,"maxLength":128});
-            let mut schema=match *name {
-                "AgentStart"=>expand(&defs["$defs"]["AgentStartRequest"],&defs),
-                "AgentContinue"=>expand(&defs["$defs"]["AgentContinueRequest"],&defs),
-                "AgentSend"=>expand(&defs["$defs"]["AgentMessageRequest"],&defs),
-                name if TEAM_TOOLS.contains(&name)=>{
-                    let mut schema=json!({"type":"object","properties":{"team":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9_-]{0,63}$"}},"required":["team"],"additionalProperties":false});
-                    match name {
-                        "TeamCreate"=>schema["properties"]["description"]=json!({"type":"string","maxLength":1024}),
+    fn Specifications(&self, Snapshot: Option<&SessionSnapshot>) -> Vec<ToolSpec> {
+        let Skill = Snapshot.is_some_and(ArmillaryCore::Agents::CanDelegateSkill);
+        let Defs: Value =
+            serde_json::from_str(ArmillaryProtocol::ProtocolSchema).expect("Protocol");
+        Tools.iter().filter_map(|Name| {
+            let Description=self.Descriptions.get(*Name)?.clone();
+            let Id=json!({"type":"string","minLength":1,"maxLength":128});
+            let mut Schema=match *Name {
+                "AgentStart"=>Expand(&Defs["$defs"]["AgentStartRequest"],&Defs),
+                "AgentContinue"=>Expand(&Defs["$defs"]["AgentContinueRequest"],&Defs),
+                "AgentSend"=>Expand(&Defs["$defs"]["AgentMessageRequest"],&Defs),
+                Name if TeamTools.contains(&Name)=>{
+                    let mut Schema=json!({"type":"object","properties":{"Team":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9_-]{0,63}$"}},"required":["Team"],"additionalProperties":false});
+                    match Name {
+                        "TeamCreate"=>Schema["properties"]["description"]=json!({"type":"string","maxLength":1024}),
                         "TeamSend"=>{
-                            schema["properties"]["input"]=defs["$defs"]["AgentMessageRequest"]["properties"]["input"].clone();
-                            schema["required"]=json!(["team","input"]);
+                            Schema["properties"]["Input"]=Defs["$defs"]["AgentMessageRequest"]["properties"]["Input"].clone();
+                            Schema["required"]=json!(["Team","Input"]);
                         }
-                        _=>schema["properties"]["stop"]=json!({"type":"boolean","description":"Stop the members that are working."}),
+                        _=>Schema["properties"]["Stop"]=json!({"type":"boolean","description":"Stop the members that are working."}),
                     }
-                    schema
+                    Schema
                 }
                 _=>json!({"type":"object","properties":{},"required":[],"additionalProperties":false}),
             };
-            if let Some(props)=schema["properties"].as_object_mut(){
-                props.remove("origin");
-                if !skill { props.remove("skill"); }
+            if let Some(Props)=Schema["properties"].as_object_mut(){
+                Props.remove("Origin");
+                if !Skill { Props.remove("Skill"); }
             }
-            if let Some(required)=schema["required"].as_array_mut(){required.retain(|name|name!="origin");}
-            if *name!="AgentStart" && !TEAM_TOOLS.contains(name) {schema["properties"]["agentId"]=id.clone();schema["required"].as_array_mut().expect("required").push(json!("agentId"));}
-            if *name=="AgentResult" {schema["properties"]["executionId"]=id;schema["properties"]["waitMs"]=json!({"type":"integer","minimum":0,"maximum":crate::Limits::AGENT_WAIT_MS});}
-            let sideEffect=if *name=="AgentResult" {SideEffect::None}else{SideEffect::Idempotent};
-            let attributes=match *name {
+            if let Some(Required)=Schema["required"].as_array_mut(){Required.retain(|Name|Name!="Origin");}
+            if *Name!="AgentStart" && !TeamTools.contains(Name) {Schema["properties"]["AgentId"]=Id.clone();Schema["required"].as_array_mut().expect("required").push(json!("AgentId"));}
+            if *Name=="AgentResult" {Schema["properties"]["ExecutionId"]=Id;Schema["properties"]["WaitMs"]=json!({"type":"integer","minimum":0,"maximum":crate::Limits::AgentWaitMs});}
+            let SideEffect=if *Name=="AgentResult" {SideEffect::None}else{SideEffect::Idempotent};
+            let Attributes=match *Name {
                 // A result read repeats what the child already recorded.
-                "AgentResult"=>ArmillaryCore::ToolAttributePolicy::declared("agent.result",ArmillaryProtocol::ToolApprovalKind::Never,ArmillaryProtocol::ToolScope::Both).uncaptured(),
+                "AgentResult"=>ArmillaryCore::ToolAttributePolicy::Declared("Agent.Result",ArmillaryProtocol::ToolApprovalKind::Never,ArmillaryProtocol::ToolScope::Both).Uncaptured(),
                 // A control keeps an idempotent record of each request under the
                 // execution that issued it.
-                "AgentStart"=>ArmillaryCore::ToolAttributePolicy::declared("agent.start",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).selfRecorded(),
-                "AgentContinue"=>ArmillaryCore::ToolAttributePolicy::declared("agent.continue",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).selfRecorded(),
-                "AgentSend"=>ArmillaryCore::ToolAttributePolicy::declared("agent.send",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).selfRecorded(),
-                "TeamCreate"=>ArmillaryCore::ToolAttributePolicy::declared("agent.team",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).selfRecorded(),
-                "TeamSend"=>ArmillaryCore::ToolAttributePolicy::declared("agent.send",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).selfRecorded(),
-                _=>ArmillaryCore::ToolAttributePolicy::declared("agent.stop",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).selfRecorded(),
+                "AgentStart"=>ArmillaryCore::ToolAttributePolicy::Declared("Agent.Start",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).SelfRecorded(),
+                "AgentContinue"=>ArmillaryCore::ToolAttributePolicy::Declared("Agent.Continue",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).SelfRecorded(),
+                "AgentSend"=>ArmillaryCore::ToolAttributePolicy::Declared("Agent.Send",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).SelfRecorded(),
+                "TeamCreate"=>ArmillaryCore::ToolAttributePolicy::Declared("Agent.Team",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).SelfRecorded(),
+                "TeamSend"=>ArmillaryCore::ToolAttributePolicy::Declared("Agent.Send",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).SelfRecorded(),
+                _=>ArmillaryCore::ToolAttributePolicy::Declared("Agent.Stop",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).SelfRecorded(),
             };
-            Some(ToolSpec{name:(*name).into(),description:description.clone(),inputSchema:schema.clone(),outputSchema:json!({"type":"object"}),sideEffect,implementationDigest:digest(&ArmillaryCore::StableJson::toVec(&json!({"version":"sessionAgentTools","schema":schema,"description":description})).expect("JSON")),attributes})
+            Some(ToolSpec{Name:(*Name).into(),Description:Description.clone(),InputSchema:Schema.clone(),OutputSchema:json!({"type":"object"}),SideEffect,ImplementationDigest:Digest(&ArmillaryCore::StableJson::ToVec(&json!({"Version":"sessionAgentTools","Schema":Schema,"Description":Description})).expect("JSON")),Attributes})
         }).collect()
     }
-    fn validateControl(
+    fn ValidateControl(
         &self,
-        call: &ToolCall,
-        snapshot: Option<&SessionSnapshot>,
+        Call: &ToolCall,
+        Snapshot: Option<&SessionSnapshot>,
     ) -> Result<ToolSpec> {
-        let spec = self
-            .specifications(snapshot)
+        let Spec = self
+            .Specifications(Snapshot)
             .into_iter()
-            .find(|spec| spec.name == call.name)
-            .ok_or_else(|| Fault::new("tool.unknown", "Agent tool is not registered"))?;
-        let validator = self.capabilities.validator(&spec.inputSchema)?;
-        validator
-            .validate(&call.arguments)
-            .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
-        Ok(spec)
+            .find(|Spec| Spec.Name == Call.Name)
+            .ok_or_else(|| Fault::New("Tool.Unknown", "Agent tool is not registered"))?;
+        let Validator = self.Capabilities.Validator(&Spec.InputSchema)?;
+        Validator
+            .validate(&Call.Arguments)
+            .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+        Ok(Spec)
     }
-    async fn team(
+    async fn Team(
         &self,
-        host: &Host,
-        session: &str,
-        tool: &str,
-        key: &str,
-        origin: &AgentOrigin,
-        request: TeamArguments,
+        Host: &Host,
+        Session: &str,
+        Tool: &str,
+        Key: &str,
+        Origin: &AgentOrigin,
+        Request: TeamArguments,
     ) -> Result<Value> {
-        let team = request.team.as_str();
+        let Team = Request.Team.as_str();
         // Each member's operation is recorded under a key of its own.
-        let memberKey =
-            |agent: &str| format!("team:{}", digest(format!("{key}:{agent}").as_bytes()));
-        match tool {
+        let MemberKey =
+            |Agent: &str| format!("team:{}", Digest(format!("{Key}:{Agent}").as_bytes()));
+        match Tool {
             "TeamCreate" => {
-                host.store
-                    .createTeam(session, key, team, request.description.as_deref())
+                Host.Store
+                    .CreateTeam(Session, Key, Team, Request.Description.as_deref())
                     .await?;
-                Ok(json!({"team":team,"members":[]}))
+                Ok(json!({"Team":Team,"Members":[]}))
             }
             "TeamSend" => {
-                host.store.requireTeam(session, team).await?;
-                let sender = match &self.execution {
-                    Some(execution) => host.store.executionAgent(execution).await?,
+                Host.Store.RequireTeam(Session, Team).await?;
+                let Sender = match &self.Execution {
+                    Some(Execution) => Host.Store.ExecutionAgent(Execution).await?,
                     None => None,
                 };
-                let message = AgentMessageRequest {
-                    input: request.input,
+                let Message = AgentMessageRequest {
+                    Input: Request.Input,
                 };
-                let mut sent = vec![];
-                let mut failed = vec![];
-                for member in host.store.teamMembers(session, team).await? {
-                    if sender.as_ref() == Some(&member.agentId) {
+                let mut Sent = vec![];
+                let mut Failed = vec![];
+                for Member in Host.Store.TeamMembers(Session, Team).await? {
+                    if Sender.as_ref() == Some(&Member.AgentId) {
                         continue;
                     }
-                    match host
-                        .store
-                        .sendAgentMessage(
-                            session,
-                            &member.agentId,
-                            &memberKey(&member.agentId),
-                            origin,
-                            &message,
+                    match Host
+                        .Store
+                        .SendAgentMessage(
+                            Session,
+                            &Member.AgentId,
+                            &MemberKey(&Member.AgentId),
+                            Origin,
+                            &Message,
                         )
                         .await
                     {
-                        Ok(_) => sent.push(member),
-                        Err(error) => failed.push(json!({"member":member,"error":error})),
+                        Ok(_) => Sent.push(Member),
+                        Err(Error) => Failed.push(json!({"Member":Member,"Error":Error})),
                     }
                 }
-                Ok(json!({"team":team,"sent":sent,"failed":failed}))
+                Ok(json!({"Team":Team,"Sent":Sent,"Failed":Failed}))
             }
             _ => {
-                let members = host.store.teamMembers(session, team).await?;
-                let working: Vec<_> = members
+                let Members = Host.Store.TeamMembers(Session, Team).await?;
+                let Working: Vec<_> = Members
                     .iter()
-                    .filter(|member| {
-                        member
-                            .state
+                    .filter(|Member| {
+                        Member
+                            .State
                             .as_deref()
-                            .is_some_and(|state| !OVER.contains(&state))
+                            .is_some_and(|State| !Over.contains(&State))
                     })
                     .collect();
-                if !working.is_empty() && !request.stop {
+                if !Working.is_empty() && !Request.Stop {
                     return Err(
-                        Fault::new("agent.teamState", "Members of the team are working")
-                            .param("working", json!(working)),
+                        Fault::New("Agent.TeamState", "Members of the team are working")
+                            .Param("Working", json!(Working)),
                     );
                 }
-                for member in &working {
-                    host.stopAgent(
+                for Member in &Working {
+                    Host.StopAgent(
                         &Caller::LocalOwner,
-                        session,
-                        &member.agentId,
-                        &memberKey(&member.agentId),
+                        Session,
+                        &Member.AgentId,
+                        &MemberKey(&Member.AgentId),
                     )
                     .await?;
                 }
-                host.store.endTeam(session, team).await?;
+                Host.Store.EndTeam(Session, Team).await?;
                 Ok(
-                    json!({"team":team,"stopped":working.iter().map(|member| &member.agentId).collect::<Vec<_>>()}),
+                    json!({"Team":Team,"Stopped":Working.iter().map(|Member| &Member.AgentId).collect::<Vec<_>>()}),
                 )
             }
         }
     }
-    fn scopedCall(&self, call: &ToolCall) -> ToolCall {
-        let mut scoped = call.clone();
-        if let Some(execution) = &self.execution {
-            scoped.id = format!(
+    fn ScopedCall(&self, Call: &ToolCall) -> ToolCall {
+        let mut Scoped = Call.clone();
+        if let Some(Execution) = &self.Execution {
+            Scoped.Id = format!(
                 "ag_{}",
-                digest(format!("{execution}:{}", call.id).as_bytes())
+                Digest(format!("{Execution}:{}", Call.Id).as_bytes())
             );
         }
-        scoped
+        Scoped
     }
 }
-fn expand(value: &Value, root: &Value) -> Value {
-    if let Some(reference) = value.get("$ref").and_then(Value::as_str) {
-        return expand(
-            root.pointer(&reference[1..]).expect("Protocol reference"),
-            root,
+fn Expand(Value: &Value, Root: &Value) -> Value {
+    if let Some(Reference) = Value.get("$ref").and_then(Value::as_str) {
+        return Expand(
+            Root.pointer(&Reference[1..]).expect("Protocol reference"),
+            Root,
         );
     }
-    match value {
-        Value::Array(value) => {
-            Value::Array(value.iter().map(|value| expand(value, root)).collect())
+    match Value {
+        Value::Array(Value) => {
+            Value::Array(Value.iter().map(|Value| Expand(Value, Root)).collect())
         }
-        Value::Object(value) => Value::Object(
-            value
+        Value::Object(Value) => Value::Object(
+            Value
                 .iter()
-                .map(|(key, value)| (key.clone(), expand(value, root)))
+                .map(|(Key, Value)| (Key.clone(), Expand(Value, Root)))
                 .collect(),
         ),
-        value => value.clone(),
+        Value => Value.clone(),
     }
 }
 #[async_trait]
 impl ToolHost for AgentTools {
-    async fn loadSourceMemory(
+    async fn LoadSourceMemory(
         &self,
-        context: &SessionContext,
-        messages: &[Message],
+        Context: &SessionContext,
+        Messages: &[Message],
     ) -> Result<Option<SourceMemoryContext>> {
-        self.owningHost()?
-            .loadSourceContext(context, messages)
+        self.OwningHost()?
+            .LoadSourceContext(Context, Messages)
             .await
     }
-    async fn sourceMemoryEvidence(
+    async fn SourceMemoryEvidence(
         &self,
-        context: &SessionContext,
+        Context: &SessionContext,
     ) -> Result<Option<SourceMemoryEvidence>> {
-        self.owningHost()?.sourceContextEvidence(context).await
+        self.OwningHost()?.SourceContextEvidence(Context).await
     }
-    async fn loadMemory(&self, context: &SessionContext) -> Result<Option<MemoryContext>> {
-        self.inner.loadMemory(context).await
+    async fn LoadMemory(&self, Context: &SessionContext) -> Result<Option<MemoryContext>> {
+        self.Inner.LoadMemory(Context).await
     }
-    fn workflowSubmission(&self, id: &str, workflow: &WorkflowRunInput) -> Result<ToolCall> {
-        self.inner.workflowSubmission(id, workflow)
+    fn WorkflowSubmission(&self, Id: &str, Workflow: &WorkflowRunInput) -> Result<ToolCall> {
+        self.Inner.WorkflowSubmission(Id, Workflow)
     }
-    fn describe(&self) -> Vec<ToolSpec> {
-        let mut items = self.inner.describe();
-        items.extend(self.specifications(None));
-        items
+    fn Describe(&self) -> Vec<ToolSpec> {
+        let mut Items = self.Inner.Describe();
+        Items.extend(self.Specifications(None));
+        Items
     }
-    fn describeFor(&self, snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
-        let mut items = self.inner.describeFor(snapshot);
-        items.extend(self.specifications(Some(snapshot)));
-        items
+    fn DescribeFor(&self, Snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
+        let mut Items = self.Inner.DescribeFor(Snapshot);
+        Items.extend(self.Specifications(Some(Snapshot)));
+        Items
     }
-    fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
-        if self.owns(&call.name) {
-            self.validateControl(call, None)
+    fn Validate(&self, Call: &ToolCall) -> Result<ToolSpec> {
+        if self.Owns(&Call.Name) {
+            self.ValidateControl(Call, None)
         } else {
-            self.inner.validate(call)
+            self.Inner.Validate(Call)
         }
     }
-    fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
-        if self.owns(&call.name) {
-            ArmillaryCore::Agents::policy(&context.snapshot)?;
-            self.validateControl(call, Some(&context.snapshot))
+    fn ValidateFor(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
+        if self.Owns(&Call.Name) {
+            ArmillaryCore::Agents::Policy(&Context.Snapshot)?;
+            self.ValidateControl(Call, Some(&Context.Snapshot))
         } else {
-            self.inner.validateFor(context, call)
+            self.Inner.ValidateFor(Context, Call)
         }
     }
-    async fn prepare(
+    async fn Prepare(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
+        Context: &SessionContext,
+        Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
-        if self.owns(&call.name) {
-            self.validateFor(context, call)?;
+        if self.Owns(&Call.Name) {
+            self.ValidateFor(Context, Call)?;
             Ok(None)
         } else {
-            self.inner.prepare(context, &self.scopedCall(call)).await
+            self.Inner.Prepare(Context, &self.ScopedCall(Call)).await
         }
     }
-    async fn invokePrepared(
+    async fn InvokePrepared(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        preview: Option<&ToolPreview>,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if self.owns(&call.name) {
-            if preview.is_some() {
-                return Err(Fault::new(
-                    "agent.preview",
+        if self.Owns(&Call.Name) {
+            if Preview.is_some() {
+                return Err(Fault::New(
+                    "Agent.Preview",
                     "Agent control approval binds its explicit arguments",
                 ));
             }
-            return self.invoke(context, call, events).await;
+            return self.Invoke(Context, Call, Events).await;
         }
-        let scoped = self.scopedCall(call);
-        let mut result = self
-            .inner
-            .invokePrepared(context, &scoped, preview, events)
+        let Scoped = self.ScopedCall(Call);
+        let mut Result = self
+            .Inner
+            .InvokePrepared(Context, &Scoped, Preview, Events)
             .await?;
-        if result.callId != scoped.id || result.name != call.name {
-            return Err(Fault::new(
-                "tool.resultMismatch",
+        if Result.CallId != Scoped.Id || Result.Name != Call.Name {
+            return Err(Fault::New(
+                "Tool.ResultMismatch",
                 "Tool returned another invocation identity",
             ));
         }
-        result.callId = call.id.clone();
-        Ok(result)
+        Result.CallId = Call.Id.clone();
+        Ok(Result)
     }
-    async fn invoke(
+    async fn Invoke(
         &self,
-        context: &SessionContext,
-        call: &ToolCall,
-        events: &dyn EventSink,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if !self.owns(&call.name) {
-            return self.invokePrepared(context, call, None, events).await;
+        if !self.Owns(&Call.Name) {
+            return self.InvokePrepared(Context, Call, None, Events).await;
         }
-        self.validateFor(context, call)?;
-        if context.control.cancel.is_cancelled() {
-            return Err(Fault::new(
-                "run.cancelled",
+        self.ValidateFor(Context, Call)?;
+        if Context.Control.Cancel.is_cancelled() {
+            return Err(Fault::New(
+                "Run.Cancelled",
                 "Invoking execution was cancelled",
             ));
         }
-        let host = self.owningHost()?;
-        let key = format!("tool:{}:{}", context.runId, digest(call.id.as_bytes()));
-        let mut args = call.arguments.clone();
-        let addressed = match args.as_object_mut().expect("validated").remove("agentId") {
-            Some(Value::String(name)) => Some(
-                match host.store.agentNamed(&context.sessionId, &name).await {
-                    Ok(id) => id,
+        let Host = self.OwningHost()?;
+        let Key = format!("tool:{}:{}", Context.RunId, Digest(Call.Id.as_bytes()));
+        let mut Args = Call.Arguments.clone();
+        let Addressed = match Args.as_object_mut().expect("validated").remove("AgentId") {
+            Some(Value::String(Name)) => Some(
+                match Host.Store.AgentNamed(&Context.SessionId, &Name).await {
+                    Ok(Id) => Id,
                     // The call below answers that there is no such Agent.
-                    Err(_) => name,
+                    Err(_) => Name,
                 },
             ),
             _ => None,
         };
         // Every Agent tool except AgentStart addresses an existing Agent.
-        let agent = || {
-            addressed
+        let Agent = || {
+            Addressed
                 .as_deref()
-                .ok_or_else(|| Fault::new("tool.invalidArguments", "agentId is required"))
+                .ok_or_else(|| Fault::New("Tool.InvalidArguments", "AgentId is required"))
         };
-        let origin = self.origin(context);
-        let result: Result<Value> = async {
-            if TEAM_TOOLS.contains(&call.name.as_str()) {
-                let team = serde_json::from_value(args)
-                    .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
+        let Origin = self.Origin(Context);
+        let Result: Result<Value> = async {
+            if TeamTools.contains(&Call.Name.as_str()) {
+                let Team = serde_json::from_value(Args)
+                    .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
                 return self
-                    .team(&host, &context.sessionId, &call.name, &key, &origin, team)
+                    .Team(&Host, &Context.SessionId, &Call.Name, &Key, &Origin, Team)
                     .await;
             }
-            Ok(match call.name.as_str() {
+            Ok(match Call.Name.as_str() {
                 // A control keeps an idempotent record of each request under the
                 // execution that issued it.
                 "AgentStart" => {
-                    args["origin"] = json!(origin);
-                    let request = serde_json::from_value(args)
-                        .map_err(|error| Fault::new("agent.invalid", error.to_string()))?;
+                    Args["Origin"] = json!(Origin);
+                    let Request = serde_json::from_value(Args)
+                        .map_err(|Error| Fault::New("Agent.Invalid", Error.to_string()))?;
                     json!(
-                        host.startAgentFor(
-                            &context.sessionId,
-                            &key,
-                            &request,
+                        Host.StartAgentFor(
+                            &Context.SessionId,
+                            &Key,
+                            &Request,
                             None,
-                            &context.control.cancel
+                            &Context.Control.Cancel
                         )
                         .await?
                     )
                 }
                 "AgentContinue" => {
-                    args["origin"] = json!(origin);
-                    let request = serde_json::from_value(args)
-                        .map_err(|error| Fault::new("agent.invalid", error.to_string()))?;
+                    Args["Origin"] = json!(Origin);
+                    let Request = serde_json::from_value(Args)
+                        .map_err(|Error| Fault::New("Agent.Invalid", Error.to_string()))?;
                     json!(
-                        host.continueAgentFor(
-                            &context.sessionId,
-                            agent()?,
-                            &key,
-                            &request,
+                        Host.ContinueAgentFor(
+                            &Context.SessionId,
+                            Agent()?,
+                            &Key,
+                            &Request,
                             None,
-                            &context.control.cancel
+                            &Context.Control.Cancel
                         )
                         .await?
                     )
                 }
                 "AgentSend" => json!(
-                    host.store
-                        .sendAgentMessage(
-                            &context.sessionId,
-                            agent()?,
-                            &key,
-                            &origin,
-                            &serde_json::from_value(args)
-                                .map_err(|error| Fault::new("agent.invalid", error.to_string()))?
+                    Host.Store
+                        .SendAgentMessage(
+                            &Context.SessionId,
+                            Agent()?,
+                            &Key,
+                            &Origin,
+                            &serde_json::from_value(Args)
+                                .map_err(|Error| Fault::New("Agent.Invalid", Error.to_string()))?
                         )
                         .await?
                 ),
                 "AgentStop" => json!(
-                    host.stopAgent(&Caller::LocalOwner, &context.sessionId, agent()?, &key)
+                    Host.StopAgent(&Caller::LocalOwner, &Context.SessionId, Agent()?, &Key)
                         .await?
                 ),
                 _ => {
-                    let read: ResultArguments = serde_json::from_value(args)
-                        .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
-                    let view = host.store.agent(&context.sessionId, agent()?).await?;
-                    let execution = read
-                        .executionId
-                        .or_else(|| view.execution.map(|execution| execution.id))
-                        .ok_or_else(|| Fault::new("agent.notFound", "Agent has no execution"))?;
+                    let Read: ResultArguments = serde_json::from_value(Args)
+                        .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+                    let View = Host.Store.Agent(&Context.SessionId, Agent()?).await?;
+                    let Execution = Read
+                        .ExecutionId
+                        .or_else(|| View.Execution.map(|Execution| Execution.Id))
+                        .ok_or_else(|| Fault::New("Agent.NotFound", "Agent has no execution"))?;
                     json!(
-                        host.waitAgentFor(
-                            &context.sessionId,
-                            agent()?,
-                            &execution,
-                            read.waitMs,
-                            &context.control.cancel
+                        Host.WaitAgentFor(
+                            &Context.SessionId,
+                            Agent()?,
+                            &Execution,
+                            Read.WaitMs,
+                            &Context.Control.Cancel
                         )
                         .await?
                     )
@@ -474,16 +475,16 @@ impl ToolHost for AgentTools {
         }
         .await;
         Ok(ToolResult {
-            skill: None,
-            callId: call.id.clone(),
-            name: call.name.clone(),
-            isError: result.is_err(),
-            content: match result {
-                Ok(value) => value,
-                Err(error) => json!({"error":error}),
+            Skill: None,
+            CallId: Call.Id.clone(),
+            Name: Call.Name.clone(),
+            IsError: Result.is_err(),
+            Content: match Result {
+                Ok(Value) => Value,
+                Err(Error) => json!({"Error":Error}),
             },
-            artifacts: vec![],
-            receipt: None,
+            Artifacts: vec![],
+            Receipt: None,
         })
     }
 }

@@ -1,5 +1,5 @@
 //! Native synthesis and voice-conversion protocols. Binary results become Session artifacts.
-use super::MediaChat::artifactId;
+use super::MediaChat::ArtifactId;
 use super::*;
 use ArmillaryCore::{SessionContext, SessionMediaPort};
 use ArmillaryProtocol::LimitMediaAttachmentBytes;
@@ -9,105 +9,105 @@ use reqwest::{
 };
 use std::time::Duration;
 
-const WAVE: &[&str] = &["audio/wav"];
+const Wave: &[&str] = &["audio/wav"];
 
 pub struct GptSoVits {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
 pub struct RvcVoice {
-    pub transport: Arc<HttpTransport>,
-    pub artifacts: Arc<dyn SessionMediaPort>,
+    pub Transport: Arc<HttpTransport>,
+    pub Artifacts: Arc<dyn SessionMediaPort>,
 }
 
-fn invalidParameters() -> Fault {
-    Fault::new("binding.parameters", "Invalid speech parameters")
+fn InvalidParameters() -> Fault {
+    Fault::New("Binding.Parameters", "Invalid speech parameters")
 }
 
-fn language(value: &Value) -> Result<&str> {
-    value
+fn Language(Value: &Value) -> Result<&str> {
+    Value
         .as_str()
-        .filter(|value| matches!(*value, "zh" | "en" | "ja" | "ko" | "auto"))
-        .ok_or_else(|| invalidInput("Choose a supported speech language"))
+        .filter(|Value| matches!(*Value, "zh" | "en" | "ja" | "ko" | "auto"))
+        .ok_or_else(|| InvalidInput("Choose a supported speech language"))
 }
 
-fn synthesisText(input: &Value) -> Result<&str> {
-    input["text"]
+fn SynthesisText(Input: &Value) -> Result<&str> {
+    Input["Text"]
         .as_str()
-        .filter(|text| !text.trim().is_empty() && text.chars().count() <= 4096)
-        .ok_or_else(|| invalidInput("Synthesis requires nonempty text of at most 4096 characters"))
+        .filter(|Text| !Text.trim().is_empty() && Text.chars().count() <= 4096)
+        .ok_or_else(|| InvalidInput("Synthesis requires nonempty text of at most 4096 characters"))
 }
 
-fn endpoint(instance: &BackendInstance, path: &str) -> String {
-    format!("{}/{}", instance.endpoint.trim_end_matches('/'), path)
+fn Endpoint(Instance: &BackendInstance, Path: &str) -> String {
+    format!("{}/{}", Instance.Endpoint.trim_end_matches('/'), Path)
 }
 
 #[async_trait::async_trait]
 trait SpeechProvider: Send + Sync {
-    const ID: &'static str;
-    const CAPABILITY: &'static str;
+    const Id: &'static str;
+    const Capability: &'static str;
     /// The path a probe reads: one the provider answers with success when it serves requests.
-    const HEALTH: &'static str;
-    fn transport(&self) -> &HttpTransport;
-    fn artifacts(&self) -> &dyn SessionMediaPort;
-    fn parameters(&self, config: &Value) -> Result<()>;
-    fn checkInput(&self, input: &Value) -> Result<()>;
-    async fn validateSource(&self, context: &SessionContext, input: &Value) -> Result<()>;
-    async fn request(
+    const Health: &'static str;
+    fn Transport(&self) -> &HttpTransport;
+    fn Artifacts(&self) -> &dyn SessionMediaPort;
+    fn Parameters(&self, Config: &Value) -> Result<()>;
+    fn CheckInput(&self, Input: &Value) -> Result<()>;
+    async fn ValidateSource(&self, Context: &SessionContext, Input: &Value) -> Result<()>;
+    async fn Request(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        input: &Value,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        Input: &Value,
     ) -> Result<(RequestBuilder, Option<Value>)>;
 }
 
 #[async_trait::async_trait]
 impl SpeechProvider for GptSoVits {
-    const ID: &'static str = "GPT-SoVITS";
-    const CAPABILITY: &'static str = "audio.synthesize";
+    const Id: &'static str = "GPT-SoVITS";
+    const Capability: &'static str = "Audio.Synthesize";
     // The GPT-SoVITS API has no health route; its OpenAPI document is served once the API is up.
-    const HEALTH: &'static str = "openapi.json";
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Health: &'static str = "openapi.json";
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn artifacts(&self) -> &dyn SessionMediaPort {
-        self.artifacts.as_ref()
+    fn Artifacts(&self) -> &dyn SessionMediaPort {
+        self.Artifacts.as_ref()
     }
-    fn parameters(&self, config: &Value) -> Result<()> {
-        let reference = config["referenceAudio"]
+    fn Parameters(&self, Config: &Value) -> Result<()> {
+        let Reference = Config["ReferenceAudio"]
             .as_str()
-            .ok_or_else(invalidParameters)?;
-        let transcript = config["referenceText"]
+            .ok_or_else(InvalidParameters)?;
+        let Transcript = Config["ReferenceText"]
             .as_str()
-            .ok_or_else(invalidParameters)?;
-        if reference.is_empty() || reference.len() > 4096 || transcript.chars().count() > 4096 {
-            return Err(invalidParameters());
+            .ok_or_else(InvalidParameters)?;
+        if Reference.is_empty() || Reference.len() > 4096 || Transcript.chars().count() > 4096 {
+            return Err(InvalidParameters());
         }
-        language(&config["referenceLanguage"])?;
+        Language(&Config["ReferenceLanguage"])?;
         Ok(())
     }
-    fn checkInput(&self, input: &Value) -> Result<()> {
-        synthesisText(input)?;
-        language(&input["language"])?;
+    fn CheckInput(&self, Input: &Value) -> Result<()> {
+        SynthesisText(Input)?;
+        Language(&Input["Language"])?;
         Ok(())
     }
-    async fn validateSource(&self, _context: &SessionContext, _input: &Value) -> Result<()> {
+    async fn ValidateSource(&self, _Context: &SessionContext, _Input: &Value) -> Result<()> {
         Ok(())
     }
-    async fn request(
+    async fn Request(
         &self,
-        _context: &SessionContext,
-        binding: &ResolvedCapability,
-        input: &Value,
+        _Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        Input: &Value,
     ) -> Result<(RequestBuilder, Option<Value>)> {
-        let params = &binding.binding.parameters;
-        let url = endpoint(&binding.instance, "tts");
+        let Params = &Binding.Binding.Parameters;
+        let Url = Endpoint(&Binding.Instance, "tts");
         Ok((
-            self.transport.clientFor(&url).post(url).json(&json!({
-                "text":synthesisText(input)?,"text_lang":language(&input["language"])?,
-                "ref_audio_path":params["referenceAudio"],"prompt_text":params["referenceText"],
-                "prompt_lang":params["referenceLanguage"],"media_type":"wav","streaming_mode":false
+            self.Transport.ClientFor(&Url).post(Url).json(&json!({
+                "text":SynthesisText(Input)?,"text_lang":Language(&Input["Language"])?,
+                "ref_audio_path":Params["ReferenceAudio"],"prompt_text":Params["ReferenceText"],
+                "prompt_lang":Params["ReferenceLanguage"],"media_type":"wav","streaming_mode":false
             })),
             None,
         ))
@@ -116,203 +116,203 @@ impl SpeechProvider for GptSoVits {
 
 #[async_trait::async_trait]
 impl SpeechProvider for RvcVoice {
-    const ID: &'static str = "RVC";
-    const CAPABILITY: &'static str = "audio.convertVoice";
-    const HEALTH: &'static str = "health";
-    fn transport(&self) -> &HttpTransport {
-        &self.transport
+    const Id: &'static str = "RVC";
+    const Capability: &'static str = "Audio.ConvertVoice";
+    const Health: &'static str = "health";
+    fn Transport(&self) -> &HttpTransport {
+        &self.Transport
     }
-    fn artifacts(&self) -> &dyn SessionMediaPort {
-        self.artifacts.as_ref()
+    fn Artifacts(&self) -> &dyn SessionMediaPort {
+        self.Artifacts.as_ref()
     }
-    fn parameters(&self, config: &Value) -> Result<()> {
-        let voice = config["voice"].as_str().ok_or_else(invalidParameters)?;
-        if voice.contains(['/', '\\'])
-            || !voice.ends_with(".pth")
-            || !config["pitch"]
+    fn Parameters(&self, Config: &Value) -> Result<()> {
+        let Voice = Config["Voice"].as_str().ok_or_else(InvalidParameters)?;
+        if Voice.contains(['/', '\\'])
+            || !Voice.ends_with(".pth")
+            || !Config["Pitch"]
                 .as_i64()
-                .is_some_and(|pitch| (-24..=24).contains(&pitch))
+                .is_some_and(|Pitch| (-24..=24).contains(&Pitch))
         {
-            return Err(invalidParameters());
+            return Err(InvalidParameters());
         }
         Ok(())
     }
-    fn checkInput(&self, input: &Value) -> Result<()> {
-        artifactId(input).map(|_| ())
+    fn CheckInput(&self, Input: &Value) -> Result<()> {
+        ArtifactId(Input).map(|_| ())
     }
-    async fn validateSource(&self, context: &SessionContext, input: &Value) -> Result<()> {
-        let artifact = self
-            .artifacts
-            .describe(&context.sessionId, artifactId(input)?)
+    async fn ValidateSource(&self, Context: &SessionContext, Input: &Value) -> Result<()> {
+        let Artifact = self
+            .Artifacts
+            .Describe(&Context.SessionId, ArtifactId(Input)?)
             .await?;
-        crate::Media::require(&artifact, WAVE)
+        crate::Media::Require(&Artifact, Wave)
     }
-    async fn request(
+    async fn Request(
         &self,
-        context: &SessionContext,
-        binding: &ResolvedCapability,
-        input: &Value,
+        Context: &SessionContext,
+        Binding: &ResolvedCapability,
+        Input: &Value,
     ) -> Result<(RequestBuilder, Option<Value>)> {
-        let (source, bytes) = self
-            .artifacts
-            .read(
-                &context.sessionId,
-                artifactId(input)?,
+        let (Source, Bytes) = self
+            .Artifacts
+            .Read(
+                &Context.SessionId,
+                ArtifactId(Input)?,
                 LimitMediaAttachmentBytes as usize,
             )
             .await?;
-        crate::Media::require(&source, WAVE)?;
-        let part = Part::bytes(bytes)
+        crate::Media::Require(&Source, Wave)?;
+        let Part = Part::bytes(Bytes)
             .file_name("source.wav")
             .mime_str("audio/wav")
-            .map_err(|_| invalidInput("Could not prepare WAV upload"))?;
-        let params = &binding.binding.parameters;
-        let form = Form::new()
-            .part("file", part)
+            .map_err(|_| InvalidInput("Could not prepare WAV upload"))?;
+        let Params = &Binding.Binding.Parameters;
+        let Form = Form::new()
+            .part("file", Part)
             .text(
                 "voice",
-                params["voice"]
+                Params["Voice"]
                     .as_str()
-                    .ok_or_else(invalidParameters)?
+                    .ok_or_else(InvalidParameters)?
                     .to_owned(),
             )
-            .text("pitch", params["pitch"].to_string());
-        let url = endpoint(&binding.instance, "v1/convert");
+            .text("pitch", Params["Pitch"].to_string());
+        let Url = Endpoint(&Binding.Instance, "v1/convert");
         Ok((
-            self.transport.clientFor(&url).post(url).multipart(form),
-            Some(json!({"artifactId":source.id,"sha256":source.sha256})),
+            self.Transport.ClientFor(&Url).post(Url).multipart(Form),
+            Some(json!({"ArtifactId":Source.Id,"Sha256":Source.Sha256})),
         ))
     }
 }
 
-async fn response<P: SpeechProvider>(
-    provider: &P,
-    context: &SessionContext,
-    binding: &ResolvedCapability,
-    callId: &str,
-    input: &Value,
+async fn Response<P: SpeechProvider>(
+    Provider: &P,
+    Context: &SessionContext,
+    Binding: &ResolvedCapability,
+    CallId: &str,
+    Input: &Value,
 ) -> Result<CapabilityOutput> {
-    let (mut request, source) = provider.request(context, binding, input).await?;
-    if let Some(secret) = provider.transport().secret(&binding.instance).await? {
-        request = request.bearer_auth(secret);
+    let (mut Request, Source) = Provider.Request(Context, Binding, Input).await?;
+    if let Some(Secret) = Provider.Transport().Secret(&Binding.Instance).await? {
+        Request = Request.bearer_auth(Secret);
     }
-    if context.control.cancel.is_cancelled() {
-        return Err(Fault::cancelled());
+    if Context.Control.Cancel.is_cancelled() {
+        return Err(Fault::Cancelled());
     }
-    let response = request.send().await.map_err(|error| {
-        crate::Transport::requestFailure(
-            error,
-            "capability.unavailable",
+    let Response = Request.send().await.map_err(|Error| {
+        crate::Transport::RequestFailure(
+            Error,
+            "Capability.Unavailable",
             "Speech provider is unavailable",
         )
     })?;
-    if !response.status().is_success() {
-        return Err(crate::Transport::responseFailure(
-            &response,
+    if !Response.status().is_success() {
+        return Err(crate::Transport::ResponseFailure(
+            &Response,
             &[],
-            "capability.http",
+            "Capability.Http",
             "Speech provider rejected the request",
         ));
     }
-    let bound = binding
-        .binding
-        .maxOutputBytes
+    let Bound = Binding
+        .Binding
+        .MaxOutputBytes
         .min(LimitMediaAttachmentBytes) as usize;
-    let bytes = boundedBody(response, bound).await?;
-    let media = crate::Media::inspect(&bytes)?;
-    if media.contentType != "audio/wav" {
-        return Err(invalidOutput("Speech provider did not return WAV audio"));
+    let Bytes = BoundedBody(Response, Bound).await?;
+    let Media = crate::Media::Inspect(&Bytes)?;
+    if Media.ContentType != "audio/wav" {
+        return Err(InvalidOutput("Speech provider did not return WAV audio"));
     }
-    let reference = provider
-        .artifacts()
-        .publishMedia(
-            &context.sessionId,
-            &bytes,
-            media.contentType,
-            json!({"kind":"mediaResult","provider":P::ID,"runId":context.runId,"callId":callId,
-               "binding":binding.binding.id,"revision":binding.binding.revision,
-               "source":source,"format":media.properties}),
+    let Reference = Provider
+        .Artifacts()
+        .PublishMedia(
+            &Context.SessionId,
+            &Bytes,
+            Media.ContentType,
+            json!({"Kind":"MediaResult","Provider":P::Id,"RunId":Context.RunId,"CallId":CallId,
+               "Binding":Binding.Binding.Id,"Revision":Binding.Binding.Revision,
+               "Source":Source,"Format":Media.Properties}),
         )
         .await?;
-    let mut data = json!({"audioArtifactId":reference.id});
-    if let Some(source) = source {
-        data["source"] = source;
+    let mut Data = json!({"AudioArtifactId":Reference.Id});
+    if let Some(Source) = Source {
+        Data["Source"] = Source;
     }
     Ok(CapabilityOutput {
-        summary: data.clone(),
-        data,
-        usage: json!({}),
-        artifacts: vec![reference],
+        Summary: Data.clone(),
+        Data,
+        Usage: json!({}),
+        Artifacts: vec![Reference],
     })
 }
 
-macro_rules! speechDriver {
-    ($name:ty) => {
+macro_rules! SpeechDriver {
+    ($Name:ty) => {
         #[async_trait::async_trait]
-        impl CapabilityDriver for $name {
-            fn manifest(&self) -> DriverManifest {
+        impl CapabilityDriver for $Name {
+            fn Manifest(&self) -> DriverManifest {
                 DriverManifest {
-                    promptCacheSeconds: None,
-                    nativeTools: None,
-                    id: Self::ID.into(), version: "1.0.0".into(), protocol: Self::ID.into(),
-                    family: Some(if Self::ID == "RVC" { "voice" } else { "speech" }.into()),
-                    capabilities: vec![Self::CAPABILITY.into()], modelRecipes: None,
-                    instanceParametersSchema: Some(crate::Configuration::instanceParameters(&[])),
-                    modelParametersSchema: None, remoteCancellation: false,
+                    PromptCacheSeconds: None,
+                    NativeTools: None,
+                    Id: Self::Id.into(), Version: "1.0.0".into(), Protocol: Self::Id.into(),
+                    Family: Some(if Self::Id == "RVC" { "Voice" } else { "Speech" }.into()),
+                    Capabilities: vec![Self::Capability.into()], ModelRecipes: None,
+                    InstanceParametersSchema: Some(crate::Configuration::InstanceParameters(&[])),
+                    ModelParametersSchema: None, RemoteCancellation: false,
                 }
             }
-            fn implementationDigest(&self) -> String { digest(Self::ID.as_bytes()) }
-            fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-                if instance.driver != Self::ID {
-                    return Err(Fault::new("driver.missing", "Instance selects a different speech driver"));
+            fn ImplementationDigest(&self) -> String { Digest(Self::Id.as_bytes()) }
+            fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+                if Instance.Driver != Self::Id {
+                    return Err(Fault::New("Driver.Missing", "Instance selects a different speech driver"));
                 }
-                self.transport.validateInstance(instance, &[])
+                self.Transport.ValidateInstance(Instance, &[])
             }
-            async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-                self.validateInstance(instance)?;
-                let url = endpoint(instance, Self::HEALTH);
-                let mut request = self.transport.clientFor(&url).get(url).timeout(Duration::from_secs(8));
-                if let Some(secret) = self.transport.secret(instance).await? {
-                    request = request.bearer_auth(secret);
+            async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+                self.ValidateInstance(Instance)?;
+                let Url = Endpoint(Instance, Self::Health);
+                let mut Request = self.Transport.ClientFor(&Url).get(Url).timeout(Duration::from_secs(8));
+                if let Some(Secret) = self.Transport.Secret(Instance).await? {
+                    Request = Request.bearer_auth(Secret);
                 }
-                let response = request.send().await.map_err(|_| Fault::new("capability.unavailable", "Speech provider is unavailable"))?;
-                if !response.status().is_success() {
-                    return Err(Fault::new("capability.http", "Speech provider is unhealthy"));
+                let Response = Request.send().await.map_err(|_| Fault::New("Capability.Unavailable", "Speech provider is unavailable"))?;
+                if !Response.status().is_success() {
+                    return Err(Fault::New("Capability.Http", "Speech provider is unhealthy"));
                 }
-                Ok(json!({"ready":true}))
+                Ok(json!({"Ready":true}))
             }
-            fn validate(&self, binding: &ResolvedCapability) -> Result<()> {
-                self.validateInstance(&binding.instance)?;
-                let definition = &binding.capability;
+            fn Validate(&self, Binding: &ResolvedCapability) -> Result<()> {
+                self.ValidateInstance(&Binding.Instance)?;
+                let Definition = &Binding.Capability;
                 // Revision 2 of synthesis keeps the reference fields as optional parameters.
-                let version = definition.version == "1.0.0"
-                    || (Self::CAPABILITY == "audio.synthesize" && definition.version == "2.0.0");
-                if definition.id != Self::CAPABILITY || !version
-                    || definition.streaming || definition.sideEffect != SideEffect::None
+                let Version = Definition.Version == "1.0.0"
+                    || (Self::Capability == "Audio.Synthesize" && Definition.Version == "2.0.0");
+                if Definition.Id != Self::Capability || !Version
+                    || Definition.Streaming || Definition.SideEffect != SideEffect::None
                 {
-                    return Err(Fault::new("capability.unsupported", "Unsupported speech capability"));
+                    return Err(Fault::New("Capability.Unsupported", "Unsupported speech capability"));
                 }
-                self.parameters(&binding.binding.parameters)
+                self.Parameters(&Binding.Binding.Parameters)
             }
-            fn preflight(&self, binding: &ResolvedCapability, input: &Value) -> Result<String> {
-                self.validate(binding)?;
-                self.checkInput(input)?;
-                Ok(ArmillaryCore::StableJson::digest(&json!({
-                    "profile":Self::ID,"endpoint":binding.instance.endpoint,
-                    "input":input,"parameters":binding.binding.parameters
+            fn Preflight(&self, Binding: &ResolvedCapability, Input: &Value) -> Result<String> {
+                self.Validate(Binding)?;
+                self.CheckInput(Input)?;
+                Ok(ArmillaryCore::StableJson::Digest(&json!({
+                    "Profile":Self::Id,"Endpoint":Binding.Instance.Endpoint,
+                    "Input":Input,"Parameters":Binding.Binding.Parameters
                 })))
             }
-            async fn validateSessionInput(&self, context: Option<&SessionContext>, input: &Value) -> Result<()> {
-                let context = context.ok_or_else(|| invalidInput("Speech needs an owning Session"))?;
-                self.validateSource(context, input).await
+            async fn ValidateSessionInput(&self, Context: Option<&SessionContext>, Input: &Value) -> Result<()> {
+                let Context = Context.ok_or_else(|| InvalidInput("Speech needs an owning Session"))?;
+                self.ValidateSource(Context, Input).await
             }
-            async fn invoke(&self, context: &SessionContext, binding: &ResolvedCapability, callId: &str, input: &Value)
+            async fn Invoke(&self, Context: &SessionContext, Binding: &ResolvedCapability, CallId: &str, Input: &Value)
                 -> Result<CapabilityOutput> {
-                response(self, context, binding, callId, input).await
+                Response(self, Context, Binding, CallId, Input).await
             }
         }
     };
 }
 
-speechDriver!(GptSoVits);
-speechDriver!(RvcVoice);
+SpeechDriver!(GptSoVits);
+SpeechDriver!(RvcVoice);
