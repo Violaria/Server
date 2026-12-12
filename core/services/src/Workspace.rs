@@ -15,7 +15,7 @@ pub struct WorkspaceService {
     Bridges: Transfers::Bridges,
     /// One gate for quota checks, staging and receipts across both listeners.
     TransferGate: Mutex<()>,
-    Folders: Folders::Devices,
+    pub(crate) Folders: Folders::Devices,
     Worktrees: Option<Arc<Worktrees::Worktrees>>,
 }
 

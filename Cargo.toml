@@ -1,5 +1,5 @@
 [workspace]
-members = ["armillarium", "orchestration", "core/ports", "core/store", "core/drivers", "core/tools", "core/services", "core/memoryIndex", "core/gateway"]
+members = ["sandboxManager", "armillarium", "orchestration", "core/ports", "core/store", "core/drivers", "core/tools", "core/services", "core/memoryIndex", "core/gateway"]
 exclude = ["vendor/armillaryProtocolRust", "vendor/armillaryKernel"]
 resolver = "3"
 

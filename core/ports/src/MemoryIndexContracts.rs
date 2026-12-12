@@ -156,6 +156,10 @@ pub struct IndexRow {
     pub Kind: MemorySourceKind,
     pub Actor: MemorySourceActor,
     pub Vector: Option<Vec<f32>>,
+    /// Words a passage is also found by that its bytes do not hold, such as
+    /// the words its identifiers join; searched and embedded, never quoted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub Terms: Option<String>,
 }
 impl IndexRow {
     pub fn Validate(&self, Target: &IndexTarget) -> Result<()> {
@@ -180,7 +184,12 @@ impl IndexRow {
     }
     /// The text this row is found by.
     pub fn SearchText(&self) -> String {
-        SearchText(&self.Chunk.HeadingPath, &self.Kind, &self.Text)
+        let mut Out = SearchText(&self.Chunk.HeadingPath, &self.Kind, &self.Text);
+        if let Some(Terms) = self.Terms.as_deref().filter(|Terms| !Terms.is_empty()) {
+            Out.push('\n');
+            Out.push_str(Terms);
+        }
+        Out
     }
     pub fn Digest(&self) -> String {
         Digest(&crate::StableJson::ToVec(self).expect("finite validated index row"))

@@ -34,6 +34,7 @@ async fn ActualFileEffectSurvivesProcessExitWithPreparedIntent() {
                 DeviceLeaseDays: 90,
                 TransferQuotaBytes: 20 << 30,
                 ShellsPerSession: 8,
+                SandboxInventory: None,
             },
             ArmillaryServerCore::HostExtensions::New(ArmillaryServerOrchestration::Executors()),
         )

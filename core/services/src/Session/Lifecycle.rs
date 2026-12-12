@@ -26,6 +26,7 @@ impl SessionService {
         Resources: &impl SessionResources,
         Caller: &Caller,
         Request: SessionCreate,
+        Binding: Option<&ArmillaryStore::SandboxBinding>,
     ) -> Result<SessionView> {
         Api::ValidateSession(&Request)?;
         let Mode = match Request.ApprovalMode {
@@ -74,13 +75,14 @@ impl SessionService {
         let Key = Id();
         let (Snapshot, Model) = self
             .Configuration
-            .FreezeSession(
+            .FreezeBoundSession(
                 Caller,
                 &Key,
                 &Reference,
                 &Request.WorkspaceId,
                 Request.Model.as_deref(),
                 Request.Controls.as_ref(),
+                Binding,
             )
             .await?;
         let WorktreeId = match &Request.Worktree {
@@ -101,7 +103,7 @@ impl SessionService {
         };
         let Created = self
             .Store
-            .CreateSession(&Key, &Request.WorkspaceId, &Snapshot, &Terms)
+            .CreateBoundSession(&Key, &Request.WorkspaceId, &Snapshot, &Terms, Binding)
             .await;
         if let (Err(Error), Some(Worktree)) = (&Created, &WorktreeId) {
             Resources.Abandon(Worktree, Error).await;

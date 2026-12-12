@@ -129,6 +129,23 @@ impl Store {
         Credential: DeviceCredential<'_>,
         LeaseDays: u32,
     ) -> Result<(String, String)> {
+        self.RegisterPairedDevice(HostId, Proof, Join, Credential, LeaseDays, None)
+            .await
+    }
+
+    pub async fn RegisterPairedDevice(
+        &self,
+        HostId: &str,
+        Proof: PairingProof<'_>,
+        Join: &DeviceJoin,
+        Credential: DeviceCredential<'_>,
+        LeaseDays: u32,
+        Boot: Option<&ArmillaryServerPorts::Sandboxes::Boot>,
+    ) -> Result<(String, String)> {
+        let Proof = match Boot {
+            Some(Boot) => Proof.ForBoot(Boot),
+            None => Proof,
+        };
         let _Lock = self.Write.Lock().await;
         let mut Tx = self.Pool.begin().await.map_err(Database)?;
         let Row = sqlx::query(
@@ -156,8 +173,42 @@ impl Store {
         }
         Authorize(&mut Tx, &Principal, Row.get("Issuer")).await?;
         CheckTarget(&mut Tx, &Principal, Join.Rejoin.as_deref()).await?;
-        let Id =
-            Self::RegisterDevice(&mut Tx, &Principal, Join, Some(Credential), LeaseDays).await?;
+        let Reserved = if let Some(Boot) = Boot {
+            let Target = Boot.Identity();
+            if Target.PrincipalId != Principal
+                || Target.KeyId != Credential.KeyId
+                || Join
+                    .Rejoin
+                    .as_ref()
+                    .is_some_and(|Id| Id != &Target.DeviceId)
+                || uuid::Uuid::parse_str(&Target.DeviceId).is_err()
+            {
+                return Err(InvalidPairing());
+            }
+            Some(Target.DeviceId.as_str())
+        } else {
+            None
+        };
+        let Key = Credential.KeyId;
+        let Id = Self::RegisterDevice(
+            &mut Tx,
+            &Principal,
+            Join,
+            Some(Credential),
+            LeaseDays,
+            Reserved,
+        )
+        .await?;
+        sqlx::query(
+            "INSERT INTO DevicePairingOrigins(DeviceId,KeyId,HostId,PairingId) VALUES(?,?,?,?)",
+        )
+        .bind(&Id)
+        .bind(Key)
+        .bind(HostId)
+        .bind(Proof.Id)
+        .execute(&mut *Tx)
+        .await
+        .map_err(Database)?;
         Tx.commit().await.map_err(Database)?;
         Ok((Principal, Id))
     }

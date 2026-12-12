@@ -100,6 +100,7 @@ impl SessionService {
                 "A Session created for one Run accepts no further Runs",
             ));
         }
+        self.Identity.SessionBinding(Caller, Session).await?;
         let mut Refreshed = if let Some(Head) = self.Store.FamilyHead(&View.Recipe).await? {
             Some(
                 self.Configuration

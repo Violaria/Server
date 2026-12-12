@@ -18,6 +18,7 @@ pub mod CachedContents;
 pub mod JobAdmissionPolicy;
 pub mod JobRegistration;
 pub mod SamplingBudget;
+pub mod Sandboxes;
 pub use JobRegistration::ExecutionClass;
 pub use SamplingBudget::{BudgetState, SamplingKind, SamplingReservation};
 pub mod BackgroundSummarization;

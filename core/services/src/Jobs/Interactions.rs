@@ -94,6 +94,7 @@ impl JobManager {
             let (Job, Context) = self.BoundContext(&Summary.SessionId, &Summary.Id).await?;
             let Checked = async {
                 let Entry = self.RegisteredForJob(&Job).await?;
+                self.CheckSandboxJob(&Context.Session, Entry).await?;
                 if !Entry.Executor.Recoverable()
                     || Entry.Executor.Specification().ImplementationDigest
                         != Job.Preview.Job.ExecutorDigest
@@ -124,6 +125,7 @@ impl JobManager {
     pub async fn Observe(&self, Session: &str, Id: &str, After: &str) -> Result<JobObservation> {
         let (Job, Context) = self.BoundContext(Session, Id).await?;
         let Entry = self.RegisteredForJob(&Job).await?;
+        self.CheckSandboxJob(&Context.Session, Entry).await?;
         let Observation = Bounded(Entry.Executor.Observe(&Context, After)).await?;
         ValidateDocument("JobObservation", &json!(Observation))
             .map_err(|Error| Fault::New("Job.Observation", Error))?;
@@ -157,6 +159,7 @@ impl JobManager {
         }
         let (Job, Context) = self.BoundContext(Session, Id).await?;
         let Entry = self.RegisteredForJob(&Job).await?;
+        self.CheckSandboxJob(&Context.Session, Entry).await?;
         Entry.Executor.ValidateInteraction(&Request.Operation)?;
         let Binding = Context
             .Binding
@@ -253,6 +256,7 @@ impl JobManager {
         }
         let (Job, Context) = self.BoundContext(Session, Id).await?;
         let Entry = self.RegisteredForJob(&Job).await?;
+        self.CheckSandboxJob(&Context.Session, Entry).await?;
         let Value = Bounded(Entry.Executor.Interact(&Context, Request)).await?;
         let Receipt = JobInteractionReceipt {
             Preview: Preview.clone(),

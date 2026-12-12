@@ -233,6 +233,7 @@ impl MemoryService {
                     Actor: Document.Version.Actor.clone(),
                     Kind: Document.Version.Provenance.Kind.clone(),
                     Vector: None,
+                    Terms: None,
                 })
                 .collect();
             if let (Some(Spec), Some(Binding)) = (&Build.Target.Spec.Embedding, &Build.Embedding) {

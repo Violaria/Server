@@ -4,6 +4,7 @@ pub(crate) mod AnonymousSessions;
 pub(crate) mod Attention;
 pub(crate) use Admission::{RunResources, Selection};
 mod Branch;
+pub(crate) use Branch::BranchId;
 mod History;
 mod Lifecycle;
 mod Locks;

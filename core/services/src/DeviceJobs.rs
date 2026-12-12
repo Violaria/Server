@@ -168,16 +168,7 @@ impl RemoteCommand {
                 "A remote command names a device or what it needs, not both",
             ));
         }
-        let Principal = self
-            .Store
-            .SessionPrincipal(&Context.SessionId)
-            .await?
-            .unwrap_or_else(|| {
-                ArmillaryServerPorts::Principals::Caller::LocalOwner
-                    .Owner()
-                    .into()
-            });
-        let Devices = self.Store.Devices(&Principal).await?;
+        let Devices = self.Store.SessionDevices(&Context.SessionId).await?;
         let Named: Vec<&DeviceView> = match (&Command.Device, &Command.Needs) {
             (Some(Pattern), _) => Devices
                 .iter()
@@ -242,8 +233,20 @@ impl RemoteCommand {
         serde_json::from_value(Bound.Value.clone()).map_err(|_| Identity())
     }
 
-    async fn Send(&self, Cancel: &CancellationToken, Device: &str, Call: DeviceCall) -> Outcome {
-        Send(&self.Devices, Cancel, Device, Call).await
+    async fn Send(
+        &self,
+        Session: &str,
+        Cancel: &CancellationToken,
+        Device: &str,
+        Call: DeviceCall,
+    ) -> Result<Outcome> {
+        if self.Store.SandboxBound(Session).await? {
+            return self.Devices.RunFor(Session, Cancel, Device, Call).await;
+        }
+        if self.Store.SandboxDevice(Device).await? {
+            return Err(Identity());
+        }
+        Ok(Send(&self.Devices, Cancel, Device, Call).await)
     }
 }
 
@@ -301,8 +304,26 @@ impl JobExecutor for RemoteCommand {
     async fn Prepare(&self, Context: &SessionContext, Input: &Value) -> Result<JobPlan> {
         ArmillaryProtocol::ValidateDocument("RemoteCommandInput", Input)
             .map_err(|_| Fault::New("Execution.Input", "Invalid remote command input"))?;
-        let Command: RemoteCommandInput =
+        let mut Command: RemoteCommandInput =
             serde_json::from_value(Input.clone()).map_err(|_| Identity())?;
+        if let Some(Binding) = self.Store.SandboxSession(&Context.SessionId).await? {
+            let Folder = Context
+                .Snapshot
+                .Folder
+                .as_ref()
+                .filter(|F| {
+                    F.Id == Binding.Identity.FolderId && F.DeviceId == Binding.Identity.DeviceId
+                })
+                .ok_or_else(Identity)?;
+            if Command
+                .Folder
+                .as_ref()
+                .is_some_and(|Path| Path != &Folder.Path)
+            {
+                return Err(Identity());
+            }
+            Command.Folder = Some(Folder.Path.clone());
+        }
         let Device = self.Choose(Context, &Command).await?;
         let Request = DeviceCall {
             Id: ArmillaryServerPorts::Id(),
@@ -312,8 +333,13 @@ impl JobExecutor for RemoteCommand {
             Preview: None,
         };
         let Reply = Answer(
-            self.Send(&Context.Control.Cancel, &Device.Id, Request)
-                .await,
+            self.Send(
+                &Context.SessionId,
+                &Context.Control.Cancel,
+                &Device.Id,
+                Request,
+            )
+            .await?,
         )?;
         let Some(ToolPreview::Command(Preview)) = Reply.Preview else {
             return Err(Fault::New(
@@ -390,7 +416,16 @@ impl JobExecutor for RemoteCommand {
             Preview: None,
         };
         let Cancel = CancellationToken::new();
-        let Reply = Answer(self.Devices.Run(&Cancel, &Data.Device.Id, Request).await)?;
+        let Reply = Answer(
+            self.Devices
+                .RunFor(
+                    &Context.Session.SessionId,
+                    &Cancel,
+                    &Data.Device.Id,
+                    Request,
+                )
+                .await?,
+        )?;
         let Running = Reply.Running.unwrap_or(false);
         Ok(JobObservation {
             Text: format!(
@@ -406,17 +441,9 @@ impl JobExecutor for RemoteCommand {
 
     async fn Stop(&self, Context: &JobContext) -> Result<()> {
         let Data = Self::Details(Context)?;
-        self.Devices.Tell(
-            &Data.Device.Id,
-            &DeviceCall {
-                Id: Context.JobId.clone(),
-                Kind: DeviceCallKind::Cancel,
-                Path: None,
-                Call: None,
-                Preview: None,
-            },
-        );
-        Ok(())
+        self.Devices
+            .CancelFor(&Context.SessionId, &Data.Device.Id, &Context.JobId)
+            .await
     }
 
     async fn Execute(
@@ -448,8 +475,13 @@ impl JobExecutor for RemoteCommand {
             Preview: Some(Data.Preview.clone()),
         };
         match self
-            .Send(&Context.Control.Cancel, &Data.Device.Id, Request)
-            .await
+            .Send(
+                &Context.Session.SessionId,
+                &Context.Control.Cancel,
+                &Data.Device.Id,
+                Request,
+            )
+            .await?
         {
             Outcome::Reply(DeviceReply {
                 Result: Some(Result),

@@ -141,6 +141,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ArmillarySandboxManager"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryProtocol",
+ "ArmillaryServerPorts",
+ "async-trait",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
 name = "ArmillaryServerCore"
 version = "0.1.0"
 dependencies = [

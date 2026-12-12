@@ -6,12 +6,21 @@ use ArmillaryServerPorts::Principals::{self, Caller};
 use ArmillaryServerPorts::Principals::Resource;
 
 pub struct IdentityService {
+    pub(crate) Sandbox: Option<SandboxAccess::SandboxAccess>,
     Store: Store,
     Workspaces: std::collections::BTreeSet<String>,
 }
 impl IdentityService {
-    pub(super) fn New(Store: Store, Workspaces: impl Iterator<Item = String>) -> Self {
+    pub(crate) fn SessionStore(&self) -> &Store {
+        &self.Store
+    }
+    pub(super) fn New(
+        Store: Store,
+        Workspaces: impl Iterator<Item = String>,
+        Sandbox: Option<SandboxAccess::SandboxAccess>,
+    ) -> Self {
         Self {
+            Sandbox,
             Store,
             Workspaces: Workspaces.collect(),
         }
@@ -32,9 +41,15 @@ fn Revoked() -> Fault {
 
 /// Who may reach which workspace: a folder is its principal's, and a
 /// workspace of the Host is for those with a grant.
-pub(crate) struct Places(BTreeMap<String, String>);
+pub(crate) struct Places(BTreeMap<String, String>, std::collections::BTreeSet<String>);
 impl Places {
+    pub(crate) fn Managed(&self, Workspace: &str) -> bool {
+        self.1.contains(Workspace)
+    }
     pub(crate) fn Allows(&self, Caller: &Caller, Workspace: &str) -> bool {
+        if self.Managed(Workspace) {
+            return false;
+        }
         match self.0.get(Workspace) {
             Some(Owner) => Owner == Caller.Owner(),
             None => Caller.Allows(Resource::Workspaces, Workspace),
@@ -239,7 +254,11 @@ impl IdentityService {
     pub(crate) async fn Reach(&self, Caller: &Caller, Session: &str) -> Result<SessionView> {
         let Absent = || Fault::New("Session.NotFound", "Session does not exist");
         let View = self.Store.Session(Session).await?;
-        if self.Places().await?.Allows(Caller, &View.WorkspaceId)
+        let Bound = self
+            .SessionBinding(Caller, Session)
+            .await
+            .map_err(|_| Absent())?;
+        if (Bound.is_some() || self.Places().await?.Allows(Caller, &View.WorkspaceId))
             && Caller.Allows(Resource::Recipes, &View.Recipe.Id)
         {
             Ok(View)
@@ -298,7 +317,10 @@ impl IdentityService {
     }
     /// The principals of the folders, by folder.
     pub(crate) async fn Places(&self) -> Result<Places> {
-        Ok(Places(self.Store.FolderOwners().await?))
+        Ok(Places(
+            self.Store.FolderOwners().await?,
+            self.Store.SandboxFolders().await?,
+        ))
     }
     /// The workspace a Session is to work in, with the folder when it is one.
     pub(crate) async fn Placed(&self, Caller: &Caller, Workspace: &str) -> Result<Option<Folder>> {
@@ -307,6 +329,14 @@ impl IdentityService {
                 .Param("Workspace", Workspace));
         }
         let Folder = self.Store.Folder(Workspace).await?;
+        if let Some(Item) = &Folder
+            && self.Store.SandboxDevice(&Item.DeviceId).await?
+        {
+            return Err(Fault::New(
+                "Workspace.NotFound",
+                "Managed folders require a sandbox selection",
+            ));
+        }
         if Folder.is_none() && !self.HostWorkspace(Workspace) {
             return Err(Fault::New(
                 "Workspace.NotAuthorized",

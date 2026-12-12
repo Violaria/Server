@@ -12015,5 +12015,344 @@
         "Id": "model"
       }
     }
+  },
+  {
+    "Name": "isolated sandbox observation",
+    "Type": "SandboxList",
+    "Valid": true,
+    "Value": {
+      "Items": [
+        {
+          "Id": "vm1",
+          "Name": "Sandbox",
+          "PrincipalId": "Guest",
+          "Connection": "Online"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "observations conceal device ids",
+    "Type": "SandboxList",
+    "Valid": false,
+    "Value": {
+      "Items": [
+        {
+          "Id": "vm1",
+          "Name": "Sandbox",
+          "PrincipalId": "Guest",
+          "Connection": "Online",
+          "DeviceId": "device1"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "connection is not readiness",
+    "Type": "SandboxView",
+    "Valid": false,
+    "Value": {
+      "Id": "vm1",
+      "Name": "Sandbox",
+      "PrincipalId": "Guest",
+      "Connection": "Ready"
+    }
+  },
+  {
+    "Name": "sandbox grant cannot repeat",
+    "Type": "SandboxGrant",
+    "Valid": false,
+    "Value": {
+      "PrincipalId": "Admin",
+      "Abilities": [
+        "Observe",
+        "Observe"
+      ]
+    }
+  },
+  {
+    "Name": "sandbox resource limit",
+    "Type": "SandboxTemplate",
+    "Valid": false,
+    "Value": {
+      "Id": "base",
+      "Digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "Cpus": 257,
+      "MemoryMiB": 4096,
+      "DiskGiB": 32,
+      "NetworkProfile": "DeviceOnly"
+    }
+  },
+  {
+    "Name": "sandbox generation one",
+    "Type": "Sandbox",
+    "Valid": true,
+    "Value": {
+      "Id": "vm1",
+      "Generation": 1,
+      "PrincipalId": "Guest",
+      "Template": {
+        "Id": "base",
+        "Digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Cpus": 2,
+        "MemoryMiB": 4096,
+        "DiskGiB": 32,
+        "NetworkProfile": "DeviceOnly"
+      },
+      "Mode": "Resident",
+      "State": "Stopped",
+      "Grants": []
+    }
+  },
+  {
+    "Name": "sandbox generation zero",
+    "Type": "Sandbox",
+    "Valid": false,
+    "Value": {
+      "Id": "vm1",
+      "Generation": 0,
+      "PrincipalId": "Guest",
+      "Template": {
+        "Id": "base",
+        "Digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Cpus": 2,
+        "MemoryMiB": 4096,
+        "DiskGiB": 32,
+        "NetworkProfile": "DeviceOnly"
+      },
+      "Mode": "Resident",
+      "State": "Stopped",
+      "Grants": []
+    }
+  },
+  {
+    "Name": "unknown sandbox state",
+    "Type": "Sandbox",
+    "Valid": false,
+    "Value": {
+      "Id": "vm1",
+      "Generation": 1,
+      "PrincipalId": "Guest",
+      "Template": {
+        "Id": "base",
+        "Digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Cpus": 2,
+        "MemoryMiB": 4096,
+        "DiskGiB": 32,
+        "NetworkProfile": "DeviceOnly"
+      },
+      "Mode": "Resident",
+      "State": "Online",
+      "Grants": []
+    }
+  },
+  {
+    "Name": "invalid operation state",
+    "Type": "SandboxOperation",
+    "Valid": false,
+    "Value": {
+      "Id": "op1",
+      "SandboxId": "vm1",
+      "ExpectedGeneration": 1,
+      "PrincipalId": "Admin",
+      "Action": "Start",
+      "ParametersDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "State": "Ready"
+    }
+  },
+  {
+    "Name": "sandbox observes a qualified principal identifier",
+    "Type": "SandboxView",
+    "Valid": true,
+    "Value": {
+      "Id": "vm",
+      "Name": "Sandbox",
+      "PrincipalId": "team:guest/linux",
+      "Connection": "Offline"
+    }
+  },
+  {
+    "Name": "approved sandbox dispatch",
+    "Type": "SandboxManagerRequest",
+    "Valid": true,
+    "Value": {
+      "ManagerId": "manager",
+      "ExpiresAtUnixMs": 2000000000000,
+      "Command": {
+        "Kind": "Dispatch",
+        "Intent": {
+          "InstanceId": "guest",
+          "Operation": {
+            "Id": "op",
+            "SandboxId": "vm",
+            "ExpectedGeneration": 1,
+            "PrincipalId": "admin",
+            "Action": "Start",
+            "ParametersDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "State": "Approved"
+          },
+          "ApprovalId": "accepted",
+          "ApprovalExpiresAtUnixMs": 2000000000000
+        }
+      }
+    }
+  },
+  {
+    "Name": "reject guest bearer",
+    "Type": "SandboxManagerRequest",
+    "Valid": false,
+    "Value": {
+      "ManagerId": "manager",
+      "ExpiresAtUnixMs": 2000000000000,
+      "Command": {
+        "Kind": "Dispatch",
+        "Intent": {
+          "InstanceId": "guest",
+          "Operation": {
+            "Id": "op",
+            "SandboxId": "vm",
+            "ExpectedGeneration": 1,
+            "PrincipalId": "admin",
+            "Action": "Start",
+            "ParametersDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "State": "Approved"
+          },
+          "ApprovalId": "accepted",
+          "ApprovalExpiresAtUnixMs": 2000000000000
+        }
+      },
+      "Key": "device"
+    }
+  },
+  {
+    "Name": "missing deadline",
+    "Type": "SandboxManagerRequest",
+    "Valid": false,
+    "Value": {
+      "ManagerId": "m",
+      "Command": {
+        "Kind": "List"
+      }
+    }
+  },
+  {
+    "Name": "reject unapproved intent",
+    "Type": "SandboxManagerRequest",
+    "Valid": false,
+    "Value": {
+      "ManagerId": "manager",
+      "ExpiresAtUnixMs": 2000000000000,
+      "Command": {
+        "Kind": "Dispatch",
+        "Intent": {
+          "InstanceId": "guest",
+          "Operation": {
+            "Id": "op",
+            "SandboxId": "vm",
+            "ExpectedGeneration": 1,
+            "PrincipalId": "admin",
+            "Action": "Start",
+            "ParametersDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "State": "Pending"
+          },
+          "ApprovalId": "accepted",
+          "ApprovalExpiresAtUnixMs": 2000000000000
+        }
+      }
+    }
+  },
+  {
+    "Name": "no command text",
+    "Type": "SandboxManagerRequest",
+    "Valid": false,
+    "Value": {
+      "ManagerId": "manager",
+      "ExpiresAtUnixMs": 2000000000000,
+      "Command": {
+        "Kind": "Inspect",
+        "InstanceId": "vm",
+        "Command": "x"
+      }
+    }
+  },
+  {
+    "Name": "offline sandbox identity is observable",
+    "Type": "SandboxManagerReply",
+    "Valid": true,
+    "Value": {
+      "Kind": "Inspected",
+      "Identity": {
+        "ManagerId": "manager",
+        "InstanceId": "vm",
+        "Generation": 1,
+        "PrincipalId": "Guest",
+        "DeviceId": "device",
+        "KeyId": "key",
+        "FolderId": "folder-work",
+        "TemplateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "SandboxId": "vm",
+      "ReadyForProbe": false
+    }
+  },
+  {
+    "Name": "sandbox probe needs explicit authority",
+    "Type": "SandboxManagerReply",
+    "Valid": false,
+    "Value": {
+      "Kind": "Inspected",
+      "Identity": {
+        "ManagerId": "manager",
+        "InstanceId": "vm",
+        "Generation": 1,
+        "PrincipalId": "Guest",
+        "DeviceId": "device",
+        "KeyId": "key",
+        "FolderId": "folder-work",
+        "TemplateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "SandboxId": "vm"
+    }
+  },
+  {
+    "Name": "sandbox select generation",
+    "Type": "SandboxSelection",
+    "Value": {
+      "Id": "vm",
+      "Mode": "Resident",
+      "Generation": 1,
+      "WaitMilliseconds": 0
+    },
+    "Valid": true
+  },
+  {
+    "Name": "no unbounded wait",
+    "Type": "SandboxSelection",
+    "Value": {
+      "Id": "vm",
+      "Mode": "Exclusive",
+      "Generation": 1,
+      "WaitMilliseconds": 30001
+    },
+    "Valid": false
+  },
+  {
+    "Name": "sandbox export limit",
+    "Type": "SandboxExportFile",
+    "Value": {
+      "Path": "result",
+      "Size": 2097153,
+      "Sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "Valid": false
+  },
+  {
+    "Name": "no generation alias",
+    "Type": "SandboxRequest",
+    "Value": {
+      "Action": "Destroy",
+      "Generation": 0
+    },
+    "Valid": false
   }
 ]

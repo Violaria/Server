@@ -53,10 +53,37 @@ impl Store {
         Target: &str,
         Source: &SessionView,
         Request: &SessionBranchRequest,
-        mut Snapshot: SessionSnapshot,
+        Snapshot: SessionSnapshot,
         Terms: &Sessions::SessionTerms,
     ) -> Result<SessionBranchReceipt> {
+        self.CreateBoundBranch(Target, Source, Request, Snapshot, Terms, None)
+            .await
+    }
+
+    pub async fn CreateBoundBranch(
+        &self,
+        Target: &str,
+        Source: &SessionView,
+        Request: &SessionBranchRequest,
+        mut Snapshot: SessionSnapshot,
+        Terms: &Sessions::SessionTerms,
+        Binding: Option<&SandboxBinding>,
+    ) -> Result<SessionBranchReceipt> {
         let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        let Parent = SandboxSessions::Current(&mut Transaction, &Source.Id).await?;
+        if let Some(Parent) = Parent {
+            let Child =
+                Binding.ok_or_else(|| Invalid("Sandbox branch requires a new selection"))?;
+            if Parent.PrincipalId != Child.PrincipalId
+                || (Parent.Selection.Mode == SandboxMode::Exclusive
+                    && (Child.Selection.Mode != SandboxMode::Exclusive
+                        || Parent.Identity.DeviceId == Child.Identity.DeviceId))
+            {
+                return Err(Invalid("The branch requires a separate sandbox"));
+            }
+        } else if Binding.is_some() {
+            return Err(Invalid("The source has no sandbox"));
+        }
         let Existing: Option<String> =
             sqlx::query_scalar("SELECT Snapshot FROM Sessions WHERE Id=?")
                 .bind(Target)
@@ -64,6 +91,14 @@ impl Store {
                 .await
                 .map_err(Database)?;
         if let Some(Existing) = Existing {
+            if let Some(Choice) = Binding {
+                let Saved = SandboxSessions::Current(&mut Transaction, Target)
+                    .await?
+                    .ok_or_else(|| Invalid("Missing branch binding"))?;
+                if !Saved.SameSelection(&Choice.Selection) {
+                    return Err(Invalid("Branch sandbox changed"));
+                }
+            }
             let Snapshot: SessionSnapshot = Decode(&Existing)?;
             let Lineage = MatchBranch(Snapshot.Lineage, &Source.Id, Request)?;
             Transaction.Commit().await.map_err(Database)?;
@@ -127,9 +162,10 @@ impl Store {
         Sessions::InsertSession(
             &mut Transaction,
             Target,
-            &Source.WorkspaceId,
+            Binding.map_or(&Source.WorkspaceId, |B| &B.Identity.FolderId),
             &Snapshot,
             Terms,
+            Binding,
         )
         .await?;
         // A branch keeps the settings of its source.

@@ -127,8 +127,15 @@ impl Store {
             .await
             .map_err(Database)?;
         if !Exists {
-            crate::Sessions::InsertSession(&mut Transaction, Session, Workspace, Snapshot, Terms)
-                .await?;
+            crate::Sessions::InsertSession(
+                &mut Transaction,
+                Session,
+                Workspace,
+                Snapshot,
+                Terms,
+                None,
+            )
+            .await?;
         }
         let (Run, Accepted) = AcceptRunIn(
             &mut Transaction,
@@ -334,6 +341,22 @@ async fn AcceptRunIn(
                 ));
             }
         };
+        if sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM SandboxSessions WHERE SessionId=?)",
+        )
+        .bind(Session)
+        .fetch_one(&mut **Transaction)
+        .await
+        .map_err(Database)?
+        {
+            let Live = crate::RunEffects::RunCaller(Transaction, &Run).await?;
+            if Caller.is_none_or(|C| C.Owner() != Live.Owner()) {
+                return Err(Fault::New(
+                    "Sandbox.NotGranted",
+                    "Sandbox Run requires an authenticated caller",
+                ));
+            }
+        }
         MemoryFederation::AttachContributions(
             Transaction,
             Session,

@@ -70,6 +70,7 @@ fn Stop() -> DeviceShellOperation {
 /// Passes one operation to a shell of a device, which must be online.
 async fn Operate(
     Devices: &Devices,
+    Session: Option<&str>,
     Cancel: &CancellationToken,
     Device: &str,
     Shell: &str,
@@ -86,7 +87,10 @@ async fn Operate(
         }),
         Preview: None,
     };
-    Answer(Devices.Run(Cancel, Device, Call).await)
+    Answer(match Session {
+        Some(Id) => Devices.RunFor(Id, Cancel, Device, Call).await?,
+        None => Devices.Run(Cancel, Device, Call).await,
+    })
 }
 async fn Shown(
     Devices: &Devices,
@@ -95,7 +99,7 @@ async fn Shown(
     Shell: &str,
     Operation: &DeviceShellOperation,
 ) -> Result<DeviceShellView> {
-    Operate(Devices, Cancel, Device, Shell, Operation)
+    Operate(Devices, None, Cancel, Device, Shell, Operation)
         .await?
         .Shell
         .ok_or_else(Unexpected)
@@ -176,12 +180,23 @@ impl ShellJobs {
     }
     async fn Shown(
         &self,
+        Context: &JobContext,
         Cancel: &CancellationToken,
         Device: &str,
         Shell: &str,
         Operation: &DeviceShellOperation,
     ) -> Result<DeviceShellView> {
-        Shown(&self.Devices, Cancel, Device, Shell, Operation).await
+        Operate(
+            &self.Devices,
+            Some(&Context.SessionId),
+            Cancel,
+            Device,
+            Shell,
+            Operation,
+        )
+        .await?
+        .Shell
+        .ok_or_else(Unexpected)
     }
 }
 
@@ -243,19 +258,27 @@ impl JobExecutor for ShellJobs {
     async fn Prepare(&self, Context: &SessionContext, Input: &Value) -> Result<JobPlan> {
         ArmillaryProtocol::ValidateDocument("ShellJobInput", Input)
             .map_err(|_| Fault::New("Execution.Input", "Invalid shell input"))?;
-        let Request: ShellJobInput =
+        let mut Request: ShellJobInput =
             serde_json::from_value(Input.clone()).map_err(|_| Identity())?;
-        let Principal = self
-            .Store
-            .SessionPrincipal(&Context.SessionId)
-            .await?
-            .unwrap_or_else(|| {
-                ArmillaryServerPorts::Principals::Caller::LocalOwner
-                    .Owner()
-                    .into()
-            });
-        let Devices = self.Store.Devices(&Principal).await?;
+        let Devices = self.Store.SessionDevices(&Context.SessionId).await?;
         let Device = Choose(&Devices, &Request.Device, &Context.Snapshot.Recipe)?;
+        if let Some(Binding) = self
+            .Devices
+            .Identity
+            .DispatchBinding(&Context.SessionId)
+            .await?
+        {
+            let Place = Context
+                .Snapshot
+                .Folder
+                .as_ref()
+                .filter(|F| F.Id == Binding.Identity.FolderId && F.DeviceId == Device.Id)
+                .ok_or_else(Identity)?;
+            if Request.Cwd.as_ref().is_some_and(|Cwd| Cwd != &Place.Path) {
+                return Err(Identity());
+            }
+            Request.Cwd = Some(Place.Path.clone());
+        }
         let Running = self
             .Store
             .ActiveJobs(Some(&Context.SessionId), None)
@@ -316,6 +339,7 @@ impl JobExecutor for ShellJobs {
         let Data = Self::Details(Context)?;
         let View = self
             .Shown(
+                Context,
                 &CancellationToken::new(),
                 &Data.Device.Id,
                 &Context.JobId,
@@ -367,6 +391,7 @@ impl JobExecutor for ShellJobs {
         };
         let View = self
             .Shown(
+                Context,
                 &CancellationToken::new(),
                 &Data.Device.Id,
                 &Context.JobId,
@@ -379,6 +404,7 @@ impl JobExecutor for ShellJobs {
     async fn Stop(&self, Context: &JobContext) -> Result<()> {
         let Data = Self::Details(Context)?;
         self.Shown(
+            Context,
             &CancellationToken::new(),
             &Data.Device.Id,
             &Context.JobId,
@@ -413,7 +439,7 @@ impl JobExecutor for ShellJobs {
                 Size: Data.Size.clone(),
             };
             match self
-                .Shown(Cancel, &Device, &Context.JobId, &Open(&Start))
+                .Shown(Context, Cancel, &Device, &Context.JobId, &Open(&Start))
                 .await
             {
                 Ok(_) => {}
@@ -447,16 +473,23 @@ impl JobExecutor for ShellJobs {
             }
             if Cancel.is_cancelled() && !Stopped {
                 Stopped = self
-                    .Shown(&Quiet, &Device, &Context.JobId, &Stop())
+                    .Shown(Context, &Quiet, &Device, &Context.JobId, &Stop())
                     .await
                     .is_ok();
             }
             match self
-                .Shown(&Quiet, &Device, &Context.JobId, &Read(&After, Wait))
+                .Shown(
+                    Context,
+                    &Quiet,
+                    &Device,
+                    &Context.JobId,
+                    &Read(&After, Wait),
+                )
                 .await
             {
                 Ok(View) if View.State == PtyState::Running => After = View.NextCursor,
                 Ok(View) => break View,
+                Err(Error) if Error.Code.starts_with("Sandbox.") => return Err(Error),
                 Err(Error) if Error.Code == "Shell.NotFound" => {
                     return Ok(Failure("Shell.Lost"));
                 }
@@ -472,7 +505,13 @@ impl JobExecutor for ShellJobs {
         let First: u64 = View.FirstCursor.parse().unwrap_or(0);
         let From = Next.saturating_sub(Tail).max(First);
         let Last = self
-            .Shown(&Quiet, &Device, &Context.JobId, &Read(&From.to_string(), 0))
+            .Shown(
+                Context,
+                &Quiet,
+                &Device,
+                &Context.JobId,
+                &Read(&From.to_string(), 0),
+            )
             .await
             .unwrap_or(View);
         Ok(JobOutcome {
@@ -492,6 +531,9 @@ impl JobExecutor for ShellJobs {
 impl WorkspaceService {
     /// A device of the caller's principal, for an operator.
     async fn ShellDevice(&self, Caller: &Caller, Device: &str) -> Result<DeviceView> {
+        if self.Store.SandboxDevice(Device).await? {
+            return Err(Fault::New("Device.NotFound", "No such device"));
+        }
         self.Store
             .Devices(Caller.Owner())
             .await?
@@ -533,6 +575,7 @@ impl WorkspaceService {
         });
         Operate(
             &self.Folders,
+            None,
             &CancellationToken::new(),
             &View.Id,
             "*",

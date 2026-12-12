@@ -82,7 +82,7 @@ pub struct DeviceCredential<'a> {
     pub Access: &'a PrincipalAccess,
 }
 
-const Membership: &str = "CASE WHEN RevokedAt IS NOT NULL OR EXISTS(SELECT 1 FROM PrincipalKeys WHERE PrincipalKeys.KeyId=Devices.KeyId AND PrincipalKeys.RevokedAt IS NOT NULL) THEN 'Revoked' WHEN julianday(LeaseExpiresAt)<=julianday('now') THEN 'Expired' ELSE 'Active' END";
+pub(super) const Membership: &str = "CASE WHEN RevokedAt IS NOT NULL OR EXISTS(SELECT 1 FROM PrincipalKeys WHERE PrincipalKeys.KeyId=Devices.KeyId AND PrincipalKeys.RevokedAt IS NOT NULL) THEN 'Revoked' WHEN julianday(LeaseExpiresAt)<=julianday('now') THEN 'Expired' ELSE 'Active' END";
 
 /// The remote commands that run on the device of the row.
 const RunningJobs: &str = "(SELECT COUNT(*) FROM Jobs j WHERE j.Kind='RemoteCommand' AND j.State IN ('Queued','Running','Waiting') AND json_extract(j.Preview,'$.Job.Prepared.Device.Id')=Devices.Id)";
@@ -93,7 +93,10 @@ fn LeaseEnd(Days: u32) -> String {
 }
 
 /// Revokes the credential of a device.
-async fn RevokeCredential(Connection: &mut SqliteConnection, Device: &str) -> Result<()> {
+pub(super) async fn RevokeCredential(
+    Connection: &mut SqliteConnection,
+    Device: &str,
+) -> Result<()> {
     sqlx::query("UPDATE PrincipalKeys SET RevokedAt=COALESCE(RevokedAt,strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE KeyId=(SELECT KeyId FROM Devices WHERE Id=?)")
         .bind(Device)
         .execute(&mut *Connection)
@@ -117,8 +120,15 @@ impl Store {
     ) -> Result<String> {
         let _Lock = self.Write.Lock().await;
         let mut Transaction = self.Pool.begin().await.map_err(Database)?;
-        let Id =
-            Self::RegisterDevice(&mut Transaction, Principal, Join, Credential, LeaseDays).await?;
+        let Id = Self::RegisterDevice(
+            &mut Transaction,
+            Principal,
+            Join,
+            Credential,
+            LeaseDays,
+            None,
+        )
+        .await?;
         Transaction.commit().await.map_err(Database)?;
         Ok(Id)
     }
@@ -129,6 +139,7 @@ impl Store {
         Join: &DeviceJoin,
         Credential: Option<DeviceCredential<'_>>,
         LeaseDays: u32,
+        Reserved: Option<&str>,
     ) -> Result<String> {
         let Kept: Option<(String, Option<String>, i64)> = match &Join.Rejoin {
             Some(Id) => {
@@ -177,7 +188,10 @@ impl Store {
                 .fetch_one(&mut *Connection)
                 .await
                 .map_err(Database)?;
-                let Id = uuid::Uuid::new_v4().to_string();
+                let Id = match Reserved {
+                    Some(Id) => Id.to_string(),
+                    None => uuid::Uuid::new_v4().to_string(),
+                };
                 sqlx::query(&format!(
                     "INSERT INTO Devices(Id,PrincipalId,Name,Platform,Number,LeaseExpiresAt) VALUES(?,?,?,?,?,{})",
                     LeaseEnd(LeaseDays)

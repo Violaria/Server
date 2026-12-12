@@ -119,7 +119,13 @@ impl Endpoint {
         let Inner = async {
             let Stream = Before(Deadline, self.Transport.Tls.accept(Transport)).await?;
             self.Transport
-                .Run(Stream, self.Routes.clone(), Deadline, Timeout)
+                .Run(
+                    Stream,
+                    self.Routes.clone(),
+                    ArmillaryProtocol::DeviceCarrier::WebSocket,
+                    Deadline,
+                    Timeout,
+                )
                 .await
         };
         tokio::select! {

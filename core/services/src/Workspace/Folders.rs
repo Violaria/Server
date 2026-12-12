@@ -2,6 +2,8 @@
 //! calls they run, and the terms of a Session that works in a folder.
 use super::*;
 use crate::Principals::Absent;
+use ArmillaryServerPorts::Sandboxes::Boot;
+mod Probe;
 use ArmillaryProtocol::{
     DeviceCall, DeviceCallKind, DeviceJoin, DeviceJoined, DeviceLease, DeviceList, DevicePlatform,
     DevicePrograms, DeviceReply, DeviceView, Folder, FolderContext, FolderOpen, SessionSnapshot,
@@ -9,6 +11,7 @@ use ArmillaryProtocol::{
 };
 use ArmillaryServerPorts::Principals::FolderPrefix;
 use ArmillaryTools::Folders::Devices as Reaches;
+pub use Probe::DeviceChannel;
 use std::{sync::Mutex as SyncMutex, time::Duration, time::Instant};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -22,6 +25,11 @@ const Silence: Duration = Duration::from_secs(90);
 /// How long the start of a Run waits for a folder's instructions.
 const Description: Duration = Duration::from_secs(5);
 
+pub(crate) fn FolderId(Device: &str, Path: &str) -> String {
+    let Digest = ArmillaryServerPorts::Digest(format!("{Device}:{Path}").as_bytes());
+    format!("{FolderPrefix}{}", &Digest[..32])
+}
+
 fn FolderCallId(Session: &str, Run: &str, Call: &str) -> String {
     ArmillaryServerPorts::Digest(
         &ArmillaryServerPorts::StableJson::ToVec(&json!([Session, Run, Call])).expect("JSON"),
@@ -29,6 +37,7 @@ fn FolderCallId(Session: &str, Run: &str, Call: &str) -> String {
 }
 
 struct Pending {
+    Dedicated: Option<String>,
     Call: DeviceCall,
     Reply: oneshot::Sender<DeviceReply>,
 }
@@ -36,6 +45,8 @@ struct Line {
     /// The open streams with the host names that opened them, newest last;
     /// the newest receives the calls.
     Streams: Vec<(u64, Option<String>, mpsc::UnboundedSender<DeviceCall>)>,
+    Dedicated: Option<(u64, String)>,
+    Probe: Option<Probe::Probe>,
     Online: watch::Sender<bool>,
     Heard: Instant,
     Pending: BTreeMap<String, Pending>,
@@ -46,6 +57,8 @@ impl Default for Line {
     fn default() -> Self {
         Self {
             Streams: Vec::new(),
+            Dedicated: None,
+            Probe: None,
             Online: watch::Sender::new(false),
             Heard: Instant::now(),
             Pending: BTreeMap::new(),
@@ -61,7 +74,7 @@ impl Line {
         }
     }
     fn Resend(&self) {
-        for Pending in self.Pending.values() {
+        for Pending in self.Pending.values().filter(|P| P.Dedicated.is_none()) {
             self.Send(&Pending.Call);
         }
     }
@@ -70,6 +83,7 @@ impl Line {
 /// The devices of this Host.
 #[derive(Clone)]
 pub(crate) struct Devices {
+    pub(crate) Identity: Arc<IdentityService>,
     Store: Store,
     Lines: Arc<SyncMutex<BTreeMap<String, Line>>>,
 }
@@ -89,18 +103,46 @@ impl DeviceStream {
             .Store
             .UnresolvedFolderCalls(&self.Device)
             .await?;
-        let mut Lines = self.Devices.Lock();
-        let Some(Line) = Lines.get_mut(&self.Device) else {
-            return Ok(());
-        };
-        let Some((_, _, Sender)) = Line
-            .Streams
-            .iter()
-            .find(|(Number, _, _)| *Number == self.Number)
-        else {
-            return Ok(());
-        };
         for Attempt in Attempts {
+            let Key = match self
+                .Devices
+                .Identity
+                .DispatchBinding(&Attempt.SessionId)
+                .await
+            {
+                Ok(Some(Binding))
+                    if Binding.Identity.DeviceId == self.Device
+                        && self
+                            .Devices
+                            .Store
+                            .RunDispatchCaller(&Attempt.RunId)
+                            .await
+                            .is_ok() =>
+                {
+                    Some(Binding.Identity.KeyId)
+                }
+                Ok(None) if !self.Devices.Store.SandboxDevice(&self.Device).await? => None,
+                _ => continue,
+            };
+            let mut Lines = self.Devices.Lock();
+            let Some(Line) = Lines.get_mut(&self.Device) else {
+                return Ok(());
+            };
+            if let Some(Key) = &Key
+                && !Line
+                    .Dedicated
+                    .as_ref()
+                    .is_some_and(|(N, K)| *N == self.Number && K == Key)
+            {
+                continue;
+            }
+            let Some((_, _, Sender)) = Line
+                .Streams
+                .iter()
+                .find(|(Number, _, _)| *Number == self.Number)
+            else {
+                return Ok(());
+            };
             let Id = FolderCallId(&Attempt.SessionId, &Attempt.RunId, &Attempt.Call.Id);
             if Line.Pending.contains_key(&Id) {
                 continue;
@@ -137,6 +179,15 @@ impl Drop for DeviceStream {
             return;
         };
         let Newest = Line.Streams.last().map(|(Number, _, _)| *Number);
+        if Line
+            .Dedicated
+            .as_ref()
+            .is_some_and(|(Number, _)| *Number == self.Number)
+        {
+            Line.Pending.retain(|_, P| P.Dedicated.is_none());
+            Line.Dedicated = None;
+            Line.Probe = None;
+        }
         Line.Streams.retain(|(Number, _, _)| *Number != self.Number);
         Line.Recalls.retain(|_, (Number, _)| *Number != self.Number);
         if Line.Streams.is_empty() {
@@ -171,8 +222,9 @@ fn Offline(Folder: &Folder) -> Fault {
 }
 
 impl Devices {
-    pub(crate) fn New(Store: Store) -> Self {
+    pub(crate) fn New(Store: Store, Identity: Arc<IdentityService>) -> Self {
         Self {
+            Identity,
             Store,
             Lines: Arc::default(),
         }
@@ -188,7 +240,12 @@ impl Devices {
     /// Opens a stream for the machine named `host`; a device whose streams
     /// come from another machine is refused, as two machines with one
     /// credential would be one device.
-    fn Open(&self, Device: &str, Peer: Option<&str>) -> Result<DeviceStream> {
+    fn Open(
+        &self,
+        Device: &str,
+        Peer: Option<&str>,
+        Dedicated: Option<&str>,
+    ) -> Result<DeviceStream> {
         static Counter: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut Lines = self.Lock();
         let Line = Lines.entry(Device.into()).or_default();
@@ -206,6 +263,11 @@ impl Devices {
         let Number = Counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (Sender, Calls) = mpsc::unbounded_channel();
         Line.Heard = Instant::now();
+        Line.Probe = None;
+        Line.Pending.retain(|_, P| P.Dedicated.is_none());
+        Line.Dedicated = Dedicated
+            .filter(|_| Line.Streams.is_empty())
+            .map(|Key| (Number, Key.to_owned()));
         Line.Streams.push((Number, Peer.map(str::to_owned), Sender));
         self.Store.SetOnline(Device, true);
         Line.Online.send_replace(true);
@@ -218,7 +280,13 @@ impl Devices {
             Calls,
         })
     }
-    async fn Answer(&self, Device: &str, Call: &str, Reply: DeviceReply) -> Result<()> {
+    async fn Answer(
+        &self,
+        Device: &str,
+        Call: &str,
+        Reply: DeviceReply,
+        Dedicated: Option<&str>,
+    ) -> Result<()> {
         let Ended = || {
             Fault::New(
                 "Device.CallEnded",
@@ -228,11 +296,45 @@ impl Devices {
         let Attempt = {
             let mut Lines = self.Lock();
             let Line = Lines.get_mut(Device).ok_or_else(Ended)?;
+            if Line.Probe.as_ref().is_some_and(|Probe| Probe.Id == Call) {
+                if !Line
+                    .Dedicated
+                    .as_ref()
+                    .is_some_and(|(_, Key)| Some(Key.as_str()) == Dedicated)
+                {
+                    return Err(Ended());
+                }
+                let Probe = Line.Probe.take().ok_or_else(Ended)?;
+                return Probe.Complete.send(Reply).map_err(|_| Ended());
+            }
+            if let Some(Key) = Line.Pending.get(Call).and_then(|P| P.Dedicated.as_deref())
+                && Dedicated != Some(Key)
+            {
+                return Err(Ended());
+            }
             if let Some(Pending) = Line.Pending.remove(Call) {
                 return Pending.Reply.send(Reply).map_err(|_| Ended());
             }
-            Line.Recalls.remove(Call).ok_or_else(Ended)?.1
+            let (Number, Attempt) = Line.Recalls.remove(Call).ok_or_else(Ended)?;
+            if Line
+                .Dedicated
+                .as_ref()
+                .is_some_and(|(N, Key)| *N == Number && Some(Key.as_str()) != Dedicated)
+            {
+                return Err(Ended());
+            }
+            Attempt
         };
+        if let Some(Binding) = self.Identity.DispatchBinding(&Attempt.SessionId).await? {
+            if Binding.Identity.DeviceId != Device
+                || Some(Binding.Identity.KeyId.as_str()) != Dedicated
+            {
+                return Err(Ended());
+            }
+            self.Store.RunDispatchCaller(&Attempt.RunId).await?;
+        } else if self.Store.SandboxDevice(Device).await? {
+            return Err(Ended());
+        }
         let Result = match (Reply.Result, Reply.Fault) {
             (Some(Result), None)
                 if Result.CallId == Attempt.Call.Id && Result.Name == Attempt.Call.Name =>
@@ -248,7 +350,7 @@ impl Devices {
             .await?;
         Ok(())
     }
-    fn Forget(&self, Device: &str) {
+    pub(crate) fn Forget(&self, Device: &str) {
         self.Lock().remove(Device);
         self.Store.SetOnline(Device, false);
     }
@@ -258,6 +360,33 @@ impl Devices {
         self.Lock()
             .get(Device)
             .is_some_and(|Line| !Line.Streams.is_empty())
+    }
+    pub(crate) async fn CancelFor(&self, Session: &str, Device: &str, Job: &str) -> Result<()> {
+        let Binding = self.Identity.VerifiedGuest(Session).await?;
+        let Cancel = DeviceCall {
+            Id: Job.into(),
+            Kind: DeviceCallKind::Cancel,
+            Path: None,
+            Call: None,
+            Preview: None,
+        };
+        if let Some(Binding) = Binding {
+            let Guest = Binding.Identity;
+            if Guest.DeviceId != Device {
+                return Err(ArmillaryServerPorts::Sandboxes::Unconfirmed());
+            }
+            if let Some(Line) = self.Lock().get(Device)
+                && Line
+                    .Dedicated
+                    .as_ref()
+                    .is_some_and(|(_, Key)| *Key == Guest.KeyId)
+            {
+                Line.Send(&Cancel);
+            }
+        } else if !self.Store.SandboxDevice(Device).await? {
+            self.Tell(Device, &Cancel);
+        }
+        Ok(())
     }
     /// Sends a call without waiting for its answer.
     pub(crate) fn Tell(&self, Device: &str, Call: &DeviceCall) {
@@ -272,6 +401,66 @@ impl Devices {
         Device: &str,
         Call: DeviceCall,
     ) -> Outcome {
+        if self.Store.SandboxDevice(Device).await.unwrap_or(true) {
+            return Outcome::Offline;
+        }
+        self.SendChecked(Cancel, Device, Call, None).await
+    }
+    pub(crate) async fn RunFor(
+        &self,
+        Session: &str,
+        Cancel: &CancellationToken,
+        Device: &str,
+        Call: DeviceCall,
+    ) -> Result<Outcome> {
+        let Shell = Call
+            .Call
+            .as_ref()
+            .filter(|_| Call.Kind == DeviceCallKind::Shell)
+            .map(|Tool| &Tool.Arguments["Operation"]);
+        let Bound = if Shell.is_some_and(|Op| Op["Kind"] == "Stop") {
+            self.Identity.VerifiedGuest(Session).await?
+        } else {
+            self.Identity.DispatchBinding(Session).await?
+        };
+        if let Some(Binding) = &Bound {
+            let Guest = &Binding.Identity;
+            if Device != Guest.DeviceId
+                || Call.Kind == DeviceCallKind::SandboxExport
+                || Shell.is_some_and(|Op| {
+                    Op["Kind"] == "Open"
+                        && Op["Cwd"]
+                            .as_str()
+                            .is_none_or(|Path| FolderId(Device, Path) != Guest.FolderId)
+                })
+                || (matches!(
+                    Call.Kind,
+                    DeviceCallKind::Prepare
+                        | DeviceCallKind::Invoke
+                        | DeviceCallKind::Describe
+                        | DeviceCallKind::Run
+                ) && Call.Path.is_none())
+                || Call
+                    .Path
+                    .as_ref()
+                    .is_some_and(|Path| FolderId(Device, Path) != Guest.FolderId)
+            {
+                return Err(ArmillaryServerPorts::Sandboxes::Unconfirmed());
+            }
+        } else if self.Store.SandboxDevice(Device).await? {
+            return Err(ArmillaryServerPorts::Sandboxes::Unconfirmed());
+        }
+        Ok(self
+            .SendChecked(Cancel, Device, Call, Bound.map(|B| B.Identity.KeyId))
+            .await)
+    }
+    async fn SendChecked(
+        &self,
+        Cancel: &CancellationToken,
+        Device: &str,
+        Call: DeviceCall,
+        Dedicated: Option<String>,
+    ) -> Outcome {
         let Id = Call.Id.clone();
         let (Reply, mut Answer) = oneshot::channel();
         let mut Online = {
@@ -282,8 +471,28 @@ impl Devices {
             else {
                 return Outcome::Offline;
             };
+            if let Some(Key) = &Dedicated
+                && (Line.Streams.len() != 1
+                    || Line.Heard.elapsed() >= Silence
+                    || !Line
+                        .Dedicated
+                        .as_ref()
+                        .is_some_and(|(_, Active)| Active == Key))
+            {
+                return Outcome::Offline;
+            }
+            if Cancel.is_cancelled() {
+                return Outcome::Cancelled;
+            }
             Line.Send(&Call);
-            Line.Pending.insert(Id.clone(), Pending { Call, Reply });
+            Line.Pending.insert(
+                Id.clone(),
+                Pending {
+                    Call,
+                    Reply,
+                    Dedicated,
+                },
+            );
             Line.Online.subscribe()
         };
         let Gone = async {
@@ -300,7 +509,9 @@ impl Devices {
         tokio::pin!(Gone);
         let Cancelled = async {
             Cancel.cancelled().await;
-            if let Some(Line) = self.Lock().get(Device) {
+            if let Some(Line) = self.Lock().get(Device)
+                && Line.Pending.contains_key(&Id)
+            {
                 Line.Send(&DeviceCall {
                     Id: Id.clone(),
                     Kind: DeviceCallKind::Cancel,
@@ -323,7 +534,7 @@ impl Devices {
         Outcome
     }
     /// The instructions and skills of a folder, when its device says them in time.
-    async fn Context(&self, Folder: &Folder) -> Option<FolderContext> {
+    async fn Context(&self, Session: &str, Folder: &Folder) -> Option<FolderContext> {
         let Request = DeviceCall {
             Id: Id(),
             Kind: DeviceCallKind::Describe,
@@ -333,13 +544,16 @@ impl Devices {
         };
         let Call = Request.Id.clone();
         let Cancel = CancellationToken::new();
-        let Asked =
-            tokio::time::timeout(Description, self.Run(&Cancel, &Folder.DeviceId, Request)).await;
+        let Asked = tokio::time::timeout(
+            Description,
+            self.RunFor(Session, &Cancel, &Folder.DeviceId, Request),
+        )
+        .await;
         if let Some(Line) = self.Lock().get_mut(&Folder.DeviceId) {
             Line.Pending.remove(&Call);
         }
         match Asked {
-            Ok(Outcome::Reply(Reply)) => Reply.Context,
+            Ok(Ok(Outcome::Reply(Reply))) => Reply.Context,
             _ => None,
         }
     }
@@ -386,8 +600,13 @@ impl Reaches for Devices {
             Preview: None,
         };
         match self
-            .Run(&Context.Control.Cancel, &Folder.DeviceId, Request)
-            .await
+            .RunFor(
+                &Context.SessionId,
+                &Context.Control.Cancel,
+                &Folder.DeviceId,
+                Request,
+            )
+            .await?
         {
             Outcome::Reply(DeviceReply {
                 Preview: Some(Preview),
@@ -431,8 +650,13 @@ impl Reaches for Devices {
             }
         };
         match self
-            .Run(&Context.Control.Cancel, &Folder.DeviceId, Request)
-            .await
+            .RunFor(
+                &Context.SessionId,
+                &Context.Control.Cancel,
+                &Folder.DeviceId,
+                Request,
+            )
+            .await?
         {
             Outcome::Reply(DeviceReply {
                 Result: Some(Result),
@@ -537,8 +761,29 @@ impl WorkspaceService {
         Target: DevicePairingIssue,
         Seconds: u64,
     ) -> Result<DevicePairingIssued> {
+        self.IssuePairingFor(Caller, Target, Seconds, None).await
+    }
+
+    pub async fn IssuePairingFor(
+        &self,
+        Caller: &Caller,
+        Target: DevicePairingIssue,
+        Seconds: u64,
+        Boot: Option<&Boot>,
+    ) -> Result<DevicePairingIssued> {
         let Issuer = PairingIssuer(Caller)?;
-        let Grant = ArmillaryServerPorts::Principals::IssuePairing()?;
+        let mut Grant = ArmillaryServerPorts::Principals::IssuePairing()?;
+        if let Some(Boot) = Boot {
+            if Caller.Owner() != Boot.Identity().PrincipalId
+                || Target
+                    .Rejoin
+                    .as_ref()
+                    .is_some_and(|Id| Id != &Boot.Identity().DeviceId)
+            {
+                return Err(ArmillaryServerPorts::Principals::InvalidPairing());
+            }
+            Grant.Verifier = Boot.Verifier(&Grant.Verifier);
+        }
         let ExpiresAt = self
             .Store
             .IssueDevicePairing(ArmillaryStore::DevicePairingGrant {
@@ -578,14 +823,26 @@ impl WorkspaceService {
         Bearer: &str,
         Join: &DeviceJoin,
     ) -> Result<DeviceJoined> {
+        self.RedeemPairingFor(Bearer, Join, None).await
+    }
+
+    pub async fn RedeemPairingFor(
+        &self,
+        Bearer: &str,
+        Join: &DeviceJoin,
+        Boot: Option<&Boot>,
+    ) -> Result<DeviceJoined> {
         let Proof = ArmillaryServerPorts::Principals::PairingProof::Parse(Bearer)?;
         if Join.Name.trim().is_empty() {
             return Err(Fault::New("Request.Invalid", "A device needs a host name"));
         }
-        let Issued = ArmillaryServerPorts::Principals::IssueKey()?;
+        let Issued = match Boot {
+            Some(Boot) => ArmillaryServerPorts::Principals::GuestKey(Boot)?,
+            None => ArmillaryServerPorts::Principals::IssueKey()?,
+        };
         let (Owner, Id) = self
             .Store
-            .RedeemDevicePairing(
+            .RegisterPairedDevice(
                 &self.HostId,
                 Proof,
                 Join,
@@ -595,6 +852,7 @@ impl WorkspaceService {
                     Access: &DeviceAccess(),
                 },
                 self.Config.DeviceLeaseDays,
+                Boot,
             )
             .await?;
         if Join.Rejoin.is_some() {
@@ -723,13 +981,8 @@ impl WorkspaceService {
         Request: &FolderOpen,
     ) -> Result<Folder> {
         self.Identity.OwnDevice(Caller, Id).await?;
-        let Digest = ArmillaryServerPorts::Digest(format!("{Id}:{}", Request.Path).as_bytes());
         self.Store
-            .OpenFolder(
-                &format!("{FolderPrefix}{}", &Digest[..32]),
-                Id,
-                &Request.Path,
-            )
+            .OpenFolder(&FolderId(Id, &Request.Path), Id, &Request.Path)
             .await
     }
     /// Opens the stream of calls for a device.
@@ -739,8 +992,18 @@ impl WorkspaceService {
         Id: &str,
         Peer: Option<&str>,
     ) -> Result<DeviceStream> {
+        self.DeviceCallsFrom(Caller, Id, Peer, DeviceChannel::Ordinary)
+            .await
+    }
+    pub async fn DeviceCallsFrom(
+        &self,
+        Caller: &Caller,
+        Id: &str,
+        Peer: Option<&str>,
+        Channel: DeviceChannel,
+    ) -> Result<DeviceStream> {
         self.Identity.OwnDevice(Caller, Id).await?;
-        let Stream = self.Folders.Open(Id, Peer)?;
+        let Stream = self.Folders.Open(Id, Peer, Channel.Key(Caller)?)?;
         // Inputs may wait for this device.
         self.Sessions.WakeInputs();
         Ok(Stream)
@@ -752,22 +1015,43 @@ impl WorkspaceService {
         Call: &str,
         Reply: DeviceReply,
     ) -> Result<()> {
+        self.ReplyDeviceCallFrom(Caller, Id, Call, Reply, DeviceChannel::Ordinary)
+            .await
+    }
+    pub async fn ReplyDeviceCallFrom(
+        &self,
+        Caller: &Caller,
+        Id: &str,
+        Call: &str,
+        Reply: DeviceReply,
+        Channel: DeviceChannel,
+    ) -> Result<()> {
         self.Identity.OwnDevice(Caller, Id).await?;
+        let Key = Channel.Key(Caller)?;
         self.Folders.Heard(Id);
-        self.Folders.Answer(Id, Call, Reply).await
+        self.Folders.Answer(Id, Call, Reply, Key).await
     }
     /// Tells a Run where it works, with the instructions and skills of the folder.
-    pub(crate) async fn DescribePlace(&self, Snapshot: &mut SessionSnapshot) -> Result<()> {
+    pub(crate) async fn DescribePlace(
+        &self,
+        Session: &str,
+        Snapshot: &mut SessionSnapshot,
+    ) -> Result<()> {
+        let Managed = self
+            .Identity
+            .CheckSandboxSnapshot(Session, Snapshot)
+            .await?;
         let Some(Folder) = Snapshot.Folder.clone() else {
             return Ok(());
         };
         let Online = self.Store.Online(&Folder.DeviceId);
         let Reported = if Online {
-            self.Folders.Context(&Folder).await
+            self.Folders.Context(Session, &Folder).await
         } else {
             None
         };
         let Context = match Reported {
+            Reported if Managed => Reported,
             Some(Context) => {
                 self.Store.SetFolderContext(&Folder.Id, &Context).await?;
                 Some(Context)

@@ -3,11 +3,60 @@ use ArmillaryProtocol::{
     DeviceJoin, DeviceJoined, DeviceLease, DeviceList, DeviceReply, DeviceUpdate, DeviceView,
     Folder, FolderOpen,
 };
+use ArmillaryServerCore::DeviceChannel;
+use ArmillaryServerPorts::Sandboxes::Boot;
 
 /// The largest answer of a device: two captured outputs in JSON.
 pub(crate) const ReplyBytes: u64 = 4 * 1024 * 1024;
 const KeepAlive: Duration =
     Duration::from_millis(ArmillaryProtocol::LimitEventKeepAliveMilliseconds);
+
+use ArmillaryProtocol::{DeviceConnections, DeviceLink, DeviceMembership};
+use std::sync::Weak;
+use tokio::sync::Mutex;
+
+/// A call subscription is the sole long-lived owner of its observation.
+/// Retain no closed streams, credential data, proxy headers or remote IPs.
+#[derive(Default)]
+pub(crate) struct LiveLinks(Mutex<Vec<Weak<DeviceLink>>>);
+impl LiveLinks {
+    async fn Track(&self, Link: DeviceLink) -> Arc<DeviceLink> {
+        let Link = Arc::new(Link);
+        let mut Links = self.0.lock().await;
+        Links.retain(|Entry| Entry.strong_count() != 0);
+        Links.push(Arc::downgrade(&Link));
+        Link
+    }
+    async fn Owned(&self, Devices: DeviceList) -> Vec<DeviceLink> {
+        let Visible: std::collections::HashSet<_> = Devices
+            .Items
+            .into_iter()
+            .filter(|D| D.Online && D.Membership == DeviceMembership::Active)
+            .map(|D| D.Id)
+            .collect();
+        self.0
+            .lock()
+            .await
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|Link| Visible.contains(&Link.DeviceId))
+            .map(|Link| (*Link).clone())
+            .collect()
+    }
+}
+
+pub(crate) async fn ListDeviceConnections(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    Endpoint: Option<Extension<DeviceEndpointConfig>>,
+) -> Api<DeviceConnections> {
+    let Devices = Service.Host.Devices(&Caller).await?;
+    Ok(Json(DeviceConnections {
+        HostId: Service.Host.HostId.clone(),
+        Bind: Endpoint.map(|Extension(Config)| Config.Bind),
+        Items: Service.DeviceLinks.Owned(Devices).await,
+    }))
+}
 
 pub(crate) async fn ListDevices(
     Extension(Caller): Extension<ArmillaryServerCore::Caller>,
@@ -167,6 +216,7 @@ pub(crate) async fn OpenFolder(
     ))
 }
 pub(crate) async fn ReplyDeviceCall(
+    Channel: Option<Extension<DeviceChannel>>,
     Extension(Caller): Extension<ArmillaryServerCore::Caller>,
     State(Service): State<Arc<Service>>,
     RoutePath((Device, Call)): RoutePath<(String, String)>,
@@ -175,27 +225,46 @@ pub(crate) async fn ReplyDeviceCall(
     let Reply: DeviceReply = Parse(Body, "DeviceReply")?;
     Service
         .Workspace
-        .ReplyDeviceCall(&Caller, &Device, &Call, Reply)
+        .ReplyDeviceCallFrom(
+            &Caller,
+            &Device,
+            &Call,
+            Reply,
+            Channel.map_or(DeviceChannel::Ordinary, |Value| Value.0),
+        )
         .await?;
     Ok(Json(json!({})))
 }
 /// The calls of a device, for as long as it renews its lease and its
 /// credential stays valid. `Host` names the machine that opens the stream.
 pub(crate) async fn DeviceCalls(
+    Channel: Option<Extension<DeviceChannel>>,
     Extension(Caller): Extension<ArmillaryServerCore::Caller>,
     Extension(Identity): Extension<AuthIdentity>,
     State(Service): State<Arc<Service>>,
     RoutePath(Device): RoutePath<String>,
     Query(Filter): Query<BTreeMap<String, String>>,
+    Evidence: Option<Extension<crate::DeviceEndpoint::Evidence>>,
 ) -> std::result::Result<impl IntoResponse, ApiError> {
     let Calls = Service
         .Workspace
-        .DeviceCalls(&Caller, &Device, Filter.get("Host").map(String::as_str))
+        .DeviceCallsFrom(
+            &Caller,
+            &Device,
+            Filter.get("Host").map(String::as_str),
+            Channel.map_or(DeviceChannel::Ordinary, |Value| Value.0),
+        )
         .await?;
     if Filter.get("Recall").is_some_and(|Value| Value == "true") {
         Calls.Recall().await?;
     }
     let Subscription = Subscription {
+        _Link: match Evidence {
+            Some(Extension(Item)) => {
+                Some(Service.DeviceLinks.Track(Item.Link(Device.clone())).await)
+            }
+            None => None,
+        },
         Revocations: Service.RevocationWatch(),
         Service,
         Identity,
@@ -215,6 +284,7 @@ pub(crate) async fn DeviceCalls(
 // Poll only when HTTP can deliver the next event. No detached sender can
 // outlive a blocked stream or queue calls past a credential change.
 struct Subscription {
+    _Link: Option<Arc<DeviceLink>>,
     Service: Arc<Service>,
     Identity: AuthIdentity,
     Caller: ArmillaryServerCore::Caller,
@@ -287,6 +357,13 @@ pub(crate) async fn OperateShell(
     ))
 }
 
+pub(crate) async fn ListSandboxes(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+) -> Api<ArmillaryProtocol::SandboxList> {
+    Ok(Json(Service.Host.Sandboxes(&Caller).await?))
+}
+
 #[derive(Clone)]
 pub(crate) struct PairingRate {
     Limit: u64,
@@ -346,6 +423,14 @@ pub(crate) async fn AuthenticateMember(
         .Identity
         .AuthenticateDevice(DeviceBearer(Request.headers())?, Id)
         .await?;
+    if let Some(Boot) = Request.extensions().get::<Boot>()
+        && (Boot.Identity().DeviceId != *Id
+            || Boot.Identity().PrincipalId != Caller.Owner()
+            || !matches!(&Caller,ArmillaryServerCore::Caller::Principal{KeyId:Some(Key),..} if *Key==Boot.Identity().KeyId))
+    {
+        return Err(ArmillaryServerPorts::Sandboxes::Unconfirmed().into());
+    }
+    Request.extensions_mut().insert(DeviceChannel::Dedicated);
     Request.extensions_mut().insert(Caller);
     Request.extensions_mut().insert(Identity);
     Ok(Next.run(Request).await)
@@ -354,6 +439,7 @@ pub(crate) async fn AuthenticateMember(
 pub(crate) async fn RedeemPairing(
     State(Service): State<Arc<Service>>,
     Extension(Rate): Extension<PairingRate>,
+    Boot: Option<Extension<Boot>>,
     Headers: HeaderMap,
     Body: std::result::Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>,
 ) -> Api<DeviceJoined> {
@@ -364,7 +450,10 @@ pub(crate) async fn RedeemPairing(
     let Join: DeviceJoin = serde_json::from_slice(&Bytes).map_err(|_| Invalid())?;
     let Document: Value = serde_json::from_slice(&Bytes).map_err(|_| Invalid())?;
     ValidateDocument("DeviceJoin", &Document).map_err(|_| Invalid())?;
-    let Answer = Service.Workspace.RedeemDevicePairing(Bearer, &Join).await?;
+    let Answer = Service
+        .Workspace
+        .RedeemPairingFor(Bearer, &Join, Boot.as_ref().map(|V| &V.0))
+        .await?;
     if Join.Rejoin.is_some() {
         Service.AnnounceRevocation();
     }

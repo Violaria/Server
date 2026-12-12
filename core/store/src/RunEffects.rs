@@ -78,6 +78,14 @@ pub(crate) async fn SessionAuthority(
 ) -> Result<ArmillaryServerPorts::Principals::Caller> {
     use ArmillaryServerPorts::Principals::Resource;
     let Caller = CurrentCaller(Tx, Record).await?;
+    if let Some(Binding) = SandboxSessions::ForDispatch(Tx, Record.get("SessionId")).await?
+        && (Binding.PrincipalId != Caller.Owner() || !Caller.HasScope(&Scope::SandboxesUse))
+    {
+        return Err(Fault::New(
+            "Sandbox.NotGranted",
+            "Dispatch requires the original sandbox",
+        ));
+    }
     if matches!(Caller, ArmillaryServerPorts::Principals::Caller::LocalOwner) {
         return Ok(Caller);
     }
@@ -97,7 +105,7 @@ pub(crate) async fn RunCaller(
     Tx: &mut Transaction<'_, Sqlite>,
     Run: &str,
 ) -> Result<ArmillaryServerPorts::Principals::Caller> {
-    let Row = sqlx::query("SELECT r.Authority,r.AdmittedAccess,s.PrincipalId AS Owner,s.WorkspaceId,json_extract(r.Snapshot,'$.Recipe.Id') AS Recipe FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=?")
+    let Row = sqlx::query("SELECT r.SessionId,r.Authority,r.AdmittedAccess,s.PrincipalId AS Owner,s.WorkspaceId,json_extract(r.Snapshot,'$.Recipe.Id') AS Recipe FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=?")
         .bind(Run).fetch_one(&mut **Tx).await.map_err(Database)?;
     SessionAuthority(Tx, &Row).await
 }
@@ -106,7 +114,7 @@ pub(crate) async fn AgentCaller(
     Tx: &mut Transaction<'_, Sqlite>,
     Execution: &str,
 ) -> Result<ArmillaryServerPorts::Principals::Caller> {
-    let Row = sqlx::query("SELECT e.Authority,e.AdmittedAccess,s.PrincipalId AS Owner,s.WorkspaceId,json_extract(a.Snapshot,'$.Recipe.Id') AS Recipe FROM AgentExecutions e JOIN Agents a ON a.Id=e.AgentId JOIN Sessions s ON s.Id=e.SessionId WHERE e.Id=?")
+    let Row = sqlx::query("SELECT e.SessionId,e.Authority,e.AdmittedAccess,s.PrincipalId AS Owner,s.WorkspaceId,json_extract(a.Snapshot,'$.Recipe.Id') AS Recipe FROM AgentExecutions e JOIN Agents a ON a.Id=e.AgentId JOIN Sessions s ON s.Id=e.SessionId WHERE e.Id=?")
         .bind(Execution).fetch_one(&mut **Tx).await.map_err(Database)?;
     SessionAuthority(Tx, &Row).await
 }

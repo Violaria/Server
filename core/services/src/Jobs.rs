@@ -127,6 +127,7 @@ pub(super) fn WorkflowExecutor(
 }
 
 pub struct JobManager {
+    Identity: Option<Arc<IdentityService>>,
     Store: Store,
     Config: JobConfig,
     Registry: BTreeMap<String, Registered>,
@@ -259,6 +260,14 @@ impl JobManager {
         Config: JobConfig,
         Executors: Vec<Arc<dyn JobExecutor>>,
     ) -> Result<Arc<Self>> {
+        Self::WithIdentity(Store, Config, Executors, None)
+    }
+    fn WithIdentity(
+        Store: Store,
+        Config: JobConfig,
+        Executors: Vec<Arc<dyn JobExecutor>>,
+        Identity: Option<Arc<IdentityService>>,
+    ) -> Result<Arc<Self>> {
         let Limits = Config.Validate()?;
         let mut Registry = BTreeMap::new();
         let mut DirectWorkflow = None;
@@ -311,6 +320,7 @@ impl JobManager {
         }
         Ok(Arc::new(Self {
             Store,
+            Identity,
             Admission: Admission::New(Limits),
             Permits: Mutex::new(BTreeMap::new()),
             Config,
@@ -346,12 +356,32 @@ impl JobManager {
             .map_err(|Error| Fault::New("Job.Input", Error.to_string()))?;
         Ok(Entry)
     }
+    async fn CheckSandboxJob(&self, Context: &SessionContext, Entry: &Registered) -> Result<()> {
+        let Some(Identity) = self.Identity.as_ref() else {
+            return if self.Store.SandboxBound(&Context.SessionId).await? {
+                Err(ArmillaryServerPorts::Sandboxes::Unconfirmed())
+            } else {
+                Ok(())
+            };
+        };
+        if Identity
+            .CheckSandboxSnapshot(&Context.SessionId, &Context.Snapshot)
+            .await?
+        {
+            if Entry.Executor.SpecificationFor(&Context.Snapshot).is_none() {
+                return Err(ArmillaryServerPorts::Sandboxes::Unconfirmed());
+            }
+            self.Store.RunDispatchCaller(&Context.RunId).await?;
+        }
+        Ok(())
+    }
     pub async fn Prepare(
         &self,
         Context: &SessionContext,
         Request: &JobSubmitRequest,
     ) -> Result<ToolPreview> {
         let Entry = self.Registered(&Request.Kind, &Request.Input)?;
+        self.CheckSandboxJob(Context, Entry).await?;
         let Plan = Entry.Executor.Prepare(Context, &Request.Input).await?;
         let Spec = Entry.Executor.Specification();
         if Plan.Kind != Request.Kind
@@ -402,6 +432,7 @@ impl JobManager {
         };
         ArmillaryServerPorts::ValidatePreview(Preview)?;
         let Entry = self.Registered(&Request.Kind, &Request.Input)?;
+        self.CheckSandboxJob(Context, Entry).await?;
         if Prepared.Job.Kind != Request.Kind
             || Prepared.Job.Input != Request.Input
             || Prepared.Job.ExecutorDigest != Entry.Executor.Specification().ImplementationDigest
@@ -815,6 +846,7 @@ impl JobManager {
         } else if !self.AwaitAdmission(Context, Job, Entry, Class).await? {
             return Ok(());
         }
+        self.CheckSandboxJob(Context, Entry).await?;
         let Output = Arc::new(Recorder {
             Store: self.Store.clone(),
             Session: Context.SessionId.clone(),
@@ -1177,16 +1209,18 @@ impl JobManager {
     /// The devices of a Session's principal, as a model reads them: what
     /// each has and which programs it may run.
     async fn DeviceList(&self, Context: &SessionContext) -> Result<Value> {
-        let Principal = self
-            .Store
-            .SessionPrincipal(&Context.SessionId)
-            .await?
-            .unwrap_or_else(|| {
-                ArmillaryServerPorts::Principals::Caller::LocalOwner
-                    .Owner()
-                    .into()
-            });
-        let Devices = self.Store.Devices(&Principal).await?;
+        let Managed = match &self.Identity {
+            Some(Identity) => {
+                Identity
+                    .CheckSandboxSnapshot(&Context.SessionId, &Context.Snapshot)
+                    .await?
+            }
+            None if self.Store.SandboxBound(&Context.SessionId).await? => {
+                return Err(ArmillaryServerPorts::Sandboxes::Unconfirmed());
+            }
+            None => false,
+        };
+        let Devices = self.Store.SessionDevices(&Context.SessionId).await?;
         let Grants = crate::DeviceGrants::DeviceGrants::Of(&Context.Snapshot.Recipe);
         let Listed: Vec<Value> = Devices
             .iter()
@@ -1198,7 +1232,7 @@ impl JobManager {
                     ArmillaryProtocol::DeviceAbility::Shell,
                 ]
                 .into_iter()
-                .filter(|Ability| Grants.Allows(&Device.Id, Ability))
+                .filter(|Ability| (!Managed || *Ability != ArmillaryProtocol::DeviceAbility::Transfer) && Grants.Allows(&Device.Id, Ability))
                 .map(|Ability| format!("{Ability:?}"))
                 .collect();
                 let Capabilities = Device.Capabilities.as_ref();
@@ -1562,7 +1596,12 @@ pub(crate) async fn Assemble(
             if Config.WorkflowDescription.is_some() {
                 Executors.push(Arc::new(Workflows::WorkflowJob(Workflows.clone())));
             }
-            JobManager::New(Store.clone(), Config, Executors)
+            JobManager::WithIdentity(
+                Store.clone(),
+                Config,
+                Executors,
+                Some(Devices.Identity.clone()),
+            )
         })
         .transpose()
 }

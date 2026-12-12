@@ -37,6 +37,23 @@ use tokio_rustls::{
 use tower::ServiceExt;
 use zeroize::Zeroizing;
 
+#[derive(Clone)]
+pub(crate) struct Evidence {
+    Carrier: ArmillaryProtocol::DeviceCarrier,
+    Group: String,
+}
+impl Evidence {
+    pub(crate) fn Link(self, DeviceId: String) -> ArmillaryProtocol::DeviceLink {
+        ArmillaryProtocol::DeviceLink {
+            DeviceId,
+            Carrier: self.Carrier,
+            KeyExchange: self.Group,
+            TlsVersion: "1.3".into(),
+            ProofSent: true,
+        }
+    }
+}
+
 fn Invalid() -> Fault {
     Fault::New(
         "Device.InvalidEndpoint",
@@ -120,6 +137,7 @@ impl Transport {
         self: &Arc<Self>,
         Stream: tokio_rustls::server::TlsStream<I>,
         Routes: Router,
+        Carrier: ArmillaryProtocol::DeviceCarrier,
         Deadline: tokio::time::Instant,
         Timeout: Duration,
     ) -> Result<()>
@@ -140,6 +158,16 @@ impl Transport {
         {
             return Err(Invalid());
         }
+        // Only this transport can populate the extension. The first request
+        // is consumed here and only subsequent requests reach the router.
+        let Observed = Evidence {
+            Carrier,
+            Group: Tls
+                .negotiated_key_exchange_group()
+                .and_then(|G| G.name().as_str())
+                .ok_or_else(Invalid)?
+                .to_owned(),
+        };
         let Binding: Binding = Zeroizing::new(
             Tls.export_keying_material(
                 [0; LimitDeviceBindingBytes as usize],
@@ -153,6 +181,7 @@ impl Transport {
         let First = Mutex::new(Some((Binding, Ready)));
         let Endpoint = self.clone();
         let Handler = service_fn(move |mut Request: Request<Incoming>| {
+            Request.extensions_mut().insert(Observed.clone());
             Request.extensions_mut().insert(Upgrades.clone());
             let Endpoint = Endpoint.clone();
             let Routes = Routes.clone();
@@ -270,6 +299,13 @@ pub struct Endpoint {
     Routes: Router,
 }
 impl Endpoint {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn ForGuest(mut self, Boot: ArmillaryServerPorts::Sandboxes::Boot) -> Self {
+        self.Outer = None;
+        self.Routes = self.Routes.layer(axum::Extension(Boot));
+        self
+    }
+
     pub fn New(
         Service: &Arc<crate::Service>,
         Config: &ArmillaryProtocol::DeviceEndpointConfig,
@@ -318,7 +354,13 @@ impl Endpoint {
         )
         .await?;
         self.Transport
-            .Run(Stream, self.Routes.clone(), Deadline, Timeout)
+            .Run(
+                Stream,
+                self.Routes.clone(),
+                ArmillaryProtocol::DeviceCarrier::Tcp,
+                Deadline,
+                Timeout,
+            )
             .await
     }
 }

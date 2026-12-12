@@ -64,7 +64,7 @@ pub(crate) async fn RulesTransaction(
     Transaction: &mut Transaction<'_, Sqlite>,
     Session: &str,
 ) -> Result<Vec<PermissionRuleView>> {
-    sqlx::query("SELECT r.* FROM PermissionRules r JOIN Sessions s ON s.WorkspaceId=r.WorkspaceId WHERE s.Id=?1 AND (r.SessionId IS NULL OR r.SessionId=?1) ORDER BY r.rowid")
+    sqlx::query("SELECT r.* FROM PermissionRules r JOIN Sessions s ON s.WorkspaceId=r.WorkspaceId WHERE s.Id=?1 AND (r.SessionId=?1 OR (r.SessionId IS NULL AND NOT EXISTS (SELECT 1 FROM SandboxSessions WHERE SessionId=?1))) ORDER BY r.rowid")
         .bind(Session)
         .fetch_all(&mut **Transaction)
         .await
@@ -142,6 +142,16 @@ pub(crate) async fn GrantTransaction(
         .await
         .map_err(Database)?;
     let Only = (Grant.Scope == "Session").then_some(Session);
+    if Only.is_none()
+        && crate::SandboxSessions::Current(Transaction, Session)
+            .await?
+            .is_some()
+    {
+        return Err(Fault::New(
+            "PermissionRule.Unavailable",
+            "Sandbox approvals are limited to their session",
+        ));
+    }
     let Rules = Suggestion.ok_or_else(|| {
         Fault::New(
             "PermissionRule.Unavailable",

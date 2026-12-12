@@ -97,6 +97,13 @@ impl ServerCore {
         let Original = self.Store.RunRequest(Session, Run).await?;
         let Snapshot = self.Store.RunSnapshot(Run).await?;
         self.Configuration.ValidateSnapshot(&Snapshot)?;
+        if self
+            .Identity
+            .CheckSandboxSnapshot(Session, &Snapshot)
+            .await?
+        {
+            self.Store.RunDispatchCaller(Run).await?;
+        }
         let Claimed = self.Store.RecoverRemoteRun(Session, Run).await?;
         self.SpawnRun(Session, &Claimed, Original, Snapshot, &View)
             .await;

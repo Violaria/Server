@@ -48,6 +48,13 @@ pub struct HostConfig {
     /// The most shells one Session runs at once.
     #[serde(default = "HostConfig::DefaultShellsPerSession")]
     pub ShellsPerSession: u32,
+    /// Optional observation pins, independent of managed instances.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::Sandboxes::ReadInventory"
+    )]
+    pub SandboxInventory: Option<SandboxInventory>,
 }
 impl HostConfig {
     fn DefaultDisplayName() -> String {
@@ -88,6 +95,9 @@ impl HostConfig {
         serde_json::from_slice(&Bytes).map_err(|Error| Fault::New("Config.Host", Error.to_string()))
     }
     pub fn Validate(&self) -> Result<()> {
+        if let Some(Inventory) = &self.SandboxInventory {
+            crate::Sandboxes::ValidateInventory(Inventory)?;
+        }
         let Name = &self.DisplayName;
         if Name.is_empty()
             || Name.trim() != Name

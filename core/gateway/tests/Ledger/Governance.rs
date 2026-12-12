@@ -55,6 +55,7 @@ async fn RetrievalLeaseExpiryAndArchiveRevocationFenceTheDriverBoundary() {
             Kind: Doc.Version.Provenance.Kind.clone(),
             Actor: Doc.Version.Actor.clone(),
             Vector: None,
+            Terms: None,
         })
         .collect();
     Store

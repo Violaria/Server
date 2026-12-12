@@ -24,9 +24,22 @@ pub(crate) fn Grant<'a>(
 impl ApprovalService {
     /// The rules of the Workspaces the caller may reach.
     pub async fn PermissionRules(&self, Caller: &Caller) -> Result<PermissionRuleList> {
-        let mut Items = self.Store.PermissionRules().await?;
+        let mut Items = Vec::new();
         let Places = self.Identity.Places().await?;
-        Items.retain(|View| Places.Allows(Caller, &View.WorkspaceId));
+        for View in self.Store.PermissionRules().await? {
+            if Places.Allows(Caller, &View.WorkspaceId) {
+                Items.push(View);
+            } else if Places.Managed(&View.WorkspaceId)
+                && let Some(Id) = &View.SessionId
+                && self
+                    .Identity
+                    .Reach(Caller, Id)
+                    .await
+                    .is_ok_and(|S| S.WorkspaceId == View.WorkspaceId)
+            {
+                Items.push(View);
+            }
+        }
         Ok(PermissionRuleList { Items })
     }
     pub async fn AddPermissionRule(

@@ -69,7 +69,7 @@ impl Store {
                 (SELECT m.Family FROM RecipeMembers m WHERE m.Id=json_extract(s.Snapshot,'$.Recipe.Id')) AS Family,
                 EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=s.Id AND r.State IN ('Queued','Running','AwaitingPermission')) AS Active
              FROM Sessions s JOIN Sessions o ON o.Id=?1
-             WHERE s.Id!=?1 AND s.PrincipalId IS o.PrincipalId AND s.State IN ('Active','Paused','Pausing') AND s.Archived=0
+             WHERE s.Id!=?1 AND NOT EXISTS(SELECT 1 FROM SandboxSessions WHERE SessionId IN (s.Id,o.Id)) AND s.PrincipalId IS o.PrincipalId AND s.State IN ('Active','Paused','Pausing') AND s.Archived=0
              ORDER BY s.CreatedAt,s.Id",
         )
         .bind(Sender)
@@ -106,7 +106,7 @@ impl Store {
         let Row = sqlx::query(
             "SELECT s.State,s.MessageMode,s.PrincipalId,o.Name AS SenderName
              FROM Sessions s JOIN Sessions o ON o.Id=?2
-             WHERE s.Id=?1 AND s.Id!=?2 AND s.PrincipalId IS o.PrincipalId",
+             WHERE s.Id=?1 AND s.Id!=?2 AND NOT EXISTS(SELECT 1 FROM SandboxSessions WHERE SessionId IN (s.Id,o.Id)) AND s.PrincipalId IS o.PrincipalId",
         )
         .bind(Recipient)
         .bind(Sender)

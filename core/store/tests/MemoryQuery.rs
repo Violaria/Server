@@ -60,6 +60,7 @@ async fn Fixture() -> (
                 Actor: Doc.Version.Actor.clone(),
                 Kind: Doc.Version.Provenance.Kind.clone(),
                 Vector: None,
+                Terms: None,
             })
             .collect();
         Store

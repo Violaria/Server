@@ -48,6 +48,10 @@ mod Configs;
 mod ConfigurationRemoval;
 mod DevicePairings;
 mod Devices;
+mod SandboxOperations;
+mod SandboxSessions;
+pub use SandboxSessions::SandboxBinding;
+mod Sandboxes;
 pub use DevicePairings::DevicePairingGrant;
 mod Transfers;
 pub use Devices::{DeviceCredential, DeviceStanding};
@@ -292,6 +296,18 @@ const Migrations: &[(i64, SchemaStep)] = &[
         54,
         SchemaStep::Script(include_str!("../schema/54-DevicePairings.sql")),
     ),
+    (
+        55,
+        SchemaStep::Script(include_str!("../schema/55-Sandboxes.sql")),
+    ),
+    (
+        56,
+        SchemaStep::Script(include_str!("../schema/56-SandboxDecisions.sql")),
+    ),
+    (
+        57,
+        SchemaStep::Script(include_str!("../schema/57-SandboxSessions.sql")),
+    ),
 ];
 /// The oldest schema a backup may hold.
 pub(crate) const OldestSchema: u64 = Baseline as u64;
@@ -378,6 +394,39 @@ async fn Migrate(Pool: &SqlitePool) -> Result<()> {
             Transaction.rollback().await.map_err(Fail)?;
             continue;
         }
+        // The pre-integration sandbox branch also used version 54.
+        // Refuse it before changing either the schema or the version.
+        if Step == 55 {
+            let Compatible: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='DevicePairings')
+                 AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='Sandboxes')",
+            )
+            .fetch_one(&mut *Transaction)
+            .await
+            .map_err(Fail)?;
+            if !Compatible {
+                return Err(Incompatible(
+                    "Expected the device pairing migration",
+                    Version,
+                ));
+            }
+        }
+        if Step == 56 {
+            let Tables: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
+                 ('DevicePairings','DevicePairingOrigins','Sandboxes','SandboxGrants','SandboxOperations','SandboxLeases','SandboxAudit')",
+            ).fetch_one(&mut *Transaction).await.map_err(Fail)?;
+            if Tables != 7 {
+                return Err(Incompatible("Expected the sandbox ledger", Version));
+            }
+        }
+        if Step == 57 {
+            let Valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='SandboxDecisions') AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='SandboxSessions')")
+                .fetch_one(&mut *Transaction).await.map_err(Fail)?;
+            if !Valid {
+                return Err(Incompatible("Expected sandbox decisions", Version));
+            }
+        }
         match Change {
             SchemaStep::Script(Script) => {
                 sqlx::raw_sql(Script)
@@ -420,6 +469,18 @@ async fn Migrate(Pool: &SqlitePool) -> Result<()> {
             .await
             .map_err(Fail)?;
         Transaction.commit().await.map_err(Fail)?;
+    }
+    // An independent migration can have the same user_version. Never treat
+    // an unrelated database as a current, empty sandbox ledger.
+    let Tables: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
+         ('DevicePairings','DevicePairingOrigins','Sandboxes','SandboxGrants','SandboxOperations','SandboxLeases','SandboxAudit','SandboxDecisions','SandboxSessions')",
+    )
+    .fetch_one(Pool)
+    .await
+    .map_err(Database)?;
+    if Tables != 9 {
+        return Err(Incompatible("The sandbox ledger is incomplete", Observed));
     }
     Ok(())
 }

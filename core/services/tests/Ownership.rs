@@ -26,6 +26,7 @@ fn Config(Root: &std::path::Path) -> HostConfig {
         DeviceLeaseDays: 90,
         TransferQuotaBytes: 20 << 30,
         ShellsPerSession: 8,
+        SandboxInventory: None,
     }
 }
 async fn Seed(Host: &Host) {

@@ -415,7 +415,15 @@ impl<S: NoteSource> CapabilityDriver for NoteDriver<S> {
     }
     fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
         self.Validate(Resolved)?;
-        Retrieval(Input, &Resolved.Binding.Parameters)?;
+        // A read names a file and is checked when it runs; a search may also
+        // ask for the query verbatim.
+        if Input.get("Read").is_none() {
+            let mut Asked = Input.clone();
+            if let Some(Asked) = Asked.as_object_mut() {
+                Asked.remove("Exact");
+            }
+            Retrieval(&Asked, &Resolved.Binding.Parameters)?;
+        }
         Ok(ArmillaryServerPorts::StableJson::Digest(&json!({
             "Endpoint":Resolved.Instance.Endpoint,
             "Parameters":Resolved.Binding.Parameters,

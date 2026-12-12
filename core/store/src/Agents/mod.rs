@@ -106,6 +106,9 @@ async fn SessionTransaction(
             "Session does not permit this Agent operation",
         ));
     }
+    if Active {
+        crate::SandboxSessions::Current(Transaction, Session).await?;
+    }
     Decode(Row.get("Snapshot"))
 }
 async fn AgentTransaction(
@@ -282,6 +285,16 @@ impl Store {
         .await
         .map_err(Database)?;
         SessionTransaction(&mut Transaction, Session, !Parked).await?;
+        if sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM SandboxSessions WHERE SessionId=?)",
+        )
+        .bind(Session)
+        .fetch_one(&mut **Transaction)
+        .await
+        .map_err(Database)?
+        {
+            crate::RunEffects::AgentCaller(&mut Transaction, Execution).await?;
+        }
         let mut View = ExecutionTransaction(&mut Transaction, Session, Agent, Execution).await?;
         Controls::OriginLive(&mut Transaction, Session, &View.Origin).await?;
         let Stopped: bool =

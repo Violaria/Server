@@ -27,6 +27,8 @@ use tokio_util::sync::CancellationToken;
 
 pub mod DeviceEndpoint;
 mod PasswordAuthentication;
+#[cfg(target_os = "linux")]
+pub mod SandboxGuest;
 mod ServerConfiguration;
 mod Session;
 pub use PasswordAuthentication::{
@@ -43,10 +45,13 @@ use Session::{
 pub struct Service {
     pub Config: Config,
     pub Host: Arc<ArmillaryServerCore::Host>,
+    #[cfg(target_os = "linux")]
+    GuestPorts: std::sync::OnceLock<SandboxGuest::Ports>,
     BrowserSessions: BrowserSessions,
     /// The account file read at each password login.
     LoginFile: PathBuf,
     LoginThrottle: LoginThrottle,
+    DeviceLinks: Http::LiveLinks,
     /// Advanced whenever a key is revoked or a principal's status or access
     /// changes; open event streams then check their caller again.
     Revocations: tokio::sync::watch::Sender<u64>,
@@ -97,8 +102,11 @@ impl Service {
             LoginFile: LoginFile(&Config),
             Config,
             Host,
+            #[cfg(target_os = "linux")]
+            GuestPorts: std::sync::OnceLock::new(),
             BrowserSessions,
             LoginThrottle: LoginThrottle::default(),
+            DeviceLinks: Http::LiveLinks::default(),
             Revocations: tokio::sync::watch::Sender::new(0),
             Shutdown: CancellationToken::new(),
         }))

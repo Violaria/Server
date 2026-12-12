@@ -306,3 +306,90 @@ async fn PairingNeedsAReadyEndpointAndNeverAuthenticatesAsManagement() {
 #[cfg(unix)]
 #[path = "DeviceTls.rs"]
 mod DeviceTls;
+
+#[tokio::test]
+async fn SandboxInventoryRequiresAnOperatorAndNeverBecomesAnOwnedDevice() {
+    let Directory = tempfile::tempdir().unwrap();
+    let Data = Directory.path().join("data");
+    let Store = ArmillaryStore::Store::Open(&Data).await.unwrap();
+    let Join = serde_json::from_value(json!({"Name":"Prism","Platform":"Linux"})).unwrap();
+    let Guest = Store.JoinDevice("guest", &Join, None, 90).await.unwrap();
+    Store
+        .OpenFolder("folder-test", &Guest, "/private")
+        .await
+        .unwrap();
+    drop(Store);
+    let Config:Config=serde_json::from_value(json!({
+        "Bind":"127.0.0.1:0","AllowLan":false,"DataDir":Data,"BrowserKeyFile":Directory.path().join("browser.key"),
+        "SandboxInventory":{"Items":[{"Id":"vm","Name":"Sandbox","PrincipalId":"guest","DeviceId":Guest,
+            "FolderId":"folder-test","Grants":[{"PrincipalId":"owner","Abilities":["Observe"]}]}]}
+    })).unwrap();
+    let Service = Service::New(Config).await.unwrap();
+    let Token = OwnerKey(&Service).await;
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Url = format!("http://{}", Listener.local_addr().unwrap());
+    let Router = Service.Router().unwrap();
+    let Server = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
+    let Client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let Get = |Name: &str| {
+        Client
+            .get(format!("{Url}/Api/V3/{Name}"))
+            .header("Armillary-Protocol", "3.0")
+            .bearer_auth(&Token)
+    };
+    let Meta: ProtocolMeta = Get("Meta")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(Meta.Features.iter().any(|Name| Name == "SandboxInventory"));
+    let List: Value = Get("Sandboxes")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        List,
+        json!({"Items":[{"Id":"vm","Name":"Sandbox","PrincipalId":"guest","Connection":"Offline"}]})
+    );
+    let Devices: DeviceList = Get("Devices")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(Devices.Items.is_empty());
+    Service.Stop().await;
+    Server.abort();
+}
+
+#[tokio::test]
+async fn DeviceAndOrdinarySessionKeysCannotObserveSandboxes() {
+    let Fixture = Fixture::New(false).await;
+    let Operator = Operator(&Fixture).await;
+    let (_, Key) = Join(&Fixture, &Operator, "Guest", None).await;
+    for Secret in [&Operator, &Key] {
+        let Response = Fixture
+            .With(Secret, Method::GET, "/Api/V3/Sandboxes")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(Response.status(), StatusCode::FORBIDDEN);
+    }
+    Fixture.Stop().await;
+}

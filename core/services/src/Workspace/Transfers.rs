@@ -152,6 +152,21 @@ impl Transfer {
                     () = Cancel.cancelled() => return Err("Run.Cancelled"),
                 }
             }
+            let Ok(Some(Record)) = self.Store.Transfer(Transfer).await else {
+                return Err("Transfer.NotFound");
+            };
+            if self
+                .Store
+                .RequireOrdinaryTransfer(
+                    &Record.SessionId,
+                    &Record.SourceDevice,
+                    &Record.TargetDevice,
+                )
+                .await
+                .is_err()
+            {
+                return Err("Sandbox.NotGranted");
+            }
             match self.Devices.Run(Cancel, Device, Request.clone()).await {
                 Outcome::Reply(Reply) => return Ok(Reply),
                 Outcome::Cancelled => return Err("Run.Cancelled"),
@@ -247,8 +262,10 @@ impl JobExecutor for Transfer {
             .map_err(|_| Fault::New("Execution.Input", "Invalid transfer input"))?;
         let Request: TransferInput =
             serde_json::from_value(Input.clone()).map_err(|_| Identity())?;
-        let Principal = self.Principal(&Context.SessionId).await?;
-        let Devices = self.Store.Devices(&Principal).await?;
+        if self.Store.SandboxBound(&Context.SessionId).await? {
+            return Err(ArmillaryServerPorts::Sandboxes::Unconfirmed());
+        }
+        let Devices = self.Store.SessionDevices(&Context.SessionId).await?;
         let Source = Pick(&Devices, &Request.From)?;
         let Target = Pick(&Devices, &Request.To)?;
         let Grants = crate::DeviceGrants::DeviceGrants::Of(&Context.Snapshot.Recipe);
@@ -350,6 +367,9 @@ impl JobExecutor for Transfer {
 
     async fn Stop(&self, Context: &JobContext) -> Result<()> {
         let Data = Self::Details(Context)?;
+        self.Store
+            .RequireOrdinaryTransfer(&Context.SessionId, &Data.From.Device.Id, &Data.To.Device.Id)
+            .await?;
         for (Device, Role) in [(&Data.From.Device, "Send"), (&Data.To.Device, "Receive")] {
             self.Devices.Tell(
                 &Device.Id,
@@ -383,6 +403,13 @@ impl JobExecutor for Transfer {
                 .await?;
             return Ok(Failure("Run.Cancelled", "The transfer was cancelled"));
         }
+        self.Store
+            .RequireOrdinaryTransfer(
+                &Context.Session.SessionId,
+                &Data.From.Device.Id,
+                &Data.To.Device.Id,
+            )
+            .await?;
         let Principal = self.Principal(&Context.Session.SessionId).await?;
         // Every transfer tries a direct connection first: a ticket names it to
         // the source, and the key, which only the two devices learn, proves the
@@ -576,6 +603,13 @@ impl WorkspaceService {
     ) -> Result<TransferRecord> {
         self.Identity.OwnDevice(Caller, Device).await?;
         let Transfer = self.OwnTransfer(Caller, Id).await?;
+        self.Store
+            .RequireOrdinaryTransfer(
+                &Transfer.SessionId,
+                &Transfer.SourceDevice,
+                &Transfer.TargetDevice,
+            )
+            .await?;
         let Peer = if Transfer.SourceDevice == Device {
             &Transfer.TargetDevice
         } else if Transfer.TargetDevice == Device {

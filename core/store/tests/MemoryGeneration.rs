@@ -39,6 +39,7 @@ async fn Prepare(Store: &Store, Lease: &GenerationLease, Now: u64) -> Vec<IndexR
             Kind: Doc.Version.Provenance.Kind.clone(),
             Actor: Doc.Version.Actor.clone(),
             Vector: None,
+            Terms: None,
         })
         .collect();
     Store

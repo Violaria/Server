@@ -1,0 +1,24 @@
+[package]
+name = "ArmillarySandboxManager"
+version.workspace = true
+edition.workspace = true
+license-file = "../LICENSE.md"
+
+[[bin]]
+name = "armillary-sandbox-manager"
+path = "src/main.rs"
+
+[dependencies]
+ArmillaryServerPorts.workspace = true
+ArmillaryProtocol.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

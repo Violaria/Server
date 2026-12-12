@@ -328,3 +328,110 @@ async fn ExpiredIssuerAndRevokedDeviceKeysCancelPendingGrants() {
     assert!(F.Redeem("host", &Pending.Secret, None).await.is_err());
     assert!(F.Issue(None).await.is_err());
 }
+
+#[tokio::test]
+async fn PairingSurvivesAnEmptySandboxRollbackAndUpgrade() {
+    let F = Fixture::New().await;
+    let Grant = F.Issue(None).await.unwrap();
+    F.Exec(include_str!("../schema/rollback/57-SandboxSessions.sql"))
+        .await;
+    F.Exec(include_str!("../schema/rollback/56-SandboxDecisions.sql"))
+        .await;
+    F.Exec(include_str!("../schema/rollback/55-Sandboxes.sql"))
+        .await;
+    let Reopened = Store::Open(F._Dir.path()).await.unwrap();
+    Reopened.Close().await;
+    let Device = F.Redeem("host", &Grant.Secret, None).await.unwrap();
+    assert_eq!(F.Store.Devices("alice").await.unwrap()[0].Id, Device);
+    assert!(F.Redeem("host", &Grant.Secret, None).await.is_err());
+}
+
+#[tokio::test]
+async fn OriginIsAtomicBoundToTheCurrentDeviceKeyAndRevokedWithIt() {
+    let F = Fixture::New().await;
+    let Grant = F.Issue(None).await.unwrap();
+    F.Exec("CREATE TRIGGER RejectOrigin BEFORE INSERT ON DevicePairingOrigins BEGIN SELECT RAISE(ABORT,'fixture'); END;").await;
+    assert!(F.Redeem("host", &Grant.Secret, None).await.is_err());
+    assert!(F.Store.Devices("alice").await.unwrap().is_empty());
+    F.Exec("DROP TRIGGER RejectOrigin;").await;
+    let Id = F.Redeem("host", &Grant.Secret, None).await.unwrap();
+    F.Store
+        .OpenFolder("folder-test", &Id, "/work")
+        .await
+        .unwrap();
+    let mut Target = SandboxIdentity {
+        ManagerId: "manager".into(),
+        InstanceId: "vm".into(),
+        Generation: 1,
+        PrincipalId: "alice".into(),
+        DeviceId: Id.clone(),
+        KeyId: F
+            .Store
+            .DeviceStanding(&Id)
+            .await
+            .unwrap()
+            .unwrap()
+            .KeyId
+            .unwrap(),
+        FolderId: "folder-test".into(),
+        TemplateDigest: "a".repeat(64),
+    };
+    assert!(
+        F.Store
+            .MatchesPairedGuest(&Target, "host", &Grant.KeyId)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !F.Store
+            .MatchesPairedGuest(&Target, "other", &Grant.KeyId)
+            .await
+            .unwrap()
+    );
+    let Next = F.Issue(Some(&Id)).await.unwrap();
+    F.Redeem("host", &Next.Secret, Some(&Id)).await.unwrap();
+    assert!(
+        !F.Store
+            .MatchesPairedGuest(&Target, "host", &Grant.KeyId)
+            .await
+            .unwrap()
+    );
+    Target.KeyId = F
+        .Store
+        .DeviceStanding(&Id)
+        .await
+        .unwrap()
+        .unwrap()
+        .KeyId
+        .unwrap();
+    assert!(
+        !F.Store
+            .MatchesPairedGuest(&Target, "host", &Grant.KeyId)
+            .await
+            .unwrap()
+    );
+    assert!(
+        F.Store
+            .MatchesPairedGuest(&Target, "host", &Next.KeyId)
+            .await
+            .unwrap()
+    );
+    F.Exec(include_str!("../schema/rollback/57-SandboxSessions.sql"))
+        .await;
+    F.Exec(include_str!("../schema/rollback/56-SandboxDecisions.sql"))
+        .await;
+    assert!(
+        sqlx::raw_sql(include_str!("../schema/rollback/55-Sandboxes.sql"))
+            .execute(&F.Sql)
+            .await
+            .is_err()
+    );
+    F.Store.RevokeDevice(&Id).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM DevicePairingOrigins")
+            .fetch_one(&F.Sql)
+            .await
+            .unwrap(),
+        0
+    );
+}

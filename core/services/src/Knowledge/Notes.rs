@@ -192,22 +192,16 @@ fn Rows(
                 .take(16)
                 .collect();
             // Code is also found by the words its identifiers join.
-            let Words = if Language.is_some() {
-                IdentifierWords(&Chunk.Text, 1024)
-            } else {
-                String::new()
-            };
-            let Text = if Words.is_empty() {
-                Chunk.Text
-            } else {
-                format!("{}\n{Words}", Chunk.Text)
-            };
+            let Terms = Language
+                .map(|_| IdentifierWords(&Chunk.Text, 1024))
+                .filter(|Words| !Words.is_empty());
             IndexRow {
                 Chunk: Chunk.Reference,
-                Text,
+                Text: Chunk.Text,
                 Actor: Document.Version.Actor.clone(),
                 Kind: Document.Version.Provenance.Kind.clone(),
                 Vector: None,
+                Terms,
             }
         })
         .collect())
@@ -357,11 +351,14 @@ impl MemoryService {
                     _=Shutdown.cancelled()=>return,
                     Result=Memory.UpkeepNotes()=>Result,
                 };
-                let Code = Result.err().map(|Error| Error.Code).unwrap_or_default();
-                if Code != Reported && !Code.is_empty() {
-                    eprintln!("Note index upkeep: {Code}");
+                let Failure = Result
+                    .err()
+                    .map(|Error| format!("{}: {}", Error.Code, Error.Message))
+                    .unwrap_or_default();
+                if Failure != Reported && !Failure.is_empty() {
+                    eprintln!("Note index upkeep: {Failure}");
                 }
-                Reported = Code;
+                Reported = Failure;
             }
         });
     }

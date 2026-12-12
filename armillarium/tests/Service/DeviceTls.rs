@@ -393,6 +393,26 @@ async fn IndependentListenerBindsEachHelloAndOnlyAllowsItsOwnMember() {
     .unwrap();
     let mut Stream = Http.send_request(Calls).await.unwrap();
     assert_eq!(Stream.status(), StatusCode::OK);
+    let Monitor = reqwest::Client::builder().no_proxy().build().unwrap();
+    let Connections = || {
+        Monitor
+            .get(format!("http://{Control}/Api/V3/DeviceConnections"))
+            .header(ProtocolHeader, CurrentProtocolVersion)
+            .bearer_auth(&Operator)
+            .send()
+    };
+    let Report = Connections()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(
+        Report["Items"],
+        json!([{"DeviceId":Joined.Device.Id,"Carrier":"Tcp","ProofSent":true,"TlsVersion":"1.3","KeyExchange":"X25519MLKEM768"}])
+    );
     Operations::OpenFolderAndAnswerShell(&mut Next, &mut Stream, &Joined, &Operator, Control).await;
     reqwest::Client::builder()
         .no_proxy()
@@ -416,6 +436,15 @@ async fn IndependentListenerBindsEachHelloAndOnlyAllowsItsOwnMember() {
     .await
     .unwrap()
     .unwrap();
+    let Report = Connections()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(Report["Items"], json!([]));
     let Denied = Next.send_request(Lease(Key)).await.unwrap();
     assert_eq!(Denied.status(), StatusCode::UNAUTHORIZED);
     to_bytes(Body::new(Denied.into_body()), 65536)
@@ -574,4 +603,87 @@ async fn WebSocketAcceptsOnlyAnUncredentialedCarrierAndNeverPlainHttp() {
         Some(Ok(Message::Binary(_)))
     ));
     TcpListener::bind(Address).await.unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn SandboxGuestReceivesOnlyItsApprovedPairingOnce() {
+    use Armillarium::SandboxGuest::{Guest, Pairing};
+    use ArmillaryServerPorts::{Digest, Sandboxes::DevicePorts};
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        net::UnixStream,
+    };
+    let Root = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(Root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let Dir = Root.path().join("device");
+    std::fs::create_dir(&Dir).unwrap();
+    std::fs::set_permissions(&Dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    SigningIdentity::Create(&Dir.join("host.keys")).unwrap();
+    Certificate(&Dir);
+    let Service = Service::New(Settings(Root.path(), Socket().await.local_addr().unwrap()))
+        .await
+        .unwrap();
+    let Secret = OwnerKey(&Service).await;
+    let Issuer = Service.Identity.Authenticate(&Secret).await.unwrap().0;
+    let Target = ArmillaryServerCore::ReserveGuest(
+        "manager".into(),
+        "vm".into(),
+        1,
+        "owner".into(),
+        "a".repeat(64),
+        "/work",
+    )
+    .unwrap();
+    let Entry:SandboxAssignment=serde_json::from_value(json!({"SandboxId":"example","Identity":Target,
+        "Template":{"Id":"base","Cpus":1,"MemoryMiB":512,"DiskGiB":1,"NetworkProfile":"Isolated","Digest":Target.TemplateDigest}})).unwrap();
+    let Hash = Digest(&serde_json::to_vec(&(&Entry, SandboxAction::Start)).unwrap());
+    for Valid in [false, true] {
+        let Intent:SandboxIntent=serde_json::from_value(json!({
+            "InstanceId":"vm","ApprovalId":"approved","ApprovalExpiresAtUnixMs":4102444800000_u64,
+            "Operation":{"Id":if Valid {"new"}else{"other"},"SandboxId":"example","ExpectedGeneration":1,
+            "Action":"Start","State":"Approved","ParametersDigest":Hash,"PrincipalId":"operator"}})).unwrap();
+        let (Sender, Receiver) = tokio::sync::oneshot::channel();
+        let Pairing = Pairing {
+            Issuer: Issuer.clone(),
+            Target: DevicePairingIssue {
+                Purpose: DevicePairingPurpose::New,
+                Rejoin: None,
+            },
+            Delivered: Sender,
+        };
+        let Guest =
+            Guest::Bind(Service.clone(), Root.path(), &Entry, &Intent, Some(Pairing)).unwrap();
+        assert!(Guest::Bind(Service.clone(), Root.path(), &Entry, &Intent, None).is_err());
+        let Ports = DevicePorts::Directory(Root.path(), &Entry, &Intent).unwrap();
+        let mut Pair = UnixStream::connect(Ports.join("pair")).await.unwrap();
+        let _Requests = UnixStream::connect(Ports.join("requests")).await.unwrap();
+        let _Calls = UnixStream::connect(Ports.join("calls")).await.unwrap();
+        let Running = tokio::spawn(Guest.Run());
+        let Request = if Valid {
+            r#"{"Purpose":"New"}"#
+        } else {
+            r#"{"Purpose":"Rejoin","Rejoin":"other"}"#
+        };
+        Pair.write_all(format!("{Request}\n").as_bytes())
+            .await
+            .unwrap();
+        let Delivered = tokio::time::timeout(Duration::from_secs(3), Receiver)
+            .await
+            .unwrap();
+        assert!(!Ports.exists());
+        if Valid {
+            let mut Lines = BufReader::new(Pair).lines();
+            let Value: DevicePairingIssued =
+                serde_json::from_str(&Lines.next_line().await.unwrap().unwrap()).unwrap();
+            assert_eq!(Value.PairingId, Delivered.unwrap());
+            assert_eq!(Value.HostId, Service.HostId);
+            assert_eq!(Value.Target.Purpose, DevicePairingPurpose::New);
+            assert!(Lines.next_line().await.unwrap().is_none());
+            Running.abort();
+        } else {
+            assert!(Delivered.is_err());
+            assert!(Running.await.unwrap().is_err());
+        }
+    }
 }

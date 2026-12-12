@@ -68,6 +68,7 @@ fn Rows(Target: &IndexTarget, Id: &str, Text: &str, Vector: Option<Vec<f32>>) ->
             Kind: MemorySourceKind::Document,
             Actor: MemorySourceActor::User,
             Vector: Vector.clone(),
+            Terms: None,
         })
         .collect()
 }

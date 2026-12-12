@@ -162,13 +162,38 @@ impl ConfigurationService {
         Model: Option<&str>,
         Controls: Option<&ArmillaryServerPorts::ModelControls::ControlValues>,
     ) -> Result<(SessionSnapshot, Option<VersionRef>)> {
+        let Binding = self.Identity.SessionBinding(Caller, Key).await?;
+        self.FreezeBoundSession(
+            Caller,
+            Key,
+            Recipe,
+            Workspace,
+            Model,
+            Controls,
+            Binding.as_ref(),
+        )
+        .await
+    }
+    pub(crate) async fn FreezeBoundSession(
+        &self,
+        Caller: &Caller,
+        Key: &str,
+        Recipe: &VersionRef,
+        Workspace: &str,
+        Model: Option<&str>,
+        Controls: Option<&ArmillaryServerPorts::ModelControls::ControlValues>,
+        Binding: Option<&ArmillaryStore::SandboxBinding>,
+    ) -> Result<(SessionSnapshot, Option<VersionRef>)> {
         // Each configuration ID resolves to its newest revision once; the
         // snapshot keeps the revisions so later Runs resolve with them.
         let ((mut Snapshot, Model), Revisions) = ArmillaryStore::References::Resolving(
             BTreeMap::new(),
-            self.ResolveSession(Caller, Key, Recipe, Workspace, Model, Controls),
+            self.ResolveSession(Caller, Key, Recipe, Workspace, Model, Controls, Binding),
         )
         .await?;
+        if let Some(Binding) = Binding {
+            self.Identity.CheckBinding(Caller, Binding).await?;
+        }
         Snapshot.ConfigurationRevisions = Some(Revisions);
         Ok((Snapshot, Model))
     }
@@ -180,6 +205,7 @@ impl ConfigurationService {
         Workspace: &str,
         Model: Option<&str>,
         Controls: Option<&ArmillaryServerPorts::ModelControls::ControlValues>,
+        Binding: Option<&ArmillaryStore::SandboxBinding>,
     ) -> Result<(SessionSnapshot, Option<VersionRef>)> {
         let Current = self.Store.FamilyHead(Recipe).await?;
         let Recipe = match &Current {
@@ -190,7 +216,20 @@ impl ConfigurationService {
             Fault::New("Recipe.NotFound", "Agent Recipe does not exist")
                 .Param("Recipe", Recipe.Id.clone())
         })?;
-        let Folder = self.Identity.Placed(Caller, Workspace).await?;
+        let Folder = if let Some(Binding) = Binding {
+            if Binding.Identity.FolderId != Workspace || Binding.PrincipalId != Caller.Owner() {
+                return Err(ArmillaryServerPorts::Sandboxes::Unconfirmed());
+            }
+            Some(
+                self.Store
+                    .Folder(Workspace)
+                    .await?
+                    .filter(|F| F.DeviceId == Binding.Identity.DeviceId)
+                    .ok_or_else(ArmillaryServerPorts::Sandboxes::Unconfirmed)?,
+            )
+        } else {
+            self.Identity.Placed(Caller, Workspace).await?
+        };
         let Values = BTreeMap::from([
             ("sessionId".into(), Key.to_string()),
             ("workspaceId".into(), Workspace.to_string()),
@@ -241,6 +280,13 @@ impl ConfigurationService {
             self.Tools.Workers.AuthorizeFor(Name, Workspace)?;
         }
         self.PinPlace(&mut Snapshot, Workspace).await?;
+        if let Some(Binding) = Binding
+            && (Snapshot.Folder != Folder
+                || !crate::DeviceGrants::DeviceGrants::Of(&Snapshot.Recipe)
+                    .Sees(&Binding.Identity.DeviceId))
+        {
+            return Err(ArmillaryServerPorts::Sandboxes::Unconfirmed());
+        }
         self.ValidateSnapshot(&Snapshot)?;
         if let Some(Controls) = Controls {
             self.ValidateClientControls(&Snapshot, Controls)?;

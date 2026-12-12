@@ -8,6 +8,7 @@ use sqlx::Row;
 /// Where an item belongs, so the Host filters it by the caller's grants.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AttentionPlace {
+    pub SessionId: Option<String>,
     pub WorkspaceId: Option<String>,
     pub RecipeId: Option<String>,
 }
@@ -82,6 +83,7 @@ impl Store {
 
 fn Place(Row: &SqliteRow) -> AttentionPlace {
     AttentionPlace {
+        SessionId: Row.get("SessionId"),
         WorkspaceId: Row.get("WorkspaceId"),
         RecipeId: Row.get("RecipeId"),
     }

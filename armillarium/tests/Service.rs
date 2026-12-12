@@ -22,6 +22,8 @@ mod Attention;
 mod ClientApi;
 #[path = "Service/Devices.rs"]
 mod Devices;
+#[path = "Service/SandboxControls.rs"]
+mod SandboxControlsHttp;
 #[path = "Service/Gateway.rs"]
 mod Gateway;
 #[path = "Service/Inputs.rs"]

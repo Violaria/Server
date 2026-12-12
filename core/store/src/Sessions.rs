@@ -9,8 +9,19 @@ impl Store {
         Snapshot: &SessionSnapshot,
         Terms: &SessionTerms,
     ) -> Result<SessionView> {
+        self.CreateBoundSession(Key, Workspace, Snapshot, Terms, None)
+            .await
+    }
+    pub async fn CreateBoundSession(
+        &self,
+        Key: &str,
+        Workspace: &str,
+        Snapshot: &SessionSnapshot,
+        Terms: &SessionTerms,
+        Binding: Option<&SandboxBinding>,
+    ) -> Result<SessionView> {
         let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
-        InsertSession(&mut Transaction, Key, Workspace, Snapshot, Terms).await?;
+        InsertSession(&mut Transaction, Key, Workspace, Snapshot, Terms, Binding).await?;
         let _Guard = Transaction.Commit().await.map_err(Database)?;
         self.Session(Key).await
     }
@@ -401,6 +412,7 @@ pub(crate) async fn InsertSession(
     Workspace: &str,
     Snapshot: &SessionSnapshot,
     Terms: &SessionTerms,
+    Binding: Option<&SandboxBinding>,
 ) -> Result<()> {
     if let Some(Worktree) = &Terms.WorktreeId {
         crate::Worktrees::TakeWorktree(Transaction, Worktree, Workspace).await?;
@@ -418,6 +430,7 @@ pub(crate) async fn InsertSession(
         .execute(&mut **Transaction)
         .await
         .map_err(crate::Worktrees::HolderFault)?;
+    SandboxSessions::Admit(Transaction, Key, Workspace, Binding).await?;
     EventTransaction(
         Transaction,
         Key,

@@ -6,9 +6,23 @@ use ArmillaryServerPorts::Principals::{Caller, Resource};
 use ArmillaryStore::AttentionPlace;
 
 /// Whether the caller's grants reach the workspace and Recipe an item belongs to.
-fn Reaches(Places: &Places, Caller: &Caller, Place: &AttentionPlace) -> bool {
+async fn Reaches(
+    Identity: &IdentityService,
+    Places: &Places,
+    Caller: &Caller,
+    Place: &AttentionPlace,
+) -> bool {
     match (&Place.WorkspaceId, &Place.RecipeId) {
         (Some(Workspace), Some(Recipe)) => {
+            if Places.Managed(Workspace) {
+                let Some(Session) = &Place.SessionId else {
+                    return false;
+                };
+                return Identity
+                    .Reach(Caller, Session)
+                    .await
+                    .is_ok_and(|View| View.WorkspaceId == *Workspace && View.Recipe.Id == *Recipe);
+            }
             Places.Allows(Caller, Workspace) && Caller.Allows(Resource::Recipes, Recipe)
         }
         // An item without a place belongs to no grant; only the local owner reaches it.
@@ -36,11 +50,12 @@ impl SessionService {
         };
         let Places = self.Identity.Places().await?;
         let (Entries, Sequence) = self.Store.AttentionItems(Caller.Owner()).await?;
-        let Reached: Vec<AttentionItem> = Entries
-            .into_iter()
-            .filter(|Entry| Reaches(&Places, Caller, &Entry.Place))
-            .map(|Entry| Entry.Item)
-            .collect();
+        let mut Reached = Vec::new();
+        for Entry in Entries {
+            if Reaches(&self.Identity, &Places, Caller, &Entry.Place).await {
+                Reached.push(Entry.Item);
+            }
+        }
         let Page =
             usize::try_from(ArmillaryProtocol::LimitAttentionPage).map_err(|_| InvalidCursor())?;
         let End = Skip.saturating_add(Page);
@@ -67,14 +82,13 @@ impl SessionService {
                 .map_err(|_| InvalidCursor())?,
             None => After,
         };
-        Ok(AttentionBatch {
-            Events: Changes
-                .into_iter()
-                .filter(|Change| Reaches(&Places, Caller, &Change.Place))
-                .map(|Change| Change.Event)
-                .collect(),
-            Through,
-        })
+        let mut Events = Vec::new();
+        for Change in Changes {
+            if Reaches(&self.Identity, &Places, Caller, &Change.Place).await {
+                Events.push(Change.Event);
+            }
+        }
+        Ok(AttentionBatch { Events, Through })
     }
     /// A subscription that changes when an attention event is appended; read
     /// the events after the last cursor, then wait.

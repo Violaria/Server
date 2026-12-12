@@ -42,10 +42,14 @@ impl ServerCore {
             ("sessionId".into(), Session.into()),
             ("workspaceId".into(), View.WorkspaceId.clone()),
         ]);
-        let Resolved = self
+        self.Identity
+            .CheckSandboxSnapshot(Session, &Snapshot)
+            .await?;
+        let mut Resolved = self
             .Configuration
             .Reresolve(&View, &Snapshot, &Values)
             .await?;
+        Resolved.Lineage.clone_from(&Snapshot.Lineage);
         if Resolved != Snapshot {
             return Err(Fault::New(
                 "Agent.Binding",
@@ -427,7 +431,9 @@ impl ServerCore {
             .Store
             .AgentExecutionSnapshot(&View.SessionId, &View.AgentId, &View.Id)
             .await?;
-        self.Workspace.DescribePlace(&mut Snapshot).await?;
+        self.Workspace
+            .DescribePlace(&View.SessionId, &mut Snapshot)
+            .await?;
         let Owner = self.Store.Session(&View.SessionId).await?;
         let Context = SessionContext {
             WorktreeId: Owner.Worktree.as_ref().map(|Worktree| Worktree.Id.clone()),

@@ -133,16 +133,32 @@ pub fn IssueKey() -> Result<IssuedKey> {
 }
 
 fn Issue(Prefix: &str, Derive: fn(&str, &str) -> String) -> Result<IssuedKey> {
+    WithId(Prefix, RandomHex::<8>()?, Derive)
+}
+
+fn RandomHex<const N: usize>() -> Result<String> {
     use ring::rand::{SecureRandom, SystemRandom};
-    let Random = SystemRandom::new();
-    let mut Identifier = [0u8; 8];
-    let mut Secret = [0u8; 32];
-    Random
-        .fill(&mut Identifier)
-        .and_then(|_| Random.fill(&mut Secret))
+    let mut Bytes = [0u8; N];
+    SystemRandom::new()
+        .fill(&mut Bytes)
         .map_err(|_| Fault::New("Auth.Random", "Secure random source is unavailable"))?;
-    let KeyId = Hex(&Identifier);
-    let Secret = Hex(&Secret);
+    Ok(Hex(&Bytes))
+}
+
+pub fn ReserveKeyId() -> Result<String> {
+    RandomHex::<8>()
+}
+
+pub fn GuestKey(Boot: &crate::Sandboxes::Boot) -> Result<IssuedKey> {
+    let Id = &Boot.Identity().KeyId;
+    if Id.len() != 16 || !Id.bytes().all(|B| matches!(B,b'0'..=b'9'|b'a'..=b'f')) {
+        return Err(InvalidPairing());
+    }
+    WithId(KeyPrefix, Id.clone(), Verifier)
+}
+
+fn WithId(Prefix: &str, KeyId: String, Derive: fn(&str, &str) -> String) -> Result<IssuedKey> {
+    let Secret = RandomHex::<32>()?;
     Ok(IssuedKey {
         Verifier: Derive(&KeyId, &Secret),
         Secret: format!("{Prefix}{KeyId}_{Secret}"),
@@ -219,6 +235,10 @@ impl<'a> PairingProof<'a> {
             Id,
             Digest: PairingVerifier(Id, Secret),
         })
+    }
+    pub fn ForBoot(mut self, Boot: &crate::Sandboxes::Boot) -> Self {
+        self.Digest = Boot.Verifier(&self.Digest);
+        self
     }
     pub fn Matches(&self, Stored: &str) -> bool {
         use subtle::ConstantTimeEq;

@@ -93,7 +93,9 @@ impl ServerCore {
         Caller: &Caller,
         Request: SessionCreate,
     ) -> Result<SessionView> {
-        self.Sessions.CreateSession(self, Caller, Request).await
+        self.Sessions
+            .CreateSession(self, Caller, Request, None)
+            .await
     }
     pub async fn DeleteSession(&self, Caller: &Caller, Session: &str) -> Result<()> {
         self.Sessions.DeleteSession(self, Caller, Session).await
@@ -204,7 +206,10 @@ impl ServerCore {
                 crate::Dialogue::Describe(&Worker.Store, &mut Context).await;
             }
             if Request.Compaction.is_none()
-                && let Err(Error) = Worker.Workspace.DescribePlace(&mut Context.Snapshot).await
+                && let Err(Error) = Worker
+                    .Workspace
+                    .DescribePlace(&Context.SessionId, &mut Context.Snapshot)
+                    .await
             {
                 eprintln!("Run {}: {}", Context.RunId, Error.Code);
             }

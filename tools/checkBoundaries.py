@@ -9,6 +9,7 @@ import tomllib
 
 root = Path(__file__).resolve().parents[1]
 allowed = {
+    'ArmillarySandboxManager': {'ArmillaryServerPorts', 'ArmillaryProtocol'},
     'ArmillaryServerOrchestration': {'ArmillaryServerPorts', 'ArmillaryProtocol'},
     'Armillarium': {
         'ArmillaryServerOrchestration',
@@ -37,6 +38,7 @@ allowed = {
 workspace = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']['dependencies']
 members = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']['members']
 if set(members) != {
+    'sandboxManager',
     'armillarium',
     'orchestration',
     'core/ports',
@@ -67,9 +69,13 @@ for member in members:
                 if Kind != 'dev-dependencies':
                     if Dependency.startswith('Armillary') and Dependency not in allowed[name]:
                         raise SystemExit(f'Forbidden dependency: {name} -> {Dependency}')
-                    if name != 'ArmillaryStore' and (
-                        Dependency in {'sqlx', 'rusqlite', 'sqlite', 'libsqlite3-sys', 'diesel', 'sea-orm'}
-                        or Dependency.startswith('sqlx-')
+                    if (
+                        name != 'ArmillaryStore'
+                        and not (name == 'ArmillarySandboxManager' and Dependency == 'sqlx')
+                        and (
+                            Dependency in {'sqlx', 'rusqlite', 'sqlite', 'libsqlite3-sys', 'diesel', 'sea-orm'}
+                            or Dependency.startswith('sqlx-')
+                        )
                     ):
                         raise SystemExit(f'Database access belongs to ArmillaryStore: {name} -> {Dependency}')
                     if name != 'Armillarium' and Dependency in {'axum', 'axum-core', 'actix-web', 'warp', 'rocket'}:
@@ -92,6 +98,10 @@ for package in (root / 'vendor').iterdir():
 for member in members:
     for path in (root / member / 'src').rglob('*.rs'):
         code = re.sub(r'//.*|"(?:[^"\\]|\\.)*"', '', path.read_text())
+        # The standalone manager owns a separate receipt database. Its sole
+        # database module must never become a general Server storage adapter.
+        if path == root / 'sandboxManager/src/Journal.rs':
+            continue
         if member != 'core/store' and re.search(r'\b(?:sqlx|rusqlite|sqlite|libsqlite3_sys|diesel|sea_orm)\s*::', code):
             raise SystemExit(f'Database access belongs to ArmillaryStore: {path}')
         if member == 'orchestration' and re.search(r'\b(?:ArmillaryStore|Armillarium|axum)\b', code):

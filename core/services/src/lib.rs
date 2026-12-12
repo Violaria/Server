@@ -80,10 +80,13 @@ pub use Crons::SessionCronConfig;
 mod DeviceGrants;
 mod DeviceJobs;
 mod IdleCompaction;
-pub use Folders::DeviceStream;
+mod Sandboxes;
+pub use Folders::{DeviceChannel, DeviceStream};
+pub use Sandboxes::{ReserveGuest, SandboxController, SandboxRecovery};
 pub use Transfers::{BridgeSide, BridgeStream};
 mod AnonymousCleanup;
 mod Jobs;
+mod SandboxAccess;
 mod Session;
 mod SessionCommands;
 mod Supervision;
@@ -98,6 +101,8 @@ pub use Triggers::TriggerConfig;
 pub use WakeTimers::Intervals;
 
 pub struct HostExtensions {
+    pub SandboxEnrollment: Option<ArmillaryServerPorts::Sandboxes::Enrollment>,
+    pub SandboxRecovery: Vec<SandboxRecovery>,
     pub Executors: ArmillaryServerPorts::Orchestration::Executors,
     pub Background: ArmillaryServerPorts::Orchestration::BackgroundServices,
     pub SearchProviders: Vec<Arc<dyn ArmillaryServerPorts::Research::WebSearchProvider>>,
@@ -113,6 +118,8 @@ impl HostExtensions {
     /// Execution policy is supplied by the application, before opening storage.
     pub fn New(Executors: ArmillaryServerPorts::Orchestration::Executors) -> Self {
         Self {
+            SandboxEnrollment: None,
+            SandboxRecovery: vec![],
             Executors,
             Background: Default::default(),
             SearchProviders: Vec::new(),
@@ -134,6 +141,8 @@ struct Resources {
 
 /// Shared services and the lifetime of the tasks started for this data directory.
 pub struct ServerCore {
+    SandboxBindings: Vec<SandboxRecovery>,
+    SandboxEnrollment: Option<ArmillaryServerPorts::Sandboxes::Enrollment>,
     pub Identity: Arc<IdentityService>,
     pub Configuration: Arc<ConfigurationService>,
     pub Sessions: Arc<SessionService>,
@@ -312,6 +321,8 @@ impl ServerCore {
     /// Opens the one Host of a data directory with the caller's extensions.
     pub async fn Open(Config: HostConfig, Extensions: HostExtensions) -> Result<Arc<Self>> {
         let HostExtensions {
+            SandboxEnrollment,
+            SandboxRecovery,
             Executors,
             mut Background,
             SearchProviders,
@@ -346,7 +357,14 @@ impl ServerCore {
         let (Capabilities, Comfy) = CapabilityRouting::Assemble(&Driver, &Store, Additional)?;
         let (Tools, Mcp) = ConfigureTools(&Config, &Store)?;
         let Hooks = Arc::new(Hooks::Hooks::Open(&Config, Tools.clone(), Store.clone()).await?);
-        let Folders = Folders::Devices::New(Store.clone());
+        let Identity = Arc::new(IdentityService::New(
+            Store.clone(),
+            Tools.Workspaces.keys().cloned(),
+            SandboxEnrollment
+                .as_ref()
+                .map(|Policy| SandboxAccess::SandboxAccess::New(&HostId, Policy)),
+        ));
+        let Folders = Folders::Devices::New(Store.clone(), Identity.clone());
         Tools.UseDevices(Arc::new(Folders.clone()));
         let Worktrees = Worktrees::Worktrees::Open(&Config, Tools.clone())?;
         let CapabilityTools = Arc::new(CapabilityRouting::CapabilityTools {
@@ -396,10 +414,6 @@ impl ServerCore {
             Hooks: Hooks::ScopedHooks::Runs(Hooks.clone()),
         };
         let Shutdown = CancellationToken::new();
-        let Identity = Arc::new(IdentityService::New(
-            Store.clone(),
-            Tools.Workspaces.keys().cloned(),
-        ));
         let Configuration = Arc::new(ConfigurationService::New(
             Store.clone(),
             Identity.clone(),
@@ -476,6 +490,8 @@ impl ServerCore {
         );
         let _ = History.set(Arc::downgrade(&Memory));
         let Host = Arc::new(Self {
+            SandboxBindings: SandboxRecovery.clone(),
+            SandboxEnrollment,
             Identity,
             Configuration,
             Sessions,
@@ -500,15 +516,22 @@ impl ServerCore {
         });
         let _ = Tools.Host.set(Arc::downgrade(&Host));
         let _ = Workflows.Host.set(Arc::downgrade(&Host));
-        Host.RecoverServices().await?;
+        Host.RecoverServices(SandboxRecovery).await?;
         Host.StartBackgroundWork(Background);
+        Sandboxes::Watch(&Host);
         Ok(Host)
     }
-    async fn RecoverServices(self: &Arc<Self>) -> Result<()> {
+    async fn RecoverServices(
+        self: &Arc<Self>,
+        SandboxRecovery: Vec<SandboxRecovery>,
+    ) -> Result<()> {
         self.Store
             .Recover()
             .await
             .map_err(|Error| Error.Param("StartupPhase", "Recovery"))?;
+        Sandboxes::Recover(self, SandboxRecovery)
+            .await
+            .map_err(|Error| Error.Param("StartupPhase", "SandboxRecovery"))?;
         self.Workspace
             .RecoverWorktrees()
             .await
