@@ -408,7 +408,7 @@ pub struct Tools {
     Mcp: Option<Arc<Mcp::Mcp>>,
     FolderExec: Folders::Exec,
     Desk: Folders::Desk,
-    Computers: std::sync::OnceLock<Arc<dyn Folders::Computers>>,
+    Devices: std::sync::OnceLock<Arc<dyn Folders::Devices>>,
 }
 impl Tools {
     pub fn New(
@@ -466,7 +466,7 @@ impl Tools {
             Mcp: None,
             FolderExec,
             Desk,
-            Computers: Default::default(),
+            Devices: Default::default(),
         })
     }
     pub fn WithFileTools(mut self, Descriptions: BTreeMap<String, String>) -> Result<Self> {

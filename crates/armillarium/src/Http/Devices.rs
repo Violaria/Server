@@ -1,71 +1,93 @@
 use super::*;
 use ArmillaryProtocol::{
-    ComputerConnect, ComputerList, ComputerReply, ComputerView, Folder, FolderOpen,
+    DeviceConnect, DeviceList, DeviceRename, DeviceReply, DeviceView, Folder, FolderOpen,
 };
 
-/// The largest answer of a computer: two captured outputs in JSON.
+/// The largest answer of a device: two captured outputs in JSON.
 pub(crate) const ReplyBytes: u64 = 4 * 1024 * 1024;
 const KeepAlive: Duration =
     Duration::from_millis(ArmillaryProtocol::LimitEventKeepAliveMilliseconds);
 
-pub(crate) async fn ListComputers(
+pub(crate) async fn ListDevices(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
     State(Service): State<Arc<Service>>,
-) -> Api<ComputerList> {
-    Ok(Json(Service.Host.Computers(&Caller).await?))
+) -> Api<DeviceList> {
+    Ok(Json(Service.Host.Devices(&Caller).await?))
 }
-pub(crate) async fn ConnectComputer(
+pub(crate) async fn ConnectDevice(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
     State(Service): State<Arc<Service>>,
     Body: Body,
-) -> Api<ComputerView> {
-    let Request: ComputerConnect = Parse(Body, "ComputerConnect")?;
-    Ok(Json(Service.Host.ConnectComputer(&Caller, &Request).await?))
+) -> Api<DeviceView> {
+    let Request: DeviceConnect = Parse(Body, "DeviceConnect")?;
+    Ok(Json(Service.Host.ConnectDevice(&Caller, &Request).await?))
 }
-pub(crate) async fn DeleteComputer(
+pub(crate) async fn RenameDevice(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
     State(Service): State<Arc<Service>>,
-    RoutePath(Computer): RoutePath<String>,
+    RoutePath(Device): RoutePath<String>,
+    Body: Body,
+) -> Api<DeviceView> {
+    let Request: DeviceRename = Parse(Body, "DeviceRename")?;
+    Ok(Json(
+        Service
+            .Host
+            .RenameDevice(&Caller, &Device, &Request)
+            .await?,
+    ))
+}
+pub(crate) async fn DeleteFolder(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Device, FolderId)): RoutePath<(String, String)>,
 ) -> Api<Value> {
-    Service.Host.DeleteComputer(&Caller, &Computer).await?;
+    Service
+        .Host
+        .DeleteFolder(&Caller, &Device, &FolderId)
+        .await?;
+    Ok(Json(json!({})))
+}
+pub(crate) async fn DeleteDevice(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+) -> Api<Value> {
+    Service.Host.DeleteDevice(&Caller, &Device).await?;
     Ok(Json(json!({})))
 }
 pub(crate) async fn OpenFolder(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
     State(Service): State<Arc<Service>>,
-    RoutePath(Computer): RoutePath<String>,
+    RoutePath(Device): RoutePath<String>,
     Body: Body,
 ) -> Api<Folder> {
     let Request: FolderOpen = Parse(Body, "FolderOpen")?;
     Ok(Json(
-        Service
-            .Host
-            .OpenFolder(&Caller, &Computer, &Request)
-            .await?,
+        Service.Host.OpenFolder(&Caller, &Device, &Request).await?,
     ))
 }
-pub(crate) async fn ReplyComputerCall(
+pub(crate) async fn ReplyDeviceCall(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
     State(Service): State<Arc<Service>>,
-    RoutePath((Computer, Call)): RoutePath<(String, String)>,
+    RoutePath((Device, Call)): RoutePath<(String, String)>,
     Body: Body,
 ) -> Api<Value> {
-    let Reply: ComputerReply = Parse(Body, "ComputerReply")?;
+    let Reply: DeviceReply = Parse(Body, "DeviceReply")?;
     Service
         .Host
-        .ReplyComputerCall(&Caller, &Computer, &Call, Reply)
+        .ReplyDeviceCall(&Caller, &Device, &Call, Reply)
         .await?;
     Ok(Json(json!({})))
 }
-/// The calls of a computer, for as long as it repeats `ConnectComputer` and
+/// The calls of a device, for as long as it repeats `ConnectDevice` and
 /// its key stays valid.
-pub(crate) async fn ComputerCalls(
+pub(crate) async fn DeviceCalls(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
     Extension(Identity): Extension<AuthIdentity>,
     State(Service): State<Arc<Service>>,
-    RoutePath(Computer): RoutePath<String>,
+    RoutePath(Device): RoutePath<String>,
 ) -> std::result::Result<impl IntoResponse, ApiError> {
-    let mut Calls = Service.Host.ComputerCalls(&Caller, &Computer).await?;
+    let mut Calls = Service.Host.DeviceCalls(&Caller, &Device).await?;
     let (Sender, Receiver) = mpsc::channel::<std::result::Result<sse::Event, Infallible>>(32);
     let mut Revocations = Service.RevocationWatch();
     tokio::spawn(async move {

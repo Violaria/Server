@@ -211,7 +211,7 @@ impl Hooks {
         Ok(Answer)
     }
     async fn Answer(&self, Loaded: &Loaded, Context: &SessionContext, Input: &HookInput) -> Answer {
-        // A folder of a client's computer is not on the Host.
+        // A folder of a client's device is not on the Host.
         let Workspace = match Context.Snapshot.Folder {
             Some(_) => None,
             None => Some(self.Tools.Workspace(Context)?),

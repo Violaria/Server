@@ -1,4 +1,4 @@
-//! The tools of a Session that works in a folder of this computer. They have
+//! The tools of a Session that works in a folder of this device. They have
 //! the arguments and results of the Host's tools of the same names.
 mod Command;
 mod History;
@@ -9,7 +9,7 @@ pub use ToolReceipts::{Entry, Ledger};
 use ArmillaryKernel::BuildFilePreview;
 use ArmillaryKernel::HashBytes as Digest;
 use ArmillaryProtocol::{
-    ComputerFault, ComputerReply, FileChangePreview, FileChangeReceipt, FolderContext, ToolCall,
+    DeviceFault, DeviceReply, FileChangePreview, FileChangeReceipt, FolderContext, ToolCall,
     ToolPreview, ToolResult,
 };
 use cap_std::{
@@ -28,10 +28,10 @@ const FileBytes: usize = 131_072;
 const ReadBytes: u64 = 65_536;
 const DefaultReadBytes: u64 = 32_768;
 
-pub(crate) type Outcome<T> = Result<T, ComputerFault>;
+pub(crate) type Outcome<T> = Result<T, DeviceFault>;
 
-pub fn Fault(Code: &str, Message: impl Into<String>) -> ComputerFault {
-    ComputerFault {
+pub fn Fault(Code: &str, Message: impl Into<String>) -> DeviceFault {
+    DeviceFault {
         Code: Code.into(),
         Message: Message.into(),
         Unknown: None,
@@ -50,10 +50,10 @@ pub fn Context(Path: &Path, Config: &Path) -> io::Result<FolderContext> {
         Skills: (!Skills.is_empty()).then_some(Skills),
     })
 }
-fn IoFault(Error: impl std::fmt::Display) -> ComputerFault {
+fn IoFault(Error: impl std::fmt::Display) -> DeviceFault {
     Fault("File.Io", Error.to_string())
 }
-fn Conflict() -> ComputerFault {
+fn Conflict() -> DeviceFault {
     Fault(
         "File.Conflict",
         "File version changed; inspect it again before proposing a new change",
@@ -110,7 +110,7 @@ struct Plan {
     Preview: FileChangePreview,
 }
 
-/// A folder of this computer.
+/// A folder of this device.
 pub struct Folder {
     Root: PathBuf,
     Directory: Arc<Dir>,
@@ -389,7 +389,7 @@ impl Folder {
         Call: ToolCall,
         Preview: Option<ToolPreview>,
         Cancelled: impl Future<Output = ()> + Send,
-    ) -> ComputerReply {
+    ) -> DeviceReply {
         let Outcome = match (Call.Name.as_str(), Preview) {
             ("Exec", Some(Preview)) => Command::Run(&self.Root, &Call, &Preview, Cancelled).await,
             (Name @ ("Read" | "InspectFile" | "Glob" | "Grep"), None) => {
@@ -433,12 +433,12 @@ fn Desk(Call: &ToolCall, Outcome: io::Result<Value>) -> Outcome<ToolResult> {
         .map(|Content| Answer(Call, Content))
         .map_err(|Error| Fault("Tool.Failed", Error.to_string()))
 }
-pub fn Reply(Outcome: Outcome<ToolResult>) -> ComputerReply {
+pub fn Reply(Outcome: Outcome<ToolResult>) -> DeviceReply {
     let (Result, Fault) = match Outcome {
         Ok(Result) => (Some(Result), None),
         Err(Fault) => (None, Some(Fault)),
     };
-    ComputerReply {
+    DeviceReply {
         Context: None,
         Preview: None,
         Result,

@@ -98,7 +98,7 @@ impl Folder {
             Last.insert(Change.Path, Change.After);
             Records.push(Record);
         }
-        let Failed = |Fault: ArmillaryProtocol::ComputerFault| io::Error::other(Fault.Message);
+        let Failed = |Fault: ArmillaryProtocol::DeviceFault| io::Error::other(Fault.Message);
         for (Path, After) in &Last {
             if self.Text(Path).map_err(Failed)?.as_ref() != Some(After) {
                 return Err(io::Error::other(format!(

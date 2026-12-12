@@ -45,7 +45,7 @@ impl JobExecutor for CommandJobExecutor {
             ImplementationDigest: Spec.ImplementationDigest,
         }
     }
-    /// A folder Session works on the operator's computer, where Jobs do not run.
+    /// A folder Session works on the operator's device, where Jobs do not run.
     fn SpecificationFor(
         &self,
         Snapshot: &ArmillaryProtocol::SessionSnapshot,

@@ -220,7 +220,7 @@ impl JobExecutor for TerminalJobExecutor {
     fn Specification(&self) -> JobExecutorSpec {
         self.Spec.clone()
     }
-    /// A folder Session works on the operator's computer, where Jobs do not run.
+    /// A folder Session works on the operator's device, where Jobs do not run.
     fn SpecificationFor(&self, Snapshot: &SessionSnapshot) -> Option<JobExecutorSpec> {
         Snapshot.Folder.is_none().then(|| self.Specification())
     }

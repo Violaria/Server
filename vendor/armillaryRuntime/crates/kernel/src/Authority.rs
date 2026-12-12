@@ -109,7 +109,7 @@ pub const LocalOwner: &str = "LocalOwner";
 
 /// The workspace ID of a folder starts with this.
 pub const FolderPrefix: &str = "folder-";
-/// Whether a workspace is a folder of a computer. Memory that a Recipe binds
+/// Whether a workspace is a folder of a device. Memory that a Recipe binds
 /// is open to a folder; the Host checks that its principal may reach it.
 pub fn IsFolder(Workspace: &str) -> bool {
     Workspace

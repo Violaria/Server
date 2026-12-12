@@ -1,32 +1,32 @@
-//! Sessions in folders of computers: the computers that are connected, the
+//! Sessions in folders of devices: the devices that are connected, the
 //! calls they run, and the terms of a Session that works in a folder.
 use crate::*;
 use ArmillaryCore::Principals::{FolderPrefix, Resource};
 use ArmillaryProtocol::{
-    ComputerCall, ComputerCallKind, ComputerConnect, ComputerList, ComputerPlatform, ComputerReply,
-    Folder, FolderContext, FolderOpen, SessionSnapshot, ToolPreview,
+    DeviceCall, DeviceCallKind, DeviceConnect, DeviceList, DevicePlatform, DeviceReply, Folder,
+    FolderContext, FolderOpen, SessionSnapshot, ToolPreview,
 };
-use ArmillaryTools::Folders::{Browser, Computers as Reaches, Editor, Notebook, Notice};
+use ArmillaryTools::Folders::{Browser, Devices as Reaches, Editor, Notebook, Notice};
 use std::{sync::Mutex as SyncMutex, time::Duration, time::Instant};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
-/// How long a call waits for a computer that went away.
+/// How long a call waits for a device that went away.
 const Return: Duration = Duration::from_secs(60);
 /// How long a cancelled call waits for its answer.
 const Cancellation: Duration = Duration::from_secs(10);
-/// A computer that has not repeated `ConnectComputer` for this long is gone.
+/// A device that has not repeated `ConnectDevice` for this long is gone.
 const Silence: Duration = Duration::from_secs(90);
 /// How long the start of a Run waits for a folder's instructions.
 const Description: Duration = Duration::from_secs(5);
 
 struct Pending {
-    Call: ComputerCall,
-    Reply: oneshot::Sender<ComputerReply>,
+    Call: DeviceCall,
+    Reply: oneshot::Sender<DeviceReply>,
 }
 struct Line {
     /// The open streams, newest last; the newest receives the calls.
-    Streams: Vec<(u64, mpsc::UnboundedSender<ComputerCall>)>,
+    Streams: Vec<(u64, mpsc::UnboundedSender<DeviceCall>)>,
     Online: watch::Sender<bool>,
     Heard: Instant,
     Pending: BTreeMap<String, Pending>,
@@ -42,7 +42,7 @@ impl Default for Line {
     }
 }
 impl Line {
-    fn Send(&self, Call: &ComputerCall) {
+    fn Send(&self, Call: &DeviceCall) {
         if let Some((_, Stream)) = self.Streams.last() {
             // A stream that ended is replaced, and the call is sent again.
             let _ = Stream.send(Call.clone());
@@ -55,43 +55,43 @@ impl Line {
     }
 }
 
-/// The computers of this Host.
+/// The devices of this Host.
 #[derive(Clone)]
-pub(crate) struct Computers {
+pub(crate) struct Devices {
     Store: Store,
     Lines: Arc<SyncMutex<BTreeMap<String, Line>>>,
 }
 
-/// A computer's open stream of calls; dropping it ends the stream.
-pub struct ComputerStream {
-    Computers: Computers,
-    Computer: String,
+/// A device's open stream of calls; dropping it ends the stream.
+pub struct DeviceStream {
+    Devices: Devices,
+    Device: String,
     Number: u64,
-    Calls: mpsc::UnboundedReceiver<ComputerCall>,
+    Calls: mpsc::UnboundedReceiver<DeviceCall>,
 }
-impl ComputerStream {
-    /// The next call for the computer.
-    pub async fn Next(&mut self) -> Option<ComputerCall> {
+impl DeviceStream {
+    /// The next call for the device.
+    pub async fn Next(&mut self) -> Option<DeviceCall> {
         self.Calls.recv().await
     }
-    /// Whether the computer stopped repeating `ConnectComputer`.
+    /// Whether the device stopped repeating `ConnectDevice`.
     pub fn Silent(&self) -> bool {
-        self.Computers
+        self.Devices
             .Lock()
-            .get(&self.Computer)
+            .get(&self.Device)
             .is_none_or(|Line| Line.Heard.elapsed() > Silence)
     }
 }
-impl Drop for ComputerStream {
+impl Drop for DeviceStream {
     fn drop(&mut self) {
-        let mut Lines = self.Computers.Lock();
-        let Some(Line) = Lines.get_mut(&self.Computer) else {
+        let mut Lines = self.Devices.Lock();
+        let Some(Line) = Lines.get_mut(&self.Device) else {
             return;
         };
         let Newest = Line.Streams.last().map(|(Number, _)| *Number);
         Line.Streams.retain(|(Number, _)| *Number != self.Number);
         if Line.Streams.is_empty() {
-            self.Computers.Store.SetOnline(&self.Computer, false);
+            self.Devices.Store.SetOnline(&self.Device, false);
             Line.Online.send_replace(false);
         } else if Newest == Some(self.Number) {
             Line.Resend();
@@ -101,12 +101,12 @@ impl Drop for ComputerStream {
 
 /// What a call came to.
 enum Outcome {
-    Reply(ComputerReply),
-    /// The computer was offline before the call was sent.
+    Reply(DeviceReply),
+    /// The device was offline before the call was sent.
     Offline,
-    /// The computer went away while it had the call.
+    /// The device went away while it had the call.
     Lost,
-    /// The call was cancelled and the computer did not answer.
+    /// The call was cancelled and the device did not answer.
     Cancelled,
 }
 
@@ -114,14 +114,14 @@ fn Offline(Folder: &Folder) -> Fault {
     Fault::New(
         "Workspace.Offline",
         format!(
-            "The computer {} is offline; its files and commands are not available",
-            Folder.Computer
+            "The device {} is offline; its files and commands are not available",
+            Folder.Device
         ),
     )
-    .Param("Computer", Folder.Computer.clone())
+    .Param("Device", Folder.Device.clone())
 }
 
-impl Computers {
+impl Devices {
     pub(crate) fn New(Store: Store) -> Self {
         Self {
             Store,
@@ -133,52 +133,47 @@ impl Computers {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    fn Heard(&self, Computer: &str) {
-        self.Lock().entry(Computer.into()).or_default().Heard = Instant::now();
+    fn Heard(&self, Device: &str) {
+        self.Lock().entry(Device.into()).or_default().Heard = Instant::now();
     }
-    fn Open(&self, Computer: &str) -> ComputerStream {
+    fn Open(&self, Device: &str) -> DeviceStream {
         static Counter: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let Number = Counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (Sender, Calls) = mpsc::unbounded_channel();
         let mut Lines = self.Lock();
-        let Line = Lines.entry(Computer.into()).or_default();
+        let Line = Lines.entry(Device.into()).or_default();
         Line.Heard = Instant::now();
         Line.Streams.push((Number, Sender));
-        self.Store.SetOnline(Computer, true);
+        self.Store.SetOnline(Device, true);
         Line.Online.send_replace(true);
         Line.Resend();
         drop(Lines);
-        ComputerStream {
-            Computers: self.clone(),
-            Computer: Computer.into(),
+        DeviceStream {
+            Devices: self.clone(),
+            Device: Device.into(),
             Number,
             Calls,
         }
     }
-    fn Answer(&self, Computer: &str, Call: &str, Reply: ComputerReply) -> bool {
+    fn Answer(&self, Device: &str, Call: &str, Reply: DeviceReply) -> bool {
         self.Lock()
-            .get_mut(Computer)
+            .get_mut(Device)
             .and_then(|Line| Line.Pending.remove(Call))
             .is_some_and(|Pending| Pending.Reply.send(Reply).is_ok())
     }
-    fn Forget(&self, Computer: &str) {
-        self.Lock().remove(Computer);
-        self.Store.SetOnline(Computer, false);
+    fn Forget(&self, Device: &str) {
+        self.Lock().remove(Device);
+        self.Store.SetOnline(Device, false);
     }
     /// Sends a call and waits for what it comes to.
-    async fn Run(
-        &self,
-        Cancel: &CancellationToken,
-        Folder: &Folder,
-        Call: ComputerCall,
-    ) -> Outcome {
-        let Computer = &Folder.ComputerId;
+    async fn Run(&self, Cancel: &CancellationToken, Folder: &Folder, Call: DeviceCall) -> Outcome {
+        let Device = &Folder.DeviceId;
         let Id = Call.Id.clone();
         let (Reply, mut Answer) = oneshot::channel();
         let mut Online = {
             let mut Lines = self.Lock();
             let Some(Line) = Lines
-                .get_mut(Computer)
+                .get_mut(Device)
                 .filter(|Line| !Line.Streams.is_empty())
             else {
                 return Outcome::Offline;
@@ -201,10 +196,10 @@ impl Computers {
         tokio::pin!(Gone);
         let Cancelled = async {
             Cancel.cancelled().await;
-            if let Some(Line) = self.Lock().get(Computer) {
-                Line.Send(&ComputerCall {
+            if let Some(Line) = self.Lock().get(Device) {
+                Line.Send(&DeviceCall {
                     Id: Id.clone(),
-                    Kind: ComputerCallKind::Cancel,
+                    Kind: DeviceCallKind::Cancel,
                     Path: None,
                     Call: None,
                     Preview: None,
@@ -218,16 +213,16 @@ impl Computers {
             _ = &mut Cancelled => Outcome::Cancelled,
             _ = &mut Gone => Outcome::Lost,
         };
-        if let Some(Line) = self.Lock().get_mut(Computer) {
+        if let Some(Line) = self.Lock().get_mut(Device) {
             Line.Pending.remove(&Id);
         }
         Outcome
     }
-    /// The instructions and skills of a folder, when its computer says them in time.
+    /// The instructions and skills of a folder, when its device says them in time.
     async fn Context(&self, Folder: &Folder) -> Option<FolderContext> {
-        let Request = ComputerCall {
+        let Request = DeviceCall {
             Id: Id(),
-            Kind: ComputerCallKind::Describe,
+            Kind: DeviceCallKind::Describe,
             Path: Some(Folder.Path.clone()),
             Call: None,
             Preview: None,
@@ -235,7 +230,7 @@ impl Computers {
         let Call = Request.Id.clone();
         let Cancel = CancellationToken::new();
         let Asked = tokio::time::timeout(Description, self.Run(&Cancel, Folder, Request)).await;
-        if let Some(Line) = self.Lock().get_mut(&Folder.ComputerId) {
+        if let Some(Line) = self.Lock().get_mut(&Folder.DeviceId) {
             Line.Pending.remove(&Call);
         }
         match Asked {
@@ -259,16 +254,16 @@ fn Failure(Call: &ToolCall, Fault: Fault) -> ToolResult {
 fn Malformed() -> Fault {
     Fault::New(
         "Tool.InvalidResult",
-        "The computer answered with something else than the call asked for",
+        "The device answered with something else than the call asked for",
     )
 }
 
 #[async_trait::async_trait]
-impl Reaches for Computers {
+impl Reaches for Devices {
     fn Reach(&self, Folder: &Folder) -> Result<()> {
         let Reached = self
             .Lock()
-            .get(&Folder.ComputerId)
+            .get(&Folder.DeviceId)
             .is_some_and(|Line| !Line.Streams.is_empty());
         Reached.then_some(()).ok_or_else(|| Offline(Folder))
     }
@@ -278,19 +273,19 @@ impl Reaches for Computers {
         Folder: &Folder,
         Call: &ToolCall,
     ) -> Result<ToolPreview> {
-        let Request = ComputerCall {
+        let Request = DeviceCall {
             Id: Id(),
-            Kind: ComputerCallKind::Prepare,
+            Kind: DeviceCallKind::Prepare,
             Path: Some(Folder.Path.clone()),
             Call: Some(Call.clone()),
             Preview: None,
         };
         match self.Run(&Context.Control.Cancel, Folder, Request).await {
-            Outcome::Reply(ComputerReply {
+            Outcome::Reply(DeviceReply {
                 Preview: Some(Preview),
                 ..
             }) => Ok(Preview),
-            Outcome::Reply(ComputerReply {
+            Outcome::Reply(DeviceReply {
                 Fault: Some(Fault), ..
             }) => Err(Fault::New(&Fault.Code, Fault.Message)),
             Outcome::Reply(_) => Err(Malformed()),
@@ -306,7 +301,7 @@ impl Reaches for Computers {
         Preview: Option<&ToolPreview>,
     ) -> Result<ToolResult> {
         let Changes = Preview.is_some();
-        // A read may run twice; a change is recorded by the computer under an
+        // A read may run twice; a change is recorded by the device under an
         // ID that a retry repeats.
         let Key = if Changes {
             ArmillaryCore::Digest(
@@ -320,9 +315,9 @@ impl Reaches for Computers {
         } else {
             Id()
         };
-        let Request = ComputerCall {
+        let Request = DeviceCall {
             Id: Key,
-            Kind: ComputerCallKind::Invoke,
+            Kind: DeviceCallKind::Invoke,
             Path: Some(Folder.Path.clone()),
             Call: Some(Call.clone()),
             Preview: Preview.cloned(),
@@ -335,11 +330,11 @@ impl Reaches for Computers {
             }
         };
         match self.Run(&Context.Control.Cancel, Folder, Request).await {
-            Outcome::Reply(ComputerReply {
+            Outcome::Reply(DeviceReply {
                 Result: Some(Result),
                 ..
             }) if Result.CallId == Call.Id && Result.Name == Call.Name => Ok(Result),
-            Outcome::Reply(ComputerReply {
+            Outcome::Reply(DeviceReply {
                 Fault: Some(Fault), ..
             }) => {
                 let Known = Fault::New(&Fault.Code, Fault.Message);
@@ -363,18 +358,18 @@ fn Describe(Snapshot: &mut SessionSnapshot, Online: bool, Instructions: Option<&
         return;
     };
     let System = match Folder.Platform {
-        ComputerPlatform::Windows => "Windows",
-        ComputerPlatform::Macos => "macOS",
-        ComputerPlatform::Linux => "Linux",
+        DevicePlatform::Windows => "Windows",
+        DevicePlatform::Macos => "macOS",
+        DevicePlatform::Linux => "Linux",
     };
     let State = if Online {
         ""
     } else {
-        " The computer is offline now: its files and commands are not available until it returns. Answer from what you know, and say what you will do once it is back."
+        " The device is offline now: its files and commands are not available until it returns. Answer from what you know, and say what you will do once it is back."
     };
     let Note = format!(
-        "## Workspace\n\nThis Session works in the folder `{}` on the operator's computer `{}`, which runs {System}. Paths are relative to that folder.{State}",
-        Folder.Path, Folder.Computer
+        "## Workspace\n\nThis Session works in the folder `{}` on the operator's device `{}`, which runs {System}. Paths are relative to that folder.{State}",
+        Folder.Path, Folder.Device
     );
     let Note = match Instructions {
         Some(Text) => format!("{Note}\n\n{Text}"),
@@ -391,40 +386,69 @@ fn Describe(Snapshot: &mut SessionSnapshot, Online: bool, Instructions: Option<&
 }
 
 fn Absent() -> Fault {
-    Fault::New("Computer.NotFound", "Computer does not exist")
+    Fault::New("Device.NotFound", "Device does not exist")
 }
 
 impl Host {
-    async fn Computer(&self, Caller: &Caller, Id: &str) -> Result<()> {
-        match self.Store.ComputerOwner(Id).await? {
+    async fn Device(&self, Caller: &Caller, Id: &str) -> Result<()> {
+        match self.Store.DeviceOwner(Id).await? {
             Some(Owner) if Owner == Caller.Owner() => Ok(()),
             _ => Err(Absent()),
         }
     }
-    pub async fn Computers(&self, Caller: &Caller) -> Result<ComputerList> {
-        Ok(ComputerList {
-            Items: self.Store.Computers(Caller.Owner()).await?,
+    pub async fn Devices(&self, Caller: &Caller) -> Result<DeviceList> {
+        Ok(DeviceList {
+            Items: self.Store.Devices(Caller.Owner()).await?,
         })
     }
-    pub async fn ConnectComputer(
+    pub async fn ConnectDevice(
         &self,
         Caller: &Caller,
-        Request: &ComputerConnect,
-    ) -> Result<ArmillaryProtocol::ComputerView> {
-        if !self.Store.ConnectComputer(Caller.Owner(), Request).await? {
+        Request: &DeviceConnect,
+    ) -> Result<ArmillaryProtocol::DeviceView> {
+        if !self.Store.ConnectDevice(Caller.Owner(), Request).await? {
             return Err(Absent());
         }
         self.Folders.Heard(&Request.Id);
         self.Store
-            .Computers(Caller.Owner())
+            .Devices(Caller.Owner())
             .await?
             .into_iter()
             .find(|View| View.Id == Request.Id)
             .ok_or_else(Absent)
     }
-    pub async fn DeleteComputer(&self, Caller: &Caller, Id: &str) -> Result<()> {
-        self.Computer(Caller, Id).await?;
-        self.Store.DeleteComputer(Id).await?;
+    /// Gives a device of the caller another name.
+    pub async fn RenameDevice(
+        &self,
+        Caller: &Caller,
+        Id: &str,
+        Request: &ArmillaryProtocol::DeviceRename,
+    ) -> Result<ArmillaryProtocol::DeviceView> {
+        self.Device(Caller, Id).await?;
+        let Name = Request.Name.trim();
+        if Name.is_empty() {
+            return Err(Fault::New("Request.Invalid", "A device needs a name"));
+        }
+        self.Store.RenameDevice(Id, Name).await?;
+        self.Store
+            .Devices(Caller.Owner())
+            .await?
+            .into_iter()
+            .find(|View| View.Id == Id)
+            .ok_or_else(Absent)
+    }
+    /// Forgets a folder of a device of the caller that no Session uses.
+    pub async fn DeleteFolder(&self, Caller: &Caller, Device: &str, Id: &str) -> Result<()> {
+        self.Device(Caller, Device).await?;
+        if self.Store.DeleteFolder(Device, Id).await? {
+            Ok(())
+        } else {
+            Err(Absent())
+        }
+    }
+    pub async fn DeleteDevice(&self, Caller: &Caller, Id: &str) -> Result<()> {
+        self.Device(Caller, Id).await?;
+        self.Store.DeleteDevice(Id).await?;
         self.Folders.Forget(Id);
         Ok(())
     }
@@ -434,7 +458,7 @@ impl Host {
         Id: &str,
         Request: &FolderOpen,
     ) -> Result<Folder> {
-        self.Computer(Caller, Id).await?;
+        self.Device(Caller, Id).await?;
         let Digest = ArmillaryCore::Digest(format!("{Id}:{}", Request.Path).as_bytes());
         self.Store
             .OpenFolder(
@@ -444,28 +468,28 @@ impl Host {
             )
             .await
     }
-    /// Opens the stream of calls for a computer.
-    pub async fn ComputerCalls(&self, Caller: &Caller, Id: &str) -> Result<ComputerStream> {
-        self.Computer(Caller, Id).await?;
+    /// Opens the stream of calls for a device.
+    pub async fn DeviceCalls(&self, Caller: &Caller, Id: &str) -> Result<DeviceStream> {
+        self.Device(Caller, Id).await?;
         let Stream = self.Folders.Open(Id);
-        // Inputs may wait for this computer.
+        // Inputs may wait for this device.
         self.InputWake.notify_one();
         Ok(Stream)
     }
-    pub async fn ReplyComputerCall(
+    pub async fn ReplyDeviceCall(
         &self,
         Caller: &Caller,
         Id: &str,
         Call: &str,
-        Reply: ComputerReply,
+        Reply: DeviceReply,
     ) -> Result<()> {
-        self.Computer(Caller, Id).await?;
+        self.Device(Caller, Id).await?;
         self.Folders.Heard(Id);
         if self.Folders.Answer(Id, Call, Reply) {
             Ok(())
         } else {
             Err(Fault::New(
-                "Computer.CallEnded",
+                "Device.CallEnded",
                 "Nothing waits for an answer to this call",
             ))
         }
@@ -526,7 +550,7 @@ impl Host {
     ) -> Result<()> {
         if let Some(Folder) = self.Store.Folder(Workspace).await? {
             Snapshot.WorkspaceFingerprint = Some(ArmillaryCore::Digest(
-                format!("{}:{}", Folder.ComputerId, Folder.Path).as_bytes(),
+                format!("{}:{}", Folder.DeviceId, Folder.Path).as_bytes(),
             ));
             Snapshot.Folder = Some(Folder);
             self.FitFolder(Snapshot);
@@ -604,7 +628,7 @@ impl Host {
         let Some(Folder) = Snapshot.Folder.clone() else {
             return Ok(());
         };
-        let Online = self.Store.Online(&Folder.ComputerId);
+        let Online = self.Store.Online(&Folder.DeviceId);
         let Reported = if Online {
             self.Folders.Context(&Folder).await
         } else {

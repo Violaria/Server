@@ -157,7 +157,7 @@ fn Subject(
     Conversation.reverse();
     let Workspace = match &Context.Snapshot.Folder {
         Some(Folder) => {
-            json!({"Folder":Folder.Path,"Computer":Folder.Computer,"Platform":Folder.Platform})
+            json!({"Folder":Folder.Path,"Device":Folder.Device,"Platform":Folder.Platform})
         }
         None => json!({"Id":Context.WorkspaceId}),
     };

@@ -372,16 +372,16 @@ impl Store {
         }
         Ok(())
     }
-    /// Whether the computer of a Session's folder is offline.
-    pub async fn ComputerAway(&self, Session: &str) -> Result<bool> {
-        let Computer: Option<String> = sqlx::query_scalar(
-            "SELECT f.ComputerId FROM Folders f JOIN Sessions s ON s.WorkspaceId=f.Id WHERE s.Id=?",
+    /// Whether the device of a Session's folder is offline.
+    pub async fn DeviceAway(&self, Session: &str) -> Result<bool> {
+        let Device: Option<String> = sqlx::query_scalar(
+            "SELECT f.DeviceId FROM Folders f JOIN Sessions s ON s.WorkspaceId=f.Id WHERE s.Id=?",
         )
         .bind(Session)
         .fetch_optional(&self.Pool)
         .await
         .map_err(Database)?;
-        Ok(Computer.is_some_and(|Computer| !self.Online(&Computer)))
+        Ok(Device.is_some_and(|Device| !self.Online(&Device)))
     }
     pub async fn AcceptInputBatch(
         &self,
@@ -496,7 +496,7 @@ pub(super) async fn WithdrawPendingTransaction(
 
 impl StoreJournal {
     pub(super) async fn ConsumeNextInputs(&self, Woke: bool) -> Result<()> {
-        let Away = self.Store.ComputerAway(&self.SessionId).await?;
+        let Away = self.Store.DeviceAway(&self.SessionId).await?;
         let mut Transaction = self
             .Store
             .Write

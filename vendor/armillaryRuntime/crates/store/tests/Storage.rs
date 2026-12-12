@@ -1977,7 +1977,7 @@ async fn SchemaStepMovesReferenceRevisionsIntoTheSnapshotTable() {
         .fetch_one(&Pool)
         .await
         .unwrap();
-    assert_eq!(Version, 40);
+    assert_eq!(Version, ArmillaryStore::SchemaVersion as i64);
     let Stored = |Query: String| {
         let Pool = Pool.clone();
         async move {

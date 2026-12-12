@@ -75,7 +75,7 @@ mod CompactionPreferences;
 mod ExecutionEntry;
 mod ExecutionNode;
 mod Folders;
-pub use Folders::ComputerStream;
+pub use Folders::DeviceStream;
 mod Jobs;
 mod PermissionRules;
 mod RemoteJobs;
@@ -123,7 +123,7 @@ pub struct Host {
     pub Mcp: Arc<ArmillaryTools::Mcp::Mcp>,
     Tools: Arc<Agents::AgentTools>,
     Worktrees: Option<Arc<Worktrees::Worktrees>>,
-    Folders: Folders::Computers,
+    Folders: Folders::Devices,
     ExecutionNode: Option<Arc<ExecutionNode::ExecutionNode>>,
     Runtime: Runtime,
     Workflows: Arc<Workflows::Workflows>,
@@ -269,8 +269,8 @@ impl Host {
             .WithMcp(Mcp.clone())?,
         );
         let Hooks = Arc::new(Hooks::Hooks::Open(&Config, Tools.clone(), Store.clone()).await?);
-        let Folders = Folders::Computers::New(Store.clone());
-        Tools.UseComputers(Arc::new(Folders.clone()));
+        let Folders = Folders::Devices::New(Store.clone());
+        Tools.UseDevices(Arc::new(Folders.clone()));
         let Worktrees = Worktrees::Worktrees::Open(&Config, Tools.clone())?;
         let CapabilityTools = Arc::new(CapabilityRouting::CapabilityTools {
             Inner: Arc::new(ResearchTools::ResearchTools::New(

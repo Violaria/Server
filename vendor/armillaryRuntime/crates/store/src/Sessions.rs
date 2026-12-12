@@ -50,7 +50,7 @@ impl Store {
     fn SessionView(&self, Row: &SqliteRow) -> Result<SessionView> {
         let mut View = SessionRow(Row)?;
         if let Some(Place) = &mut View.Folder {
-            Place.Online = self.Online(&Place.Folder.ComputerId);
+            Place.Online = self.Online(&Place.Folder.DeviceId);
         }
         Ok(View)
     }

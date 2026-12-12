@@ -1,6 +1,6 @@
-//! What became of the changes this computer was asked for. A change that is
+//! What became of the changes this device was asked for. A change that is
 //! asked for again is not made again.
-use super::{ComputerReply, Fault, Reply};
+use super::{DeviceReply, Fault, Reply};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -16,7 +16,7 @@ pub enum Entry {
     /// The call is new and is now recorded as begun.
     Begun,
     /// The call was answered this way, or began and has no known outcome.
-    Known(Box<ComputerReply>),
+    Known(Box<DeviceReply>),
 }
 impl Ledger {
     pub fn Open(State: &std::path::Path) -> io::Result<Self> {
@@ -57,7 +57,7 @@ impl Ledger {
                     None => {
                         let mut Unknown = Fault(
                             "Tool.EffectUnknown",
-                            "The call began on this computer and its outcome is not known",
+                            "The call began on this device and its outcome is not known",
                         );
                         Unknown.Unknown = Some(true);
                         Reply(Err(Unknown))
@@ -68,7 +68,7 @@ impl Ledger {
             Err(Error) => Err(Error),
         }
     }
-    pub fn Finish(&self, Id: &str, Reply: &ComputerReply) -> io::Result<()> {
+    pub fn Finish(&self, Id: &str, Reply: &DeviceReply) -> io::Result<()> {
         crate::Receipt::Replace(
             &self.Path(Id),
             &serde_json::to_vec(&json!({ "Reply": Reply }))?,

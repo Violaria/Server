@@ -25,7 +25,7 @@ macro_rules! SessionColumns {
     () => {
         "Id,State,WorkspaceId,CreatedAt,Seq,Lifetime,Model,Controls,Archived,Anonymous,Name,Tags,\
 (SELECT json_object('Id',w.Id,'Name',w.Name,'Branch',w.Branch) FROM Worktrees w WHERE w.Id=Sessions.WorktreeId) AS Worktree,\
-(SELECT json_object('Folder',json_object('Id',f.Id,'ComputerId',f.ComputerId,'Computer',c.Name,'Platform',c.Platform,'Path',f.Path),'Online',json('false')) FROM Folders f JOIN Computers c ON c.Id=f.ComputerId WHERE f.Id=Sessions.WorkspaceId) AS Folder,\
+(SELECT json_object('Folder',json_object('Id',f.Id,'DeviceId',f.DeviceId,'Device',c.Name,'Platform',c.Platform,'Path',f.Path),'Online',json('false')) FROM Folders f JOIN Devices c ON c.Id=f.DeviceId WHERE f.Id=Sessions.WorkspaceId) AS Folder,\
 (SELECT json_object('Mode',m.Mode,'SetBy',m.SetBy,'SetAtUnixMs',m.SetAt) FROM SessionApprovalModes m WHERE m.SessionId=Sessions.Id) AS ApprovalMode,json_extract(Snapshot,'$.Recipe.Id') AS RecipeId,json_extract(Snapshot,'$.Recipe.Revision') AS RecipeRevision,\
 CASE WHEN EXISTS (SELECT 1 FROM AttentionItems a WHERE a.SessionId=Sessions.Id AND a.Kind IN ('Approval','Decision','Reconcile')) THEN 'Waiting' \
 WHEN EXISTS (SELECT 1 FROM Runs r WHERE r.SessionId=Sessions.Id AND r.State IN ('Queued','Running','AwaitingPermission')) \
@@ -44,9 +44,9 @@ mod Activities;
 mod Artifacts;
 mod Attention;
 pub use Attention::{AttentionChange, AttentionEntry, AttentionPlace};
-mod Computers;
 mod Configs;
 mod ConfigurationRemoval;
+mod Devices;
 mod PromptSelections;
 mod RecipeFamilies;
 pub mod References;
@@ -210,6 +210,8 @@ enum SchemaStep {
     /// Step 39; with `true`, step 40, which keeps the recorded revision where
     /// a reference of a pre-ID snapshot names another.
     SnapshotReferences(bool),
+    /// Step 41: names unique per principal, later duplicates numbered.
+    DeviceNames,
 }
 /// Schema steps after the baseline, in order. Each changes the schema left by
 /// the step before it. A step holds definitions only: the transaction and
@@ -225,6 +227,11 @@ const Migrations: &[(i64, SchemaStep)] = &[
     ),
     (39, SchemaStep::SnapshotReferences(false)),
     (40, SchemaStep::SnapshotReferences(true)),
+    (41, SchemaStep::DeviceNames),
+    (
+        42,
+        SchemaStep::Script(include_str!("../schema/42-Devices.sql")),
+    ),
 ];
 /// The oldest schema a backup may hold.
 pub(crate) const OldestSchema: u64 = Baseline as u64;
@@ -323,6 +330,9 @@ async fn Migrate(Pool: &SqlitePool) -> Result<()> {
                     .await
                     .map_err(Fail)?;
             }
+            SchemaStep::DeviceNames => {
+                Devices::UniqueNames(&mut Transaction).await.map_err(Fail)?;
+            }
         }
         sqlx::raw_sql(&format!("PRAGMA user_version={Step}"))
             .execute(&mut *Transaction)
@@ -346,7 +356,7 @@ pub struct ScanRow<T> {
 pub struct Store {
     Pool: SqlitePool,
     Write: Arc<Notify::WriteLock>,
-    /// The computers connected to this Host.
+    /// The devices connected to this Host.
     Connected: Arc<std::sync::RwLock<std::collections::BTreeSet<String>>>,
     pub DataDir: PathBuf,
 }

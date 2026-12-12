@@ -4954,7 +4954,7 @@
         },
         "WhenOnline": {
           "type": "boolean",
-          "description": "Whether the input waits until the computer of the Session's folder is online."
+          "description": "Whether the input waits until the device of the Session's folder is online."
         }
       },
       "required": [
@@ -21544,7 +21544,7 @@
       ],
       "additionalProperties": false
     },
-    "ComputerPlatform": {
+    "DevicePlatform": {
       "type": "string",
       "enum": [
         "Linux",
@@ -21552,7 +21552,7 @@
         "Windows"
       ]
     },
-    "ComputerConnect": {
+    "DeviceConnect": {
       "type": "object",
       "properties": {
         "Id": {
@@ -21565,7 +21565,7 @@
           "maxLength": 128
         },
         "Platform": {
-          "$ref": "#/$defs/ComputerPlatform"
+          "$ref": "#/$defs/DevicePlatform"
         }
       },
       "required": [
@@ -21584,18 +21584,18 @@
           "minLength": 1,
           "maxLength": 128
         },
-        "ComputerId": {
+        "DeviceId": {
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
         },
-        "Computer": {
+        "Device": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "The computer's name."
+          "description": "The device's name."
         },
         "Platform": {
-          "$ref": "#/$defs/ComputerPlatform"
+          "$ref": "#/$defs/DevicePlatform"
         },
         "Path": {
           "type": "string",
@@ -21605,13 +21605,13 @@
       },
       "required": [
         "Id",
-        "ComputerId",
-        "Computer",
+        "DeviceId",
+        "Device",
         "Platform",
         "Path"
       ],
       "additionalProperties": false,
-      "description": "A folder of a computer. Its ID is the workspace ID of its Sessions."
+      "description": "A folder of a device. Its ID is the workspace ID of its Sessions."
     },
     "FolderOpen": {
       "type": "object",
@@ -21620,7 +21620,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "description": "The canonical path on the computer."
+          "description": "The canonical path on the device."
         }
       },
       "required": [
@@ -21628,7 +21628,7 @@
       ],
       "additionalProperties": false
     },
-    "ComputerView": {
+    "DeviceView": {
       "type": "object",
       "properties": {
         "Id": {
@@ -21641,7 +21641,7 @@
           "maxLength": 128
         },
         "Platform": {
-          "$ref": "#/$defs/ComputerPlatform"
+          "$ref": "#/$defs/DevicePlatform"
         },
         "Online": {
           "type": "boolean"
@@ -21654,7 +21654,7 @@
         "Folders": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/Folder"
+            "$ref": "#/$defs/DeviceFolder"
           },
           "maxItems": 1000
         }
@@ -21669,13 +21669,13 @@
       ],
       "additionalProperties": false
     },
-    "ComputerList": {
+    "DeviceList": {
       "type": "object",
       "properties": {
         "Items": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/ComputerView"
+            "$ref": "#/$defs/DeviceView"
           }
         }
       },
@@ -21684,7 +21684,7 @@
       ],
       "additionalProperties": false
     },
-    "ComputerCallKind": {
+    "DeviceCallKind": {
       "type": "string",
       "enum": [
         "Prepare",
@@ -21693,7 +21693,7 @@
         "Describe"
       ]
     },
-    "ComputerCall": {
+    "DeviceCall": {
       "type": "object",
       "properties": {
         "Id": {
@@ -21702,7 +21702,7 @@
           "maxLength": 128
         },
         "Kind": {
-          "$ref": "#/$defs/ComputerCallKind"
+          "$ref": "#/$defs/DeviceCallKind"
         },
         "Path": {
           "type": "string",
@@ -21721,9 +21721,9 @@
         "Kind"
       ],
       "additionalProperties": false,
-      "description": "Work for a computer. A cancel names the ID of the call it ends and nothing else."
+      "description": "Work for a device. A cancel names the ID of the call it ends and nothing else."
     },
-    "ComputerReply": {
+    "DeviceReply": {
       "type": "object",
       "properties": {
         "Preview": {
@@ -21733,7 +21733,7 @@
           "$ref": "#/$defs/ToolResult"
         },
         "Fault": {
-          "$ref": "#/$defs/ComputerFault"
+          "$ref": "#/$defs/DeviceFault"
         },
         "Context": {
           "$ref": "#/$defs/FolderContext"
@@ -21763,7 +21763,7 @@
       "required": [],
       "additionalProperties": false
     },
-    "ComputerFault": {
+    "DeviceFault": {
       "type": "object",
       "properties": {
         "Code": {
@@ -21802,6 +21802,64 @@
         "Online"
       ],
       "additionalProperties": false
+    },
+    "DeviceRename": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "Name"
+      ],
+      "additionalProperties": false,
+      "description": "The new name of a device, unique among the devices of its principal."
+    },
+    "DeviceFolder": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "DeviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "Device": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "The device's name."
+        },
+        "Platform": {
+          "$ref": "#/$defs/DevicePlatform"
+        },
+        "Path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "Sessions": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The number of Sessions in the folder."
+        }
+      },
+      "required": [
+        "Id",
+        "DeviceId",
+        "Device",
+        "Platform",
+        "Path",
+        "Sessions"
+      ],
+      "additionalProperties": false,
+      "description": "A folder of a device in the list of devices, with the number of its Sessions."
     }
   }
 }

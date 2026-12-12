@@ -158,7 +158,7 @@ impl Host {
     }
     async fn DispatchSessionInputs(self: &Arc<Self>, Session: &str) -> Result<()> {
         let mut Items = self.Store.Inputs(Session).await?.Pending;
-        if self.Store.ComputerAway(Session).await? {
+        if self.Store.DeviceAway(Session).await? {
             Items.retain(|Input| Input.Request.WhenOnline != Some(true));
         }
         if Items.is_empty() {

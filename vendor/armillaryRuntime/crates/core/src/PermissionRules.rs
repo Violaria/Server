@@ -167,7 +167,7 @@ impl Request {
             .Program
             .strip_prefix("/usr/bin/")
             .or(Preview.Program.strip_prefix("/bin/"));
-        // A computer finds its shell by name.
+        // A device finds its shell by name.
         let Shell = matches!(System.unwrap_or(&Preview.Program), "bash" | "dash" | "sh");
         let Commands = match Preview.Arguments.as_slice() {
             [Flag, Script] if Shell && matches!(Flag.as_str(), "-c" | "-lc") => {
@@ -441,7 +441,7 @@ mod Tests {
     }
 
     #[test]
-    fn ScriptsOfAComputerAreCoveredByTheProgramsTheyName() {
+    fn ScriptsOfADeviceAreCoveredByTheProgramsTheyName() {
         let Folder = |Script: &str| {
             let (Call, mut Preview) = ExecCall("bash", &["-c", Script]);
             if let ToolPreview::Command(Value) = &mut Preview {

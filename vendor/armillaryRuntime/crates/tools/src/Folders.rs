@@ -1,12 +1,12 @@
-//! The tools of a Session that works in a folder of a computer. They have the
+//! The tools of a Session that works in a folder of a device. They have the
 //! names, arguments and results of the Host's own file, search and command
-//! tools; the computer runs them.
+//! tools; the device runs them.
 use crate::FileFailure;
 use ArmillaryCore::{
     CommandPreview, Digest, Fault, Result, Schemas::SchemaCache, SessionContext, ToolSpec,
 };
 use ArmillaryProtocol::{
-    CommandPreview, ComputerPlatform, Folder, SideEffect, ToolCall, ToolPreview, ToolResult,
+    CommandPreview, DevicePlatform, Folder, SideEffect, ToolCall, ToolPreview, ToolResult,
 };
 use async_trait::async_trait;
 use serde_json::json;
@@ -14,12 +14,12 @@ use std::{collections::BTreeMap, sync::Arc};
 
 const TimeoutSeconds: u64 = 120;
 
-/// Reaches the computers.
+/// Reaches the devices.
 #[async_trait]
-pub trait Computers: Send + Sync {
-    /// Refuses a call that its computer cannot take now.
+pub trait Devices: Send + Sync {
+    /// Refuses a call that its device cannot take now.
     fn Reach(&self, Folder: &Folder) -> Result<()>;
-    /// The preview of a change, as the computer sees its files now.
+    /// The preview of a change, as the device sees its files now.
     async fn Prepare(
         &self,
         Context: &SessionContext,
@@ -40,7 +40,7 @@ pub trait Computers: Send + Sync {
 pub fn Unsupported() -> Fault {
     Fault::New(
         "Workspace.Folder",
-        "This is not available to a Session that works in a folder of a computer",
+        "This is not available to a Session that works in a folder of a device",
     )
 }
 
@@ -52,15 +52,15 @@ struct Command {
     TimeoutSeconds: Option<u64>,
 }
 
-/// The shell that runs the commands of a computer, and what precedes the command.
-fn Shell(Platform: &ComputerPlatform) -> (&'static str, &'static [&'static str]) {
+/// The shell that runs the commands of a device, and what precedes the command.
+fn Shell(Platform: &DevicePlatform) -> (&'static str, &'static [&'static str]) {
     match Platform {
-        ComputerPlatform::Windows => ("powershell", &["-NoProfile", "-Command"]),
-        ComputerPlatform::Macos | ComputerPlatform::Linux => ("bash", &["-c"]),
+        DevicePlatform::Windows => ("powershell", &["-NoProfile", "-Command"]),
+        DevicePlatform::Macos | DevicePlatform::Linux => ("bash", &["-c"]),
     }
 }
 
-/// `Exec` in a folder: a command line for the shell of the computer, run as its
+/// `Exec` in a folder: a command line for the shell of the device, run as its
 /// operator.
 pub(crate) struct Exec {
     Validator: Arc<jsonschema::Validator>,
@@ -79,23 +79,19 @@ impl Exec {
             Schema,
         })
     }
-    pub(crate) fn Describe(&self, Platform: &ComputerPlatform) -> ToolSpec {
+    pub(crate) fn Describe(&self, Platform: &DevicePlatform) -> ToolSpec {
         let (System, Reader) = match Platform {
-            ComputerPlatform::Windows => (
+            DevicePlatform::Windows => (
                 "Windows",
                 "Windows PowerShell reads `Command`; `;` separates commands.",
             ),
-            ComputerPlatform::Macos => {
-                ("macOS", "bash reads `Command`, with pipes, `&&` and globs.")
-            }
-            ComputerPlatform::Linux => {
-                ("Linux", "bash reads `Command`, with pipes, `&&` and globs.")
-            }
+            DevicePlatform::Macos => ("macOS", "bash reads `Command`, with pipes, `&&` and globs."),
+            DevicePlatform::Linux => ("Linux", "bash reads `Command`, with pipes, `&&` and globs."),
         };
         ToolSpec {
             Name: "Exec".into(),
             Description: format!(
-                "Run a command line on the operator's computer, which runs {System}, in the folder of this Session or in `Cwd` below it. {Reader} A command has {TimeoutSeconds} seconds unless `TimeoutSeconds` allows more, up to {}.",
+                "Run a command line on the operator's device, which runs {System}, in the folder of this Session or in `Cwd` below it. {Reader} A command has {TimeoutSeconds} seconds unless `TimeoutSeconds` allows more, up to {}.",
                 crate::Limits::ExecTimeoutSeconds
             ),
             InputSchema: self.Schema.clone(),
@@ -131,11 +127,7 @@ impl Exec {
         }
         Ok(Command)
     }
-    pub(crate) fn Validate(
-        &self,
-        Call: &ToolCall,
-        Platform: &ComputerPlatform,
-    ) -> Result<ToolSpec> {
+    pub(crate) fn Validate(&self, Call: &ToolCall, Platform: &DevicePlatform) -> Result<ToolSpec> {
         self.Decode(Call)?;
         Ok(self.Describe(Platform))
     }
@@ -163,14 +155,14 @@ impl Exec {
     }
 }
 
-/// The tools that only a computer has.
+/// The tools that only a device has.
 pub const Notebook: &str = "NotebookEdit";
 pub const Browser: &str = "WebBrowser";
 pub const Editor: &str = "EditorDiagnostics";
 pub const Notice: &str = "PushNotification";
 
 /// The desk of the operator: the notebooks, the browser, the editor and the
-/// notifications of a computer.
+/// notifications of a device.
 pub(crate) struct Desk {
     Tools: BTreeMap<String, (ToolSpec, Arc<jsonschema::Validator>)>,
 }
@@ -203,7 +195,7 @@ impl Desk {
             ),
             (
                 Browser,
-                "Open an HTTP(S) page in a fresh browser on the operator's computer and read the resulting document. It reaches development servers of that computer.",
+                "Open an HTTP(S) page in a fresh browser on the operator's device and read the resulting document. It reaches development servers of that device.",
                 json!({"type":"object","additionalProperties":false,"required":["Url"],"properties":{
                     "Url":{"type":"string","minLength":1,"maxLength":8192}}}),
                 SideEffect::None,
@@ -223,7 +215,7 @@ impl Desk {
             ),
             (
                 Notice,
-                "Show a desktop notification on the operator's computer, when they asked to be told.",
+                "Show a desktop notification on the operator's device, when they asked to be told.",
                 json!({"type":"object","additionalProperties":false,"required":["Message"],"properties":{
                     "Message":{"type":"string","minLength":1,"maxLength":1024}}}),
                 SideEffect::None,
@@ -262,13 +254,13 @@ impl Desk {
 }
 
 impl crate::Tools {
-    /// Lets Sessions work in folders of computers.
-    pub fn UseComputers(&self, Computers: Arc<dyn Computers>) {
+    /// Lets Sessions work in folders of devices.
+    pub fn UseDevices(&self, Devices: Arc<dyn Devices>) {
         // The Host sets it once, before it runs any Session.
-        let _ = self.Computers.set(Computers);
+        let _ = self.Devices.set(Devices);
     }
-    pub(crate) fn Computer(&self) -> Result<&Arc<dyn Computers>> {
-        self.Computers.get().ok_or_else(Unsupported)
+    pub(crate) fn Device(&self) -> Result<&Arc<dyn Devices>> {
+        self.Devices.get().ok_or_else(Unsupported)
     }
     pub(crate) fn DescribeFolder(&self, Folder: &Folder) -> Vec<ToolSpec> {
         let mut Specs = vec![
@@ -303,13 +295,13 @@ impl crate::Tools {
         let Spec = self.ValidateFolder(Folder, Call)?;
         if Call.Name == "Exec" {
             // Nobody is asked to approve what cannot run.
-            self.Computer()?.Reach(Folder)?;
+            self.Device()?.Reach(Folder)?;
             return self.FolderExec.Prepare(Folder, Call).map(Some);
         }
         if Spec.SideEffect == SideEffect::None {
             return Ok(None);
         }
-        self.Computer()?
+        self.Device()?
             .Prepare(Context, Folder, Call)
             .await
             .map(Some)
@@ -337,8 +329,6 @@ impl crate::Tools {
         if Context.Control.Cancel.is_cancelled() {
             return Ok(FileFailure(Call, Fault::Cancelled()));
         }
-        self.Computer()?
-            .Invoke(Context, Folder, Call, Preview)
-            .await
+        self.Device()?.Invoke(Context, Folder, Call, Preview).await
     }
 }

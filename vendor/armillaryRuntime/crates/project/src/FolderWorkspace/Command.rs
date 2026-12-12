@@ -161,8 +161,8 @@ pub(super) async fn Run(
     Result.Receipt = Some(Receipt.into());
     Ok(Result)
 }
-fn Unknown(Message: &str) -> ArmillaryProtocol::ComputerFault {
-    ArmillaryProtocol::ComputerFault {
+fn Unknown(Message: &str) -> ArmillaryProtocol::DeviceFault {
+    ArmillaryProtocol::DeviceFault {
         Unknown: Some(true),
         ..Fault("Tool.EffectUnknown", Message)
     }
