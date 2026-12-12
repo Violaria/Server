@@ -1,0 +1,742 @@
+//! Device control through the Host: the devices and abilities a Recipe
+//! grants its Sessions, and shells on devices as Jobs of a Session and for
+//! operators. The devices are played by the tests.
+#[path = "Support/DeviceFixture.rs"]
+mod DeviceFixture;
+#[path = "Support/ModelRoutes.rs"]
+mod ModelRoutes;
+use ArmillaryProtocol::*;
+use DeviceFixture::*;
+use serde_json::{Value, json};
+
+/// The devices `ListDevices` shows a Session of `recipe`, by name, with the
+/// abilities granted on each.
+async fn Listed(Fixture: &Fixture, Recipe: &str) -> Vec<(String, Value)> {
+    let Session = Fixture.Session(Recipe).await;
+    let Run = Fixture.Ask(&Session, "ListDevices", json!({})).await;
+    let Result = Fixture.Result(&Session, &Run, "ListDevices").await;
+    assert_eq!(Result["IsError"], false, "{Result}");
+    Result["Content"]["Devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|Device| {
+            (
+                Device["Name"].as_str().unwrap().to_owned(),
+                Device["Granted"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// The device a prepared remote command or shell is to run on.
+fn Chosen(Approval: &Value) -> String {
+    Approval["Preview"]["Job"]["Prepared"]["Device"]["Name"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn ARecipeSeesAndUsesOnlyTheDevicesItGrants() {
+    let Fixture = Fixture::New(8).await;
+    let Lilies = Fixture.Join("lilies", &["infer"], None, true).await;
+    let Prism = Fixture.Join("prism", &["infer"], None, true).await;
+    let Lilies = Fixture.Allow(&Lilies, &["infer"]).await;
+    let Prism = Fixture.Allow(&Prism, &["infer"]).await;
+    let LiliesLine = Fixture.Connect(&Lilies).await;
+    let _PrismLine = Fixture.Connect(&Prism).await;
+    Fixture
+        .Recipe(
+            "PrismCommands",
+            Some(json!([{"Device":Prism.Id,"Abilities":["Commands"]}])),
+        )
+        .await;
+
+    assert_eq!(
+        Listed(&Fixture, "PrismCommands").await,
+        [("prism".to_owned(), json!(["Commands"]))]
+    );
+    let Session = Fixture.Session("PrismCommands").await;
+    // A device the Recipe does not grant is refused by name.
+    let Refused = Fixture
+        .Refused(
+            &Session,
+            "StartJob",
+            json!({"Kind":"RemoteCommand","Input":{"Program":"infer","Arguments":[],"Device":"lilies"}}),
+        )
+        .await;
+    assert_eq!(Code(&Refused), "Device.NotGranted", "{Refused}");
+    assert_eq!(Refused["Params"]["Device"], "#1 lilies");
+    assert_eq!(Refused["Params"]["Ability"], "Commands");
+    // Choosing by needs looks only at granted devices: without the grant the
+    // lower number, lilies, would win.
+    let (Run, Approval) = Fixture
+        .Prepared(
+            &Session,
+            "RemoteCommand",
+            json!({"Program":"infer","Arguments":[],"Needs":{}}),
+        )
+        .await;
+    assert_eq!(Chosen(&Approval), "prism");
+    Fixture.Deny(&Session, &Run, &Approval).await;
+    // Transfers need the ability at both ends; shells their own.
+    let Refused = Fixture
+        .Refused(
+            &Session,
+            "StartJob",
+            json!({"Kind":"Transfer","Input":{"From":{"Device":"prism","Path":"/data/a"},"To":{"Device":"prism","Path":"/data/b"}}}),
+        )
+        .await;
+    assert_eq!(Code(&Refused), "Device.NotGranted", "{Refused}");
+    assert_eq!(Refused["Params"]["Ability"], "Transfer");
+    let Refused = Fixture
+        .Refused(
+            &Session,
+            "StartJob",
+            json!({"Kind":"Shell","Input":{"Device":"prism"}}),
+        )
+        .await;
+    assert_eq!(Code(&Refused), "Device.NotGranted", "{Refused}");
+    assert_eq!(Refused["Params"]["Device"], "#2 prism");
+    assert_eq!(Refused["Params"]["Ability"], "Shell");
+    // No device was asked for anything it was not granted.
+    assert!(LiliesLine.State.Calls.lock().unwrap().is_empty());
+    Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn ARecipeWithoutGrantsUsesEveryDeviceAndAbility() {
+    let Fixture = Fixture::New(8).await;
+    let Lilies = Fixture.Join("lilies", &["infer"], None, true).await;
+    let Prism = Fixture.Join("prism", &["infer"], None, true).await;
+    let Lilies = Fixture.Allow(&Lilies, &["infer"]).await;
+    let Prism = Fixture.Allow(&Prism, &["infer"]).await;
+    let _LiliesLine = Fixture.Connect(&Lilies).await;
+    let _PrismLine = Fixture.Connect(&Prism).await;
+    Fixture.Recipe("Open", None).await;
+
+    let Every = json!(["Commands", "Transfer", "Shell"]);
+    assert_eq!(
+        Listed(&Fixture, "Open").await,
+        [
+            ("lilies".to_owned(), Every.clone()),
+            ("prism".to_owned(), Every.clone())
+        ]
+    );
+    let Session = Fixture.Session("Open").await;
+    let (Run, Approval) = Fixture
+        .Prepared(
+            &Session,
+            "RemoteCommand",
+            json!({"Program":"infer","Arguments":[],"Needs":{}}),
+        )
+        .await;
+    assert_eq!(Chosen(&Approval), "lilies");
+    Fixture.Deny(&Session, &Run, &Approval).await;
+    let (Run, Approval) = Fixture
+        .Prepared(
+            &Session,
+            "RemoteCommand",
+            json!({"Program":"infer","Arguments":[],"Device":"#2"}),
+        )
+        .await;
+    assert_eq!(Chosen(&Approval), "prism");
+    Fixture.Deny(&Session, &Run, &Approval).await;
+    Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn GrantsCombineAndAnEmptyListSeesNoDevice() {
+    let Fixture = Fixture::New(8).await;
+    let Lilies = Fixture.Join("lilies", &["infer"], None, true).await;
+    let Prism = Fixture.Join("prism", &["infer"], None, true).await;
+    let Lilies = Fixture.Allow(&Lilies, &["infer"]).await;
+    let Prism = Fixture.Allow(&Prism, &["infer"]).await;
+    let _LiliesLine = Fixture.Connect(&Lilies).await;
+    let _PrismLine = Fixture.Connect(&Prism).await;
+    Fixture.Recipe("Nothing", Some(json!([]))).await;
+    // `*` and a device combine; a removed device matches nothing.
+    Fixture
+        .Recipe(
+            "Combined",
+            Some(json!([
+                {"Device":"*","Abilities":["Commands"]},
+                {"Device":Prism.Id,"Abilities":["Shell"]},
+                {"Device":"0b4c0d5e-removed","Abilities":["Transfer"]},
+                {"Device":Lilies.Id,"Abilities":[]},
+            ])),
+        )
+        .await;
+
+    assert!(Listed(&Fixture, "Nothing").await.is_empty());
+    let Session = Fixture.Session("Nothing").await;
+    let Refused = Fixture
+        .Refused(
+            &Session,
+            "StartJob",
+            json!({"Kind":"RemoteCommand","Input":{"Program":"infer","Arguments":[],"Needs":{}}}),
+        )
+        .await;
+    assert_eq!(Code(&Refused), "Device.NoneAvailable", "{Refused}");
+    assert_eq!(
+        Refused["Params"]["Reasons"],
+        json!(["#1 lilies: NotGranted", "#2 prism: NotGranted"])
+    );
+
+    assert_eq!(
+        Listed(&Fixture, "Combined").await,
+        [
+            ("lilies".to_owned(), json!(["Commands"])),
+            ("prism".to_owned(), json!(["Commands", "Shell"]))
+        ]
+    );
+    let Session = Fixture.Session("Combined").await;
+    let Refused = Fixture
+        .Refused(
+            &Session,
+            "StartJob",
+            json!({"Kind":"Shell","Input":{"Device":"lilies"}}),
+        )
+        .await;
+    assert_eq!(Code(&Refused), "Device.NotGranted", "{Refused}");
+    assert_eq!(Refused["Params"]["Ability"], "Shell");
+    Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn AShellIsRefusedWhereItIsNotAllowed() {
+    let Fixture = Fixture::New(8).await;
+    let Closed = Fixture.Join("closed", &[], None, false).await;
+    let Away = Fixture.Join("away", &[], None, true).await;
+    let Open = Fixture.Join("open", &[], None, true).await;
+    let ClosedLine = Fixture.Connect(&Closed).await;
+    let _OpenLine = Fixture.Connect(&Open).await;
+    Fixture.Recipe("Open", None).await;
+    let Session = Fixture.Session("Open").await;
+
+    for (Device, Expected) in [
+        ("closed", "Shell.Disabled"),
+        ("away", "Workspace.Offline"),
+        ("*", "Device.NotFound"),
+        ("#9", "Device.NotFound"),
+    ] {
+        let Refused = Fixture
+            .Refused(
+                &Session,
+                "StartJob",
+                json!({"Kind":"Shell","Input":{"Device":Device}}),
+            )
+            .await;
+        assert_eq!(Code(&Refused), Expected, "{Device}: {Refused}");
+    }
+    assert!(ClosedLine.State.Calls.lock().unwrap().is_empty());
+    // An operator is held to the device's switch as well.
+    let Start = DeviceShellStart {
+        Program: None,
+        Cwd: None,
+        Size: PtySize {
+            Rows: 24,
+            Columns: 80,
+        },
+    };
+    let Refused = Fixture
+        .Host
+        .OpenShell(&Owner, &Closed.Id, &Start)
+        .await
+        .unwrap_err();
+    assert_eq!(Refused.Code, "Shell.Disabled");
+    let _ = (Away, Open);
+    Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn AGrantedShellIsPreparedForApprovalWithItsDevice() {
+    let Fixture = Fixture::New(8).await;
+    let Lilies = Fixture.Join("lilies", &[], None, true).await;
+    let Prism = Fixture.Join("prism", &[], None, true).await;
+    let LiliesLine = Fixture.Connect(&Lilies).await;
+    let _PrismLine = Fixture.Connect(&Prism).await;
+    Fixture.Recipe("Open", None).await;
+    Fixture
+        .Recipe(
+            "PrismShell",
+            Some(json!([{"Device":Prism.Id,"Abilities":["Shell"]}])),
+        )
+        .await;
+
+    // Without grants every device opens shells; the approval card shows
+    // where the shell runs and that it is not isolated.
+    let Session = Fixture.Session("Open").await;
+    let (Run, Approval) = Fixture
+        .Prepared(
+            &Session,
+            "Shell",
+            json!({"Device":"#1","Cwd":"/srv","Size":{"Rows":30,"Columns":100}}),
+        )
+        .await;
+    let Prepared = &Approval["Preview"]["Job"]["Prepared"];
+    assert_eq!(Prepared["Device"]["Id"], Lilies.Id);
+    assert_eq!(Prepared["Program"], "/bin/bash");
+    assert_eq!(Prepared["Cwd"], "/srv");
+    assert_eq!(Prepared["Size"], json!({"Rows":30,"Columns":100}));
+    assert_eq!(Prepared["Isolation"], "None");
+    // Preparing asks the device nothing; the shell opens once approved.
+    assert!(LiliesLine.State.Calls.lock().unwrap().is_empty());
+    Fixture.Deny(&Session, &Run, &Approval).await;
+    // A granted device opens one.
+    let Session = Fixture.Session("PrismShell").await;
+    let (_, Approval) = Fixture
+        .Prepared(&Session, "Shell", json!({"Device":"prism"}))
+        .await;
+    assert_eq!(Chosen(&Approval), "prism");
+    Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn ShellPermissionRulesApplyToTheDevicesTheyName() {
+    let Fixture = Fixture::New(8).await;
+    let Prism = Fixture.Join("prism", &[], None, true).await;
+    let Lilies = Fixture.Join("lilies", &[], None, true).await;
+    let _PrismLine = Fixture.Connect(&Prism).await;
+    let _LiliesLine = Fixture.Connect(&Lilies).await;
+    Fixture.Recipe("Open", None).await;
+    let Session = Fixture.Session("Open").await;
+    Fixture
+        .Host
+        .AddPermissionRule(
+            &Owner,
+            &PermissionRuleCreate {
+                Rule: serde_json::from_value(json!({"Tool":"Shell","Device":"lilies"})).unwrap(),
+                WorkspaceId: "work".into(),
+                SessionId: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    // A shell on lilies is approved by its rule; on prism it is asked.
+    let (Run, Approval) = Fixture
+        .Prepared(&Session, "Shell", json!({"Device":"lilies"}))
+        .await;
+    assert_eq!(Approval["Status"], "Approved", "{Approval}");
+    assert_eq!(Approval["Decider"]["Kind"], "PermissionRule");
+    Fixture.Result(&Session, &Run, "StartJob").await;
+    let (Run, Approval) = Fixture
+        .Prepared(&Session, "Shell", json!({"Device":"prism"}))
+        .await;
+    assert_eq!(Approval["Status"], "Pending", "{Approval}");
+    assert_eq!(Approval["SuggestedRules"][0]["Tool"], "Shell", "{Approval}");
+    assert_eq!(Approval["SuggestedRules"][0]["Device"], "#1", "{Approval}");
+    Fixture.Deny(&Session, &Run, &Approval).await;
+    Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn ASessionRunsShellsSideBySideUpToItsLimit() {
+    let Fixture = Fixture::New(2).await;
+    let Prism = Fixture.Join("prism", &[], None, true).await;
+    let Line = Fixture.Connect(&Prism).await;
+    Fixture.Recipe("Open", None).await;
+    let Session = Fixture.Session("Open").await;
+
+    let Service = Fixture
+        .Started(&Session, "Shell", json!({"Device":"prism"}))
+        .await;
+    let Logs = Fixture
+        .Started(
+            &Session,
+            "Shell",
+            json!({"Device":"prism","Cwd":"/var/log"}),
+        )
+        .await;
+    for Id in [&Service, &Logs] {
+        Fixture
+            .Job(
+                &Session,
+                Id,
+                |Job| Job.Summary.State == JobState::Running,
+                10,
+            )
+            .await;
+    }
+    // Each Job opened its own shell, named by the Job.
+    let Opened: Vec<String> = Line
+        .State
+        .Operations("Open")
+        .into_iter()
+        .map(|(Shell, _)| Shell)
+        .collect();
+    assert_eq!(Opened, [Service.clone(), Logs.clone()]);
+    assert_eq!(Line.State.Operations("Open")[1].1["Cwd"], "/var/log");
+
+    let Refused = Fixture
+        .Refused(
+            &Session,
+            "StartJob",
+            json!({"Kind":"Shell","Input":{"Device":"prism"}}),
+        )
+        .await;
+    assert_eq!(Code(&Refused), "Shell.Limit", "{Refused}");
+    assert_eq!(Refused["Params"]["Limit"], 2);
+    // The limit is the Session's: another Session opens its own.
+    let Other = Fixture.Session("Open").await;
+    Fixture
+        .Started(&Other, "Shell", json!({"Device":"prism"}))
+        .await;
+
+    // Inputs reach the shell of their Job.
+    let Input = |Sequence: &str, Text: &str| JobInteractionRequest {
+        Sequence: Sequence.into(),
+        Operation: json!({"Kind":"Input","Data":Encode(Text)}),
+    };
+    Fixture
+        .Host
+        .InteractJob(&Owner, &Session, &Service, &Input("1", "serve\n"))
+        .await
+        .unwrap();
+    Fixture
+        .Host
+        .InteractJob(&Owner, &Session, &Logs, &Input("1", "tail -f app.log\n"))
+        .await
+        .unwrap();
+    let Inputs = Line.State.Operations("Input");
+    assert_eq!(Inputs[0].0, Service);
+    assert_eq!(Decode(Inputs[0].1["Data"].as_str().unwrap()), "serve\n");
+    assert_eq!(Inputs[1].0, Logs);
+    assert_eq!(
+        Decode(Inputs[1].1["Data"].as_str().unwrap()),
+        "tail -f app.log\n"
+    );
+    assert!(
+        Fixture
+            .Host
+            .ObserveJob(&Owner, &Session, &Logs, 0)
+            .await
+            .unwrap()
+            .Text
+            .contains("tail -f app.log")
+    );
+    assert!(
+        !Fixture
+            .Host
+            .ObserveJob(&Owner, &Session, &Service, 0)
+            .await
+            .unwrap()
+            .Text
+            .contains("tail")
+    );
+
+    // A shell that ended frees its place.
+    Fixture
+        .Host
+        .InteractJob(&Owner, &Session, &Service, &Input("2", "exit\n"))
+        .await
+        .unwrap();
+    let Ended = Fixture.Finished(&Session, &Service, 20).await;
+    assert_eq!(Ended.Summary.State, JobState::Completed, "{Ended:?}");
+    let Outcome = Ended.Outcome.unwrap();
+    assert!(!Outcome.IsError);
+    assert_eq!(Outcome.Content["State"], "Exited");
+    assert_eq!(Outcome.Content["ExitCode"], 0);
+    assert!(Outcome.Content["Text"].as_str().unwrap().contains("serve"));
+    Fixture
+        .Started(&Session, "Shell", json!({"Device":"prism"}))
+        .await;
+    Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn TheSessionAndAnOperatorShareAShellAndEachInputAppliesOnce() {
+    let Fixture = Fixture::New(8).await;
+    let Prism = Fixture.Join("prism", &[], None, true).await;
+    let Line = Fixture.Connect(&Prism).await;
+    Fixture.Recipe("Open", None).await;
+    let Session = Fixture.Session("Open").await;
+    let Shell = Fixture
+        .Started(&Session, "Shell", json!({"Device":"prism"}))
+        .await;
+    Fixture
+        .Job(
+            &Session,
+            &Shell,
+            |Job| Job.Summary.State == JobState::Running,
+            10,
+        )
+        .await;
+
+    // The Session observes text without the terminal's control sequences.
+    let Observed = Fixture
+        .Host
+        .ObserveJob(&Owner, &Session, &Shell, 0)
+        .await
+        .unwrap();
+    assert!(Observed.Text.contains("ready\n$ "), "{:?}", Observed.Text);
+    assert!(!Observed.Text.contains('\u{1b}'));
+    assert_eq!(Observed.Value["Id"], Shell);
+
+    // The Session's input carries the key of its interaction; a repeat of
+    // the interaction applies nothing more.
+    let First = JobInteractionRequest {
+        Sequence: "1".into(),
+        Operation: json!({"Kind":"Input","Data":Encode("make\n")}),
+    };
+    let Receipt = Fixture
+        .Host
+        .InteractJob(&Owner, &Session, &Shell, &First)
+        .await
+        .unwrap();
+    assert_eq!(
+        Fixture
+            .Host
+            .InteractJob(&Owner, &Session, &Shell, &First)
+            .await
+            .unwrap(),
+        Receipt
+    );
+    assert_eq!(Line.State.Applied(&Shell), 1);
+    let Keys: Vec<Value> = Line
+        .State
+        .Operations("Input")
+        .iter()
+        .map(|(_, Operation)| Operation["Key"].clone())
+        .collect();
+    assert!(!Keys.is_empty());
+    assert!(Keys.iter().all(|Key| *Key == "Job:1"), "{Keys:?}");
+    let Resize = JobInteractionRequest {
+        Sequence: "2".into(),
+        Operation: json!({"Kind":"Resize","Size":{"Rows":50,"Columns":160}}),
+    };
+    Fixture
+        .Host
+        .InteractJob(&Owner, &Session, &Shell, &Resize)
+        .await
+        .unwrap();
+    assert_eq!(Line.State.Operations("Resize")[0].1["Key"], "Job:2");
+
+    // An operator attaches by the Job's ID: the shell is listed, its output
+    // so far is there to read, and the operator's own keys pass unchanged.
+    let Listed = Fixture.Host.ListShells(&Owner, &Prism.Id).await.unwrap();
+    assert_eq!(Listed.Items.len(), 1);
+    assert_eq!(Listed.Items[0].Id, Shell);
+    assert_eq!(
+        Listed.Items[0].Size,
+        PtySize {
+            Rows: 50,
+            Columns: 160
+        }
+    );
+    let Read = |After: &str| {
+        DeviceShellOperation::Read(DeviceShellRead {
+            Kind: "Read".into(),
+            After: After.into(),
+            WaitMilliseconds: 0,
+        })
+    };
+    let Attached = Fixture
+        .Host
+        .OperateShell(&Owner, &Prism.Id, &Shell, &Read("0"))
+        .await
+        .unwrap();
+    assert!(Decode(&Attached.Data).contains("ready"));
+    assert!(Decode(&Attached.Data).contains("make"));
+    let Typed = DeviceShellOperation::Input(DeviceShellInput {
+        Kind: "Input".into(),
+        Key: "Operator:7".into(),
+        Data: Encode("make test\n"),
+    });
+    let Once = Fixture
+        .Host
+        .OperateShell(&Owner, &Prism.Id, &Shell, &Typed)
+        .await
+        .unwrap();
+    let Again = Fixture
+        .Host
+        .OperateShell(&Owner, &Prism.Id, &Shell, &Typed)
+        .await
+        .unwrap();
+    assert_eq!(Once, Again);
+    assert_eq!(Line.State.Applied(&Shell), 3);
+    assert_eq!(
+        Line.State.Operations("Input").last().unwrap().1["Key"],
+        "Operator:7"
+    );
+    // The Session sees what the operator typed.
+    let Seen = Fixture
+        .Host
+        .ObserveJob(&Owner, &Session, &Shell, 0)
+        .await
+        .unwrap();
+    assert!(Seen.Text.contains("make test"));
+    // Reads from where the operator left off see only what is new.
+    let Later = Fixture
+        .Host
+        .OperateShell(&Owner, &Prism.Id, &Shell, &Read(&Once.NextCursor))
+        .await
+        .unwrap();
+    assert_eq!(Later.Data, "");
+
+    // Detaching is reading no more: the shell and its Job go on, and the
+    // Session keeps using it.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(
+        Fixture
+            .Host
+            .Job(&Owner, &Session, &Shell)
+            .await
+            .unwrap()
+            .Summary
+            .State,
+        JobState::Running
+    );
+    Fixture
+        .Host
+        .InteractJob(
+            &Owner,
+            &Session,
+            &Shell,
+            &JobInteractionRequest {
+                Sequence: "3".into(),
+                Operation: json!({"Kind":"Input","Data":Encode("exit\n")}),
+            },
+        )
+        .await
+        .unwrap();
+    let Ended = Fixture.Finished(&Session, &Shell, 20).await;
+    assert_eq!(Ended.Summary.State, JobState::Completed, "{Ended:?}");
+    let Text = Ended.Outcome.unwrap().Content["Text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        Text.contains("make test") && Text.contains("exit"),
+        "{Text}"
+    );
+
+    // An operator's operations are reads, inputs, resizes and stops.
+    let Refused = Fixture
+        .Host
+        .OperateShell(
+            &Owner,
+            &Prism.Id,
+            &Shell,
+            &DeviceShellOperation::List(DeviceShellListing {
+                Kind: "List".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(Refused.Code, "Request.Invalid");
+    Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn ShellsEndByCancellationOperatorStopOrLossOnTheDevice() {
+    let Fixture = Fixture::New(8).await;
+    let Prism = Fixture.Join("prism", &[], None, true).await;
+    let Line = Fixture.Connect(&Prism).await;
+    Fixture.Recipe("Open", None).await;
+    let Session = Fixture.Session("Open").await;
+    let Running = |Job: &JobView| Job.Summary.State == JobState::Running;
+
+    // Cancelling the Job stops its shell.
+    let Cancelled = Fixture
+        .Started(&Session, "Shell", json!({"Device":"prism"}))
+        .await;
+    Fixture.Job(&Session, &Cancelled, Running, 10).await;
+    Fixture
+        .Host
+        .CancelJob(&Owner, &Session, &Cancelled)
+        .await
+        .unwrap();
+    let Ended = Fixture.Finished(&Session, &Cancelled, 20).await;
+    assert_ne!(Ended.Summary.State, JobState::Completed, "{Ended:?}");
+    assert!(
+        Line.State
+            .Operations("Stop")
+            .iter()
+            .any(|(Shell, _)| *Shell == Cancelled)
+    );
+
+    // An operator stops a Session's shell; its Job ends with the shell.
+    let Stopped = Fixture
+        .Started(&Session, "Shell", json!({"Device":"prism"}))
+        .await;
+    Fixture.Job(&Session, &Stopped, Running, 10).await;
+    let View = Fixture
+        .Host
+        .OperateShell(
+            &Owner,
+            &Prism.Id,
+            &Stopped,
+            &DeviceShellOperation::Stop(DeviceShellStop {
+                Kind: "Stop".into(),
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(View.State, PtyState::Cancelled);
+    let Ended = Fixture.Finished(&Session, &Stopped, 20).await;
+    let Outcome = Ended.Outcome.unwrap();
+    assert!(Outcome.IsError);
+    assert_eq!(Outcome.Content["State"], "Cancelled");
+
+    // A device that lost the shell, as after a restart, fails its Job.
+    let Lost = Fixture
+        .Started(&Session, "Shell", json!({"Device":"prism"}))
+        .await;
+    Fixture.Job(&Session, &Lost, Running, 10).await;
+    Line.State.Restart();
+    let Ended = Fixture.Finished(&Session, &Lost, 20).await;
+    let Outcome = Ended.Outcome.clone().unwrap();
+    assert!(Outcome.IsError, "{Ended:?}");
+    assert_eq!(Code(&Outcome.Content), "Shell.Lost");
+    Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn AnOperatorOpensAShellOfTheirOwn() {
+    let Fixture = Fixture::New(8).await;
+    let Prism = Fixture.Join("prism", &[], None, true).await;
+    let Line = Fixture.Connect(&Prism).await;
+    let View = Fixture
+        .Host
+        .OpenShell(
+            &Owner,
+            &Prism.Id,
+            &DeviceShellStart {
+                Program: Some("/bin/zsh".into()),
+                Cwd: Some("/srv".into()),
+                Size: PtySize {
+                    Rows: 24,
+                    Columns: 80,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(View.State, PtyState::Running);
+    assert_eq!(View.Program, "/bin/zsh");
+    assert_eq!(View.Cwd, "/srv");
+    let Opened = Line.State.Operations("Open");
+    assert_eq!(Opened.len(), 1);
+    assert_eq!(Opened[0].0, View.Id);
+    assert_eq!(
+        Fixture
+            .Host
+            .ListShells(&Owner, &Prism.Id)
+            .await
+            .unwrap()
+            .Items[0]
+            .Id,
+        View.Id
+    );
+    // An operator reaches only devices of their own.
+    let Missing = Fixture
+        .Host
+        .ListShells(&Owner, "0b4c0d5e-absent")
+        .await
+        .unwrap_err();
+    assert_eq!(Missing.Code, "Device.NotFound");
+    Fixture.Stop().await;
+}

@@ -167,7 +167,15 @@ impl Store {
         };
         let (Granted, Admitted): (Option<String>, Option<String>) = match &Authority {
             Some(Row) => (Row.get("Authority"), Row.get("AdmittedAccess")),
-            None if Row.get::<Option<&str>, _>("PrincipalId").is_none() => (None, None),
+            // A local Session that has not run takes the local owner's authority,
+            // recorded as the operator's own inputs record it, so that both are
+            // served in one Run.
+            None if Row.get::<Option<&str>, _>("PrincipalId").is_none() => (
+                Some(Encode(
+                    &ArmillaryCore::Principals::Caller::LocalOwner.Actor(),
+                )?),
+                None,
+            ),
             None => {
                 return Err(Fault::New(
                     "Session.NotStarted",
