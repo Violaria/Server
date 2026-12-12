@@ -38,6 +38,12 @@ pub struct JobConfig {
     pub CapabilityDescription: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub WorkflowDescription: Option<String>,
+    /// What StartJob says about remote commands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub DeviceDescription: Option<String>,
+    /// The description of ListDevices; without one Sessions have no such tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ListDevicesDescription: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub Terminal: Option<ArmillaryTools::Pty::TerminalConfig>,
 }
@@ -58,6 +64,13 @@ impl JobConfig {
                 .CapabilityDescription
                 .as_ref()
                 .is_some_and(|Description| {
+                    Description.trim().is_empty()
+                        || Description.len() > crate::Limits::DescriptionBytes
+                })
+            || [&self.DeviceDescription, &self.ListDevicesDescription]
+                .into_iter()
+                .flatten()
+                .any(|Description| {
                     Description.trim().is_empty()
                         || Description.len() > crate::Limits::DescriptionBytes
                 })
@@ -1020,6 +1033,7 @@ impl JobManager {
             let Text = match Spec.Kind.as_str() {
                 "Capability" | "MediaRender" => Config.CapabilityDescription.as_ref(),
                 "Escapement" => Config.WorkflowDescription.as_ref(),
+                "RemoteCommand" => Config.DeviceDescription.as_ref(),
                 _ => None,
             };
             if let Some(Text) = Text
@@ -1083,7 +1097,54 @@ impl JobManager {
                 self.InteractionSpec(&Terminal.InteractionDescription, &ImplementationDigest),
             );
         }
+        if let Some(Description) = &Config.ListDevicesDescription
+            && Specs.iter().any(|Spec| Spec.Kind == "RemoteCommand")
+        {
+            Tools.push(ToolSpec {
+                Name: ListDevices.into(),
+                Description: Description.clone(),
+                InputSchema: json!({"type":"object","properties":{},"additionalProperties":false}),
+                OutputSchema: json!({"type":"object"}),
+                SideEffect: SideEffect::None,
+                ImplementationDigest: ImplementationDigest.clone(),
+                Attributes: ArmillaryCore::ToolAttributePolicy::Declared(
+                    "Device.List",
+                    ArmillaryProtocol::ToolApprovalKind::Never,
+                    ArmillaryProtocol::ToolScope::Main,
+                ),
+            });
+        }
         Tools
+    }
+    /// The devices of a Session's principal, as a model reads them: what
+    /// each has and which programs it may run.
+    async fn DeviceList(&self, Session: &str) -> Result<Value> {
+        let Principal = self
+            .Store
+            .SessionPrincipal(Session)
+            .await?
+            .unwrap_or_else(|| ArmillaryCore::Principals::Caller::LocalOwner.Owner().into());
+        let Devices = self.Store.Devices(&Principal).await?;
+        let Listed: Vec<Value> = Devices
+            .iter()
+            .map(|Device| {
+                let Capabilities = Device.Capabilities.as_ref();
+                json!({
+                    "Device": format!("#{}", Device.Number),
+                    "Name": Device.Name,
+                    "Online": Device.Online,
+                    "Membership": Device.Membership,
+                    "Platform": Device.Platform,
+                    "Cpus": Capabilities.and_then(|Capabilities| Capabilities.Cpus),
+                    "MemoryBytes": Capabilities.and_then(|Capabilities| Capabilities.MemoryBytes),
+                    "Gpus": Capabilities.map(|Capabilities| &Capabilities.Gpus),
+                    "Programs": Device.Programs.iter().filter(|Program| Program.Allowed).map(|Program| &Program.Name).collect::<Vec<_>>(),
+                    "Folders": Device.Folders.iter().map(|Folder| &Folder.Path).collect::<Vec<_>>(),
+                    "RunningJobs": Device.Jobs,
+                })
+            })
+            .collect();
+        Ok(json!({"Devices": Listed}))
     }
 }
 /// What ends the wait of a queued Job.
@@ -1120,6 +1181,8 @@ impl JobOutput for Recorder {
     }
 }
 
+/// The tool that lists the devices remote commands run on.
+const ListDevices: &str = "ListDevices";
 pub(crate) struct JobTools {
     pub Inner: Arc<CapabilityRouting::CapabilityTools>,
     pub Jobs: Option<Arc<JobManager>>,
@@ -1227,6 +1290,10 @@ impl ToolHost for JobTools {
                 .map_err(|Error| Fault::New("Job.Input", Error.to_string()))?;
             return Jobs.Prepare(Context, &Request).await.map(Some);
         }
+        if Call.Name == ListDevices && self.Jobs.is_some() {
+            self.ValidateFor(Context, Call)?;
+            return Ok(None);
+        }
         self.Inner.Prepare(Context, Call).await
     }
     async fn InvokePrepared(
@@ -1257,7 +1324,8 @@ impl ToolHost for JobTools {
                 Err(Error) => Ok(ToolResult(Call, Err(Error))),
             };
         }
-        if matches!(Call.Name.as_str(), "GetJob" | "CancelJob") && self.Jobs.is_some() {
+        if matches!(Call.Name.as_str(), "GetJob" | "CancelJob" | ListDevices) && self.Jobs.is_some()
+        {
             if Preview.is_some() {
                 return Err(Fault::New(
                     "Tool.InvalidPreview",
@@ -1282,6 +1350,10 @@ impl ToolHost for JobTools {
                     "Job.Preview",
                     "StartJob requires prepared invocation",
                 ));
+            }
+            if Call.Name == ListDevices {
+                self.ValidateFor(Context, Call)?;
+                return Ok(ToolResult(Call, Jobs.DeviceList(&Context.SessionId).await));
             }
             if matches!(Call.Name.as_str(), "GetJob" | "CancelJob") {
                 self.ValidateFor(Context, Call)?;
@@ -1367,10 +1439,12 @@ pub(crate) async fn Assemble(
     Store: &Store,
     Capabilities: &Arc<Capabilities>,
     Workflows: &Arc<Workflows::Workflows>,
-    Transport: &Arc<HttpTransport>,
+    Devices: &crate::Folders::Devices,
     Comfy: &Arc<ArmillaryDrivers::ComfyUi::ComfyUi>,
 ) -> Result<Option<Arc<JobManager>>> {
-    let RemoteExecutors = RemoteJobs::Configured(Config, Transport);
+    let RemoteExecutors: Vec<Arc<dyn JobExecutor>> = vec![Arc::new(
+        crate::DeviceJobs::RemoteCommand::New(Devices.clone(), Store.clone()),
+    )];
     let ConfigExecution = Config.Execution.is_some();
     let ConfigCapabilities = Config.CapabilityDescription.is_some();
     let TerminalExecutor = TerminalExecutor(Config, Tools.clone()).await?;

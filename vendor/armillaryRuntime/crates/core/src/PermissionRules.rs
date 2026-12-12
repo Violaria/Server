@@ -34,7 +34,9 @@ pub fn Validate(Rule: &PermissionRule) -> Result<()> {
     if Rule.ReadOnly == Some(false) {
         return Invalid("ReadOnly can only be true");
     }
-    if (Rule.ReadOnly.is_some() || Rule.Program.is_some()) && Rule.Tool != Exec {
+    if (Rule.ReadOnly.is_some() || Rule.Program.is_some() || Rule.Device.is_some())
+        && Rule.Tool != Exec
+    {
         return Invalid("Only Exec rules name commands");
     }
     if Rule.Arguments.is_some() && Rule.Program.is_none()
@@ -62,21 +64,30 @@ pub fn Covering<'a>(
             .find(|View| View.Rule.Tool == Tool && Covers(&View.Rule))
     };
     let Whole = |Rule: &PermissionRule| {
-        Rule.ReadOnly.is_none() && Rule.Program.is_none() && Rule.Path.is_none()
+        Rule.ReadOnly.is_none()
+            && Rule.Program.is_none()
+            && Rule.Path.is_none()
+            && Rule.Device.is_none()
     };
     if let Some(View) = Find(&Call.Name, &Whole) {
         return Some(View);
     }
-    if let Some(Command) = RequestedCommand(Call, Preview) {
+    if let Some((Command, Device)) = RequestedCommand(Call, Preview) {
         let Request = Request::Of(&Command);
+        let Here = |Rule: &PermissionRule| Reaches(Rule, Device.as_ref());
+        let Everything = |Rule: &PermissionRule| {
+            Rule.ReadOnly.is_none() && Rule.Program.is_none() && Rule.Path.is_none()
+        };
         if let Some(View) = Find(Exec, &|Rule| {
-            Whole(Rule) || NamesCommand(Rule, &Request.Whole)
+            Here(Rule) && (Everything(Rule) || NamesCommand(Rule, &Request.Whole))
         }) {
             return Some(View);
         }
         let mut First = None;
         for Command in Request.Commands.as_ref()? {
-            let View = Find(Exec, &|Rule| CoversCommand(Rule, Command, Request.Trusted))?;
+            let View = Find(Exec, &|Rule| {
+                Here(Rule) && CoversCommand(Rule, Command, Request.Trusted)
+            })?;
             First.get_or_insert(View);
         }
         return First;
@@ -94,8 +105,15 @@ pub fn Covering<'a>(
 /// The rules that would cover the request, or none when it is better asked
 /// each time.
 pub fn Suggested(Call: &ToolCall, Preview: Option<&ToolPreview>) -> Vec<PermissionRule> {
-    if let Some(Command) = RequestedCommand(Call, Preview) {
-        return SuggestedCommands(&Request::Of(&Command));
+    if let Some((Command, Device)) = RequestedCommand(Call, Preview) {
+        let Named = Device.map(|Device| format!("#{}", Device.Number));
+        return SuggestedCommands(&Request::Of(&Command))
+            .into_iter()
+            .map(|Rule| PermissionRule {
+                Device: Named.clone(),
+                ..Rule
+            })
+            .collect();
     }
     let Tool = |Name: &str| PermissionRule {
         Tool: Name.into(),
@@ -104,6 +122,7 @@ pub fn Suggested(Call: &ToolCall, Preview: Option<&ToolPreview>) -> Vec<Permissi
         Arguments: None,
         More: None,
         Path: None,
+        Device: None,
     };
     match Preview {
         Some(ToolPreview::FileChange(File)) => {
@@ -132,14 +151,56 @@ pub fn Suggested(Call: &ToolCall, Preview: Option<&ToolPreview>) -> Vec<Permissi
     }
 }
 
-/// The command of an `Exec` call or of a background command, which runs in the
-/// same sandbox.
-fn RequestedCommand(Call: &ToolCall, Preview: Option<&ToolPreview>) -> Option<CommandPreview> {
+/// The device a remote command runs on, as its prepared Job names it.
+#[derive(Clone, serde::Deserialize)]
+pub struct RemoteDevice {
+    pub Id: String,
+    pub Number: u64,
+    pub Name: String,
+}
+/// What a prepared remote command holds: the device and the command preview.
+#[derive(serde::Deserialize)]
+struct RemotePlan {
+    Device: RemoteDevice,
+    Preview: ToolPreview,
+}
+
+/// Whether a device names `device`: `*`, `#number`, name or ID.
+pub fn NamesDevice(Pattern: &str, Device: &RemoteDevice) -> bool {
+    Pattern == "*"
+        || Pattern == Device.Id
+        || Pattern == Device.Name
+        || Pattern
+            .strip_prefix('#')
+            .is_some_and(|Number| Number.parse() == Ok(Device.Number))
+}
+/// Whether a rule reaches a command on `device`, or on this Host without one.
+fn Reaches(Rule: &PermissionRule, Device: Option<&RemoteDevice>) -> bool {
+    match (&Rule.Device, Device) {
+        (None, _) => true,
+        (Some(Pattern), Some(Device)) => NamesDevice(Pattern, Device),
+        (Some(_), None) => false,
+    }
+}
+
+/// The command of an `Exec` call, of a background command, which runs in the
+/// same sandbox, or of a remote command with its device.
+fn RequestedCommand(
+    Call: &ToolCall,
+    Preview: Option<&ToolPreview>,
+) -> Option<(CommandPreview, Option<RemoteDevice>)> {
     match Preview? {
-        ToolPreview::Command(Preview) if Call.Name == Exec => Some(Preview.Command.clone()),
+        ToolPreview::Command(Preview) if Call.Name == Exec => Some((Preview.Command.clone(), None)),
         ToolPreview::Job(JobToolPreview { Job, .. }) if Job.Kind == "Command" => {
             match serde_json::from_value(Job.Prepared.clone()).ok()? {
-                ToolPreview::Command(Preview) => Some(Preview.Command),
+                ToolPreview::Command(Preview) => Some((Preview.Command, None)),
+                _ => None,
+            }
+        }
+        ToolPreview::Job(JobToolPreview { Job, .. }) if Job.Kind == "RemoteCommand" => {
+            let Plan: RemotePlan = serde_json::from_value(Job.Prepared.clone()).ok()?;
+            match Plan.Preview {
+                ToolPreview::Command(Preview) => Some((Preview.Command, Some(Plan.Device))),
                 _ => None,
             }
         }
@@ -226,6 +287,7 @@ fn SuggestedCommands(Request: &Request) -> Vec<PermissionRule> {
                 Arguments: None,
                 More: None,
                 Path: None,
+                Device: None,
             })
         } else if Command[0].Pattern {
             None
@@ -295,6 +357,7 @@ fn CommandRule(Command: &Command, Named: usize, More: bool) -> Option<Permission
         Arguments: Some(Arguments),
         More: More.then_some(true),
         Path: None,
+        Device: None,
     })
 }
 

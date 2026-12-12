@@ -1,7 +1,8 @@
 //! Devices and the folders that Sessions work in.
 use super::*;
 use ArmillaryProtocol::{
-    DeviceFolder, DeviceJoin, DeviceMembership, DeviceView, Folder, FolderContext, PrincipalAccess,
+    DeviceCapabilities, DeviceFolder, DeviceJoin, DeviceMembership, DeviceProgramGrant,
+    DeviceProgramView, DeviceView, Folder, FolderContext, PrincipalAccess,
 };
 use sqlx::SqliteConnection;
 use std::collections::BTreeSet;
@@ -82,6 +83,9 @@ pub struct DeviceCredential<'a> {
 }
 
 const Membership: &str = "CASE WHEN RevokedAt IS NOT NULL OR EXISTS(SELECT 1 FROM PrincipalKeys WHERE PrincipalKeys.KeyId=Devices.KeyId AND PrincipalKeys.RevokedAt IS NOT NULL) THEN 'Revoked' WHEN julianday(LeaseExpiresAt)<=julianday('now') THEN 'Expired' ELSE 'Active' END";
+
+/// The remote commands that run on the device of the row.
+const RunningJobs: &str = "(SELECT COUNT(*) FROM Jobs j WHERE j.Kind='RemoteCommand' AND j.State IN ('Queued','Running','Waiting') AND json_extract(j.Preview,'$.Job.Prepared.Device.Id')=Devices.Id)";
 
 /// The end of a registration lease that starts now.
 fn LeaseEnd(Days: u32) -> String {
@@ -197,6 +201,53 @@ impl Store {
         }
         Transaction.commit().await.map_err(Database)?;
         Ok(Id)
+    }
+    /// Records what a device reported about itself. An allowed program
+    /// whose reported digest differs, or that the device no longer reports,
+    /// is no longer allowed.
+    pub async fn RecordCapabilities(
+        &self,
+        Id: &str,
+        Capabilities: &DeviceCapabilities,
+        Digest: Option<&str>,
+    ) -> Result<()> {
+        let _Lock = self.Write.Lock().await;
+        let Allowed: Option<String> =
+            sqlx::query_scalar("SELECT AllowedPrograms FROM Devices WHERE Id=?")
+                .bind(Id)
+                .fetch_optional(&self.Pool)
+                .await
+                .map_err(Database)?;
+        let Allowed: Vec<DeviceProgramGrant> = Decode(&Allowed.unwrap_or_else(|| "[]".into()))?;
+        let Kept: Vec<&DeviceProgramGrant> = Allowed
+            .iter()
+            .filter(|Grant| {
+                Capabilities
+                    .Programs
+                    .iter()
+                    .any(|Program| Program.Name == Grant.Name && Program.Sha256 == Grant.Sha256)
+            })
+            .collect();
+        sqlx::query("UPDATE Devices SET Capabilities=?,CapabilitiesDigest=?,CapabilitiesAt=strftime('%Y-%m-%dT%H:%M:%fZ','now'),AllowedPrograms=? WHERE Id=?")
+            .bind(Encode(Capabilities)?)
+            .bind(Digest)
+            .bind(Encode(&Kept)?)
+            .bind(Id)
+            .execute(&self.Pool)
+            .await
+            .map_err(Database)?;
+        Ok(())
+    }
+    /// The programs of a device Sessions may run, each with its digest.
+    pub async fn SetDevicePrograms(&self, Id: &str, Allowed: &[DeviceProgramGrant]) -> Result<()> {
+        let _Lock = self.Write.Lock().await;
+        sqlx::query("UPDATE Devices SET AllowedPrograms=? WHERE Id=?")
+            .bind(Encode(&Allowed)?)
+            .bind(Id)
+            .execute(&self.Pool)
+            .await
+            .map_err(Database)?;
+        Ok(())
     }
     /// Renews the registration lease of a device and records its platform.
     pub async fn RenewDeviceLease(
@@ -315,7 +366,7 @@ impl Store {
     pub async fn Devices(&self, Principal: &str) -> Result<Vec<DeviceView>> {
         let mut Views = Vec::new();
         for Row in sqlx::query(
-            &format!("SELECT Id,Number,Name,Platform,SeenAt,LeaseExpiresAt,{Membership} AS Membership FROM Devices WHERE PrincipalId=? ORDER BY Number"),
+            &format!("SELECT Id,Number,Name,Platform,SeenAt,LeaseExpiresAt,Capabilities,CapabilitiesAt,AllowedPrograms,{Membership} AS Membership,{RunningJobs} AS Jobs FROM Devices WHERE PrincipalId=? ORDER BY Number"),
         )
         .bind(Principal)
         .fetch_all(&self.Pool)
@@ -330,7 +381,29 @@ impl Store {
                 .fetch_all(&self.Pool)
                 .await
                 .map_err(Database)?;
+            let Capabilities: Option<DeviceCapabilities> = Row
+                .get::<Option<String>, _>("Capabilities")
+                .map(|Text| Decode(&Text))
+                .transpose()?;
+            let Allowed: Vec<DeviceProgramGrant> = Decode(&Row.get::<String, _>("AllowedPrograms"))?;
+            let Programs = Capabilities
+                .iter()
+                .flat_map(|Capabilities| &Capabilities.Programs)
+                .map(|Program| DeviceProgramView {
+                    Allowed: Allowed
+                        .iter()
+                        .any(|Grant| Grant.Name == Program.Name && Grant.Sha256 == Program.Sha256),
+                    Name: Program.Name.clone(),
+                    Path: Program.Path.clone(),
+                    Sha256: Program.Sha256.clone(),
+                    Interpreter: Program.Interpreter,
+                })
+                .collect();
             Views.push(DeviceView {
+                Capabilities,
+                CapabilitiesAt: Row.get("CapabilitiesAt"),
+                Programs,
+                Jobs: Row.get::<i64, _>("Jobs") as u64,
                 Number: Row.get::<i64, _>("Number") as u64,
                 Membership: Decode(&Encode(&Row.get::<String, _>("Membership"))?)?,
                 LeaseExpiresAt: Row.get("LeaseExpiresAt"),

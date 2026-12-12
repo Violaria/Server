@@ -279,6 +279,8 @@ impl Fixture {
                 MaxConcurrent: 2,
                 CapabilityDescription: None,
                 WorkflowDescription: None,
+                DeviceDescription: None,
+                ListDevicesDescription: None,
                 MaxActivePerSession: 4,
                 MaxRunningPerSession: None,
                 MaxRunningPerPrincipal: None,

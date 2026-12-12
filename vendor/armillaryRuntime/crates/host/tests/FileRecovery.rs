@@ -31,8 +31,6 @@ async fn ActualFileEffectSurvivesProcessExitWithPreparedIntent() {
                 ReadDescription: String::new(),
                 ToolDescriptions: Descriptions.clone(),
                 Execution: None,
-                ExecutionNode: None,
-                ExecutionTargets: Default::default(),
                 DeviceLeaseDays: 90,
             },
             ArmillaryHost::HostExtensions::default(),

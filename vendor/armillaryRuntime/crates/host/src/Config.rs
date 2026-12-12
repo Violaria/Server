@@ -28,10 +28,6 @@ pub struct HostConfig {
     #[serde(default)]
     pub Execution: Option<ArmillaryTools::ExecutionConfig>,
     #[serde(default)]
-    pub ExecutionNode: Option<crate::ExecutionNodeConfig>,
-    #[serde(default)]
-    pub ExecutionTargets: BTreeMap<String, crate::ExecutionTargetConfig>,
-    #[serde(default)]
     pub Jobs: Option<crate::JobConfig>,
     /// Git worktrees as Session directories; they need `execution`.
     #[serde(default)]
@@ -91,21 +87,6 @@ impl HostConfig {
             return Err(Fault::New(
                 "Config.Host",
                 "DisplayName must be a single line of 1 to 64 characters without surrounding whitespace",
-            ));
-        }
-        if let Some(Node) = &self.ExecutionNode {
-            Node.Validate(self)?;
-        }
-        if !self.ExecutionTargets.is_empty()
-            && (self.Jobs.is_none()
-                || self.ExecutionTargets.len() > 32
-                || self.ExecutionTargets.iter().any(|(Name, Target)| {
-                    !crate::ExecutionNode::Identifier(Name) || !Target.Validate(self)
-                }))
-        {
-            return Err(Fault::New(
-                "Execution.Config",
-                "Execution target configuration is invalid",
             ));
         }
         Research::ValidateEgress(&self.ResearchEgress, &self.Secrets)?;

@@ -63,6 +63,8 @@ fn Config() -> JobConfig {
         MaxConcurrent: 1,
         CapabilityDescription: None,
         WorkflowDescription: None,
+        DeviceDescription: None,
+        ListDevicesDescription: None,
         Terminal: None,
         MaxActivePerSession: 4,
         MaxRunningPerSession: None,

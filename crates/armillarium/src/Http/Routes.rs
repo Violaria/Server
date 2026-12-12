@@ -128,6 +128,7 @@ pub(crate) fn Operations() -> Vec<Operation> {
         Operation("JoinDevice", JoinDevice),
         Operation("RenewDeviceLease", RenewDeviceLease),
         Operation("RevokeDevice", RevokeDevice),
+        Operation("SetDevicePrograms", SetDevicePrograms),
         Operation("RenameDevice", RenameDevice),
         Operation("DeleteDevice", DeleteDevice),
         Operation("OpenFolder", OpenFolder),
@@ -137,11 +138,6 @@ pub(crate) fn Operations() -> Vec<Operation> {
         Operation("ListWorktrees", ListWorktrees),
         Operation("RemoveWorktree", RemoveWorktree),
         Operation("ListJobs", ListJobs),
-        Operation("PrepareExecution", PrepareExecution),
-        Operation("AcceptExecution", AcceptExecution),
-        Operation("GetExecution", GetExecution),
-        Operation("RenewExecution", RenewExecution),
-        Operation("CancelExecution", CancelExecution),
         Operation("GetJob", GetJob),
         Operation("EnqueueJobNotice", EnqueueJobNotice),
         Operation("JobOutput", JobOutput),
@@ -272,11 +268,6 @@ pub(crate) fn ApiRouter(
         if let Some(Scope) = Route.Scope {
             let Scope: Scope = serde_json::from_value(json!(Scope))
                 .map_err(|Error| RouteFault(format!("Route {}: {Error}", Route.Operation)))?;
-            if Scope == Scope::ExecutionsRun {
-                Served = Served.layer::<_, Infallible>(DefaultBodyLimit::max(
-                    LimitExecutionRequestBytes as usize,
-                ));
-            }
             Served = Served.layer(middleware::from_fn(move |Request, Next| {
                 RequireScope(Scope.clone(), Request, Next)
             }));

@@ -4,8 +4,8 @@ use crate::*;
 use ArmillaryCore::Principals::{FolderPrefix, Resource};
 use ArmillaryProtocol::{
     DeviceCall, DeviceCallKind, DeviceJoin, DeviceJoined, DeviceLease, DeviceList,
-    DeviceMembership, DevicePlatform, DeviceReply, DeviceView, Folder, FolderContext, FolderOpen,
-    SessionSnapshot, ToolPreview,
+    DeviceMembership, DevicePlatform, DevicePrograms, DeviceReply, DeviceView, Folder,
+    FolderContext, FolderOpen, SessionSnapshot, ToolPreview,
 };
 use ArmillaryTools::Folders::{Browser, Devices as Reaches, Editor, Notebook, Notice};
 use std::{sync::Mutex as SyncMutex, time::Duration, time::Instant};
@@ -102,7 +102,7 @@ impl Drop for DeviceStream {
 }
 
 /// What a call came to.
-enum Outcome {
+pub(crate) enum Outcome {
     Reply(DeviceReply),
     /// The device was offline before the call was sent.
     Offline,
@@ -182,8 +182,25 @@ impl Devices {
         self.Store.SetOnline(Device, false);
     }
     /// Sends a call and waits for what it comes to.
-    async fn Run(&self, Cancel: &CancellationToken, Folder: &Folder, Call: DeviceCall) -> Outcome {
-        let Device = &Folder.DeviceId;
+    /// Whether a device has a stream open.
+    pub(crate) fn Reached(&self, Device: &str) -> bool {
+        self.Lock()
+            .get(Device)
+            .is_some_and(|Line| !Line.Streams.is_empty())
+    }
+    /// Sends a call without waiting for its answer.
+    pub(crate) fn Tell(&self, Device: &str, Call: &DeviceCall) {
+        if let Some(Line) = self.Lock().get(Device) {
+            Line.Send(Call);
+        }
+    }
+    /// Sends a call to a device and waits for its answer.
+    pub(crate) async fn Run(
+        &self,
+        Cancel: &CancellationToken,
+        Device: &str,
+        Call: DeviceCall,
+    ) -> Outcome {
         let Id = Call.Id.clone();
         let (Reply, mut Answer) = oneshot::channel();
         let mut Online = {
@@ -245,7 +262,8 @@ impl Devices {
         };
         let Call = Request.Id.clone();
         let Cancel = CancellationToken::new();
-        let Asked = tokio::time::timeout(Description, self.Run(&Cancel, Folder, Request)).await;
+        let Asked =
+            tokio::time::timeout(Description, self.Run(&Cancel, &Folder.DeviceId, Request)).await;
         if let Some(Line) = self.Lock().get_mut(&Folder.DeviceId) {
             Line.Pending.remove(&Call);
         }
@@ -296,7 +314,10 @@ impl Reaches for Devices {
             Call: Some(Call.clone()),
             Preview: None,
         };
-        match self.Run(&Context.Control.Cancel, Folder, Request).await {
+        match self
+            .Run(&Context.Control.Cancel, &Folder.DeviceId, Request)
+            .await
+        {
             Outcome::Reply(DeviceReply {
                 Preview: Some(Preview),
                 ..
@@ -345,7 +366,10 @@ impl Reaches for Devices {
                 Ok(Failure(Call, Fault))
             }
         };
-        match self.Run(&Context.Control.Cancel, Folder, Request).await {
+        match self
+            .Run(&Context.Control.Cancel, &Folder.DeviceId, Request)
+            .await
+        {
             Outcome::Reply(DeviceReply {
                 Result: Some(Result),
                 ..
@@ -495,6 +519,11 @@ impl Host {
                 self.Config.DeviceLeaseDays,
             )
             .await?;
+        if let Some(Capabilities) = &Join.Capabilities {
+            self.Store
+                .RecordCapabilities(&Id, Capabilities, None)
+                .await?;
+        }
         if Join.Rejoin.as_deref() == Some(Id.as_str()) {
             // The streams of the earlier credential end.
             self.Folders.Forget(&Id);
@@ -515,7 +544,23 @@ impl Host {
         self.Store
             .RenewDeviceLease(Id, &Lease.Platform, self.Config.DeviceLeaseDays)
             .await?;
+        if let Some(Capabilities) = &Lease.Capabilities {
+            self.Store
+                .RecordCapabilities(Id, Capabilities, Lease.CapabilitiesDigest.as_deref())
+                .await?;
+        }
         self.Folders.Heard(Id);
+        self.DeviceView(Caller, Id).await
+    }
+    /// Names the programs of a device of the caller that Sessions may run.
+    pub async fn SetDevicePrograms(
+        &self,
+        Caller: &Caller,
+        Id: &str,
+        Programs: &DevicePrograms,
+    ) -> Result<DeviceView> {
+        self.Device(Caller, Id).await?;
+        self.Store.SetDevicePrograms(Id, &Programs.Allowed).await?;
         self.DeviceView(Caller, Id).await
     }
     /// Revokes the credential of a device of the caller; its streams end.

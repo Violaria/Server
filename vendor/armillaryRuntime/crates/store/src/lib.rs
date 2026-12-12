@@ -100,7 +100,6 @@ mod ResearchLedger;
 mod StoredTaskMemos;
 mod SummaryJournal;
 pub use Credentials::CredentialVault;
-mod ExecutionReceipts;
 mod GatewayAccounting;
 mod GatewayCatalog;
 mod Inputs;
@@ -236,6 +235,10 @@ const Migrations: &[(i64, SchemaStep)] = &[
     (
         43,
         SchemaStep::Script(include_str!("../schema/43-DeviceMembership.sql")),
+    ),
+    (
+        44,
+        SchemaStep::Script(include_str!("../schema/44-DevicePrograms.sql")),
     ),
 ];
 /// The oldest schema a backup may hold.

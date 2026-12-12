@@ -1129,9 +1129,6 @@ impl Host {
         }
         self.Shutdown.cancel();
         self.Mcp.Shutdown().await;
-        if let Some(Node) = &self.ExecutionNode {
-            Node.Stop().await;
-        }
         self.Tasks.close();
         for (_, Control) in self.Controls.lock().await.values() {
             Control.Interrupt();

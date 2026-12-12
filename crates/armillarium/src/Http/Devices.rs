@@ -51,6 +51,20 @@ pub(crate) async fn RevokeDevice(
     Service.AnnounceRevocation();
     Ok(Json(View))
 }
+pub(crate) async fn SetDevicePrograms(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+    Body: Body,
+) -> Api<DeviceView> {
+    let Request: ArmillaryProtocol::DevicePrograms = Parse(Body, "DevicePrograms")?;
+    Ok(Json(
+        Service
+            .Host
+            .SetDevicePrograms(&Caller, &Device, &Request)
+            .await?,
+    ))
+}
 pub(crate) async fn RenameDevice(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
     State(Service): State<Arc<Service>>,

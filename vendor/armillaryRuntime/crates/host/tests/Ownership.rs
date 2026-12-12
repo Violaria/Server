@@ -23,8 +23,6 @@ fn Config(Root: &std::path::Path) -> HostConfig {
         ReadDescription: "Read configured workspace text".into(),
         ToolDescriptions: Default::default(),
         Execution: None,
-        ExecutionNode: None,
-        ExecutionTargets: Default::default(),
         DeviceLeaseDays: 90,
     }
 }

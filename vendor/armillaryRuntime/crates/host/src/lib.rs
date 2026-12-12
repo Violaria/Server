@@ -72,13 +72,12 @@ mod TaskMemoService;
 pub use Crons::SessionCronConfig;
 mod ApprovalModes;
 mod CompactionPreferences;
+mod DeviceJobs;
 mod ExecutionEntry;
-mod ExecutionNode;
 mod Folders;
 pub use Folders::DeviceStream;
 mod Jobs;
 mod PermissionRules;
-mod RemoteJobs;
 mod Session;
 mod SessionConfiguration;
 mod Stage;
@@ -90,9 +89,7 @@ mod Worktrees;
 pub use ArmillaryStore::{Subscription, Topic};
 pub use Config::HostConfig;
 pub use Config::WorktreesConfig;
-pub use ExecutionNode::ExecutionNodeConfig;
 pub use Jobs::{JobConfig, JobManager};
-pub use RemoteJobs::ExecutionTargetConfig;
 pub use Triggers::TriggerConfig;
 pub use WakeTimers::Intervals;
 
@@ -124,7 +121,6 @@ pub struct Host {
     Tools: Arc<Agents::AgentTools>,
     Worktrees: Option<Arc<Worktrees::Worktrees>>,
     Folders: Folders::Devices,
-    ExecutionNode: Option<Arc<ExecutionNode::ExecutionNode>>,
     Runtime: Runtime,
     Workflows: Arc<Workflows::Workflows>,
     pub HostId: String,
@@ -294,14 +290,13 @@ impl Host {
         ));
         let Workflows =
             Workflows::Workflows::New(Store.clone(), Capabilities.clone(), WorkflowHost, Nodes)?;
-        let ExecutionNode = ExecutionNode::Assemble(&Config, Tools.clone(), &Store).await?;
         let Jobs = Jobs::Assemble(
             &Config,
             &Tools,
             &Store,
             &Capabilities,
             &Workflows,
-            &Driver.Transport,
+            &Folders,
             &Comfy,
         )
         .await?;
@@ -346,7 +341,6 @@ impl Host {
             Tools,
             Worktrees,
             Folders,
-            ExecutionNode,
             Hooks,
             Runtime,
             Workflows,

@@ -2,6 +2,7 @@
 //! the arguments and results of the Host's tools of the same names.
 mod Command;
 mod History;
+pub mod Remote;
 mod Search;
 mod ToolReceipts;
 pub use ToolReceipts::{Entry, Ledger};
@@ -443,6 +444,7 @@ pub fn Reply(Outcome: Outcome<ToolResult>) -> DeviceReply {
         Preview: None,
         Result,
         Fault,
+        Running: None,
     }
 }
 pub fn Answer(Call: &ToolCall, Content: Value) -> ToolResult {

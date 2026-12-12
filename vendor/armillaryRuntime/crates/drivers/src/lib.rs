@@ -4,7 +4,6 @@ extern crate self as ArmillaryDrivers;
 pub mod Capabilities;
 pub mod ComfyUi;
 pub mod Configuration;
-pub mod ExecutionTransport;
 mod Limits;
 pub mod Media;
 pub mod Native;
