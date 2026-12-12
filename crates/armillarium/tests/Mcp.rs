@@ -102,7 +102,7 @@ async fn McpRoutesAuthenticateRedactAndProbeOnlyConfiguredServers() {
     let List: Value = Client
         .get(format!("{Url}/Api/V3/Mcp"))
         .bearer_auth(Token.trim())
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .send()
         .await
         .unwrap()
@@ -120,7 +120,7 @@ async fn McpRoutesAuthenticateRedactAndProbeOnlyConfiguredServers() {
     let Missing = Client
         .post(format!("{Url}/Api/V3/Mcp/Arbitrary/Probe"))
         .bearer_auth(Token.trim())
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .send()
         .await
         .unwrap();
@@ -129,7 +129,7 @@ async fn McpRoutesAuthenticateRedactAndProbeOnlyConfiguredServers() {
     let Discovery: Value = Client
         .post(format!("{Url}/Api/V3/Mcp/Configured/Probe"))
         .bearer_auth(Token.trim())
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .send()
         .await
         .unwrap()

@@ -89,7 +89,7 @@ async fn MemoryRoutesRequireAuthVersionOriginCsrfAndCurrentArchiveScope() {
             .Client
             .post(&Url)
             .header(header::COOKIE, &Cookie)
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
             .json(&Access)
     };
     assert_eq!(

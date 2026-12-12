@@ -43,10 +43,16 @@ pub struct HostConfig {
     /// Periods of the timed loops; omitted entries keep their defaults.
     #[serde(default)]
     pub Intervals: crate::Intervals,
+    /// Days a device's registration lease runs from its last renewal.
+    #[serde(default = "HostConfig::DefaultDeviceLeaseDays")]
+    pub DeviceLeaseDays: u32,
 }
 impl HostConfig {
     fn DefaultDisplayName() -> String {
         "Armillarium".into()
+    }
+    fn DefaultDeviceLeaseDays() -> u32 {
+        90
     }
     /// What sandboxed workers get: the pinned launcher of `execution`, and the
     /// Host's own data, secrets, workspaces and worktree root as paths no worker

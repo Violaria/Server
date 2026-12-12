@@ -12,7 +12,7 @@ impl Caller {
         self.Client
             .request(Method, format!("{}{Path}", self.Base))
             .bearer_auth(&self.Token)
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
     }
 }
 /// The paths of one pending selection and of its Run's recovery.
@@ -276,7 +276,7 @@ async fn CandidateRoutesEnforceAuthScopeDecisionIdentityAndExplicitRecovery() {
     assert_eq!(
         Client
             .post(format!("{Base}{Choose}"))
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
             .header("Cookie", Cookie)
             .json(&Decision)
             .send()

@@ -20,6 +20,8 @@ mod ApprovalModes;
 mod Attention;
 #[path = "Service/ClientApi.rs"]
 mod ClientApi;
+#[path = "Service/Devices.rs"]
+mod Devices;
 #[path = "Service/Gateway.rs"]
 mod Gateway;
 #[path = "Service/Inputs.rs"]
@@ -294,11 +296,11 @@ impl Fixture {
             ),
             (
                 "Bindings",
-                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
                 "Recipes",
-                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":if Jobs{vec!["StartJob"]}else{vec!["Read"]},"RequireApproval":if Jobs{vec!["StartJob"]}else if Approval{vec!["Read"]}else{vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":60}}),
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":if Jobs{vec!["StartJob"]}else{vec!["Read"]},"RequireApproval":if Jobs{vec!["StartJob"]}else if Approval{vec!["Read"]}else{vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":60}}),
             ),
         ] {
             if Kind == "Recipes" {
@@ -332,7 +334,7 @@ impl Fixture {
         self.Client
             .request(Method, format!("{}{Path}", self.Url))
             .bearer_auth(&self.Token)
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
     }
     async fn Session(&self, Workspace: &str) -> SessionView {
         let Response = self
@@ -717,7 +719,7 @@ async fn BrowserCookieNeedsCsrfAndApprovalDenialExpires() {
             .Client
             .post(format!("{}/Api/V3/Sessions", Fixture.Url))
             .header("Cookie", &Cookie)
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
             .json(&Body)
     };
     assert_eq!(Request().send().await.unwrap().status(), 403);
@@ -1699,7 +1701,7 @@ async fn BrowserSessionIsARandomIdentifierBoundToItsOwnCsrfToken() {
             .Client
             .post(format!("{}/Api/V3/Sessions", Fixture.Url))
             .header("Cookie", Cookie)
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
             .header("X-CSRF-Token", Csrf)
             .json(&json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a"}))
     };
@@ -1713,7 +1715,7 @@ async fn BrowserSessionIsARandomIdentifierBoundToItsOwnCsrfToken() {
         .Client
         .post(format!("{}/Api/V3/Sessions", Fixture.Url))
         .header("Cookie", Pair(&First))
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .json(&json!({"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a"}))
         .send()
         .await
@@ -1745,7 +1747,7 @@ async fn BrowserSessionIsARandomIdentifierBoundToItsOwnCsrfToken() {
     let Again = Fixture
         .Client
         .post(format!("{}/Api/V3/Auth", Fixture.Url))
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .header("Cookie", Pair(&First))
         .send()
         .await
@@ -1761,7 +1763,7 @@ async fn BrowserSessionIsARandomIdentifierBoundToItsOwnCsrfToken() {
         let Refused = Fixture
             .Client
             .get(format!("{}/Api/V3/Auth", Fixture.Url))
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
             .header("Cookie", Cookie)
             .send()
             .await
@@ -2011,7 +2013,7 @@ async fn StopSignalClosesEventStreamsAndEndsServingWithinTheGracePeriod() {
     let mut Stream = Client
         .get(format!("{Url}/Api/V3/Sessions/{}/Events", Session.Id))
         .bearer_auth(Fixture.Token.trim())
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .send()
         .await
         .unwrap();
@@ -2102,7 +2104,7 @@ async fn IdleEventStreamDeliversEventsCommittedAfterItOpened() {
             Fixture.Url, Session.Id, Session.Cursor
         ))
         .bearer_auth(Fixture.Token.trim())
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .timeout(Duration::from_secs(30))
         .send()
         .await

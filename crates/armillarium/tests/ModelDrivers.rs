@@ -196,7 +196,7 @@ async fn AuthenticatedServicePreservesNativeConfigurationAndDispatchesRegistered
         Client
             .request(Method, format!("{Base}{Path}"))
             .bearer_auth(&Token)
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
     };
     let Catalog: Value = Auth(reqwest::Method::GET, "/Api/V3/Drivers")
         .send()
@@ -336,7 +336,7 @@ async fn AuthenticatedServicePreservesNativeConfigurationAndDispatchesRegistered
     assert!(
         !Client
             .get(format!("{Base}{Path}"))
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
             .send()
             .await
             .unwrap()

@@ -29,7 +29,7 @@ impl Fixture {
         self.Client
             .request(Method, format!("{}{Path}", self.Url))
             .bearer_auth(Key)
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
     }
     pub(super) async fn Issue(&self, Principal: &str, Access: &Value) -> String {
         let Issued: Value = self
@@ -269,7 +269,7 @@ async fn BrowserSessionsEndWithTheirKeyAndCannotIssueKeys() {
             .Client
             .request(Method, format!("{}{Path}", Fixture.Url))
             .header("Cookie", &Cookie)
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
             .header("X-CSRF-Token", Csrf)
     };
     let Access = json!({"Scopes":["Models:Read"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"Ids","Ids":[]},"Workspaces":{"Kind":"Ids","Ids":[]}}});
@@ -308,7 +308,7 @@ async fn BrowserSessionsEndWithTheirKeyAndCannotIssueKeys() {
         .Client
         .get(format!("{}/Api/V3/Auth", Fixture.Url))
         .bearer_auth(Issued)
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .send()
         .await
         .unwrap();
@@ -425,7 +425,7 @@ async fn RevokingAKeyEndsTheCallAndSessionStreamsItOpened() {
         Streaming
             .get(format!("{}{Path}", Fixture.Url))
             .bearer_auth(&Key)
-            .header("Armillary-Protocol", "2.0")
+            .header("Armillary-Protocol", "3.0")
             .send()
     };
     let Call: Value = Fixture

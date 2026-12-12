@@ -27,6 +27,7 @@ impl Host {
     }
     async fn Standing(&self, Key: KeyView) -> Result<(Caller, AuthIdentity)> {
         match Key.Status {
+            KeyStatus::Revoked if Key.DeviceId.is_some() => return Err(crate::Folders::Revoked()),
             KeyStatus::Revoked => return Err(Fault::New("Auth.KeyRevoked", "The key was revoked")),
             KeyStatus::Expired => return Err(Fault::New("Auth.KeyExpired", "The key has expired")),
             KeyStatus::Active => {}

@@ -3,8 +3,9 @@
 use crate::*;
 use ArmillaryCore::Principals::{FolderPrefix, Resource};
 use ArmillaryProtocol::{
-    DeviceCall, DeviceCallKind, DeviceConnect, DeviceList, DevicePlatform, DeviceReply, Folder,
-    FolderContext, FolderOpen, SessionSnapshot, ToolPreview,
+    DeviceCall, DeviceCallKind, DeviceJoin, DeviceJoined, DeviceLease, DeviceList,
+    DeviceMembership, DevicePlatform, DeviceReply, DeviceView, Folder, FolderContext, FolderOpen,
+    SessionSnapshot, ToolPreview,
 };
 use ArmillaryTools::Folders::{Browser, Devices as Reaches, Editor, Notebook, Notice};
 use std::{sync::Mutex as SyncMutex, time::Duration, time::Instant};
@@ -15,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 const Return: Duration = Duration::from_secs(60);
 /// How long a cancelled call waits for its answer.
 const Cancellation: Duration = Duration::from_secs(10);
-/// A device that has not repeated `ConnectDevice` for this long is gone.
+/// A device that has not renewed its lease for this long is gone.
 const Silence: Duration = Duration::from_secs(90);
 /// How long the start of a Run waits for a folder's instructions.
 const Description: Duration = Duration::from_secs(5);
@@ -25,8 +26,9 @@ struct Pending {
     Reply: oneshot::Sender<DeviceReply>,
 }
 struct Line {
-    /// The open streams, newest last; the newest receives the calls.
-    Streams: Vec<(u64, mpsc::UnboundedSender<DeviceCall>)>,
+    /// The open streams with the host names that opened them, newest last;
+    /// the newest receives the calls.
+    Streams: Vec<(u64, Option<String>, mpsc::UnboundedSender<DeviceCall>)>,
     Online: watch::Sender<bool>,
     Heard: Instant,
     Pending: BTreeMap<String, Pending>,
@@ -43,7 +45,7 @@ impl Default for Line {
 }
 impl Line {
     fn Send(&self, Call: &DeviceCall) {
-        if let Some((_, Stream)) = self.Streams.last() {
+        if let Some((_, _, Stream)) = self.Streams.last() {
             // A stream that ended is replaced, and the call is sent again.
             let _ = Stream.send(Call.clone());
         }
@@ -74,7 +76,7 @@ impl DeviceStream {
     pub async fn Next(&mut self) -> Option<DeviceCall> {
         self.Calls.recv().await
     }
-    /// Whether the device stopped repeating `ConnectDevice`.
+    /// Whether the device stopped renewing its lease.
     pub fn Silent(&self) -> bool {
         self.Devices
             .Lock()
@@ -88,8 +90,8 @@ impl Drop for DeviceStream {
         let Some(Line) = Lines.get_mut(&self.Device) else {
             return;
         };
-        let Newest = Line.Streams.last().map(|(Number, _)| *Number);
-        Line.Streams.retain(|(Number, _)| *Number != self.Number);
+        let Newest = Line.Streams.last().map(|(Number, _, _)| *Number);
+        Line.Streams.retain(|(Number, _, _)| *Number != self.Number);
         if Line.Streams.is_empty() {
             self.Devices.Store.SetOnline(&self.Device, false);
             Line.Online.send_replace(false);
@@ -136,24 +138,38 @@ impl Devices {
     fn Heard(&self, Device: &str) {
         self.Lock().entry(Device.into()).or_default().Heard = Instant::now();
     }
-    fn Open(&self, Device: &str) -> DeviceStream {
+    /// Opens a stream for the machine named `host`; a device whose streams
+    /// come from another machine is refused, as two machines with one
+    /// credential would be one device.
+    fn Open(&self, Device: &str, Host: Option<&str>) -> Result<DeviceStream> {
         static Counter: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let Number = Counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let (Sender, Calls) = mpsc::unbounded_channel();
         let mut Lines = self.Lock();
         let Line = Lines.entry(Device.into()).or_default();
+        if let Some(Other) = Line.Streams.iter().find_map(|(_, Other, _)| {
+            Other
+                .as_deref()
+                .filter(|Other| Host.is_some_and(|Host| Host != *Other))
+        }) {
+            return Err(Fault::New(
+                "Device.Duplicate",
+                "Another machine is connected with this device's credential",
+            )
+            .Param("Host", Other));
+        }
+        let Number = Counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (Sender, Calls) = mpsc::unbounded_channel();
         Line.Heard = Instant::now();
-        Line.Streams.push((Number, Sender));
+        Line.Streams.push((Number, Host.map(str::to_owned), Sender));
         self.Store.SetOnline(Device, true);
         Line.Online.send_replace(true);
         Line.Resend();
         drop(Lines);
-        DeviceStream {
+        Ok(DeviceStream {
             Devices: self.clone(),
             Device: Device.into(),
             Number,
             Calls,
-        }
+        })
     }
     fn Answer(&self, Device: &str, Call: &str, Reply: DeviceReply) -> bool {
         self.Lock()
@@ -388,34 +404,126 @@ fn Describe(Snapshot: &mut SessionSnapshot, Online: bool, Instructions: Option<&
 fn Absent() -> Fault {
     Fault::New("Device.NotFound", "Device does not exist")
 }
+pub(crate) fn Revoked() -> Fault {
+    Fault::New(
+        "Device.Revoked",
+        "The device's credential was revoked; it may join again",
+    )
+}
 
 impl Host {
+    /// Admits a device of the caller.
     async fn Device(&self, Caller: &Caller, Id: &str) -> Result<()> {
-        match self.Store.DeviceOwner(Id).await? {
-            Some(Owner) if Owner == Caller.Owner() => Ok(()),
+        match self.Store.DeviceStanding(Id).await? {
+            Some(Standing) if Standing.Owner == Caller.Owner() => Ok(()),
             _ => Err(Absent()),
         }
+    }
+    /// Admits the device a credential belongs to while that is valid; a
+    /// credential reaches no other device.
+    async fn OwnDevice(&self, Caller: &Caller, Id: &str) -> Result<()> {
+        let Standing = self
+            .Store
+            .DeviceStanding(Id)
+            .await?
+            .filter(|Standing| Standing.Owner == Caller.Owner())
+            .ok_or_else(Absent)?;
+        if let Caller::Principal { KeyId, .. } = Caller
+            && (Standing.KeyId.is_none() || Standing.KeyId != *KeyId)
+        {
+            return Err(Absent());
+        }
+        match Standing.Membership {
+            DeviceMembership::Active => Ok(()),
+            DeviceMembership::Revoked => Err(Revoked()),
+            DeviceMembership::Expired => Err(Fault::New(
+                "Device.LeaseExpired",
+                "The device's registration lease has ended; it may join again",
+            )),
+        }
+    }
+    async fn DeviceView(&self, Caller: &Caller, Id: &str) -> Result<DeviceView> {
+        self.Store
+            .Devices(Caller.Owner())
+            .await?
+            .into_iter()
+            .find(|View| View.Id == Id)
+            .ok_or_else(Absent)
     }
     pub async fn Devices(&self, Caller: &Caller) -> Result<DeviceList> {
         Ok(DeviceList {
             Items: self.Store.Devices(Caller.Owner()).await?,
         })
     }
-    pub async fn ConnectDevice(
+    /// Joins a device with its operator's key: a new device, or with
+    /// `Rejoin` one of the caller's that keeps its ID, number, name and
+    /// folders. The device credential appears only in this answer; the
+    /// embedded Host's owner gets none.
+    pub async fn JoinDevice(&self, Caller: &Caller, Join: &DeviceJoin) -> Result<DeviceJoined> {
+        Caller.RequireScope(&Scope::DevicesJoin)?;
+        if Join.Name.trim().is_empty() {
+            return Err(Fault::New("Request.Invalid", "A device needs a host name"));
+        }
+        let Nothing = ResourceGrant::Ids(ResourceGrantList {
+            Kind: "Ids".into(),
+            Ids: vec![],
+        });
+        let Access = PrincipalAccess {
+            Scopes: vec![Scope::DevicesConnect],
+            Grants: ResourceGrants {
+                Models: Nothing.clone(),
+                Recipes: Nothing.clone(),
+                Workspaces: Nothing,
+            },
+        };
+        let Issued = match Caller {
+            Caller::Principal { .. } => Some(ArmillaryCore::Principals::IssueKey()?),
+            Caller::LocalOwner => None,
+        };
+        let Id = self
+            .Store
+            .JoinDevice(
+                Caller.Owner(),
+                Join,
+                Issued
+                    .as_ref()
+                    .map(|Issued| ArmillaryStore::DeviceCredential {
+                        KeyId: &Issued.KeyId,
+                        Verifier: &Issued.Verifier,
+                        Access: &Access,
+                    }),
+                self.Config.DeviceLeaseDays,
+            )
+            .await?;
+        if Join.Rejoin.as_deref() == Some(Id.as_str()) {
+            // The streams of the earlier credential end.
+            self.Folders.Forget(&Id);
+        }
+        Ok(DeviceJoined {
+            Device: self.DeviceView(Caller, &Id).await?,
+            Credential: Issued.map(|Issued| Issued.Secret),
+        })
+    }
+    /// Renews a device's leases with its own credential.
+    pub async fn RenewDeviceLease(
         &self,
         Caller: &Caller,
-        Request: &DeviceConnect,
-    ) -> Result<ArmillaryProtocol::DeviceView> {
-        if !self.Store.ConnectDevice(Caller.Owner(), Request).await? {
-            return Err(Absent());
-        }
-        self.Folders.Heard(&Request.Id);
+        Id: &str,
+        Lease: &DeviceLease,
+    ) -> Result<DeviceView> {
+        self.OwnDevice(Caller, Id).await?;
         self.Store
-            .Devices(Caller.Owner())
-            .await?
-            .into_iter()
-            .find(|View| View.Id == Request.Id)
-            .ok_or_else(Absent)
+            .RenewDeviceLease(Id, &Lease.Platform, self.Config.DeviceLeaseDays)
+            .await?;
+        self.Folders.Heard(Id);
+        self.DeviceView(Caller, Id).await
+    }
+    /// Revokes the credential of a device of the caller; its streams end.
+    pub async fn RevokeDevice(&self, Caller: &Caller, Id: &str) -> Result<DeviceView> {
+        self.Device(Caller, Id).await?;
+        self.Store.RevokeDevice(Id).await?;
+        self.Folders.Forget(Id);
+        self.DeviceView(Caller, Id).await
     }
     /// Gives a device of the caller another name.
     pub async fn RenameDevice(
@@ -430,12 +538,7 @@ impl Host {
             return Err(Fault::New("Request.Invalid", "A device needs a name"));
         }
         self.Store.RenameDevice(Id, Name).await?;
-        self.Store
-            .Devices(Caller.Owner())
-            .await?
-            .into_iter()
-            .find(|View| View.Id == Id)
-            .ok_or_else(Absent)
+        self.DeviceView(Caller, Id).await
     }
     /// Forgets a folder of a device of the caller that no Session uses.
     pub async fn DeleteFolder(&self, Caller: &Caller, Device: &str, Id: &str) -> Result<()> {
@@ -458,7 +561,7 @@ impl Host {
         Id: &str,
         Request: &FolderOpen,
     ) -> Result<Folder> {
-        self.Device(Caller, Id).await?;
+        self.OwnDevice(Caller, Id).await?;
         let Digest = ArmillaryCore::Digest(format!("{Id}:{}", Request.Path).as_bytes());
         self.Store
             .OpenFolder(
@@ -469,9 +572,14 @@ impl Host {
             .await
     }
     /// Opens the stream of calls for a device.
-    pub async fn DeviceCalls(&self, Caller: &Caller, Id: &str) -> Result<DeviceStream> {
-        self.Device(Caller, Id).await?;
-        let Stream = self.Folders.Open(Id);
+    pub async fn DeviceCalls(
+        &self,
+        Caller: &Caller,
+        Id: &str,
+        Host: Option<&str>,
+    ) -> Result<DeviceStream> {
+        self.OwnDevice(Caller, Id).await?;
+        let Stream = self.Folders.Open(Id, Host)?;
         // Inputs may wait for this device.
         self.InputWake.notify_one();
         Ok(Stream)
@@ -483,7 +591,7 @@ impl Host {
         Call: &str,
         Reply: DeviceReply,
     ) -> Result<()> {
-        self.Device(Caller, Id).await?;
+        self.OwnDevice(Caller, Id).await?;
         self.Folders.Heard(Id);
         if self.Folders.Answer(Id, Call, Reply) {
             Ok(())

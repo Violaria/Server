@@ -33,6 +33,7 @@ async fn ActualFileEffectSurvivesProcessExitWithPreparedIntent() {
                 Execution: None,
                 ExecutionNode: None,
                 ExecutionTargets: Default::default(),
+                DeviceLeaseDays: 90,
             },
             ArmillaryHost::HostExtensions::default(),
         )

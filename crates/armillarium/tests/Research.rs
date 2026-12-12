@@ -48,7 +48,7 @@ async fn ResearchCatalogAndPublicationRequireAuthenticationAndHideMachineEgress(
     let Response = Client
         .get(&Path)
         .bearer_auth(Token.trim())
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .send()
         .await
         .unwrap()
@@ -74,7 +74,7 @@ async fn ResearchCatalogAndPublicationRequireAuthenticationAndHideMachineEgress(
     let Response = Client
         .post(&Path)
         .bearer_auth(Token.trim())
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .header("If-Match", "0")
         .json(&Scope)
         .send()

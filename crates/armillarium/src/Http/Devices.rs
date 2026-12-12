@@ -1,6 +1,7 @@
 use super::*;
 use ArmillaryProtocol::{
-    DeviceConnect, DeviceList, DeviceRename, DeviceReply, DeviceView, Folder, FolderOpen,
+    DeviceJoin, DeviceJoined, DeviceLease, DeviceList, DeviceRename, DeviceReply, DeviceView,
+    Folder, FolderOpen,
 };
 
 /// The largest answer of a device: two captured outputs in JSON.
@@ -14,13 +15,41 @@ pub(crate) async fn ListDevices(
 ) -> Api<DeviceList> {
     Ok(Json(Service.Host.Devices(&Caller).await?))
 }
-pub(crate) async fn ConnectDevice(
+pub(crate) async fn JoinDevice(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
     State(Service): State<Arc<Service>>,
     Body: Body,
+) -> Api<DeviceJoined> {
+    let Request: DeviceJoin = Parse(Body, "DeviceJoin")?;
+    let Joined = Service.Host.JoinDevice(&Caller, &Request).await?;
+    // The earlier credential of a device that joins again ends.
+    if Request.Rejoin.is_some() {
+        Service.AnnounceRevocation();
+    }
+    Ok(Json(Joined))
+}
+pub(crate) async fn RenewDeviceLease(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+    Body: Body,
 ) -> Api<DeviceView> {
-    let Request: DeviceConnect = Parse(Body, "DeviceConnect")?;
-    Ok(Json(Service.Host.ConnectDevice(&Caller, &Request).await?))
+    let Request: DeviceLease = Parse(Body, "DeviceLease")?;
+    Ok(Json(
+        Service
+            .Host
+            .RenewDeviceLease(&Caller, &Device, &Request)
+            .await?,
+    ))
+}
+pub(crate) async fn RevokeDevice(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+) -> Api<DeviceView> {
+    let View = Service.Host.RevokeDevice(&Caller, &Device).await?;
+    Service.AnnounceRevocation();
+    Ok(Json(View))
 }
 pub(crate) async fn RenameDevice(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
@@ -53,6 +82,7 @@ pub(crate) async fn DeleteDevice(
     RoutePath(Device): RoutePath<String>,
 ) -> Api<Value> {
     Service.Host.DeleteDevice(&Caller, &Device).await?;
+    Service.AnnounceRevocation();
     Ok(Json(json!({})))
 }
 pub(crate) async fn OpenFolder(
@@ -79,15 +109,19 @@ pub(crate) async fn ReplyDeviceCall(
         .await?;
     Ok(Json(json!({})))
 }
-/// The calls of a device, for as long as it repeats `ConnectDevice` and
-/// its key stays valid.
+/// The calls of a device, for as long as it renews its lease and its
+/// credential stays valid. `Host` names the machine that opens the stream.
 pub(crate) async fn DeviceCalls(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
     Extension(Identity): Extension<AuthIdentity>,
     State(Service): State<Arc<Service>>,
     RoutePath(Device): RoutePath<String>,
+    Query(Filter): Query<BTreeMap<String, String>>,
 ) -> std::result::Result<impl IntoResponse, ApiError> {
-    let mut Calls = Service.Host.DeviceCalls(&Caller, &Device).await?;
+    let mut Calls = Service
+        .Host
+        .DeviceCalls(&Caller, &Device, Filter.get("Host").map(String::as_str))
+        .await?;
     let (Sender, Receiver) = mpsc::channel::<std::result::Result<sse::Event, Infallible>>(32);
     let mut Revocations = Service.RevocationWatch();
     tokio::spawn(async move {

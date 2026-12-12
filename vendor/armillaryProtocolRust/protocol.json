@@ -17760,7 +17760,9 @@
         "Principals:Read",
         "Principals:Write",
         "Jobs:Interact",
-        "Executions:Run"
+        "Executions:Run",
+        "Devices:Join",
+        "Devices:Connect"
       ],
       "description": "An operation scope from the scopes registry."
     },
@@ -17867,7 +17869,7 @@
           "items": {
             "$ref": "#/$defs/Scope"
           },
-          "maxItems": 21,
+          "maxItems": 23,
           "uniqueItems": true
         },
         "Grants": {
@@ -18063,6 +18065,11 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64
+        },
+        "DeviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "The device this key is the credential of."
         }
       },
       "required": [
@@ -21552,29 +21559,72 @@
         "Windows"
       ]
     },
-    "DeviceConnect": {
+    "DeviceJoin": {
       "type": "object",
       "properties": {
-        "Id": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
-        },
         "Name": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "description": "The device's host name."
         },
+        "Platform": {
+          "$ref": "#/$defs/DevicePlatform"
+        },
+        "Rejoin": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "The ID the device had on this Host; a device of the caller's principal keeps it."
+        }
+      },
+      "required": [
+        "Name",
+        "Platform"
+      ],
+      "additionalProperties": false,
+      "description": "A device asks to join the Host with its operator's key."
+    },
+    "DeviceJoined": {
+      "type": "object",
+      "properties": {
+        "Device": {
+          "$ref": "#/$defs/DeviceView"
+        },
+        "Credential": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 160,
+          "pattern": "^arm_sk_[A-Za-z0-9]{12,32}_[A-Za-z0-9_-]{43,}$",
+          "description": "The device credential, valid for this device only. The embedded Host's owner receives none."
+        }
+      },
+      "required": [
+        "Device"
+      ],
+      "additionalProperties": false,
+      "description": "The only response that carries the device credential."
+    },
+    "DeviceLease": {
+      "type": "object",
+      "properties": {
         "Platform": {
           "$ref": "#/$defs/DevicePlatform"
         }
       },
       "required": [
-        "Id",
-        "Name",
         "Platform"
       ],
       "additionalProperties": false,
-      "description": "The client makes the ID once per installation."
+      "description": "A device renews its lease: every 30 seconds while it is connected."
+    },
+    "DeviceMembership": {
+      "type": "string",
+      "enum": [
+        "Active",
+        "Expired",
+        "Revoked"
+      ],
+      "description": "Whether a device's credential is valid: its registration lease ran out, or its operator revoked it."
     },
     "Folder": {
       "type": "object",
@@ -21635,6 +21685,11 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
         },
+        "Number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The device's number among the devices of its principal; never given to another."
+        },
         "Name": {
           "type": "string",
           "minLength": 1,
@@ -21646,10 +21701,19 @@
         "Online": {
           "type": "boolean"
         },
+        "Membership": {
+          "$ref": "#/$defs/DeviceMembership"
+        },
         "SeenAt": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128
+        },
+        "LeaseExpiresAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "When the registration lease ends unless the device renews it."
         },
         "Folders": {
           "type": "array",
@@ -21661,10 +21725,13 @@
       },
       "required": [
         "Id",
+        "Number",
         "Name",
         "Platform",
         "Online",
+        "Membership",
         "SeenAt",
+        "LeaseExpiresAt",
         "Folders"
       ],
       "additionalProperties": false

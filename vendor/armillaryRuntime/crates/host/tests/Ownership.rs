@@ -25,6 +25,7 @@ fn Config(Root: &std::path::Path) -> HostConfig {
         Execution: None,
         ExecutionNode: None,
         ExecutionTargets: Default::default(),
+        DeviceLeaseDays: 90,
     }
 }
 async fn Seed(Host: &Host) {

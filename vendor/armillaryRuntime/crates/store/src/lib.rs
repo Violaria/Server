@@ -47,6 +47,7 @@ pub use Attention::{AttentionChange, AttentionEntry, AttentionPlace};
 mod Configs;
 mod ConfigurationRemoval;
 mod Devices;
+pub use Devices::{DeviceCredential, DeviceStanding};
 mod PromptSelections;
 mod RecipeFamilies;
 pub mod References;
@@ -231,6 +232,10 @@ const Migrations: &[(i64, SchemaStep)] = &[
     (
         42,
         SchemaStep::Script(include_str!("../schema/42-Devices.sql")),
+    ),
+    (
+        43,
+        SchemaStep::Script(include_str!("../schema/43-DeviceMembership.sql")),
     ),
 ];
 /// The oldest schema a backup may hold.

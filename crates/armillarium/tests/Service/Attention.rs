@@ -65,7 +65,7 @@ async fn AttentionFollowsARunAcrossItsApprovalAndCompletionUntilSeen() {
             Start["Cursor"].as_str().unwrap()
         ))
         .bearer_auth(&Owner)
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .send()
         .await
         .unwrap();
@@ -143,7 +143,7 @@ async fn AttentionFollowsARunAcrossItsApprovalAndCompletionUntilSeen() {
     let Resumed = Streaming
         .get(format!("{}/Api/V3/Attention/Events", Fixture.Url))
         .bearer_auth(&Owner)
-        .header("Armillary-Protocol", "2.0")
+        .header("Armillary-Protocol", "3.0")
         .header(
             "Last-Event-ID",
             Done["Items"][0]["Sequence"].as_str().unwrap(),

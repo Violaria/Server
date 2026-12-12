@@ -10,7 +10,7 @@ pub struct StoredKey {
 }
 
 const PrincipalColumns: &str = "Id,Name,Status,Access,CreatedAt,CreatedBy,DisabledAt";
-const KeyColumns: &str = "KeyId,PrincipalId,Name,Verifier,Access,CreatedAt,CreatedBy,ExpiresAt,RevokedAt,LastUsedAt,\
+const KeyColumns: &str = "KeyId,PrincipalId,Name,Verifier,Access,CreatedAt,CreatedBy,ExpiresAt,RevokedAt,LastUsedAt,DeviceId,\
 CASE WHEN RevokedAt IS NOT NULL THEN 'Revoked' WHEN ExpiresAt IS NOT NULL AND julianday(ExpiresAt)<=julianday('now') THEN 'Expired' ELSE 'Active' END AS KeyStatus";
 
 fn PrincipalRow(Row: &SqliteRow) -> Result<PrincipalView> {
@@ -38,6 +38,7 @@ fn KeyRow(Row: &SqliteRow) -> Result<StoredKey> {
             ExpiresAt: Row.get("ExpiresAt"),
             RevokedAt: Row.get("RevokedAt"),
             LastUsedAt: Row.get("LastUsedAt"),
+            DeviceId: Row.get("DeviceId"),
         },
     })
 }

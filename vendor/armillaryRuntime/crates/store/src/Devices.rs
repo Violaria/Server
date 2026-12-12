@@ -1,6 +1,8 @@
 //! Devices and the folders that Sessions work in.
 use super::*;
-use ArmillaryProtocol::{DeviceConnect, DeviceFolder, DeviceView, Folder, FolderContext};
+use ArmillaryProtocol::{
+    DeviceFolder, DeviceJoin, DeviceMembership, DeviceView, Folder, FolderContext, PrincipalAccess,
+};
 use sqlx::SqliteConnection;
 use std::collections::BTreeSet;
 
@@ -65,50 +67,185 @@ fn FolderRow(Row: &SqliteRow) -> Result<Folder> {
     })
 }
 
+/// The standing of a device: whose it is, its credential and whether that is valid.
+pub struct DeviceStanding {
+    pub Owner: String,
+    pub KeyId: Option<String>,
+    pub Membership: DeviceMembership,
+}
+
+/// The device credential to record when a device joins.
+pub struct DeviceCredential<'a> {
+    pub KeyId: &'a str,
+    pub Verifier: &'a str,
+    pub Access: &'a PrincipalAccess,
+}
+
+const Membership: &str = "CASE WHEN RevokedAt IS NOT NULL OR EXISTS(SELECT 1 FROM PrincipalKeys WHERE PrincipalKeys.KeyId=Devices.KeyId AND PrincipalKeys.RevokedAt IS NOT NULL) THEN 'Revoked' WHEN julianday(LeaseExpiresAt)<=julianday('now') THEN 'Expired' ELSE 'Active' END";
+
+/// The end of a registration lease that starts now.
+fn LeaseEnd(Days: u32) -> String {
+    format!("strftime('%Y-%m-%dT%H:%M:%fZ','now','+{Days} days')")
+}
+
+/// Revokes the credential of a device.
+async fn RevokeCredential(Connection: &mut SqliteConnection, Device: &str) -> Result<()> {
+    sqlx::query("UPDATE PrincipalKeys SET RevokedAt=COALESCE(RevokedAt,strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE KeyId=(SELECT KeyId FROM Devices WHERE Id=?)")
+        .bind(Device)
+        .execute(&mut *Connection)
+        .await
+        .map_err(Database)?;
+    Ok(())
+}
+
 impl Store {
-    /// Records that a device connected; `false` when it belongs to another
-    /// principal. The first connection names it after `Device.Name`, the
-    /// host name, numbered when the principal has a device of that name;
-    /// later connections keep the name.
-    pub async fn ConnectDevice(&self, Principal: &str, Device: &DeviceConnect) -> Result<bool> {
+    /// Joins a device to `principal`. `Rejoin` names a device of the
+    /// principal that keeps its ID, number, name and folders; any other
+    /// joins as a new device with a fresh ID and the next number, named after
+    /// its host name. The earlier credential is revoked and `credential`, when
+    /// given, recorded. Returns the device's ID.
+    pub async fn JoinDevice(
+        &self,
+        Principal: &str,
+        Join: &DeviceJoin,
+        Credential: Option<DeviceCredential<'_>>,
+        LeaseDays: u32,
+    ) -> Result<String> {
         let _Lock = self.Write.Lock().await;
-        let Owner: Option<String> =
-            sqlx::query_scalar("SELECT PrincipalId FROM Devices WHERE Id=?")
-                .bind(&Device.Id)
-                .fetch_optional(&self.Pool)
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Kept: Option<(String, Option<String>, i64)> = match &Join.Rejoin {
+            Some(Id) => {
+                sqlx::query_as("SELECT Id,KeyId,Number FROM Devices WHERE Id=? AND PrincipalId=?")
+                    .bind(Id)
+                    .bind(Principal)
+                    .fetch_optional(&mut *Transaction)
+                    .await
+                    .map_err(Database)?
+            }
+            None => None,
+        };
+        let (Id, Number) = match Kept {
+            Some((Id, Earlier, Number)) => {
+                if let Some(Earlier) = Earlier {
+                    sqlx::query("UPDATE PrincipalKeys SET RevokedAt=COALESCE(RevokedAt,strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE KeyId=?")
+                        .bind(Earlier)
+                        .execute(&mut *Transaction)
+                        .await
+                        .map_err(Database)?;
+                }
+                sqlx::query(&format!(
+                    "UPDATE Devices SET KeyId=NULL,RevokedAt=NULL,Platform=?,SeenAt=strftime('%Y-%m-%dT%H:%M:%fZ','now'),LeaseExpiresAt={} WHERE Id=?",
+                    LeaseEnd(LeaseDays)
+                ))
+                .bind(Wire(&Join.Platform)?)
+                .bind(&Id)
+                .execute(&mut *Transaction)
                 .await
                 .map_err(Database)?;
-        match Owner {
-            Some(Owner) if Owner != Principal => Ok(false),
-            Some(_) => {
-                sqlx::query("UPDATE Devices SET Platform=?,SeenAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE Id=?")
-                    .bind(Wire(&Device.Platform)?)
-                    .bind(&Device.Id)
-                    .execute(&self.Pool)
-                    .await
-                    .map_err(Database)?;
-                Ok(true)
+                (Id, Number)
             }
             None => {
                 let Taken: BTreeSet<String> =
                     sqlx::query_scalar("SELECT Name FROM Devices WHERE PrincipalId=?")
                         .bind(Principal)
-                        .fetch_all(&self.Pool)
+                        .fetch_all(&mut *Transaction)
                         .await
                         .map_err(Database)?
                         .into_iter()
                         .collect();
-                sqlx::query("INSERT INTO Devices(Id,PrincipalId,Name,Platform) VALUES(?,?,?,?)")
-                    .bind(&Device.Id)
-                    .bind(Principal)
-                    .bind(FreeName(Device.Name.trim(), &Taken))
-                    .bind(Wire(&Device.Platform)?)
-                    .execute(&self.Pool)
-                    .await
-                    .map_err(Database)?;
-                Ok(true)
+                let Number: i64 = sqlx::query_scalar(
+                    "INSERT INTO DeviceNumbers(PrincipalId,Last) VALUES(?,1) ON CONFLICT(PrincipalId) DO UPDATE SET Last=Last+1 RETURNING Last",
+                )
+                .bind(Principal)
+                .fetch_one(&mut *Transaction)
+                .await
+                .map_err(Database)?;
+                let Id = uuid::Uuid::new_v4().to_string();
+                sqlx::query(&format!(
+                    "INSERT INTO Devices(Id,PrincipalId,Name,Platform,Number,LeaseExpiresAt) VALUES(?,?,?,?,?,{})",
+                    LeaseEnd(LeaseDays)
+                ))
+                .bind(&Id)
+                .bind(Principal)
+                .bind(FreeName(Join.Name.trim(), &Taken))
+                .bind(Wire(&Join.Platform)?)
+                .bind(Number)
+                .execute(&mut *Transaction)
+                .await
+                .map_err(Database)?;
+                (Id, Number)
             }
+        };
+        if let Some(Credential) = Credential {
+            sqlx::query("INSERT INTO PrincipalKeys(KeyId,PrincipalId,Name,Verifier,Access,CreatedBy,DeviceId) VALUES(?,?,?,?,?,?,?)")
+                .bind(Credential.KeyId)
+                .bind(Principal)
+                .bind(format!("#{Number}"))
+                .bind(Credential.Verifier)
+                .bind(Encode(Credential.Access)?)
+                .bind(Principal)
+                .bind(&Id)
+                .execute(&mut *Transaction)
+                .await
+                .map_err(Database)?;
+            sqlx::query("UPDATE Devices SET KeyId=? WHERE Id=?")
+                .bind(Credential.KeyId)
+                .bind(&Id)
+                .execute(&mut *Transaction)
+                .await
+                .map_err(Database)?;
         }
+        Transaction.commit().await.map_err(Database)?;
+        Ok(Id)
+    }
+    /// Renews the registration lease of a device and records its platform.
+    pub async fn RenewDeviceLease(
+        &self,
+        Id: &str,
+        Platform: &ArmillaryProtocol::DevicePlatform,
+        LeaseDays: u32,
+    ) -> Result<()> {
+        let _Lock = self.Write.Lock().await;
+        sqlx::query(&format!(
+            "UPDATE Devices SET Platform=?,SeenAt=strftime('%Y-%m-%dT%H:%M:%fZ','now'),LeaseExpiresAt={} WHERE Id=?",
+            LeaseEnd(LeaseDays)
+        ))
+        .bind(Wire(Platform)?)
+        .bind(Id)
+        .execute(&self.Pool)
+        .await
+        .map_err(Database)?;
+        Ok(())
+    }
+    /// Revokes the credential of a device and keeps the device.
+    pub async fn RevokeDevice(&self, Id: &str) -> Result<()> {
+        let _Lock = self.Write.Lock().await;
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        RevokeCredential(&mut Transaction, Id).await?;
+        sqlx::query("UPDATE Devices SET RevokedAt=COALESCE(RevokedAt,strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE Id=?")
+            .bind(Id)
+            .execute(&mut *Transaction)
+            .await
+            .map_err(Database)?;
+        Transaction.commit().await.map_err(Database)
+    }
+    /// Whose a device is, its credential and whether that is valid.
+    pub async fn DeviceStanding(&self, Id: &str) -> Result<Option<DeviceStanding>> {
+        let Row: Option<(String, Option<String>, String)> = sqlx::query_as(&format!(
+            "SELECT PrincipalId,KeyId,{Membership} FROM Devices WHERE Id=?"
+        ))
+        .bind(Id)
+        .fetch_optional(&self.Pool)
+        .await
+        .map_err(Database)?;
+        Row.map(|(Owner, KeyId, State)| {
+            Ok(DeviceStanding {
+                Owner,
+                KeyId,
+                Membership: Decode(&Encode(&State)?)?,
+            })
+        })
+        .transpose()
     }
     /// Gives a device another name, unique among those of its principal.
     pub async fn RenameDevice(&self, Id: &str, Name: &str) -> Result<()> {
@@ -178,7 +315,7 @@ impl Store {
     pub async fn Devices(&self, Principal: &str) -> Result<Vec<DeviceView>> {
         let mut Views = Vec::new();
         for Row in sqlx::query(
-            "SELECT Id,Name,Platform,SeenAt FROM Devices WHERE PrincipalId=? ORDER BY Name,Id",
+            &format!("SELECT Id,Number,Name,Platform,SeenAt,LeaseExpiresAt,{Membership} AS Membership FROM Devices WHERE PrincipalId=? ORDER BY Number"),
         )
         .bind(Principal)
         .fetch_all(&self.Pool)
@@ -194,6 +331,9 @@ impl Store {
                 .await
                 .map_err(Database)?;
             Views.push(DeviceView {
+                Number: Row.get::<i64, _>("Number") as u64,
+                Membership: Decode(&Encode(&Row.get::<String, _>("Membership"))?)?,
+                LeaseExpiresAt: Row.get("LeaseExpiresAt"),
                 Name: Row.get("Name"),
                 Platform: Decode(&Encode(&Row.get::<String, _>("Platform"))?)?,
                 Online: self.Online(&Id),
@@ -290,6 +430,7 @@ impl Store {
             )
             .Param("Sessions", Sessions));
         }
+        RevokeCredential(&mut Transaction, Id).await?;
         for Statement in [
             "DELETE FROM Folders WHERE DeviceId=?",
             "DELETE FROM Devices WHERE Id=?",

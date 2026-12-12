@@ -115,7 +115,7 @@ async fn GatewayManagementAuthenticatesEveryOperationAndMatchesEmbeddedResults()
                 .Client
                 .post(format!("{}{Path}", Fixture.Url))
                 .header(header::COOKIE, &Cookie)
-                .header("Armillary-Protocol", "2.0")
+                .header("Armillary-Protocol", "3.0")
                 .json(&json!({}))
                 .send()
                 .await
