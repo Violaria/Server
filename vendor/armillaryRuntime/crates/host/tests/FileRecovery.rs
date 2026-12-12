@@ -32,6 +32,8 @@ async fn ActualFileEffectSurvivesProcessExitWithPreparedIntent() {
                 ToolDescriptions: Descriptions.clone(),
                 Execution: None,
                 DeviceLeaseDays: 90,
+                TransferQuotaBytes: 20 << 30,
+                ShellsPerSession: 8,
             },
             ArmillaryHost::HostExtensions::default(),
         )

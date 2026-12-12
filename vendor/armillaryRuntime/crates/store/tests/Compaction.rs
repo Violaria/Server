@@ -19,8 +19,6 @@ async fn SeedWithMemory(Store: &Store, Memory: bool) -> SessionSnapshot {
         "Prompts":{"Compact":{"Reference":{"Id":"Summary","Revision":1},"Sha256":Digest(b"External summary instruction"),"Content":"External summary instruction","Variables":{}}},"ToolDefinitions":[],"ConfigurationDigest":"Fixture"
     })).unwrap();
     if Memory {
-        Snapshot.Recipe.Memory=Some(serde_json::from_value(json!({"Bindings":{"Project":{"Space":{"Id":"notes","Revision":1},"Writable":false}},"IndexMaxLines":200,"IndexMaxBytes":25000})).unwrap());
-        Snapshot.MemorySpaces=Some(serde_json::from_value(json!({"Project":{"Id":"notes","Revision":1,"Store":"SqliteMemory","Retriever":"TextMemory","Namespace":"w","WorkspaceIds":["w"],"MaxDocumentBytes":131072,"MaxTotalBytes":16777216,"MaxDocuments":1024}})).unwrap());
         Snapshot.Prompts.insert("Memory".into(),serde_json::from_value(json!({"Reference":{"Id":"memory","Revision":1},"Content":"Do not summarize permanent memory.","Sha256":Digest(b"Do not summarize permanent memory."),"Variables":{}})).unwrap());
     }
     Store
@@ -52,23 +50,6 @@ async fn SeedWithMemory(Store: &Store, Memory: bool) -> SessionSnapshot {
 struct NoTools;
 #[async_trait]
 impl ToolHost for NoTools {
-    async fn LoadMemory(&self, Context: &SessionContext) -> Result<Option<MemoryContext>> {
-        let Some(Policy) = &Context.Snapshot.Recipe.Memory else {
-            return Ok(None);
-        };
-        Ok(Some(MemoryContext {
-            SessionId: Context.SessionId.clone(),
-            RunId: Context.RunId.clone(),
-            LoadedAt: "now".into(),
-            Indexes: vec![Memory::Index(
-                "Project",
-                &Context.Snapshot.MemorySpaces.as_ref().unwrap()["Project"],
-                Policy,
-                None,
-            )?],
-        }))
-    }
-
     fn Describe(&self) -> Vec<ToolSpec> {
         vec![]
     }
@@ -123,7 +104,6 @@ impl LanguageModel for Model {
     ) -> Result<ModelOutput> {
         self.Calls.fetch_add(1, Ordering::SeqCst);
         assert!(Tools.is_empty());
-        assert!(Context.Snapshot.MemoryContext.is_none());
         assert!(!Context.Snapshot.Prompts.contains_key("Memory"));
         assert_eq!(
             Messages[Messages.len() - 2].Blocks[0].Text.as_deref(),
@@ -390,23 +370,14 @@ async fn AcceptedCrashRecoversWithoutControlMessageOrPartialCheckpoint() {
 }
 
 #[tokio::test]
-async fn MemoryIsFrozenForCompactionMeasurementButExcludedFromSummarySampling() {
+async fn MemoryGuidanceIsKeptForTheRunButExcludedFromSummarySampling() {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Snapshot = SeedWithMemory(&Store, true).await;
     let (Run, Result) = Compact(&Store, Snapshot, "memory-compact", "Ok", None).await;
     Result.unwrap();
     let Frozen = Store.RunSnapshot(&Run.Id).await.unwrap();
-    assert!(Frozen.MemoryContext.is_some());
     assert!(Frozen.Prompts.contains_key("Memory"));
-    assert!(
-        Store
-            .Snapshot("s")
-            .await
-            .unwrap()
-            .get("MemoryContext")
-            .is_some()
-    );
 }
 #[tokio::test]
 async fn TheTaskMemoFollowsTheSummaryWithOpenTasksOnly() {

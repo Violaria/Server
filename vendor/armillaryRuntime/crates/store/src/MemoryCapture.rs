@@ -56,31 +56,11 @@ pub(super) async fn Enqueue(
         .bind(Encode(Provenance)?).bind(Message).bind(Provenance.BlockIndex.map(|Index| Index as i64))
         .bind(Call.and(Provenance.RunId.as_ref())).bind(Call)
         .execute(&mut **Transaction).await.map_err(Database)?;
+    // The same text is one source; each collection of it adds its provenance.
+    sqlx::query("INSERT INTO MemorySourceProvenances(Authority,SpaceId,SourceId,Provenance) VALUES(?,?,?,?) ON CONFLICT DO NOTHING")
+        .bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).bind(&Input.SourceId)
+        .bind(Encode(Provenance)?).execute(&mut **Transaction).await.map_err(Database)?;
     Ok(Key)
-}
-
-pub(super) async fn MessageTransaction(
-    Transaction: &mut Transaction<'_, Sqlite>,
-    Session: &str,
-    Run: &str,
-    Message: &Message,
-) -> Result<()> {
-    if !matches!(Message.Role.as_str(), "User" | "Assistant") {
-        return Ok(());
-    }
-    let (Workspace, Agent, Bindings) = Bindings(Transaction, Session, Run).await?;
-    for (Archive, Policy) in Bindings {
-        if !Policy.VisibleMessages || (Message.Role == "Assistant" && !Policy.AssistantText) {
-            continue;
-        }
-        for Index in 0..Message.Blocks.len() {
-            if let Some(mut Input) = MemoryCapture::MessageSource(Session, Run, Message, Index) {
-                Input.Provenance.Agent = Some(Agent.clone());
-                Enqueue(Transaction, &Archive, &Policy, &Workspace, &Input).await?;
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Enqueues the result of a call whose tool declares capture.
@@ -93,11 +73,9 @@ pub(super) async fn ToolTransaction(
 ) -> Result<()> {
     let (Workspace, Agent, Bindings) = Bindings(Transaction, Session, Run).await?;
     for (Archive, Policy) in Bindings {
-        if Policy.ToolResults {
-            let mut Input = MemoryCapture::ToolSource(Session, Run, Call, Result)?;
-            Input.Provenance.Agent = Some(Agent.clone());
-            Enqueue(Transaction, &Archive, &Policy, &Workspace, &Input).await?;
-        }
+        let mut Input = MemoryCapture::ToolSource(Session, Run, Call, Result)?;
+        Input.Provenance.Agent = Some(Agent.clone());
+        Enqueue(Transaction, &Archive, &Policy, &Workspace, &Input).await?;
     }
     Ok(())
 }
@@ -336,4 +314,48 @@ impl Store {
         Transaction.Commit().await.map_err(Database)?;
         Ok(Result)
     }
+}
+
+/// Schema step 49: collection policies keep their revision and record limit.
+/// Whether messages and tool results were collected is no longer a policy.
+pub(super) async fn RewritePolicies(Transaction: &mut Transaction<'_, Sqlite>) -> sqlx::Result<()> {
+    fn Strip(Value: &mut serde_json::Value) -> bool {
+        let mut Changed = false;
+        match Value {
+            serde_json::Value::Object(Fields) => {
+                if Fields.contains_key("VisibleMessages") && Fields.contains_key("MaxRecordBytes") {
+                    for Key in ["VisibleMessages", "AssistantText", "ToolResults"] {
+                        Changed |= Fields.remove(Key).is_some();
+                    }
+                }
+                for Child in Fields.values_mut() {
+                    Changed |= Strip(Child);
+                }
+            }
+            serde_json::Value::Array(Items) => {
+                for Child in Items {
+                    Changed |= Strip(Child);
+                }
+            }
+            _ => {}
+        }
+        Changed
+    }
+    for (Table, Column) in [("Configs", "Body"), ("MemoryCaptures", "Policy")] {
+        let Rows = sqlx::query(&format!("SELECT rowid AS Row,{Column} AS Value FROM {Table} WHERE {Column} LIKE '%\"VisibleMessages\"%'"))
+            .fetch_all(&mut **Transaction).await?;
+        for Row in Rows {
+            let Ok(mut Value) = serde_json::from_str::<serde_json::Value>(Row.get("Value")) else {
+                continue;
+            };
+            if Strip(&mut Value) {
+                sqlx::query(&format!("UPDATE {Table} SET {Column}=? WHERE rowid=?"))
+                    .bind(Value.to_string())
+                    .bind(Row.get::<i64, _>("Row"))
+                    .execute(&mut **Transaction)
+                    .await?;
+            }
+        }
+    }
+    Ok(())
 }

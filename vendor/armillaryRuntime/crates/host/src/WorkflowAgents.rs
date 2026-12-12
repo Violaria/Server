@@ -288,11 +288,8 @@ fn Runtime(
     }
 }
 fn Restrict(Snapshot: &mut SessionSnapshot, Selected: Vec<ToolDefinition>) {
-    Snapshot.Recipe.Memory = None;
     Snapshot.Recipe.SourceMemory = None;
     Snapshot.MemoryArchives = None;
-    Snapshot.MemorySpaces = None;
-    Snapshot.MemoryContext = None;
     Snapshot.SourceMemoryContext = None;
     Snapshot.SourceMemoryExecution = None;
     Snapshot.SourceMemoryContributions = None;

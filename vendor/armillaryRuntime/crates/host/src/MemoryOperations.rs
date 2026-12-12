@@ -58,7 +58,7 @@ impl Host {
                 self.FederationOperation(Operation, Input, Archive, &Access)
                     .await?
             }
-            Some("Sources" | "Backfill" | "Captures") => {
+            Some("Sources" | "Entries" | "Backfill" | "Captures") => {
                 self.SourceOperation(Operation, Input, Archive, &Access)
                     .await?
             }
@@ -195,6 +195,20 @@ impl Host {
                         .ReadMemorySource(ArchiveRef, Workspace, &Request.Source)
                         .await?
                 })
+            }
+            "Entries/Write" => {
+                let Request: MemoryEntryWriteOperation = Decode(Input)?;
+                json!(
+                    self.Store
+                        .WriteMemoryEntry(
+                            &Archive,
+                            Workspace,
+                            &Request.OperationId,
+                            &Request.Entry,
+                            None,
+                        )
+                        .await?
+                )
             }
             "Sources/Delete" => {
                 let Request: MemoryDeleteOperation = Decode(Input)?;

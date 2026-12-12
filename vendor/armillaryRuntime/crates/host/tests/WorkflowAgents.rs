@@ -183,9 +183,7 @@ impl Fixture {
                 .unwrap()
                 .push(json!("CallCapability"));
         }
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "MemorySpaces",0,json!({"Id":"parent-memory","Revision":1,"Store":"SqliteMemory","Retriever":"TextMemory","Namespace":"Parent","WorkspaceIds":["work"],"MaxDocumentBytes":131072,"MaxTotalBytes":16777216,"MaxDocuments":1024})).await.unwrap();
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Prompts",0,json!({"Id":"memory","Revision":1,"Content":"PRIVATE MAIN AGENT MEMORY INSTRUCTIONS","Variables":[]})).await.unwrap();
-        Recipe["Memory"] = json!({"Bindings":{"Project":{"Space":{"Id":"parent-memory"},"Writable":false}},"IndexMaxLines":200,"IndexMaxBytes":25000});
         Recipe["Prompts"]["Memory"] = json!({"Mode":"Reference","Reference":{"Id":"memory"}});
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, Recipe)
             .await

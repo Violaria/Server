@@ -220,6 +220,7 @@ pub(super) async fn WriteTransaction(
         Provenance: Input.Provenance.clone(),
         MediaType: Input.MediaType.clone(),
         Bytes: Input.Content.len() as u64,
+        LaterProvenances: None,
     };
     CommitVersion(
         Transaction,
@@ -465,5 +466,14 @@ async fn DeleteRecordTransaction(
     CommitVersion(Transaction, &Result, None, &Input.OperationId, &Hash).await?;
     sqlx::query("UPDATE MemoryFederationSources SET Withdrawn=1 WHERE Authority=? AND SpaceId=? AND SourceId=?")
             .bind(&Space.Identity.Authority).bind(&Space.Identity.SpaceId).bind(&Input.SourceId).execute(&mut **Transaction).await.map_err(Database)?;
+    sqlx::query(
+        "DELETE FROM MemorySourceProvenances WHERE Authority=? AND SpaceId=? AND SourceId=?",
+    )
+    .bind(&Space.Identity.Authority)
+    .bind(&Space.Identity.SpaceId)
+    .bind(&Input.SourceId)
+    .execute(&mut **Transaction)
+    .await
+    .map_err(Database)?;
     Ok(Result)
 }

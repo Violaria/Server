@@ -152,9 +152,6 @@ impl Journal for StoreJournal {
     ) -> Result<SourceMemoryContext> {
         self.FreezeSourceContext(Context).await
     }
-    async fn FreezeMemory(&self, Context: &MemoryContext) -> Result<MemoryContext> {
-        self.FreezeMemoryContext(Context).await
-    }
     async fn ConsumeInputs(&self, Woke: bool) -> Result<()> {
         self.ConsumeNextInputs(Woke).await
     }

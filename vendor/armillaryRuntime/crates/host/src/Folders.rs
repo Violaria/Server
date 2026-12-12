@@ -135,7 +135,7 @@ impl Devices {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    fn Heard(&self, Device: &str) {
+    pub(crate) fn Heard(&self, Device: &str) {
         self.Lock().entry(Device.into()).or_default().Heard = Instant::now();
     }
     /// Opens a stream for the machine named `host`; a device whose streams
@@ -445,7 +445,7 @@ impl Host {
     }
     /// Admits the device a credential belongs to while that is valid; a
     /// credential reaches no other device.
-    async fn OwnDevice(&self, Caller: &Caller, Id: &str) -> Result<()> {
+    pub(crate) async fn OwnDevice(&self, Caller: &Caller, Id: &str) -> Result<()> {
         let Standing = self
             .Store
             .DeviceStanding(Id)
@@ -678,11 +678,7 @@ impl Host {
             .chain(Roles.map(|Role| &Role.MemoryArchives))
             .flatten()
             .flat_map(|Archives| Archives.values().map(|Archive| &Archive.WorkspaceIds));
-        let Spaces = Snapshot
-            .MemorySpaces
-            .iter()
-            .flat_map(|Spaces| Spaces.values().map(|Space| &Space.WorkspaceIds));
-        for Workspaces in Archives.chain(Spaces) {
+        for Workspaces in Archives {
             if !Workspaces
                 .iter()
                 .any(|Workspace| Caller.Allows(Resource::Workspaces, Workspace))

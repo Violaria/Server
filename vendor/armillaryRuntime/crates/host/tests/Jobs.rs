@@ -64,6 +64,7 @@ fn Config() -> JobConfig {
         CapabilityDescription: None,
         WorkflowDescription: None,
         DeviceDescription: None,
+        TransferDescription: None,
         ListDevicesDescription: None,
         Terminal: None,
         MaxActivePerSession: 4,

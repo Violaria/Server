@@ -12,9 +12,6 @@ impl Fixture {
         let mut Recipe = self.Host.Config("Recipes", "Agent", 1).await.unwrap();
         let mut Policy = Recipe["SourceMemory"].clone();
         Policy["Bindings"]["Project"]["Archive"] = json!({"Id": Archive.Id});
-        Policy["Bindings"]["Project"]["Policy"]["VisibleMessages"] = json!(true);
-        Policy["Bindings"]["Project"]["Policy"]["ToolResults"] = json!(true);
-        // Assistant prose is deliberately excluded from this test corpus.
         self.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"astronomer","Revision":1,"ModelRoute":{"Id":"brain"},"Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"MaxTokensPerTurn":128,"TimeoutSeconds":30},"SourceMemory":Policy,"SourceMemoryPrompt":{"Mode":"None"}})).await.unwrap();
         Recipe["Revision"] = json!(2);
         Recipe["Agents"] = json!({"Bindings":{"observer":{"Id":"astronomer"}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":4,"MaxInboxBytes":4096,"MaxTranscriptBytes":131072});
@@ -205,7 +202,7 @@ async fn StableRoleCollectsPrivateOriginalsAndRecallsAcrossSessionsWithoutParent
         .AgentExecutionSnapshot(&Second, &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
-    assert!(Snapshot.Recipe.Compaction.is_none() && Snapshot.Recipe.Memory.is_none());
+    assert!(Snapshot.Recipe.Compaction.is_none());
     assert_eq!(
         Snapshot.MemoryArchives.unwrap()["Project"].Identity.SpaceId,
         "astronomer"

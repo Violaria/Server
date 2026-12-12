@@ -1,5 +1,5 @@
-//! HistorySearch and KnowledgeSearch: a Session's model searches the archives
-//! its Recipe recalls from and the knowledge bases its Recipe binds.
+//! HistorySearch and KnowledgeSearch: a Session's model searches what was said
+//! in the earlier Sessions of its workspace and the knowledge bases its Recipe binds.
 use crate::*;
 use ArmillaryCore::{Digest, EventSink, Gateway::Ledger::DispatchAuthority, ToolSpec};
 use async_trait::async_trait;
@@ -14,6 +14,8 @@ pub(crate) fn Owns(Name: &str) -> bool {
 }
 /// Matches a history search returns when it states no limit.
 const DefaultLimit: u64 = 5;
+/// Matches a history search returns at most.
+const MaxLimit: u64 = 20;
 
 pub(crate) struct RetrievalTools {
     pub Inner: Arc<Skills::SkillTools>,
@@ -27,16 +29,6 @@ impl std::ops::Deref for RetrievalTools {
     }
 }
 
-/// The archives a Session may search: the ones its Recipe recalls from.
-fn Archives(Snapshot: &SessionSnapshot) -> BTreeMap<&String, &MemoryRecallPlan> {
-    Snapshot
-        .Recipe
-        .SourceMemory
-        .iter()
-        .flat_map(|Policy| &Policy.Bindings)
-        .filter_map(|(Alias, Binding)| Some((Alias, &Binding.Recall.as_ref()?.Plan)))
-        .collect()
-}
 /// The knowledge bases a Session may search: the ones its Recipe binds.
 fn Bases(Snapshot: &SessionSnapshot) -> BTreeMap<&String, &ResolvedCapability> {
     Snapshot
@@ -103,36 +95,32 @@ impl RetrievalTools {
     /// has no such tool.
     fn Spec(&self, Snapshot: Option<&SessionSnapshot>, Name: &str) -> Option<ToolSpec> {
         let mut Description = self.Descriptions.get(Name)?.clone();
-        let (Input, Parameter, Effect) = match Name {
-            History => ("HistorySearchInput", "Memory", "Memory.History"),
-            _ => ("KnowledgeSearchInput", "Base", "Knowledge.Search"),
+        let (Input, Effect) = match Name {
+            History => ("HistorySearchInput", "Memory.History"),
+            _ => ("KnowledgeSearchInput", "Knowledge.Search"),
         };
         let mut Schema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
             .expect("JSON")["$defs"][Input]
             .clone();
-        if let Some(Snapshot) = Snapshot {
-            let Names: Vec<&String> = if Name == History {
-                Archives(Snapshot).into_keys().collect()
-            } else {
-                let Bases = Bases(Snapshot);
-                let Described: BTreeMap<_, _> = Bases
-                    .iter()
-                    .filter_map(|(Name, Base)| {
-                        Some((Name, Base.Binding.Parameters["Description"].as_str()?))
-                    })
-                    .collect();
-                if !Described.is_empty() {
-                    Description.push_str("\n\n");
-                    Description.push_str(&json!(Described).to_string());
-                }
-                Bases.into_keys().collect()
-            };
+        if let Some(Snapshot) = Snapshot.filter(|_| Name == Knowledge) {
+            let Bases = Bases(Snapshot);
+            let Described: BTreeMap<_, _> = Bases
+                .iter()
+                .filter_map(|(Name, Base)| {
+                    Some((Name, Base.Binding.Parameters["Description"].as_str()?))
+                })
+                .collect();
+            if !Described.is_empty() {
+                Description.push_str("\n\n");
+                Description.push_str(&json!(Described).to_string());
+            }
+            let Names: Vec<&String> = Bases.into_keys().collect();
             if Names.is_empty() {
                 return None;
             }
-            Schema["properties"][Parameter]["enum"] = json!(Names);
+            Schema["properties"]["Base"]["enum"] = json!(Names);
             if Names.len() > 1 {
-                Schema["required"] = json!(["Query", Parameter]);
+                Schema["required"] = json!(["Query", "Base"]);
             }
         }
         Some(ToolSpec {
@@ -156,8 +144,7 @@ impl RetrievalTools {
                 Effect,
                 ArmillaryProtocol::ToolApprovalKind::Never,
                 ArmillaryProtocol::ToolScope::Both,
-            )
-            .Uncaptured(),
+            ),
         })
     }
     fn Validated(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
@@ -170,41 +157,15 @@ impl RetrievalTools {
                 )
             })?;
         if Call.Name == History {
-            self.History(Context, Call)?;
+            self.History(Call)?;
         } else {
             self.Knowledge(Context, Call)?;
         }
         Ok(Spec)
     }
-    fn History(
-        &self,
-        Context: &SessionContext,
-        Call: &ToolCall,
-    ) -> Result<(VersionRef, MemoryRecallRequest)> {
+    fn History(&self, Call: &ToolCall) -> Result<HistorySearchInput> {
         ValidateDocument("HistorySearchInput", &Call.Arguments).map_err(Invalid)?;
-        let Input: HistorySearchInput =
-            serde_json::from_value(Call.Arguments.clone()).expect("validated");
-        let Archives = Archives(&Context.Snapshot);
-        let (Alias, Plan) = Chosen(&Archives, "Memory", Input.Memory.as_ref())?;
-        let Archive = ArmillaryCore::SourceContext::FrozenArchive(&Context.Snapshot, Alias)?;
-        let mut Plan = (*Plan).clone();
-        Plan.ResultLimit = Plan.ResultLimit.min(Input.Limit.unwrap_or(DefaultLimit));
-        let Request = MemoryRecallRequest {
-            OperationId: format!(
-                "history:{}",
-                ArmillaryCore::StableJson::Digest(&json!([
-                    Context.SessionId,
-                    Context.RunId,
-                    Call.Id
-                ]))
-            ),
-            Query: Input.Query,
-            Plan,
-            Filter: None,
-            ExcludeDigests: None,
-        };
-        ArmillaryCore::MemoryQuery::ValidateRequest(&Request)?;
-        Ok((Archive, Request))
+        Ok(serde_json::from_value(Call.Arguments.clone()).expect("validated"))
     }
     fn Knowledge(
         &self,
@@ -223,34 +184,23 @@ impl RetrievalTools {
         Ok((Name.clone(), (*Base).clone(), Request))
     }
     async fn SearchHistory(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolResult> {
-        let (Archive, Request) = self.History(Context, Call)?;
+        let Input = self.History(Call)?;
         let Host = self
             .Host
             .get()
             .and_then(Weak::upgrade)
             .ok_or_else(|| Fault::New("Server.Stopping", "The Host is stopping"))?;
-        let Limit = Request.Plan.ResultLimit;
-        let Receipt = Host.ContextQuery(Context, &Archive, Request).await?;
-        let Page = Host
-            .MemoryQueryPage(
-                &Archive,
+        let Limit = Input.Limit.unwrap_or(DefaultLimit).min(MaxLimit) as usize;
+        let Found = Host
+            .Store
+            .SearchHistory(
                 &Context.WorkspaceId,
-                MemoryQueryPageRequest {
-                    QueryId: Receipt.Id,
-                    Offset: 0,
-                    Limit,
-                },
+                &Context.SessionId,
+                &Input.Query,
+                Limit,
             )
             .await?;
-        Ok(Result(
-            Call,
-            json!({
-                "Speakers": ArmillaryCore::SourceContext::Speakers,
-                "Matches": Page.Items.iter().map(|Match| ArmillaryCore::SourceContext::Spoken(Match, &Context.Snapshot.Recipe.Id)).collect::<Vec<_>>(),
-                "Truncated": Page.NextOffset.is_some(),
-                "Withheld": Page.Withheld,
-            }),
-        ))
+        Ok(Result(Call, json!(Found)))
     }
     async fn SearchKnowledge(
         &self,

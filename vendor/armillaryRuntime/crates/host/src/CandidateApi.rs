@@ -61,7 +61,6 @@ impl Host {
         let Original = self.Store.RunRequest(Session, Run).await?;
         let Snapshot = self.Store.RunSnapshot(Run).await?;
         self.ValidateSnapshot(&Snapshot)?;
-        self.Tools.ValidateAccess(&Snapshot, &View.WorkspaceId)?;
         let (Run, Accepted) = self
             .Store
             .RecoverRunCandidates(Session, Run, Key, Request)

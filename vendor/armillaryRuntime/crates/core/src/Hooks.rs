@@ -82,6 +82,8 @@ fn Message(Notice: &HookNotice) -> Result<Message> {
             Kind: HookSource.into(),
             TaskId: Notice.Hook.clone(),
             NominalUnixMs: Now.as_millis() as u64,
+            SessionId: None,
+            InReplyTo: None,
         }),
         ..TextMessage("User", Notice.Message.clone())
     })

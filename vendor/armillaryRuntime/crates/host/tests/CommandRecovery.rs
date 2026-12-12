@@ -44,6 +44,8 @@ async fn ActualCommandEffectSurvivesProcessExitWithPreparedIntent() {
                 ToolDescriptions: Descriptions.clone(),
                 Execution: Some(Execution.clone()),
                 DeviceLeaseDays: 90,
+                TransferQuotaBytes: 20 << 30,
+                ShellsPerSession: 8,
             },
             ArmillaryHost::HostExtensions::default(),
         )

@@ -445,6 +445,9 @@ pub fn Reply(Outcome: Outcome<ToolResult>) -> DeviceReply {
         Result,
         Fault,
         Running: None,
+        Transfer: None,
+        Shell: None,
+        Shells: None,
     }
 }
 pub fn Answer(Call: &ToolCall, Content: Value) -> ToolResult {

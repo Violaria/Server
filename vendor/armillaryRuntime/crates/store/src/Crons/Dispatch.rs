@@ -144,6 +144,8 @@ async fn FireTransaction(
         Kind: "SessionCron".into(),
         TaskId: Task.Id.clone(),
         NominalUnixMs: Nominal,
+        SessionId: None,
+        InReplyTo: None,
     };
     sqlx::query("INSERT INTO SessionInputs(Id,SessionId,IdemKey,Request,State,Source,Actor,Authority,AdmittedAccess) SELECT ?,?,?,?,'Pending',?,?,Authority,AdmittedAccess FROM SessionCrons WHERE Id=?")
         .bind(&Input).bind(&Task.SessionId).bind(format!("cron:{}:{Nominal}",Task.Id)).bind(Encode(&Request)?).bind(Encode(&Source)?).bind(Encode(&ExecutionActor::Host(HostActor {Kind:"Host".into(),Task:"SessionCron".into()}))?).bind(&Task.Id)

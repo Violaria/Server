@@ -31,6 +31,7 @@ mod Routes;
 mod Runs;
 mod Sessions;
 mod Stage;
+mod Transfers;
 mod Triggers;
 pub(crate) use Agents::*;
 pub(crate) use Artifacts::*;
@@ -62,6 +63,7 @@ pub(crate) use Routes::*;
 pub(crate) use Runs::*;
 pub(crate) use Sessions::*;
 pub(crate) use Stage::*;
+pub(crate) use Transfers::*;
 pub(crate) use Triggers::*;
 
 type Api<T> = std::result::Result<Json<T>, ApiError>;

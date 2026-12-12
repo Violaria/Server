@@ -36,6 +36,21 @@ impl Store {
             Rows.iter().map(|Row| Decode(Row)).collect::<Result<_>>()?;
         let More = Items.len() > Page.Limit as usize;
         Items.truncate(Page.Limit as usize);
+        for Item in &mut Items {
+            // The first collection is the version's own provenance; the rest follow it.
+            let Own = Encode(&Item.Provenance)?;
+            let Later: Vec<String> = sqlx::query_scalar("SELECT Provenance FROM MemorySourceProvenances WHERE Authority=? AND SpaceId=? AND SourceId=? AND Provenance<>? ORDER BY Sequence LIMIT 100")
+                .bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).bind(&Item.Source.SourceId).bind(Own)
+                .fetch_all(&mut *Transaction).await.map_err(Database)?;
+            if !Later.is_empty() {
+                Item.LaterProvenances = Some(
+                    Later
+                        .iter()
+                        .map(|Value| Decode(Value))
+                        .collect::<Result<_>>()?,
+                );
+            }
+        }
         let NextAfterId = if More {
             Items.last().map(|Value| Value.Source.SourceId.clone())
         } else {

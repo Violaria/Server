@@ -32,13 +32,13 @@ struct Prepared {
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Chosen {
-    Id: String,
-    Number: u64,
-    Name: String,
+pub(crate) struct Chosen {
+    pub(crate) Id: String,
+    pub(crate) Number: u64,
+    pub(crate) Name: String,
 }
 impl Chosen {
-    fn Of(View: &DeviceView) -> Self {
+    pub(crate) fn Of(View: &DeviceView) -> Self {
         Self {
             Id: View.Id.clone(),
             Number: View.Number,
@@ -86,7 +86,7 @@ fn Call(Command: &RemoteCommandInput) -> ToolCall {
         Arguments,
     }
 }
-fn Answer(Outcome: Outcome) -> Result<DeviceReply> {
+pub(crate) fn Answer(Outcome: Outcome) -> Result<DeviceReply> {
     match Outcome {
         Outcome::Reply(Reply) => match Reply.Fault {
             Some(Fault) => Err(Fault::New(&Fault.Code, Fault.Message)),
@@ -191,9 +191,25 @@ impl RemoteCommand {
                     .collect()
             }
         };
+        let Grants = crate::DeviceGrants::DeviceGrants::Of(&Context.Snapshot.Recipe);
+        if Command.Device.is_some()
+            && let Some(Refused) = Named
+                .iter()
+                .find(|View| !Grants.Allows(&View.Id, &ArmillaryProtocol::DeviceAbility::Commands))
+        {
+            return Err(Grants
+                .Require(Refused, ArmillaryProtocol::DeviceAbility::Commands)
+                .expect_err("Not granted"));
+        }
         let Lacking: Vec<(&DeviceView, Vec<&str>)> = Named
             .iter()
-            .map(|View| (*View, Lacks(View, &Command.Program, Command.Needs.as_ref())))
+            .map(|View| {
+                let mut Reasons = Lacks(View, &Command.Program, Command.Needs.as_ref());
+                if !Grants.Allows(&View.Id, &ArmillaryProtocol::DeviceAbility::Commands) {
+                    Reasons.push("NotGranted");
+                }
+                (*View, Reasons)
+            })
             .collect();
         Lacking
             .iter()
@@ -221,21 +237,30 @@ impl RemoteCommand {
         serde_json::from_value(Bound.Value.clone()).map_err(|_| Identity())
     }
 
-    /// Sends `call` once the device is online, or fails when it does not
-    /// come back in time.
     async fn Send(&self, Cancel: &CancellationToken, Device: &str, Call: DeviceCall) -> Outcome {
-        let Since = tokio::time::Instant::now();
-        while !self.Devices.Reached(Device) && Since.elapsed() < Return {
-            tokio::select! {
-                () = tokio::time::sleep(Poll) => {}
-                () = Cancel.cancelled() => return Outcome::Cancelled,
-            }
-        }
-        self.Devices.Run(Cancel, Device, Call).await
+        Send(&self.Devices, Cancel, Device, Call).await
     }
 }
 
-fn Remote(View: &DeviceView) -> RemoteDevice {
+/// Sends `call` once the device is online, or fails when it does not come
+/// back in time.
+pub(crate) async fn Send(
+    Devices: &Devices,
+    Cancel: &CancellationToken,
+    Device: &str,
+    Call: DeviceCall,
+) -> Outcome {
+    let Since = tokio::time::Instant::now();
+    while !Devices.Reached(Device) && Since.elapsed() < Return {
+        tokio::select! {
+            () = tokio::time::sleep(Poll) => {}
+            () = Cancel.cancelled() => return Outcome::Cancelled,
+        }
+    }
+    Devices.Run(Cancel, Device, Call).await
+}
+
+pub(crate) fn Remote(View: &DeviceView) -> RemoteDevice {
     RemoteDevice {
         Id: View.Id.clone(),
         Number: View.Number,

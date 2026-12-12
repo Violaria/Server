@@ -135,6 +135,8 @@ pub(crate) async fn Deliver(
             Kind: "JobNotice".into(),
             TaskId: Job.clone(),
             NominalUnixMs: Row.get::<Option<i64>, _>("SettledAt").unwrap_or(0).max(0) as u64,
+            SessionId: None,
+            InReplyTo: None,
         });
         Message.Id = if Earlier == 0 {
             Base

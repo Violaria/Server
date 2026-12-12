@@ -17,7 +17,10 @@ impl Host {
         Request: SessionInputRequest,
     ) -> Result<SessionInput> {
         self.Reach(Caller, Session).await?;
-        if Key.starts_with("cron:") || Key.starts_with("job-notice:") {
+        if Key.starts_with("cron:")
+            || Key.starts_with("job-notice:")
+            || Key.starts_with("session-message:")
+        {
             return Err(Fault::New(
                 "Idempotency.Reserved",
                 "Notification keys are reserved",
@@ -78,6 +81,20 @@ impl Host {
         self.Store
             .EnqueueJobNotice(Session, Job, crate::Triggers::NowMs()?, Caller)
             .await
+    }
+    /// Sets what a Session does with messages from other Sessions.
+    pub async fn SetSessionMessages(
+        &self,
+        Caller: &Caller,
+        Session: &str,
+        Update: ArmillaryProtocol::SessionMessagesUpdate,
+    ) -> Result<SessionView> {
+        let _Command = self.Sessions.Lock(Session).await;
+        self.Reach(Caller, Session).await?;
+        let View = self.Store.SetMessageMode(Session, &Update.Mode).await?;
+        // Messages it held may now be served.
+        self.InputWake.notify_one();
+        Ok(View)
     }
     pub async fn WithdrawInput(
         &self,
@@ -162,6 +179,13 @@ impl Host {
             Items.retain(|Input| Input.Request.WhenOnline != Some(true));
         }
         if Items.is_empty() {
+            return Ok(());
+        }
+        // Messages alone wait for the operator when the Session holds them or
+        // when they alone started its latest Runs.
+        if Items.iter().all(ArmillaryStore::IsMessage)
+            && self.Store.MessagesWait(Session).await?.is_some()
+        {
             return Ok(());
         }
         if Items

@@ -22,6 +22,8 @@ futures-util.workspace = true
 sha2.workspace = true
 hmac.workspace = true
 axum = { version = "0.8", features = ["json"] }
+hyper = "1"
+hyper-util = { version = "0.1", features = ["tokio"] }
 tower-http = { version = "0.6", features = ["fs", "compression-gzip"] }
 tokio-stream = "0.1"
 clap = { version = "4", features = ["derive"] }

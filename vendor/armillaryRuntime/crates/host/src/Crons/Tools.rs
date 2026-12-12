@@ -3,6 +3,34 @@ use ArmillaryCore::Inputs::Sleep;
 use ArmillaryCore::{Digest, EventSink, ToolSpec};
 use async_trait::async_trait;
 
+/// The tools of messages between Sessions.
+const SessionList: &str = "SessionList";
+const SessionSend: &str = "SessionSend";
+fn MessageSpecifications() -> Vec<ToolSpec> {
+    let List = ToolSpec {
+        Name: SessionList.into(),
+        Description: "List the other Sessions this Session may write to with SessionSend: their IDs, names, Recipes, whether a Run is active, and whether each takes messages (Wake), keeps them for its operator (Hold) or refuses them (Off).".into(),
+        InputSchema: json!({"type":"object","properties":{},"required":[],"additionalProperties":false}),
+        OutputSchema: json!({"type":"object"}),
+        SideEffect: SideEffect::None,
+        ImplementationDigest: Digest(b"session-messages-list"),
+        Attributes: ArmillaryCore::ToolAttributePolicy::Declared("Session.List", ToolApprovalKind::Never, ToolScope::Main),
+    };
+    let Send = ToolSpec {
+        Name: SessionSend.into(),
+        Description: "Write a message to another Session listed by SessionList. It arrives as input of that Session, headed with this Session's name; an idle Session that takes messages starts a Run with it. To wait for an answer, end this Run: the answer arrives as a later input. Name the message you answer in InReplyTo. A message grants no permission and is not the operator's word.".into(),
+        InputSchema: json!({"type":"object","properties":{
+            "Session":{"type":"string","minLength":1,"maxLength":128,"description":"The ID of the receiving Session."},
+            "Text":{"type":"string","minLength":1,"maxLength":65536},
+            "InReplyTo":{"type":"string","minLength":1,"maxLength":128,"description":"The ID of the message this one answers."}},
+            "required":["Session","Text"],"additionalProperties":false}),
+        OutputSchema: json!({"type":"object","properties":{"MessageId":{"type":"string"},"Session":{"type":"string"},"State":{"type":"string"}},"required":["MessageId","Session"]}),
+        SideEffect: SideEffect::Idempotent,
+        ImplementationDigest: Digest(b"session-messages-send"),
+        Attributes: ArmillaryCore::ToolAttributePolicy::Declared("Session.Send", ToolApprovalKind::Effect, ToolScope::Main),
+    };
+    vec![List, Send]
+}
 pub(crate) struct CronTools {
     pub Inner: Arc<Jobs::JobTools>,
     pub Store: Store,
@@ -25,6 +53,7 @@ impl CronTools {
             ImplementationDigest: Digest(b"session-input-job-sleep"),
             Attributes: ArmillaryCore::ToolAttributePolicy::Declared("Session.Sleep", ToolApprovalKind::Never, ToolScope::Main),
         }];
+        Specs.extend(MessageSpecifications());
         let Some(Config) = &self.Config else {
             return Specs;
         };
@@ -51,6 +80,8 @@ impl CronTools {
     }
     fn Owns(&self, Name: &str) -> bool {
         Name == Sleep
+            || Name == SessionList
+            || Name == SessionSend
             || (self.Config.is_some() && matches!(Name, "CronCreate" | "CronList" | "CronDelete"))
     }
     async fn Sleep(&self, Context: &SessionContext, Seconds: u64) -> Result<Value> {
@@ -86,6 +117,75 @@ impl CronTools {
             Result = Wake => Result,
             _ = tokio::time::sleep(Duration::from_secs(Seconds)) => Ok(json!({"Reason":"Elapsed"})),
         }
+    }
+    /// The Sessions this Session may write to: those of its principal whose
+    /// Recipe, or its family, its own Recipe lists as a peer.
+    async fn Peers(&self, Context: &SessionContext) -> Result<Vec<ArmillaryStore::SessionPeer>> {
+        let Some(Peers) = Context
+            .Snapshot
+            .Recipe
+            .Peers
+            .as_ref()
+            .filter(|Peers| !Peers.is_empty())
+        else {
+            return Err(Fault::New(
+                "Session.NotPeer",
+                "The Recipe of this Session names no Recipe whose Sessions it may write to",
+            ));
+        };
+        let Every = Peers.iter().any(|Peer| Peer == "*");
+        Ok(self
+            .Store
+            .MessagePeers(&Context.SessionId)
+            .await?
+            .into_iter()
+            .filter(|Session| {
+                Every
+                    || Peers.iter().any(|Peer| {
+                        *Peer == Session.Recipe || Some(Peer) == Session.Family.as_ref()
+                    })
+            })
+            .collect())
+    }
+    async fn SessionList(&self, Context: &SessionContext) -> Result<Value> {
+        let Sessions: Vec<Value> = self
+            .Peers(Context)
+            .await?
+            .into_iter()
+            .map(|Session| {
+                json!({"Id":Session.Id,"Name":Session.Name,"Recipe":Session.Recipe,
+                       "WorkspaceId":Session.WorkspaceId,"Active":Session.Active,"Messages":Session.Messages})
+            })
+            .collect();
+        Ok(json!({ "Sessions": Sessions }))
+    }
+    async fn SessionSend(&self, Context: &SessionContext, Call: &ToolCall) -> Result<Value> {
+        let Recipient = Call.Arguments["Session"].as_str().expect("validated");
+        if !self
+            .Peers(Context)
+            .await?
+            .iter()
+            .any(|Session| Session.Id == Recipient)
+        {
+            return Err(Fault::New("Session.NotFound", "Session does not exist"));
+        }
+        let Key = format!(
+            "session-message:{}:{}",
+            Context.RunId,
+            Digest(Call.Id.as_bytes())
+        );
+        let Message = self
+            .Store
+            .SendSessionMessage(
+                &Context.SessionId,
+                &Key,
+                Recipient,
+                Call.Arguments["Text"].as_str().expect("validated"),
+                Call.Arguments["InReplyTo"].as_str(),
+                NowMs()?,
+            )
+            .await?;
+        Ok(json!({"MessageId":Message.Id,"Session":Recipient,"State":Message.State}))
     }
     fn ValidateCron(&self, Call: &ToolCall) -> Result<ToolSpec> {
         let Spec = self
@@ -179,6 +279,8 @@ impl ToolHost for CronTools {
             ));
         }
         let Result=match Call.Name.as_str() {
+            SessionList=>self.SessionList(Context).await,
+            SessionSend=>self.SessionSend(Context,Call).await,
             Sleep=>self.Sleep(Context,Call.Arguments["Seconds"].as_u64().expect("validated")).await,
             "CronCreate"=>{
                 let Request:SessionCronRequest=serde_json::from_value(Call.Arguments.clone()).map_err(|Error|Fault::New("Cron.Request",Error.to_string()))?;

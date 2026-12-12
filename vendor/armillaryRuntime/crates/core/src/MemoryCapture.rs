@@ -1,4 +1,5 @@
-//! Deterministic projection of authorized visible records into original sources.
+//! Deterministic projection of authorized visible records into original sources:
+//! the evidence of memory writes and the records an operator backfills.
 //! Native response envelopes, reasoning blocks and artifact bytes are not sampled.
 use crate::{Digest, MemoryArchiveAccess, Result};
 use ArmillaryProtocol::*;
@@ -82,9 +83,15 @@ pub fn SourceId(Session: &str, Run: &str, Kind: &str, Record: &str, Block: Optio
     )
 }
 
+/// The source of a message text in an archive: the same text is one source,
+/// whichever message said it.
+pub fn TextSourceId(Content: &str) -> String {
+    format!("{MessageSourceKind}:{}", Digest(Content.as_bytes()))
+}
+
 /// Whether the Host put this message into the conversation: a notice of a Job
 /// or a Subagent, or a scheduled input.
-fn Delivered(Message: &Message) -> bool {
+pub fn Delivered(Message: &Message) -> bool {
     Message.Source.is_some() || Message.Id.starts_with("agentResult:")
 }
 
@@ -111,13 +118,7 @@ pub fn MessageSource(
     if Content.is_empty() {
         return None;
     }
-    let SourceId = SourceId(
-        Session,
-        Run,
-        MessageSourceKind,
-        &Message.Id,
-        Some(Index as u64),
-    );
+    let SourceId = TextSourceId(&Content);
     Some(MemorySourceWrite {
         OperationId: format!("capture:{SourceId}"),
         SourceId,

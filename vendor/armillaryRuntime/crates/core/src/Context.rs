@@ -44,10 +44,9 @@ pub fn InputComposition(
 fn SystemBytes(Context: &SessionContext) -> u64 {
     let Snapshot = &Context.Snapshot;
     let Guidance = [
-        Snapshot
-            .MemoryContext
-            .as_ref()
-            .and_then(|_| Snapshot.Prompts.get("Memory")),
+        crate::Memory::Bound(Snapshot)
+            .then(|| Snapshot.Prompts.get("Memory"))
+            .flatten(),
         Snapshot
             .SourceMemoryContext
             .as_ref()
@@ -165,7 +164,7 @@ pub fn Sequences(
 mod CompositionTests {
     use super::*;
     use crate::Control;
-    use ArmillaryProtocol::{MemoryContext, PromptSnapshot, SessionSnapshot};
+    use ArmillaryProtocol::{PromptSnapshot, SessionSnapshot};
     use serde_json::json;
     use std::sync::Arc;
 
@@ -206,14 +205,14 @@ mod CompositionTests {
             )
             .unwrap()
         };
-        // Memory guidance is sent only with recalled memory.
+        // Memory guidance is sent only when the Recipe binds a memory archive.
         assert_eq!(Measure(&Context).SystemBytes, 11);
-        Context.Snapshot.MemoryContext = Some(MemoryContext {
-            SessionId: "Session".into(),
-            RunId: "Run".into(),
-            LoadedAt: "2026-12-10T00:00:00Z".into(),
-            Indexes: vec![],
-        });
+        Context.Snapshot.Recipe.SourceMemory = Some(
+            serde_json::from_value(serde_json::json!({"Bindings":{"project":{
+                "Archive":{"Id":"ProjectOriginals"},
+                "Policy":{"Revision":1,"MaxRecordBytes":65536}}}}))
+            .unwrap(),
+        );
         let Record = Measure(&Context);
         assert_eq!(Record.SystemBytes, 11 + 2 + 15);
         let Tools = Record.ToolBytes.unwrap();

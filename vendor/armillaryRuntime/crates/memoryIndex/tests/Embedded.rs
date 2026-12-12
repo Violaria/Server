@@ -54,6 +54,7 @@ fn Rows(Target: &IndexTarget, Id: &str, Text: &str, Vector: Option<Vec<f32>>) ->
             },
             MediaType: "text/plain".into(),
             Bytes: Text.len() as u64,
+            LaterProvenances: None,
         },
     };
     StructureChunker

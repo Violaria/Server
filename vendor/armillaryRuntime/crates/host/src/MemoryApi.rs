@@ -40,6 +40,7 @@ impl Host {
             || Input.SourceId.starts_with("research:")
             || Input.OperationId.starts_with("capture:")
             || ArmillaryCore::MemoryCapture::Captured(&Input.SourceId)
+            || ArmillaryCore::Memory::IsEntry(&Input.SourceId)
             || Input.SourceId.starts_with("transfer:")
             || Input.OperationId.starts_with("transfer:")
         {

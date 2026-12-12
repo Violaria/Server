@@ -30,7 +30,6 @@ impl Host {
             ArmillaryCore::MemoryCapture::ValidatePolicy(&Role, None, Some(&self.HostId))?;
         }
         ArmillaryCore::Compaction::ValidatePolicy(Snapshot)?;
-        ArmillaryCore::Memory::ValidatePolicy(Snapshot)?;
         ArmillaryCore::SourceContext::Policy(Snapshot)?;
         ArmillaryCore::MemoryCapture::ValidatePolicy(Snapshot, None, Some(&self.HostId))?;
         self.Driver
@@ -408,7 +407,6 @@ impl Host {
         self.Research.Pin(&mut Snapshot)?;
         self.PinModelRoutes(&mut Snapshot, Model.as_ref()).await?;
         self.Store.PinModelSelectors(&mut Snapshot, &Values).await?;
-        self.Tools.ValidateAccess(&Snapshot, Workspace)?;
         for Name in &Snapshot.Recipe.Permissions.AllowedTools {
             self.Tools.Workers.AuthorizeFor(Name, Workspace)?;
         }
@@ -534,7 +532,6 @@ impl Host {
         if let Some(Controls) = &Request.Controls {
             self.ValidateClientControls(Snapshot, Controls)?;
         }
-        self.Tools.ValidateAccess(Snapshot, &View.WorkspaceId)?;
         ArmillaryCore::MemoryCapture::ValidatePolicy(
             Snapshot,
             Some(&View.WorkspaceId),

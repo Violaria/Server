@@ -15,7 +15,7 @@ fn Snapshot(Archive: &MemoryArchiveDefinition, Enabled: bool) -> SessionSnapshot
         "Prompts":{},"ToolDefinitions":[]
     });
     if Enabled {
-        Value["Recipe"]["SourceMemory"] = json!({"Bindings":{"Project":{"Archive":{"Id":Archive.Id},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":true,"ToolResults":true,"MaxRecordBytes":65536}}}});
+        Value["Recipe"]["SourceMemory"] = json!({"Bindings":{"Project":{"Archive":{"Id":Archive.Id},"Policy":{"Revision":1,"MaxRecordBytes":65536}}}});
         Value["MemoryArchives"] = json!({"Project":Archive});
     }
     serde_json::from_value(Value).unwrap()
@@ -44,6 +44,11 @@ async fn Seed(Store: &Store, Archive: &MemoryArchiveDefinition, Enabled: bool) -
         .Transition(RunState::Running, None)
         .await
         .unwrap();
+    if Enabled {
+        // Committing collects nothing; an operator's backfill collects the message.
+        let Request: MemoryBackfillRequest = serde_json::from_value(json!({"OperationId":"seed","SessionId":"s","Policy":{"Revision":1,"MaxRecordBytes":65536},"Include":{"UserMessages":true,"AgentReplies":false,"ToolResults":false},"Limit":20})).unwrap();
+        Store.BackfillMemory(Archive, "w", &Request).await.unwrap();
+    }
     Run.Id
 }
 
@@ -75,7 +80,7 @@ async fn Drain(Store: &Store, Now: u64) {
 }
 
 #[tokio::test]
-async fn JournalCaptureIsOptInAndPreservesVisibleBlocksWithoutModelWrites() {
+async fn CommittingCollectsNothingAndBackfillPreservesVisibleBlocks() {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Archive = Archive();
@@ -96,6 +101,17 @@ async fn JournalCaptureIsOptInAndPreservesVisibleBlocksWithoutModelWrites() {
         .AppendMessage(&Message)
         .await
         .unwrap();
+    assert_eq!(
+        Store
+            .MemoryCaptures(&Archive, "w")
+            .await
+            .unwrap()
+            .Items
+            .len(),
+        1
+    );
+    let Replies: MemoryBackfillRequest = serde_json::from_value(json!({"OperationId":"replies","SessionId":"s","Policy":{"Revision":1,"MaxRecordBytes":65536},"Include":{"UserMessages":false,"AgentReplies":true,"ToolResults":false},"Limit":20})).unwrap();
+    Store.BackfillMemory(&Archive, "w", &Replies).await.unwrap();
     Drain(&Store, 0).await;
     let Jobs = Store.MemoryCaptures(&Archive, "w").await.unwrap().Items;
     assert_eq!(Jobs.len(), 3);
@@ -197,7 +213,6 @@ async fn CommittedToolResultSurvivesRestartAndClosedSessionWithoutReexecution() 
 
 #[tokio::test]
 async fn OnlyResultsOfToolsDeclaringCaptureAreCollected() {
-    use ArmillaryCore::ToolAttributeRules;
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Archive = Archive();
@@ -214,10 +229,7 @@ async fn OnlyResultsOfToolsDeclaringCaptureAreCollected() {
     };
     // The declaration decides in both directions; the tool name decides nothing.
     for (Name, Attributes) in [
-        (
-            "Read",
-            ArmillaryCore::ToolAttributePolicy::Plain("Read").Uncaptured(),
-        ),
+        ("Read", ArmillaryCore::ToolAttributePolicy::Plain("Read")),
         (
             "WebSearch",
             ArmillaryCore::ToolAttributePolicy::Plain("WebSearch"),
@@ -238,10 +250,7 @@ async fn OnlyResultsOfToolsDeclaringCaptureAreCollected() {
     }
     // A rejection is recorded under the same declaration as a dispatched call.
     for (Name, Attributes) in [
-        (
-            "Edit",
-            ArmillaryCore::ToolAttributePolicy::Plain("Edit").Uncaptured(),
-        ),
+        ("Edit", ArmillaryCore::ToolAttributePolicy::Plain("Edit")),
         (
             "WebFetch",
             ArmillaryCore::ToolAttributePolicy::Plain("WebFetch"),
@@ -271,7 +280,7 @@ async fn OnlyResultsOfToolsDeclaringCaptureAreCollected() {
     // Backfill reads the declaration saved with each call: an archive bound
     // later selects the same two results.
     let Later: MemoryArchiveDefinition = serde_json::from_value(json!({"Id":"Later","Revision":1,"Identity":{"Authority":"Host","SpaceId":"Later"},"Scope":{"Kind":"Project","Key":"Later"},"WorkspaceIds":["w"],"MaxSourceBytes":65536,"MaxTotalBytes":1048576,"MaxVersions":100})).unwrap();
-    let Request:MemoryBackfillRequest=serde_json::from_value(json!({"OperationId":"declared","SessionId":"s","Policy":{"Revision":1,"VisibleMessages":false,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":65536},"Limit":20})).unwrap();
+    let Request:MemoryBackfillRequest=serde_json::from_value(json!({"OperationId":"declared","SessionId":"s","Policy":{"Revision":1,"MaxRecordBytes":65536},"Include":{"UserMessages":false,"AgentReplies":false,"ToolResults":true},"Limit":20})).unwrap();
     let Backfill = Store.BackfillMemory(&Later, "w", &Request).await.unwrap();
     assert_eq!(Backfill.CaptureIds.len(), 2);
     assert!(!Backfill.Remaining);
@@ -559,7 +568,7 @@ async fn ExplicitBackfillCheckpointsBatchesAndNeverReselectsCancelledSources() {
         .RecordCallResult(&Result)
         .await
         .unwrap();
-    let mut Request:MemoryBackfillRequest=serde_json::from_value(json!({"OperationId":"First","SessionId":"s","Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":true,"ToolResults":true,"MaxRecordBytes":65536},"Limit":1})).unwrap();
+    let mut Request:MemoryBackfillRequest=serde_json::from_value(json!({"OperationId":"First","SessionId":"s","Policy":{"Revision":1,"MaxRecordBytes":65536},"Include":{"UserMessages":true,"AgentReplies":true,"ToolResults":true},"Limit":1})).unwrap();
     let First = Store.BackfillMemory(&Archive, "w", &Request).await.unwrap();
     assert_eq!(First.CaptureIds.len(), 1);
     assert!(First.Remaining);

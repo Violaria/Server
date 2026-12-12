@@ -42,6 +42,12 @@ pub struct HostConfig {
     /// Days a device's registration lease runs from its last renewal.
     #[serde(default = "HostConfig::DefaultDeviceLeaseDays")]
     pub DeviceLeaseDays: u32,
+    /// The most bytes transfers between devices stage on this Host at once.
+    #[serde(default = "HostConfig::DefaultTransferQuotaBytes")]
+    pub TransferQuotaBytes: u64,
+    /// The most shells one Session runs at once.
+    #[serde(default = "HostConfig::DefaultShellsPerSession")]
+    pub ShellsPerSession: u32,
 }
 impl HostConfig {
     fn DefaultDisplayName() -> String {
@@ -49,6 +55,12 @@ impl HostConfig {
     }
     fn DefaultDeviceLeaseDays() -> u32 {
         90
+    }
+    fn DefaultShellsPerSession() -> u32 {
+        8
+    }
+    fn DefaultTransferQuotaBytes() -> u64 {
+        20 << 30
     }
     /// What sandboxed workers get: the pinned launcher of `execution`, and the
     /// Host's own data, secrets, workspaces and worktree root as paths no worker

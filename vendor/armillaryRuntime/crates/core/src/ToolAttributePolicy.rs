@@ -5,7 +5,7 @@ use ArmillaryProtocol::{
     SideEffect, ToolApproval, ToolApprovalKind, ToolAttributes, ToolScope, WorkflowRetrySafety,
 };
 
-/// A tool presented under `displayKey` that is captured, approved as its
+/// A tool presented under `displayKey` that is not captured, approved as its
 /// Recipe says, grantable everywhere and recorded by its caller only. A call
 /// that names no pinned definition is recorded with these under its own name.
 pub fn Plain(DisplayKey: &str) -> ToolAttributes {
@@ -21,7 +21,7 @@ pub fn Declared(DisplayKey: &str, Approval: ToolApprovalKind, Scope: ToolScope) 
             Fault: None,
         },
         Scope,
-        Capture: true,
+        Capture: false,
         SelfRecorded: false,
         RetrySafety: None,
         Isolation: None,
@@ -50,9 +50,9 @@ pub fn ByEffect(DisplayKey: &str, Effect: &SideEffect) -> ToolAttributes {
 }
 
 pub trait ToolAttributeRules: Sized {
-    /// The same declaration for a tool whose calls and results stay out of
-    /// verbatim memory capture.
-    fn Uncaptured(self) -> Self;
+    /// The same declaration for a tool whose calls and results are collected
+    /// into the archives its Recipe binds.
+    fn Captured(self) -> Self;
     /// The same declaration for a tool that keeps its own durable, idempotent
     /// record of each call under the identity of the execution that made it.
     /// Such a call is recovered from that record: a caller does not scope its
@@ -74,8 +74,8 @@ pub trait ToolAttributeRules: Sized {
     fn RequireDelegable(&self, Name: &str) -> Result<()>;
 }
 impl ToolAttributeRules for ToolAttributes {
-    fn Uncaptured(mut self) -> Self {
-        self.Capture = false;
+    fn Captured(mut self) -> Self {
+        self.Capture = true;
         self
     }
     fn SelfRecorded(mut self) -> Self {
@@ -140,7 +140,7 @@ mod Tests {
             "Agent.Permission"
         );
         Plain("Read").RequireDelegable("Read").unwrap();
-        assert!(!Main.clone().Uncaptured().Capture);
+        assert!(!Main.Capture && Main.clone().Captured().Capture);
     }
 
     #[test]
@@ -158,9 +158,8 @@ mod Tests {
         let Control =
             Declared("Agent.Start", ToolApprovalKind::Effect, ToolScope::Both).SelfRecorded();
         assert!(Control.GatesNodeEffect(&SideEffect::Idempotent));
-        let Research = Declared("Research.Search", ToolApprovalKind::Never, ToolScope::Both)
-            .Uncaptured()
-            .SelfRecorded();
+        let Research =
+            Declared("Research.Search", ToolApprovalKind::Never, ToolScope::Both).SelfRecorded();
         assert!(!Research.GatesNodeEffect(&SideEffect::Reconcile));
         assert!(!Plain("Read").GatesNodeEffect(&SideEffect::None));
     }

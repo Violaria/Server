@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 /// listing never materializes a frozen snapshot.
 macro_rules! SessionColumns {
     () => {
-        "Id,State,WorkspaceId,CreatedAt,Seq,Lifetime,Model,Controls,Archived,Anonymous,Name,Tags,\
+        "Id,State,WorkspaceId,CreatedAt,Seq,Lifetime,Model,Controls,Archived,Anonymous,Name,Tags,MessageMode,\
 (SELECT json_object('Id',w.Id,'Name',w.Name,'Branch',w.Branch) FROM Worktrees w WHERE w.Id=Sessions.WorktreeId) AS Worktree,\
 (SELECT json_object('Folder',json_object('Id',f.Id,'DeviceId',f.DeviceId,'Device',c.Name,'Platform',c.Platform,'Path',f.Path),'Online',json('false')) FROM Folders f JOIN Devices c ON c.Id=f.DeviceId WHERE f.Id=Sessions.WorkspaceId) AS Folder,\
 (SELECT json_object('Mode',m.Mode,'SetBy',m.SetBy,'SetAtUnixMs',m.SetAt) FROM SessionApprovalModes m WHERE m.SessionId=Sessions.Id) AS ApprovalMode,json_extract(Snapshot,'$.Recipe.Id') AS RecipeId,json_extract(Snapshot,'$.Recipe.Revision') AS RecipeRevision,\
@@ -47,7 +47,9 @@ pub use Attention::{AttentionChange, AttentionEntry, AttentionPlace};
 mod Configs;
 mod ConfigurationRemoval;
 mod Devices;
+mod Transfers;
 pub use Devices::{DeviceCredential, DeviceStanding};
+pub use Transfers::TransferRecord;
 mod PromptSelections;
 mod RecipeFamilies;
 pub mod References;
@@ -78,7 +80,9 @@ mod SessionMetadata;
 mod SessionRemoval;
 mod StoredSessionSettings;
 pub use StoredSessionSettings::InitialSettings;
+mod SessionMessages;
 mod Sessions;
+pub use SessionMessages::{IsMessage, SessionPeer};
 pub mod SnapshotReferences;
 mod TransactionSteps;
 pub use Runs::RunAdmission;
@@ -106,16 +110,18 @@ mod Inputs;
 mod JobBindings;
 mod JobNotices;
 mod Jobs;
-mod Memory;
 mod MemoryArchive;
 mod MemoryBackfill;
 mod MemoryCapture;
+mod MemoryEntries;
 mod MemoryEvidence;
 mod MemoryFederation;
 mod MemoryGeneration;
 mod MemoryIndexMaintenance;
 mod MemoryInventory;
 mod MemoryQuery;
+mod MessageText;
+pub use MemoryEntries::EntryOrigin;
 mod PrivateMemory;
 mod SourceContext;
 pub use MemoryCapture::CaptureLease;
@@ -212,6 +218,10 @@ enum SchemaStep {
     SnapshotReferences(bool),
     /// Step 41: names unique per principal, later duplicates numbered.
     DeviceNames,
+    /// Step 49: a script, then collection policies without the record kinds
+    /// they collected and the search index of the messages already committed.
+    CitedMemory(&'static str),
+    MemoryEntries(&'static str),
 }
 /// Schema steps after the baseline, in order. Each changes the schema left by
 /// the step before it. A step holds definitions only: the transaction and
@@ -239,6 +249,38 @@ const Migrations: &[(i64, SchemaStep)] = &[
     (
         44,
         SchemaStep::Script(include_str!("../schema/44-DevicePrograms.sql")),
+    ),
+    (
+        45,
+        SchemaStep::Script(include_str!("../schema/45-Transfers.sql")),
+    ),
+    (
+        46,
+        SchemaStep::Script(include_str!("../schema/46-TransferEndpoints.sql")),
+    ),
+    (
+        47,
+        SchemaStep::Script(include_str!("../schema/47-TransferOffers.sql")),
+    ),
+    (
+        48,
+        SchemaStep::Script(include_str!("../schema/48-TransferEndpointNames.sql")),
+    ),
+    (
+        49,
+        SchemaStep::CitedMemory(include_str!("../schema/49-CitedMemory.sql")),
+    ),
+    (
+        50,
+        SchemaStep::Script(include_str!("../schema/50-DeviceShells.sql")),
+    ),
+    (
+        51,
+        SchemaStep::MemoryEntries(include_str!("../schema/51-MemoryEntries.sql")),
+    ),
+    (
+        52,
+        SchemaStep::Script(include_str!("../schema/52-SessionMessages.sql")),
     ),
 ];
 /// The oldest schema a backup may hold.
@@ -340,6 +382,27 @@ async fn Migrate(Pool: &SqlitePool) -> Result<()> {
             }
             SchemaStep::DeviceNames => {
                 Devices::UniqueNames(&mut Transaction).await.map_err(Fail)?;
+            }
+            SchemaStep::MemoryEntries(Script) => {
+                sqlx::raw_sql(Script)
+                    .execute(&mut *Transaction)
+                    .await
+                    .map_err(Fail)?;
+                MemoryEntries::RemoveDocumentMemory(&mut Transaction)
+                    .await
+                    .map_err(Fail)?;
+            }
+            SchemaStep::CitedMemory(Script) => {
+                sqlx::raw_sql(Script)
+                    .execute(&mut *Transaction)
+                    .await
+                    .map_err(Fail)?;
+                MemoryCapture::RewritePolicies(&mut Transaction)
+                    .await
+                    .map_err(Fail)?;
+                MessageText::Backfill(&mut Transaction)
+                    .await
+                    .map_err(Fail)?;
             }
         }
         sqlx::raw_sql(&format!("PRAGMA user_version={Step}"))

@@ -52,9 +52,9 @@ impl Store {
             CaptureIds: vec![],
             Remaining: false,
         };
-        if Input.Policy.VisibleMessages {
-            let Rows=sqlx::query("SELECT m.Body,m.RunId,b.Key AS BlockIndex,json_extract(r.Snapshot,'$.Recipe.Id') AS Agent FROM Messages m JOIN Runs r ON r.Id=m.RunId AND r.SessionId=m.SessionId,json_each(m.Body,'$.Blocks') b WHERE m.SessionId=? AND (json_extract(m.Body,'$.Role')='User' OR (? AND json_extract(m.Body,'$.Role')='Assistant')) AND json_extract(b.value,'$.Kind')='Text' AND length(json_extract(b.value,'$.Text'))>0 AND json_extract(m.Body,'$.Source.Kind') IS NOT 'Hook' AND NOT EXISTS(SELECT 1 FROM MemoryCaptures c WHERE c.Authority=? AND c.SpaceId=? AND c.OriginSession=m.SessionId AND c.OriginKind='Message' AND c.OriginRun=m.RunId AND c.OriginRecord=m.Id AND c.OriginBlock=b.Key) ORDER BY m.Ordinal,b.Key LIMIT ?")
-                .bind(&Input.SessionId).bind(Input.Policy.AssistantText).bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId)
+        if Input.Include.UserMessages || Input.Include.AgentReplies {
+            let Rows=sqlx::query("SELECT m.Body,m.RunId,b.Key AS BlockIndex,json_extract(r.Snapshot,'$.Recipe.Id') AS Agent FROM Messages m JOIN Runs r ON r.Id=m.RunId AND r.SessionId=m.SessionId,json_each(m.Body,'$.Blocks') b WHERE m.SessionId=? AND ((? AND json_extract(m.Body,'$.Role')='User') OR (? AND json_extract(m.Body,'$.Role')='Assistant')) AND json_extract(b.value,'$.Kind')='Text' AND length(json_extract(b.value,'$.Text'))>0 AND json_extract(m.Body,'$.Source.Kind') IS NOT 'Hook' AND NOT EXISTS(SELECT 1 FROM MemorySourceProvenances c WHERE c.Authority=? AND c.SpaceId=? AND c.OriginSession=m.SessionId AND c.OriginKind='Message' AND c.OriginRun=m.RunId AND c.OriginRecord=m.Id AND c.OriginBlock=b.Key) ORDER BY m.Ordinal,b.Key LIMIT ?")
+                .bind(&Input.SessionId).bind(Input.Include.UserMessages).bind(Input.Include.AgentReplies).bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId)
                 .bind((Input.Limit+1) as i64).fetch_all(&mut **Transaction).await.map_err(Database)?;
             Receipt.Remaining = Rows.len() > Input.Limit as usize;
             for Row in Rows.into_iter().take(Input.Limit as usize) {
@@ -81,9 +81,9 @@ impl Store {
                 );
             }
         }
-        if Input.Policy.ToolResults && !Receipt.Remaining {
+        if Input.Include.ToolResults && !Receipt.Remaining {
             let Available = Input.Limit as usize - Receipt.CaptureIds.len();
-            let Rows=sqlx::query("SELECT c.RunId,c.Intent,c.Result,json_extract(r.Snapshot,'$.Recipe.Id') AS Agent FROM Calls c JOIN Runs r ON r.Id=c.RunId WHERE r.SessionId=? AND c.Result IS NOT NULL AND c.Capture=1 AND NOT EXISTS(SELECT 1 FROM MemoryCaptures m WHERE m.Authority=? AND m.SpaceId=? AND m.OriginSession=r.SessionId AND m.OriginKind='ToolResult' AND m.OriginRun=c.RunId AND m.OriginRecord=c.CallId) ORDER BY c.RunId,c.CallId LIMIT ?")
+            let Rows=sqlx::query("SELECT c.RunId,c.Intent,c.Result,json_extract(r.Snapshot,'$.Recipe.Id') AS Agent FROM Calls c JOIN Runs r ON r.Id=c.RunId WHERE r.SessionId=? AND c.Result IS NOT NULL AND NOT EXISTS(SELECT 1 FROM MemorySourceProvenances m WHERE m.Authority=? AND m.SpaceId=? AND m.OriginSession=r.SessionId AND m.OriginKind='ToolResult' AND m.OriginRun=c.RunId AND m.OriginRecord=c.CallId) ORDER BY c.RunId,c.CallId LIMIT ?")
                 .bind(&Input.SessionId).bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId)
                 .bind((Available+1) as i64).fetch_all(&mut **Transaction).await.map_err(Database)?;
             Receipt.Remaining = Rows.len() > Available;

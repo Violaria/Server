@@ -254,16 +254,6 @@ impl StepJournal {
             .execute(&mut **Transaction)
             .await
             .map_err(Database)?;
-        let Session = &self.Context.Session;
-        crate::PrivateMemory::Message(
-            Transaction,
-            &Session.Snapshot,
-            &Session.WorkspaceId,
-            &Session.SessionId,
-            &Session.RunId,
-            Message,
-        )
-        .await?;
         Ok(())
     }
     async fn Notice(

@@ -136,7 +136,10 @@ impl ResponsesDriver {
                 ));
             }
             let mut Next = Operation.clone();
-            Next.State = if Status == "queued" { "Queued" } else { "Running"
+            Next.State = if Status == "queued" {
+                "Queued"
+            } else {
+                "Running"
             }
             .into();
             return Ok(RemoteOperationResult::Pending {

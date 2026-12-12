@@ -150,20 +150,10 @@ impl Runtime {
         if let Some(Turn) = &Parked {
             Context
                 .Snapshot
-                .MemoryContext
-                .clone_from(&Turn.Snapshot.MemoryContext);
-            Context
-                .Snapshot
                 .SourceMemoryContext
                 .clone_from(&Turn.Snapshot.SourceMemoryContext);
         }
-        let Preparation =
-            if Parked.is_none() && Workflow.is_none() && Context.Snapshot.Recipe.Memory.is_some() {
-                self.PrepareMemory(&mut Context, Journal.as_ref(), Deadline)
-                    .await
-            } else {
-                Ok(())
-            };
+        let Preparation: Result<()> = Ok(());
         let Preparation = match Preparation {
             Ok(())
                 if Parked.is_none()
@@ -269,43 +259,6 @@ impl Runtime {
             match Journal.ReuseCompaction(Request).await {
                 Err(Error) if Error.Code == "Compaction.Paused" => continue,
                 Result => return Result,
-            }
-        }
-    }
-    async fn PrepareMemory(
-        &self,
-        Context: &mut SessionContext,
-        Journal: &dyn Journal,
-        Deadline: tokio::time::Instant,
-    ) -> Result<()> {
-        self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
-            .await?;
-        let Loaded = self
-            .Within(Context, Deadline, self.Tools.LoadMemory(Context))
-            .await?
-            .ok_or_else(|| Fault::New("Memory.Unsupported", "Host has no memory provider"))?;
-        Memory::ValidateContext(
-            &Loaded,
-            &Context.Snapshot,
-            &Context.SessionId,
-            &Context.RunId,
-        )?;
-        loop {
-            self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
-                .await?;
-            match Journal.FreezeMemory(&Loaded).await {
-                Err(Error) if Error.Code == "Memory.Paused" => continue,
-                Result => {
-                    let Frozen = Result?;
-                    Memory::ValidateContext(
-                        &Frozen,
-                        &Context.Snapshot,
-                        &Context.SessionId,
-                        &Context.RunId,
-                    )?;
-                    Context.Snapshot.MemoryContext = Some(Frozen);
-                    return Ok(());
-                }
             }
         }
     }

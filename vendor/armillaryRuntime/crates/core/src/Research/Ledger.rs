@@ -3,10 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "Kind",
-    deny_unknown_fields
-)]
+#[serde(tag = "Kind", deny_unknown_fields)]
 pub enum Operation {
     Search { Binding: String },
     Fetch,

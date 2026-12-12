@@ -198,7 +198,6 @@ impl Host {
                 ArmillaryCore::Agents::ValidateDefinition(&Definition)?;
                 ArmillaryCore::Agents::ValidateToolScopes(&Definition, &self.Tools.Describe())?;
             }
-            "MemorySpaces" => self.Tools.ValidateSpace(&Decode(Body)?)?,
             "MemoryArchives" => {
                 let Archive: MemoryArchiveDefinition = Decode(Body)?;
                 if Archive.Identity.Authority != self.HostId

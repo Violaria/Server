@@ -224,7 +224,11 @@ impl Gemini {
                     .ok_or_else(|| Error("Invalid GenerateContent text"))?;
                 if !Text.is_empty() {
                     Message.Blocks.push(ContentBlock {
-                        Kind: if Part["thought"] == true { "Reasoning" } else { "Text" }
+                        Kind: if Part["thought"] == true {
+                            "Reasoning"
+                        } else {
+                            "Text"
+                        }
                         .into(),
                         Text: Some(Text.into()),
                         ToolCall: None,

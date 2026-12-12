@@ -44,15 +44,23 @@ impl Store {
         .collect::<Result<Vec<_>>>()?;
         let Recent = sqlx::query("SELECT * FROM SessionInputs WHERE SessionId=? AND State!='Pending' ORDER BY Ordinal DESC LIMIT 50")
             .bind(Session).fetch_all(&self.Pool).await.map_err(Database)?.iter().map(InputRow).collect::<Result<Vec<_>>>()?;
-        let BlockedReason = if matches!(View.State, SessionState::Paused | SessionState::Pausing) {
-            Some("Session.Paused".into())
-        } else {
-            sqlx::query_scalar("SELECT Reason FROM InputQueueBlocks WHERE SessionId=?")
-                .bind(Session)
-                .fetch_optional(&self.Pool)
-                .await
-                .map_err(Database)?
-        };
+        let mut BlockedReason =
+            if matches!(View.State, SessionState::Paused | SessionState::Pausing) {
+                Some("Session.Paused".into())
+            } else {
+                sqlx::query_scalar("SELECT Reason FROM InputQueueBlocks WHERE SessionId=?")
+                    .bind(Session)
+                    .fetch_optional(&self.Pool)
+                    .await
+                    .map_err(Database)?
+            };
+        if BlockedReason.is_none()
+            && !Pending.is_empty()
+            && Pending.iter().all(crate::IsMessage)
+            && View.Activity == ArmillaryProtocol::SessionActivity::Idle
+        {
+            BlockedReason = self.MessagesWait(Session).await?.map(Into::into);
+        }
         Ok(SessionInputList {
             Pending,
             Recent,
@@ -288,6 +296,8 @@ impl Store {
             Kind: "JobNotice".into(),
             TaskId: Job.into(),
             NominalUnixMs: Now,
+            SessionId: None,
+            InReplyTo: None,
         };
         sqlx::query("INSERT INTO SessionInputs(Id,SessionId,IdemKey,Request,State,Source,Actor,Authority,AdmittedAccess) VALUES(?,?,?,?,'Pending',?5,?6,?6,?7)")
             .bind(&Identifier).bind(Session).bind(&Key).bind(Encode(&Request)?).bind(Encode(&Source)?).bind(Encode(&Caller.Actor())?).bind(Caller.Access().map(Encode).transpose()?)

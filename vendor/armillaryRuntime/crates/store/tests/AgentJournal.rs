@@ -938,7 +938,6 @@ fn Ungated() -> SessionSnapshot {
 }
 #[tokio::test]
 async fn PrivateCaptureCollectsOnlyResultsOfToolsDeclaringCapture() {
-    use ArmillaryCore::ToolAttributeRules;
     let mut Snapshot = Ungated();
     let Role = Snapshot
         .AgentDefinitions
@@ -946,7 +945,7 @@ async fn PrivateCaptureCollectsOnlyResultsOfToolsDeclaringCapture() {
         .unwrap()
         .get_mut("research")
         .unwrap();
-    Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"role":{"Archive":{"Id":"role","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":65536}}}})).unwrap());
+    Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"role":{"Archive":{"Id":"role","Revision":1},"Policy":{"Revision":1,"MaxRecordBytes":65536}}}})).unwrap());
     Role.MemoryArchives = Some(std::collections::BTreeMap::from([(
         "role".into(),
         RoleArchive(),
@@ -963,10 +962,7 @@ async fn PrivateCaptureCollectsOnlyResultsOfToolsDeclaringCapture() {
         .unwrap();
     // The declaration decides in both directions; the tool name decides nothing.
     for (Id, Attributes) in [
-        (
-            "quiet",
-            ArmillaryCore::ToolAttributePolicy::Plain("Read").Uncaptured(),
-        ),
+        ("quiet", ArmillaryCore::ToolAttributePolicy::Plain("Read")),
         ("kept", ArmillaryCore::ToolAttributePolicy::Plain("Read")),
     ] {
         let Call = ToolCall {

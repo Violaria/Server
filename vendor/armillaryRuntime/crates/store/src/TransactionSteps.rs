@@ -347,7 +347,7 @@ pub(crate) async fn MessageTransaction(
         .execute(&mut **Transaction)
         .await
         .map_err(Database)?;
-    MemoryCapture::MessageTransaction(Transaction, Session, Run, Message).await?;
+    MessageText::IndexTransaction(Transaction, Session, Message).await?;
     EventTransaction(
         Transaction,
         Session,

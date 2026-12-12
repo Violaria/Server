@@ -4,11 +4,12 @@ UPDATE GatewayAttempts SET BudgetAccount=NULL, BudgetSample=NULL WHERE BudgetAcc
 DELETE FROM ModelSelectorSamples WHERE AccountId IN (SELECT Id FROM AgentBudgetAccounts WHERE SessionId=?1) OR WorkflowJob IN (SELECT Id FROM Jobs WHERE SessionId=?1);
 DELETE FROM ModelCandidateRunAnchors WHERE RunId IN (SELECT Id FROM Runs WHERE SessionId=?1);
 DELETE FROM Checkpoints WHERE RunId IN (SELECT Id FROM Runs WHERE SessionId=?1);
-DELETE FROM MemoryReceipts WHERE RunId IN (SELECT Id FROM Runs WHERE SessionId=?1);
 DELETE FROM RunBudgetLinks WHERE RunId IN (SELECT Id FROM Runs WHERE SessionId=?1);
 DELETE FROM RunCancelIntents WHERE RunId IN (SELECT Id FROM Runs WHERE SessionId=?1);
 DELETE FROM SummaryPrograms WHERE RunId IN (SELECT Id FROM Runs WHERE SessionId=?1);
 DELETE FROM MemoryCaptures WHERE OriginSession=?1;
+DELETE FROM MemorySourceProvenances WHERE OriginSession=?1;
+DELETE FROM MessageText WHERE SessionId=?1;
 DELETE FROM WorkflowWaits WHERE JobId IN (SELECT Id FROM Jobs WHERE SessionId=?1);
 DELETE FROM WorkflowIterations WHERE JobId IN (SELECT Id FROM Jobs WHERE SessionId=?1);
 DELETE FROM WorkflowBudgets WHERE JobId IN (SELECT Id FROM Jobs WHERE SessionId=?1);

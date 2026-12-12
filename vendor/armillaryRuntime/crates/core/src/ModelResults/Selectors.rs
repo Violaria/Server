@@ -229,11 +229,9 @@ pub fn Context(Source: &SessionContext) -> Result<SessionContext> {
     Snapshot.SkillDefinitions = None;
     Snapshot.CapabilityBindings = None;
     Snapshot.WorkflowDefinitions = None;
-    Snapshot.MemoryContext = None;
     Snapshot.SourceMemoryContext = None;
     Snapshot.SourceMemoryExecution = None;
     Snapshot.SourceMemoryContributions = None;
-    Snapshot.MemorySpaces = None;
     Snapshot.MemoryArchives = None;
     Snapshot.Research = None;
     Ok(Context)

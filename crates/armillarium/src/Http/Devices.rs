@@ -171,3 +171,35 @@ pub(crate) async fn DeviceCalls(
             .keep_alive(sse::KeepAlive::new().interval(KeepAlive)),
     )
 }
+pub(crate) async fn OpenShell(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+    Body: Body,
+) -> Api<ArmillaryProtocol::DeviceShellView> {
+    let Start: ArmillaryProtocol::DeviceShellStart = Parse(Body, "DeviceShellStart")?;
+    Ok(Json(
+        Service.Host.OpenShell(&Caller, &Device, &Start).await?,
+    ))
+}
+pub(crate) async fn ListShells(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+) -> Api<ArmillaryProtocol::DeviceShellList> {
+    Ok(Json(Service.Host.ListShells(&Caller, &Device).await?))
+}
+pub(crate) async fn OperateShell(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Device, Shell)): RoutePath<(String, String)>,
+    Body: Body,
+) -> Api<ArmillaryProtocol::DeviceShellView> {
+    let Operation: ArmillaryProtocol::DeviceShellOperation = Parse(Body, "DeviceShellOperation")?;
+    Ok(Json(
+        Service
+            .Host
+            .OperateShell(&Caller, &Device, &Shell, &Operation)
+            .await?,
+    ))
+}

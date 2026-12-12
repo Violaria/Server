@@ -149,7 +149,6 @@ impl Store {
         .fetch_optional(&mut *Transaction)
         .await
         .map_err(Database)?;
-        let Memory: Option<String> = sqlx::query_scalar("SELECT Payload FROM Events WHERE SessionId=? AND Kind='Extension.Memory.Loaded' ORDER BY Sequence DESC LIMIT 1").bind(Key).fetch_optional(&mut *Transaction).await.map_err(Database)?;
         let SourceContext: Option<String> = sqlx::query_scalar("SELECT json_extract(Snapshot,'$.SourceMemoryContext') FROM Runs WHERE SessionId=? AND json_type(Snapshot,'$.SourceMemoryContext')='object' ORDER BY rowid DESC LIMIT 1")
             .bind(Key).fetch_optional(&mut *Transaction).await.map_err(Database)?;
         let Compaction = Compaction::Latest(&mut Transaction, Key).await?;
@@ -159,9 +158,6 @@ impl Store {
         let TaskMemo = crate::StoredTaskMemos::Latest(&mut Transaction, Key).await?;
         Transaction.commit().await.map_err(Database)?;
         let mut Value = json!({"Cursor":Session.Cursor,"Session":Session,"Runs":Runs,"Messages":Messages,"Approvals":Approvals,"ConfigSnapshot":Config,"Settings":Settings});
-        if let Some(Memory) = Memory {
-            Value["MemoryContext"] = Decode::<Value>(&Memory)?;
-        }
         if let Some(Context) = SourceContext {
             Value["SourceMemoryContext"] = Decode::<Value>(&Context)?;
         }
@@ -322,6 +318,11 @@ pub(crate) fn SessionRow(Row: &SqliteRow) -> Result<SessionView> {
             .map(|Text| Decode(&Text))
             .transpose()?,
         Name: Row.get("Name"),
+        Messages: Row
+            .try_get::<String, _>("MessageMode")
+            .ok()
+            .map(|Mode| Decode(&Encode(&Mode)?))
+            .transpose()?,
         Tags: Row
             .get::<Option<String>, _>("Tags")
             .map(|Text| Decode(&Text))

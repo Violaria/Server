@@ -280,6 +280,7 @@ impl Fixture {
                 CapabilityDescription: None,
                 WorkflowDescription: None,
                 DeviceDescription: None,
+                TransferDescription: None,
                 ListDevicesDescription: None,
                 MaxActivePerSession: 4,
                 MaxRunningPerSession: None,

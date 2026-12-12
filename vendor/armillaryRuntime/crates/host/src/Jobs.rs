@@ -41,6 +41,9 @@ pub struct JobConfig {
     /// What StartJob says about remote commands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub DeviceDescription: Option<String>,
+    /// What StartJob says about transfers between devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub TransferDescription: Option<String>,
     /// The description of ListDevices; without one Sessions have no such tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ListDevicesDescription: Option<String>,
@@ -67,13 +70,16 @@ impl JobConfig {
                     Description.trim().is_empty()
                         || Description.len() > crate::Limits::DescriptionBytes
                 })
-            || [&self.DeviceDescription, &self.ListDevicesDescription]
-                .into_iter()
-                .flatten()
-                .any(|Description| {
-                    Description.trim().is_empty()
-                        || Description.len() > crate::Limits::DescriptionBytes
-                })
+            || [
+                &self.DeviceDescription,
+                &self.TransferDescription,
+                &self.ListDevicesDescription,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|Description| {
+                Description.trim().is_empty() || Description.len() > crate::Limits::DescriptionBytes
+            })
             || self
                 .WorkflowDescription
                 .as_ref()
@@ -1034,6 +1040,7 @@ impl JobManager {
                 "Capability" | "MediaRender" => Config.CapabilityDescription.as_ref(),
                 "Escapement" => Config.WorkflowDescription.as_ref(),
                 "RemoteCommand" => Config.DeviceDescription.as_ref(),
+                "Transfer" => Config.TransferDescription.as_ref(),
                 _ => None,
             };
             if let Some(Text) = Text
@@ -1118,16 +1125,27 @@ impl JobManager {
     }
     /// The devices of a Session's principal, as a model reads them: what
     /// each has and which programs it may run.
-    async fn DeviceList(&self, Session: &str) -> Result<Value> {
+    async fn DeviceList(&self, Context: &SessionContext) -> Result<Value> {
         let Principal = self
             .Store
-            .SessionPrincipal(Session)
+            .SessionPrincipal(&Context.SessionId)
             .await?
             .unwrap_or_else(|| ArmillaryCore::Principals::Caller::LocalOwner.Owner().into());
         let Devices = self.Store.Devices(&Principal).await?;
+        let Grants = crate::DeviceGrants::DeviceGrants::Of(&Context.Snapshot.Recipe);
         let Listed: Vec<Value> = Devices
             .iter()
+            .filter(|Device| Grants.Sees(&Device.Id))
             .map(|Device| {
+                let Granted: Vec<String> = [
+                    ArmillaryProtocol::DeviceAbility::Commands,
+                    ArmillaryProtocol::DeviceAbility::Transfer,
+                    ArmillaryProtocol::DeviceAbility::Shell,
+                ]
+                .into_iter()
+                .filter(|Ability| Grants.Allows(&Device.Id, Ability))
+                .map(|Ability| format!("{Ability:?}"))
+                .collect();
                 let Capabilities = Device.Capabilities.as_ref();
                 json!({
                     "Device": format!("#{}", Device.Number),
@@ -1141,6 +1159,8 @@ impl JobManager {
                     "Programs": Device.Programs.iter().filter(|Program| Program.Allowed).map(|Program| &Program.Name).collect::<Vec<_>>(),
                     "Folders": Device.Folders.iter().map(|Folder| &Folder.Path).collect::<Vec<_>>(),
                     "RunningJobs": Device.Jobs,
+                    "ShellAccess": Capabilities.and_then(|Capabilities| Capabilities.ShellAccess).unwrap_or(false),
+                    "Granted": Granted,
                 })
             })
             .collect();
@@ -1353,7 +1373,7 @@ impl ToolHost for JobTools {
             }
             if Call.Name == ListDevices {
                 self.ValidateFor(Context, Call)?;
-                return Ok(ToolResult(Call, Jobs.DeviceList(&Context.SessionId).await));
+                return Ok(ToolResult(Call, Jobs.DeviceList(Context).await));
             }
             if matches!(Call.Name.as_str(), "GetJob" | "CancelJob") {
                 self.ValidateFor(Context, Call)?;
@@ -1442,9 +1462,21 @@ pub(crate) async fn Assemble(
     Devices: &crate::Folders::Devices,
     Comfy: &Arc<ArmillaryDrivers::ComfyUi::ComfyUi>,
 ) -> Result<Option<Arc<JobManager>>> {
-    let RemoteExecutors: Vec<Arc<dyn JobExecutor>> = vec![Arc::new(
-        crate::DeviceJobs::RemoteCommand::New(Devices.clone(), Store.clone()),
-    )];
+    let RemoteExecutors: Vec<Arc<dyn JobExecutor>> = vec![
+        Arc::new(crate::DeviceJobs::RemoteCommand::New(
+            Devices.clone(),
+            Store.clone(),
+        )),
+        Arc::new(crate::Transfers::Transfer::New(
+            Devices.clone(),
+            Store.clone(),
+        )),
+        Arc::new(crate::Shells::ShellJobs::New(
+            Devices.clone(),
+            Store.clone(),
+            Config.ShellsPerSession,
+        )),
+    ];
     let ConfigExecution = Config.Execution.is_some();
     let ConfigCapabilities = Config.CapabilityDescription.is_some();
     let TerminalExecutor = TerminalExecutor(Config, Tools.clone()).await?;

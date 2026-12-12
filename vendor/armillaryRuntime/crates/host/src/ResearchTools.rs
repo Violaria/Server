@@ -92,7 +92,6 @@ impl ResearchTools {
                 ArmillaryProtocol::ToolApprovalKind::Never,
                 ArmillaryProtocol::ToolScope::Both,
             )
-            .Uncaptured()
             .SelfRecorded(),
         })
     }

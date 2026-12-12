@@ -132,7 +132,7 @@ impl Fixture {
         .await
         .unwrap();
         crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"},"SourceMemory":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":30},"SourceMemory":{"Bindings":{"Project":{"Archive":{"Id":Archive.Id},"Policy":{"Revision":1,"VisibleMessages":false,"ToolResults":false,"AssistantText":false,"MaxRecordBytes":4096},"Recall":{"Plan":{"LexicalCandidates":10,"DenseCandidates":0,"ResultLimit":5,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":true,"NeighborChunks":0,"MaxEvidenceBytes":4096},"OnUnavailable":"Error"}}},"Context":{"MaxBytes":8192,"HistoryMode":if Window{"Window"}else{"Full"},"KeepRecentRounds":1,"PreserveInitialUser":true,"PinnedMessageIds":[]}}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"},"SourceMemory":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":30},"SourceMemory":{"Bindings":{"Project":{"Archive":{"Id":Archive.Id},"Policy":{"Revision":1,"MaxRecordBytes":4096},"Recall":{"Plan":{"LexicalCandidates":10,"DenseCandidates":0,"ResultLimit":5,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":true,"NeighborChunks":0,"MaxEvidenceBytes":4096},"OnUnavailable":"Error"}}},"Context":{"MaxBytes":8192,"HistoryMode":if Window{"Window"}else{"Full"},"KeepRecentRounds":1,"PreserveInitialUser":true,"PinnedMessageIds":[]}}})).await.unwrap();
         Self {
             _Dir: Dir,
             Host,
@@ -230,8 +230,6 @@ async fn NewSessionUsesOriginalEvidenceWithoutSummariesOrModelMemoryWrite() {
             .unwrap();
         let Pinned = Fixture.Host.Store.RunSnapshot(Run).await.unwrap();
         assert!(Pinned.Recipe.Compaction.is_none());
-        assert!(Pinned.Recipe.Memory.is_none());
-        assert!(Pinned.MemoryContext.is_none());
         assert!(Pinned.SourceMemoryContext.is_some());
         assert!(
             Snapshot["Messages"]

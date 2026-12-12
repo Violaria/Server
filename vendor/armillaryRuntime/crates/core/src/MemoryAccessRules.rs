@@ -39,9 +39,6 @@ pub fn ValidateDefinition(Definition: &AgentDefinition) -> Result<()> {
 pub fn Install(Snapshot: &mut SessionSnapshot, Resolved: &ResolvedAgentDefinition) -> Result<()> {
     let Definition = &Resolved.Definition;
     ValidateDefinition(Definition)?;
-    Snapshot.Recipe.Memory = None;
-    Snapshot.MemorySpaces = None;
-    Snapshot.MemoryContext = None;
     Snapshot.Prompts.remove("Memory");
     Snapshot.Recipe.Prompts.remove("Memory");
     Snapshot.SourceMemoryContext = None;

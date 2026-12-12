@@ -102,7 +102,7 @@ async fn Child(Path: &Path, Phase: &str) {
         .unwrap()
         .get_mut("research")
         .unwrap();
-    Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"role":{"Archive":{"Id":"role","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":65536}}}})).unwrap());
+    Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"role":{"Archive":{"Id":"role","Revision":1},"Policy":{"Revision":1,"MaxRecordBytes":65536}}}})).unwrap());
     Role.MemoryArchives = Some(BTreeMap::from([("role".into(), RoleArchive())]));
     Store
         .CreateSession(

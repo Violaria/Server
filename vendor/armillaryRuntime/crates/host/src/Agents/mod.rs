@@ -42,7 +42,6 @@ impl Host {
         let View = self.Store.Session(Session).await?;
         let Snapshot = self.Store.SessionSnapshot(Session).await?;
         self.ValidateSnapshot(&Snapshot)?;
-        self.Tools.ValidateAccess(&Snapshot, &View.WorkspaceId)?;
         let Values = BTreeMap::from([
             ("sessionId".into(), Session.into()),
             ("workspaceId".into(), View.WorkspaceId.clone()),

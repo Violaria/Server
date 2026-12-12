@@ -368,16 +368,6 @@ impl Store {
                 ),
             ));
         }
-        let mut MemorySpaces = BTreeMap::new();
-        if let Some(Policy) = &Recipe.Memory {
-            for (Alias, Binding) in &Policy.Bindings {
-                MemorySpaces.insert(
-                    Alias.clone(),
-                    self.TypedConfig::<MemorySpaceDefinition>("MemorySpaces", &Binding.Space)
-                        .await?,
-                );
-            }
-        }
         let mut MemoryArchives = BTreeMap::new();
         if let Some(Policy) = &Recipe.SourceMemory {
             for (Alias, Binding) in &Policy.Bindings {
@@ -412,12 +402,6 @@ impl Store {
             } else {
                 None
             },
-            MemorySpaces: if MemorySpaces.is_empty() {
-                None
-            } else {
-                Some(MemorySpaces)
-            },
-            MemoryContext: None,
             SourceMemoryContext: None,
             SourceMemoryExecution: None,
             SourceMemoryContributions: None,

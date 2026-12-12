@@ -130,6 +130,19 @@ pub(crate) async fn SetApprovalMode(
             .await?,
     ))
 }
+pub(crate) async fn SetSessionMessages(
+    Extension(Caller): Extension<ArmillaryHost::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Body: Body,
+) -> Api<SessionView> {
+    Ok(Json(
+        Service
+            .Host
+            .SetSessionMessages(&Caller, &Session, Parse(Body, "SessionMessagesUpdate")?)
+            .await?,
+    ))
+}
 pub(crate) async fn PauseSession(
     Extension(Caller): Extension<ArmillaryHost::Caller>,
     State(Service): State<Arc<Service>>,

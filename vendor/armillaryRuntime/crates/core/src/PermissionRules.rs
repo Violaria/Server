@@ -9,6 +9,10 @@ use ArmillaryProtocol::{
 
 /// The tool whose rules name commands.
 const Exec: &str = "Exec";
+/// The Job kind, and the tool of rules, that copies files between devices.
+const Transfer: &str = "Transfer";
+/// The Job kind, and the tool of rules, that opens a shell on a device.
+const ShellTool: &str = "Shell";
 /// The most rules one request suggests.
 const Suggestions: usize = 8;
 const ArgumentCount: usize = 64;
@@ -34,10 +38,11 @@ pub fn Validate(Rule: &PermissionRule) -> Result<()> {
     if Rule.ReadOnly == Some(false) {
         return Invalid("ReadOnly can only be true");
     }
-    if (Rule.ReadOnly.is_some() || Rule.Program.is_some() || Rule.Device.is_some())
-        && Rule.Tool != Exec
-    {
+    if (Rule.ReadOnly.is_some() || Rule.Program.is_some()) && Rule.Tool != Exec {
         return Invalid("Only Exec rules name commands");
+    }
+    if Rule.Device.is_some() && ![Exec, Transfer, ShellTool].contains(&Rule.Tool.as_str()) {
+        return Invalid("Only Exec, Transfer and Shell rules name a device");
     }
     if Rule.Arguments.is_some() && Rule.Program.is_none()
         || Rule.More.is_some() && Rule.Arguments.is_none()
@@ -72,6 +77,22 @@ pub fn Covering<'a>(
     if let Some(View) = Find(&Call.Name, &Whole) {
         return Some(View);
     }
+    if let Some(Target) = RequestedShell(Preview) {
+        return Find(ShellTool, &|Rule| {
+            Rule.ReadOnly.is_none()
+                && Rule.Program.is_none()
+                && Rule.Path.is_none()
+                && Reaches(Rule, Some(&Target))
+        });
+    }
+    if let Some(Target) = RequestedTransfer(Preview) {
+        return Find(Transfer, &|Rule| {
+            Rule.ReadOnly.is_none()
+                && Rule.Program.is_none()
+                && Rule.Path.is_none()
+                && Reaches(Rule, Some(&Target))
+        });
+    }
     if let Some((Command, Device)) = RequestedCommand(Call, Preview) {
         let Request = Request::Of(&Command);
         let Here = |Rule: &PermissionRule| Reaches(Rule, Device.as_ref());
@@ -105,6 +126,28 @@ pub fn Covering<'a>(
 /// The rules that would cover the request, or none when it is better asked
 /// each time.
 pub fn Suggested(Call: &ToolCall, Preview: Option<&ToolPreview>) -> Vec<PermissionRule> {
+    if let Some(Target) = RequestedShell(Preview) {
+        return vec![PermissionRule {
+            Tool: ShellTool.into(),
+            ReadOnly: None,
+            Program: None,
+            Arguments: None,
+            More: None,
+            Path: None,
+            Device: Some(format!("#{}", Target.Number)),
+        }];
+    }
+    if let Some(Target) = RequestedTransfer(Preview) {
+        return vec![PermissionRule {
+            Tool: Transfer.into(),
+            ReadOnly: None,
+            Program: None,
+            Arguments: None,
+            More: None,
+            Path: None,
+            Device: Some(format!("#{}", Target.Number)),
+        }];
+    }
     if let Some((Command, Device)) = RequestedCommand(Call, Preview) {
         let Named = Device.map(|Device| format!("#{}", Device.Number));
         return SuggestedCommands(&Request::Of(&Command))
@@ -163,6 +206,42 @@ pub struct RemoteDevice {
 struct RemotePlan {
     Device: RemoteDevice,
     Preview: ToolPreview,
+}
+
+/// What a prepared transfer holds that rules look at: its destination.
+#[derive(serde::Deserialize)]
+struct TransferPlan {
+    To: TransferEnd,
+}
+#[derive(serde::Deserialize)]
+struct TransferEnd {
+    Device: RemoteDevice,
+}
+/// The device a transfer writes to.
+fn RequestedTransfer(Preview: Option<&ToolPreview>) -> Option<RemoteDevice> {
+    match Preview? {
+        ToolPreview::Job(JobToolPreview { Job, .. }) if Job.Kind == Transfer => {
+            let Plan: TransferPlan = serde_json::from_value(Job.Prepared.clone()).ok()?;
+            Some(Plan.To.Device)
+        }
+        _ => None,
+    }
+}
+
+/// What a prepared shell holds that rules look at: its device.
+#[derive(serde::Deserialize)]
+struct ShellPlan {
+    Device: RemoteDevice,
+}
+/// The device a shell opens on.
+fn RequestedShell(Preview: Option<&ToolPreview>) -> Option<RemoteDevice> {
+    match Preview? {
+        ToolPreview::Job(JobToolPreview { Job, .. }) if Job.Kind == ShellTool => {
+            let Plan: ShellPlan = serde_json::from_value(Job.Prepared.clone()).ok()?;
+            Some(Plan.Device)
+        }
+        _ => None,
+    }
 }
 
 /// Whether a device names `device`: `*`, `#number`, name or ID.

@@ -103,7 +103,6 @@ pub(crate) fn WithPrompt(
     Next.ModelTools = crate::NativeTools::ModelToolMode::Disabled;
     Next.Snapshot.Recipe.Permissions.NativeTools = None;
     Next.Snapshot.Prompts.remove("Memory");
-    Next.Snapshot.MemoryContext = None;
     Next.Snapshot.SourceMemoryContext = None;
     Next.Snapshot
         .Prompts

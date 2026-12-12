@@ -332,9 +332,6 @@ pub trait ToolHost: Send + Sync {
         Ok(None)
     }
 
-    async fn LoadMemory(&self, _Context: &SessionContext) -> Result<Option<MemoryContext>> {
-        Ok(None)
-    }
     fn Describe(&self) -> Vec<ToolSpec>;
     /// The call that submits `workflow` as a Job under `id`. The host that
     /// owns Job submission answers; every host wrapping it passes the question on.
@@ -514,12 +511,6 @@ pub trait Journal: EventSink {
         Err(Fault::New(
             "Memory.ContextUnsupported",
             "Journal cannot freeze source context",
-        ))
-    }
-    async fn FreezeMemory(&self, _Context: &MemoryContext) -> Result<MemoryContext> {
-        Err(Fault::New(
-            "Memory.Unsupported",
-            "Journal does not support durable recall",
         ))
     }
     /// Consume this journal's own inputs only, after all tool results. The store

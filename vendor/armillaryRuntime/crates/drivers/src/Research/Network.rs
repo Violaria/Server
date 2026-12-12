@@ -44,10 +44,7 @@ pub enum EgressMode {
     Direct,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(
-    tag = "Kind",
-    deny_unknown_fields
-)]
+#[serde(tag = "Kind", deny_unknown_fields)]
 pub enum Resolver {
     /// JSON DNS over verified HTTPS; pinned bootstrap avoids Fake-IP recursion.
     Https {

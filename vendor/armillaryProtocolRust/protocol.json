@@ -574,9 +574,6 @@
         "Compaction": {
           "$ref": "#/$defs/CompactionPolicy"
         },
-        "Memory": {
-          "$ref": "#/$defs/MemoryPolicy"
-        },
         "Agents": {
           "$ref": "#/$defs/AgentPolicy"
         },
@@ -624,6 +621,25 @@
             ]
           },
           "description": "Primary-model control values fixed by the Recipe; clients cannot set them."
+        },
+        "Devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecipeDeviceGrant"
+          },
+          "maxItems": 64,
+          "description": "The devices this Recipe's Sessions may see and use, and what they may do with each. Without it the Recipe limits no device."
+        },
+        "Peers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "maxItems": 64,
+          "uniqueItems": true,
+          "description": "The Recipes (families or branches) whose Sessions this Recipe's Sessions may write to, or `*` for every Recipe. Without it they write to no Session."
         }
       },
       "required": [
@@ -1215,16 +1231,6 @@
             "$ref": "#/$defs/SkillDefinition"
           }
         },
-        "MemorySpaces": {
-          "type": "object",
-          "maxProperties": 4,
-          "additionalProperties": {
-            "$ref": "#/$defs/MemorySpaceDefinition"
-          }
-        },
-        "MemoryContext": {
-          "$ref": "#/$defs/MemoryContext"
-        },
         "AgentDefinitions": {
           "type": "object",
           "maxProperties": 16,
@@ -1637,6 +1643,9 @@
         },
         "Folder": {
           "$ref": "#/$defs/SessionFolder"
+        },
+        "Messages": {
+          "$ref": "#/$defs/SessionMessageMode"
         }
       },
       "required": [
@@ -3179,7 +3188,10 @@
               "if": {
                 "properties": {
                   "Kind": {
-                    "const": "RemoteCommand"
+                    "enum": [
+                      "RemoteCommand",
+                      "Transfer"
+                    ]
                   }
                 }
               },
@@ -5060,7 +5072,8 @@
           "enum": [
             "SessionCron",
             "JobNotice",
-            "Hook"
+            "Hook",
+            "Session"
           ]
         },
         "TaskId": {
@@ -5071,6 +5084,18 @@
         "NominalUnixMs": {
           "type": "integer",
           "minimum": 0
+        },
+        "SessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "For `Session`: the Session that sent the message."
+        },
+        "InReplyTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "For `Session`: the message this one answers."
         }
       },
       "required": [
@@ -6124,360 +6149,6 @@
       ],
       "additionalProperties": false
     },
-    "MemorySpaceDefinition": {
-      "type": "object",
-      "properties": {
-        "Id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "Revision": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9007199254740991
-        },
-        "Store": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "Retriever": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "Namespace": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"
-        },
-        "WorkspaceIds": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 32,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "MaxDocumentBytes": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 131072
-        },
-        "MaxTotalBytes": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 16777216
-        },
-        "MaxDocuments": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 1024
-        },
-        "StoreParameters": {
-          "type": "object",
-          "additionalProperties": {}
-        },
-        "RetrievalParameters": {
-          "type": "object",
-          "additionalProperties": {}
-        }
-      },
-      "required": [
-        "Id",
-        "Revision",
-        "Store",
-        "Retriever",
-        "Namespace",
-        "WorkspaceIds",
-        "MaxDocumentBytes",
-        "MaxTotalBytes",
-        "MaxDocuments"
-      ]
-    },
-    "MemoryBinding": {
-      "type": "object",
-      "properties": {
-        "Space": {
-          "$ref": "#/$defs/ConfigRef"
-        },
-        "Writable": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "Space",
-        "Writable"
-      ],
-      "additionalProperties": false
-    },
-    "MemoryPolicy": {
-      "type": "object",
-      "properties": {
-        "Bindings": {
-          "type": "object",
-          "minProperties": 1,
-          "maxProperties": 4,
-          "propertyNames": {
-            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-          },
-          "additionalProperties": {
-            "$ref": "#/$defs/MemoryBinding"
-          }
-        },
-        "IndexMaxLines": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 200
-        },
-        "IndexMaxBytes": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25000
-        }
-      },
-      "required": [
-        "Bindings",
-        "IndexMaxLines",
-        "IndexMaxBytes"
-      ],
-      "additionalProperties": false
-    },
-    "MemoryProvenance": {
-      "type": "object",
-      "properties": {
-        "SessionId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "RunId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "CallId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        }
-      },
-      "required": [
-        "SessionId",
-        "RunId",
-        "CallId"
-      ]
-    },
-    "MemoryDocument": {
-      "type": "object",
-      "properties": {
-        "Path": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.md$",
-          "maxLength": 256
-        },
-        "Revision": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9007199254740991
-        },
-        "Content": {
-          "type": "string",
-          "maxLength": 131072
-        },
-        "Sha256": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        },
-        "Deleted": {
-          "type": "boolean"
-        },
-        "UpdatedAt": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "Source": {
-          "$ref": "#/$defs/MemoryProvenance"
-        }
-      },
-      "required": [
-        "Path",
-        "Revision",
-        "Content",
-        "Sha256",
-        "Deleted",
-        "UpdatedAt",
-        "Source"
-      ]
-    },
-    "MemoryIndex": {
-      "type": "object",
-      "properties": {
-        "Memory": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "Space": {
-          "$ref": "#/$defs/VersionRef"
-        },
-        "Revision": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        },
-        "Exists": {
-          "type": "boolean"
-        },
-        "SourceSha256": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        },
-        "LoadedSha256": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        },
-        "SourceBytes": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 131072
-        },
-        "Content": {
-          "type": "string",
-          "maxLength": 25000
-        },
-        "Truncated": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "Memory",
-        "Space",
-        "Revision",
-        "Exists",
-        "SourceSha256",
-        "LoadedSha256",
-        "SourceBytes",
-        "Content",
-        "Truncated"
-      ]
-    },
-    "MemoryContext": {
-      "type": "object",
-      "properties": {
-        "SessionId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "RunId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "LoadedAt": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "Indexes": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 4,
-          "items": {
-            "$ref": "#/$defs/MemoryIndex"
-          }
-        }
-      },
-      "required": [
-        "SessionId",
-        "RunId",
-        "LoadedAt",
-        "Indexes"
-      ]
-    },
-    "MemoryMatch": {
-      "type": "object",
-      "properties": {
-        "Path": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.md$",
-          "maxLength": 256
-        },
-        "Revision": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9007199254740991
-        },
-        "Sha256": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        },
-        "Excerpt": {
-          "type": "string",
-          "maxLength": 1024
-        },
-        "Source": {
-          "$ref": "#/$defs/MemoryProvenance"
-        },
-        "UpdatedAt": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        }
-      },
-      "required": [
-        "Path",
-        "Revision",
-        "Sha256",
-        "Excerpt",
-        "Source",
-        "UpdatedAt"
-      ]
-    },
-    "MemoryReadInput": {
-      "type": "object",
-      "properties": {
-        "Memory": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "Path": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.md$",
-          "maxLength": 256
-        }
-      },
-      "required": [
-        "Memory",
-        "Path"
-      ],
-      "additionalProperties": false
-    },
-    "MemoryListInput": {
-      "type": "object",
-      "properties": {
-        "Memory": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "Limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100
-        }
-      },
-      "required": [
-        "Memory"
-      ],
-      "additionalProperties": false
-    },
     "HistorySearchInput": {
       "type": "object",
       "properties": {
@@ -6485,12 +6156,6 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1024
-        },
-        "Memory": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "description": "Which of the Session's archives to search. May be omitted when it has one."
         },
         "Limit": {
           "type": "integer",
@@ -6500,6 +6165,73 @@
       },
       "required": [
         "Query"
+      ],
+      "additionalProperties": false,
+      "description": "Searches the user messages and agent replies of the earlier Sessions in the workspace."
+    },
+    "HistorySearchMatch": {
+      "type": "object",
+      "properties": {
+        "SessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "SessionName": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "MessageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "Speaker": {
+          "type": "string",
+          "enum": [
+            "User",
+            "Agent"
+          ]
+        },
+        "Agent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The Recipe of the Agent that replied."
+        },
+        "At": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "When the Run of the message started."
+        },
+        "Text": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "SessionId",
+        "MessageId",
+        "Speaker",
+        "At",
+        "Text"
+      ],
+      "additionalProperties": false
+    },
+    "HistorySearchResult": {
+      "type": "object",
+      "properties": {
+        "Matches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HistorySearchMatch"
+          },
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "Matches"
       ],
       "additionalProperties": false
     },
@@ -6561,25 +6293,18 @@
           "minLength": 1,
           "maxLength": 64
         },
-        "Path": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.md$",
-          "maxLength": 256
-        },
-        "ExpectedRevision": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740990
-        },
         "Content": {
           "type": "string",
-          "maxLength": 131072
+          "minLength": 1,
+          "maxLength": 2048,
+          "description": "One fact in a few sentences, at most 2048 UTF-8 bytes."
+        },
+        "Replaces": {
+          "$ref": "#/$defs/MemoryEntryReplace"
         }
       },
       "required": [
         "Memory",
-        "Path",
-        "ExpectedRevision",
         "Content"
       ],
       "additionalProperties": false
@@ -6592,20 +6317,20 @@
           "minLength": 1,
           "maxLength": 64
         },
-        "Path": {
+        "Entry": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.md$",
-          "maxLength": 256
+          "minLength": 1,
+          "maxLength": 128
         },
         "ExpectedRevision": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 9007199254740990
+          "maximum": 9007199254740991
         }
       },
       "required": [
         "Memory",
-        "Path",
+        "Entry",
         "ExpectedRevision"
       ],
       "additionalProperties": false
@@ -6784,6 +6509,25 @@
           "minimum": 100000,
           "maximum": 9007199254740991,
           "description": "Compaction window of Sessions run by this agent definition; it replaces the user's settings."
+        },
+        "Devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecipeDeviceGrant"
+          },
+          "maxItems": 64,
+          "description": "The devices this Recipe's Sessions may see and use, and what they may do with each. Without it the Recipe limits no device."
+        },
+        "Peers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "maxItems": 64,
+          "uniqueItems": true,
+          "description": "The Recipes (families or branches) whose Sessions this Recipe's Sessions may write to, or `*` for every Recipe. Without it they write to no Session."
         }
       },
       "required": [
@@ -8331,20 +8075,12 @@
     },
     "MemoryCollectionPolicy": {
       "type": "object",
+      "description": "How an archive receives originals: the evidence of memory writes, imports and backfills, each original at most MaxRecordBytes.",
       "properties": {
         "Revision": {
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
-        },
-        "VisibleMessages": {
-          "type": "boolean"
-        },
-        "ToolResults": {
-          "type": "boolean"
-        },
-        "AssistantText": {
-          "type": "boolean"
         },
         "MaxRecordBytes": {
           "type": "integer",
@@ -8354,10 +8090,28 @@
       },
       "required": [
         "Revision",
-        "VisibleMessages",
-        "ToolResults",
-        "AssistantText",
         "MaxRecordBytes"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryBackfillInclude": {
+      "type": "object",
+      "description": "Which records of the Session a backfill collects.",
+      "properties": {
+        "UserMessages": {
+          "type": "boolean"
+        },
+        "AgentReplies": {
+          "type": "boolean"
+        },
+        "ToolResults": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "UserMessages",
+        "AgentReplies",
+        "ToolResults"
       ],
       "additionalProperties": false
     },
@@ -8553,6 +8307,14 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 2097152
+        },
+        "LaterProvenances": {
+          "type": "array",
+          "description": "Each later collection of the same text, oldest first.",
+          "items": {
+            "$ref": "#/$defs/MemorySourceProvenance"
+          },
+          "maxItems": 100
         }
       },
       "required": [
@@ -9310,6 +9072,9 @@
         "Policy": {
           "$ref": "#/$defs/MemoryCollectionPolicy"
         },
+        "Include": {
+          "$ref": "#/$defs/MemoryBackfillInclude"
+        },
         "Limit": {
           "type": "integer",
           "minimum": 1,
@@ -9320,6 +9085,7 @@
         "OperationId",
         "SessionId",
         "Policy",
+        "Include",
         "Limit"
       ],
       "additionalProperties": false
@@ -17777,7 +17543,8 @@
         "Principals:Write",
         "Jobs:Interact",
         "Devices:Join",
-        "Devices:Connect"
+        "Devices:Connect",
+        "Devices:Shell"
       ],
       "description": "An operation scope from the scopes registry."
     },
@@ -17884,7 +17651,7 @@
           "items": {
             "$ref": "#/$defs/Scope"
           },
-          "maxItems": 22,
+          "maxItems": 23,
           "uniqueItems": true
         },
         "Grants": {
@@ -19721,9 +19488,6 @@
         "Compaction": {
           "$ref": "#/$defs/CompactionPolicy"
         },
-        "Memory": {
-          "$ref": "#/$defs/MemoryPolicy"
-        },
         "Agents": {
           "$ref": "#/$defs/AgentPolicy"
         },
@@ -19771,6 +19535,25 @@
             ]
           },
           "description": "Primary-model control values fixed by the Recipe; clients cannot set them."
+        },
+        "Devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecipeDeviceGrant"
+          },
+          "maxItems": 64,
+          "description": "The devices this Recipe's Sessions may see and use, and what they may do with each. Without it the Recipe limits no device."
+        },
+        "Peers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "maxItems": 64,
+          "uniqueItems": true,
+          "description": "The Recipes (families or branches) whose Sessions this Recipe's Sessions may write to, or `*` for every Recipe. Without it they write to no Session."
         }
       },
       "required": [
@@ -20938,7 +20721,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "Covers remote commands on this device: `#number`, name, ID or `*`; `Exec` only."
+          "description": "Covers remote commands on this device, or transfers to it: `#number`, name, ID or `*`; `Exec` and `Transfer` only."
         }
       },
       "required": [
@@ -21677,7 +21460,8 @@
         "Cancel",
         "Describe",
         "Run",
-        "Observe"
+        "Observe",
+        "Shell"
       ]
     },
     "DeviceCall": {
@@ -21728,6 +21512,15 @@
         "Running": {
           "type": "boolean",
           "description": "Answer to Observe: whether the call still runs."
+        },
+        "Transfer": {
+          "$ref": "#/$defs/TransferSide"
+        },
+        "Shell": {
+          "$ref": "#/$defs/DeviceShellView"
+        },
+        "Shells": {
+          "$ref": "#/$defs/DeviceShellList"
         }
       },
       "required": [],
@@ -21903,27 +21696,6 @@
       "additionalProperties": false,
       "description": "A program the operator of a device registered for remote commands."
     },
-    "DeviceNetwork": {
-      "type": "object",
-      "properties": {
-        "Name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "Address": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        }
-      },
-      "required": [
-        "Name",
-        "Address"
-      ],
-      "additionalProperties": false,
-      "description": "A network interface of a device and its address."
-    },
     "DeviceCapabilities": {
       "type": "object",
       "properties": {
@@ -21957,19 +21729,15 @@
           },
           "maxItems": 64
         },
-        "Networks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/DeviceNetwork"
-          },
-          "maxItems": 32
+        "ShellAccess": {
+          "type": "boolean",
+          "description": "Whether the device's operator allows shells on it."
         }
       },
       "required": [
         "Platform",
         "Gpus",
-        "Programs",
-        "Networks"
+        "Programs"
       ],
       "additionalProperties": false,
       "description": "What a device reports about itself; an item it cannot find out is absent."
@@ -22067,6 +21835,905 @@
       "required": [],
       "additionalProperties": false,
       "description": "What a device must have to run a remote command."
+    },
+    "TransferEnd": {
+      "type": "object",
+      "properties": {
+        "Device": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "The device: `#number`, name or ID."
+        },
+        "Path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "An absolute path within a folder the device allows, or with `Job` a path relative to that Job's directory on the device."
+        },
+        "Job": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "A remote command whose directory on the device holds `Path`."
+        }
+      },
+      "required": [
+        "Device",
+        "Path"
+      ],
+      "additionalProperties": false,
+      "description": "One end of a transfer."
+    },
+    "TransferReplace": {
+      "type": "object",
+      "properties": {
+        "Sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "Sha256"
+      ],
+      "additionalProperties": false,
+      "description": "The file a transfer may replace, named by its SHA-256."
+    },
+    "TransferInput": {
+      "type": "object",
+      "properties": {
+        "From": {
+          "$ref": "#/$defs/TransferEnd"
+        },
+        "To": {
+          "$ref": "#/$defs/TransferEnd"
+        },
+        "Replace": {
+          "$ref": "#/$defs/TransferReplace"
+        }
+      },
+      "required": [
+        "From",
+        "To"
+      ],
+      "additionalProperties": false,
+      "description": "Copies a file or a folder from one device to another. A destination that is a folder receives the source by its name."
+    },
+    "TransferFile": {
+      "type": "object",
+      "properties": {
+        "Path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "Relative to the transferred folder, with `/` between names; the file's name when a single file is transferred."
+        },
+        "Bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "Path",
+        "Bytes",
+        "Sha256"
+      ],
+      "additionalProperties": false
+    },
+    "TransferManifest": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "Directory": {
+          "type": "boolean"
+        },
+        "Files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TransferFile"
+          },
+          "maxItems": 100000
+        },
+        "Bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "Name",
+        "Directory",
+        "Files",
+        "Bytes"
+      ],
+      "additionalProperties": false,
+      "description": "What a transfer copies."
+    },
+    "TransferSide": {
+      "type": "object",
+      "properties": {
+        "Path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "The source, or the path the destination will have."
+        },
+        "Manifest": {
+          "$ref": "#/$defs/TransferManifest"
+        }
+      },
+      "required": [
+        "Path"
+      ],
+      "additionalProperties": false,
+      "description": "A device's answer when a transfer is prepared: the source with its manifest, or the destination."
+    },
+    "TransferMode": {
+      "type": "string",
+      "enum": [
+        "Relay",
+        "Direct",
+        "Bridge"
+      ]
+    },
+    "TransferState": {
+      "type": "string",
+      "enum": [
+        "Running",
+        "Completed",
+        "Failed",
+        "Cancelled",
+        "Expired"
+      ]
+    },
+    "TransferPoint": {
+      "type": "object",
+      "properties": {
+        "Device": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "Number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "Device",
+        "Number",
+        "Name",
+        "Path"
+      ],
+      "additionalProperties": false
+    },
+    "TransferView": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "SessionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "JobId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "From": {
+          "$ref": "#/$defs/TransferPoint"
+        },
+        "To": {
+          "$ref": "#/$defs/TransferPoint"
+        },
+        "Files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "DeliveredBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "StagedBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Mode": {
+          "$ref": "#/$defs/TransferMode"
+        },
+        "Endpoint": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300,
+          "description": "The address of the source a direct transfer reached."
+        },
+        "State": {
+          "$ref": "#/$defs/TransferState"
+        },
+        "CreatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "ExpiresAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "FinishedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "Id",
+        "SessionId",
+        "JobId",
+        "From",
+        "To",
+        "Files",
+        "Bytes",
+        "DeliveredBytes",
+        "StagedBytes",
+        "Mode",
+        "State",
+        "CreatedAt",
+        "ExpiresAt"
+      ],
+      "additionalProperties": false
+    },
+    "TransferList": {
+      "type": "object",
+      "properties": {
+        "Items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TransferView"
+          }
+        }
+      },
+      "required": [
+        "Items"
+      ],
+      "additionalProperties": false
+    },
+    "TransferChunkState": {
+      "type": "string",
+      "enum": [
+        "Staged",
+        "Delivered"
+      ]
+    },
+    "TransferChunk": {
+      "type": "object",
+      "properties": {
+        "File": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "State": {
+          "$ref": "#/$defs/TransferChunkState"
+        }
+      },
+      "required": [
+        "File",
+        "Index",
+        "Bytes",
+        "Sha256",
+        "State"
+      ],
+      "additionalProperties": false,
+      "description": "A chunk of 8 MiB, the last of a file shorter, by the file's place in the manifest."
+    },
+    "TransferChunkReceipt": {
+      "type": "object",
+      "properties": {
+        "Bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "Bytes",
+        "Sha256"
+      ],
+      "additionalProperties": false,
+      "description": "What the destination wrote of a chunk."
+    },
+    "TransferOffer": {
+      "type": "object",
+      "properties": {
+        "Endpoints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          },
+          "maxItems": 64,
+          "description": "The addresses with ports at which the source accepts the destination: its interfaces and the addresses its operator registered, such as a forwarded port."
+        }
+      },
+      "required": [
+        "Endpoints"
+      ],
+      "additionalProperties": false,
+      "description": "Where the source of a direct transfer can be reached."
+    },
+    "TransferProgress": {
+      "type": "object",
+      "properties": {
+        "Transfer": {
+          "$ref": "#/$defs/TransferView"
+        },
+        "Chunks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TransferChunk"
+          }
+        },
+        "Offer": {
+          "$ref": "#/$defs/TransferOffer"
+        }
+      },
+      "required": [
+        "Transfer",
+        "Chunks"
+      ],
+      "additionalProperties": false,
+      "description": "What a device of a transfer learns of it: the chunks staged or delivered, and the source's offer."
+    },
+    "TransferReport": {
+      "type": "object",
+      "properties": {
+        "Offer": {
+          "$ref": "#/$defs/TransferOffer"
+        },
+        "Relay": {
+          "type": "boolean",
+          "const": true,
+          "description": "The destination could not reach the source; the rest goes through the Host."
+        },
+        "Endpoint": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300,
+          "description": "The address of the source the destination reached directly."
+        }
+      },
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "required": []
+    },
+    "DeviceAbility": {
+      "type": "string",
+      "enum": [
+        "Commands",
+        "Transfer",
+        "Shell"
+      ],
+      "description": "What a Recipe's Sessions may do with a device beyond seeing it."
+    },
+    "RecipeDeviceGrant": {
+      "type": "object",
+      "properties": {
+        "Device": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "A device ID, or `*` for every device of the principal."
+        },
+        "Abilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeviceAbility"
+          },
+          "uniqueItems": true,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "Device",
+        "Abilities"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceShellStart": {
+      "type": "object",
+      "properties": {
+        "Program": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "The program the shell runs; the device's shell when absent."
+        },
+        "Cwd": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "The directory it starts in; the operator's home when absent."
+        },
+        "Size": {
+          "$ref": "#/$defs/PtySize"
+        }
+      },
+      "required": [
+        "Size"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceShellOpen": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Open"
+          ]
+        },
+        "Program": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "The program the shell runs; the device's shell when absent."
+        },
+        "Cwd": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "The directory it starts in; the operator's home when absent."
+        },
+        "Size": {
+          "$ref": "#/$defs/PtySize"
+        }
+      },
+      "required": [
+        "Kind",
+        "Size"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceShellRead": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Read"
+          ]
+        },
+        "After": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        },
+        "WaitMilliseconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        }
+      },
+      "required": [
+        "Kind",
+        "After",
+        "WaitMilliseconds"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceShellInput": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Input"
+          ]
+        },
+        "Key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Chosen by the writer; the same key is applied once."
+        },
+        "Data": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 5464,
+          "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+        }
+      },
+      "required": [
+        "Kind",
+        "Key",
+        "Data"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceShellResize": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Resize"
+          ]
+        },
+        "Key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Chosen by the writer; the same key is applied once."
+        },
+        "Size": {
+          "$ref": "#/$defs/PtySize"
+        }
+      },
+      "required": [
+        "Kind",
+        "Key",
+        "Size"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceShellStop": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Stop"
+          ]
+        }
+      },
+      "required": [
+        "Kind"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceShellListing": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "List"
+          ]
+        }
+      },
+      "required": [
+        "Kind"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceShellOperation": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/DeviceShellOpen"
+        },
+        {
+          "$ref": "#/$defs/DeviceShellRead"
+        },
+        {
+          "$ref": "#/$defs/DeviceShellInput"
+        },
+        {
+          "$ref": "#/$defs/DeviceShellResize"
+        },
+        {
+          "$ref": "#/$defs/DeviceShellStop"
+        },
+        {
+          "$ref": "#/$defs/DeviceShellListing"
+        }
+      ],
+      "description": "An operation on a shell of a device. `OperateShell` takes Read, Input, Resize and Stop."
+    },
+    "DeviceShellView": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "State": {
+          "$ref": "#/$defs/PtyState"
+        },
+        "Program": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "Cwd": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "Size": {
+          "$ref": "#/$defs/PtySize"
+        },
+        "FirstCursor": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        },
+        "NextCursor": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        },
+        "Data": {
+          "type": "string",
+          "maxLength": 87384,
+          "description": "Base64 output from FirstCursor to NextCursor."
+        },
+        "Gap": {
+          "type": "boolean",
+          "description": "Output before FirstCursor that the device no longer holds."
+        },
+        "Applied": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many inputs and resizes the shell applied."
+        },
+        "ExitCode": {
+          "type": "integer"
+        },
+        "StartedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "Id",
+        "State",
+        "Program",
+        "Cwd",
+        "Size",
+        "FirstCursor",
+        "NextCursor",
+        "Data",
+        "Gap",
+        "Applied",
+        "StartedAt"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceShellList": {
+      "type": "object",
+      "properties": {
+        "Items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeviceShellView"
+          },
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "Items"
+      ],
+      "additionalProperties": false
+    },
+    "ShellJobInput": {
+      "type": "object",
+      "properties": {
+        "Device": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "`#number`, name or ID of the device."
+        },
+        "Program": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "The program the shell runs; the device's shell when absent."
+        },
+        "Cwd": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "The directory it starts in; the operator's home when absent."
+        },
+        "Size": {
+          "$ref": "#/$defs/PtySize"
+        }
+      },
+      "required": [
+        "Device"
+      ],
+      "additionalProperties": false,
+      "description": "Input of the Job kind `Shell`."
+    },
+    "SessionMessageMode": {
+      "type": "string",
+      "enum": [
+        "Wake",
+        "Hold",
+        "Off"
+      ],
+      "description": "What a Session does with messages from other Sessions: `Wake` starts a Run when idle, `Hold` keeps them until the operator's next input, `Off` refuses them."
+    },
+    "SessionMessagesUpdate": {
+      "type": "object",
+      "properties": {
+        "Mode": {
+          "$ref": "#/$defs/SessionMessageMode"
+        }
+      },
+      "required": [
+        "Mode"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryEntryReplace": {
+      "type": "object",
+      "description": "The entry a write replaces, at the revision the writer read.",
+      "properties": {
+        "Entry": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ExpectedRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Entry",
+        "ExpectedRevision"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryEntryWrite": {
+      "type": "object",
+      "properties": {
+        "Content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "description": "One fact in a few sentences, at most 2048 UTF-8 bytes."
+        },
+        "Replaces": {
+          "$ref": "#/$defs/MemoryEntryReplace"
+        }
+      },
+      "required": [
+        "Content"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryEntryResult": {
+      "type": "object",
+      "properties": {
+        "Entry": {
+          "$ref": "#/$defs/MemorySourceRef"
+        },
+        "Replaced": {
+          "$ref": "#/$defs/MemorySourceRef"
+        }
+      },
+      "required": [
+        "Entry"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryEntryMatch": {
+      "type": "object",
+      "properties": {
+        "Entry": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Content": {
+          "type": "string",
+          "maxLength": 131072
+        },
+        "SessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Kind": {
+          "$ref": "#/$defs/MemorySourceKind"
+        }
+      },
+      "required": [
+        "Entry",
+        "Revision",
+        "Content",
+        "Kind"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryEntrySearchResult": {
+      "type": "object",
+      "properties": {
+        "Matches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryEntryMatch"
+          },
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "Matches"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryEntryWriteOperation": {
+      "type": "object",
+      "properties": {
+        "Archive": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "WorkspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "OperationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Entry": {
+          "$ref": "#/$defs/MemoryEntryWrite"
+        }
+      },
+      "required": [
+        "Archive",
+        "WorkspaceId",
+        "OperationId",
+        "Entry"
+      ],
+      "additionalProperties": false
     }
   }
 }

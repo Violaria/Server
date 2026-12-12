@@ -99,7 +99,7 @@ async fn HostRecoversSourceCaptureAfterSessionClosureWithoutAnyInferenceService(
         ),
         (
             "Recipes",
-            json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":10},"SourceMemory":{"Bindings":{"Project":{"Archive":{"Id":"a"},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":true,"ToolResults":true,"MaxRecordBytes":65536}}}}}),
+            json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":10},"SourceMemory":{"Bindings":{"Project":{"Archive":{"Id":"a"},"Policy":{"Revision":1,"MaxRecordBytes":65536}}}}}),
         ),
     ] {
         if Kind == "Recipes" {

@@ -308,7 +308,10 @@ impl ResponsesDriver {
                     .as_str()
                     .ok_or_else(|| Error("Missing initial background ID"))?
                     .into(),
-                State: if Status == "queued" { "Queued" } else { "Running"
+                State: if Status == "queued" {
+                    "Queued"
+                } else {
+                    "Running"
                 }
                 .into(),
                 Cursor: None,

@@ -123,7 +123,7 @@ impl AgentTools {
             let SideEffect=if *Name=="AgentResult" {SideEffect::None}else{SideEffect::Idempotent};
             let Attributes=match *Name {
                 // A result read repeats what the child already recorded.
-                "AgentResult"=>ArmillaryCore::ToolAttributePolicy::Declared("Agent.Result",ArmillaryProtocol::ToolApprovalKind::Never,ArmillaryProtocol::ToolScope::Both).Uncaptured(),
+                "AgentResult"=>ArmillaryCore::ToolAttributePolicy::Declared("Agent.Result",ArmillaryProtocol::ToolApprovalKind::Never,ArmillaryProtocol::ToolScope::Both),
                 // A control keeps an idempotent record of each request under the
                 // execution that issued it.
                 "AgentStart"=>ArmillaryCore::ToolAttributePolicy::Declared("Agent.Start",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).SelfRecorded(),
@@ -284,9 +284,6 @@ impl ToolHost for AgentTools {
         Context: &SessionContext,
     ) -> Result<Option<SourceMemoryEvidence>> {
         self.OwningHost()?.SourceContextEvidence(Context).await
-    }
-    async fn LoadMemory(&self, Context: &SessionContext) -> Result<Option<MemoryContext>> {
-        self.Inner.LoadMemory(Context).await
     }
     fn WorkflowSubmission(&self, Id: &str, Workflow: &WorkflowRunInput) -> Result<ToolCall> {
         self.Inner.WorkflowSubmission(Id, Workflow)

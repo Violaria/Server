@@ -84,16 +84,7 @@ pub(super) async fn AgentMessage(
     let mut Snapshot: SessionSnapshot = Decode(Row.get("Snapshot"))?;
     MemoryAccessRules::Agent(&mut Snapshot, Agent, Execution);
     let Session: &str = Row.get("SessionId");
-    Register(Transaction, &Snapshot, Session, Execution).await?;
-    self::Message(
-        Transaction,
-        &Snapshot,
-        Row.get("WorkspaceId"),
-        Session,
-        Execution,
-        Message,
-    )
-    .await
+    Register(Transaction, &Snapshot, Session, Execution).await
 }
 
 pub(super) async fn CommittedTool(
@@ -202,54 +193,12 @@ async fn Enqueue(
     Input.OperationId = format!("capture:{}", Input.SourceId);
     let Payload = Encode(&Input)?;
     for (Alias, Binding) in &Policy.Bindings {
-        let Collect = match Input.Provenance.Kind {
-            MemorySourceKind::Message => {
-                Binding.Policy.VisibleMessages
-                    && (Input.Actor != MemorySourceActor::Assistant || Binding.Policy.AssistantText)
-            }
-            MemorySourceKind::ToolResult => Binding.Policy.ToolResults,
-            _ => false,
-        };
-        if !Collect {
-            continue;
-        }
         let Archive = &Snapshot.MemoryArchives.as_ref().expect("validated")[Alias];
         let Key = Digest(Encode(&json!([Archive.Identity, Input.SourceId]))?.as_bytes());
         sqlx::query("INSERT INTO MemoryCaptures(Id,Authority,SpaceId,SourceId,WorkspaceId,Archive,Policy,Provenance,ScopedInput,State) VALUES(?,?,?,?,?,?,?,?,?,'Pending') ON CONFLICT(Authority,SpaceId,SourceId) DO NOTHING")
             .bind(Key).bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId).bind(&Input.SourceId).bind(Workspace)
             .bind(Encode(Archive)?).bind(Encode(&Binding.Policy)?).bind(Encode(&Input.Provenance)?).bind(&Payload)
             .execute(&mut **Transaction).await.map_err(Database)?;
-    }
-    Ok(())
-}
-
-pub(super) async fn Message(
-    Transaction: &mut Transaction<'_, Sqlite>,
-    Snapshot: &SessionSnapshot,
-    Workspace: &str,
-    Session: &str,
-    Run: &str,
-    Message: &Message,
-) -> Result<()> {
-    // Forked history is supplied context, not a newly committed private fact.
-    // Notifications can quote another Agent's memory and are not recursively captured.
-    if crate::SessionRemoval::AnonymousTransaction(Transaction, Session).await? {
-        return Ok(());
-    }
-    if Snapshot.Recipe.SourceMemory.is_none()
-        || Message.Id.starts_with("fork:")
-        || Message.Id.starts_with("agentResult:")
-    {
-        return Ok(());
-    }
-    for Index in 0..Message.Blocks.len() {
-        if let Some(mut Input) = capture::MessageSource(Session, Run, Message, Index) {
-            // Delegated inputs are instructions from execution, not verified human statements.
-            if Input.Actor == MemorySourceActor::User {
-                Input.Actor = MemorySourceActor::Derived;
-            }
-            Enqueue(Transaction, Snapshot, Workspace, Input).await?;
-        }
     }
     Ok(())
 }

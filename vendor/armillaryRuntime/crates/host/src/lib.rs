@@ -72,10 +72,14 @@ mod TaskMemoService;
 pub use Crons::SessionCronConfig;
 mod ApprovalModes;
 mod CompactionPreferences;
+mod DeviceGrants;
 mod DeviceJobs;
 mod ExecutionEntry;
 mod Folders;
+mod Shells;
+mod Transfers;
 pub use Folders::DeviceStream;
+pub use Transfers::{BridgeSide, BridgeStream};
 mod Jobs;
 mod PermissionRules;
 mod Session;
@@ -99,8 +103,6 @@ pub struct HostExtensions {
     pub ModelDrivers: Vec<Arc<dyn ModelDriver>>,
     pub CapabilityDrivers: Vec<Arc<dyn ArmillaryCore::CapabilityDriver>>,
     pub WorkflowNodes: Vec<Arc<dyn ArmillaryCore::Workflow::NodeExecutor>>,
-    pub MemoryStores: Vec<Arc<dyn ArmillaryCore::Memory::MemoryStore>>,
-    pub MemoryRetrievers: Vec<Arc<dyn ArmillaryCore::Memory::MemoryRetriever>>,
     /// The derived memory index. Without one, the Host opens the embedded
     /// index under its data directory at first use.
     pub MemoryIndex: Option<Arc<dyn ArmillaryCore::MemoryIndexContracts::MemoryIndexEngine>>,
@@ -191,8 +193,6 @@ impl Host {
             ModelDrivers,
             CapabilityDrivers: mut Additional,
             WorkflowNodes: mut Nodes,
-            MemoryStores,
-            MemoryRetrievers,
             MemoryIndex: ProvidedMemoryIndex,
         } = Extensions;
         Config.Validate()?;
@@ -316,9 +316,6 @@ impl Host {
         let Tools = Arc::new(Memory::MemoryTools::New(
             Tools,
             Config.ToolDescriptions.clone(),
-            Store.clone(),
-            MemoryStores,
-            MemoryRetrievers,
         )?);
         let Tools = Arc::new(Agents::AgentTools::New(
             Tools,

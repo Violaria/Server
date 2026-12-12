@@ -11,26 +11,14 @@ pub(super) struct Prefix<'a> {
 }
 pub(super) fn Parts<'a>(
     Context: &'a InferenceContext<'_>,
-    Messages: &[Message],
+    _Messages: &[Message],
 ) -> Result<Prefix<'a>> {
     let mut System: Vec<&str> = Context.System().into_iter().collect();
-    let mut Recall = None;
+    let Recall = None;
     if let Some(Session) = Context.Session() {
         let Snapshot = &Session.Snapshot;
-        if let Some(Memory) = &Snapshot.MemoryContext {
-            ArmillaryCore::Memory::ValidateContext(
-                Memory,
-                Snapshot,
-                &Session.SessionId,
-                &Session.RunId,
-            )?;
-            System.push(&Snapshot.Prompts["Memory"].Content);
-            let Placed = Messages
-                .iter()
-                .any(|Message| Message.Id.starts_with(ArmillaryCore::Memory::FramePrefix));
-            if !Placed {
-                Recall = Some(ArmillaryCore::Memory::FrameText(Memory));
-            }
+        if let Some(Guidance) = ArmillaryCore::Memory::Guidance(Snapshot) {
+            System.push(Guidance);
         }
         if Snapshot.SourceMemoryContext.is_some()
             && let Some(Prompt) = Snapshot.Prompts.get("SourceMemory")

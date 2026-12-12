@@ -2946,149 +2946,6 @@
     }
   },
   {
-    "Name": "explicit project memory space",
-    "Type": "MemorySpaceDefinition",
-    "Valid": true,
-    "Value": {
-      "Id": "project",
-      "Revision": 1,
-      "Store": "sqliteMemory",
-      "Retriever": "textMemory",
-      "Namespace": "project",
-      "WorkspaceIds": [
-        "project"
-      ],
-      "MaxDocumentBytes": 131072,
-      "MaxTotalBytes": 16777216,
-      "MaxDocuments": 1024
-    }
-  },
-  {
-    "Name": "space needs workspace grant",
-    "Type": "MemorySpaceDefinition",
-    "Valid": false,
-    "Value": {
-      "Id": "project",
-      "Revision": 1,
-      "Store": "sqliteMemory",
-      "Retriever": "textMemory",
-      "Namespace": "project",
-      "WorkspaceIds": [],
-      "MaxDocumentBytes": 131072,
-      "MaxTotalBytes": 16777216,
-      "MaxDocuments": 1024
-    }
-  },
-  {
-    "Name": "bounded index policy",
-    "Type": "MemoryPolicy",
-    "Valid": true,
-    "Value": {
-      "Bindings": {
-        "project": {
-          "Space": {
-            "Id": "project"
-          },
-          "Writable": true
-        }
-      },
-      "IndexMaxLines": 200,
-      "IndexMaxBytes": 25000
-    }
-  },
-  {
-    "Name": "index byte limit",
-    "Type": "MemoryPolicy",
-    "Valid": false,
-    "Value": {
-      "Bindings": {
-        "project": {
-          "Space": {
-            "Id": "project"
-          },
-          "Writable": true
-        }
-      },
-      "IndexMaxLines": 200,
-      "IndexMaxBytes": 25001
-    }
-  },
-  {
-    "Name": "missing index evidence",
-    "Type": "MemoryIndex",
-    "Valid": true,
-    "Value": {
-      "Memory": "project",
-      "Space": {
-        "Id": "project",
-        "Revision": 1
-      },
-      "Revision": 0,
-      "Exists": false,
-      "SourceSha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "LoadedSha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "SourceBytes": 0,
-      "Content": "",
-      "Truncated": false
-    }
-  },
-  {
-    "Name": "owned memory context",
-    "Type": "MemoryContext",
-    "Valid": true,
-    "Value": {
-      "SessionId": "s",
-      "RunId": "r",
-      "LoadedAt": "now",
-      "Indexes": [
-        {
-          "Memory": "project",
-          "Space": {
-            "Id": "project",
-            "Revision": 1
-          },
-          "Revision": 0,
-          "Exists": false,
-          "SourceSha256": "0000000000000000000000000000000000000000000000000000000000000000",
-          "LoadedSha256": "0000000000000000000000000000000000000000000000000000000000000000",
-          "SourceBytes": 0,
-          "Content": "",
-          "Truncated": false
-        }
-      ]
-    }
-  },
-  {
-    "Name": "conditional memory create",
-    "Type": "MemoryWriteInput",
-    "Valid": true,
-    "Value": {
-      "Memory": "project",
-      "Path": "feedback/testing.md",
-      "ExpectedRevision": 0,
-      "Content": "中文 ē"
-    }
-  },
-  {
-    "Name": "unconditional memory write rejected",
-    "Type": "MemoryWriteInput",
-    "Valid": false,
-    "Value": {
-      "Memory": "project",
-      "Path": "feedback.md",
-      "Content": "x"
-    }
-  },
-  {
-    "Name": "memory traversal rejected",
-    "Type": "MemoryReadInput",
-    "Valid": false,
-    "Value": {
-      "Memory": "project",
-      "Path": "../outside.md"
-    }
-  },
-  {
     "Name": "bounded memory search",
     "Type": "MemorySearchInput",
     "Valid": false,
@@ -3096,16 +2953,6 @@
       "Memory": "project",
       "Query": "test",
       "Limit": 21
-    }
-  },
-  {
-    "Name": "forget requires known revision",
-    "Type": "MemoryForgetInput",
-    "Valid": false,
-    "Value": {
-      "Memory": "project",
-      "Path": "file.md",
-      "ExpectedRevision": 0
     }
   },
   {
@@ -4891,9 +4738,6 @@
           },
           "Policy": {
             "Revision": 1,
-            "VisibleMessages": true,
-            "AssistantText": true,
-            "ToolResults": true,
             "MaxRecordBytes": 65536
           }
         }
@@ -4919,9 +4763,6 @@
             "Id": "project-a"
           },
           "Policy": {
-            "VisibleMessages": true,
-            "AssistantText": true,
-            "ToolResults": true,
             "MaxRecordBytes": 65536
           }
         }
@@ -4937,10 +4778,12 @@
       "SessionId": "s",
       "Policy": {
         "Revision": 1,
-        "VisibleMessages": true,
-        "AssistantText": false,
-        "ToolResults": false,
         "MaxRecordBytes": 1024
+      },
+      "Include": {
+        "UserMessages": true,
+        "AgentReplies": true,
+        "ToolResults": true
       },
       "Limit": 1001
     }
@@ -5084,9 +4927,6 @@
           },
           "Policy": {
             "Revision": 1,
-            "VisibleMessages": false,
-            "ToolResults": false,
-            "AssistantText": false,
             "MaxRecordBytes": 4096
           },
           "Recall": {
@@ -5129,9 +4969,6 @@
           },
           "Policy": {
             "Revision": 1,
-            "VisibleMessages": false,
-            "ToolResults": false,
-            "AssistantText": false,
             "MaxRecordBytes": 4096
           },
           "Recall": {
@@ -5174,9 +5011,6 @@
           },
           "Policy": {
             "Revision": 1,
-            "VisibleMessages": false,
-            "ToolResults": false,
-            "AssistantText": false,
             "MaxRecordBytes": 4096
           },
           "Recall": {
@@ -12068,6 +11902,57 @@
         "Language": "zh-CN",
         "Revision": 1
       }
+    }
+  },
+  {
+    "Name": "memory entry write",
+    "Type": "MemoryWriteInput",
+    "Valid": true,
+    "Value": {
+      "Memory": "project",
+      "Content": "The user prefers tabs over spaces."
+    }
+  },
+  {
+    "Name": "memory entry replaces an entry at its revision",
+    "Type": "MemoryWriteInput",
+    "Valid": true,
+    "Value": {
+      "Memory": "project",
+      "Content": "The user prefers spaces.",
+      "Replaces": {
+        "Entry": "Entry:abc",
+        "ExpectedRevision": 1
+      }
+    }
+  },
+  {
+    "Name": "memory entry is not a document",
+    "Type": "MemoryWriteInput",
+    "Valid": false,
+    "Value": {
+      "Memory": "project",
+      "Path": "feedback.md",
+      "Content": "x"
+    }
+  },
+  {
+    "Name": "empty memory entry rejected",
+    "Type": "MemoryWriteInput",
+    "Valid": false,
+    "Value": {
+      "Memory": "project",
+      "Content": ""
+    }
+  },
+  {
+    "Name": "forget requires known revision",
+    "Type": "MemoryForgetInput",
+    "Valid": false,
+    "Value": {
+      "Memory": "project",
+      "Entry": "Entry:abc",
+      "ExpectedRevision": 0
     }
   }
 ]

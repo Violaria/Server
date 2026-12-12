@@ -621,13 +621,8 @@ impl Runtime {
         RequireFit: bool,
     ) -> Result<Vec<Message>> {
         let Start = Journal.RunStart().await?;
-        let Recall = Context.Snapshot.MemoryContext.as_ref().map(Memory::Frame);
         let Some(Policy) = Policy(&Context.Snapshot)? else {
-            return Ok(Framed(
-                Skills::ModelMessages(Source),
-                &Start,
-                Recall.into_iter().collect(),
-            ));
+            return Ok(Framed(Skills::ModelMessages(Source), &Start, vec![]));
         };
         let Evidence = self
             .Tools
@@ -635,7 +630,7 @@ impl Runtime {
             .await?
             .ok_or_else(|| MemoryQueryInvalid("Source context provider returned no evidence"))?;
         let Frame = Frame(&Evidence, &Context.Snapshot)?;
-        let Frames: Vec<Message> = Recall.into_iter().chain([Frame.clone()]).collect();
+        let Frames: Vec<Message> = vec![Frame.clone()];
         let Project =
             |Messages: &[Message]| Framed(Skills::ModelMessages(Messages), &Start, Frames.clone());
         let mut Selected = Source.to_vec();
