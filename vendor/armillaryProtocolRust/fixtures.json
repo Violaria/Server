@@ -2962,9 +2962,6 @@
     "Value": {
       "Id": "researcher",
       "Revision": 1,
-      "ModelBinding": {
-        "Id": "model"
-      },
       "Prompt": {
         "Mode": "None"
       },
@@ -2977,6 +2974,9 @@
         "MaxOutputTokens": 8192,
         "TimeoutSeconds": 300,
         "MaxTokensPerTurn": 2048
+      },
+      "ModelRoute": {
+        "Id": "model"
       }
     }
   },
@@ -3098,9 +3098,6 @@
     "Value": {
       "Id": "researcher",
       "Revision": 1,
-      "ModelBinding": {
-        "Id": "model"
-      },
       "Tools": [
         "Read"
       ],
@@ -3110,6 +3107,9 @@
         "MaxOutputTokens": 8192,
         "TimeoutSeconds": 300,
         "MaxTokensPerTurn": 2048
+      },
+      "ModelRoute": {
+        "Id": "model"
       }
     }
   },
@@ -3120,9 +3120,6 @@
     "Value": {
       "Id": "researcher",
       "Revision": 1,
-      "ModelBinding": {
-        "Id": "model"
-      },
       "Prompt": {
         "Mode": "None"
       },
@@ -3136,7 +3133,10 @@
         "TimeoutSeconds": 300,
         "MaxTokensPerTurn": 2048
       },
-      "Model": "internal-tier"
+      "Model": "internal-tier",
+      "ModelRoute": {
+        "Id": "model"
+      }
     }
   },
   {
@@ -3146,9 +3146,6 @@
     "Value": {
       "Id": "researcher",
       "Revision": 1,
-      "ModelBinding": {
-        "Id": "model"
-      },
       "Prompt": {
         "Mode": "None"
       },
@@ -3161,6 +3158,9 @@
         "MaxOutputTokens": 8192,
         "TimeoutSeconds": 300,
         "MaxTokensPerTurn": 2048
+      },
+      "ModelRoute": {
+        "Id": "model"
       }
     }
   },
@@ -5848,9 +5848,6 @@
       "Recipe": {
         "Id": "local",
         "Revision": 1,
-        "ModelBinding": {
-          "Id": "esmeralda"
-        },
         "Prompts": {
           "system": {
             "Mode": "Reference",
@@ -5871,6 +5868,9 @@
           "MaxTurns": 16,
           "MaxOutputTokens": 16384,
           "TimeoutSeconds": 300
+        },
+        "ModelRoute": {
+          "Id": "esmeralda"
         }
       },
       "Binding": {
@@ -6395,9 +6395,6 @@
     "Value": {
       "Id": "routed",
       "Revision": 1,
-      "ModelBinding": {
-        "Id": "brain"
-      },
       "Prompts": {
         "system": {
           "Mode": "None"
@@ -6421,7 +6418,10 @@
             "Id": "brain-pool"
           }
         }
-      ]
+      ],
+      "ModelRoute": {
+        "Id": "brain"
+      }
     }
   },
   {
@@ -7533,9 +7533,6 @@
     "Value": {
       "Id": "routed",
       "Revision": 1,
-      "ModelBinding": {
-        "Id": "brain"
-      },
       "Prompts": {
         "system": {
           "Mode": "None"
@@ -7573,6 +7570,9 @@
           "MaxRequests": 8,
           "MaxTotalBytes": 20971520
         }
+      },
+      "ModelRoute": {
+        "Id": "brain"
       }
     }
   },
@@ -7583,9 +7583,6 @@
     "Value": {
       "Id": "routed",
       "Revision": 1,
-      "ModelBinding": {
-        "Id": "brain"
-      },
       "Prompts": {
         "System": {
           "Mode": "None"
@@ -7610,7 +7607,10 @@
           }
         }
       ],
-      "Research": null
+      "Research": null,
+      "ModelRoute": {
+        "Id": "brain"
+      }
     }
   },
   {
@@ -7621,9 +7621,6 @@
       "Recipe": {
         "Id": "local",
         "Revision": 1,
-        "ModelBinding": {
-          "Id": "esmeralda"
-        },
         "Prompts": {
           "system": {
             "Mode": "Reference",
@@ -7644,6 +7641,9 @@
           "MaxTurns": 16,
           "MaxOutputTokens": 16384,
           "TimeoutSeconds": 300
+        },
+        "ModelRoute": {
+          "Id": "esmeralda"
         }
       },
       "Binding": {
@@ -7759,9 +7759,6 @@
       "Recipe": {
         "Id": "local",
         "Revision": 1,
-        "ModelBinding": {
-          "Id": "esmeralda"
-        },
         "Prompts": {
           "System": {
             "Mode": "Reference",
@@ -7782,6 +7779,9 @@
           "MaxTurns": 16,
           "MaxOutputTokens": 16384,
           "TimeoutSeconds": 300
+        },
+        "ModelRoute": {
+          "Id": "esmeralda"
         }
       },
       "Binding": {
@@ -11953,6 +11953,67 @@
       "Memory": "project",
       "Entry": "Entry:abc",
       "ExpectedRevision": 0
+    }
+  },
+  {
+    "Name": "AgentRecipe rejects a direct primary binding",
+    "Type": "AgentRecipe",
+    "Valid": false,
+    "Value": {
+      "Id": "routed",
+      "Revision": 1,
+      "Prompts": {
+        "system": {
+          "Mode": "None"
+        }
+      },
+      "Permissions": {
+        "AllowedTools": [],
+        "RequireApproval": []
+      },
+      "Budget": {
+        "MaxTurns": 4,
+        "MaxOutputTokens": 4096,
+        "TimeoutSeconds": 60
+      },
+      "ModelRoutes": [
+        {
+          "ModelBinding": {
+            "Id": "brain"
+          },
+          "Route": {
+            "Id": "brain-pool"
+          }
+        }
+      ],
+      "ModelBinding": {
+        "Id": "brain"
+      }
+    }
+  },
+  {
+    "Name": "AgentDefinition rejects a direct primary binding",
+    "Type": "AgentDefinition",
+    "Valid": false,
+    "Value": {
+      "Id": "researcher",
+      "Revision": 1,
+      "Prompt": {
+        "Mode": "None"
+      },
+      "Tools": [
+        "Read"
+      ],
+      "Delegates": [],
+      "Budget": {
+        "MaxTurns": 8,
+        "MaxOutputTokens": 8192,
+        "TimeoutSeconds": 300,
+        "MaxTokensPerTurn": 2048
+      },
+      "ModelBinding": {
+        "Id": "model"
+      }
     }
   }
 ]

@@ -1,0 +1,41 @@
+{
+  "repository": "Armillary Kernel",
+  "revision": "106d65646063163a74d2b5dd84f410cbae0a68e2",
+  "protocolRevision": "22cd7b636339d82aa1b68a3bc2f05323d7c22d54",
+  "protocolVersion": "3.0",
+  "adaptation": "Cargo workspace Protocol path uses the consumer artifact; source provenance renamed.",
+  "sourceFiles": {
+    "Cargo.lock": "59ba20f95acf5fb32fd728a337724376698964cfe45a4e13e8717f50b716b200",
+    "Cargo.toml": "ace3498e486f4de37085c1a51108895932aa018d5276b0be712bff1235191b20",
+    "LICENSE.md": "be6c10c37ad96cb6dd15bfdc6cb9023ddfbbbf789d2d66f70bdb2e91883a2405",
+    "README.md": "966bc2d3ad010d3fc183b3ed1d27271f477e46636cb843147768ae4e4f3bf4c8",
+    "provenance.json": "2ec9d79d6d13b16c8fc0e3cd93b9b2cd3908a52e427e1a7e46a5da7b8a2d1ee5",
+    "rust-toolchain.toml": "d13306be0ecda81ce779baa290ffb417380d525928477f16200884b5169cca33",
+    "src/Attempts.rs": "0397cce6c338f8e4fa0262bd4c52cfb1cac90c8933231aa8041fd2b8d25b82f6",
+    "src/Authority.rs": "4ada4ee91affa65eaeffe43d9c64ccfda30bc5884387d3fa5a68b547dd3efa37",
+    "src/JobResources.rs": "3b8e610bad26caf9d7ce602448bf6b4c8238e619165a148f8192fcc96a1b88ee",
+    "src/Limits.rs": "b4386645758f9b304be1c02c475120719c70f8464b7ff1d2d08b7da30cae0e46",
+    "src/Resources.rs": "2588a97a6b1872406d37a07b406eb9f3267990fc5314c2ba086dc1740e45836c",
+    "src/StableJson.rs": "38399d701af08a95997047aa3a21621a981ebd7285a6d42ca8f0a2a2f7b38f46",
+    "src/ToolDispatch.rs": "e62deda90258238865c6c5a1649ff8c5e16c838a4294e16eee6aada6f166fb6a",
+    "src/Workspace.rs": "660364cae935fe5f349779a468287f69eed46ac5a54ab3c5710a822bc29c8bd2",
+    "src/lib.rs": "4965aa3a59d232e947568f129072d15f851a4f7129e78d75bde5c945b9fc269b"
+  },
+  "files": {
+    "Cargo.lock": "59ba20f95acf5fb32fd728a337724376698964cfe45a4e13e8717f50b716b200",
+    "Cargo.toml": "432df2c0f7ce3126c415b093df2190aa0c7a9917a8d25849b5cc369e31cf6af7",
+    "LICENSE.md": "be6c10c37ad96cb6dd15bfdc6cb9023ddfbbbf789d2d66f70bdb2e91883a2405",
+    "README.md": "966bc2d3ad010d3fc183b3ed1d27271f477e46636cb843147768ae4e4f3bf4c8",
+    "rust-toolchain.toml": "d13306be0ecda81ce779baa290ffb417380d525928477f16200884b5169cca33",
+    "source-provenance.json": "2ec9d79d6d13b16c8fc0e3cd93b9b2cd3908a52e427e1a7e46a5da7b8a2d1ee5",
+    "src/Attempts.rs": "0397cce6c338f8e4fa0262bd4c52cfb1cac90c8933231aa8041fd2b8d25b82f6",
+    "src/Authority.rs": "4ada4ee91affa65eaeffe43d9c64ccfda30bc5884387d3fa5a68b547dd3efa37",
+    "src/JobResources.rs": "3b8e610bad26caf9d7ce602448bf6b4c8238e619165a148f8192fcc96a1b88ee",
+    "src/Limits.rs": "b4386645758f9b304be1c02c475120719c70f8464b7ff1d2d08b7da30cae0e46",
+    "src/Resources.rs": "2588a97a6b1872406d37a07b406eb9f3267990fc5314c2ba086dc1740e45836c",
+    "src/StableJson.rs": "38399d701af08a95997047aa3a21621a981ebd7285a6d42ca8f0a2a2f7b38f46",
+    "src/ToolDispatch.rs": "e62deda90258238865c6c5a1649ff8c5e16c838a4294e16eee6aada6f166fb6a",
+    "src/Workspace.rs": "660364cae935fe5f349779a468287f69eed46ac5a54ab3c5710a822bc29c8bd2",
+    "src/lib.rs": "4965aa3a59d232e947568f129072d15f851a4f7129e78d75bde5c945b9fc269b"
+  }
+}

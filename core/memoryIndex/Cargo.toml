@@ -1,0 +1,33 @@
+[package]
+name = "ArmillaryMemoryIndex"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+[dependencies]
+ArmillaryServerPorts.workspace = true
+ArmillaryProtocol.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+futures-util.workspace = true
+lancedb = { version = "=0.41.0", default-features = false }
+lance-index = { version = "=14.0.2", default-features = false }
+arrow-array = "58"
+arrow-schema = "58"
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+tree-sitter = "=0.27.2"
+tree-sitter-rust = "=0.24.2"
+tree-sitter-python = "=0.25.0"
+tree-sitter-typescript = "=0.23.2"
+tree-sitter-javascript = "=0.25.0"
+tree-sitter-go = "=0.25.0"
+tree-sitter-c = "=0.24.2"
+tree-sitter-cpp = "=0.23.4"
+tree-sitter-java = "=0.23.5"
+tree-sitter-c-sharp = "=0.24.0"
+tree-sitter-bash = "=0.25.1"
+[dev-dependencies]
+tempfile.workspace = true
+[lints]
+workspace = true

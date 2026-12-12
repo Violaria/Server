@@ -1,0 +1,17 @@
+[package]
+name = "ArmillaryServerOrchestration"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+ArmillaryServerPorts.workspace = true
+ArmillaryProtocol.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde_json.workspace = true
+futures-util.workspace = true
+
+[lints]
+workspace = true

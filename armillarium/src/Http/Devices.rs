@@ -1,0 +1,372 @@
+use super::*;
+use ArmillaryProtocol::{
+    DeviceJoin, DeviceJoined, DeviceLease, DeviceList, DeviceReply, DeviceUpdate, DeviceView,
+    Folder, FolderOpen,
+};
+
+/// The largest answer of a device: two captured outputs in JSON.
+pub(crate) const ReplyBytes: u64 = 4 * 1024 * 1024;
+const KeepAlive: Duration =
+    Duration::from_millis(ArmillaryProtocol::LimitEventKeepAliveMilliseconds);
+
+pub(crate) async fn ListDevices(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+) -> Api<DeviceList> {
+    Ok(Json(Service.Workspace.Devices(&Caller).await?))
+}
+/// Only the management router of a ready endpoint supplies this extension.
+/// Without a listener we must not mint unusable bearer credentials.
+pub(crate) async fn IssueDevicePairing(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    Endpoint: Option<Extension<DeviceEndpointConfig>>,
+    Headers: HeaderMap,
+    Body: std::result::Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>,
+) -> Api<DevicePairingIssued> {
+    let Extension(Endpoint) = Endpoint
+        .ok_or_else(|| Fault::New("Device.InvalidEndpoint", "The device endpoint is disabled"))?;
+    let Invalid = || Fault::New("Request.Invalid", "Invalid device pairing request");
+    let ContentType = Headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|H| H.to_str().ok())
+        .and_then(|H| H.split(';').next())
+        .ok_or_else(Invalid)?;
+    if !ContentType.trim().eq_ignore_ascii_case("application/json") {
+        return Err(Invalid().into());
+    }
+    let Bytes = Body.map_err(|Error| {
+        if Error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            Fault::New("Request.TooLarge", "Request body exceeds the size limit")
+        } else {
+            Invalid()
+        }
+    })?;
+    // Decode directly to catch duplicates, then validate the original JSON
+    // so an explicit null cannot turn into an omitted optional property.
+    let Target: DevicePairingIssue = serde_json::from_slice(&Bytes).map_err(|_| Invalid())?;
+    let Original: Value = serde_json::from_slice(&Bytes).map_err(|_| Invalid())?;
+    ValidateDocument("DevicePairingIssue", &Original).map_err(|_| Invalid())?;
+    Ok(Json(
+        Service
+            .Workspace
+            .IssueDevicePairing(&Caller, Target, Endpoint.PairingSeconds)
+            .await?,
+    ))
+}
+
+pub(crate) async fn RevokeDevicePairing(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(PairingId): RoutePath<String>,
+) -> Api<DevicePairingRevoked> {
+    Ok(Json(
+        Service
+            .Workspace
+            .RevokeDevicePairing(&Caller, PairingId)
+            .await?,
+    ))
+}
+
+pub(crate) async fn JoinDevice(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> Api<DeviceJoined> {
+    let Request: DeviceJoin = Parse(Body, "DeviceJoin")?;
+    let Joined = Service.Workspace.JoinDevice(&Caller, &Request).await?;
+    // The earlier credential of a device that joins again ends.
+    if Request.Rejoin.is_some() {
+        Service.AnnounceRevocation();
+    }
+    Ok(Json(Joined))
+}
+pub(crate) async fn RenewDeviceLease(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+    Body: Body,
+) -> Api<DeviceView> {
+    let Request: DeviceLease = Parse(Body, "DeviceLease")?;
+    Ok(Json(
+        Service
+            .Workspace
+            .RenewDeviceLease(&Caller, &Device, &Request)
+            .await?,
+    ))
+}
+pub(crate) async fn RevokeDevice(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+) -> Api<DeviceView> {
+    let View = Service.Workspace.RevokeDevice(&Caller, &Device).await?;
+    Service.AnnounceRevocation();
+    Ok(Json(View))
+}
+pub(crate) async fn SetDevicePrograms(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+    Body: Body,
+) -> Api<DeviceView> {
+    let Request: ArmillaryProtocol::DevicePrograms = Parse(Body, "DevicePrograms")?;
+    Ok(Json(
+        Service
+            .Workspace
+            .SetDevicePrograms(&Caller, &Device, &Request)
+            .await?,
+    ))
+}
+pub(crate) async fn UpdateDevice(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+    Body: Body,
+) -> Api<DeviceView> {
+    let Request: DeviceUpdate = Parse(Body, "DeviceUpdate")?;
+    Ok(Json(
+        Service
+            .Workspace
+            .UpdateDevice(&Caller, &Device, &Request)
+            .await?,
+    ))
+}
+pub(crate) async fn DeleteFolder(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Device, FolderId)): RoutePath<(String, String)>,
+) -> Api<Value> {
+    Service
+        .Workspace
+        .DeleteFolder(&Caller, &Device, &FolderId)
+        .await?;
+    Ok(Json(json!({})))
+}
+pub(crate) async fn DeleteDevice(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+) -> Api<Value> {
+    Service.Workspace.DeleteDevice(&Caller, &Device).await?;
+    Service.AnnounceRevocation();
+    Ok(Json(json!({})))
+}
+pub(crate) async fn OpenFolder(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+    Body: Body,
+) -> Api<Folder> {
+    let Request: FolderOpen = Parse(Body, "FolderOpen")?;
+    Ok(Json(
+        Service
+            .Workspace
+            .OpenFolder(&Caller, &Device, &Request)
+            .await?,
+    ))
+}
+pub(crate) async fn ReplyDeviceCall(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Device, Call)): RoutePath<(String, String)>,
+    Body: Body,
+) -> Api<Value> {
+    let Reply: DeviceReply = Parse(Body, "DeviceReply")?;
+    Service
+        .Workspace
+        .ReplyDeviceCall(&Caller, &Device, &Call, Reply)
+        .await?;
+    Ok(Json(json!({})))
+}
+/// The calls of a device, for as long as it renews its lease and its
+/// credential stays valid. `Host` names the machine that opens the stream.
+pub(crate) async fn DeviceCalls(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    Extension(Identity): Extension<AuthIdentity>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+    Query(Filter): Query<BTreeMap<String, String>>,
+) -> std::result::Result<impl IntoResponse, ApiError> {
+    let Calls = Service
+        .Workspace
+        .DeviceCalls(&Caller, &Device, Filter.get("Host").map(String::as_str))
+        .await?;
+    if Filter.get("Recall").is_some_and(|Value| Value == "true") {
+        Calls.Recall().await?;
+    }
+    let Subscription = Subscription {
+        Revocations: Service.RevocationWatch(),
+        Service,
+        Identity,
+        Caller,
+        Calls,
+        Device,
+        Beat: tokio::time::interval(KeepAlive),
+    };
+    Subscription.Current().await?;
+    let Events = futures_util::stream::unfold(Subscription, |mut Active| async move {
+        let Event = Active.Next().await?;
+        Some((Ok::<_, Infallible>(Event), Active))
+    });
+    Ok(Sse::new(Events).keep_alive(sse::KeepAlive::new().interval(KeepAlive)))
+}
+
+// Poll only when HTTP can deliver the next event. No detached sender can
+// outlive a blocked stream or queue calls past a credential change.
+struct Subscription {
+    Service: Arc<Service>,
+    Identity: AuthIdentity,
+    Caller: ArmillaryServerCore::Caller,
+    Calls: ArmillaryServerCore::DeviceStream,
+    Device: String,
+    Revocations: tokio::sync::watch::Receiver<u64>,
+    Beat: tokio::time::Interval,
+}
+impl Subscription {
+    async fn Current(&self) -> Result<()> {
+        StillAuthenticated(&self.Service, &self.Identity).await?;
+        self.Service
+            .Host
+            .Identity
+            .OwnDevice(&self.Caller, &self.Device)
+            .await
+    }
+    async fn Next(&mut self) -> Option<sse::Event> {
+        loop {
+            let Call = tokio::select! {
+                biased;
+                _ = self.Service.Shutdown.cancelled() => return None,
+                Changed = self.Revocations.changed() => { Changed.ok()?; None },
+                _ = self.Beat.tick() => None,
+                Call = self.Calls.Next() => Some(Call?),
+            };
+            if self.Calls.Silent() || self.Current().await.is_err() {
+                return None;
+            }
+            if let Some(Call) = Call {
+                let Frame = serde_json::to_string(&Call).ok()?;
+                return Some(sse::Event::default().event("armillary").data(Frame));
+            }
+        }
+    }
+}
+pub(crate) async fn OpenShell(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+    Body: Body,
+) -> Api<ArmillaryProtocol::DeviceShellView> {
+    let Start: ArmillaryProtocol::DeviceShellStart = Parse(Body, "DeviceShellStart")?;
+    Ok(Json(
+        Service
+            .Workspace
+            .OpenShell(&Caller, &Device, &Start)
+            .await?,
+    ))
+}
+pub(crate) async fn ListShells(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Device): RoutePath<String>,
+) -> Api<ArmillaryProtocol::DeviceShellList> {
+    Ok(Json(Service.Workspace.ListShells(&Caller, &Device).await?))
+}
+pub(crate) async fn OperateShell(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Device, Shell)): RoutePath<(String, String)>,
+    Body: Body,
+) -> Api<ArmillaryProtocol::DeviceShellView> {
+    let Operation: ArmillaryProtocol::DeviceShellOperation = Parse(Body, "DeviceShellOperation")?;
+    Ok(Json(
+        Service
+            .Workspace
+            .OperateShell(&Caller, &Device, &Shell, &Operation)
+            .await?,
+    ))
+}
+
+#[derive(Clone)]
+pub(crate) struct PairingRate {
+    Limit: u64,
+    Attempts: Arc<std::sync::Mutex<std::collections::VecDeque<tokio::time::Instant>>>,
+}
+
+impl PairingRate {
+    pub(crate) fn New(Limit: u64) -> Self {
+        Self {
+            Limit,
+            Attempts: Default::default(),
+        }
+    }
+    fn Admit(&self) -> Result<()> {
+        let mut History = self
+            .Attempts
+            .lock()
+            .map_err(|_| Fault::New("Device.InvalidEndpoint", "Pairing unavailable"))?;
+        let Now = tokio::time::Instant::now();
+        while History
+            .front()
+            .is_some_and(|Time| Now.duration_since(*Time) >= Duration::from_secs(60))
+        {
+            History.pop_front();
+        }
+        if History.len() as u64 >= self.Limit {
+            return Err(Fault::New(
+                "Auth.LoginThrottled",
+                "Too many pairing attempts",
+            ));
+        }
+        History.push_back(Now);
+        Ok(())
+    }
+}
+
+fn DeviceBearer(Headers: &HeaderMap) -> Result<&str> {
+    let mut Values = Headers.get_all(header::AUTHORIZATION).iter();
+    Values
+        .next()
+        .filter(|_| Values.next().is_none())
+        .and_then(|V| V.to_str().ok())
+        .and_then(|V| V.strip_prefix("Bearer "))
+        .ok_or_else(|| Fault::New("Auth.Required", "Device credential required"))
+}
+
+pub(crate) async fn AuthenticateMember(
+    State(Service): State<Arc<Service>>,
+    RoutePath(Parameters): RoutePath<BTreeMap<String, String>>,
+    mut Request: Request,
+    Next: Next,
+) -> std::result::Result<Response, ApiError> {
+    let Id = Parameters
+        .get("DeviceId")
+        .ok_or_else(|| Fault::New("Device.NotFound", "Device does not exist"))?;
+    let (Caller, Identity) = Service
+        .Identity
+        .AuthenticateDevice(DeviceBearer(Request.headers())?, Id)
+        .await?;
+    Request.extensions_mut().insert(Caller);
+    Request.extensions_mut().insert(Identity);
+    Ok(Next.run(Request).await)
+}
+
+pub(crate) async fn RedeemPairing(
+    State(Service): State<Arc<Service>>,
+    Extension(Rate): Extension<PairingRate>,
+    Headers: HeaderMap,
+    Body: std::result::Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>,
+) -> Api<DeviceJoined> {
+    Rate.Admit()?;
+    let Bearer = DeviceBearer(&Headers)?;
+    let Bytes = Body.map_err(|_| Fault::New("Request.TooLarge", "Invalid device join body"))?;
+    let Invalid = || Fault::New("Request.Invalid", "Invalid device join");
+    let Join: DeviceJoin = serde_json::from_slice(&Bytes).map_err(|_| Invalid())?;
+    let Document: Value = serde_json::from_slice(&Bytes).map_err(|_| Invalid())?;
+    ValidateDocument("DeviceJoin", &Document).map_err(|_| Invalid())?;
+    let Answer = Service.Workspace.RedeemDevicePairing(Bearer, &Join).await?;
+    if Join.Rejoin.is_some() {
+        Service.AnnounceRevocation();
+    }
+    Ok(Json(Answer))
+}

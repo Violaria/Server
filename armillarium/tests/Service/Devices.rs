@@ -1,0 +1,308 @@
+use super::*;
+use ClientApi::{ReadUntil, Refusal};
+use reqwest::Method;
+
+/// A principal that opens Sessions on its devices, and its operator's key.
+async fn Operator(Fixture: &Fixture) -> String {
+    let Access = json!({"Scopes":["Sessions:Read","Sessions:Write","Devices:Join","Devices:Connect"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}});
+    Fixture
+        .Request(Method::POST, "/Api/V3/Principals")
+        .json(&json!({"Id":"studio","Name":"Studio","Access":Access}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    Fixture
+        .Issue(
+            "studio",
+            &json!({"Scopes":["Sessions:Read","Sessions:Write","Devices:Join"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}}),
+        )
+        .await
+}
+
+async fn Join(
+    Fixture: &Fixture,
+    Key: &str,
+    Name: &str,
+    Rejoin: Option<&str>,
+) -> (DeviceView, String) {
+    let Joined: Value = Fixture
+        .With(Key, Method::POST, "/Api/V3/Devices")
+        .json(&match Rejoin {
+            Some(Id) => json!({"Name":Name,"Platform":"Windows","Rejoin":Id}),
+            None => json!({"Name":Name,"Platform":"Windows"}),
+        })
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    ValidateDocument("DeviceJoined", &Joined).unwrap();
+    (
+        serde_json::from_value(Joined["Device"].clone()).unwrap(),
+        Joined["Credential"].as_str().unwrap().to_owned(),
+    )
+}
+
+async fn Renew(Fixture: &Fixture, Key: &str, Device: &str) -> reqwest::Response {
+    Fixture
+        .With(
+            Key,
+            Method::POST,
+            &format!("/Api/V3/Devices/{Device}/Lease"),
+        )
+        .json(&json!({"Platform":"Windows"}))
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn ADeviceCredentialReachesOnlyItsDeviceAndEndsWhenRevoked() {
+    let Fixture = Fixture::New(false).await;
+    let Operator = Operator(&Fixture).await;
+    let (Lilies, LiliesKey) = Join(&Fixture, &Operator, "LILIES", None).await;
+    let (Studio, _) = Join(&Fixture, &Operator, "STUDIO", None).await;
+    assert_eq!((Lilies.Number, Studio.Number), (1, 2));
+    assert_eq!(Lilies.Membership, DeviceMembership::Active);
+
+    assert!(
+        Renew(&Fixture, &LiliesKey, &Lilies.Id)
+            .await
+            .status()
+            .is_success()
+    );
+    // The credential reaches no other device and nothing else.
+    assert_eq!(
+        Refusal(Renew(&Fixture, &LiliesKey, &Studio.Id).await).await,
+        (404, "Device.NotFound".into())
+    );
+    let Sessions = Fixture
+        .With(&LiliesKey, Method::GET, "/Api/V3/Sessions")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(Refusal(Sessions).await, (403, "Auth.ScopeMissing".into()));
+    // The operator's key does not stand for the device.
+    assert_eq!(
+        Refusal(Renew(&Fixture, &Operator, &Lilies.Id).await).await,
+        (403, "Auth.ScopeMissing".into())
+    );
+    // The credential appears in the principal's keys, marked with its device.
+    let Keys: KeyList = Fixture
+        .Request(Method::GET, "/Api/V3/Principals/studio/Keys")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        Keys.Items
+            .iter()
+            .any(|Key| Key.DeviceId.as_deref() == Some(Lilies.Id.as_str()))
+    );
+
+    let Streaming = reqwest::Client::builder().no_proxy().build().unwrap();
+    let Open = |Key: &str, Host: &str| {
+        Streaming
+            .get(format!(
+                "{}/Api/V3/Devices/{}/Calls?Host={Host}",
+                Fixture.Url, Lilies.Id
+            ))
+            .bearer_auth(Key)
+            .header("Armillary-Protocol", "3.0")
+            .send()
+    };
+    let Stream = Open(&LiliesKey, "LILIES").await.unwrap();
+    assert!(Stream.status().is_success());
+    // A second machine with the same credential is refused; the same one is not.
+    assert_eq!(
+        Refusal(Open(&LiliesKey, "STUDIO").await.unwrap()).await,
+        (409, "Device.Duplicate".into())
+    );
+    let Again = Open(&LiliesKey, "LILIES").await.unwrap();
+    assert!(Again.status().is_success());
+
+    let Revoked: DeviceView = Fixture
+        .With(
+            &Operator,
+            Method::POST,
+            &format!("/Api/V3/Devices/{}/Revoke", Lilies.Id),
+        )
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(Revoked.Membership, DeviceMembership::Revoked);
+    // Both streams end.
+    for Stream in [Stream, Again] {
+        ReadUntil(Stream, "never sent", Duration::from_secs(5)).await;
+    }
+    assert_eq!(
+        Refusal(Renew(&Fixture, &LiliesKey, &Lilies.Id).await).await,
+        (401, "Device.Revoked".into())
+    );
+
+    // Joining again keeps the device and issues another credential.
+    let (Rejoined, Fresh) = Join(&Fixture, &Operator, "LILIES", Some(&Lilies.Id)).await;
+    assert_eq!(
+        (Rejoined.Id.as_str(), Rejoined.Number),
+        (Lilies.Id.as_str(), 1)
+    );
+    assert_eq!(Rejoined.Membership, DeviceMembership::Active);
+    assert!(
+        Renew(&Fixture, &Fresh, &Lilies.Id)
+            .await
+            .status()
+            .is_success()
+    );
+    assert_eq!(
+        Refusal(Renew(&Fixture, &LiliesKey, &Lilies.Id).await).await,
+        (401, "Device.Revoked".into())
+    );
+    Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn PairingNeedsAReadyEndpointAndNeverAuthenticatesAsManagement() {
+    let mut Fixture = Fixture::New(false).await;
+    let Operator = Operator(&Fixture).await;
+    let Path = "/Api/V3/DevicePairings";
+    let Request = json!({"Purpose":"New"});
+    let Disabled = Fixture
+        .With(&Operator, Method::POST, Path)
+        .json(&Request)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        Refusal(Disabled).await,
+        (400, "Device.InvalidEndpoint".into())
+    );
+
+    // Supply only the ready-listener policy to the management test router.
+    let Config = DeviceEndpointConfig {
+        Bind: "127.0.0.1:8643".into(),
+        CertificateChain: "chain".into(),
+        PrivateKeyRef: "tls".into(),
+        IdentityRef: "identity".into(),
+        PairingSeconds: 60,
+        AllowWebSocket: None,
+        PairingAttemptsPerMinute: 10,
+    };
+    let Router = Fixture
+        .Service
+        .Router()
+        .unwrap()
+        .layer(axum::Extension(Config));
+    let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    Fixture.Url = format!("http://{}", Listener.local_addr().unwrap());
+    let Ready = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
+    for Text in [
+        r#"{"Purpose":"New","Purpose":"New"}"#,
+        r#"{"Purpose":"Rejoin"}"#,
+        r#"{"Purpose":"New","Rejoin":null}"#,
+        r#"{"Purpose":"New","Rejoin":"other"}"#,
+    ] {
+        let Bad = Fixture
+            .With(&Operator, Method::POST, Path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Text)
+            .send()
+            .await
+            .unwrap();
+        assert!(Bad.status().is_client_error());
+    }
+    let Issue = || Fixture.With(&Operator, Method::POST, Path).json(&Request);
+    let Response = Issue().send().await.unwrap().error_for_status().unwrap();
+    assert_eq!(Response.headers()[header::CACHE_CONTROL], "no-store");
+    let Grant: DevicePairingIssued = Response.json().await.unwrap();
+    assert_eq!(Grant.HostId, Fixture.Service.Host.HostId);
+    let Join = DeviceJoin {
+        Name: "router".into(),
+        Platform: DevicePlatform::Linux,
+        Rejoin: None,
+        Capabilities: None,
+    };
+    let Denied = Fixture
+        .With(&Grant.Credential, Method::POST, "/Api/V3/Devices")
+        .json(&Join)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(Denied.status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        Fixture
+            .Service
+            .Host
+            .RedeemDevicePairing(&Operator, &Join)
+            .await
+            .is_err()
+    );
+    let Joined = Fixture
+        .Service
+        .Host
+        .RedeemDevicePairing(&Grant.Credential, &Join)
+        .await
+        .unwrap();
+    let Key = Joined.Credential.unwrap();
+    assert!(
+        Renew(&Fixture, &Key, &Joined.Device.Id)
+            .await
+            .status()
+            .is_success()
+    );
+    let Forbidden = Fixture
+        .With(&Key, Method::POST, Path)
+        .json(&Request)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(Forbidden.status(), StatusCode::FORBIDDEN);
+    let Pending: DevicePairingIssued = Issue()
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let Cancel = format!("{Path}/{}", Pending.PairingId);
+    let Forbidden = Fixture
+        .With(&Key, Method::DELETE, &Cancel)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(Forbidden.status(), StatusCode::FORBIDDEN);
+    Fixture
+        .With(&Operator, Method::DELETE, &Cancel)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert!(
+        Fixture
+            .Service
+            .Host
+            .RedeemDevicePairing(&Pending.Credential, &Join)
+            .await
+            .is_err()
+    );
+    Ready.abort();
+    Fixture.Stop().await;
+}
+
+#[cfg(unix)]
+#[path = "DeviceTls.rs"]
+mod DeviceTls;

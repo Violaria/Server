@@ -1,0 +1,4 @@
+# Unoptimised test builds of the run loop need more than the default 2 MiB
+# thread stack; release builds run within it.
+[env]
+RUST_MIN_STACK = "8388608"

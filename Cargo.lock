@@ -6,34 +6,183 @@ version = 4
 name = "Armillarium"
 version = "0.1.0"
 dependencies = [
- "ArmillaryCore",
- "ArmillaryHost",
  "ArmillaryProtocol",
+ "ArmillaryServerCore",
+ "ArmillaryServerOrchestration",
+ "ArmillaryServerPorts",
  "ArmillaryStore",
  "ArmillaryTools",
  "async-trait",
+ "aws-lc-rs",
  "axum",
  "clap",
  "flate2",
  "futures-util",
+ "hex",
  "hmac",
  "hyper",
  "hyper-util",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "subtle",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
+ "tokio-tungstenite",
  "tokio-util",
+ "tower",
  "tower-http",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "ArmillaryDrivers"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryProtocol",
+ "ArmillaryServerPorts",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "encoding_rs",
+ "flate2",
+ "futures-util",
+ "hickory-proto",
+ "html5ever",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "image",
+ "reqwest",
+ "scraper",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tokio-util",
+ "url",
+ "uuid",
+ "webpki-roots 1.0.11",
+]
+
+[[package]]
+name = "ArmillaryGateway"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryMemoryIndex",
+ "ArmillaryProtocol",
+ "ArmillaryServerPorts",
+ "ArmillaryStore",
+ "async-trait",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "ArmillaryKernel"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryProtocol",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "ArmillaryMemoryIndex"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryProtocol",
+ "ArmillaryServerPorts",
+ "arrow-array",
+ "arrow-schema",
+ "async-trait",
+ "futures-util",
+ "lance-index",
+ "lancedb",
+ "pulldown-cmark",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tree-sitter",
+ "tree-sitter-bash",
+ "tree-sitter-c",
+ "tree-sitter-c-sharp",
+ "tree-sitter-cpp",
+ "tree-sitter-go",
+ "tree-sitter-java",
+ "tree-sitter-javascript",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-typescript",
+]
+
+[[package]]
+name = "ArmillaryProtocol"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ArmillaryServerCore"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryDrivers",
+ "ArmillaryGateway",
+ "ArmillaryMemoryIndex",
+ "ArmillaryProtocol",
+ "ArmillaryServerOrchestration",
+ "ArmillaryServerPorts",
+ "ArmillaryStore",
+ "ArmillaryTools",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "futures-util",
+ "jsonschema",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tokio-util",
  "uuid",
 ]
 
 [[package]]
-name = "ArmillaryCore"
+name = "ArmillaryServerOrchestration"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryProtocol",
+ "ArmillaryServerPorts",
+ "async-trait",
+ "futures-util",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "ArmillaryServerPorts"
 version = "0.1.0"
 dependencies = [
  "ArmillaryKernel",
@@ -56,117 +205,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "ArmillaryDrivers"
-version = "0.1.0"
-dependencies = [
- "ArmillaryCore",
- "ArmillaryProtocol",
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "encoding_rs",
- "flate2",
- "futures-util",
- "hickory-proto",
- "html5ever",
- "http-body-util",
- "hyper",
- "hyper-util",
- "image",
- "reqwest",
- "scraper",
- "serde",
- "serde_json",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "tokio-util",
- "url",
- "uuid",
- "webpki-roots 1.0.11",
-]
-
-[[package]]
-name = "ArmillaryGateway"
-version = "0.1.0"
-dependencies = [
- "ArmillaryCore",
- "ArmillaryProtocol",
- "async-trait",
- "serde_json",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "ArmillaryHost"
-version = "0.1.0"
-dependencies = [
- "ArmillaryCore",
- "ArmillaryDrivers",
- "ArmillaryGateway",
- "ArmillaryMemoryIndex",
- "ArmillaryProtocol",
- "ArmillaryStore",
- "ArmillaryTools",
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "futures-util",
- "jsonschema",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
- "uuid",
-]
-
-[[package]]
-name = "ArmillaryKernel"
-version = "0.1.0"
-dependencies = [
- "ArmillaryProtocol",
- "chrono",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "ArmillaryMemoryIndex"
-version = "0.1.0"
-dependencies = [
- "ArmillaryCore",
- "ArmillaryProtocol",
- "arrow-array",
- "arrow-schema",
- "async-trait",
- "futures-util",
- "lance-index",
- "lancedb",
- "pulldown-cmark",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "ArmillaryProtocol"
-version = "0.1.0"
-dependencies = [
- "jsonschema",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "ArmillaryStore"
 version = "0.1.0"
 dependencies = [
- "ArmillaryCore",
+ "ArmillaryMemoryIndex",
  "ArmillaryProtocol",
+ "ArmillaryServerOrchestration",
+ "ArmillaryServerPorts",
  "async-trait",
  "chrono",
  "serde",
@@ -182,8 +227,8 @@ dependencies = [
 name = "ArmillaryTools"
 version = "0.1.0"
 dependencies = [
- "ArmillaryCore",
  "ArmillaryProtocol",
+ "ArmillaryServerPorts",
  "async-trait",
  "base64 0.22.1",
  "futures-util",
@@ -196,6 +241,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tokio",
  "tokio-util",
  "uuid",
@@ -645,6 +691,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "aws-lc-rs"
+version = "1.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2dbbdc8722ddc7f6da71858a981715a41419aec33c97fee383567cece1b67ba8"
+dependencies = [
+ "aws-lc-sys",
+ "untrusted 0.7.1",
+ "zeroize",
+]
+
+[[package]]
+name = "aws-lc-sys"
+version = "0.48.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82ec955e13eec806cd038e664fd67b891ed5df90d973b525ce6b61464f0e2563"
+dependencies = [
+ "cc",
+ "cmake",
+ "dunce",
+ "pkg-config",
+]
+
+[[package]]
 name = "axum"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1012,6 +1081,15 @@ name = "clap_lex"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
+
+[[package]]
+name = "cmake"
+version = "0.1.58"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
+dependencies = [
+ "cc",
+]
 
 [[package]]
 name = "colorchoice"
@@ -2128,6 +2206,12 @@ checksum = "cd1511a7b6a56299bd043a9c167a6d2bfb37bf84a6dfceaba651168adfb43c87"
 dependencies = [
  "dtoa",
 ]
+
+[[package]]
+name = "dunce"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "dyn-clone"
@@ -5505,7 +5589,7 @@ dependencies = [
  "cfg-if",
  "getrandom 0.2.17",
  "libc",
- "untrusted",
+ "untrusted 0.9.0",
  "windows-sys 0.52.0",
 ]
 
@@ -5603,6 +5687,7 @@ version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
+ "aws-lc-rs",
  "once_cell",
  "ring",
  "rustls-pki-types",
@@ -5639,9 +5724,10 @@ version = "0.103.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4443b1b6d39d7c663139942cc4558262562d2c84123bb6282ef177009ca8b281"
 dependencies = [
+ "aws-lc-rs",
  "ring",
  "rustls-pki-types",
- "untrusted",
+ "untrusted 0.9.0",
 ]
 
 [[package]]
@@ -6357,6 +6443,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
+
+[[package]]
 name = "string_cache"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6817,6 +6909,125 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter"
+version = "0.27.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37b2bed8f39a73439f3b0b7ed8f452be5d2911b5e9da69d352ef113bb7448fb8"
+dependencies = [
+ "cc",
+ "regex",
+ "serde_json",
+ "streaming-iterator",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-bash"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e5ec769279cc91b561d3df0d8a5deb26b0ad40d183127f409494d6d8fc53062"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-c"
+version = "0.24.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9b2eb57a55fed6b00812912e730b7a275cf4fe98bfd6a5d76263d4438371728"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-c-sharp"
+version = "0.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54b3cdb7aeae9018e60908aa18937708de29338c83ecf3701de534b23d365c30"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-cpp"
+version = "0.23.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df2196ea9d47b4ab4a31b9297eaa5a5d19a0b121dceb9f118f6790ad0ab94743"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-go"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8560a4d2f835cc0d4d2c2e03cbd0dde2f6114b43bc491164238d333e28b16ea"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-java"
+version = "0.23.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0aa6cbcdc8c679b214e616fd3300da67da0e492e066df01bcf5a5921a71e90d6"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-javascript"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68204f2abc0627a90bdf06e605f5c470aa26fdcb2081ea553a04bdad756693f5"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-language"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
+
+[[package]]
+name = "tree-sitter-python"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6bf85fd39652e740bf60f46f4cda9492c3a9ad75880575bf14960f775cb74a1c"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-rust"
+version = "0.24.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "439e577dbe07423ec2582ac62c7531120dbfccfa6e5f92406f93dd271a120e45"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-typescript"
+version = "0.23.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c5f76ed8d947a75cc446d5fccd8b602ebf0cde64ccf2ffa434d873d7a575eff"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6911,6 +7122,12 @@ name = "unsafe-libyaml"
 version = "0.2.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
+
+[[package]]
+name = "untrusted"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a156c684c91ea7d62626509bce3cb4e1d9ed5c4d978f7b4352658f96a4c26b4a"
 
 [[package]]
 name = "untrusted"

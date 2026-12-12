@@ -1,0 +1,45 @@
+[package]
+name = "Armillarium"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+[[bin]]
+name = "armillarium"
+path = "src/main.rs"
+
+[dependencies]
+ArmillaryServerOrchestration.workspace = true
+aws-lc-rs = "1.20"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
+hex = "0.4"
+zeroize = "1"
+tempfile.workspace = true
+rustix = { version = "1", features = ["fs"] }
+tower = { version = "0.5", features = ["util"] }
+ArmillaryServerPorts.workspace = true
+ArmillaryServerCore.workspace = true
+ArmillaryProtocol.workspace = true
+ArmillaryStore.workspace = true
+ArmillaryTools.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
+sha2.workspace = true
+hmac.workspace = true
+axum = { version = "0.8", features = ["json"] }
+hyper = "1"
+hyper-util = { version = "0.1", features = ["tokio"] }
+tower-http = { version = "0.6", features = ["fs", "compression-gzip"] }
+tokio-stream = "0.1"
+clap = { version = "4", features = ["derive"] }
+subtle = "2"
+[dev-dependencies]
+reqwest.workspace = true
+async-trait.workspace = true
+flate2 = "1"
+[lints]
+workspace = true

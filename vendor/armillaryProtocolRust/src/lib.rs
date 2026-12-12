@@ -1,3 +1,5 @@
+mod DeviceEndpoint;
+mod DeviceHelloRecord;
 mod Commands;
 pub use Commands::ParseSkillCommand;
 mod Generated;

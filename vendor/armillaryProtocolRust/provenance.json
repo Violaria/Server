@@ -1,18 +1,24 @@
 {
   "repository": "Armillary Protocol",
-  "revision": "0f14af0fc3b3dc5ad5cd5ec015ba835b21b75661",
+  "revision": "22cd7b636339d82aa1b68a3bc2f05323d7c22d54",
   "protocolVersion": "3.0",
-  "schemaSha256": "03148382b56cff63e6a2ee3278c739ceccd6b62ed235dd8b8cbf6ff2cbdbb4c2",
+  "schemaSha256": "33a0fed11f7abd10e18554b8a99f80d34e798e542ba7f090ba9dab19371fed5d",
   "files": {
     "Cargo.toml": "ccfe72a9f1bcff885db286cfb0557ac58bf87a6b8ffdeeaccebcb6ab10b38a47",
     "LICENSE.md": "be6c10c37ad96cb6dd15bfdc6cb9023ddfbbbf789d2d66f70bdb2e91883a2405",
     "attentionNotifications.json": "45869231ec7c87cc8572ec9aaaec91e2cccb93def0949cbd466bb2ca0c02c52a",
     "commands.json": "ae85ce3b3559b34e9f34079bd8ba393535478b0a706b8c37a1b37c4ca811e6e7",
-    "fixtures.json": "df523e43ed14b80470c45b0bf01d4af79f6717d8b3d75a5a4f9fba5f106a5482",
-    "protocol.json": "03148382b56cff63e6a2ee3278c739ceccd6b62ed235dd8b8cbf6ff2cbdbb4c2",
+    "deviceHello.json": "0631a18a57a2b6269b9ae5753b23467e850c636ced734f785659f9590a42a1e2",
+    "fixtures.json": "6121445b09c55fe749eaaebfa0f929a1193e8e04bfd3c35f19034981c8295f81",
+    "protocol.json": "33a0fed11f7abd10e18554b8a99f80d34e798e542ba7f090ba9dab19371fed5d",
     "src/Commands.rs": "77f1b5500629c8a2ae161171f03e999265ae3ac36549629c3678bf608a6c8006",
-    "src/Generated.rs": "6f52bdb593540f70920d3a29a0beda9f4e0c08954472f2ebc63233bd9935be53",
-    "src/lib.rs": "65d3b4328c08e522edc73049c8ffb3c92111021c91a65420c295de97f1c4ba3d",
+    "src/DeviceEndpoint.rs": "e976e3e0c6952f4ea37a90ce2ccf71ea19aaae0b5da9879133d1f2f0f389fbac",
+    "src/DeviceHelloRecord.rs": "3d94890ac69ddeb635aecf0cbcb7d781afbd5398820ee89a8a78a148848b967a",
+    "src/Generated.rs": "1bf107e8bd82dfe8b1e649986f429dda299990fd2d3535faa3a5f0f1131fd4a7",
+    "src/lib.rs": "f1eb897710628de684e76f6eee704902f38ae06fa7a56e8a70b838692964610d",
+    "tests/DeviceEndpoint.rs": "18d039ff038af151104dd73f00a85357e3321b7a6db013d10a2fd25b0dd11872",
+    "tests/DeviceHello.rs": "9dbfd0c6a373667723baed172fd77c1649ab9a14fc0461f549caa92447b5d904",
+    "tests/DeviceRoutes.rs": "1ac386d0b1381928ceb73fffcc8e4532f3a88b15eadbb338b54e3d97ce0da0dc",
     "tests/Gateway.rs": "78e6b58c7f8208d056e9ab16e242df47b703a7ea182d4c923484fb3c27558662"
   }
 }

@@ -1,0 +1,1 @@
+ALTER TABLE Devices ADD COLUMN Icon TEXT;
