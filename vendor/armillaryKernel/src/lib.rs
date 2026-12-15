@@ -9,6 +9,8 @@ pub mod Authority;
 mod JobResources;
 pub mod Limits;
 mod Resources;
+pub use Resources::Rates::{GatewayAdmission, RateCharge};
+pub mod SkillFiles;
 pub mod StableJson;
 pub mod ToolDispatch;
 pub mod Workspace;
@@ -87,6 +89,8 @@ pub fn ValidatePreview(Preview: &ToolPreview) -> Result<()> {
         ToolPreview::Mcp(Preview) => json!(Preview.Mcp),
         ToolPreview::Research(Preview) => json!(Preview.Research),
         ToolPreview::JobInteraction(Preview) => json!(Preview.JobInteraction),
+        ToolPreview::Mail(Preview) => json!(Preview.Mail),
+        ToolPreview::Phone(Preview) => json!(Preview.Phone),
     };
     if Preview.Digest() != HashBytes(&crate::StableJson::ToVec(&Body).expect("JSON value")) {
         return Err(Fault::New(
@@ -101,6 +105,13 @@ pub fn BuildFilePreview(Change: FileChangePreview) -> ToolPreview {
         Kind: "FileChange".into(),
         Digest: HashBytes(&crate::StableJson::ToVec(&json!(Change)).expect("JSON value")),
         FileChange: Change,
+    })
+}
+pub fn BuildMailPreview(Mail: ArmillaryProtocol::MailSendPreview) -> ToolPreview {
+    ToolPreview::Mail(ArmillaryProtocol::MailToolPreview {
+        Kind: "Mail".into(),
+        Digest: HashBytes(&crate::StableJson::ToVec(&json!(Mail)).expect("JSON value")),
+        Mail,
     })
 }
 pub fn BuildCommandPreview(Command: CommandPreview) -> ToolPreview {

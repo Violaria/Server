@@ -4,6 +4,10 @@
 use super::*;
 use axum::handler::Handler;
 use axum::routing::{MethodFilter, MethodRouter, on};
+use tower_http::compression::{
+    CompressionLayer,
+    predicate::{Predicate, SizeAbove},
+};
 
 /// Serves one operation under the method its route declares.
 type Bind = Box<dyn Fn(MethodFilter) -> MethodRouter<Arc<Service>>>;
@@ -76,6 +80,7 @@ pub(crate) fn Operations() -> Vec<Operation> {
         Operation("Health", Health),
         Operation("ListWorkspaces", ListWorkspaces),
         Operation("ToolDefinitions", ToolDefinitions),
+        Operation("ListServices", ListServices),
         Operation("ListDrivers", ListDrivers),
         Operation("ListWorkflowNodes", ListWorkflowNodes),
         Operation("CheckWorkflow", CheckWorkflow),
@@ -119,6 +124,8 @@ pub(crate) fn Operations() -> Vec<Operation> {
         Operation("RenameRecipe", RenameRecipe),
         Operation("ProbeInstance", ProbeInstance),
         Operation("GetArtifact", GetArtifact),
+        OperationWithLimit("ImportTensor", ImportTensor, LimitArtifactBytes),
+        Operation("TrialTensor", TrialTensor),
         Operation("ListSessionMedia", ListSessionMedia),
         OperationWithLimit(
             "ImportSessionAttachment",
@@ -141,6 +148,16 @@ pub(crate) fn Operations() -> Vec<Operation> {
         Operation("RevokeDevicePairing", RevokeDevicePairing),
         Operation("RenewDeviceLease", RenewDeviceLease),
         Operation("RevokeDevice", RevokeDevice),
+        Operation("PhoneHandoff", PhoneHandoff),
+        Operation("ListPhoneResources", ListPhoneResources),
+        Operation("GetPhoneResource", GetPhoneResource),
+        Operation("ReadPhoneScreen", ReadPhoneScreen),
+        Operation("ClaimPhone", ClaimPhone),
+        Operation("ScanPhones", ScanPhones),
+        Operation("RegisterPhone", RegisterPhone),
+        Operation("RebindPhone", RebindPhone),
+        Operation("RetirePhone", RetirePhone),
+        Operation("ControlPhone", ControlPhone),
         Operation("SetDevicePrograms", SetDevicePrograms),
         Operation("UpdateDevice", UpdateDevice),
         Operation("OpenShell", OpenShell),
@@ -149,6 +166,8 @@ pub(crate) fn Operations() -> Vec<Operation> {
         Operation("DeleteDevice", DeleteDevice),
         Operation("OpenFolder", OpenFolder),
         Operation("DeleteFolder", DeleteFolder),
+        Operation("NameFolder", NameFolder),
+        Operation("SetFolderMode", SetFolderMode),
         Operation("DeviceCalls", DeviceCalls),
         OperationWithLimit("ReplyDeviceCall", ReplyDeviceCall, ReplyBytes),
         Operation("ListTransfers", ListTransfers),
@@ -230,7 +249,11 @@ pub(crate) fn Operations() -> Vec<Operation> {
         Operation("MarkSessionSeen", MarkSessionSeen),
         Operation("ListModels", ListModels),
         Operation("GetModel", GetModel),
-        Operation("CreateModelCall", CreateModelCall),
+        OperationWithLimit(
+            "CreateModelCall",
+            CreateModelCall,
+            LimitRequestBytes + (2 * LimitMediaAttachmentBytes).div_ceil(3) * 4,
+        ),
         Operation("PreviewModelCall", PreviewModelCall),
         Operation("ListModelCalls", ListModelCalls),
         Operation("GetModelCall", GetModelCall),
@@ -289,6 +312,29 @@ pub(crate) fn ApiRouter(
         let Filter = MethodFilter::try_from(Method)
             .map_err(|Error| RouteFault(format!("Route {}: {Error}", Route.Operation)))?;
         let mut Served = Bind(Filter);
+        // Only bulk reads have a fixed JSON response without newly issued credentials.
+        // Keep streaming, authentication and mutations outside content encoding.
+        if matches!(
+            Route.Operation,
+            "ListConfig"
+                | "ListServices"
+                | "ListDrivers"
+                | "ListWorkflowNodes"
+                | "ListRecipes"
+                | "ListSessions"
+                | "ListDevices"
+                | "GatewayConfigurationsList"
+                | "GatewayUsageQuery"
+        ) {
+            const MinimumBytes: u16 = 1024;
+            let Eligible = SizeAbove::new(MinimumBytes).and(
+                |Status: StatusCode,
+                 _: axum::http::Version,
+                 _: &HeaderMap,
+                 _: &axum::http::Extensions| { Status.is_success() },
+            );
+            Served = Served.layer(CompressionLayer::new().compress_when(Eligible));
+        }
         if let Some(Scope) = Route.Scope {
             let Scope: Scope = serde_json::from_value(json!(Scope))
                 .map_err(|Error| RouteFault(format!("Route {}: {Error}", Route.Operation)))?;
@@ -368,18 +414,18 @@ mod Tests {
     #[test]
     fn RouteWithoutHandlerFailsConstruction() {
         let mut Table = Operations();
-        Table.retain(|Operation| Operation.Name != "getRun");
+        Table.retain(|Operation| Operation.Name != "GetRun");
         let Fault = Refusal(ApiRouter(HttpRoutes, Table));
         assert_eq!(Fault.Code, "Server.Routes");
-        assert_eq!(Fault.Message, "Route getRun has no handler");
+        assert_eq!(Fault.Message, "Route GetRun has no handler");
     }
     #[test]
     fn HandlerWithoutRouteFailsConstruction() {
         let mut Table = Operations();
-        Table.push(Operation("absentOperation", NotFound));
+        Table.push(Operation("AbsentOperation", NotFound));
         let Fault = Refusal(ApiRouter(HttpRoutes, Table));
         assert_eq!(Fault.Code, "Server.Routes");
-        assert_eq!(Fault.Message, "Handler absentOperation has no route");
+        assert_eq!(Fault.Message, "Handler AbsentOperation has no route");
         // The same holds when the registry stops naming a served operation.
         let Fault = Refusal(ApiRouter(&HttpRoutes[1..], Operations()));
         assert_eq!(
@@ -392,7 +438,7 @@ mod Tests {
         let mut Table = Operations();
         Table.push(Operation("GetRun", NotFound));
         let Fault = Refusal(ApiRouter(HttpRoutes, Table));
-        assert_eq!(Fault.Message, "Operation getRun has two handlers");
+        assert_eq!(Fault.Message, "Operation GetRun has two handlers");
     }
     #[test]
     fn FamilyOperationsNameEveryRegistryEntryOnce() {

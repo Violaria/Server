@@ -116,15 +116,19 @@ fn Roster(Body: &Value) -> Result<Value> {
         Models.push(Id);
         let Limits = &Entry["token_limits"];
         let Limit = |Name: &str, Fallback: &str| {
-            Limits
-                .get(Name)
-                .unwrap_or(&Entry[Fallback])
-                .as_u64()
-                .filter(|Value| (1..=9_007_199_254_740_991).contains(Value))
+            (match Limits.get(Name) {
+                Some(Explicit) => Explicit,
+                // Use the catalog entry for an unspecified limit.
+                None => &Entry[Fallback],
+            })
+            .as_u64()
+            .filter(|Value| (1..=9_007_199_254_740_991).contains(Value))
         };
         Details.insert(
             Id.into(),
             json!(ArmillaryProtocol::GatewayDiscoveredModel {
+                Tensor: None,
+                Contract: None,
                 Capabilities: Tags.into_iter().map(str::to_owned).collect(),
                 ContextTokens: Limit("context_window", "context_window"),
                 MaxOutputTokens: Limit("max_output_token_length", "max_output_tokens"),
@@ -172,17 +176,19 @@ impl NativeApi for SeedDriver {
             Controls,
             Tools,
             Remaining,
-            Context,
-            vec![
-                FieldConstraint {
-                    Pointer: "/store",
-                    Value: json!(false),
-                },
-                FieldConstraint {
-                    Pointer: "/include",
-                    Value: json!(["reasoning.encrypted_content"]),
-                },
-            ],
+            Responses::Options {
+                Context,
+                Constraints: vec![
+                    FieldConstraint {
+                        Pointer: "/store",
+                        Value: json!(false),
+                    },
+                    FieldConstraint {
+                        Pointer: "/include",
+                        Value: json!(["reasoning.encrypted_content"]),
+                    },
+                ],
+            },
         )
     }
     fn ValidateHistory(&self, Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()> {

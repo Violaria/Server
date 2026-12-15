@@ -130,7 +130,9 @@ impl PageReader {
             }
             let ContentType =
                 // RFC 9110: a response without Content-Type is treated as opaque bytes.
-                Header("content-type")?.unwrap_or_else(|| "application/octet-stream".into());
+                match Header("content-type")? {Some(Explicit) => Explicit,
+// An untyped response is binary data.
+ None => "application/octet-stream".into(),};
             if ContentType.len() > 256 {
                 return Err(Fault::New(
                     "Research.Headers",
@@ -251,22 +253,27 @@ fn Extract(Bytes: &[u8], ContentType: &str, Limit: usize, Deadline: Instant) -> 
     };
     let mut Parts = ContentType.split(';');
     // `split` always yields a first piece; the fallback is unreachable.
-    let Media = Parts.next().unwrap_or("").trim().to_ascii_lowercase();
+    let Media = Parts
+        .next()
+        .expect("split always returns a field")
+        .trim()
+        .to_ascii_lowercase();
     if !matches!(
         Media.as_str(),
         "text/html" | "text/plain" | "text/markdown" | "application/json"
     ) {
         return Unsupported("Unsupported page media type; no text extractor was applied");
     }
-    let Label = Parts
-        .find_map(|Part| {
-            Part.trim()
-                .split_once('=')
-                .filter(|(Key, _)| Key.eq_ignore_ascii_case("charset"))
-                .map(|(_, Value)| Value.trim().trim_matches(['\'', '"']))
-        })
+    let Label = match Parts.find_map(|Part| {
+        Part.trim()
+            .split_once('=')
+            .filter(|(Key, _)| Key.eq_ignore_ascii_case("charset"))
+            .map(|(_, Value)| Value.trim().trim_matches(['\'', '"']))
+    }) {
+        Some(Explicit) => Explicit,
         // A media type without a charset parameter is decoded as UTF-8.
-        .unwrap_or("utf-8");
+        None => "utf-8",
+    };
     let Some(Encoding) = encoding_rs::Encoding::for_label(Label.as_bytes()) else {
         return Unsupported("Unsupported page character encoding");
     };

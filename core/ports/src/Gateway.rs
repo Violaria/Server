@@ -14,6 +14,15 @@ pub mod Health;
 pub mod Kinds;
 pub mod Ledger;
 pub mod Operations;
+pub mod PriceBook;
+
+pub fn AbsoluteRate(Price: &GatewayPrice) -> Result<Amount::Amount> {
+    Price
+        .PricePerUnit
+        .as_deref()
+        .ok_or_else(|| Invalid("Unresolved price multiplier"))?
+        .parse()
+}
 pub mod Selection;
 pub mod Snapshot;
 
@@ -25,28 +34,38 @@ pub fn Invalid(Message: impl std::fmt::Display) -> Fault {
 pub const DefaultPricePrecision: u64 = 18;
 /// Precision of a price: the stated one, else the default.
 pub fn PricePrecision(Price: &GatewayPrice) -> u64 {
-    Price.Precision.unwrap_or(DefaultPricePrecision)
+    match Price.Precision {
+        Some(Explicit) => Explicit,
+        // An omitted override keeps the accounting policy.
+        None => DefaultPricePrecision,
+    }
 }
 /// A price that lists no excluded metrics charges every quantity of its metric.
 pub fn ExcludedMetrics(Price: &GatewayPrice) -> &[String] {
-    Price.ExcludeMetrics.as_deref().unwrap_or(&[])
+    Price.ExcludeMetrics.as_ref().map_or(&[][..], Vec::as_slice)
 }
 /// Wait before a retry when the route policy states no backoff.
 pub const DefaultRetryBackoffMs: u64 = 500;
 /// Backoff of a retry policy: the stated one, else the default.
 pub fn RetryBackoffMs(Policy: &GatewayRetryPolicy) -> u64 {
-    Policy.BackoffMs.unwrap_or(DefaultRetryBackoffMs)
+    match Policy.BackoffMs {
+        Some(Explicit) => Explicit,
+        // An omitted override keeps the accounting policy.
+        None => DefaultRetryBackoffMs,
+    }
 }
 /// An attempt carries costs from its settlement on; before that it has none.
 pub fn SettledCosts(Attempt: &GatewayAttempt) -> &[GatewayCost] {
-    Attempt.Costs.as_deref().unwrap_or(&[])
+    Attempt.Costs.as_ref().map_or(&[][..], Vec::as_slice)
 }
 /// Earliest moment an attempt may settle: its dispatch, or its creation when
 /// it was never sent.
 pub fn EarliestSettlement(Attempt: &GatewayAttempt) -> u64 {
-    Attempt
-        .DispatchedAtUnixMs
-        .unwrap_or(Attempt.CreatedAtUnixMs)
+    match Attempt.DispatchedAtUnixMs {
+        Some(Explicit) => Explicit,
+        // Before dispatch the only timestamp is creation.
+        None => Attempt.CreatedAtUnixMs,
+    }
 }
 
 pub fn ConfigurationIdentity(Config: &GatewayConfiguration) -> (&'static str, &str, u64) {

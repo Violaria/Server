@@ -60,7 +60,7 @@ pub(super) async fn Existing(
 
 /// The newest revision of a configuration a gateway configuration names by
 /// ID, unless the configuration is deleted.
-async fn Live(
+pub(super) async fn Live(
     Transaction: &mut Transaction<'_, Sqlite>,
     Kind: &str,
     Reference: &ConfigRef,
@@ -113,7 +113,20 @@ async fn References(
             }
         }
         GatewayConfiguration::Prices(Entry) => {
-            Live(Transaction, "Instances", &Entry.Value.Instance).await?;
+            let Price = &Entry.Value;
+            let Driver = if let Some(Instance) = &Price.Instance {
+                let Body = Live(Transaction, "Instances", Instance).await?;
+                Body["Driver"]
+                    .as_str()
+                    .ok_or_else(|| Invalid("Missing instance driver"))?
+                    .to_string()
+            } else {
+                Price
+                    .Provider
+                    .clone()
+                    .ok_or_else(|| Invalid("Price needs an owner"))?
+            };
+            ArmillaryServerPorts::Gateway::PriceBook::ValidateOverride(&Driver, Price)?;
         }
         _ => {}
     }
@@ -186,6 +199,30 @@ async fn ReserveNames(
         _ => {}
     }
     Ok(())
+}
+
+mod ModelChange;
+pub use ModelChange::ModelChangePlan;
+
+async fn AppendVersion(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Configuration: &GatewayConfiguration,
+) -> Result<String> {
+    let (Kind, Id, Revision) = ConfigurationIdentity(Configuration);
+    References(Transaction, Configuration).await?;
+    ReserveNames(Transaction, Configuration).await?;
+    let Body = Encode(Configuration)?;
+    sqlx::query("INSERT INTO GatewayConfigVersions(Kind,Id,Revision,Body) VALUES(?,?,?,?)")
+        .bind(Kind)
+        .bind(Id)
+        .bind(Revision as i64)
+        .bind(&Body)
+        .execute(&mut **Transaction)
+        .await
+        .map_err(Database)?;
+    sqlx::query("INSERT INTO GatewayConfigHeads(Kind,Id,Revision) VALUES(?,?,?) ON CONFLICT(Kind,Id) DO UPDATE SET Revision=excluded.Revision")
+            .bind(Kind).bind(Id).bind(Revision as i64).execute(&mut **Transaction).await.map_err(Database)?;
+    Ok(Body)
 }
 
 #[async_trait]
@@ -272,7 +309,10 @@ impl GatewayConfigurationStore for Store {
             && let GatewayConfiguration::Prices(Prior) =
                 Latest(&mut Transaction, Kinds::Prices, Id).await?
             // A price stays with its instance.
-            && (Prior.Value.Instance.Id != Next.Value.Instance.Id
+            && (Prior.Value.Instance != Next.Value.Instance
+                || Prior.Value.Provider != Next.Value.Provider
+                || Prior.Value.ModelPattern != Next.Value.ModelPattern
+                || Prior.Value.When != Next.Value.When
                 || Prior.Value.Model != Next.Value.Model
                 || Prior.Value.Metric != Next.Value.Metric
                 || Prior.Value.Unit != Next.Value.Unit
@@ -280,19 +320,7 @@ impl GatewayConfigurationStore for Store {
         {
             return Err(Invalid("Price identity is immutable across revisions"));
         }
-        References(&mut Transaction, &Request.Configuration).await?;
-        ReserveNames(&mut Transaction, &Request.Configuration).await?;
-        let Body = Encode(&Request.Configuration)?;
-        sqlx::query("INSERT INTO GatewayConfigVersions(Kind,Id,Revision,Body) VALUES(?,?,?,?)")
-            .bind(Kind)
-            .bind(Id)
-            .bind(Revision as i64)
-            .bind(&Body)
-            .execute(&mut **Transaction)
-            .await
-            .map_err(Database)?;
-        sqlx::query("INSERT INTO GatewayConfigHeads(Kind,Id,Revision) VALUES(?,?,?) ON CONFLICT(Kind,Id) DO UPDATE SET Revision=excluded.Revision")
-            .bind(Kind).bind(Id).bind(Revision as i64).execute(&mut **Transaction).await.map_err(Database)?;
+        let Body = AppendVersion(&mut Transaction, &Request.Configuration).await?;
         sqlx::query(
             "INSERT INTO GatewayConfigOperations(OperationId,Request,Response) VALUES(?,?,?)",
         )

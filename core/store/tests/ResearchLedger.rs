@@ -1,6 +1,7 @@
 use ArmillaryProtocol::*;
 use ArmillaryServerPorts::{
-    Control, Gateway::Ledger::DispatchAuthority, Journal, Research::Ledger::*, SessionContext,
+    Control, Gateway::Ledger::DispatchAuthority, InferenceJournal, Research::Ledger::*, RunJournal,
+    SessionContext, ToolJournal,
 };
 use ArmillaryStore::Store;
 use serde_json::json;

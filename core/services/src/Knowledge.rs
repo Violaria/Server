@@ -44,7 +44,7 @@ impl MemoryService {
             Arc<dyn ArmillaryServerPorts::MemoryIndexContracts::MemoryIndexEngine>,
         >,
     ) -> Arc<Self> {
-        let Service = Arc::new(Self {
+        Arc::new(Self {
             Store: Resources.Store.clone(),
             Identity,
             Configuration,
@@ -54,14 +54,12 @@ impl MemoryService {
             HostId: Resources.HostId.clone(),
             Tasks: Resources.Tasks.clone(),
             Shutdown: Resources.Shutdown.clone(),
-            Notes: Notes.clone(),
+            Notes,
             ProvidedMemoryIndex,
             MemoryIndex: Default::default(),
             MemoryVerified: Default::default(),
             MemoryContributions: Default::default(),
-        });
-        let _ = Notes.Memory.set(Arc::downgrade(&Service));
-        Service
+        })
     }
     pub(crate) async fn DiscardContributions(&self, Session: &str) {
         self.MemoryContributions

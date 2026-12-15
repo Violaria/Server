@@ -104,11 +104,19 @@ impl Connection {
         if let Some(Id) = self.Pending.take() {
             let Message = json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":Id,"reason":"Cancelled by Armillary"}});
             // Best-effort notice: the request is abandoned whether or not the server hears of it.
-            let _ = tokio::time::timeout(
+            if tokio::time::timeout(
                 std::time::Duration::from_millis(100),
                 self.Transport.Notify(&Message),
             )
-            .await;
+            .await
+            .is_err()
+            {
+                eprintln!(
+                    "Timed operation exceeded its settlement period at {}:{}",
+                    file!(),
+                    line!()
+                );
+            }
         }
     }
     pub async fn Discover(&mut self, Id: &str) -> Result<McpDiscovery> {

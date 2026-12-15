@@ -12,7 +12,7 @@ impl Execution<'_> {
     pub(crate) async fn PrepareSummaryOutput(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn SamplingJournal,
         Source: &[Message],
         Request: &CompactionRequest,
         Budget: u64,
@@ -33,8 +33,7 @@ impl Execution<'_> {
                 Summarizer
                     .GatewaySelection
                     .as_ref()
-                    .map(|Selection| Selection.Intent.Id.clone())
-                    .unwrap_or_default(),
+                    .map_or_else(Default::default, |Selection| Selection.Intent.Id.clone()),
                 crate::Gateway::Snapshot::Version(
                     &Summarizer.Snapshot.Binding.Id,
                     Summarizer.Snapshot.Binding.Revision,

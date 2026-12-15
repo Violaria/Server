@@ -261,13 +261,18 @@ impl ServerCore {
     pub async fn CreateSandboxSession(
         &self,
         Caller: &Caller,
-        Request: SessionCreate,
+        mut Request: SessionCreate,
         Sandbox: SandboxSelection,
     ) -> Result<SessionView> {
         if Request.Worktree.is_some() || Request.Anonymous == Some(true) {
             return Err(Unconfirmed());
         }
         let Binding = self.ReserveSandbox(Caller, Sandbox).await?;
+        // An empty workspace names the guest's own folder, which the caller
+        // need not know.
+        if Request.WorkspaceId.is_empty() {
+            Request.WorkspaceId = Binding.Identity.FolderId.clone();
+        }
         if Binding.Identity.FolderId != Request.WorkspaceId {
             return Err(Unconfirmed());
         }

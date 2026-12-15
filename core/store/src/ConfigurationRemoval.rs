@@ -36,7 +36,7 @@ fn NowMs() -> Result<i64> {
 }
 
 /// The newest stored revision of a configuration, whether or not it is deleted.
-async fn Newest(Tx: &mut SqliteConnection, Kind: &str, Id: &str) -> Result<Option<i64>> {
+pub(super) async fn Newest(Tx: &mut SqliteConnection, Kind: &str, Id: &str) -> Result<Option<i64>> {
     sqlx::query_scalar("SELECT MAX(Revision) FROM Configs WHERE Kind=? AND Id=?")
         .bind(Kind)
         .bind(Id)
@@ -198,6 +198,19 @@ pub(super) async fn RetireRecipes(
 /// Refuses while the newest revision of a configuration, or a current gateway
 /// Route, names configuration `id` of `kind`.
 async fn CheckReferences(Tx: &mut SqliteConnection, Kind: &str, Id: &str) -> Result<()> {
+    let References = CurrentReferences(Tx, Kind, Id).await?;
+    if References.is_empty() {
+        Ok(())
+    } else {
+        Err(InUse(References))
+    }
+}
+
+pub(super) async fn CurrentReferences(
+    Tx: &mut SqliteConnection,
+    Kind: &str,
+    Id: &str,
+) -> Result<Vec<(String, String)>> {
     let mut References = Vec::new();
     for Referring in ArmillaryServerPorts::Configuration::ReferringKinds(Kind) {
         // Members of a family that no longer list them are not current.
@@ -243,11 +256,21 @@ async fn CheckReferences(Tx: &mut SqliteConnection, Kind: &str, Id: &str) -> Res
             References.push((Kinds::Routes.to_owned(), Route));
         }
     }
-    if References.is_empty() {
-        Ok(())
-    } else {
-        Err(InUse(References))
-    }
+    Ok(References)
+}
+
+pub(super) async fn WithdrawBinding(
+    Tx: &mut SqliteConnection,
+    Source: &VersionRef,
+    Actor: Option<&str>,
+) -> Result<()> {
+    CheckReferences(Tx, "Bindings", &Source.Id).await?;
+    let Removed = DeletedConfig {
+        Kind: "Bindings".into(),
+        Id: Source.Id.clone(),
+        Revision: Source.Revision,
+    };
+    Record(Tx, &Removed, Actor, NowMs()?).await
 }
 
 /// Withdraws the current instance policy and prices of a deleted instance from
@@ -272,7 +295,10 @@ async fn RetireGatewayConfigs(
     for (Kind, Id, Revision, Body) in Rows {
         let Owner = match Decode(&Body)? {
             GatewayConfiguration::InstancePolicies(Entry) => Entry.Value.Instance.Id,
-            GatewayConfiguration::Prices(Entry) => Entry.Value.Instance.Id,
+            GatewayConfiguration::Prices(Entry) => match Entry.Value.Instance {
+                Some(Instance) => Instance.Id,
+                None => continue,
+            },
             _ => continue,
         };
         if Owner != Instance {

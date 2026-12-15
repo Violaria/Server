@@ -143,7 +143,12 @@ impl Transfer {
         Request: DeviceCall,
     ) -> std::result::Result<DeviceReply, &'static str> {
         loop {
-            if self.Store.TransferExpired(Transfer).await.unwrap_or(false) {
+            if self
+                .Store
+                .TransferExpired(Transfer)
+                .await
+                .map_err(|_| "Storage.Failure")?
+            {
                 return Err("Transfer.Expired");
             }
             if !self.Devices.Reached(Device) {
@@ -226,8 +231,10 @@ async fn Sweep_(Store: &Store) -> Result<()> {
     Store.ExpireTransfers().await?;
     for Id in Store.EndedTransfers().await? {
         let Path = Staging(Store, &Id);
-        if tokio::fs::try_exists(&Path).await.unwrap_or(false) {
-            let _ = tokio::fs::remove_dir_all(&Path).await;
+        if tokio::fs::try_exists(&Path).await.map_err(|_| Identity())? {
+            if tokio::fs::remove_dir_all(&Path).await.is_err() {
+                eprintln!("Transfer staging cleanup failed");
+            }
         }
     }
     Ok(())
@@ -271,6 +278,9 @@ impl JobExecutor for Transfer {
         let Grants = crate::DeviceGrants::DeviceGrants::Of(&Context.Snapshot.Recipe);
         Grants.Require(Source, ArmillaryProtocol::DeviceAbility::Transfer)?;
         Grants.Require(Target, ArmillaryProtocol::DeviceAbility::Transfer)?;
+        if Request.To.Job.is_none() {
+            crate::Workspace::Folders::Writable(Target, &Request.To.Path)?;
+        }
         let Cancel = &Context.Control.Cancel;
         let Sent = Side(Answer(
             Send(
@@ -385,7 +395,12 @@ impl JobExecutor for Transfer {
         self.Store
             .FinishTransfer(&Context.JobId, TransferState::Cancelled)
             .await?;
-        let _ = tokio::fs::remove_dir_all(Staging(&self.Store, &Context.JobId)).await;
+        if tokio::fs::remove_dir_all(Staging(&self.Store, &Context.JobId))
+            .await
+            .is_err()
+        {
+            eprintln!("Transfer staging cleanup failed");
+        }
         Ok(())
     }
 
@@ -535,7 +550,16 @@ impl JobExecutor for Transfer {
         // Whatever the destination came to, the source stops.
         Source.cancel();
         if !SourceDone {
-            let _ = tokio::time::timeout(Duration::from_secs(15), &mut SourceRun).await;
+            if tokio::time::timeout(Duration::from_secs(15), &mut SourceRun)
+                .await
+                .is_err()
+            {
+                eprintln!(
+                    "Timed operation exceeded its settlement period at {}:{}",
+                    file!(),
+                    line!()
+                );
+            }
         }
         let (State, Outcome) = match Ended {
             Ok(DeviceReply {
@@ -576,7 +600,12 @@ impl JobExecutor for Transfer {
             ),
         };
         self.Store.FinishTransfer(&Id, State).await?;
-        let _ = tokio::fs::remove_dir_all(Staging(&self.Store, &Id)).await;
+        if tokio::fs::remove_dir_all(Staging(&self.Store, &Id))
+            .await
+            .is_err()
+        {
+            eprintln!("Transfer staging cleanup failed");
+        }
         Ok(Outcome)
     }
 }
@@ -769,12 +798,16 @@ impl WorkspaceService {
         let (Recorded, New) = match self.Store.StageTransferChunk(Id, &Chunk).await {
             Ok(Recorded) => Recorded,
             Err(Error) => {
-                let _ = tokio::fs::remove_file(&Path).await;
+                if tokio::fs::remove_file(&Path).await.is_err() {
+                    eprintln!("Transfer staging cleanup failed");
+                }
                 return Err(Error);
             }
         };
         if !New && Recorded.State == ArmillaryProtocol::TransferChunkState::Delivered {
-            let _ = tokio::fs::remove_file(&Path).await;
+            if tokio::fs::remove_file(&Path).await.is_err() {
+                eprintln!("Transfer staging cleanup failed");
+            }
         }
         Ok(Recorded)
     }
@@ -833,7 +866,12 @@ impl WorkspaceService {
             )
             .await?;
         if WasStaged {
-            let _ = tokio::fs::remove_file(Staged(&self.Store, Id, File, Index)).await;
+            if tokio::fs::remove_file(Staged(&self.Store, Id, File, Index))
+                .await
+                .is_err()
+            {
+                eprintln!("Transfer staging cleanup failed");
+            }
         }
         Ok(Chunk)
     }

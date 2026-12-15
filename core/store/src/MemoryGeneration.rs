@@ -724,7 +724,14 @@ impl Store {
                 .fetch_optional(&mut **Transaction)
                 .await
                 .map_err(Database)?;
-        let (State, Code, Until) = match BuildFailure(Code, Attempt.unwrap_or(0) as u64) {
+        let (State, Code, Until) = match BuildFailure(
+            Code,
+            match Attempt {
+                Some(Explicit) => Explicit,
+                // A first attempt has no prior failures.
+                None => 0,
+            } as u64,
+        ) {
             BuildFailure::Retry(Wait) => ("Pending", Code.to_owned(), Now.saturating_add(Wait)),
             BuildFailure::End(Code) => ("Failed", Code, 0),
         };

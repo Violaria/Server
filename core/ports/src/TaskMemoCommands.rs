@@ -62,14 +62,18 @@ pub fn Apply(
     Input: &TaskMemoInput,
     Quotes: Vec<TaskMemoQuote>,
 ) -> Result<TaskMemo> {
-    let mut Memo = Current.unwrap_or(TaskMemo {
-        Revision: 0,
-        Summary: None,
-        Plan: None,
-        Tasks: vec![],
-        Finished: None,
-        Quotes: vec![],
-    });
+    let mut Memo = match Current {
+        Some(Explicit) => Explicit,
+        // A new memo starts with an empty unpublished revision.
+        None => TaskMemo {
+            Revision: 0,
+            Summary: None,
+            Plan: None,
+            Tasks: vec![],
+            Finished: None,
+            Quotes: vec![],
+        },
+    };
     Memo.Revision += 1;
     if let Some(Summary) = &Input.Summary {
         Memo.Summary = Some(Summary.clone()).filter(|Text| !Text.is_empty());

@@ -416,3 +416,106 @@ async fn DeadlineExpiringWhileWaitingRefundsWithoutNativeSend() {
     );
     assert_eq!(Native.Calls.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn MeasuredGenerationReservesOnceSettlesReportedUsageAndRefusesBeforeSend() {
+    let (_Dir, Store, Context, Drivers, Native) = Fixture().await;
+    let mut Target = Target("a", "rate-report");
+    Target.InstancePolicy.Rate=Some(serde_json::from_value(json!({"RequestsPerMinute":1,"InputTokensPerMinute":20,"OutputTokensPerMinute":6,"Concurrent":1})).unwrap());
+    PersistTarget(&Store, &Target, &Policy(), &Requirements()).await;
+    let Prepared = PreparedModel::Admit(
+        Drivers.clone(),
+        &Target,
+        &Policy(),
+        &Requirements(),
+        ModelInput {
+            Owner: ArmillaryServerPorts::InferenceOwner::Session(&Context),
+            Messages: &[],
+            Tools: &[],
+            Remaining: 20,
+        },
+    )
+    .unwrap();
+    let Ledger = Arc::new(Store.clone());
+    let Read = || {
+        Drivers
+            .Transport
+            .Scheduler
+            .RateReadings(GatewayRateQuery {
+                Offset: 0,
+                Limit: 10,
+            })
+            .Items
+    };
+    let M = AdmitAttempt(
+        &Store,
+        &Context,
+        &Prepared,
+        "measure",
+        GatewayPurpose::Measure,
+        None,
+    )
+    .await;
+    let Grant = Prepared
+        .Grant(Ledger.clone(), &M.AttemptId, ModelPhase::Measure)
+        .await
+        .unwrap();
+    Prepared.Measure(Grant).await.unwrap();
+    assert!(Read().is_empty());
+    let First = AdmitAttempt(
+        &Store,
+        &Context,
+        &Prepared,
+        "first",
+        GatewayPurpose::Generate,
+        Some(3),
+    )
+    .await;
+    let Grant = Prepared
+        .Grant(Ledger.clone(), &First.AttemptId, ModelPhase::Generate)
+        .await
+        .unwrap();
+    let Usage = Read().remove(0).Usage;
+    assert_eq!(
+        (
+            Usage.RequestsPerMinute,
+            Usage.InputTokensPerMinute,
+            Usage.OutputTokensPerMinute,
+            Usage.Concurrent
+        ),
+        (1, 10, 3, 1)
+    );
+    Prepared
+        .Generate(
+            Grant,
+            &Events {
+                Store: Store.clone(),
+                Attempt: First.AttemptId,
+            },
+        )
+        .await
+        .unwrap();
+    let Usage = Read().remove(0).Usage;
+    assert_eq!((Usage.OutputTokensPerMinute, Usage.Concurrent), (2, 0));
+    let Next = AdmitAttempt(
+        &Store,
+        &Context,
+        &Prepared,
+        "next",
+        GatewayPurpose::Generate,
+        Some(3),
+    )
+    .await;
+    let Error = Prepared
+        .Grant(Ledger, &Next.AttemptId, ModelPhase::Generate)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(Error.Code, "Gateway.RateLimited");
+    assert_eq!(Error.Params["Limiter"]["Measure"], "RequestsPerMinute");
+    assert_eq!(FaultHttpStatus(&ClassifyFault(&Error.Code)), 429);
+    let Refused = Store.GatewayAttempt(&Next.AttemptId).await.unwrap();
+    assert_eq!(Refused.State, GatewayAttemptState::Cancelled);
+    assert!(Refused.DispatchedAtUnixMs.is_none());
+    assert_eq!(Native.Calls.load(Ordering::SeqCst), 1);
+}

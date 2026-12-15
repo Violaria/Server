@@ -48,7 +48,7 @@ impl Provider for CohereRerank {
     /// Billed units arrive in `meta`, beside the token usage object.
     fn Usage(&self, Body: &Value) -> Value {
         // A response without a usage object reports no counters.
-        let Usage = Body.get("usage").cloned().unwrap_or_else(|| json!({}));
+        let Usage = Body.get("usage").map_or_else(|| json!({}), Clone::clone);
         match Body.get("meta") {
             Some(Meta) => json!({"usage":Usage,"meta":Meta}),
             None => Usage,
@@ -88,4 +88,4 @@ impl Provider for CohereRerank {
         Ok((Data.clone(), Data))
     }
 }
-ImplementCapabilityDriver!(CohereRerank, crate::Usage::Rerank);
+ImplementCapabilityDriver!(CohereRerank, SpecializedInference, crate::Usage::Rerank);

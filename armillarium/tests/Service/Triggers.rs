@@ -32,17 +32,18 @@ async fn ServiceTriggerRoutesRequireAuthAndPreserveDeliveryReceipts() {
             .Host
             .Meta()
             .Features
-            .contains(&"serviceTriggers".into())
+            .contains(&"ServiceTriggers".into())
     );
-    let Definition = json!({"Id":"Event","Revision":1,"Recipe":{"Id":"Agent","Revision":1},"WorkspaceId":"a","Schedule":{"Kind":"Event","Name":"Ready","PayloadSchema":{"type":"object","required":["Value"]}},"Action":{"Kind":"Prompt","Input":"no-tool","EventPayload":false},"Overlap":"Defer","ExpiresAtUnixMs":0});
+    let Definition = json!({"Id":"Event","Revision":1,"Recipe":{"Id":"Agent"},"WorkspaceId":"a","Schedule":{"Kind":"Event","Name":"Ready","PayloadSchema":{"type":"object","required":["Value"]}},"Action":{"Kind":"Prompt","Input":"no-tool","EventPayload":false},"Overlap":"Defer","ExpiresAtUnixMs":0});
     let Response = Fixture
         .Request(Method::POST, "/Api/V3/Triggers")
         .json(&json!({"ExpectedVersion":0,"Definition":Definition}))
         .send()
         .await
         .unwrap();
-    assert!(Response.status().is_success());
+    let Status = Response.status();
     let View: Value = Response.json().await.unwrap();
+    assert!(Status.is_success(), "{Status}: {View}");
     ValidateDocument("TriggerView", &View).unwrap();
     assert_eq!(View["State"], "Paused");
     let Event =
@@ -146,7 +147,7 @@ async fn ServiceTriggerRoutesRequireAuthAndPreserveDeliveryReceipts() {
     assert_eq!(Conflict.status(), StatusCode::CONFLICT);
     assert_eq!(
         Fixture
-            .Request(Method::GET, "/Api/V3/Triggers/Event/History?before=wrong")
+            .Request(Method::GET, "/Api/V3/Triggers/Event/History?Before=wrong")
             .send()
             .await
             .unwrap()

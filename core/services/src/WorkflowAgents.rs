@@ -5,7 +5,7 @@ use ArmillaryServerPorts::{
     Workflow::{NodeContext, NodeExecutor, NodeSpec},
 };
 use async_trait::async_trait;
-pub(crate) type SourceHost = Arc<std::sync::OnceLock<std::sync::Weak<Host>>>;
+type SourceHost = Arc<ServiceLink<Host>>;
 
 pub(crate) fn Nodes(
     Store: Store,
@@ -160,8 +160,7 @@ impl ToolHost for ScopedTools {
     ) -> Result<Option<SourceMemoryContext>> {
         let Host = self
             .Host
-            .get()
-            .and_then(std::sync::Weak::upgrade)
+            .Resolve()
             .ok_or_else(|| Fault::New("Host.Closed", "Host is no longer available"))?;
         Host.Memory.LoadSourceContext(Context, Messages).await
     }
@@ -171,8 +170,7 @@ impl ToolHost for ScopedTools {
     ) -> Result<Option<SourceMemoryEvidence>> {
         let Host = self
             .Host
-            .get()
-            .and_then(std::sync::Weak::upgrade)
+            .Resolve()
             .ok_or_else(|| Fault::New("Host.Closed", "Host is no longer available"))?;
         Host.Memory.SourceContextEvidence(Context).await
     }
@@ -559,8 +557,7 @@ impl NodeExecutor for AgentNode {
         );
         let Executor = self
             .Host
-            .get()
-            .and_then(std::sync::Weak::upgrade)
+            .Resolve()
             .ok_or_else(|| Fault::New("Host.Closed", "Host is no longer available"))?
             .Executors
             .Agents
@@ -1031,7 +1028,11 @@ mod ApprovalTests {
     /// research tools as the Host declares them, and the Host's tools.
     async fn DeclaredTools() -> (tempfile::TempDir, Arc<Host>, SessionSnapshot) {
         let Root = tempfile::tempdir().unwrap();
-        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Root.path().join("data"),"Workspaces":{"work":Root.path()},"ReadDescription":"Read text","ResearchEgress":{"lan":{"Mode":"Direct"}},"ToolDescriptions":{"AgentStart":"Delegate a task.","AgentContinue":"Continue a child.","AgentSend":"Deliver input.","AgentResult":"Read a child result.","AgentStop":"Stop a child.","WebSearch":"Search configured sources","WebFetch":"Read authorized web pages"}})).unwrap();
+        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Root.path().join("data"),"Workspaces":{"work":Root.path()},"ReadDescription":"Read text","Jobs":{
+            "MaxConcurrent":4,"MaxActivePerSession":4,
+            "DeviceDescription":"Use a registered program.","ListPhonesDescription":"List phones.",
+            "Descriptions":{"StartJob":"Start","GetJob":"Get","CancelJob":"Cancel"}
+        },"ResearchEgress":{"lan":{"Mode":"Direct"}},"ToolDescriptions":{"AgentStart":"Delegate a task.","AgentContinue":"Continue a child.","AgentSend":"Deliver input.","AgentResult":"Read a child result.","AgentStop":"Stop a child.","WebSearch":"Search configured sources","WebFetch":"Read authorized web pages"}})).unwrap();
         let Host = Host::Open(
             Config,
             crate::HostExtensions::New(ArmillaryServerOrchestration::Executors()),
@@ -1051,6 +1052,48 @@ mod ApprovalTests {
             .collect();
         Snapshot.ToolDefinitions = Host.Tooling.Engine().DescribeFor(&Snapshot);
         (Root, Host, Snapshot)
+    }
+
+    #[tokio::test]
+    async fn PhoneListingCannotBeDelegatedOrGiveAWorkflowNewGrants() {
+        use crate::DeviceGrants::DeviceGrants;
+        use ArmillaryServerPorts::ToolAttributeRules;
+        let (_Root, Host, mut Snapshot) = DeclaredTools().await;
+        let Tools = Host.Tooling.Engine();
+        let Name = "ListPhones".to_owned();
+        let Names = [Name.clone()];
+        assert_eq!(
+            SelectedTools(Tools.as_ref(), &Snapshot, &Names, false)
+                .unwrap_err()
+                .Code,
+            "Workflow.Permission"
+        );
+        Snapshot.Recipe.Devices = None;
+        Snapshot.Recipe.Permissions.AllowedTools.push(Name.clone());
+        let Selected = SelectedTools(Tools.as_ref(), &Snapshot, &Names, false).unwrap();
+        assert_eq!(
+            Selected[0]
+                .Attributes
+                .RequireDelegable(&Name)
+                .unwrap_err()
+                .Code,
+            "Agent.Permission"
+        );
+        Restrict(&mut Snapshot, Selected);
+        assert!(!DeviceGrants::Of(&Snapshot.Recipe).HasPhones());
+        Snapshot.Recipe.Devices = Some(
+            serde_json::from_value(json!([{
+                "Device":"node","Abilities":[],"Phones":[{
+                    "PhoneId":"a".repeat(64),
+                    "Applications":[{"Package":"org.example.test","Actions":["Observe"]}]
+                }]
+            }]))
+            .unwrap(),
+        );
+        let Before = Snapshot.Recipe.Devices.clone();
+        let Selected = SelectedTools(Tools.as_ref(), &Snapshot, &Names, true).unwrap();
+        Restrict(&mut Snapshot, Selected);
+        assert_eq!(Snapshot.Recipe.Devices, Before);
     }
 
     #[tokio::test]

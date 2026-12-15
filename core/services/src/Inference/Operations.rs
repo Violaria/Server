@@ -30,7 +30,7 @@ impl GovernedModel {
     pub(super) async fn ResumeOperation(
         &self,
         Current: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Execution: &ExecutionReservation,
         Id: &str,
         Events: &dyn EventSink,
@@ -81,7 +81,7 @@ impl GovernedModel {
         &self,
         Prepared: &PreparedModel,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Id: &str,
         Events: &dyn EventSink,
     ) -> Result<ModelOutcome> {

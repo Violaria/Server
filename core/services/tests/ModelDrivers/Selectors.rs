@@ -1,5 +1,5 @@
 use super::*;
-use ArmillaryServerPorts::Journal;
+use ArmillaryServerPorts::{RunJournal, SamplingJournal, TranscriptJournal};
 use Candidates::SetupSelector;
 
 async fn Usage(Host: &Host) -> GatewayUsagePage {
@@ -347,6 +347,7 @@ fn LateResponse(
             State: "Settled".into(),
             DispatchEvidence: GatewayDispatchEvidence::ResponseAccepted,
             Usage: GatewayUsage {
+                ReportedTier: None,
                 Quantities: vec![],
                 Raw: None,
             },

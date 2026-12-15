@@ -3,7 +3,7 @@ use reqwest::Method;
 
 impl Fixture {
     /// Publishes the Route `pool` over the fixture binding.
-    async fn PublishPool(&self) {
+    pub(super) async fn PublishPool(&self) {
         use ArmillaryServerPorts::Gateway::GatewayConfigurationStore;
         for (Kind, Value) in [
             (

@@ -1,5 +1,5 @@
 use super::*;
-use ArmillaryServerPorts::{AgentJournal, Journal, ModelOutput};
+use ArmillaryServerPorts::{AgentJournal, ModelOutput, RunJournal, ToolJournal};
 use axum::{Json, Router, response::Html, routing::get};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -53,14 +53,15 @@ async fn Fixture(Limit: u64) -> Fixture {
     Snapshot.Recipe.Permissions.RequireApproval.clear();
     Snapshot.Recipe.Research=Some(serde_json::from_value(json!({"Search":{"web":{"Id":"Search","Revision":1}},"FetchScope":{"Id":"local","Revision":1},"Budget":{"MaxRequests":Limit,"MaxTotalBytes":32768}})).unwrap());
     Snapshot.Research=Some(serde_json::from_value(json!({"Search":{"web":{"Scope":Scope,"Instance":{"Id":"local","Revision":1,"Provider":"Searxng","Endpoint":format!("{Base}/search"),"Scope":{"Id":"local","Revision":1},"MaxConcurrency":2},"Recipe":{"Id":"Search","Revision":1,"Instance":{"Id":"local","Revision":1},"NativeParameters":{"Query":{"language":"en"}},"AllowedOverrides":["/Query/pageno"],"AllowedDomains":[],"BlockedDomains":[],"MaxResults":10}}},"FetchScope":Scope,"EgressDigests":{}})).unwrap());
-    Snapshot
+    let Child = &mut Snapshot
         .AgentDefinitions
         .as_mut()
         .unwrap()
         .get_mut("research")
         .unwrap()
-        .Definition
-        .Tools = vec!["WebFetch".into()];
+        .Definition;
+    Child.Tools.clear();
+    Child.InheritTools = Some(ArmillaryProtocol::ToolInheritance { Exclude: None });
     Host.Tooling.ResearchRegistry().Pin(&mut Snapshot).unwrap();
     Snapshot.ToolDefinitions = Host
         .Tooling
@@ -366,12 +367,24 @@ async fn ChildUsesFrozenBindingsPrivateReceiptsAndSharedParentBudget() {
         )
         .await
         .unwrap();
-    let Child = Fixture
-        .Host
-        .Runtime
+    // Exercise the same scoped adapter as a real delegated execution.
+    let ChildRuntime = Runtime {
+        Model: Fixture.Host.Runtime.Model.clone(),
+        Tools: Arc::new(Fixture.Host.Tooling.Engine().Scoped(&Accepted.ExecutionId)),
+        Hooks: Fixture.Host.Runtime.Hooks.clone(),
+    };
+    assert!(
+        Context
+            .Snapshot
+            .ToolDefinitions
+            .iter()
+            .any(|Tool| Tool.Name == "WebSearch")
+    );
+    let Child = ChildRuntime
         .RunNodeTool(&Context, Journal.as_ref(), &Call)
         .await
         .unwrap();
+    assert_eq!(Child.CallId, Call.Id);
     assert!(!Child.IsError, "{:?}", Child.Content);
     assert_ne!(
         Child.Content["Evidence"]["Id"],
@@ -387,9 +400,7 @@ async fn ChildUsesFrozenBindingsPrivateReceiptsAndSharedParentBudget() {
     assert!(matches!(Evidence.Owner, Some(ResearchCallOwner::Agent(_))));
     assert_eq!(
         Child,
-        Fixture
-            .Host
-            .Runtime
+        ChildRuntime
             .RunNodeTool(&Context, Journal.as_ref(), &Call)
             .await
             .unwrap()
@@ -531,6 +542,8 @@ async fn WorkflowNodeUsesSameResearchToolAndOriginatingRunAllowance() {
         .WorkflowJournal(Node.clone(), None, json!({}))
         .await
         .unwrap();
+    assert!(Journal.AutomaticCompaction().is_none());
+    assert!(Journal.Deadline().await.unwrap().is_none());
     let Call = Fetch(&Fixture, "node", "/page");
     let Nodes = crate::WorkflowAgents::Nodes(
         Fixture.Host.Store.clone(),
@@ -538,7 +551,7 @@ async fn WorkflowNodeUsesSameResearchToolAndOriginatingRunAllowance() {
         Fixture.Host.Gateway.Inference().clone(),
         Fixture.Host.Tooling.Engine().clone(),
         Fixture.Host.Tooling.HookRegistry().clone(),
-        Arc::new(std::sync::OnceLock::new()),
+        Fixture.Host.Tooling.Engine().HostLink(),
         Vec::new(),
     );
     let Executor = Nodes

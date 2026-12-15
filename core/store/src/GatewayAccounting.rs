@@ -2,6 +2,10 @@
 use super::*;
 use ArmillaryServerPorts::Gateway::{Amount::Amount, Invalid, Kinds, Ledger::*, Snapshot::*};
 mod Accounting;
+pub(crate) mod Billing;
+mod Reestimate;
+pub(super) use Accounting::{Candidates as PriceCandidates, ModelPrices};
+pub(super) use Health::{Policy as CurrentInstancePolicy, State as InstanceHealth};
 mod Candidates;
 mod Execution;
 mod Health;
@@ -255,6 +259,17 @@ async fn CurrentTarget(
 
 #[async_trait]
 impl GatewayLedger for Store {
+    async fn GatewayPrincipalRate(&self, Call: &str) -> Result<Option<(String, GatewayRateLimit)>> {
+        let Row: Option<(String,String)> = sqlx::query_as(
+            "SELECT P.Id,P.Access FROM GatewayCalls C JOIN Principals P ON P.Id=C.AccountingPrincipal WHERE C.Id=?"
+        ).bind(Call).fetch_optional(&self.Pool).await.map_err(Database)?;
+        let Some((Id, Body)) = Row else {
+            return Ok(None);
+        };
+        let Access: PrincipalAccess = Decode(&Body)?;
+        Ok(Access.Rate.map(|Rate| (Id, Rate)))
+    }
+
     async fn CheckpointGatewayInitial(
         &self,
         Id: &str,
@@ -476,6 +491,12 @@ impl GatewayLedger for Store {
         if let Some(Digest) = &Admission.EffectiveRequestDigest {
             RequestValue["EffectiveRequestDigest"] = json!(Digest);
         }
+        if let Some(Bound) = &Admission.Bound
+            && (Bound.RequestedTier.is_some() || Bound.Batch)
+        {
+            RequestValue["Pricing"] =
+                json!({"RequestedTier":Bound.RequestedTier,"Batch":Bound.Batch});
+        }
         let Request = Bounded(&RequestValue, crate::Limits::GatewayAttemptRequestBytes)?;
         if let Some(Row) = sqlx::query("SELECT Admission,Body FROM GatewayAttempts WHERE Id=?")
             .bind(&Decision.AttemptId)
@@ -526,10 +547,14 @@ impl GatewayLedger for Store {
             Usage: None,
             Costs: None,
             PriceSnapshot: None,
+            PricePlan: None,
             ErrorCode: None,
             ResultDigest: None,
         };
-        Attempt.PriceSnapshot = Some(Accounting::Prices(&mut Transaction, &Attempt).await?);
+        let (Prices, Plan) =
+            Accounting::Prices(&mut Transaction, &Attempt, Admission.Bound.as_ref()).await?;
+        Attempt.PriceSnapshot = Some(Prices);
+        Attempt.PricePlan = Plan;
         Health::Admit(
             &mut Transaction,
             &Call,
@@ -680,6 +705,7 @@ impl GatewayLedger for Store {
                 State: "Cancelled".into(),
                 DispatchEvidence: GatewayDispatchEvidence::NotSent,
                 Usage: GatewayUsage {
+                    ReportedTier: None,
                     Quantities: vec![],
                     Raw: None,
                 },

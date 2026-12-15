@@ -25,6 +25,24 @@ const Silence: Duration = Duration::from_secs(90);
 /// How long the start of a Run waits for a folder's instructions.
 const Description: Duration = Duration::from_secs(5);
 
+/// Refuses a path of a device that lies in one of its folders mounted read-only.
+pub(crate) fn Writable(Device: &ArmillaryProtocol::DeviceView, Path: &str) -> Result<()> {
+    let Within = |Folder: &str| {
+        Path == Folder
+            || Path
+                .strip_prefix(Folder)
+                .is_some_and(|Rest| Rest.starts_with(['/', '\\']))
+    };
+    match Device.Folders.iter().find(|Folder| {
+        Folder.Mode == Some(ArmillaryProtocol::FolderMode::ReadOnly) && Within(&Folder.Path)
+    }) {
+        Some(Folder) => Err(Fault::New(
+            "Workspace.ReadOnly",
+            format!("{} is mounted read-only", Folder.Path),
+        )),
+        None => Ok(()),
+    }
+}
 pub(crate) fn FolderId(Device: &str, Path: &str) -> String {
     let Digest = ArmillaryServerPorts::Digest(format!("{Device}:{Path}").as_bytes());
     format!("{FolderPrefix}{}", &Digest[..32])
@@ -230,9 +248,7 @@ impl Devices {
         }
     }
     fn Lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Line>> {
-        self.Lines
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        ArmillaryServerPorts::RecoverLock(&self.Lines)
     }
     pub(crate) fn Heard(&self, Device: &str) {
         self.Lock().entry(Device.into()).or_default().Heard = Instant::now();
@@ -401,7 +417,7 @@ impl Devices {
         Device: &str,
         Call: DeviceCall,
     ) -> Outcome {
-        if self.Store.SandboxDevice(Device).await.unwrap_or(true) {
+        if !matches!(self.Store.SandboxDevice(Device).await, Ok(false)) {
             return Outcome::Offline;
         }
         self.SendChecked(Cancel, Device, Call, None).await
@@ -461,6 +477,10 @@ impl Devices {
         Call: DeviceCall,
         Dedicated: Option<String>,
     ) -> Outcome {
+        if Call.Kind == DeviceCallKind::Phone {
+            return Outcome::Offline;
+        }
+        let Recall = Call.Kind == DeviceCallKind::Recall;
         let Id = Call.Id.clone();
         let (Reply, mut Answer) = oneshot::channel();
         let mut Online = {
@@ -471,6 +491,9 @@ impl Devices {
             else {
                 return Outcome::Offline;
             };
+            if Recall && (Line.Streams.len() != 1 || Line.Pending.contains_key(&Id)) {
+                return Outcome::Offline;
+            }
             if let Some(Key) = &Dedicated
                 && (Line.Streams.len() != 1
                     || Line.Heard.elapsed() >= Silence
@@ -527,6 +550,7 @@ impl Devices {
             Reply = &mut Answer => Reply.map_or(Outcome::Lost, Outcome::Reply),
             _ = &mut Cancelled => Outcome::Cancelled,
             _ = &mut Gone => Outcome::Lost,
+            _ = tokio::time::sleep(Duration::from_secs(3)), if Recall => Outcome::Lost,
         };
         if let Some(Line) = self.Lock().get_mut(Device) {
             Line.Pending.remove(&Id);
@@ -585,6 +609,15 @@ impl Reaches for Devices {
             .get(&Folder.DeviceId)
             .is_some_and(|Line| !Line.Streams.is_empty());
         Reached.then_some(()).ok_or_else(|| Offline(Folder))
+    }
+    async fn Writable(&self, Folder: &Folder) -> Result<()> {
+        let Now = self.Store.Folder(&Folder.Id).await?;
+        let Reads = Now.as_ref().map_or(&Folder.Mode, |Now| &Now.Mode)
+            == &Some(ArmillaryProtocol::FolderMode::ReadOnly);
+        if Reads {
+            return Err(ArmillaryTools::Folders::ReadOnly(Folder));
+        }
+        Ok(())
     }
     async fn Prepare(
         &self,
@@ -695,8 +728,13 @@ fn Describe(Snapshot: &mut SessionSnapshot, Online: bool, Instructions: Option<&
     } else {
         " The device is offline now: its files and commands are not available until it returns. Answer from what you know, and say what you will do once it is back."
     };
+    let Mode = if Folder.Mode == Some(ArmillaryProtocol::FolderMode::ReadOnly) {
+        " The folder is mounted read-only: you can read, list and search its files, and cannot change them or run commands in it."
+    } else {
+        ""
+    };
     let Note = format!(
-        "## Workspace\n\nThis Session works in the folder `{}` on the operator's device `{}`, which runs {System}. Paths are relative to that folder.{State}",
+        "## Workspace\n\nThis Session works in the folder `{}` on the operator's device `{}`, which runs {System}. Paths are relative to that folder.{Mode}{State}",
         Folder.Path, Folder.Device
     );
     let Note = match Instructions {
@@ -719,8 +757,10 @@ fn DeviceAccess() -> PrincipalAccess {
         Ids: vec![],
     });
     PrincipalAccess {
+        Rate: None,
         Scopes: vec![Scope::DevicesConnect],
         Grants: ResourceGrants {
+            Phones: None,
             Models: Nothing.clone(),
             Recipes: Nothing.clone(),
             Workspaces: Nothing,
@@ -968,6 +1008,38 @@ impl WorkspaceService {
             Err(Absent())
         }
     }
+    pub async fn NameFolder(
+        &self,
+        Caller: &Caller,
+        Device: &str,
+        Id: &str,
+        Request: &ArmillaryProtocol::FolderName,
+    ) -> Result<Folder> {
+        self.Identity.ReachDevice(Caller, Device).await?;
+        let Name = Request
+            .Name
+            .as_deref()
+            .map(str::trim)
+            .filter(|Name| !Name.is_empty());
+        self.Store
+            .NameFolder(Device, Id, Name)
+            .await?
+            .ok_or_else(Absent)
+    }
+    /// Sets the Host's mode of a mounted folder.
+    pub async fn SetFolderMode(
+        &self,
+        Caller: &Caller,
+        Device: &str,
+        Id: &str,
+        Request: &ArmillaryProtocol::FolderModeChange,
+    ) -> Result<Folder> {
+        self.Identity.ReachDevice(Caller, Device).await?;
+        self.Store
+            .SetFolderMode(Device, Id, Request.Mode.clone())
+            .await?
+            .ok_or_else(Absent)
+    }
     pub async fn DeleteDevice(&self, Caller: &Caller, Id: &str) -> Result<()> {
         self.Identity.ReachDevice(Caller, Id).await?;
         self.Store.DeleteDevice(Id).await?;
@@ -982,7 +1054,15 @@ impl WorkspaceService {
     ) -> Result<Folder> {
         self.Identity.OwnDevice(Caller, Id).await?;
         self.Store
-            .OpenFolder(&FolderId(Id, &Request.Path), Id, &Request.Path)
+            .OpenFolder(
+                &FolderId(Id, &Request.Path),
+                Id,
+                &Request.Path,
+                Request
+                    .Mode
+                    .clone()
+                    .unwrap_or(ArmillaryProtocol::FolderMode::ReadWrite),
+            )
             .await
     }
     /// Opens the stream of calls for a device.
@@ -1058,10 +1138,14 @@ impl WorkspaceService {
             }
             None => self.Store.FolderContext(&Folder.Id).await?,
         };
-        let Context = Context.unwrap_or(FolderContext {
-            Instructions: None,
-            Skills: None,
-        });
+        let Context = match Context {
+            Some(Explicit) => Explicit,
+            // A folder may supply neither instructions nor skills.
+            None => FolderContext {
+                Instructions: None,
+                Skills: None,
+            },
+        };
         Describe(Snapshot, Online, Context.Instructions.as_deref());
         let Some(Skills) = Context.Skills.filter(|Skills| !Skills.is_empty()) else {
             return Ok(());

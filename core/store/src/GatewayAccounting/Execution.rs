@@ -52,7 +52,10 @@ pub(super) async fn Authorize(
         GatewayCallOwner::SpaceJob(Owner)=>sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM MemoryGenerations WHERE Id=? AND Authority=? AND SpaceId=? AND State='Running') OR EXISTS(SELECT 1 FROM MemoryQueries WHERE Id=? AND Authority=? AND SpaceId=? AND State='Running')").bind(&Owner.JobId).bind(&Owner.Authority).bind(&Owner.SpaceId).bind(&Owner.JobId).bind(&Owner.Authority).bind(&Owner.SpaceId).fetch_one(&mut **Transaction).await.map_err(Database)?,
         GatewayCallOwner::Job(Owner)=>sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs j JOIN Sessions s ON s.Id=j.SessionId WHERE j.Id=? AND s.Id=? AND j.Kind='Capability' AND j.State='Running' AND j.CancelRequested=0 AND s.State='Active')").bind(&Owner.JobId).bind(&Owner.SessionId).fetch_one(&mut **Transaction).await.map_err(Database)?,
         GatewayCallOwner::Client(Owner)=>sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ModelCalls WHERE Id=? AND PrincipalId=? AND Status='Running')").bind(&Owner.CallId).bind(&Owner.PrincipalId).fetch_one(&mut **Transaction).await.map_err(Database)?,
-        GatewayCallOwner::Host(_)=>true, // Internal Host port; public callers cannot supply this authority.
+        GatewayCallOwner::Host(Owner)=>match &Owner.SessionId {
+            Some(Session)=>sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Sessions WHERE Id=? AND State='Active')").bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?,
+            None=>true,
+        },
         // Only the settled calls of a deleted anonymous Session carry it.
         GatewayCallOwner::Anonymous(_)=>false,
     };
@@ -124,6 +127,7 @@ pub(super) async fn Workspace(
         GatewayCallOwner::Agent(Owner) => Some(&Owner.SessionId),
         GatewayCallOwner::Workflow(Owner) => Some(&Owner.SessionId),
         GatewayCallOwner::Job(Owner) => Some(&Owner.SessionId),
+        GatewayCallOwner::Host(Owner) => Owner.SessionId.as_ref(),
         _ => None,
     };
     if let Some(Session) = Session {

@@ -121,19 +121,25 @@ impl SearchArguments {
     }
     /// A search that names no path starts at the workspace root.
     fn Path(&self) -> &str {
-        self.Path.as_deref().unwrap_or(".")
+        self.Path.as_ref().map_or(".", String::as_str)
     }
     /// Grep reports matching lines unless the call selects another output mode.
     fn OutputMode(&self) -> &str {
-        self.OutputMode.as_deref().unwrap_or("Content")
+        self.OutputMode.as_ref().map_or("Content", String::as_str)
     }
     /// A call without a limit gets the default page of its tool.
     fn Limit(&self, IsGlob: bool) -> usize {
-        self.Limit.unwrap_or(if IsGlob {
-            DefaultGlobLimit
-        } else {
-            DefaultGrepLimit
-        })
+        match self.Limit {
+            Some(Explicit) => Explicit,
+            // File listing and content search have separate result limits.
+            None => {
+                if IsGlob {
+                    DefaultGlobLimit
+                } else {
+                    DefaultGrepLimit
+                }
+            }
+        }
     }
 }
 /// What a Glob call lists.
@@ -418,7 +424,12 @@ impl Search<'_> {
         }
         if self.Glob.as_ref().is_some_and(|Glob| {
             // `rsplit` always yields a last piece; the fallback is unreachable.
-            !Glob.is_match(Path) && !Glob.is_match(Path.rsplit('/').next().unwrap_or(Path))
+            !Glob.is_match(Path)
+                && !Glob.is_match(
+                    Path.rsplit('/')
+                        .next()
+                        .expect("split always yields at least one field"),
+                )
         }) {
             return Ok(());
         }

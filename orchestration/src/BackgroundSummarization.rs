@@ -4,19 +4,21 @@ impl Execution<'_> {
     pub(crate) async fn BackgroundSummary(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn CompactionJournal,
         Request: &CompactionRequest,
         Budget: u64,
         Automatic: bool,
     ) -> Result<ContextCompaction> {
-        if let Some(Program) = Journal.PendingSummaryProgram().await? {
+        if let Some(Programs) = Journal.SummaryPrograms()
+            && let Some(Program) = Programs.PendingSummaryProgram().await?
+        {
             if Program.Request != *Request || Program.Automatic != Automatic {
                 return Err(Fault::New(
                     "Compaction.Program",
                     "Summary recovery differs from its original request",
                 ));
             }
-            return self.ResumeSummaryProgram(Context, Journal, Program).await;
+            return self.ResumeSummaryProgram(Context, Programs, Program).await;
         }
         ArmillaryServerPorts::Compaction::ValidatePolicy(&Context.Snapshot)?;
         let Source = Journal.Messages().await?;
@@ -156,6 +158,12 @@ impl Execution<'_> {
                     .map(|Selection| Selection.Intent.Id.clone())
             }),
         };
+        let Journal = Journal.SummaryPrograms().ok_or_else(|| {
+            Fault::New(
+                "Compaction.Unsupported",
+                "Journal cannot preserve a summary program",
+            )
+        })?;
         let Program = Journal.BeginSummaryProgram(&Program).await?;
         self.ResumeSummaryProgram(Context, Journal, Program).await
     }
@@ -163,7 +171,7 @@ impl Execution<'_> {
     async fn FitSummaryChunk(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Program: &SummaryProgram,
         Prompt: &PromptSnapshot,
         Serialized: &str,
@@ -238,7 +246,7 @@ impl Execution<'_> {
     pub(crate) async fn ResumeSummaryProgram(
         &self,
         Current: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn SummaryProgramJournal,
         mut Program: SummaryProgram,
     ) -> Result<ContextCompaction> {
         let Original = Program.Original.clone();

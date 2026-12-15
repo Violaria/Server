@@ -1,0 +1,25 @@
+{
+  "Bind": "10.0.0.7:8650",
+  "ManagerId": "Prism",
+  "Credentials": {
+    "Authority": "/etc/armillary-sandbox-manager/ca.pem",
+    "Certificate": "/etc/armillary-sandbox-manager/manager.pem",
+    "PrivateKey": "/etc/armillary-sandbox-manager/manager.key",
+    "PeerSha256": "<SHA-256 of the Host client certificate, DER>"
+  },
+  "Journal": "/data/ArmillaryManager/journal.sqlite3",
+  "Inventory": [],
+  "Kvm": {
+    "Templates": "/data/ArmillaryManager/templates",
+    "Disks": "/data/ArmillaryManager/disks",
+    "DeviceSockets": "/data/ArmillaryManager/ports",
+    "Relay": true,
+    "ImageTool": "/usr/bin/qemu-img",
+    "Emulator": "/usr/bin/qemu-system-x86_64",
+    "Launcher": "/opt/Armillary/manager/bin/bwrap",
+    "MaxInstances": 1,
+    "MaxCpus": 8,
+    "MaxMemoryMiB": 16384,
+    "MaxDiskGiB": 128
+  }
+}

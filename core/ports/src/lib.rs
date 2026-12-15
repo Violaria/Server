@@ -25,8 +25,10 @@ pub mod BackgroundSummarization;
 pub mod ChunkedCompaction;
 pub mod Compaction;
 pub mod Configuration;
+pub use ArmillaryKernel::SkillFiles;
 pub mod DeferredTools;
 pub mod Dialogue;
+pub mod Layers;
 pub mod TaskMemoCommands;
 pub use BackgroundSummarization::{SummaryProgram, SummaryStep};
 pub mod Context;
@@ -47,8 +49,9 @@ pub mod MemoryRetrieval;
 pub mod SourceContext;
 pub use ArmillaryKernel::ToolDispatch::ValidateResult;
 pub use ArmillaryKernel::{
-    BuildCommandPreview as CommandPreview, BuildFilePreview as FilePreview, Fault,
-    HashBytes as Digest, Result, StableJson, ValidatePreview,
+    BuildCommandPreview as CommandPreview, BuildFilePreview as FilePreview,
+    BuildMailPreview as MailPreview, Fault, HashBytes as Digest, Result, StableJson,
+    ValidatePreview,
 };
 pub mod ModelControls;
 pub mod ModelResults;
@@ -160,7 +163,7 @@ impl Control {
         self.Stopping.store(true, Ordering::SeqCst);
         self.Cancel.cancel();
     }
-    pub async fn SafePoint(&self, Journal: &dyn Journal) -> Result<()> {
+    pub async fn SafePoint(&self, Journal: &dyn CheckpointJournal) -> Result<()> {
         loop {
             let Notified = self.Wake.notified();
             if self.Cancel.is_cancelled() {
@@ -200,6 +203,13 @@ pub struct ModelOutput {
 
 #[async_trait]
 pub trait EventSink: Send + Sync {
+    /// The ledger identity for this dispatch. Adapters may use it for remote idempotency.
+    fn AttemptId(&self) -> Option<&str> {
+        None
+    }
+    fn JournalsOperations(&self) -> bool {
+        false
+    }
     async fn RemoteInitial(
         &self,
         _Initial: &Gateway::Operations::RemoteInitialResponse,
@@ -257,7 +267,7 @@ pub trait LanguageModel: Send + Sync {
     async fn SelectOwned(
         &self,
         Request: Inference::ModelRequest<'_>,
-        _Journal: &dyn Journal,
+        _Journal: &dyn InferenceJournal,
         _Slot: &str,
     ) -> Result<SessionContext> {
         Ok(Request.Context.clone())
@@ -265,7 +275,7 @@ pub trait LanguageModel: Send + Sync {
     async fn MeasureOwned(
         &self,
         Request: Inference::ModelRequest<'_>,
-        _Journal: &dyn Journal,
+        _Journal: &dyn InferenceJournal,
     ) -> Result<ContextMeasurement> {
         self.MeasureContext(
             Request.Context,
@@ -278,7 +288,7 @@ pub trait LanguageModel: Send + Sync {
     async fn GenerateResultOwned(
         &self,
         Request: Inference::ModelRequest<'_>,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Reservation: &SamplingReservation,
         Kind: SamplingKind,
         Events: &dyn EventSink,
@@ -290,7 +300,7 @@ pub trait LanguageModel: Send + Sync {
     async fn GenerateOwned(
         &self,
         Request: Inference::ModelRequest<'_>,
-        _Journal: &dyn Journal,
+        _Journal: &dyn InferenceJournal,
         _Reservation: &SamplingReservation,
         _Kind: SamplingKind,
         Events: &dyn EventSink,
@@ -330,6 +340,16 @@ pub trait LanguageModel: Send + Sync {
 }
 #[async_trait]
 pub trait ToolHost: Send + Sync {
+    /// Host notices for the next main model request. Never append them to user history.
+    async fn TurnNotices(
+        &self,
+        _Context: &SessionContext,
+        _Turn: u64,
+        _Replay: bool,
+    ) -> Result<Vec<Message>> {
+        Ok(Vec::new())
+    }
+
     async fn LoadSourceMemory(
         &self,
         _Context: &SessionContext,
@@ -410,257 +430,8 @@ pub enum RunStart {
     End,
 }
 
-#[async_trait]
-pub trait Journal: EventSink {
-    /// Where the current Run begins in `Messages()`.
-    async fn RunStart(&self) -> Result<RunStart> {
-        Ok(RunStart::Conversation)
-    }
-    /// Read the separately reserved selector sample under this journal's authority.
-    async fn SelectorSampling(
-        &self,
-        _Parent: &SamplingReservation,
-    ) -> Result<ModelResults::Selectors::SelectorSampling> {
-        Err(Fault::New(
-            "Model.SelectorReservation",
-            "This journal reserves no selector samples",
-        ))
-    }
-    /// An already accepted candidate turn must reuse its original reservation.
-    async fn PendingSummaryProgram(&self) -> Result<Option<SummaryProgram>> {
-        Ok(None)
-    }
-    async fn BeginSummaryProgram(&self, _Program: &SummaryProgram) -> Result<SummaryProgram> {
-        Err(Fault::New(
-            "Compaction.Unsupported",
-            "Journal cannot preserve a summary program",
-        ))
-    }
-    async fn StageSummaryStep(
-        &self,
-        _Program: &SummaryProgram,
-        _Step: &SummaryStep,
-    ) -> Result<SummaryProgram> {
-        Err(Fault::New(
-            "Compaction.Unsupported",
-            "Journal cannot atomically stage summary sampling",
-        ))
-    }
-    async fn CommitSummaryStep(
-        &self,
-        _Program: &SummaryProgram,
-        _Output: &ModelOutput,
-    ) -> Result<SummaryProgram> {
-        Err(Fault::New(
-            "Compaction.Unsupported",
-            "Journal cannot atomically confirm summary progress",
-        ))
-    }
-    async fn PendingSampling(&self) -> Result<Option<SamplingReservation>> {
-        Ok(None)
-    }
-    async fn ToolCallIds(&self) -> Result<Vec<String>> {
-        Ok(vec![])
-    }
-    fn InferenceAuthority(&self) -> Result<Gateway::Ledger::DispatchAuthority> {
-        Err(Fault::New(
-            "Gateway.OwnerUnsupported",
-            "Journal has no inference authority",
-        ))
-    }
-    async fn InferenceReservation(
-        &self,
-        _Reservation: &SamplingReservation,
-    ) -> Result<Gateway::Ledger::ExecutionReservation> {
-        Err(Fault::New(
-            "Gateway.BudgetUnsupported",
-            "Journal has no inference reservation identity",
-        ))
-    }
-
-    async fn BudgetState(&self) -> Result<BudgetState> {
-        Err(Fault::New(
-            "Budget.Unsupported",
-            "Journal has no durable execution budget",
-        ))
-    }
-    async fn ReserveSampling(
-        &self,
-        _Kind: SamplingKind,
-        _Tokens: u64,
-    ) -> Result<SamplingReservation> {
-        Err(Fault::New(
-            "Budget.Unsupported",
-            "Journal cannot reserve sampling",
-        ))
-    }
-    async fn ReserveSelectedSampling(
-        &self,
-        Kind: SamplingKind,
-        Tokens: u64,
-        _Selection: Option<&str>,
-    ) -> Result<SamplingReservation> {
-        self.ReserveSampling(Kind, Tokens).await
-    }
-    /// Confirm cost and (for main inference) publish its message in one transaction.
-    async fn CommitSampling(
-        &self,
-        _Reservation: &SamplingReservation,
-        _Output: &ModelOutput,
-    ) -> Result<()> {
-        Err(Fault::New(
-            "Budget.Unsupported",
-            "Journal cannot confirm sampling",
-        ))
-    }
-    async fn SourceMemoryContext(&self) -> Result<Option<SourceMemoryContext>> {
-        Ok(None)
-    }
-    async fn FreezeSourceMemory(
-        &self,
-        _Context: &SourceMemoryContext,
-    ) -> Result<SourceMemoryContext> {
-        Err(Fault::New(
-            "Memory.ContextUnsupported",
-            "Journal cannot freeze source context",
-        ))
-    }
-    /// Consume this journal's own inputs only, after all tool results. The store
-    /// must atomically commit delivery receipts with the conversation projection.
-    async fn ConsumeInputs(&self, _Woke: bool) -> Result<()> {
-        Ok(())
-    }
-
-    /// A confirmed result must be reused before preparing or approving an effect again.
-    fn RequiresEffectReconciliation(&self, Effect: &SideEffect) -> bool {
-        *Effect == SideEffect::Reconcile
-    }
-    async fn SavedCall(&self, _Call: &ToolCall) -> Result<Option<ToolResult>> {
-        Ok(None)
-    }
-    async fn Messages(&self) -> Result<Vec<Message>>;
-    async fn AppendMessage(&self, Message: &Message) -> Result<()>;
-    /// Atomically publish the projection and complete this Run. No final transition follows.
-    async fn CommitCompaction(&self, _Checkpoint: &ContextCompaction) -> Result<()> {
-        Err(Fault::New(
-            "Compaction.Unsupported",
-            "Journal does not support compaction",
-        ))
-    }
-    async fn ReuseCompaction(&self, _Request: &CompactionReuse) -> Result<()> {
-        Err(Fault::New(
-            "Compaction.Unsupported",
-            "Journal does not support checkpoint reuse",
-        ))
-    }
-    async fn BeginAutomaticCompaction(
-        &self,
-        _Attempt: &AutomaticCompactionAttempt,
-    ) -> Result<bool> {
-        Err(Fault::New(
-            "Compaction.Unsupported",
-            "Journal does not support automatic compaction",
-        ))
-    }
-    async fn FailAutomaticCompaction(&self, _Id: &str, _Error: &Fault) -> Result<()> {
-        Err(Fault::New(
-            "Compaction.Unsupported",
-            "Journal does not support automatic compaction",
-        ))
-    }
-    async fn CommitAutomaticCompaction(
-        &self,
-        _Id: &str,
-        _Checkpoint: &ContextCompaction,
-    ) -> Result<()> {
-        Err(Fault::New(
-            "Compaction.Unsupported",
-            "Journal does not support automatic compaction",
-        ))
-    }
-    async fn Transition(&self, State: RunState, Error: Option<&Fault>) -> Result<()>;
-    /// Intent must be durable before returning None and dispatching the call.
-    /// `attributes` are those of the call's pinned definition: the journal
-    /// keeps what it needs of them with the call record, because a result can
-    /// also be committed later by reconciliation or by the tool's own ledger.
-    async fn BeginCall(
-        &self,
-        Call: &ToolCall,
-        Effect: &SideEffect,
-        Attributes: &ToolAttributes,
-    ) -> Result<Option<ToolResult>>;
-    async fn BeginPreparedCall(
-        &self,
-        Call: &ToolCall,
-        Effect: &SideEffect,
-        Preview: Option<&ToolPreview>,
-        Attributes: &ToolAttributes,
-    ) -> Result<Option<ToolResult>> {
-        if Preview.is_some() {
-            return Err(Fault::New(
-                "Tool.PreviewUnsupported",
-                "Journal does not support prepared calls",
-            ));
-        }
-        self.BeginCall(Call, Effect, Attributes).await
-    }
-    /// Save the completed effect before waiting for sibling calls.
-    async fn RecordCallResult(&self, Result: &ToolResult) -> Result<()>;
-    /// Persist a known rejection without claiming that the executor was dispatched.
-    async fn RecordRejection(
-        &self,
-        Call: &ToolCall,
-        Result: &ToolResult,
-        Attributes: &ToolAttributes,
-    ) -> Result<()>;
-    /// Append the already saved result to the model transcript in call order.
-    async fn FinishCall(&self, Result: &ToolResult) -> Result<()>;
-    /// Whether the Session plans, so that tools with an effect are refused.
-    async fn Planning(&self) -> Result<bool> {
-        Ok(false)
-    }
-    /// Whether automatic mode judges a request for `call` before it is raised.
-    async fn Judges(
-        &self,
-        _Call: &ToolCall,
-        _Preview: Option<&ToolPreview>,
-        _Hook: Option<&HookNotice>,
-    ) -> Result<bool> {
-        Ok(false)
-    }
-    /// The committed tool turn that reached a durable approval before shutdown.
-    async fn ParkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
-        Ok(None)
-    }
-    /// Waits for the decision on `call`.
-    async fn ApprovalForTurn(
-        &self,
-        Context: &SessionContext,
-        _Calls: &[ToolCall],
-        Call: &ToolCall,
-        Preview: Option<&ToolPreview>,
-        Attributes: &ToolAttributes,
-        Notes: ApprovalNotes<'_>,
-    ) -> Result<bool> {
-        self.Approval(
-            Call,
-            Preview,
-            Attributes,
-            Notes.Hook,
-            &Context.Control.Cancel,
-        )
-        .await
-    }
-    async fn Approval(
-        &self,
-        Call: &ToolCall,
-        Preview: Option<&ToolPreview>,
-        Attributes: &ToolAttributes,
-        Hook: Option<&HookNotice>,
-        Cancel: &CancellationToken,
-    ) -> Result<bool>;
-    async fn Checkpoint(&self, Label: &str) -> Result<()>;
-}
+mod Journals;
+pub use Journals::*;
 
 mod Agent;
 pub mod Skills;
@@ -694,7 +465,9 @@ pub fn RenderPrompt(
 }
 
 mod Capabilities;
-pub use ArmillaryKernel::{JobResource, JobResourceHold, ResourcePermit, ResourceScheduler};
+pub use ArmillaryKernel::{
+    GatewayAdmission, JobResource, JobResourceHold, RateCharge, ResourcePermit, ResourceScheduler,
+};
 pub use Capabilities::*;
 
 pub mod Calendar;
@@ -702,3 +475,20 @@ pub mod Credentials;
 pub mod SessionCron;
 pub mod TriggerPolicy;
 pub mod Workflow;
+
+/// A single use of a live mobile connection. Dropping the receiver cancels
+/// the request. Answers cannot cross connections.
+pub struct MobileCall {
+    pub Request: ArmillaryProtocol::Mobile::Request,
+    pub Reply: tokio::sync::oneshot::Sender<ArmillaryProtocol::Mobile::Answer>,
+}
+
+/// Only for advisory, in-memory state. Persistent mutations remain transactional.
+#[track_caller]
+pub fn RecoverLock<T>(Lock: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    let Site = std::panic::Location::caller();
+    Lock.lock().unwrap_or_else(|Poisoned| {
+        eprintln!("Recovering poisoned worker lock at {Site}");
+        Poisoned.into_inner()
+    })
+}

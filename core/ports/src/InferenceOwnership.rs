@@ -35,6 +35,8 @@ pub enum InferenceOwner<'a> {
 /// candidate model chosen for it, its control values and system text.
 #[derive(Clone)]
 pub struct CallContext {
+    pub Via: Vec<String>,
+    pub AllowedNativeTools: Option<Vec<NativeToolPermission>>,
     pub PrincipalId: String,
     pub CallId: String,
     pub Binding: ModelBinding,
@@ -168,7 +170,11 @@ impl InferenceContext<'_> {
                 .any(|Permission: &NativeToolPermission| {
                     Permission.Driver == *Driver && *Tool == Permission.Tool
                 }),
-            InferenceOwner::Call(_) => true,
+            InferenceOwner::Call(Call) => Call.AllowedNativeTools.as_ref().is_none_or(|Allowed| {
+                Allowed
+                    .iter()
+                    .any(|P| P.Driver == Driver && P.Tool == *Tool)
+            }),
         }
     }
     /// Whether this inference may read an artifact of `owner`: its own, or a

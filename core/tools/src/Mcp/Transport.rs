@@ -47,7 +47,9 @@ impl Drop for Http {
                 .timeout(Duration::from_secs(2));
             Handle.spawn(async move {
                 // Drop path: ending the server session is a courtesy with no caller left to hear its result.
-                let _ = Request.send().await;
+                if Request.send().await.is_err() {
+                    eprintln!("MCP connection close failed");
+                }
             });
         }
     }

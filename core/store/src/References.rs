@@ -136,3 +136,57 @@ impl Store {
         Ok(())
     }
 }
+
+impl Store {
+    /// An absent layer stays absent when reconstructing a frozen snapshot.
+    async fn SettingsLayer(
+        &self,
+        Level: &str,
+        Id: &str,
+        Frozen: Option<&SettingsSnapshot>,
+    ) -> Result<Option<SettingsLayer>> {
+        let Kind = format!("{Level}Settings");
+        let Revision = match Frozen {
+            Some(Snapshot) => {
+                let Source = Snapshot
+                    .Levels
+                    .iter()
+                    .find(|Entry| Entry.Level == Level && Entry.Id == Id)
+                    .ok_or_else(|| Fault::New("Snapshot.Mismatch", "Settings identity changed"))?;
+                if Source.Revision == 0 {
+                    return Ok(None);
+                }
+                if Recorded(&Kind, Id) != Some(Source.Revision) {
+                    return Err(Fault::New("Snapshot.Mismatch", "Settings revision changed"));
+                }
+                Source.Revision
+            }
+            None => match self.ResolvedRevision(&Kind, Id).await {
+                Ok(Revision) => Revision,
+                Err(Error) if Error.Code == "Config.Missing" => return Ok(None),
+                Err(Error) => return Err(Error),
+            },
+        };
+        let Body = self.StoredConfig(&Kind, Id, Revision).await?;
+        self.RecordReferences(&Kind, &Body).await?;
+        Ok(Some(serde_json::from_value(Body).map_err(Database)?))
+    }
+
+    pub async fn SettingsLayers(
+        &self,
+        Owner: &str,
+        Place: &str,
+        Session: &str,
+        Frozen: Option<&SettingsSnapshot>,
+    ) -> Result<ArmillaryServerPorts::Layers::Layers> {
+        Ok(ArmillaryServerPorts::Layers::Layers {
+            Global: self.SettingsLayer("Global", "Global", Frozen).await?,
+            User: self.SettingsLayer("User", Owner, Frozen).await?,
+            Workspace: self.SettingsLayer("Workspace", Place, Frozen).await?,
+            Project: Default::default(),
+            Session: Session.into(),
+            Owner: Owner.into(),
+            Place: Place.into(),
+        })
+    }
+}

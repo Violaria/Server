@@ -57,7 +57,10 @@ impl MemoryService {
                 MemoryQueryState::Failed | MemoryQueryState::Cancelled => {
                     return Err(Fault::New(
                         // A cancelled query stores no code of its own; its waiter reports the generic failure.
-                        Query.ErrorCode.as_deref().unwrap_or("Memory.QueryFailed"),
+                        Query
+                            .ErrorCode
+                            .as_ref()
+                            .map_or("Memory.QueryFailed", String::as_str),
                         "Source context query did not complete",
                     ));
                 }

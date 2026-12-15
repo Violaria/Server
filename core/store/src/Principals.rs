@@ -2,6 +2,7 @@
 //! its domain-separated verifier does.
 use super::*;
 use sqlx::Row;
+mod MobileDirectory;
 
 /// A key as authentication reads it.
 pub struct StoredKey {

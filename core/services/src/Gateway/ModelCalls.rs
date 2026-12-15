@@ -67,6 +67,7 @@ fn Contract(
         .min()
         .ok_or_else(Unavailable)?;
     Ok(ModelContract {
+        Terms: None,
         Model: Route.Id.clone(),
         Revision: Route.Revision,
         Aliases: Route.Aliases.clone(),
@@ -173,11 +174,13 @@ impl GatewayService {
     pub async fn Model(&self, Caller: &Caller, Model: &str) -> Result<ModelContract> {
         let Route = self.GrantedRoute(Caller, Model).await?;
         let Snapshot = self.Configuration.FreezeRoute(Route).await?;
-        Contract(
+        let mut Result = Contract(
             &Snapshot,
             self.CallInputs(&Snapshot)?,
             self.Configuration.RouteControls(&Snapshot),
-        )
+        )?;
+        Result.Terms = Some(self.Store.ModelTerms(&Snapshot, Now()).await?);
+        Ok(Result)
     }
 
     /// Client-callable models, by Route ID, after the cursor of a previous page.
@@ -239,6 +242,9 @@ impl GatewayService {
             .ModelCallByKey(Principal, Key, &Request, Model)
             .await?
         {
+            Caller.Require(Resource::Models, &Existing.Model.Route.Id, || {
+                Fault::New("Call.NotFound", "Model call does not exist")
+            })?;
             return Ok(Existing);
         }
         if Request
@@ -252,7 +258,10 @@ impl GatewayService {
             ));
         }
         let Lineage = match &Request.After {
-            Some(After) => self.Store.ModelCallLineage(Principal, After).await?,
+            Some(After) => {
+                self.ModelCall(Caller, After).await?;
+                self.Store.ModelCallLineage(Principal, After).await?
+            }
             None => Vec::new(),
         };
         let Route = self.GrantedRoute(Caller, Model).await?;
@@ -274,6 +283,15 @@ impl GatewayService {
             self.CallInputs(&Snapshot)?,
             self.Configuration.RouteControls(&Snapshot),
         )?;
+        if Request
+            .ExpectedRevision
+            .is_some_and(|Revision| Revision != Seen.Revision)
+        {
+            return Err(Fault::New(
+                "Call.ContractChanged",
+                "Probe the remote model again before calling this revision",
+            ));
+        }
         if Request.OutputSchema.is_some() && !Seen.Inputs.contains(&ModelCallInput::OutputSchema) {
             return Err(Fault::New(
                 "Call.InputUnsupported",
@@ -463,6 +481,13 @@ impl GatewayService {
     fn CallInputs(&self, Snapshot: &GatewayRouteSnapshot) -> Result<Vec<ModelCallInput>> {
         let mut Inputs = vec![ModelCallInput::Tools];
         let mut Schema = true;
+        for Target in Models(Snapshot).filter(|T| T.Model.Instance.Driver == "Armillary") {
+            let Contract: ModelContract =
+                serde_json::from_value(Target.Model.Binding.Parameters["Contract"].clone())
+                    .map_err(|_| Fault::New("Model.Contract", "Remote contract is invalid"))?;
+            Inputs.retain(|Input| Contract.Inputs.contains(Input));
+            Schema &= Contract.Inputs.contains(&ModelCallInput::OutputSchema);
+        }
         for Target in Models(Snapshot) {
             Schema &= self
                 .Driver
@@ -488,7 +513,11 @@ impl GatewayService {
     }
 
     pub async fn ModelCall(&self, Caller: &Caller, Id: &str) -> Result<ModelCall> {
-        self.Store.ModelCall(Caller.Owner(), Id).await
+        let Call = self.Store.ModelCall(Caller.Owner(), Id).await?;
+        Caller.Require(Resource::Models, &Call.Model.Route.Id, || {
+            Fault::New("Call.NotFound", "Model call does not exist")
+        })?;
+        Ok(Call)
     }
     pub async fn ModelCalls(
         &self,
@@ -496,7 +525,13 @@ impl GatewayService {
         After: Option<&str>,
         Limit: u64,
     ) -> Result<ModelCallPage> {
-        self.Store.ModelCalls(Caller.Owner(), After, Limit).await
+        let Models = match Caller.Access().map(|A| &A.Grants.Models) {
+            Some(ArmillaryProtocol::ResourceGrant::Ids(List)) => Some(List.Ids.as_slice()),
+            _ => None,
+        };
+        self.Store
+            .GrantedModelCalls(Caller.Owner(), After, Limit, Models)
+            .await
     }
     pub async fn ModelCallEvents(
         &self,
@@ -504,6 +539,7 @@ impl GatewayService {
         Id: &str,
         After: u64,
     ) -> Result<Vec<ModelCallEvent>> {
+        self.ModelCall(Caller, Id).await?;
         self.Store.ModelCallEvents(Caller.Owner(), Id, After).await
     }
     /// Live output deltas of a running call of the caller, or nothing when it
@@ -513,7 +549,7 @@ impl GatewayService {
         Caller: &Caller,
         Id: &str,
     ) -> Result<Option<tokio::sync::broadcast::Receiver<ModelCallEvent>>> {
-        self.Store.ModelCall(Caller.Owner(), Id).await?;
+        self.ModelCall(Caller, Id).await?;
         Ok(self
             .CallControls
             .lock()
@@ -532,7 +568,7 @@ impl GatewayService {
     /// interrupted and records the outcome its provider confirms.
     pub async fn CancelModelCall(&self, Caller: &Caller, Id: &str) -> Result<ModelCall> {
         let Principal = Caller.Owner();
-        let Call = self.Store.ModelCall(Principal, Id).await?;
+        let Call = self.ModelCall(Caller, Id).await?;
         match Call.Status {
             ModelCallStatus::Queued => {
                 self.Store
@@ -739,15 +775,11 @@ impl GatewayService {
             )
             .await?;
         let Reply = Outcome.Output.Message;
-        let Blocks: Vec<_> = Reply
-            .Blocks
-            .iter()
-            .filter(|Block| Block.Kind != "Artifact")
-            .cloned()
-            .collect();
+        let (Blocks, Media) = self.ExportCallMedia(&Call, &Reply).await?;
         Ok(ModelCallSettlement {
             Status: ModelCallStatus::Completed,
             Output: (!Blocks.is_empty()).then(|| ModelCallMessage {
+                Media,
                 Images: None,
                 Role: "Assistant".into(),
                 Blocks,
@@ -783,6 +815,8 @@ fn CallContext(
     Control: Arc<Control>,
 ) -> CallContext {
     CallContext {
+        Via: Request.Via.iter().flatten().cloned().collect(),
+        AllowedNativeTools: Request.AllowedNativeTools.clone(),
         PrincipalId: Principal.into(),
         CallId: CallId.into(),
         Binding: Model.Binding.clone(),

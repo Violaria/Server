@@ -2981,6 +2981,192 @@
     }
   },
   {
+    "Name": "AgentDefinition inherits a filtered set",
+    "Type": "AgentDefinition",
+    "Valid": true,
+    "Value": {
+      "Id": "researcher",
+      "Revision": 1,
+      "Prompt": {
+        "Mode": "None"
+      },
+      "Tools": [],
+      "Delegates": [],
+      "Budget": {
+        "MaxTurns": 8,
+        "MaxOutputTokens": 8192,
+        "TimeoutSeconds": 300,
+        "MaxTokensPerTurn": 2048
+      },
+      "ModelRoute": {
+        "Id": "model"
+      },
+      "InheritTools": {
+        "Exclude": [
+          "Write",
+          "web_search"
+        ]
+      }
+    }
+  },
+  {
+    "Name": "AgentDefinition inherits all",
+    "Type": "AgentDefinition",
+    "Valid": true,
+    "Value": {
+      "Id": "researcher",
+      "Revision": 1,
+      "Prompt": {
+        "Mode": "None"
+      },
+      "Tools": [],
+      "Delegates": [],
+      "Budget": {
+        "MaxTurns": 8,
+        "MaxOutputTokens": 8192,
+        "TimeoutSeconds": 300,
+        "MaxTokensPerTurn": 2048
+      },
+      "ModelRoute": {
+        "Id": "model"
+      },
+      "InheritTools": {}
+    }
+  },
+  {
+    "Name": "AgentDefinition cannot inherit and list",
+    "Type": "AgentDefinition",
+    "Valid": false,
+    "Value": {
+      "Id": "researcher",
+      "Revision": 1,
+      "Prompt": {
+        "Mode": "None"
+      },
+      "Tools": [
+        "Read"
+      ],
+      "Delegates": [],
+      "Budget": {
+        "MaxTurns": 8,
+        "MaxOutputTokens": 8192,
+        "TimeoutSeconds": 300,
+        "MaxTokensPerTurn": 2048
+      },
+      "ModelRoute": {
+        "Id": "model"
+      },
+      "InheritTools": {}
+    }
+  },
+  {
+    "Name": "AgentDefinition cannot inherit with native tools",
+    "Type": "AgentDefinition",
+    "Valid": false,
+    "Value": {
+      "Id": "researcher",
+      "Revision": 1,
+      "Prompt": {
+        "Mode": "None"
+      },
+      "Tools": [],
+      "Delegates": [],
+      "Budget": {
+        "MaxTurns": 8,
+        "MaxOutputTokens": 8192,
+        "TimeoutSeconds": 300,
+        "MaxTokensPerTurn": 2048
+      },
+      "ModelRoute": {
+        "Id": "model"
+      },
+      "InheritTools": {},
+      "NativeTools": []
+    }
+  },
+  {
+    "Name": "AgentDefinition cannot inherit with skill aliases",
+    "Type": "AgentDefinition",
+    "Valid": false,
+    "Value": {
+      "Id": "researcher",
+      "Revision": 1,
+      "Prompt": {
+        "Mode": "None"
+      },
+      "Tools": [],
+      "Delegates": [],
+      "Budget": {
+        "MaxTurns": 8,
+        "MaxOutputTokens": 8192,
+        "TimeoutSeconds": 300,
+        "MaxTokensPerTurn": 2048
+      },
+      "ModelRoute": {
+        "Id": "model"
+      },
+      "InheritTools": {},
+      "SkillAliases": []
+    }
+  },
+  {
+    "Name": "AgentDefinition rejects duplicate exclusions",
+    "Type": "AgentDefinition",
+    "Valid": false,
+    "Value": {
+      "Id": "researcher",
+      "Revision": 1,
+      "Prompt": {
+        "Mode": "None"
+      },
+      "Tools": [],
+      "Delegates": [],
+      "Budget": {
+        "MaxTurns": 8,
+        "MaxOutputTokens": 8192,
+        "TimeoutSeconds": 300,
+        "MaxTokensPerTurn": 2048
+      },
+      "ModelRoute": {
+        "Id": "model"
+      },
+      "InheritTools": {
+        "Exclude": [
+          "Read",
+          "Read"
+        ]
+      }
+    }
+  },
+  {
+    "Name": "AgentDefinition rejects blank names",
+    "Type": "AgentDefinition",
+    "Valid": false,
+    "Value": {
+      "Id": "researcher",
+      "Revision": 1,
+      "Prompt": {
+        "Mode": "None"
+      },
+      "Tools": [],
+      "Delegates": [],
+      "Budget": {
+        "MaxTurns": 8,
+        "MaxOutputTokens": 8192,
+        "TimeoutSeconds": 300,
+        "MaxTokensPerTurn": 2048
+      },
+      "ModelRoute": {
+        "Id": "model"
+      },
+      "InheritTools": {
+        "Exclude": [
+          " "
+        ]
+      }
+    }
+  },
+  {
     "Name": "agent bounded Session policy",
     "Type": "AgentPolicy",
     "Valid": true,
@@ -12354,5 +12540,54 @@
       "Generation": 0
     },
     "Valid": false
+  },
+  {
+    "Name": "Gateway rate all measures",
+    "Type": "GatewayRateLimit",
+    "Valid": true,
+    "Value": {
+      "RequestsPerMinute": 60,
+      "InputTokensPerMinute": 10000,
+      "OutputTokensPerMinute": 500,
+      "Concurrent": 4
+    }
+  },
+  {
+    "Name": "Gateway rate single measure",
+    "Type": "GatewayRateLimit",
+    "Valid": true,
+    "Value": {
+      "Concurrent": 1
+    }
+  },
+  {
+    "Name": "Gateway rate empty",
+    "Type": "GatewayRateLimit",
+    "Valid": false,
+    "Value": {}
+  },
+  {
+    "Name": "Gateway rate zero",
+    "Type": "GatewayRateLimit",
+    "Valid": false,
+    "Value": {
+      "RequestsPerMinute": 0
+    }
+  },
+  {
+    "Name": "Gateway rate fractional",
+    "Type": "GatewayRateLimit",
+    "Valid": false,
+    "Value": {
+      "OutputTokensPerMinute": 1.5
+    }
+  },
+  {
+    "Name": "Gateway rate unknown",
+    "Type": "GatewayRateLimit",
+    "Valid": false,
+    "Value": {
+      "Concurrency": 1
+    }
   }
 ]

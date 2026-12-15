@@ -62,7 +62,13 @@ pub fn CheckAnswered(
     let Allowance = ReservedTokens.min(Context.Snapshot.Binding.MaxOutputTokens);
     let Silent = Output.Message.Blocks.iter().all(|Block| {
         Block.Kind == "Reasoning"
-            || (Block.Kind == "Text" && Block.Text.as_deref().unwrap_or_default().trim().is_empty())
+            || (Block.Kind == "Text"
+                && Block
+                    .Text
+                    .as_ref()
+                    .map_or("", String::as_str)
+                    .trim()
+                    .is_empty())
     });
     if Silent && Output.OutputTokens >= Allowance {
         return Err(Fault::New(

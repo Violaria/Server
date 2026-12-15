@@ -138,7 +138,7 @@ impl Store {
                 .map(Activities::ApprovalRow)
                 .collect::<Result<Vec<_>>>()?,
         );
-        let Config: Value = Decode(Row.get("Snapshot"))?;
+        let mut Config: Value = Decode(Row.get("Snapshot"))?;
         let Jobs =
             sqlx::query("SELECT Id,SessionId,RunId,CallId,Kind,State,CreatedAt,UpdatedAt,OutputCursor,OutputTruncated,CancelRequested,Admission FROM Jobs WHERE SessionId=? ORDER BY Ordinal DESC LIMIT 100")
                 .bind(Key)
@@ -166,6 +166,11 @@ impl Store {
         let Automatic = AutomaticCompaction::Status(&mut Transaction, Key).await?;
         let Settings =
             crate::StoredSessionSettings::SettingsTransaction(&mut Transaction, Key).await?;
+        if let Some(Sources) = Config.get_mut("Settings").filter(|Field| !Field.is_null()) {
+            let mut Layers = serde_json::from_value(Sources.take()).map_err(Database)?;
+            ArmillaryServerPorts::Layers::RecordSession(&mut Layers, Key, &Settings);
+            *Sources = json!(Layers);
+        }
         let TaskMemo = crate::StoredTaskMemos::Latest(&mut Transaction, Key).await?;
         Transaction.commit().await.map_err(Database)?;
         let mut Value = json!({"Cursor":Session.Cursor,"Session":Session,"Runs":Runs,"Messages":Messages,"Approvals":Approvals,"ConfigSnapshot":Config,"Settings":Settings});

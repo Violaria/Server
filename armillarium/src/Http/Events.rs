@@ -57,14 +57,14 @@ fn ResumePoint(
         .transpose()?
         .map(|Value| Cursor(Value, Session))
         .transpose()?;
-    if QueryCursor.is_some() && HeaderCursor.is_some() && QueryCursor != HeaderCursor {
-        return Err(Fault::New(
+    match (HeaderCursor, QueryCursor) {
+        (Some(Header), Some(Parameter)) if Header != Parameter => Err(Fault::New(
             "Events.InvalidCursor",
             "Conflicting event cursors",
-        ));
+        )),
+        (Some(Position), _) | (_, Some(Position)) => Ok(Position),
+        (None, None) => Ok(StartCursor),
     }
-    // Both are optional in the Protocol; a stream that names neither starts at the beginning.
-    Ok(HeaderCursor.or(QueryCursor).unwrap_or(StartCursor))
 }
 /// The frame of one stored event and the position the stream resumes after
 /// once it is delivered. A sequence that is not a decimal number, or an event

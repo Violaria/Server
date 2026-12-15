@@ -8,7 +8,7 @@ use ArmillaryServerPorts::{
     EventSink,
     Gateway::{Dispatch::ModelDispatch, GatewayConfigurationStore, Ledger::*},
     Inference::ModelRequest,
-    Journal, LanguageModel, ModelOutcome, ModelOutput, SamplingKind, SamplingReservation,
+    InferenceJournal, LanguageModel, ModelOutcome, ModelOutput, SamplingKind, SamplingReservation,
 };
 use async_trait::async_trait;
 
@@ -165,22 +165,20 @@ impl GovernedModel {
             Target: Prepared.Target().clone(),
             InstancePolicy: Policy,
             SelectionOrdinal: Selected.map_or(0, |Selected| Selected.Ordinal),
-            Candidates: Selected
-                .map(|Selection| {
+            Candidates: // A call without a selection has exactly its fixed target as candidate.
+Selected.map_or_else(|| {
+                    vec![GatewayCandidateDecision {
+                        CandidateId: "fixed".into(),
+                        State: GatewayCandidateState::Selected,
+                        Reason: None,
+                    }]
+                }, |Selection| {
                     Selection
                         .Choice
                         .as_ref()
                         .expect("frozen choice")
                         .Candidates
                         .clone()
-                })
-                // A call without a selection has exactly its fixed target as candidate.
-                .unwrap_or_else(|| {
-                    vec![GatewayCandidateDecision {
-                        CandidateId: "fixed".into(),
-                        State: GatewayCandidateState::Selected,
-                        Reason: None,
-                    }]
                 }),
             DecidedAtUnixMs: Now,
         };
@@ -206,6 +204,7 @@ impl GovernedModel {
                         InputTokens: Operation.ContextLimit,
                         OutputTokens: Operation.OutputLimit,
                         Requests: Prepared.ProviderToolUses(),
+                        RequestedTier: Prepared.RequestedTier(),
                         ..Default::default()
                     }
                 }),
@@ -270,7 +269,7 @@ impl LanguageModel for GovernedModel {
     async fn SelectOwned(
         &self,
         Request: ModelRequest<'_>,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Slot: &str,
     ) -> Result<SessionContext> {
         self.Select(Request, Journal, Slot).await
@@ -291,7 +290,7 @@ impl LanguageModel for GovernedModel {
     async fn MeasureOwned(
         &self,
         Request: ModelRequest<'_>,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
     ) -> Result<ContextMeasurement> {
         let Authority = Journal.InferenceAuthority()?;
         let (Prepared, Policy) = self.Prepare(Request).await?;
@@ -300,7 +299,7 @@ impl LanguageModel for GovernedModel {
     async fn GenerateOwned(
         &self,
         Request: ModelRequest<'_>,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Reservation: &SamplingReservation,
         Kind: SamplingKind,
         Events: &dyn EventSink,
@@ -314,7 +313,7 @@ impl LanguageModel for GovernedModel {
     async fn GenerateResultOwned(
         &self,
         Request: ModelRequest<'_>,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Reservation: &SamplingReservation,
         Kind: SamplingKind,
         Events: &dyn EventSink,

@@ -1,5 +1,7 @@
 use ArmillaryProtocol::*;
-use ArmillaryServerPorts::{EventSink, Journal};
+use ArmillaryServerPorts::{
+    ApprovalJournal, EventSink, RunJournal, ToolJournal, TranscriptJournal,
+};
 use ArmillaryStore::Store;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};

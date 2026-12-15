@@ -54,20 +54,20 @@ async fn McpRoutesAuthenticateRedactAndProbeOnlyConfiguredServers() {
     ) -> axum::response::Response {
         assert_eq!(Headers["Authorization"], "Bearer PRIVATE_MCP_TOKEN");
         Calls.fetch_add(1, Ordering::SeqCst);
-        let Result = match Body["Method"].as_str().unwrap() {
+        let Result = match Body["method"].as_str().unwrap() {
             "initialize" => {
-                json!({"ProtocolVersion":"2025-11-25","Capabilities":{"Tools":{}},"ServerInfo":{"Name":"test","Version":"1"}})
+                json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"test","version":"1"}})
             }
             "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
-            "tools/list" => json!({"Tools":[{"Name":"remote","InputSchema":{"type":"object"}}]}),
+            "tools/list" => json!({"tools":[{"name":"remote","inputSchema":{"type":"object"}}]}),
             Method => panic!("Probe must not invoke {Method}"),
         };
-        Json(json!({"jsonrpc":"2.0","id":Body["Id"],"result":Result})).into_response()
+        Json(json!({"jsonrpc":"2.0","id":Body["id"],"result":Result})).into_response()
     }
     let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let Endpoint = format!("http://{}/mcp", Listener.local_addr().unwrap());
     let Router = Router::new()
-        .route("/Mcp", post(Peer))
+        .route("/mcp", post(Peer))
         .with_state(Calls.clone());
     let Peer = tokio::spawn(async move { axum::serve(Listener, Router).await.unwrap() });
     let Secret = Root.path().join("mcp-token");
@@ -81,7 +81,7 @@ async fn McpRoutesAuthenticateRedactAndProbeOnlyConfiguredServers() {
         .Workspaces
         .insert("work".into(), Root.path().to_owned());
     Config.Host.Secrets.insert("mcp-token".into(), Secret);
-    Config.Host.McpServers=serde_json::from_value(json!([{"Id":"configured","ProtocolVersion":"2025-11-25","Transport":{"Kind":"StreamableHttp","Endpoint":Endpoint,"headerSecrets":{"Authorization":"mcp-token"}},"Workspaces":["work"],"TimeoutSeconds":2,"MaxConnections":2,"Tools":[]}])).unwrap();
+    Config.Host.McpServers=serde_json::from_value(json!([{"Id":"configured","ProtocolVersion":"2025-11-25","Transport":{"Kind":"StreamableHttp","Endpoint":Endpoint,"HeaderSecrets":{"Authorization":"mcp-token"}},"Workspaces":["work"],"TimeoutSeconds":2,"MaxConnections":2,"Tools":[]}])).unwrap();
     let Service = Service::New(Config).await.unwrap();
     let Token = OwnerKey(&Service).await;
     let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -127,7 +127,7 @@ async fn McpRoutesAuthenticateRedactAndProbeOnlyConfiguredServers() {
     assert_eq!(Missing.status(), StatusCode::NOT_FOUND);
     assert_eq!(Calls.load(Ordering::SeqCst), 0);
     let Discovery: Value = Client
-        .post(format!("{Url}/Api/V3/Mcp/Configured/Probe"))
+        .post(format!("{Url}/Api/V3/Mcp/configured/Probe"))
         .bearer_auth(Token.trim())
         .header("Armillary-Protocol", "3.0")
         .send()

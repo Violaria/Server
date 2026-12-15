@@ -138,22 +138,14 @@ pub(crate) async fn Raised(
     let Judged = Judgment.filter(|_| Judgeable(&Mode, Request));
     Ok(Raised {
         Approved: Judged.is_some_and(|Judgment| Judgment.Allowed),
-        Decider: Judged.map(|Judgment| ApprovalDecider {
-            Kind: Auto.into(),
-            SetBy: Mode.SetBy.unwrap_or_default(),
-            SetAtUnixMs: Mode.SetAtUnixMs.unwrap_or_default(),
-            Actor: None,
-            Rule: None,
-            Reason: Some(Judgment.Reason.clone()),
-            Answers: None,
-        }),
+        Decider: Judged
+            .map(|Judgment| ModeDecider(&Mode, Auto, Some(Judgment.Reason.clone())))
+            .transpose()?,
     })
 }
 /// Whether automatic mode may decide `request`.
 fn Judgeable(Mode: &SessionApprovalMode, Request: &PermissionRules::Request<'_>) -> bool {
-    Mode.Mode == ApprovalMode::Auto
-        && Request.Hook.is_none()
-        && !ArmillaryServerPorts::Dialogue::Personal(&Request.Call.Name)
+    Mode.Mode == ApprovalMode::Auto && Request.Hook.is_none() && !Request.OperatorOnly()
 }
 /// Whether a request is judged before it is raised.
 pub(crate) async fn Judges(
@@ -176,25 +168,40 @@ pub(crate) async fn AutomaticDecider(
     Session: &str,
     Request: &PermissionRules::Request<'_>,
 ) -> Result<Option<ApprovalDecider>> {
-    if ArmillaryServerPorts::Dialogue::Personal(&Request.Call.Name) {
+    if Request.OperatorOnly() {
         return Ok(None);
     }
     let Mode = ApprovalModeTransaction(Transaction, Session).await?;
-    if let Some(Decider) = Decider(&Mode) {
+    if let Some(Decider) = Decider(&Mode)? {
         return Ok(Some(Decider));
     }
     let Rules = PermissionRules::RulesTransaction(Transaction, Session).await?;
     Ok(Request.Decider(&Rules))
 }
 
-fn Decider(Mode: &SessionApprovalMode) -> Option<ApprovalDecider> {
-    (Mode.Mode == ApprovalMode::ApproveAll).then(|| ApprovalDecider {
-        Kind: "ApprovalMode".into(),
-        SetBy: Mode.SetBy.clone().unwrap_or_default(),
-        SetAtUnixMs: Mode.SetAtUnixMs.unwrap_or_default(),
+fn Decider(Mode: &SessionApprovalMode) -> Result<Option<ApprovalDecider>> {
+    (Mode.Mode == ApprovalMode::ApproveAll)
+        .then(|| ModeDecider(Mode, "ApprovalMode", None))
+        .transpose()
+}
+
+fn ModeDecider(
+    Mode: &SessionApprovalMode,
+    Kind: &str,
+    Reason: Option<String>,
+) -> Result<ApprovalDecider> {
+    Ok(ApprovalDecider {
+        Kind: Kind.into(),
+        SetBy: Mode
+            .SetBy
+            .clone()
+            .ok_or_else(|| Database("Missing approval mode actor"))?,
+        SetAtUnixMs: Mode
+            .SetAtUnixMs
+            .ok_or_else(|| Database("Missing approval mode timestamp"))?,
         Actor: None,
         Rule: None,
-        Reason: None,
+        Reason,
         Answers: None,
     })
 }
@@ -250,16 +257,17 @@ impl Store {
             }
             _ => {}
         }
+        let Timestamp = NowMs()?;
         let Value = SessionApprovalMode {
             Mode: Parsed,
             SetBy: Some(SetBy.into()),
-            SetAtUnixMs: Some(NowMs()? as u64),
+            SetAtUnixMs: Some(Timestamp as u64),
         };
         sqlx::query("INSERT INTO SessionApprovalModes(SessionId,Mode,SetBy,SetAt) VALUES(?,?,?,?) ON CONFLICT(SessionId) DO UPDATE SET Mode=excluded.Mode,SetBy=excluded.SetBy,SetAt=excluded.SetAt")
             .bind(Session)
             .bind(Mode)
             .bind(SetBy)
-            .bind(Value.SetAtUnixMs.unwrap_or_default() as i64)
+            .bind(Timestamp)
             .execute(&mut **Transaction)
             .await
             .map_err(Database)?;
@@ -272,10 +280,9 @@ impl Store {
             json!(Value),
         )
         .await?;
-        if let Some(Decider) = Decider(&Value) {
+        if let Some(Decider) = Decider(&Value)? {
             ApprovePending(&mut Transaction, Session, &|Request| {
-                (!ArmillaryServerPorts::Dialogue::Personal(&Request.Call.Name))
-                    .then(|| Decider.clone())
+                (!Request.OperatorOnly()).then(|| Decider.clone())
             })
             .await?;
         }

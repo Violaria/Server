@@ -5,9 +5,11 @@ mod Freeze;
 mod Index;
 pub(crate) mod RecipeCatalog;
 mod Routes;
+mod Services;
 pub(crate) mod SessionConfiguration;
 mod Stage;
 
+#[derive(Clone)]
 pub(super) struct Sources {
     pub Driver: Arc<ModelDrivers>,
     pub Tools: Arc<Agents::AgentTools>,
@@ -94,7 +96,7 @@ impl ConfigurationService {
     }
     /// The tokens of the Recipe's summary prompt, counted on the high side as
     /// the UTF-8 estimate counts them: three bytes to a token.
-    async fn SummaryPromptTokens(&self, Recipe: &AgentRecipe) -> Result<u64> {
+    pub(crate) async fn SummaryPromptTokens(&self, Recipe: &AgentRecipe) -> Result<u64> {
         let Some(Reference) = Recipe
             .Prompts
             .get("Compact")
@@ -237,6 +239,13 @@ impl ConfigurationService {
                 let Resolved = self.Store.ResolveWebSearch(Decode(Body)?).await?;
                 self.Research.ValidateSearch(&Resolved)?;
             }
+            "WorkspaceSettings" => {
+                let Layer: SettingsLayer = Decode(Body)?;
+                if !self.Tools.Workspaces.contains_key(&Layer.Id) {
+                    return Err(Fault::New("Config.Invalid", "Unknown settings workspace")
+                        .Param("Workspace", Layer.Id));
+                }
+            }
             "Recipes" => self.ValidateRecipeBody(Body).await?,
             "RecipeFamilies" => {
                 for Recipe in ArmillaryStore::FamilyRecipes(Body)?.values() {
@@ -285,6 +294,7 @@ impl ConfigurationService {
                     return Err(Fault::New("Driver.Missing", "Driver is not registered")
                         .Param("Driver", Instance.Driver.as_str()));
                 }
+                self.CheckServiceRevision(&Instance).await?;
                 // The driver and each implementation it serves a capability
                 // through check the instance with the parameters they read.
                 let Own =
@@ -314,7 +324,9 @@ impl ConfigurationService {
                     if Body["Instance"]["Id"] == Instance.Id.as_str() {
                         self.Serves(
                             &Instance.Driver,
-                            Body["Capability"]["Id"].as_str().unwrap_or_default(),
+                            Body["Capability"]["Id"].as_str().ok_or_else(|| {
+                                Fault::New("Config.Invalid", "Missing capability ID")
+                            })?,
                         )?;
                     }
                 }
@@ -540,6 +552,36 @@ impl ConfigurationService {
         };
         let Timestamp = chrono::Utc::now().timestamp_millis().max(0) as u64;
         let Health = self.Store.GatewayHealth(&Reference, Timestamp).await?;
+        if Instance.Driver == "Armillary" {
+            let Imported = Health
+                .State
+                .ProbedModels
+                .as_ref()
+                .filter(|P| P.InstanceRevision == Instance.Revision)
+                .and_then(|P| {
+                    P.Details
+                        .as_ref()?
+                        .get(&Binding.ProviderModel)?
+                        .Contract
+                        .as_ref()
+                })
+                .ok_or_else(|| {
+                    Fault::New(
+                        "Model.Contract",
+                        "Probe the remote Host before connecting a model",
+                    )
+                })?;
+            // Browser JSON serializes an integral control bound (1.0) as 1.
+            // Compare typed bounds and keep every grant, term and revision exact.
+            let Submitted: ArmillaryProtocol::ModelContract =
+                Decode(&Binding.Parameters["Contract"])?;
+            if Imported != &Submitted {
+                return Err(Fault::New(
+                    "Model.Contract",
+                    "Binding must match the latest remote contract",
+                ));
+            }
+        }
         let Some(Reported) = Health
             .State
             .ProbedModels
@@ -613,6 +655,58 @@ impl ConfigurationService {
         self.FollowConfig(Kind).await?;
         Ok(Deleted)
     }
+    async fn CheckPhoneGrants(&self, Caller: &Caller, Recipe: &Value) -> Result<()> {
+        let Some(Grants) = Recipe.get("Phones") else {
+            return Ok(());
+        };
+        let Grants: Vec<ArmillaryProtocol::PhoneResourceGrant> =
+            serde_json::from_value(Grants.clone())
+                .map_err(|_| Fault::New("Config.Invalid", "Invalid phone grants"))?;
+        if Grants.is_empty() {
+            return Ok(());
+        }
+        Caller.RequireScope(&Scope::PhonesRead)?;
+        Caller.RequireScope(&Scope::PhonesUse)?;
+        let Rows = self.Store.PhoneResources(Caller.Owner()).await?;
+        let mut Seen = std::collections::BTreeSet::new();
+        for G in Grants {
+            let Denied = || {
+                Fault::New(
+                    "Phone.Denied",
+                    "Phone grant requires a confirmed binding and supported actions",
+                )
+            };
+            Caller.Require(
+                ArmillaryServerPorts::Principals::Resource::Phones,
+                &G.PhoneId,
+                Denied,
+            )?;
+            let R = Rows
+                .iter()
+                .find(|R| {
+                    R.Phone.PhoneId == G.PhoneId
+                        && R.BindingRevision == G.BindingRevision
+                        && R.Binding == "Active"
+                })
+                .ok_or_else(Denied)?;
+            let mut Packages = std::collections::BTreeSet::new();
+            if !Seen.insert(G.PhoneId)
+                || G.Applications.iter().any(|A| {
+                    !Packages.insert(&A.Package)
+                        || !R.Phone.Applications.iter().any(|Allowed| {
+                            Allowed.Package == A.Package
+                                && A.Actions
+                                    .iter()
+                                    .all(|Action| Allowed.Actions.contains(Action))
+                        })
+                })
+            {
+                return Err(Denied());
+            }
+        }
+        Ok(())
+    }
+
     pub async fn PublishConfig(
         &self,
         Caller: &Caller,
@@ -630,6 +724,14 @@ impl ConfigurationService {
             &Body,
         )
         .map_err(|Error| Fault::New("Config.Invalid", Error))?;
+        if Kind == "Recipes" {
+            self.CheckPhoneGrants(Caller, &Body).await?;
+        }
+        if Kind == "RecipeFamilies" {
+            for Recipe in ArmillaryStore::FamilyRecipes(&Body)?.values() {
+                self.CheckPhoneGrants(Caller, Recipe).await?;
+            }
+        }
         self.Store.CheckReferences(Kind, &Body).await?;
         self.ValidateConfiguration(Kind, &Body).await?;
         let Published = self.Store.PublishConfig(Kind, Expected, Body).await?;

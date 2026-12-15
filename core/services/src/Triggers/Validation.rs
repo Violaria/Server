@@ -79,6 +79,8 @@ pub(super) fn Definition(
                 .Compiled(&Schema)
                 .map_err(|Error| Fault::New("Trigger.Schema", Error))?;
         }
+        // The mailbox is resolved through the trigger's Recipe when it is watched.
+        TriggerSchedule::Mail(_) => {}
     }
     Ok(())
 }
@@ -123,9 +125,12 @@ pub(super) fn Payload(
 }
 pub(super) fn RunRequest(Definition: &TriggerDefinition, Payload: &Value) -> Result<RunRequest> {
     let Event = matches!(Definition.Schedule, TriggerSchedule::Event(_));
+    let Mail = matches!(Definition.Schedule, TriggerSchedule::Mail(_));
     let (Input, Workflow) = match &Definition.Action {
         TriggerAction::Prompt(Action) => (
-            if Event && Action.EventPayload {
+            if Mail {
+                super::Mail::Prompt(&Action.Input, Payload)
+            } else if Event && Action.EventPayload {
                 format!("{}\n\n{}", Action.Input, Payload)
             } else {
                 Action.Input.clone()
@@ -137,7 +142,7 @@ pub(super) fn RunRequest(Definition: &TriggerDefinition, Payload: &Value) -> Res
                 ConfirmationDigest: None,
                 Candidate: None,
                 Workflow: Action.Workflow.clone(),
-                Input: if Event && Action.EventPayload {
+                Input: if Mail || Event && Action.EventPayload {
                     Payload.clone()
                 } else {
                     Action.Input.clone()

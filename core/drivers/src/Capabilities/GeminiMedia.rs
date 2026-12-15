@@ -151,7 +151,6 @@ pub(super) fn UsageBytes(Usage: &Value) -> Result<()> {
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn Publish(
     Artifacts: &dyn SessionMediaPort,
     Provider: &str,
@@ -159,17 +158,16 @@ pub(super) async fn Publish(
     Binding: &ResolvedCapability,
     CallId: &str,
     Bytes: &[u8],
-    ContentType: &str,
-    Properties: Value,
+    Media: crate::Media::Media,
 ) -> Result<ArtifactRef> {
     Artifacts
         .PublishMedia(
             &Context.SessionId,
             Bytes,
-            ContentType,
+            Media.ContentType,
             json!({"Kind":"MediaResult","Provider":Provider,"RunId":Context.RunId,"CallId":CallId,
                "Binding":Binding.Binding.Id,"Revision":Binding.Binding.Revision,
-               "OutputIndex":0,"Format":Properties}),
+               "OutputIndex":0,"Format":Media.Properties}),
         )
         .await
 }
@@ -335,7 +333,10 @@ impl GeminiSpeech {
         if Media.ContentType != "audio/wav" {
             return Err(InvalidOutput("Provider did not return PCM audio"));
         }
-        let Duration = Media.Properties["DurationMs"].as_u64().unwrap_or(0) as f64 / 1000.0;
+        let Duration = Media.Properties["DurationMs"]
+            .as_u64()
+            .ok_or_else(|| InvalidOutput("Missing audio duration"))? as f64
+            / 1000.0;
         let Artifact = Publish(
             self.Artifacts.as_ref(),
             Self::Id,
@@ -343,8 +344,7 @@ impl GeminiSpeech {
             Binding,
             CallId,
             &Wave,
-            "audio/wav",
-            Media.Properties,
+            Media,
         )
         .await?;
         Ok(CapabilityOutput {
@@ -371,7 +371,7 @@ pub fn GeminiAudio(Response: &Value) -> Result<Vec<u8>> {
     let Some(Part) = Part else {
         return Err(Refused(
             "speech",
-            Candidate["finishReason"].as_str().unwrap_or("NO_AUDIO"),
+            crate::TextOr(&Candidate["finishReason"], "NO_AUDIO"),
         ));
     };
     let Bytes = Decode(&Part["inlineData"]["data"])?;
@@ -380,19 +380,20 @@ pub fn GeminiAudio(Response: &Value) -> Result<Vec<u8>> {
             "Generated audio exceeds the media size limit",
         ));
     }
-    let Mime = Part["inlineData"]["mimeType"]
-        .as_str()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let Mime = crate::OptionalText(&Part["inlineData"]["mimeType"]).to_ascii_lowercase();
     if let Some((Pcm, Rate, Channels, Bits)) = crate::Media::WavePcm(&Bytes) {
         return Ok(crate::Media::Wave(Pcm, Rate, Channels, Bits));
     }
     if Mime.starts_with("audio/l16") || Mime.starts_with("audio/pcm") || Mime.is_empty() {
-        let Rate = Mime
+        let Rate = match Mime
             .split(';')
             .filter_map(|Item| Item.trim().strip_prefix("rate="))
             .find_map(|Rate| Rate.parse::<u32>().ok())
-            .unwrap_or(24_000);
+        {
+            Some(Explicit) => Explicit,
+            // PCM without a rate uses the provider sample rate.
+            None => 24_000,
+        };
         let Pcm = &Bytes[..Bytes.len() / 2 * 2];
         return Ok(crate::Media::Wave(Pcm, Rate, 1, 16));
     }
@@ -401,6 +402,9 @@ pub fn GeminiAudio(Response: &Value) -> Result<Vec<u8>> {
 
 #[async_trait::async_trait]
 impl CapabilityDriver for GeminiSpeech {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::SpecializedInference
+    }
     fn Manifest(&self) -> DriverManifest {
         DriverManifest {
             PromptCacheSeconds: None,
@@ -655,9 +659,8 @@ pub fn InteractionVideo(Interaction: &Value) -> Result<Vec<u8>> {
 fn InteractionFailure(Interaction: &Value) -> Fault {
     let Errors = Interaction["errors"]
         .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let Text = serde_json::to_string(&Errors).unwrap_or_default();
+        .map_or_else(Default::default, Clone::clone);
+    let Text = serde_json::to_string(&Errors).expect("JSON values serialize");
     if Text.contains("RESOURCE_EXHAUSTED") {
         return Fault::New(
             "Capability.Unavailable",
@@ -674,7 +677,7 @@ fn InteractionFailure(Interaction: &Value) -> Fault {
     Fault::New("Capability.Output", "The video interaction failed")
         .Param(
             "Status",
-            Interaction["status"].as_str().unwrap_or("").to_owned(),
+            crate::OptionalText(&Interaction["status"]).to_owned(),
         )
         .Param("Detail", Detail.chars().take(300).collect::<String>())
 }
@@ -770,7 +773,9 @@ impl RemoteCapabilityDriver for GeminiVideo {
             && let Ok(Secret) = self.Transport.Secret(&Binding.Instance).await
             && let Ok(Request) = Keyed(self.Transport.ClientFor(&At).delete(&At), &Secret)
         {
-            let _ = Request.send().await;
+            if Request.send().await.is_err() {
+                eprintln!("Media cancellation failed");
+            }
         }
     }
     async fn Retrieve(
@@ -827,8 +832,7 @@ impl RemoteCapabilityDriver for GeminiVideo {
             Binding,
             CallId,
             &Bytes,
-            Media.ContentType,
-            Media.Properties,
+            Media,
         )
         .await?;
         Ok(CapabilityOutput {
@@ -842,6 +846,9 @@ impl RemoteCapabilityDriver for GeminiVideo {
 
 #[async_trait::async_trait]
 impl CapabilityDriver for GeminiVideo {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::SpecializedInference
+    }
     fn Manifest(&self) -> DriverManifest {
         DriverManifest {
             PromptCacheSeconds: None,

@@ -44,9 +44,17 @@ impl Limits {
             ));
         }
         Ok(Self {
-            Total: Total,
-            PerSession: RunningPerSession.unwrap_or(Total),
-            PerPrincipal: RunningPerPrincipal.unwrap_or(Total),
+            Total,
+            PerSession: match RunningPerSession {
+                Some(Explicit) => Explicit,
+                // An unspecified sublimit shares the global cap.
+                None => Total,
+            },
+            PerPrincipal: match RunningPerPrincipal {
+                Some(Explicit) => Explicit,
+                // An unspecified sublimit shares the global cap.
+                None => Total,
+            },
         })
     }
 }

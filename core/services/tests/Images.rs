@@ -3,7 +3,7 @@ mod ModelRoutes;
 use ArmillaryProtocol::*;
 use ArmillaryServerCore::{Host, HostConfig};
 use ArmillaryServerPorts::Gateway::{GatewayConfigurationStore, Ledger::GatewayLedger};
-use ArmillaryServerPorts::{Control, Id, Journal, Result, SessionContext};
+use ArmillaryServerPorts::{Control, Id, Result, RunJournal, SessionContext};
 use axum::{
     Json, Router,
     body::Bytes,

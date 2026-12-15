@@ -3,7 +3,7 @@ use crate::StableJson;
 use serde_json::Value;
 use std::{
     collections::{HashMap, VecDeque},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex},
 };
 
 /// Session snapshots pin a bounded set of tool, node and workflow schemas; the
@@ -53,7 +53,7 @@ impl SchemaCache {
     }
     fn Lock(&self) -> std::sync::MutexGuard<'_, Compiled> {
         // The map is consistent between statements; a panicking holder leaves it usable.
-        self.Compiled.lock().unwrap_or_else(PoisonError::into_inner)
+        crate::RecoverLock(&self.Compiled)
     }
 }
 

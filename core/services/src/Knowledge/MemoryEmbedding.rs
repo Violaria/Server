@@ -40,6 +40,7 @@ impl MemoryService {
     ) -> Result<Vec<Vec<f32>>> {
         let Authority = DispatchAuthority {
             Owner: GatewayCallOwner::Host(GatewayHostOwner {
+                SessionId: None,
                 Kind: "Host".into(),
                 OperationId: ArmillaryServerPorts::Digest(WorkId.as_bytes()),
             }),

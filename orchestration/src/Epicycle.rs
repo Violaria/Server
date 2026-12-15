@@ -105,24 +105,18 @@ impl Execution<'_> {
                     "Agent node exhausted its persisted output budget",
                 ));
             }
-            let Reserved = PendingModel
-                .as_ref()
-                .map(|Pending| Pending.Tokens)
-                // A turn resumed from a pending model call keeps its reservation; a new turn reserves what the budget allows.
-                .unwrap_or_else(|| Remaining.min(MaxTokensPerTurn));
+            let Reserved = // A turn resumed from a pending model call keeps its reservation; a new turn reserves what the budget allows.
+PendingModel
+                .as_ref().map_or_else(|| Remaining.min(MaxTokensPerTurn), |Pending| Pending.Tokens);
             if SourceContext::Enabled(&ScopedContext.Snapshot)
                 && ScopedContext.Snapshot.SourceMemoryContext.is_none()
             {
-                let Deadline = match Journal.BudgetState().await {
-                    Ok(Budget) => Budget.Deadline()?,
-                    Err(Error) if Error.Code == "Budget.Unsupported" => {
-                        tokio::time::Instant::now()
-                            + std::time::Duration::from_secs(
-                                ScopedContext.Snapshot.Recipe.Budget.TimeoutSeconds,
-                            )
-                    }
-                    Err(Error) => return Err(Error),
-                };
+                let Deadline = Journal.Deadline().await?.unwrap_or_else(|| {
+                    tokio::time::Instant::now()
+                        + std::time::Duration::from_secs(
+                            ScopedContext.Snapshot.Recipe.Budget.TimeoutSeconds,
+                        )
+                });
                 self.PrepareSourceMemory(&mut ScopedContext, Journal, Deadline)
                     .await?;
             }
@@ -143,22 +137,13 @@ impl Execution<'_> {
                 )
                 .await?;
             if PendingModel.is_none()
-                && Journal.Compacts()
+                && let Some(Compaction) = Journal.AutomaticCompaction()
                 && Selected.Snapshot.Recipe.Compaction.is_some()
             {
-                let Deadline = match Journal.BudgetState().await {
-                    Ok(Budget) => Budget.Deadline()?,
-                    Err(Error) if Error.Code == "Budget.Unsupported" => {
-                        tokio::time::Instant::now()
-                            + std::time::Duration::from_secs(
-                                Selected.Snapshot.Recipe.Budget.TimeoutSeconds,
-                            )
-                    }
-                    Err(Error) => return Err(Error),
-                };
+                let Deadline = Compaction.BudgetState().await?.Deadline()?;
                 let Before = ArmillaryServerPorts::Compaction::SourceDigest(&State.Messages);
                 let mut Remaining = Remaining;
-                self.MaybeCompact(&Selected, Journal, &mut Remaining, Deadline)
+                self.MaybeCompact(&Selected, Compaction, &mut Remaining, Deadline)
                     .await?;
                 // A committed checkpoint changes the transcript the next request reads.
                 if ArmillaryServerPorts::Compaction::SourceDigest(&Journal.Messages().await?)
@@ -212,11 +197,10 @@ impl Execution<'_> {
                 SamplingKind::Main,
                 Journal,
             );
-            let Output = match Journal.BudgetState().await {
-                Ok(Budget) => self.Within(Context, Budget.Deadline()?, Generation).await?,
+            let Output = match Journal.Deadline().await? {
+                Some(Deadline) => self.Within(Context, Deadline, Generation).await?,
                 // Workflow Agent lifetime remains owned by its existing Job deadline.
-                Err(Error) if Error.Code == "Budget.Unsupported" => Generation.await?,
-                Err(Error) => return Err(Error),
+                None => Generation.await?,
             };
             // Calls summarized by a compaction keep their IDs reserved and count toward the limit.
             Seen.extend(Journal.ToolCallIds().await?);

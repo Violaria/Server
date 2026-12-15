@@ -1,0 +1,146 @@
+{
+  "Provider": "DeepSeek",
+  "Revision": 1,
+  "Currencies": [
+    "USD",
+    "CNY"
+  ],
+  "Calendars": {
+    "CnHolidays": {
+      "Dates": [
+        "2026-01-01",
+        "2026-01-02",
+        "2026-01-03",
+        "2026-02-15",
+        "2026-02-16",
+        "2026-02-17",
+        "2026-02-18",
+        "2026-02-19",
+        "2026-02-20",
+        "2026-02-21",
+        "2026-02-22",
+        "2026-02-23",
+        "2026-04-04",
+        "2026-04-05",
+        "2026-04-06",
+        "2026-05-01",
+        "2026-05-02",
+        "2026-05-03",
+        "2026-05-04",
+        "2026-05-05",
+        "2026-06-19",
+        "2026-06-20",
+        "2026-06-21",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-09-27",
+        "2026-10-01",
+        "2026-10-02",
+        "2026-10-03",
+        "2026-10-04",
+        "2026-10-05",
+        "2026-10-06",
+        "2026-10-07",
+        "2027-01-01",
+        "2027-01-02",
+        "2027-01-03",
+        "2027-02-05",
+        "2027-02-06",
+        "2027-02-07",
+        "2027-02-08",
+        "2027-02-09",
+        "2027-02-10",
+        "2027-02-11",
+        "2027-02-12",
+        "2027-02-13",
+        "2027-04-03",
+        "2027-04-04",
+        "2027-04-05",
+        "2027-05-01",
+        "2027-05-02",
+        "2027-05-03",
+        "2027-05-04",
+        "2027-05-05",
+        "2027-06-09",
+        "2027-09-15",
+        "2027-10-01",
+        "2027-10-02",
+        "2027-10-03",
+        "2027-10-04",
+        "2027-10-05",
+        "2027-10-06",
+        "2027-10-07"
+      ],
+      "Sources": [
+        "https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html",
+        "https://www.gov.cn/zhengce/content/202611/content_7085101.htm"
+      ]
+    }
+  },
+  "Schedules": {
+    "Peak": {
+      "TimeZone": "Asia/Shanghai",
+      "Weekdays": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "Windows": [
+        {
+          "Start": "09:00",
+          "End": "12:00"
+        },
+        {
+          "Start": "14:00",
+          "End": "18:00"
+        }
+      ],
+      "Except": "CnHolidays"
+    }
+  },
+  "Models": [
+    {
+      "Model": "deepseek-flash",
+      "Aliases": [
+        "deepseek-v4-flash",
+        "deepseek-v4-flash-vision-exp"
+      ],
+      "Patterns": [],
+      "Sources": [
+        "https://api-docs.deepseek.com/quick_start/pricing",
+        "https://api-docs.deepseek.com/zh-cn/quick_start/pricing"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.3", "CNY": "2"}, "When": {"ServiceTier": "standard", "Batch": false, "Schedule": "Peak"}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.15", "CNY": "1"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.2", "CNY": "8"}, "When": {"ServiceTier": "standard", "Batch": false, "Schedule": "Peak"}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.6", "CNY": "4"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.006", "CNY": "0.04"}, "When": {"ServiceTier": "standard", "Batch": false, "Schedule": "Peak"}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.003", "CNY": "0.02"}, "When": {"ServiceTier": "standard", "Batch": false}}
+      ]
+    },
+    {
+      "Model": "deepseek-v4-pro",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://api-docs.deepseek.com/quick_start/pricing",
+        "https://api-docs.deepseek.com/zh-cn/quick_start/pricing"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.32", "CNY": "9"}, "When": {"ServiceTier": "standard", "Batch": false, "Schedule": "Peak"}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.66", "CNY": "4.5"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "3.96", "CNY": "27"}, "When": {"ServiceTier": "standard", "Batch": false, "Schedule": "Peak"}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.98", "CNY": "13.5"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.044", "CNY": "0.3"}, "When": {"ServiceTier": "standard", "Batch": false, "Schedule": "Peak"}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.022", "CNY": "0.15"}, "When": {"ServiceTier": "standard", "Batch": false}}
+      ]
+    }
+  ]
+}

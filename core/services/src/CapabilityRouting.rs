@@ -7,6 +7,7 @@ use ArmillaryServerPorts::{
 use async_trait::async_trait;
 mod Gateway;
 mod Governed;
+pub(crate) mod PhoneVision;
 pub(crate) use Governed::CapabilityInvocation;
 
 /// Register native capability drivers and keep the typed renderer for the Job executor.
@@ -16,6 +17,10 @@ pub(crate) fn Assemble(
     Additional: Vec<Arc<dyn CapabilityDriver>>,
 ) -> Result<(Arc<Capabilities>, Arc<ArmillaryDrivers::ComfyUi::ComfyUi>)> {
     let mut Drivers = ArmillaryDrivers::Capabilities::BuiltIn(&Driver.Transport);
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::TritonDriver {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
+    }));
     Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::MiniCpmOcr {
         Transport: Driver.Transport.clone(),
         Artifacts: Arc::new(Store.clone()),
@@ -79,12 +84,15 @@ pub(crate) fn Assemble(
     let Comfy = Arc::new(ArmillaryDrivers::ComfyUi::ComfyUi(Driver.Transport.clone()));
     Drivers.push(Comfy.clone());
     Drivers.extend(Additional);
-    let Capabilities = Capabilities::New(
+    let mut Capabilities = Capabilities::New(
         Drivers,
         Arc::new(Store.clone()),
         Driver.Transport.Scheduler.clone(),
         Store.clone(),
     )?;
+    // A scoped media reader must use the same transport and credential resolver
+    // as the registered vision driver. Custom registries do not opt in.
+    Arc::make_mut(&mut Capabilities).VisionTransport = Some(Driver.Transport.clone());
     if Capabilities
         .Manifests()
         .iter()
@@ -106,6 +114,7 @@ pub(crate) use ArmillaryServerPorts::SourceContext::Retrieval;
 pub struct Capabilities {
     pub(crate) Store: Store,
     Drivers: BTreeMap<String, Arc<dyn CapabilityDriver>>,
+    VisionTransport: Option<Arc<HttpTransport>>,
     Artifacts: Arc<dyn ArtifactPublisher>,
     pub Scheduler: Arc<ResourceScheduler>,
     /// The Host's compiled schemas; every Host validation point reads this one.
@@ -133,6 +142,7 @@ impl Capabilities {
         Ok(Arc::new(Self {
             Store,
             Drivers: Registry,
+            VisionTransport: None,
             Artifacts,
             Scheduler,
             Schemas: Arc::default(),
@@ -211,6 +221,7 @@ impl Capabilities {
     ) -> Result<ArmillaryServerPorts::CapabilityOutput> {
         let Authority = ArmillaryServerPorts::Gateway::Ledger::DispatchAuthority {
             Owner: GatewayCallOwner::Host(GatewayHostOwner {
+                SessionId: None,
                 Kind: "Host".into(),
                 OperationId: WorkId.into(),
             }),
@@ -354,6 +365,14 @@ impl Capabilities {
                 )
                 .Param("Binding", Request.Binding.clone())
             })?;
+        // A mailbox sends only through MailSend, which asks for approval.
+        if Resolved.Capability.Id == crate::RetrievalTools::MailCapability {
+            return Err(Fault::New(
+                "Capability.Mailbox",
+                "A mailbox is used through the mail tools",
+            )
+            .Param("Binding", Request.Binding.clone()));
+        }
         self.ValidateResolved(Resolved)?;
         if ArmillaryServerPorts::StableJson::ToVec(&Request.Input)
             .expect("JSON")
@@ -517,7 +536,18 @@ pub(crate) fn Consumer(Owner: &GatewayCallOwner) -> Result<&'static str> {
 /// Capabilities bound to a Session; a Recipe that binds none leaves its
 /// snapshot without a map, which is the empty set.
 pub(crate) fn SessionBindings(Snapshot: SessionSnapshot) -> BTreeMap<String, ResolvedCapability> {
-    Snapshot.CapabilityBindings.unwrap_or_default()
+    match Snapshot.CapabilityBindings {
+        Some(Explicit) => Explicit,
+        // Missing bindings expose no capabilities.
+        None => Default::default(),
+    }
+}
+/// Whether `CallCapability` calls a binding: knowledge bases and mailboxes
+/// have tools of their own.
+fn Callable(Binding: &ResolvedCapability) -> bool {
+    Binding.Capability.SideEffect == SideEffect::None
+        && Binding.Capability.Id != Retrieval
+        && Binding.Capability.Id != crate::RetrievalTools::MailCapability
 }
 /// The input schemas of the bindings `CallCapability` calls, by alias.
 fn CallableInputs(Snapshot: &SessionSnapshot) -> BTreeMap<String, Value> {
@@ -526,9 +556,7 @@ fn CallableInputs(Snapshot: &SessionSnapshot) -> BTreeMap<String, Value> {
         .as_ref()
         .into_iter()
         .flat_map(|Binding| Binding.iter())
-        .filter(|(_, Binding)| {
-            Binding.Capability.SideEffect == SideEffect::None && Binding.Capability.Id != Retrieval
-        })
+        .filter(|(_, Binding)| Callable(Binding))
         .map(|(Alias, Binding)| (Alias.clone(), Binding.Capability.InputSchema.clone()))
         .collect()
 }
@@ -575,18 +603,16 @@ impl CapabilityTools {
     fn Specification(&self, Snapshot: Option<&SessionSnapshot>) -> Option<ToolSpec> {
         let Description = self.Description.as_ref()?;
         if Snapshot.is_some_and(|Snapshot| {
-            Snapshot.CapabilityBindings.as_ref().is_none_or(|Bindings| {
-                Bindings.values().all(|Binding| {
-                    Binding.Capability.SideEffect != SideEffect::None
-                        || Binding.Capability.Id == Retrieval
-                })
-            })
+            Snapshot
+                .CapabilityBindings
+                .as_ref()
+                .is_none_or(|Bindings| Bindings.values().all(|Binding| !Callable(Binding)))
         }) {
             return None;
         }
         let Bindings = Snapshot.and_then(|Snapshot| Snapshot.CapabilityBindings.as_ref());
         // Without a Session the tool is described with its generic input schema.
-        Some(ToolSpec { Name:"CallCapability".into(),Description:Description.clone(),InputSchema:Snapshot.map(InputSchema).unwrap_or_else(GenericInput),OutputSchema:json!({"type":"object"}),SideEffect:SideEffect::None,ImplementationDigest:Digest(&ArmillaryServerPorts::StableJson::ToVec(&json!({"Version":"capabilityTools","Description":Description,"Bindings":Bindings})).expect("JSON")),Attributes:ArmillaryServerPorts::ToolAttributePolicy::Declared("Capability.Call",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both) })
+        Some(ToolSpec { Name:"CallCapability".into(),Description:Description.clone(),InputSchema:Snapshot.map_or_else(GenericInput, InputSchema),OutputSchema:json!({"type":"object"}),SideEffect:SideEffect::None,ImplementationDigest:Digest(&ArmillaryServerPorts::StableJson::ToVec(&json!({"Version":"capabilityTools","Description":Description,"Bindings":Bindings})).expect("JSON")),Attributes:ArmillaryServerPorts::ToolAttributePolicy::Declared("Capability.Call",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both) })
     }
 }
 /// Whether a Recipe lets a workflow node call capabilities on its own: the

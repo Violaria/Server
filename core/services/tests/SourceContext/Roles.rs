@@ -1,5 +1,4 @@
 use super::*;
-use ArmillaryServerPorts::MemoryArchiveAccess::MemoryArchive;
 
 impl Fixture {
     async fn Role(&self) -> VersionRef {
@@ -98,83 +97,52 @@ impl Fixture {
         assert_eq!(Result.State, AgentExecutionState::Completed, "{Result:?}");
         Accepted
     }
-    async fn Collected(&self, Archive: &VersionRef, AtLeast: usize) -> MemoryCaptureList {
-        tokio::time::timeout(Duration::from_secs(20), async {
-            loop {
-                let Jobs = self.Host.MemoryCaptures(Archive, "w").await.unwrap();
-                assert!(
-                    Jobs.Items
-                        .iter()
-                        .all(|Job| Job.State != MemoryCaptureState::Failed),
-                    "{Jobs:?}"
-                );
-                if Jobs.Items.len() >= AtLeast
-                    && Jobs
-                        .Items
-                        .iter()
-                        .all(|Job| Job.State == MemoryCaptureState::Captured)
-                {
-                    break Jobs;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .unwrap()
+    async fn AssertNoCaptures(&self, Archive: &VersionRef) {
+        // Capture intent is committed with the source, before the execution completes.
+        let Jobs = self.Host.MemoryCaptures(Archive, "w").await.unwrap();
+        assert!(Jobs.Items.is_empty(), "{Jobs:?}");
     }
 }
 
 #[tokio::test]
-async fn StableRoleCollectsPrivateOriginalsAndRecallsAcrossSessionsWithoutParentMemory() {
+async fn StableRoleRecallsExplicitEvidenceAcrossSessionsWithoutArchivingPrivateTurns() {
     let Fixture = Fixture::New(false).await;
     let Archive = Fixture.Role().await;
     let First = Fixture.RoleSession(2).await;
     let Acceptance = Fixture
         .RoleRun(&First, "Saturn calibration ratio 91273 two-turn")
         .await;
-    let Jobs = Fixture.Collected(&Archive, 2).await;
-    assert_eq!(Jobs.Items.len(), 2); // delegated input and committed Read result, no assistant assertions
-    let Definition: MemoryArchiveDefinition = serde_json::from_value(
-        Fixture
-            .Host
-            .Config("MemoryArchives", &Archive.Id, 1)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    for Job in &Jobs.Items {
-        let Original = Fixture
-            .Host
-            .Store
-            .ReadSource(&Definition, "w", Job.Source.as_ref().unwrap())
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            Original.Version.Provenance.Execution,
-            Some(MemoryExecutionScope::Agent(AgentMemoryExecution {
-                Kind: "Agent".into(),
-                AgentId: Acceptance.AgentId.clone(),
-                ExecutionId: Acceptance.ExecutionId.clone()
-            }))
+    Fixture.AssertNoCaptures(&Archive).await;
+    Fixture.AssertNoCaptures(&Fixture.Archive).await;
+    {
+        let Requests = Fixture.Backend.Requests.lock().await;
+        assert_eq!(Requests.len(), 2);
+        let FirstFrame = Evidence(&Requests[0]);
+        let Execution = &FirstFrame["Context"]["Execution"];
+        assert_eq!(Execution["AgentId"], Acceptance.AgentId);
+        assert_eq!(Execution["ExecutionId"], Acceptance.ExecutionId);
+        assert!(
+            Requests[1]["messages"]
+                .to_string()
+                .contains("file observation")
         );
-        if Original.Version.Provenance.Kind == MemorySourceKind::Message {
-            assert_eq!(Original.Version.Actor, MemorySourceActor::Derived);
-            assert_eq!(Original.Content, "Saturn calibration ratio 91273 two-turn");
-        } else {
-            assert!(Original.Content.contains("file observation"));
-        }
     }
-    assert!(
-        Fixture
-            .Host
-            .MemoryCaptures(&Fixture.Archive, "w")
-            .await
-            .unwrap()
-            .Items
-            .is_empty()
-    );
-    Fixture.RoleIndex(&Archive, "after-private-capture").await;
+    // The imported value differs from the private input so an accidental recall is visible.
+    Fixture
+        .Host
+        .ImportMemorySource(
+            &Archive,
+            "w",
+            serde_json::from_value(json!({
+                "OperationId":"import-calibration", "SourceId":"calibration", "ExpectedRevision":0,
+                "Actor":"User", "Provenance":{"Kind":"Document", "RecordId":"calibration"},
+                "MediaType":"text/plain", "Content":"Saturn calibration ratio 84026"
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    Fixture.RoleIndex(&Archive, "after-role-import").await;
     let Second = Fixture.RoleSession(2).await;
     let Acceptance = Fixture
         .RoleRun(&Second, "What is the Saturn calibration ratio?")
@@ -185,14 +153,12 @@ async fn StableRoleCollectsPrivateOriginalsAndRecallsAcrossSessionsWithoutParent
         Item["Evidence"]["Content"]
             .as_str()
             .unwrap()
-            .contains("91273")
+            .contains("84026")
     }));
     // Inspect recalled text, not opaque query IDs/digests that can randomly contain these digits.
     assert!(Frame["Items"].as_array().unwrap().iter().all(|Item| {
-        !Item["Evidence"]["Content"]
-            .as_str()
-            .unwrap()
-            .contains("7315")
+        let Text = Item["Evidence"]["Content"].as_str().unwrap();
+        !Text.contains("7315") && !Text.contains("91273") && !Text.contains("file observation")
     }));
     assert_eq!(
         Frame["Context"]["Execution"]["ExecutionId"],
@@ -212,7 +178,7 @@ async fn StableRoleCollectsPrivateOriginalsAndRecallsAcrossSessionsWithoutParent
         Snapshot.MemoryArchives.unwrap()["Project"].Identity.SpaceId,
         "astronomer"
     );
-    use ArmillaryServerPorts::Journal;
+    use ArmillaryServerPorts::ContextJournal;
     let Journal = Fixture
         .Host
         .Store
@@ -353,18 +319,16 @@ async fn WorkflowRolesHaveIndependentFrozenQueriesAndOriginalNodesKeepNoRecall()
     })
     .await
     .unwrap();
-    let Captures = Fixture.Collected(&Archive, 3).await;
-    assert_eq!(Captures.Items.len(), 3);
+    Fixture.AssertNoCaptures(&Archive).await;
+    let Requests = Fixture.Backend.Requests.lock().await;
+    assert_eq!(Requests.len(), 4);
     assert_eq!(
-        Captures
-            .Items
+        Requests
             .iter()
-            .filter(|Capture| Capture.Provenance.Kind == MemorySourceKind::ToolResult)
+            .filter(|Request| Request["messages"].to_string().contains("file observation"))
             .count(),
         1
     );
-    let Requests = Fixture.Backend.Requests.lock().await;
-    assert_eq!(Requests.len(), 4);
     let Frames: Vec<Value> = Requests
         .iter()
         .filter(|Request| Request.to_string().contains("SourceMemory"))

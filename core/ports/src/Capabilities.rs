@@ -37,8 +37,17 @@ pub trait RemoteCapabilityDriver: Send + Sync {
     async fn Completed(&self, _Binding: &ResolvedCapability, _RemoteId: &str) {}
 }
 
+/// Ownership of a connection exposed by a capability driver.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CapabilityService {
+    SpecializedInference,
+    KnowledgeSource,
+    MailAccount,
+}
+
 #[async_trait]
 pub trait CapabilityDriver: Send + Sync {
+    fn Service(&self) -> CapabilityService;
     fn Manifest(&self) -> DriverManifest;
     fn ImplementationDigest(&self) -> String;
     fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()>;
@@ -89,6 +98,7 @@ pub trait CapabilityDriver: Send + Sync {
     }
     fn ProbeUsage(&self, _Instance: &BackendInstance) -> GatewayUsage {
         GatewayUsage {
+            ReportedTier: None,
             Quantities: vec![],
             Raw: None,
         }

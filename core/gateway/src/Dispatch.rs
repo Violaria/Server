@@ -4,7 +4,8 @@ use crate::{RouteAdmission::*, *};
 use ArmillaryServerPorts::{
     CapabilityOutput, EventSink,
     Gateway::Ledger::{AcceptedResponse, DispatchAuthority, ResponseDigest},
-    InferenceOwner, ModelOutcome, ModelOutput, ResourcePermit, ResourceScheduler,
+    GatewayAdmission, InferenceOwner, ModelOutcome, ModelOutput, RateCharge, ResourcePermit,
+    ResourceScheduler,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -27,6 +28,7 @@ pub struct DispatchGrant {
     Ledger: Arc<dyn GatewayLedger>,
     Attempt: GatewayAttempt,
     Permit: ResourcePermit,
+    Scheduler: Arc<ResourceScheduler>,
     Digest: String,
     InputDigest: String,
     Scope: String,
@@ -60,6 +62,8 @@ struct Request<'a> {
     Instance: &'a BackendInstance,
     Policy: &'a GatewayPolicy,
     Frozen: Option<&'a GatewayFrozenTarget>,
+    RatePolicy: &'a GatewayInstancePolicy,
+    Charge: RateCharge,
     Requirements: &'a GatewayNativeRequirements,
     Cancel: &'a CancellationToken,
     Scheduler: Arc<ResourceScheduler>,
@@ -72,7 +76,7 @@ async fn Grant(
     Id: &str,
     Request: Request<'_>,
 ) -> Result<DispatchGrant> {
-    let Attempt = Ledger.GatewayAttempt(Id).await?;
+    let mut Attempt = Ledger.GatewayAttempt(Id).await?;
     let Call = Ledger.GatewayCall(&Attempt.CallId).await?;
     let Retrieving = Call.Spec.Intent.Purpose == GatewayPurpose::Capability
         && Attempt.RemoteCapabilityId.is_some()
@@ -148,7 +152,12 @@ async fn Grant(
         (GatewayCallOwner::Client(Owner), Some(InferenceOwner::Call(Call))) => {
             Owner.CallId == Call.CallId && Owner.PrincipalId == Call.PrincipalId
         }
-        (GatewayCallOwner::Host(_) | GatewayCallOwner::SpaceJob(_), None) => true,
+        (GatewayCallOwner::Host(Owner), Some(InferenceOwner::Session(Context))) => {
+            Owner.SessionId.as_deref() == Some(Context.SessionId.as_str())
+                && Context.RunId.is_empty()
+        }
+        (GatewayCallOwner::Host(Owner), None) => Owner.SessionId.is_none(),
+        (GatewayCallOwner::SpaceJob(_), None) => true,
         _ => false,
     };
     if !Owned {
@@ -203,21 +212,54 @@ async fn Grant(
         Id: Id.into(),
         Armed: !Retrieving,
     };
-    let Permit = match Request
-        .Scheduler
-        .AcquireForJob(
-            match &Call.Spec.Intent.Owner {
-                GatewayCallOwner::Job(Owner) => Some(Owner.JobId.as_str()),
-                _ => None,
-            },
-            &Request.Instance.ResourceGroup,
-            Request.Instance.MaxConcurrency,
-            Request.Policy.MaxQueued,
-            Request.Policy.MaxQueueMs,
-            Request.Cancel,
-        )
-        .await
-    {
+    let Job = match &Call.Spec.Intent.Owner {
+        GatewayCallOwner::Job(Owner) => Some(Owner.JobId.as_str()),
+        _ => None,
+    };
+    let Admission = async {
+        // Measuring a prepared request is not another inference. Its measured
+        // input is charged once, on generation.
+        if Call.Spec.Intent.Purpose == GatewayPurpose::Measure {
+            return Request
+                .Scheduler
+                .AcquireForJob(
+                    Job,
+                    &Request.Instance.ResourceGroup,
+                    Request.Instance.MaxConcurrency,
+                    Request.Policy.MaxQueued,
+                    Request.Policy.MaxQueueMs,
+                    Request.Cancel,
+                )
+                .await;
+        }
+        let Interactive = matches!(
+            Call.Spec.Intent.Owner,
+            GatewayCallOwner::Run(_) | GatewayCallOwner::Client(_)
+        ) && !matches!(
+            Call.Spec.Intent.Purpose,
+            GatewayPurpose::Summarize | GatewayPurpose::Probe
+        );
+        Request
+            .Scheduler
+            .AcquireGateway(GatewayAdmission {
+                Job,
+                Group: &Request.Instance.ResourceGroup,
+                Capacity: Request.Instance.MaxConcurrency,
+                Policy: Request.Policy,
+                Instance: Request.RatePolicy,
+                Principal: Ledger.GatewayPrincipalRate(&Attempt.CallId).await?,
+                Charge: if Retrieving {
+                    RateCharge::default()
+                } else {
+                    Request.Charge
+                },
+                Interactive,
+                Cancel: Request.Cancel,
+            })
+            .await
+    }
+    .await;
+    let mut Permit = match Admission {
         Ok(Permit) => Permit,
         Err(Error) => {
             Pending.Cancel(&Error.Code).await?;
@@ -233,8 +275,13 @@ async fn Grant(
     if Retrieving {
         Ledger.CheckCapabilityRetrieval(Id).await?;
     } else {
-        match Ledger.DispatchGatewayAttempt(Id, Now()).await {
-            Ok(true) => Pending.Armed = false,
+        let SentAt = Now();
+        match Ledger.DispatchGatewayAttempt(Id, SentAt).await {
+            Ok(true) => {
+                Pending.Armed = false;
+                // Settle using the same marker that the Store and recovery use.
+                Attempt.DispatchedAtUnixMs = Some(SentAt);
+            }
             Ok(false) => {
                 return Err(Fault::New(
                     "Gateway.ReplayRequired",
@@ -247,7 +294,9 @@ async fn Grant(
             }
         }
     }
+    Permit.CommitRate(Id);
     Ok(DispatchGrant {
+        Scheduler: Request.Scheduler,
         Ledger,
         Attempt,
         Permit,
@@ -284,11 +333,30 @@ impl Drop for PendingAttempt {
             Runtime.spawn(async move {
                 // Exclusive Host recovery performs the same refund if shutdown
                 // stops this cleanup or durable storage is temporarily unavailable.
-                let _ = Ledger
+                if Ledger
                     .CancelPreparedGatewayAttempt(&Id, "Gateway.WaitDropped", Now())
-                    .await;
+                    .await
+                    .is_err()
+                {
+                    eprintln!("Prepared gateway cancellation failed");
+                }
             });
         }
+    }
+}
+fn SettleRate(Scheduler: &ResourceScheduler, Attempt: &str, Usage: &GatewayUsage) {
+    if let Some(Output) = Usage
+        .Quantities
+        .iter()
+        .find(|Q| {
+            Q.Metric == "Output"
+                && Q.Unit == "Token"
+                && Q.Provenance == GatewayUsageProvenance::Reported
+        })
+        .and_then(|Q| Q.Quantity.as_deref())
+        .and_then(|Q| Q.parse::<u64>().ok())
+    {
+        Scheduler.SettleRate(Attempt, Output);
     }
 }
 impl DispatchGrant {
@@ -337,6 +405,7 @@ impl DispatchGrant {
         let Response = self.Response(Payload, Usage)?;
         let Settlement = &Response.Settlement;
         self.Ledger.AcceptGatewayResponse(&Response).await?;
+        SettleRate(&self.Scheduler, &self.Attempt.AttemptId, &Settlement.Usage);
         if self.Attempt.ExecutionBudget.is_none()
             && self.Attempt.WorkflowBudget.is_none()
             && self.Attempt.SelectorBudget.is_none()
@@ -351,11 +420,12 @@ impl DispatchGrant {
                 &self.Attempt.AttemptId,
                 &ArmillaryServerPorts::Gateway::Health::FailureRecord {
                     // A fault without driver evidence is an unknown failure, the kind that is never retried.
-                    Evidence: Error.Inference.as_deref().cloned().unwrap_or(
-                        ArmillaryServerPorts::Gateway::Health::DriverFailure {
+                    Evidence: Error.Inference.as_deref().map_or_else(
+                        || ArmillaryServerPorts::Gateway::Health::DriverFailure {
                             Kind: ArmillaryServerPorts::Gateway::Health::FailureKind::Unknown,
                             RetryAfterMs: None,
                         },
+                        Clone::clone,
                     ),
                     ErrorCode: Error.Code.clone(),
                     AtUnixMs: Now(),
@@ -373,6 +443,12 @@ struct StreamEvents<'a> {
 }
 #[async_trait]
 impl EventSink for StreamEvents<'_> {
+    fn AttemptId(&self) -> Option<&str> {
+        Some(&self.Grant.Attempt.AttemptId)
+    }
+    fn JournalsOperations(&self) -> bool {
+        self.Grant.Attempt.ExecutionBudget.is_some() || self.Grant.Attempt.WorkflowBudget.is_some()
+    }
     async fn RemoteInitial(
         &self,
         Initial: &ArmillaryServerPorts::Gateway::Operations::RemoteInitialResponse,
@@ -474,6 +550,7 @@ impl PreparedModel {
         Authority: Option<&DispatchAuthority>,
     ) -> Result<DispatchGrant> {
         self.Recheck()?;
+        let mut Charge = RateCharge::default();
         if matches!(Phase, ModelPhase::Generate) {
             let Measurement = self
                 .Measurement
@@ -486,9 +563,14 @@ impl PreparedModel {
                 )
             })?;
             ArmillaryServerPorts::Context::RequireFit(Value)?;
+            Charge = RateCharge {
+                Input: Value.InputTokens,
+                Output: self.Check.OutputTokens,
+            };
         }
         if matches!(Phase, ModelPhase::Generate)
-            && self.Target.Profile.as_deref() == Some("Background")
+            && self.OriginalRequest.is_some()
+            && (self.Target.Driver != "Armillary" || Authority.is_some())
         {
             Ledger
                 .BindGatewayOperationRequest(
@@ -519,6 +601,8 @@ impl PreparedModel {
                 Cancel: &self.Scope.Inference().Control.Cancel,
                 Scheduler: self.Backend.Scheduler(),
                 Purposes: &Purposes,
+                RatePolicy: InstancePolicy(&self.Frozen),
+                Charge,
                 OutputTokens: matches!(Phase, ModelPhase::Generate)
                     .then_some(self.Check.OutputTokens),
             },
@@ -676,17 +760,15 @@ impl PreparedModel {
                     // remains held while the Host retrieves this exact remote ID.
                     return Ok(Output);
                 }
-                let mut Usage = Sink
+                let mut Usage = // A driver that reports no usage is charged the estimate of its output.
+Sink
                     .Usage
                     .lock()
-                    .map_err(|_| Invalid("Usage state is unavailable"))?
-                    .clone()
-                    // A driver that reports no usage is charged the estimate of its output.
-                    .unwrap_or_else(|| {
+                    .map_err(|_| Invalid("Usage state is unavailable"))?.as_ref().map_or_else(|| {
                         ArmillaryServerPorts::Gateway::Accounting::EstimatedOutput(
                             Output.OutputTokens,
                         )
-                    });
+                    }, Clone::clone);
                 // The output counter of the result remains an estimate if the adapter
                 // does not provide that metric through the typed usage channel.
                 if let Some(Quantity) = Usage
@@ -751,6 +833,8 @@ impl PreparedCapability {
                 Cancel: &self.Cancel,
                 Scheduler: self.Backend.Scheduler(),
                 Purposes: &[Purpose],
+                RatePolicy: InstancePolicy(&self.Frozen),
+                Charge: self.Backend.RateCharge(&self.Resolved, &self.Input)?,
                 OutputTokens: None,
             },
         )

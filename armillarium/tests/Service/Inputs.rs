@@ -104,7 +104,7 @@ async fn InputRoutesEnforceAuthIdentityValidationReplayAndClose() {
         let Withdrawn: SessionInput = Fixture
             .Request(
                 reqwest::Method::POST,
-                &format!("{Root}/{}/withdraw", First.Id),
+                &format!("{Root}/{}/Withdraw", First.Id),
             )
             .send()
             .await

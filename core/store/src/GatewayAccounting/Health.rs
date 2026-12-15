@@ -1,7 +1,7 @@
 use super::*;
 use ArmillaryServerPorts::Gateway::Health::*;
 
-async fn Policy(
+pub(crate) async fn Policy(
     Transaction: &mut Transaction<'_, Sqlite>,
     Instance: &VersionRef,
 ) -> Result<Option<GatewayInstancePolicy>> {
@@ -19,7 +19,10 @@ async fn Policy(
     };
     Ok(Some(Policy.Value))
 }
-async fn State(Transaction: &mut Transaction<'_, Sqlite>, Id: &str) -> Result<HealthState> {
+pub(crate) async fn State(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
+) -> Result<HealthState> {
     let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM GatewayHealth WHERE InstanceId=?")
             .bind(Id)

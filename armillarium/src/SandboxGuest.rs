@@ -31,9 +31,13 @@ pub struct Pairing {
 
 /// Only trusted startup code can supply the private socket directory and
 /// pairing issuer. Neither endpoint is selectable in a management request.
-pub(crate) struct Ports {
-    Root: std::path::PathBuf,
-    Issue: Box<dyn Fn(&SandboxAssignment) -> Result<Option<Pairing>> + Send + Sync>,
+pub(crate) enum Ports {
+    Local {
+        Root: std::path::PathBuf,
+        Issue: Box<dyn Fn(&SandboxAssignment) -> Result<Option<Pairing>> + Send + Sync>,
+    },
+    /// Channels relayed by managers on other machines.
+    Remote(Arc<crate::SandboxManagement::Remote>),
 }
 
 impl Service {
@@ -44,30 +48,37 @@ impl Service {
     ) -> Result<()> {
         DevicePorts::Private(&Root)?;
         self.GuestPorts
-            .set(Ports {
+            .set(Ports::Local {
                 Root,
                 Issue: Box::new(Issue),
             })
             .map_err(|_| Unconfirmed())
     }
 
-    pub(crate) fn ListenForGuest(
+    pub(crate) fn AttachRemotePorts(
+        &self,
+        Remote: Arc<crate::SandboxManagement::Remote>,
+    ) -> Result<()> {
+        self.GuestPorts
+            .set(Ports::Remote(Remote))
+            .map_err(|_| Unconfirmed())
+    }
+
+    pub(crate) async fn ListenForGuest(
         self: &Arc<Self>,
         Entry: &SandboxAssignment,
         Intent: &SandboxIntent,
     ) -> Result<()> {
-        let Ports = self.GuestPorts.get().ok_or_else(Unconfirmed)?;
-        let Guest = Guest::Bind(
-            self.clone(),
-            &Ports.Root,
-            Entry,
-            Intent,
-            (Ports.Issue)(Entry)?,
-        )?;
-        // Guest::Run owns the listeners. Disconnect closes them and only a
-        // fresh probe may mark the workspace ready.
-        tokio::spawn(Guest.Run());
-        Ok(())
+        match self.GuestPorts.get().ok_or_else(Unconfirmed)? {
+            Ports::Local { Root, Issue } => {
+                let Guest = Guest::Bind(self.clone(), Root, Entry, Intent, Issue(Entry)?)?;
+                // Guest::Run owns the listeners. Disconnect closes them and only a
+                // fresh probe may mark the workspace ready.
+                tokio::spawn(Guest.Run());
+                Ok(())
+            }
+            Ports::Remote(Remote) => Remote.Listen(self, Entry, Intent).await,
+        }
     }
 }
 
@@ -172,7 +183,7 @@ impl Guest {
     }
 }
 
-fn Deadline(Intent: &SandboxIntent) -> Result<Instant> {
+pub(crate) fn Deadline(Intent: &SandboxIntent) -> Result<Instant> {
     let Now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Unconfirmed())?;
@@ -197,8 +208,8 @@ async fn Accept(Listener: UnixListener) -> Result<UnixStream> {
     Ok(Stream)
 }
 
-async fn Deliver(
-    mut Stream: UnixStream,
+pub(crate) async fn Deliver(
+    mut Stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     Service: &Service,
     Pair: Pairing,
     End: Instant,

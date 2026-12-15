@@ -212,7 +212,8 @@
             "WebFetch",
             "FileSearch",
             "CodeExecution",
-            "ImageGeneration"
+            "ImageGeneration",
+            "XSearch"
           ]
         },
         "Declaration": {},
@@ -637,6 +638,16 @@
           "maxItems": 64,
           "uniqueItems": true,
           "description": "The Recipes (families or branches) whose Sessions this Recipe's Sessions may write to, or `*` for every Recipe. Without it they write to no Session."
+        },
+        "Phones": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/PhoneResourceGrant"
+          }
+        },
+        "Without": {
+          "$ref": "#/$defs/SettingsExclusions"
         }
       },
       "required": [
@@ -647,7 +658,25 @@
         "Permissions",
         "Budget"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "Phones"
+        ]
+      },
+      "then": {
+        "properties": {
+          "Devices": {
+            "items": {
+              "not": {
+                "required": [
+                  "Phones"
+                ]
+              }
+            }
+          }
+        }
+      }
     },
     "ArtifactOwner": {
       "type": "object",
@@ -833,6 +862,29 @@
               "Name": {
                 "const": "Skill"
               },
+              "IsError": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "Receipt"
+            ],
+            "properties": {
+              "Receipt": {
+                "properties": {
+                  "Kind": {
+                    "const": "Phone"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
               "IsError": {
                 "const": false
               }
@@ -1300,6 +1352,9 @@
               "minimum": 1
             }
           }
+        },
+        "Settings": {
+          "$ref": "#/$defs/SettingsSnapshot"
         }
       },
       "required": [
@@ -2774,6 +2829,12 @@
         },
         {
           "$ref": "#/$defs/JobInteractionToolPreview"
+        },
+        {
+          "$ref": "#/$defs/MailToolPreview"
+        },
+        {
+          "$ref": "#/$defs/PhoneToolPreview"
         }
       ]
     },
@@ -2830,6 +2891,12 @@
         },
         {
           "$ref": "#/$defs/JobInteractionEffectReceipt"
+        },
+        {
+          "$ref": "#/$defs/MailEffectReceipt"
+        },
+        {
+          "$ref": "#/$defs/PhoneEffectReceipt"
         }
       ]
     },
@@ -3753,7 +3820,7 @@
         },
         "Artifacts": {
           "type": "array",
-          "maxItems": 8,
+          "maxItems": 16,
           "items": {
             "$ref": "#/$defs/ArtifactRef"
           }
@@ -3790,6 +3857,81 @@
       "required": [
         "SessionId",
         "Bindings"
+      ],
+      "additionalProperties": false
+    },
+    "ServiceDirectory": {
+      "type": "object",
+      "properties": {
+        "LanguageModels": {
+          "$ref": "#/$defs/ServiceGroup"
+        },
+        "SpecializedInference": {
+          "$ref": "#/$defs/ServiceGroup"
+        },
+        "KnowledgeSources": {
+          "$ref": "#/$defs/ServiceGroup"
+        },
+        "MailAccounts": {
+          "$ref": "#/$defs/ServiceGroup"
+        }
+      },
+      "required": [
+        "LanguageModels",
+        "SpecializedInference",
+        "KnowledgeSources",
+        "MailAccounts"
+      ],
+      "additionalProperties": false
+    },
+    "ServiceGroup": {
+      "type": "object",
+      "properties": {
+        "Drivers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "Items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ServiceIdentity"
+          }
+        }
+      },
+      "required": [
+        "Drivers",
+        "Items"
+      ],
+      "additionalProperties": false
+    },
+    "ServiceIdentity": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "description": "Assigned by the Host when a new instance is published without one, and never changed. References use the ID."
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "Driver": {
+          "type": "string"
+        },
+        "DisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^\\S(.*\\S)?$",
+          "description": "The instance's name, shown in place of the ID; spaces allowed. A later revision may change it."
+        }
+      },
+      "required": [
+        "Id",
+        "Revision",
+        "Driver"
       ],
       "additionalProperties": false
     },
@@ -4493,6 +4635,39 @@
       ],
       "additionalProperties": false
     },
+    "MailTriggerSchedule": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Mail"
+          ]
+        },
+        "Mailbox": {
+          "$ref": "#/$defs/ConfigRef",
+          "description": "The mailbox, a `Mail.Box` capability binding, whose inbox is watched."
+        },
+        "From": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320,
+          "description": "Only messages whose sender matches this pattern; `*` stands for any characters."
+        },
+        "Subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Only messages whose subject holds this text."
+        }
+      },
+      "required": [
+        "Kind",
+        "Mailbox"
+      ],
+      "additionalProperties": false,
+      "description": "Starts a run for each new message in the inbox of a mailbox."
+    },
     "TriggerSchedule": {
       "oneOf": [
         {
@@ -4500,6 +4675,9 @@
         },
         {
           "$ref": "#/$defs/EventTriggerSchedule"
+        },
+        {
+          "$ref": "#/$defs/MailTriggerSchedule"
         }
       ]
     },
@@ -6359,6 +6537,454 @@
       ],
       "additionalProperties": false
     },
+    "MailAddress": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "Email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 320,
+          "pattern": "^[^\\s@<>,;]+@[^\\s@<>,;]+$"
+        }
+      },
+      "required": [
+        "Email"
+      ],
+      "additionalProperties": false,
+      "description": "A sender or recipient of a message."
+    },
+    "MailSearchInput": {
+      "type": "object",
+      "properties": {
+        "Text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Words the subject, body or addresses hold."
+        },
+        "From": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320,
+          "description": "An address or a part of one that sent the message."
+        },
+        "To": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320,
+          "description": "An address or a part of one the message was sent to."
+        },
+        "After": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "Before": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "Unread": {
+          "type": "boolean",
+          "description": "Only messages not yet read, or only read ones."
+        },
+        "Folder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The folder to search, by name or role such as `inbox` or `sent`. Absent: every folder the mailbox may read."
+        },
+        "Limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "MailSummary": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "ThreadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "From": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailAddress"
+          },
+          "maxItems": 20
+        },
+        "To": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailAddress"
+          },
+          "maxItems": 100
+        },
+        "Subject": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "ReceivedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "Unread": {
+          "type": "boolean"
+        },
+        "Preview": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "Attachments": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "Id",
+        "ThreadId",
+        "From",
+        "To",
+        "Subject",
+        "ReceivedAt",
+        "Unread",
+        "Preview",
+        "Attachments"
+      ],
+      "additionalProperties": false
+    },
+    "MailSearchResult": {
+      "type": "object",
+      "properties": {
+        "Mailbox": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailSummary"
+          },
+          "maxItems": 20
+        },
+        "Untrusted": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "Mailbox",
+        "Messages",
+        "Untrusted"
+      ],
+      "additionalProperties": false
+    },
+    "MailReadInput": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "MaxBytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 262144,
+          "description": "The most bytes of body text to return; 32 KiB when absent."
+        }
+      },
+      "required": [
+        "Id"
+      ],
+      "additionalProperties": false
+    },
+    "MailAttachment": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "Type": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "Size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Name",
+        "Type",
+        "Size"
+      ],
+      "additionalProperties": false
+    },
+    "MailReadResult": {
+      "type": "object",
+      "properties": {
+        "Mailbox": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "ThreadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "MessageId": {
+          "type": "string",
+          "maxLength": 998
+        },
+        "From": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailAddress"
+          },
+          "maxItems": 20
+        },
+        "To": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailAddress"
+          },
+          "maxItems": 100
+        },
+        "Cc": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailAddress"
+          },
+          "maxItems": 100
+        },
+        "Subject": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "ReceivedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "Text": {
+          "type": "string",
+          "maxLength": 262144
+        },
+        "Truncated": {
+          "type": "boolean"
+        },
+        "Attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailAttachment"
+          },
+          "maxItems": 100
+        },
+        "Untrusted": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "Mailbox",
+        "Id",
+        "ThreadId",
+        "From",
+        "To",
+        "Cc",
+        "Subject",
+        "ReceivedAt",
+        "Text",
+        "Attachments",
+        "Untrusted"
+      ],
+      "additionalProperties": false
+    },
+    "MailSendInput": {
+      "type": "object",
+      "properties": {
+        "To": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 320,
+            "pattern": "^[^\\s@<>,;]+@[^\\s@<>,;]+$"
+          },
+          "maxItems": 20,
+          "description": "Recipients. A reply goes to the sender of the original when absent."
+        },
+        "Cc": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 320,
+            "pattern": "^[^\\s@<>,;]+@[^\\s@<>,;]+$"
+          },
+          "maxItems": 20
+        },
+        "Subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 998,
+          "description": "A reply takes the subject of the original when absent."
+        },
+        "Body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144,
+          "description": "Plain text."
+        },
+        "ReplyTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The ID of the message this one answers; the reply joins its thread."
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "additionalProperties": false
+    },
+    "MailSendResult": {
+      "type": "object",
+      "properties": {
+        "Mailbox": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "ThreadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "MessageId": {
+          "type": "string",
+          "maxLength": 998
+        },
+        "From": {
+          "$ref": "#/$defs/MailAddress"
+        },
+        "To": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailAddress"
+          },
+          "maxItems": 20
+        },
+        "Cc": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailAddress"
+          },
+          "maxItems": 20
+        },
+        "Subject": {
+          "type": "string",
+          "maxLength": 998
+        }
+      },
+      "required": [
+        "Mailbox",
+        "Id",
+        "ThreadId",
+        "MessageId",
+        "From",
+        "To",
+        "Cc",
+        "Subject"
+      ],
+      "additionalProperties": false
+    },
+    "MailSendPreview": {
+      "type": "object",
+      "properties": {
+        "Mailbox": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "From": {
+          "$ref": "#/$defs/MailAddress"
+        },
+        "To": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailAddress"
+          },
+          "minItems": 1,
+          "maxItems": 20
+        },
+        "Cc": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MailAddress"
+          },
+          "maxItems": 20
+        },
+        "Subject": {
+          "type": "string",
+          "maxLength": 998
+        },
+        "Body": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "The beginning of the body."
+        },
+        "Truncated": {
+          "type": "boolean"
+        },
+        "ReplyTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "Mailbox",
+        "From",
+        "To",
+        "Cc",
+        "Subject",
+        "Body"
+      ],
+      "additionalProperties": false,
+      "description": "The message a `MailSend` call would send, as its approval shows it."
+    },
     "MemorySearchInput": {
       "type": "object",
       "properties": {
@@ -6530,6 +7156,23 @@
       ],
       "additionalProperties": false
     },
+    "ToolInheritance": {
+      "required": [],
+      "type": "object",
+      "properties": {
+        "Exclude": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^\\S+$"
+          },
+          "uniqueItems": true,
+          "maxItems": 256
+        }
+      },
+      "additionalProperties": false
+    },
     "AgentDefinition": {
       "type": "object",
       "properties": {
@@ -6624,6 +7267,9 @@
           "maxItems": 64,
           "uniqueItems": true,
           "description": "The Recipes (families or branches) whose Sessions this Recipe's Sessions may write to, or `*` for every Recipe. Without it they write to no Session."
+        },
+        "InheritTools": {
+          "$ref": "#/$defs/ToolInheritance"
         }
       },
       "required": [
@@ -6635,7 +7281,22 @@
         "Delegates",
         "Budget"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "InheritTools"
+        ]
+      },
+      "then": {
+        "properties": {
+          "Tools": {
+            "type": "array",
+            "maxItems": 0
+          },
+          "NativeTools": false,
+          "SkillAliases": false
+        }
+      }
     },
     "ResolvedAgentDefinition": {
       "type": "object",
@@ -11792,6 +12453,9 @@
         },
         "Probe": {
           "$ref": "#/$defs/GatewayProbePolicy"
+        },
+        "Rate": {
+          "$ref": "#/$defs/GatewayRateLimit"
         }
       },
       "required": [
@@ -12178,6 +12842,12 @@
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+        },
+        "SessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
         }
       },
       "required": [
@@ -12264,7 +12934,8 @@
         "Metric": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "description": "CacheWrite5m and CacheWrite1h are included in CacheWrite, which is included in Input."
         },
         "Unit": {
           "type": "string",
@@ -12330,6 +13001,11 @@
           "type": "object",
           "maxProperties": 64,
           "additionalProperties": {}
+        },
+        "ReportedTier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
         }
       },
       "required": [
@@ -12401,19 +13077,100 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 18
+        },
+        "Scope": {
+          "type": "string",
+          "enum": [
+            "Instance",
+            "Provider"
+          ]
+        },
+        "Provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ModelPattern": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 512,
+          "pattern": "^[^*]+\\*$"
+        },
+        "When": {
+          "$ref": "#/$defs/GatewayPriceCondition"
+        },
+        "Multiplier": {
+          "type": "string",
+          "maxLength": 38,
+          "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,18})?$"
         }
       },
       "required": [
         "Id",
         "Revision",
-        "Instance",
         "Metric",
         "Unit",
         "Currency",
-        "PricePerUnit",
         "EffectiveFromUnixMs"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "Instance"
+              ],
+              "properties": {
+                "Scope": {
+                  "const": "Instance"
+                }
+              }
+            },
+            {
+              "required": [
+                "Provider",
+                "Scope"
+              ],
+              "properties": {
+                "Scope": {
+                  "const": "Provider"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "Instance",
+              "Provider"
+            ]
+          }
+        },
+        {
+          "oneOf": [
+            {
+              "required": [
+                "PricePerUnit"
+              ]
+            },
+            {
+              "required": [
+                "Multiplier"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "Model",
+              "ModelPattern"
+            ]
+          }
+        }
+      ]
     },
     "GatewayCost": {
       "type": "object",
@@ -12459,6 +13216,9 @@
             "maxLength": 128
           },
           "maxItems": 64
+        },
+        "Conversion": {
+          "$ref": "#/$defs/GatewayConversion"
         }
       },
       "required": [
@@ -12680,6 +13440,9 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256
+        },
+        "PricePlan": {
+          "$ref": "#/$defs/GatewayPricePlan"
         }
       },
       "required": [
@@ -12851,6 +13614,9 @@
         },
         "Accounting": {
           "$ref": "#/$defs/GatewayAccountingStatus"
+        },
+        "Reestimate": {
+          "$ref": "#/$defs/GatewayReestimate"
         }
       },
       "required": [
@@ -13525,6 +14291,9 @@
           "enum": [
             "Ceiling"
           ]
+        },
+        "Source": {
+          "$ref": "#/$defs/GatewayPriceSource"
         }
       },
       "required": [
@@ -14007,6 +14776,12 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
+        },
+        "Contract": {
+          "$ref": "#/$defs/ModelContract"
+        },
+        "Tensor": {
+          "$ref": "#/$defs/TensorContract"
         }
       },
       "required": [
@@ -15182,6 +15957,30 @@
       ],
       "additionalProperties": false
     },
+    "MailToolPreview": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Mail"
+          ]
+        },
+        "Digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "Mail": {
+          "$ref": "#/$defs/MailSendPreview"
+        }
+      },
+      "required": [
+        "Kind",
+        "Digest",
+        "Mail"
+      ],
+      "additionalProperties": false
+    },
     "ResearchCallReceipt": {
       "type": "object",
       "properties": {
@@ -15760,6 +16559,7 @@
         "NotFound",
         "Conflict",
         "Limit",
+        "RateLimited",
         "Internal",
         "Unsupported",
         "Upstream",
@@ -16976,6 +17776,13 @@
         "ControlsDigest": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"
+        },
+        "Terms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModelCandidateTerms"
+          },
+          "maxItems": 128
         }
       },
       "required": [
@@ -17071,6 +17878,13 @@
           },
           "maxItems": 16,
           "minItems": 1
+        },
+        "Media": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModelCallMedia"
+          },
+          "maxItems": 16
         }
       },
       "required": [
@@ -17153,6 +17967,26 @@
             ]
           },
           "description": "Values for controls the selected model declares; each value must match its control contract."
+        },
+        "Via": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "maxItems": 4
+        },
+        "ExpectedRevision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "AllowedNativeTools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeToolPermission"
+          },
+          "maxItems": 128
         }
       },
       "required": [
@@ -17678,7 +18512,11 @@
         "Devices:Connect",
         "Devices:Shell",
         "Sandboxes:Manage",
-        "Sandboxes:Use"
+        "Sandboxes:Use",
+        "Phones:Read",
+        "Phones:Manage",
+        "Phones:Control",
+        "Phones:Use"
       ],
       "description": "An operation scope from the scopes registry."
     },
@@ -17767,6 +18605,17 @@
               }
             }
           }
+        },
+        "Phones": {
+          "$ref": "#/$defs/ResourceGrant",
+          "properties": {
+            "Ids": {
+              "items": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          }
         }
       },
       "required": [
@@ -17785,11 +18634,14 @@
           "items": {
             "$ref": "#/$defs/Scope"
           },
-          "maxItems": 25,
+          "maxItems": 29,
           "uniqueItems": true
         },
         "Grants": {
           "$ref": "#/$defs/ResourceGrants"
+        },
+        "Rate": {
+          "$ref": "#/$defs/GatewayRateLimit"
         }
       },
       "required": [
@@ -19685,6 +20537,16 @@
           "maxItems": 64,
           "uniqueItems": true,
           "description": "The Recipes (families or branches) whose Sessions this Recipe's Sessions may write to, or `*` for every Recipe. Without it they write to no Session."
+        },
+        "Phones": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/PhoneResourceGrant"
+          }
+        },
+        "Without": {
+          "$ref": "#/$defs/SettingsExclusions"
         }
       },
       "required": [
@@ -19693,7 +20555,25 @@
         "Permissions",
         "Budget"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "Phones"
+        ]
+      },
+      "then": {
+        "properties": {
+          "Devices": {
+            "items": {
+              "not": {
+                "required": [
+                  "Phones"
+                ]
+              }
+            }
+          }
+        }
+      }
     },
     "RecipeFamily": {
       "type": "object",
@@ -20854,13 +21734,24 @@
           "minLength": 1,
           "maxLength": 128,
           "description": "Covers remote commands on this device, or transfers to it: `#number`, name, ID or `*`; `Exec` and `Transfer` only."
+        },
+        "Recipients": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 320
+          },
+          "minItems": 1,
+          "maxItems": 32,
+          "description": "Covers messages whose every recipient matches one of these patterns, such as `*@local.internal`; `*` stands for any characters. `MailSend` only."
         }
       },
       "required": [
         "Tool"
       ],
       "additionalProperties": false,
-      "description": "What a Host approves without asking: every call of a tool, or the part one of `ReadOnly`, `Program` and `Path` names."
+      "description": "What a Host approves without asking: every call of a tool, or the part one of `ReadOnly`, `Program`, `Path` and `Recipients` names."
     },
     "PermissionRuleView": {
       "type": "object",
@@ -21484,6 +22375,24 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The name its owner gave the folder; without one it is shown by the last part of its path."
+        },
+        "Mode": {
+          "$ref": "#/$defs/FolderMode",
+          "description": "The mode Sessions work in: read-only when the device or the Host has it read-only; read-write when absent."
+        },
+        "HostMode": {
+          "$ref": "#/$defs/FolderMode",
+          "description": "The mode the Host gave the mount; read-write when absent."
+        },
+        "DeviceMode": {
+          "$ref": "#/$defs/FolderMode",
+          "description": "The mode the device mounted it in; read-write when absent."
         }
       },
       "required": [
@@ -21504,6 +22413,10 @@
           "minLength": 1,
           "maxLength": 4096,
           "description": "The canonical path on the device."
+        },
+        "Mode": {
+          "$ref": "#/$defs/FolderMode",
+          "description": "The mode the device mounts the folder in; read-write when absent."
         }
       },
       "required": [
@@ -21579,6 +22492,15 @@
           "type": "integer",
           "minimum": 0,
           "description": "Remote commands running on the device."
+        },
+        "Phones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneView"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
         }
       },
       "required": [
@@ -21622,7 +22544,8 @@
         "Observe",
         "Shell",
         "Recall",
-        "SandboxExport"
+        "SandboxExport",
+        "Phone"
       ]
     },
     "DeviceCall": {
@@ -21791,10 +22714,28 @@
           "minLength": 1,
           "maxLength": 4096
         },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The name its owner gave the folder; without one it is shown by the last part of its path."
+        },
         "Sessions": {
           "type": "integer",
           "minimum": 0,
           "description": "The number of Sessions in the folder."
+        },
+        "Mode": {
+          "$ref": "#/$defs/FolderMode",
+          "description": "The mode Sessions work in: read-only when the device or the Host has it read-only; read-write when absent."
+        },
+        "HostMode": {
+          "$ref": "#/$defs/FolderMode",
+          "description": "The mode the Host gave the mount; read-write when absent."
+        },
+        "DeviceMode": {
+          "$ref": "#/$defs/FolderMode",
+          "description": "The mode the device mounted it in; read-write when absent."
         }
       },
       "required": [
@@ -21841,7 +22782,11 @@
         "Nas",
         "Router",
         "VirtualMachine",
-        "Container"
+        "Container",
+        "Htpc",
+        "Bastion",
+        "Switch",
+        "Cluster"
       ],
       "description": "What a device is, as its operator chose to show it."
     },
@@ -21930,6 +22875,9 @@
         "Platform": {
           "$ref": "#/$defs/DevicePlatform"
         },
+        "System": {
+          "$ref": "#/$defs/DeviceSystem"
+        },
         "Shell": {
           "type": "string",
           "minLength": 1,
@@ -21988,6 +22936,18 @@
         "ShellAccess": {
           "type": "boolean",
           "description": "Whether the device's operator allows shells on it."
+        },
+        "Phones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneReport"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "PhoneDiscovery": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -22591,13 +23551,34 @@
           },
           "uniqueItems": true,
           "maxItems": 3
+        },
+        "Phones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneGrant"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
         }
       },
       "required": [
         "Device",
         "Abilities"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "Phones"
+        ]
+      },
+      "then": {
+        "properties": {
+          "Device": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+          }
+        }
+      }
     },
     "DeviceShellStart": {
       "type": "object",
@@ -24222,6 +25203,191 @@
         }
       ]
     },
+    "SandboxRelayPort": {
+      "type": "string",
+      "enum": [
+        "Pair",
+        "Requests",
+        "Calls"
+      ]
+    },
+    "SandboxRelayRequest": {
+      "type": "object",
+      "properties": {
+        "ManagerId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "ExpiresAtUnixMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Intent": {
+          "$ref": "#/$defs/SandboxIntent"
+        },
+        "Port": {
+          "$ref": "#/$defs/SandboxRelayPort"
+        }
+      },
+      "required": [
+        "ManagerId",
+        "ExpiresAtUnixMs",
+        "Intent",
+        "Port"
+      ],
+      "additionalProperties": false
+    },
+    "SandboxRelayReady": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Ready"
+          ]
+        }
+      },
+      "required": [
+        "Kind"
+      ],
+      "additionalProperties": false
+    },
+    "SandboxRelayReply": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SandboxRelayReady"
+        },
+        {
+          "$ref": "#/$defs/SandboxRefusal"
+        }
+      ]
+    },
+    "SandboxManagerCredentials": {
+      "type": "object",
+      "properties": {
+        "Authority": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4096,
+          "pattern": "^/"
+        },
+        "Certificate": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4096,
+          "pattern": "^/"
+        },
+        "PrivateKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4096,
+          "pattern": "^/"
+        },
+        "PeerSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "Authority",
+        "Certificate",
+        "PrivateKey",
+        "PeerSha256"
+      ],
+      "additionalProperties": false
+    },
+    "SandboxManagerEndpoint": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "Address": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 255
+        },
+        "ServerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253,
+          "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$"
+        },
+        "Credentials": {
+          "$ref": "#/$defs/SandboxManagerCredentials"
+        }
+      },
+      "required": [
+        "Id",
+        "Address",
+        "ServerName",
+        "Credentials"
+      ],
+      "additionalProperties": false
+    },
+    "SandboxManagedEntry": {
+      "type": "object",
+      "properties": {
+        "Assignment": {
+          "$ref": "#/$defs/SandboxAssignment"
+        },
+        "Mode": {
+          "$ref": "#/$defs/SandboxMode"
+        },
+        "Operator": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+        },
+        "Grants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SandboxGrant"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "PairingKeyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        }
+      },
+      "required": [
+        "Assignment",
+        "Mode",
+        "Operator",
+        "Grants"
+      ],
+      "additionalProperties": false
+    },
+    "SandboxManagement": {
+      "type": "object",
+      "properties": {
+        "Managers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SandboxManagerEndpoint"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "Items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SandboxManagedEntry"
+          },
+          "maxItems": 128
+        }
+      },
+      "required": [
+        "Managers",
+        "Items"
+      ],
+      "additionalProperties": false
+    },
     "SandboxSelection": {
       "type": "object",
       "properties": {
@@ -24534,6 +25700,3769 @@
       "required": [
         "HostId",
         "Items"
+      ],
+      "additionalProperties": false
+    },
+    "MailReceipt": {
+      "type": "object",
+      "properties": {
+        "Preview": {
+          "$ref": "#/$defs/ToolPreview",
+          "properties": {
+            "Kind": {
+              "const": "Mail"
+            }
+          }
+        },
+        "Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "ThreadId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "MessageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 998
+        },
+        "Existing": {
+          "type": "boolean",
+          "description": "The message was found already sent by an earlier attempt of the same call."
+        }
+      },
+      "required": [
+        "Preview",
+        "Id",
+        "MessageId"
+      ],
+      "additionalProperties": false,
+      "description": "Confirms that the approved message was sent once, under its Message-ID."
+    },
+    "MailEffectReceipt": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Mail"
+          ]
+        },
+        "Mail": {
+          "$ref": "#/$defs/MailReceipt"
+        }
+      },
+      "required": [
+        "Kind",
+        "Mail"
+      ],
+      "additionalProperties": false
+    },
+    "FolderName": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The new name; absent or empty clears it."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "description": "Names or renames a folder of a device."
+    },
+    "GatewayModelChange": {
+      "type": "object",
+      "properties": {
+        "Source": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "Target": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ProviderModel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "Routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VersionRef"
+          },
+          "minItems": 1,
+          "maxItems": 128
+        },
+        "PriceChanges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayPrice"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "Confirm": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "Source",
+        "Target",
+        "Routes"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayModelChangeImpact": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "Reference": {
+          "$ref": "#/$defs/VersionRef"
+        }
+      },
+      "required": [
+        "Kind",
+        "Reference"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayModelChangeResult": {
+      "type": "object",
+      "properties": {
+        "Target": {
+          "$ref": "#/$defs/ModelBinding"
+        },
+        "Impact": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayModelChangeImpact"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "Prices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayPrice"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "SourcePrices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayPrice"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "Digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "Applied": {
+          "type": "boolean"
+        },
+        "CostIssue": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "Target",
+        "Impact",
+        "Prices",
+        "Digest",
+        "Applied"
+      ],
+      "additionalProperties": false
+    },
+    "FolderMode": {
+      "type": "string",
+      "enum": [
+        "ReadWrite",
+        "ReadOnly"
+      ],
+      "description": "How Sessions may use a mounted folder: ReadOnly allows reading, listing, searching and sending files out."
+    },
+    "FolderModeChange": {
+      "type": "object",
+      "properties": {
+        "Mode": {
+          "$ref": "#/$defs/FolderMode",
+          "description": "The Host's mode of the mount."
+        }
+      },
+      "required": [
+        "Mode"
+      ],
+      "additionalProperties": false,
+      "description": "Sets the Host's mode of a mounted folder."
+    },
+    "DeviceSystem": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$",
+          "description": "The system in lowercase, as os-release names it, such as ubuntu, debian, openwrt; windows, windows-server, macos; raspios, proxmox and dgx for the systems os-release names by their base."
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The system's name, such as Ubuntu, Windows 11 Pro or Raspberry Pi OS."
+        },
+        "Version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Its version or release, such as 24.04.1 LTS or 24H2."
+        },
+        "Build": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Its build, such as 26100.2894."
+        },
+        "Base": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The system it is built on, such as Debian 13 for Raspberry Pi OS."
+        },
+        "Kernel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "The kernel release, such as 6.8.0-151-generic."
+        }
+      },
+      "required": [
+        "Id",
+        "Name"
+      ],
+      "additionalProperties": false,
+      "description": "The operating system a device runs."
+    },
+    "GatewayPriceWindow": {
+      "type": "object",
+      "properties": {
+        "Start": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "End": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      },
+      "required": [
+        "Start",
+        "End"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPriceCalendar": {
+      "type": "object",
+      "properties": {
+        "Dates": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "minItems": 1,
+          "maxItems": 4096
+        },
+        "Sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^https://"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "required": [
+        "Dates",
+        "Sources"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPriceSchedule": {
+      "type": "object",
+      "properties": {
+        "TimeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Weekdays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          },
+          "minItems": 1,
+          "maxItems": 7
+        },
+        "Windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayPriceWindow"
+          },
+          "minItems": 1,
+          "maxItems": 24
+        },
+        "Except": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "TimeZone",
+        "Weekdays",
+        "Windows"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPriceCondition": {
+      "type": "object",
+      "properties": {
+        "Schedule": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "InputAtLeast": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "ServiceTier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Batch": {
+          "type": "boolean"
+        },
+        "CacheTtl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Region": {
+          "type": "string",
+          "enum": [
+            "global",
+            "us"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "GatewayBookRate": {
+      "type": "object",
+      "properties": {
+        "Metric": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Per": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Amounts": {
+          "type": "object",
+          "maxProperties": 32,
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,12})?$"
+          }
+        },
+        "When": {
+          "$ref": "#/$defs/GatewayPriceCondition"
+        }
+      },
+      "required": [
+        "Metric",
+        "Unit",
+        "Per",
+        "Amounts"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayBookModel": {
+      "type": "object",
+      "properties": {
+        "Model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "Aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "Patterns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^*]+-\\*$"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "Sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^https://"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "CheckedOn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "EffectiveFromUnixMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "EffectiveUntilUnixMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Rates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayBookRate"
+          },
+          "minItems": 1,
+          "maxItems": 512
+        }
+      },
+      "required": [
+        "Model",
+        "Aliases",
+        "Patterns",
+        "Sources",
+        "CheckedOn",
+        "EffectiveFromUnixMs",
+        "Rates"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPriceBook": {
+      "type": "object",
+      "properties": {
+        "Provider": {
+          "type": "string",
+          "enum": [
+            "DeepSeek",
+            "OpenAI",
+            "Gemini",
+            "Grok",
+            "Meta",
+            "Seed"
+          ]
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Currencies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "Calendars": {
+          "type": "object",
+          "maxProperties": 32,
+          "additionalProperties": {
+            "$ref": "#/$defs/GatewayPriceCalendar"
+          }
+        },
+        "Schedules": {
+          "type": "object",
+          "maxProperties": 32,
+          "additionalProperties": {
+            "$ref": "#/$defs/GatewayPriceSchedule"
+          }
+        },
+        "Models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayBookModel"
+          },
+          "minItems": 1,
+          "maxItems": 512
+        }
+      },
+      "required": [
+        "Provider",
+        "Revision",
+        "Currencies",
+        "Calendars",
+        "Schedules",
+        "Models"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPriceBookRead": {
+      "type": "object",
+      "properties": {
+        "Provider": {
+          "type": "string",
+          "enum": [
+            "DeepSeek",
+            "OpenAI",
+            "Gemini",
+            "Grok",
+            "Meta",
+            "Seed"
+          ]
+        }
+      },
+      "required": [
+        "Provider"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayQuoteWrite": {
+      "type": "object",
+      "properties": {
+        "CacheTtl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Tokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "CacheTtl",
+        "Tokens"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPriceQuoteRequest": {
+      "type": "object",
+      "properties": {
+        "Provider": {
+          "type": "string",
+          "enum": [
+            "DeepSeek",
+            "OpenAI",
+            "Gemini",
+            "Grok",
+            "Meta",
+            "Seed"
+          ]
+        },
+        "Model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "AtUnixMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "InputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "OutputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "CacheReadTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "CacheWrites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayQuoteWrite"
+          },
+          "minItems": 0,
+          "maxItems": 8
+        },
+        "Batch": {
+          "type": "boolean"
+        },
+        "RequestedTier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "ReportedTier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "WebSearchRequests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "WebFetchRequests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Region": {
+          "type": "string",
+          "enum": [
+            "global",
+            "us"
+          ]
+        },
+        "AdditionalQuantities": {
+          "type": "object",
+          "maxProperties": 16,
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "required": [
+        "Provider",
+        "Model",
+        "AtUnixMs",
+        "InputTokens",
+        "OutputTokens",
+        "Batch"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPriceQuoteLine": {
+      "type": "object",
+      "properties": {
+        "Metric": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "CacheTtl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Quantity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Per": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Price": {
+          "type": "string",
+          "maxLength": 38,
+          "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,18})?$"
+        },
+        "Amount": {
+          "type": "string",
+          "maxLength": 38,
+          "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,18})?$"
+        }
+      },
+      "required": [
+        "Metric",
+        "Unit",
+        "Quantity",
+        "Per",
+        "Price",
+        "Amount"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPriceQuote": {
+      "type": "object",
+      "properties": {
+        "Request": {
+          "$ref": "#/$defs/GatewayPriceQuoteRequest"
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "MatchedModel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "Lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayPriceQuoteLine"
+          },
+          "minItems": 0,
+          "maxItems": 16
+        },
+        "Total": {
+          "type": "string",
+          "maxLength": 38,
+          "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,18})?$"
+        },
+        "Unavailable": {
+          "type": "string",
+          "enum": [
+            "Model",
+            "Currency",
+            "Calendar",
+            "Rate"
+          ]
+        }
+      },
+      "required": [
+        "Request",
+        "Revision",
+        "Currency",
+        "Lines"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPricePlan": {
+      "type": "object",
+      "properties": {
+        "Book": {
+          "$ref": "#/$defs/GatewayPriceBook"
+        },
+        "RequestedTier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Batch": {
+          "type": "boolean"
+        },
+        "BillingCurrency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "BillingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Region": {
+          "type": "string",
+          "enum": [
+            "global",
+            "us"
+          ]
+        }
+      },
+      "required": [
+        "Batch"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPriceSource": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Book",
+            "Instance",
+            "Provider"
+          ]
+        },
+        "PricePerUnit": {
+          "type": "string",
+          "maxLength": 38,
+          "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,18})?$"
+        },
+        "Provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "MatchedModel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "BookRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Multiplier": {
+          "type": "string",
+          "maxLength": 38,
+          "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,18})?$"
+        },
+        "When": {
+          "$ref": "#/$defs/GatewayPriceCondition"
+        }
+      },
+      "required": [
+        "Kind",
+        "PricePerUnit"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayBillingRead": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "GatewayBillingRule": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Reporting",
+            "Instance",
+            "ExchangeRates"
+          ]
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "ReportingCurrency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "InstanceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "BillingCurrency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "From": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "To": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "Rate": {
+          "type": "string",
+          "maxLength": 38,
+          "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,18})?$"
+        },
+        "Source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "EffectiveFromUnixMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Kind",
+        "Revision"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "BillingCurrency": false,
+            "EffectiveFromUnixMs": false,
+            "From": false,
+            "InstanceId": false,
+            "Kind": {
+              "const": "Reporting"
+            },
+            "Rate": false,
+            "Source": false,
+            "To": false
+          },
+          "required": [
+            "ReportingCurrency"
+          ]
+        },
+        {
+          "properties": {
+            "EffectiveFromUnixMs": false,
+            "From": false,
+            "Kind": {
+              "const": "Instance"
+            },
+            "Rate": false,
+            "ReportingCurrency": false,
+            "Source": false,
+            "To": false
+          },
+          "required": [
+            "InstanceId",
+            "BillingCurrency"
+          ]
+        },
+        {
+          "properties": {
+            "BillingCurrency": false,
+            "InstanceId": false,
+            "Kind": {
+              "const": "ExchangeRates"
+            },
+            "ReportingCurrency": false
+          },
+          "required": [
+            "From",
+            "To",
+            "Rate",
+            "Source",
+            "EffectiveFromUnixMs"
+          ]
+        }
+      ]
+    },
+    "GatewayBillingSettings": {
+      "type": "object",
+      "properties": {
+        "ReportingCurrency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "ReportingRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Instances": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayBillingRule"
+          },
+          "maxItems": 4096
+        },
+        "Rates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayBillingRule"
+          },
+          "maxItems": 4096
+        },
+        "CurrentRates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayBillingRule"
+          },
+          "maxItems": 4096
+        }
+      },
+      "required": [
+        "ReportingCurrency",
+        "ReportingRevision",
+        "Instances",
+        "Rates",
+        "CurrentRates"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayConversion": {
+      "type": "object",
+      "properties": {
+        "BillingCurrency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "BillingAmount": {
+          "type": "string",
+          "maxLength": 38,
+          "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,18})?$"
+        },
+        "ReportingCurrency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "ReportingAmount": {
+          "type": "string",
+          "maxLength": 38,
+          "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,18})?$"
+        },
+        "ReportingRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "InstanceRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Rates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayBillingRule"
+          },
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "BillingCurrency",
+        "ReportingCurrency",
+        "ReportingRevision",
+        "Rates"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayReestimate": {
+      "type": "object",
+      "properties": {
+        "AtUnixMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Costs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayCost"
+          },
+          "maxItems": 64
+        },
+        "PriceSnapshot": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayPrice"
+          },
+          "maxItems": 64
+        },
+        "PricePlan": {
+          "$ref": "#/$defs/GatewayPricePlan"
+        }
+      },
+      "required": [
+        "AtUnixMs",
+        "Costs",
+        "PriceSnapshot"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPricingRange": {
+      "type": "object",
+      "properties": {
+        "FromUnixMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "UntilUnixMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "AfterSequence": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "FromUnixMs",
+        "UntilUnixMs"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPricingGroup": {
+      "type": "object",
+      "properties": {
+        "Provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "Missing": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Eligible": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Recorded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Provider",
+        "Model",
+        "Missing",
+        "Eligible",
+        "Recorded"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayPricingReview": {
+      "type": "object",
+      "properties": {
+        "Request": {
+          "$ref": "#/$defs/GatewayPricingRange"
+        },
+        "Groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayPricingGroup"
+          },
+          "maxItems": 200
+        },
+        "NextSequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Request",
+        "Groups"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayCurrencyPair": {
+      "type": "object",
+      "properties": {
+        "From": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "To": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      },
+      "required": [
+        "From",
+        "To"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneKind": {
+      "type": "string",
+      "enum": [
+        "Emulator",
+        "Usb"
+      ]
+    },
+    "PhoneState": {
+      "type": "string",
+      "enum": [
+        "Offline",
+        "Unauthorized",
+        "Mismatch",
+        "Connected",
+        "Busy",
+        "Human"
+      ]
+    },
+    "PhoneAction": {
+      "type": "string",
+      "enum": [
+        "Observe",
+        "Screenshot",
+        "Launch",
+        "Tap",
+        "Swipe",
+        "Input",
+        "Key",
+        "OpenChat",
+        "SendMessage",
+        "Checkout",
+        "Bill"
+      ]
+    },
+    "PhoneApplication": {
+      "type": "object",
+      "properties": {
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "Actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneAction"
+          },
+          "minItems": 1,
+          "maxItems": 11,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "Package",
+        "Actions"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneReport": {
+      "type": "object",
+      "properties": {
+        "RemoteHandoff": {
+          "type": "boolean"
+        },
+        "Registration": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+        },
+        "Kind": {
+          "$ref": "#/$defs/PhoneKind"
+        },
+        "State": {
+          "$ref": "#/$defs/PhoneState"
+        },
+        "Applications": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneApplication"
+          },
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "ConnectionId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Trust": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "Registration",
+        "Name",
+        "Kind",
+        "State",
+        "Applications"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "State": {
+            "type": "string",
+            "enum": [
+              "Connected",
+              "Busy",
+              "Human"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ConnectionId"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "ConnectionId"
+          ]
+        }
+      }
+    },
+    "PhoneView": {
+      "type": "object",
+      "properties": {
+        "RemoteHandoff": {
+          "type": "boolean"
+        },
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+        },
+        "Kind": {
+          "$ref": "#/$defs/PhoneKind"
+        },
+        "State": {
+          "$ref": "#/$defs/PhoneState"
+        },
+        "Applications": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneApplication"
+          },
+          "maxItems": 16,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Name",
+        "Kind",
+        "State",
+        "Applications"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneGrant": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Applications": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneApplication"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Applications"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneHandoffRequest": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Operation": {
+          "type": "string",
+          "enum": [
+            "Inspect",
+            "Pause",
+            "Takeover",
+            "Return"
+          ]
+        },
+        "Version": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Operation"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "Operation": {
+                "const": "Inspect"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "Version"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "Version"
+            ]
+          }
+        }
+      ]
+    },
+    "PhoneHandoffView": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "State": {
+          "type": "string",
+          "enum": [
+            "Ready",
+            "Busy",
+            "Paused",
+            "Human",
+            "Review",
+            "Local",
+            "Returned"
+          ]
+        },
+        "Version": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ScreenUrl": {
+          "type": "string",
+          "maxLength": 4096,
+          "pattern": "^https://[^\\s]+$"
+        },
+        "Preview": {
+          "$ref": "#/$defs/PhoneReview"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "State",
+        "Version"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "ScreenUrl"
+            ]
+          },
+          "then": {
+            "properties": {
+              "State": {
+                "const": "Human"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "Preview"
+            ]
+          },
+          "then": {
+            "properties": {
+              "State": {
+                "enum": [
+                  "Busy",
+                  "Paused"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "PhoneHandoffDispatch": {
+      "type": "object",
+      "properties": {
+        "Registration": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "ConnectionId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "DeadlineMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Request": {
+          "$ref": "#/$defs/PhoneHandoffRequest"
+        },
+        "Fence": {
+          "type": "string",
+          "enum": [
+            "Bind",
+            "Seal"
+          ]
+        },
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Registration",
+        "ConnectionId",
+        "DeadlineMs",
+        "Request"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneControl": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ConnectionId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Operation": {
+          "type": "string",
+          "enum": [
+            "Acquire",
+            "Renew",
+            "Release",
+            "Pause",
+            "Takeover",
+            "Return"
+          ]
+        }
+      },
+      "required": [
+        "PhoneId",
+        "ConnectionId",
+        "Generation",
+        "Operation"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneElement": {
+      "type": "object",
+      "properties": {
+        "Reference": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "Enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "Reference",
+        "Role",
+        "Enabled"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneObservation": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ConnectionId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "Elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneElement"
+          },
+          "minItems": 0,
+          "maxItems": 256,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "PhoneId",
+        "ConnectionId",
+        "Generation",
+        "ObservationId",
+        "Package",
+        "Elements"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneOperation": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ConnectionId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "Action": {
+          "$ref": "#/$defs/PhoneAction"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Reference": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "ContentId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Direction": {
+          "type": "string",
+          "enum": [
+            "Up",
+            "Down",
+            "Left",
+            "Right"
+          ]
+        },
+        "Key": {
+          "type": "string",
+          "enum": [
+            "Back"
+          ]
+        }
+      },
+      "required": [
+        "PhoneId",
+        "ConnectionId",
+        "Generation",
+        "Package",
+        "Action"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "Action": {
+              "const": "Observe"
+            },
+            "ObservationId": false,
+            "Reference": false,
+            "ContentId": false,
+            "Direction": false,
+            "Key": false
+          },
+          "required": [
+            "Action"
+          ]
+        },
+        {
+          "properties": {
+            "Action": {
+              "const": "Launch"
+            },
+            "ObservationId": false,
+            "Reference": false,
+            "ContentId": false,
+            "Direction": false,
+            "Key": false
+          },
+          "required": [
+            "Action"
+          ]
+        },
+        {
+          "properties": {
+            "Action": {
+              "const": "Screenshot"
+            },
+            "ContentId": false,
+            "Direction": false,
+            "Key": false
+          },
+          "required": [
+            "Action",
+            "ObservationId",
+            "Reference"
+          ]
+        },
+        {
+          "properties": {
+            "Action": {
+              "const": "Tap"
+            },
+            "ContentId": false,
+            "Direction": false,
+            "Key": false
+          },
+          "required": [
+            "Action",
+            "ObservationId",
+            "Reference"
+          ]
+        },
+        {
+          "properties": {
+            "Action": {
+              "const": "Input"
+            },
+            "Direction": false,
+            "Key": false
+          },
+          "required": [
+            "Action",
+            "ObservationId",
+            "Reference",
+            "ContentId"
+          ]
+        },
+        {
+          "properties": {
+            "Action": {
+              "const": "Swipe"
+            },
+            "ContentId": false,
+            "Key": false
+          },
+          "required": [
+            "Action",
+            "ObservationId",
+            "Reference",
+            "Direction"
+          ]
+        },
+        {
+          "properties": {
+            "Action": {
+              "const": "Key"
+            },
+            "Reference": false,
+            "ContentId": false,
+            "Direction": false
+          },
+          "required": [
+            "Action",
+            "ObservationId",
+            "Key"
+          ]
+        },
+        {
+          "properties": {
+            "Action": {
+              "const": "OpenChat"
+            },
+            "Reference": false,
+            "ContentId": false,
+            "Direction": false,
+            "Key": false
+          },
+          "required": [
+            "Action",
+            "ObservationId"
+          ]
+        },
+        {
+          "properties": {
+            "Action": {
+              "const": "SendMessage"
+            },
+            "Reference": false,
+            "ContentId": false,
+            "Direction": false,
+            "Key": false
+          },
+          "required": [
+            "Action",
+            "ObservationId"
+          ]
+        },
+        {
+          "properties": {
+            "Action": {
+              "const": "Checkout"
+            },
+            "Reference": false,
+            "ContentId": false,
+            "Direction": false,
+            "Key": false
+          },
+          "required": [
+            "Action",
+            "ObservationId"
+          ]
+        },
+        {
+          "properties": {
+            "Action": {
+              "const": "Bill"
+            },
+            "Reference": false,
+            "ContentId": false,
+            "Direction": false,
+            "Key": false
+          },
+          "required": [
+            "Action",
+            "ObservationId"
+          ]
+        }
+      ]
+    },
+    "PhoneDispatch": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ConnectionId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "Action": {
+          "$ref": "#/$defs/PhoneAction"
+        },
+        "Registration": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Owner": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Phase": {
+          "type": "string",
+          "enum": [
+            "Acquire",
+            "Renew",
+            "Release",
+            "Execute"
+          ]
+        },
+        "DeadlineMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Operation": {
+          "$ref": "#/$defs/PhoneOperation"
+        },
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "PhoneId",
+        "ConnectionId",
+        "Package",
+        "Action",
+        "Registration",
+        "Owner",
+        "Phase",
+        "DeadlineMs"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "Phase": {
+              "const": "Acquire"
+            },
+            "Generation": false,
+            "Operation": false
+          }
+        },
+        {
+          "properties": {
+            "Phase": {
+              "enum": [
+                "Renew",
+                "Release"
+              ]
+            },
+            "Operation": false
+          },
+          "required": [
+            "Generation"
+          ]
+        },
+        {
+          "properties": {
+            "Phase": {
+              "const": "Execute"
+            }
+          },
+          "required": [
+            "Generation",
+            "Operation"
+          ]
+        }
+      ]
+    },
+    "PhoneExecution": {
+      "type": "object",
+      "properties": {
+        "Observation": {
+          "$ref": "#/$defs/PhoneObservation"
+        },
+        "Applied": {
+          "type": "boolean"
+        },
+        "Verified": {
+          "type": "boolean"
+        },
+        "Pixels": {
+          "type": "string",
+          "minLength": 10924,
+          "maxLength": 10924,
+          "pattern": "^[A-Za-z0-9+/]+=$"
+        }
+      },
+      "required": [
+        "Applied",
+        "Verified"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "Pixels"
+            ]
+          },
+          "then": {
+            "properties": {
+              "Applied": {
+                "const": false
+              },
+              "Verified": {
+                "const": true
+              }
+            },
+            "not": {
+              "required": [
+                "Observation"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "PhoneObserveInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneLaunchInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneScreenshotInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Reference": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "ObservationId",
+        "Reference"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneTapInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Reference": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "ObservationId",
+        "Reference"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneInputInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Reference": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "ContentId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "ObservationId",
+        "Reference",
+        "ContentId"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneSwipeInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Reference": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Direction": {
+          "type": "string",
+          "enum": [
+            "Up",
+            "Down",
+            "Left",
+            "Right"
+          ]
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "ObservationId",
+        "Reference",
+        "Direction"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneKeyInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Key": {
+          "type": "string",
+          "enum": [
+            "Back"
+          ]
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "ObservationId",
+        "Key"
+      ],
+      "additionalProperties": false
+    },
+    "PhonePlan": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "Action": {
+          "$ref": "#/$defs/PhoneAction"
+        },
+        "BindingDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ReviewId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "Action",
+        "BindingDigest"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "Action": {
+                "enum": [
+                  "OpenChat",
+                  "SendMessage",
+                  "Checkout",
+                  "Bill"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ReviewId"
+            ]
+          },
+          "else": {
+            "properties": {
+              "ReviewId": false
+            }
+          }
+        }
+      ]
+    },
+    "PhoneToolPreview": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Phone"
+          ]
+        },
+        "Digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "Phone": {
+          "$ref": "#/$defs/PhonePlan"
+        }
+      },
+      "required": [
+        "Kind",
+        "Digest",
+        "Phone"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneReceipt": {
+      "type": "object",
+      "properties": {
+        "Preview": {
+          "$ref": "#/$defs/ToolPreview"
+        },
+        "Applied": {
+          "type": "boolean",
+          "const": true
+        },
+        "Verified": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "Preview",
+        "Applied",
+        "Verified"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "Preview": {
+              "$ref": "#/$defs/PhoneToolPreview"
+            }
+          }
+        }
+      ]
+    },
+    "PhoneEffectReceipt": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Phone"
+          ]
+        },
+        "Phone": {
+          "$ref": "#/$defs/PhoneReceipt"
+        }
+      },
+      "required": [
+        "Kind",
+        "Phone"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneOpenChatInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "ObservationId"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneSendMessageInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "ObservationId"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneCheckoutInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "ObservationId"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneBillInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "ObservationId"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneReview": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "OpenChat",
+            "SendMessage",
+            "Checkout",
+            "Bill"
+          ]
+        },
+        "ReviewId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Account": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+        },
+        "Recipient": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+        },
+        "ContactId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+        },
+        "Body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+        },
+        "Merchant": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+        },
+        "Items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+        },
+        "Discount": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,6})\\.[0-9]{2}$"
+        },
+        "Delivery": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,6})\\.[0-9]{2}$"
+        },
+        "AddressTail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+        },
+        "Amount": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,6})\\.[0-9]{2}$"
+        },
+        "Institution": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+        },
+        "AccountTail": {
+          "type": "string",
+          "pattern": "^[0-9]{4}$"
+        },
+        "Period": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+        }
+      },
+      "required": [
+        "Kind",
+        "ReviewId"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "Kind": {
+              "const": "OpenChat"
+            },
+            "Body": false,
+            "Merchant": false,
+            "Items": false,
+            "Discount": false,
+            "Delivery": false,
+            "AddressTail": false,
+            "Amount": false,
+            "Institution": false,
+            "AccountTail": false,
+            "Period": false
+          },
+          "required": [
+            "Account",
+            "Recipient",
+            "ContactId"
+          ]
+        },
+        {
+          "properties": {
+            "Kind": {
+              "const": "SendMessage"
+            },
+            "Merchant": false,
+            "Items": false,
+            "Discount": false,
+            "Delivery": false,
+            "AddressTail": false,
+            "Amount": false,
+            "Institution": false,
+            "AccountTail": false,
+            "Period": false
+          },
+          "required": [
+            "Account",
+            "Recipient",
+            "ContactId",
+            "Body"
+          ]
+        },
+        {
+          "properties": {
+            "Kind": {
+              "const": "Checkout"
+            },
+            "Account": false,
+            "Recipient": false,
+            "ContactId": false,
+            "Body": false,
+            "Institution": false,
+            "AccountTail": false,
+            "Period": false
+          },
+          "required": [
+            "Amount"
+          ]
+        },
+        {
+          "properties": {
+            "Kind": {
+              "const": "Bill"
+            },
+            "Account": false,
+            "Recipient": false,
+            "ContactId": false,
+            "Body": false,
+            "Merchant": false,
+            "Items": false,
+            "Discount": false,
+            "Delivery": false,
+            "AddressTail": false
+          },
+          "required": [
+            "Institution",
+            "AccountTail",
+            "Period",
+            "Amount"
+          ]
+        }
+      ]
+    },
+    "PhoneResourceGrant": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Applications": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneApplication"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Applications",
+        "BindingRevision"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneResource": {
+      "type": "object",
+      "properties": {
+        "Phone": {
+          "$ref": "#/$defs/PhoneView"
+        },
+        "Device": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "NodeName": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Binding": {
+          "type": "string",
+          "enum": [
+            "Active",
+            "Frozen",
+            "Retired",
+            "Unavailable"
+          ]
+        },
+        "Control": {
+          "type": "string",
+          "enum": [
+            "Unknown",
+            "Ready",
+            "Busy",
+            "Paused",
+            "Human",
+            "Review",
+            "Local",
+            "Returned"
+          ]
+        },
+        "Outcome": {
+          "type": "string",
+          "enum": [
+            "None",
+            "Pending",
+            "Confirmed",
+            "Unknown"
+          ]
+        },
+        "Legacy": {
+          "type": "boolean"
+        },
+        "CanWatch": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "Phone",
+        "Device",
+        "NodeName",
+        "BindingRevision",
+        "Binding",
+        "Control",
+        "Outcome",
+        "Legacy"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneCandidate": {
+      "type": "object",
+      "properties": {
+        "Token": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Device": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "NodeName": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+        },
+        "Kind": {
+          "$ref": "#/$defs/PhoneKind"
+        },
+        "Applications": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneApplication"
+          },
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "ExpiresMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Token",
+        "Device",
+        "NodeName",
+        "Name",
+        "Kind",
+        "Applications",
+        "ExpiresMs"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneDirectory": {
+      "type": "object",
+      "properties": {
+        "Items": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/PhoneResource"
+          }
+        },
+        "Candidates": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/PhoneCandidate"
+          }
+        },
+        "Enabled": {
+          "type": "boolean"
+        },
+        "Manage": {
+          "type": "boolean"
+        },
+        "Control": {
+          "type": "boolean"
+        },
+        "Nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneNode"
+          }
+        }
+      },
+      "required": [
+        "Items",
+        "Candidates",
+        "Enabled",
+        "Manage",
+        "Control"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneClaim": {
+      "type": "object",
+      "properties": {
+        "RequestId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Token": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "RequestId",
+        "Token"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneRetire": {
+      "type": "object",
+      "properties": {
+        "RequestId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "RequestId",
+        "BindingRevision"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneRebind": {
+      "type": "object",
+      "properties": {
+        "RequestId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Token": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "RequestId",
+        "BindingRevision",
+        "Token"
+      ],
+      "additionalProperties": false
+    },
+    "ModelCandidateTerms": {
+      "type": "object",
+      "properties": {
+        "Candidate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "Prices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayPrice"
+          },
+          "maxItems": 64
+        },
+        "Plan": {
+          "$ref": "#/$defs/GatewayPricePlan"
+        },
+        "NativeTools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeToolPermission"
+          },
+          "maxItems": 128
+        }
+      },
+      "required": [
+        "Candidate",
+        "Model",
+        "Prices",
+        "NativeTools"
+      ],
+      "additionalProperties": false
+    },
+    "ModelCallMedia": {
+      "type": "object",
+      "properties": {
+        "Block": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "ContentType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 11184864
+        }
+      },
+      "required": [
+        "Block",
+        "ContentType",
+        "Data"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Device",
+        "Name",
+        "Number"
+      ],
+      "properties": {
+        "Device": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The device's number among the devices of its principal; never given to another."
+        }
+      }
+    },
+    "PhoneScan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Device"
+      ],
+      "properties": {
+        "Device": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        }
+      }
+    },
+    "PhoneTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Ticket",
+        "Name",
+        "Kind"
+      ],
+      "properties": {
+        "Ticket": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+        },
+        "Kind": {
+          "$ref": "#/$defs/PhoneKind"
+        }
+      }
+    },
+    "PhoneScanResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Items",
+        "ExpiresMs"
+      ],
+      "properties": {
+        "Items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhoneTarget"
+          },
+          "maxItems": 16
+        },
+        "ExpiresMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "PhoneSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Device",
+        "Ticket",
+        "Name"
+      ],
+      "properties": {
+        "Device": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "Ticket": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+        }
+      }
+    },
+    "PhoneDiscoveryDispatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "DeadlineMs",
+        "Device"
+      ],
+      "properties": {
+        "DeadlineMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Device": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "Selection": {
+          "$ref": "#/$defs/PhoneSelection"
+        }
+      }
+    },
+    "PhoneRegistered": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Registration"
+      ],
+      "properties": {
+        "Registration": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        }
+      }
+    },
+    "PhoneScreenFrame": {
+      "type": "object",
+      "properties": {
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Jpeg": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 699052,
+          "pattern": "^/9j/"
+        }
+      },
+      "required": [
+        "BindingRevision",
+        "Jpeg"
+      ],
+      "additionalProperties": false
+    },
+    "SettingsExclusions": {
+      "type": "object",
+      "properties": {
+        "Skills": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?:\\*|[A-Za-z][A-Za-z0-9_-]{0,63})$"
+          },
+          "uniqueItems": true
+        },
+        "CapabilityBindings": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?:\\*|[A-Za-z][A-Za-z0-9_-]{0,63})$"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": []
+    },
+    "SettingsPermissions": {
+      "type": "object",
+      "properties": {
+        "DeniedTools": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "uniqueItems": true
+        },
+        "RequireApproval": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": []
+    },
+    "SettingsLayer": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "Instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000
+        },
+        "SkillBindings": {
+          "type": "object",
+          "maxProperties": 32,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/ConfigRef"
+          }
+        },
+        "CapabilityBindings": {
+          "type": "object",
+          "maxProperties": 32,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/ConfigRef"
+          }
+        },
+        "Without": {
+          "$ref": "#/$defs/SettingsExclusions"
+        },
+        "Permissions": {
+          "$ref": "#/$defs/SettingsPermissions"
+        },
+        "ProjectFiles": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "Id",
+        "Revision"
+      ]
+    },
+    "SettingsLevel": {
+      "type": "object",
+      "properties": {
+        "Level": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "Level",
+        "Id",
+        "Revision"
+      ]
+    },
+    "SettingsFile": {
+      "type": "object",
+      "properties": {
+        "Path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Sha256": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Error": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Skill": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "Path"
+      ]
+    },
+    "SettingsInstruction": {
+      "type": "object",
+      "properties": {
+        "Level": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Prompt": {
+          "$ref": "#/$defs/PromptSnapshot"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "Level",
+        "Prompt"
+      ]
+    },
+    "SettingsSnapshot": {
+      "type": "object",
+      "properties": {
+        "Levels": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/SettingsLevel"
+          }
+        },
+        "Files": {
+          "type": "array",
+          "maxItems": 36,
+          "items": {
+            "$ref": "#/$defs/SettingsFile"
+          }
+        },
+        "Skills": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxProperties": 32
+        },
+        "CapabilityBindings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxProperties": 32
+        },
+        "Instructions": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/SettingsInstruction"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "Levels",
+        "Files",
+        "Skills",
+        "CapabilityBindings",
+        "Instructions"
+      ]
+    },
+    "GatewayRateLimit": {
+      "type": "object",
+      "properties": {
+        "RequestsPerMinute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "InputTokensPerMinute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "OutputTokensPerMinute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Concurrent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false,
+      "minProperties": 1,
+      "required": []
+    },
+    "GatewayRateUsage": {
+      "type": "object",
+      "properties": {
+        "RequestsPerMinute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "InputTokensPerMinute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "OutputTokensPerMinute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Concurrent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "RequestsPerMinute",
+        "InputTokensPerMinute",
+        "OutputTokensPerMinute",
+        "Concurrent"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayRateReading": {
+      "type": "object",
+      "properties": {
+        "Scope": {
+          "type": "string",
+          "enum": [
+            "Instance",
+            "Principal"
+          ]
+        },
+        "Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Policy": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "Rate": {
+          "$ref": "#/$defs/GatewayRateLimit"
+        },
+        "Usage": {
+          "$ref": "#/$defs/GatewayRateUsage"
+        }
+      },
+      "required": [
+        "Scope",
+        "Id",
+        "Rate",
+        "Usage"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayRateQuery": {
+      "type": "object",
+      "properties": {
+        "Offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "Offset",
+        "Limit"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayRatePage": {
+      "type": "object",
+      "properties": {
+        "Items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayRateReading"
+          },
+          "maxItems": 200
+        },
+        "Next": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Items"
+      ],
+      "additionalProperties": false
+    },
+    "TensorSpec": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "Datatype": {
+          "type": "string",
+          "enum": [
+            "BOOL",
+            "UINT8",
+            "UINT16",
+            "UINT32",
+            "UINT64",
+            "INT8",
+            "INT16",
+            "INT32",
+            "INT64",
+            "FP16",
+            "FP32",
+            "FP64",
+            "BF16",
+            "BYTES"
+          ]
+        },
+        "Shape": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "required": [
+        "Name",
+        "Datatype",
+        "Shape"
+      ],
+      "additionalProperties": false
+    },
+    "TensorContract": {
+      "type": "object",
+      "properties": {
+        "Inputs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/TensorSpec"
+          }
+        },
+        "Outputs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/TensorSpec"
+          }
+        }
+      },
+      "required": [
+        "Inputs",
+        "Outputs"
+      ],
+      "additionalProperties": false
+    },
+    "TensorData": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "Datatype": {
+          "type": "string",
+          "enum": [
+            "BOOL",
+            "UINT8",
+            "UINT16",
+            "UINT32",
+            "UINT64",
+            "INT8",
+            "INT16",
+            "INT32",
+            "INT64",
+            "FP16",
+            "FP32",
+            "FP64",
+            "BF16",
+            "BYTES"
+          ]
+        },
+        "Shape": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "ArtifactId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "Name",
+        "Datatype",
+        "Shape",
+        "ArtifactId"
+      ],
+      "additionalProperties": false
+    },
+    "TensorInput": {
+      "type": "object",
+      "properties": {
+        "Inputs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/TensorData"
+          }
+        },
+        "Outputs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "Inputs",
+        "Outputs"
+      ],
+      "additionalProperties": false
+    },
+    "TensorOutput": {
+      "type": "object",
+      "properties": {
+        "Outputs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/TensorData"
+          }
+        }
+      },
+      "required": [
+        "Outputs"
+      ],
+      "additionalProperties": false
+    },
+    "TensorTrialRequest": {
+      "type": "object",
+      "properties": {
+        "Binding": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "Input": {
+          "$ref": "#/$defs/TensorInput"
+        },
+        "OperationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "Binding",
+        "Input",
+        "OperationId"
+      ],
+      "additionalProperties": false
+    },
+    "TensorTrialResult": {
+      "type": "object",
+      "properties": {
+        "Outputs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/TensorData"
+          }
+        },
+        "Artifacts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          }
+        }
+      },
+      "required": [
+        "Outputs",
+        "Artifacts"
       ],
       "additionalProperties": false
     }

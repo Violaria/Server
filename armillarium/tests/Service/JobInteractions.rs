@@ -42,7 +42,7 @@ async fn InteractionRoutesEnforceTheirIndependentScopeAndSessionGrants() {
         .Request(
             Method::GET,
             &format!(
-                "/Api/V3/Sessions/{}/Jobs/Job/Observation?after=-1",
+                "/Api/V3/Sessions/{}/Jobs/Job/Observation?After=-1",
                 Session.Id
             ),
         )

@@ -1,3 +1,5 @@
+#[path = "Ledger/Book.rs"]
+mod Book;
 #[path = "Ledger/Candidates.rs"]
 mod Candidates;
 #[path = "Ledger/Operations.rs"]
@@ -10,7 +12,8 @@ use ArmillaryGateway::*;
 use ArmillaryProtocol::*;
 use ArmillaryServerPorts::{
     Gateway::{GatewayConfigurationStore, Ledger::*},
-    Journal, ModelOutput, SamplingKind, SamplingReservation, TextMessage,
+    InferenceJournal, ModelOutput, RunJournal, SamplingJournal, SamplingKind, SamplingReservation,
+    TextMessage, TranscriptJournal,
 };
 use ArmillaryStore::Store;
 use serde_json::{Value, json};
@@ -43,6 +46,14 @@ fn Publish(Operation: &str, Kind: &str, Value: Value) -> GatewayPublishRequest {
     serde_json::from_value(json!({"OperationId":Operation,"ExpectedRevision":Value["Revision"].as_u64().unwrap()-1,"Configuration":{"Kind":Kind,"Value":Value}})).unwrap()
 }
 async fn Setup(Strategy: &str, Quota: bool) -> (tempfile::TempDir, Store, GatewayRouteSnapshot) {
+    SetupModel(Strategy, Quota, "vLLM", "same-model").await
+}
+async fn SetupModel(
+    Strategy: &str,
+    Quota: bool,
+    Driver: &str,
+    Model: &str,
+) -> (tempfile::TempDir, Store, GatewayRouteSnapshot) {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     let mut Snapshot = Snapshot(Strategy);
@@ -57,6 +68,8 @@ async fn Setup(Strategy: &str, Quota: bool) -> (tempfile::TempDir, Store, Gatewa
         let GatewayFrozenTarget::Model(Target) = Target else {
             unreachable!()
         };
+        Target.Model.Instance.Driver = Driver.into();
+        Target.Model.Binding.ProviderModel = Model.into();
         Store
             .PublishConfig("Instances", 0, json!(Target.Model.Instance))
             .await
@@ -129,6 +142,7 @@ fn Response(Attempt: &GatewayAttempt, Payload: Value, Amount: Option<&str>) -> A
             State: "Settled".into(),
             DispatchEvidence: GatewayDispatchEvidence::ResponseAccepted,
             Usage: GatewayUsage {
+                ReportedTier: None,
                 Quantities: vec![GatewayUsageQuantity {
                     Metric: "Output".into(),
                     Unit: "Token".into(),

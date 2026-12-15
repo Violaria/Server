@@ -56,11 +56,15 @@ impl ExecArguments {
     }
     /// A command that names no directory runs in the workspace root.
     fn Cwd(&self) -> &str {
-        self.Cwd.as_deref().unwrap_or(".")
+        self.Cwd.as_ref().map_or(".", String::as_str)
     }
     /// A command that states no time budget gets the configured maximum.
     fn TimeoutSeconds(&self, Config: &ExecutionConfig) -> u64 {
-        self.TimeoutSeconds.unwrap_or(Config.TimeoutSeconds)
+        match self.TimeoutSeconds {
+            Some(Explicit) => Explicit,
+            // A per-command timeout overrides the workspace policy.
+            None => Config.TimeoutSeconds,
+        }
     }
 }
 /// Storage the sandbox may hold in its private `/tmp`; tmpfs pages are memory.

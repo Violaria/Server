@@ -126,7 +126,9 @@ pub struct IndexTarget {
 impl IndexTarget {
     /// Generations of one lineage share their stored index, each as a frozen version of it.
     pub fn Lineage(&self) -> &str {
-        self.Lineage.as_deref().unwrap_or(&self.Generation)
+        self.Lineage
+            .as_ref()
+            .map_or(self.Generation.as_str(), String::as_str)
     }
     pub fn Validate(&self) -> Result<()> {
         ValidateDocument("MemorySpaceIdentity", &json!(self.Space)).map_err(Invalid)?;

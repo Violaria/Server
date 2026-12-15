@@ -108,7 +108,7 @@ impl Runtime {
     pub async fn Summarizer(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Messages: &[Message],
         Remaining: u64,
     ) -> Result<SessionContext> {
@@ -144,7 +144,7 @@ impl Runtime {
         Kind: SamplingKind,
         Context: &SessionContext,
         SummaryContext: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn SamplingJournal,
         Input: &[Message],
         CallBudget: u64,
     ) -> Result<ModelOutput> {

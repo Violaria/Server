@@ -269,6 +269,7 @@ impl<T: NativeApi> ModelDriver for T {
         // Exact envelopes are content-addressed; their verified hashes form part of
         // the preparation identity without performing storage I/O under admission.
         Ok(ModelRequestCheck {
+            RequestedTier: crate::Usage::Tier(&Request.Body),
             SequenceOutputTokens: Request.Evidence["OutputBudget"]["Sequence"].as_u64(),
             Digest: ArmillaryServerPorts::StableJson::Digest(
                 &json!({"body":Request.Body,"history":Messages,"prefix":History::Prefix(Context, Messages)?,"options":{"headers":Request.Headers,"query":Request.Query}}),

@@ -114,6 +114,7 @@ async fn PartialNativeObservationsSurviveRestartBackupAndKeepQuotaUnknown() {
         .ObserveGatewayUsage(
             &Attempt.AttemptId,
             &GatewayUsage {
+                ReportedTier: None,
                 Quantities: vec![],
                 Raw: None,
             },

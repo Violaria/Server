@@ -92,3 +92,47 @@ async fn MetaAnnouncesTheRegisteredFeaturesAndLimitsOfThisHost() {
         })
     );
 }
+
+struct UnexpectedWake;
+
+#[async_trait::async_trait]
+impl ArmillaryServerPorts::Orchestration::BackgroundService for UnexpectedWake {
+    async fn Wake(
+        &self,
+        _: tokio_util::sync::CancellationToken,
+    ) -> ArmillaryServerCore::Result<()> {
+        panic!("a rejected registration must not start")
+    }
+}
+
+#[tokio::test]
+async fn DuplicateMaintenanceRegistrationReleasesTheDirectoryForRetry() {
+    use ArmillaryServerCore::{HostExtensions, ReadHostId};
+    use std::sync::Arc;
+    let Root = tempfile::tempdir().unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({
+        "DataDir": Root.path().join("data"),
+        "Workspaces": {"work":Root.path()},
+        "ReadDescription": "Read text"
+    }))
+    .unwrap();
+    let Extensions = || HostExtensions::New(ArmillaryServerOrchestration::Executors());
+    let mut Duplicate = Extensions();
+    Duplicate
+        .Background
+        .Register(
+            "Memory capture",
+            std::time::Duration::from_secs(60),
+            Arc::new(UnexpectedWake),
+        )
+        .unwrap();
+    let Error = Host::Open(Config.clone(), Duplicate)
+        .await
+        .err()
+        .expect("duplicate registration");
+    assert_eq!(Error.Code, "Config.Intervals");
+    let Id = ReadHostId(&Config.DataDir).await.unwrap();
+    let Host = Host::Open(Config, Extensions()).await.unwrap();
+    assert_eq!(Host.HostId, Id);
+    Host.Stop().await;
+}

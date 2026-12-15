@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub fn EstimatedOutput(Tokens: u64) -> GatewayUsage {
     GatewayUsage {
+        ReportedTier: None,
         Quantities: vec![
             GatewayUsageQuantity {
                 Metric: "Input".into(),
@@ -30,6 +31,7 @@ pub fn EstimatedOutput(Tokens: u64) -> GatewayUsage {
 /// nothing was reported.
 pub fn ObservedUsage(Observed: Option<GatewayUsage>) -> GatewayUsage {
     Observed.unwrap_or(GatewayUsage {
+        ReportedTier: None,
         Quantities: vec![],
         Raw: None,
     })
@@ -43,6 +45,7 @@ pub fn OpaqueUsage(Value: &serde_json::Value) -> GatewayUsage {
         Value.clone()
     };
     GatewayUsage {
+        ReportedTier: None,
         Quantities: vec![],
         Raw: Some(BTreeMap::from([("Native".into(), Raw)])),
     }
@@ -58,6 +61,7 @@ pub fn Partial(Usage: &GatewayUsage) -> GatewayUsage {
 }
 pub fn Unavailable() -> GatewayCost {
     GatewayCost {
+        Conversion: None,
         Provenance: "Unavailable".into(),
         Currency: None,
         Amount: None,
@@ -174,9 +178,10 @@ fn CurrencyCost(
             Missing.insert(UsageQuantity.Metric.clone());
         }
         let Precision = super::PricePrecision(Price);
-        let Amount = Quantity.MulCeil(Price.PricePerUnit.parse()?, Precision)?;
+        let Amount = Quantity.MulCeil(super::AbsoluteRate(Price)?, Precision)?;
         Total = Total.CheckedAdd(Amount)?;
         Lines.push(GatewayCostLine {
+            Source: None,
             Price: VersionRef {
                 Id: Price.Id.clone(),
                 Revision: Price.Revision,
@@ -190,6 +195,7 @@ fn CurrencyCost(
         });
     }
     Ok(GatewayCost {
+        Conversion: None,
         Provenance: if Lines.is_empty() {
             "Unavailable"
         } else if Missing.is_empty() {
@@ -214,10 +220,43 @@ fn CurrencyCost(
 /// Cost of `usage` at the prices an attempt pinned when it was prepared. Every
 /// stored attempt carries that snapshot, so one without it is not valid.
 pub fn AttemptEstimate(Attempt: &GatewayAttempt, Usage: &GatewayUsage) -> Result<Vec<GatewayCost>> {
+    if Attempt.Decision.Target.Driver == "Armillary"
+        && let Some(Raw) = Usage
+            .Raw
+            .as_ref()
+            .and_then(|Fields| Fields.get("ArmillaryCost"))
+    {
+        if Raw.is_null() {
+            return Ok(vec![Unavailable()]);
+        }
+        let mut Cost: GatewayCost =
+            serde_json::from_value(Raw.clone()).map_err(|_| Invalid("Invalid upstream cost"))?;
+        if let (Some(Amount), Some(_)) = (&Cost.Amount, &Cost.Currency)
+            && matches!(Cost.Provenance.as_str(), "Estimated" | "ProviderConfirmed")
+        {
+            Amount.parse::<super::Amount::Amount>()?;
+            Cost.Provenance = "ProviderConfirmed".into();
+            Cost.Conversion = None;
+            return Ok(vec![Cost]);
+        }
+        return Ok(vec![Unavailable()]);
+    }
     let Prices = Attempt
         .PriceSnapshot
         .as_deref()
         .ok_or_else(|| Invalid("Attempt has no pinned price snapshot"))?;
+    if let Some(Plan) = &Attempt.PricePlan {
+        // Pricing errors cannot discard an accepted provider response.
+        return Ok(
+            match super::PriceBook::Settle(Attempt, Plan, Prices, Usage) {
+                Ok(Costs) => Costs,
+                Err(_) => vec![GatewayCost {
+                    MissingMetrics: Some(vec!["Pricing.Invalid".into()]),
+                    ..Unavailable()
+                }],
+            },
+        );
+    }
     Ok(Estimate(Prices, Usage))
 }
 /// Pricing cannot destroy an accepted native response. Unpriceable or overlapping

@@ -315,7 +315,12 @@ async fn SandboxInventoryRequiresAnOperatorAndNeverBecomesAnOwnedDevice() {
     let Join = serde_json::from_value(json!({"Name":"Prism","Platform":"Linux"})).unwrap();
     let Guest = Store.JoinDevice("guest", &Join, None, 90).await.unwrap();
     Store
-        .OpenFolder("folder-test", &Guest, "/private")
+        .OpenFolder(
+            "folder-test",
+            &Guest,
+            "/private",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     drop(Store);

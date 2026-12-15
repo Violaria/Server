@@ -10,21 +10,16 @@ impl EventSink for StepJournal {
         Ok(())
     }
 }
+
 #[async_trait]
-impl Journal for StepJournal {
-    async fn SelectorSampling(
-        &self,
-        Parent: &ArmillaryServerPorts::SamplingReservation,
-    ) -> Result<ArmillaryServerPorts::ModelResults::Selectors::SelectorSampling> {
-        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
-        self.Guard(&mut Transaction).await?;
-        crate::ModelSelectors::Sampling::Load(
-            &mut Transaction,
-            &self.GatewayAuthority().Owner,
-            Parent,
-        )
-        .await
+impl CheckpointJournal for StepJournal {
+    async fn Checkpoint(&self, _Label: &str) -> Result<()> {
+        self.Ready().await
     }
+}
+
+#[async_trait]
+impl InferenceJournal for StepJournal {
     fn InferenceAuthority(
         &self,
     ) -> Result<ArmillaryServerPorts::Gateway::Ledger::DispatchAuthority> {
@@ -46,7 +41,46 @@ impl Journal for StepJournal {
             ),
         )
     }
+    async fn SelectorSampling(
+        &self,
+        Parent: &ArmillaryServerPorts::SamplingReservation,
+    ) -> Result<ArmillaryServerPorts::ModelResults::Selectors::SelectorSampling> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        crate::ModelSelectors::Sampling::Load(
+            &mut Transaction,
+            &self.GatewayAuthority().Owner,
+            Parent,
+        )
+        .await
+    }
+}
 
+#[async_trait]
+impl TranscriptJournal for StepJournal {
+    async fn Messages(&self) -> Result<Vec<Message>> {
+        Transcript(
+            &self.Store.Pool,
+            &self.Context.WorkflowId,
+            &self.Context.StepPath,
+        )
+        .await
+    }
+    async fn AppendMessage(&self, Message: &Message) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
+            .await
+            .map_err(Database)?;
+        self.RecordMessage(&mut Transaction, Message).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl ContextJournal for StepJournal {
     async fn SourceMemoryContext(&self) -> Result<Option<SourceMemoryContext>> {
         let Session = &self.Context.Session;
         if Session.Snapshot.Recipe.SourceMemory.is_none() {
@@ -120,33 +154,27 @@ impl Journal for StepJournal {
         Transaction.Commit().await.map_err(Database)?;
         Ok(Saved)
     }
+}
+
+#[async_trait]
+impl ApprovalJournal for StepJournal {
+    async fn Approval(
+        &self,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Attributes: &ToolAttributes,
+        Hook: Option<&HookNotice>,
+        Cancel: &CancellationToken,
+    ) -> Result<bool> {
+        self.RequestApproval(Call, Preview, Attributes, Hook, Cancel)
+            .await
+    }
+}
+
+#[async_trait]
+impl ToolJournal for StepJournal {
     fn RequiresEffectReconciliation(&self, Effect: &SideEffect) -> bool {
         *Effect != SideEffect::None
-    }
-    async fn Messages(&self) -> Result<Vec<Message>> {
-        Transcript(
-            &self.Store.Pool,
-            &self.Context.WorkflowId,
-            &self.Context.StepPath,
-        )
-        .await
-    }
-    async fn AppendMessage(&self, Message: &Message) -> Result<()> {
-        let mut Transaction = self
-            .Store
-            .Write
-            .Begin(&self.Store.Pool)
-            .await
-            .map_err(Database)?;
-        self.RecordMessage(&mut Transaction, Message).await?;
-        Transaction.Commit().await.map_err(Database)?;
-        Ok(())
-    }
-    async fn Transition(&self, _State: RunState, _Error: Option<&Fault>) -> Result<()> {
-        Err(Fault::New(
-            "Workflow.ParentState",
-            "A node cannot transition its parent Run",
-        ))
     }
     async fn SavedCall(&self, Call: &ToolCall) -> Result<Option<ToolResult>> {
         let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
@@ -296,21 +324,8 @@ impl Journal for StepJournal {
         Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn Approval(
-        &self,
-        Call: &ToolCall,
-        Preview: Option<&ToolPreview>,
-        Attributes: &ToolAttributes,
-        Hook: Option<&HookNotice>,
-        Cancel: &CancellationToken,
-    ) -> Result<bool> {
-        self.RequestApproval(Call, Preview, Attributes, Hook, Cancel)
-            .await
-    }
-    async fn Checkpoint(&self, _Label: &str) -> Result<()> {
-        self.Ready().await
-    }
 }
+
 impl StepJournal {
     async fn SaveResult(
         &self,

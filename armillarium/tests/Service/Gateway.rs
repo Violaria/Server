@@ -126,32 +126,37 @@ async fn GatewayManagementAuthenticatesEveryOperationAndMatchesEmbeddedResults()
     }
     for (Operation, Input, Schema) in [
         (
-            "catalog/list",
+            "Catalog/List",
             json!({"Kind":"Instances","Limit":1}),
             "GatewayCatalogPage",
         ),
         (
-            "rosters/list",
+            "Rates/List",
+            json!({"Offset":0,"Limit":50}),
+            "GatewayRatePage",
+        ),
+        (
+            "Rosters/List",
             json!({"Instance":{"Id":"local","Revision":1},"Limit":1}),
             "GatewayCatalogPage",
         ),
         (
-            "instances/status",
+            "Instances/Status",
             json!({"Instance":{"Id":"local","Revision":1}}),
             "GatewayInstanceStatus",
         ),
         (
-            "credentials/status",
+            "Credentials/Status",
             json!({"SecretRef":"unconfigured"}),
             "GatewayCredentialStatus",
         ),
         (
-            "configurations/list",
+            "Configurations/List",
             json!({"Kind":"Routes","Limit":2}),
             "GatewayConfigPage",
         ),
         (
-            "usage/query",
+            "Usage/Query",
             json!({"FromUnixMs":0,"UntilUnixMs":100,"Limit":2}),
             "GatewayUsagePage",
         ),

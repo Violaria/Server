@@ -19,7 +19,7 @@ pub(crate) async fn AnonymousTransaction(
             .fetch_optional(&mut **Transaction)
             .await
             .map_err(Database)?
-            .unwrap_or(false),
+            == Some(true),
     )
 }
 

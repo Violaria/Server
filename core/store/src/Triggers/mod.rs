@@ -79,6 +79,17 @@ pub(super) fn FireView(Row: &SqliteRow) -> Result<TriggerFireView> {
 }
 
 impl Store {
+    pub async fn TriggerOwner(&self, Id: &str) -> Result<String> {
+        sqlx::query_scalar::<_, Option<String>>("SELECT PrincipalId FROM Triggers WHERE Id=?")
+            .bind(Id)
+            .fetch_optional(&self.Pool)
+            .await
+            .map_err(Database)?
+            .ok_or_else(Missing)
+            .map(|Owner| {
+                Owner.unwrap_or_else(|| ArmillaryServerPorts::Principals::LocalOwner.to_string())
+            })
+    }
     pub async fn RequireTriggerOwner(
         &self,
         Id: &str,

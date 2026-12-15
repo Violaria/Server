@@ -40,7 +40,7 @@ pub fn CostBound(Prices: &[GatewayPrice], Bound: &CostBound) -> Result<BTreeMap<
     let mut Totals: BTreeMap<String, Amount> = BTreeMap::new();
     let mut ModelPriced = false;
     for Price in Prices {
-        let Rate: Amount = Price.PricePerUnit.parse()?;
+        let Rate: Amount = super::AbsoluteRate(Price)?;
         if let Some(Quantity) = Bound
             .Quantities
             .get(&(Price.Metric.clone(), Price.Unit.clone()))
@@ -62,11 +62,14 @@ pub fn CostBound(Prices: &[GatewayPrice], Bound: &CostBound) -> Result<BTreeMap<
             // A per-second price, like a per-request one, is bounded by the call's count of its unit.
             "Request" | "Second" => {
                 ModelPriced |= Price.Unit == "Second";
-                let Uses = Bound.Requests.get(&Price.Metric).copied().unwrap_or(0);
+                let Uses = Bound.Requests.get(&Price.Metric).map_or(0, |Value| *Value);
                 let Amount = Amount::from(Uses).MulCeil(Rate, ConversionPrecision)?;
                 let Total = Totals.entry(Price.Currency.clone()).or_default();
                 *Total = Total.CheckedAdd(Amount)?;
             }
+            "Post" | "Profile"
+                if !Bound.Requests.contains_key("XSearch")
+                    && matches!(Price.Metric.as_str(), "XPostsFetched" | "XUsersFetched") => {}
             _ if Rate == Amount::Zero => {}
             _ => {
                 return Err(Fault::New(

@@ -96,7 +96,7 @@ async fn CronRoutesPreserveIdentityReviewAndNotificationSource() {
         .RecoverCrons(First.NextDueUnixMs.unwrap() + 1)
         .await
         .unwrap();
-    let Decision = format!("{Root}/{}/decision", First.Id);
+    let Decision = format!("{Root}/{}/Decision", First.Id);
     for _ in 0..2 {
         let Reviewed: SessionCronView = Fixture
             .Request(Post, &Decision)
@@ -123,7 +123,7 @@ async fn CronRoutesPreserveIdentityReviewAndNotificationSource() {
         StatusCode::CONFLICT
     );
     let Fires: SessionCronFirePage = Fixture
-        .Request(Get, &format!("{Root}/{}/fires", First.Id))
+        .Request(Get, &format!("{Root}/{}/Fires", First.Id))
         .send()
         .await
         .unwrap()
@@ -133,7 +133,7 @@ async fn CronRoutesPreserveIdentityReviewAndNotificationSource() {
     assert_eq!(Fires.Items.len(), 1);
     assert_eq!(
         Fixture
-            .Request(Get, &format!("{Root}/{}/fires?before=invalid", First.Id))
+            .Request(Get, &format!("{Root}/{}/Fires?Before=invalid", First.Id))
             .send()
             .await
             .unwrap()
@@ -155,7 +155,7 @@ async fn CronRoutesPreserveIdentityReviewAndNotificationSource() {
         Fixture
             .Request(
                 Post,
-                &format!("{InputRoot}/{}/withdraw", Inputs.Pending[0].Id)
+                &format!("{InputRoot}/{}/Withdraw", Inputs.Pending[0].Id)
             )
             .send()
             .await

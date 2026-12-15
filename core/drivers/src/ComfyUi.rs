@@ -226,6 +226,9 @@ async fn CheckedJson(Response: Response) -> Result<Value> {
 
 #[async_trait::async_trait]
 impl CapabilityDriver for ComfyUi {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::SpecializedInference
+    }
     fn Manifest(&self) -> DriverManifest {
         DriverManifest {
             PromptCacheSeconds: None,

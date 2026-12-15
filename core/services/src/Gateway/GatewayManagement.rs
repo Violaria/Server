@@ -79,6 +79,10 @@ impl GatewayService {
             && matches!(
                 Operation,
                 "Configurations/Publish"
+                    | "Billing/Publish"
+                    | "Billing/Subscribe"
+                    | "Billing/Reestimate"
+                    | "Models/Change"
                     | "Catalog/Publish"
                     | "Instances/Probe"
                     | "Credentials/Write"
@@ -87,6 +91,50 @@ impl GatewayService {
             return Err(Fault::New("Server.Stopping", "Host is stopping"));
         }
         let Output = match Operation {
+            "Billing/Exchange" | "Billing/Subscribe" => {
+                Caller.RequireScope(&Scope::GatewayRead)?;
+                json!(
+                    self.ExchangeQuote(Decode(Input)?, Operation == "Billing/Subscribe")
+                        .await?
+                )
+            }
+            "Billing/Read" => json!(self.Store.BillingSettings().await?),
+            "Billing/Publish" => {
+                Caller.RequireScope(&Scope::GatewayRead)?;
+                if Input["Source"] == "https://exchangerate.fun/" {
+                    return Err(Fault::New(
+                        "Request.Invalid",
+                        "Use automatic subscription for a managed rate",
+                    ));
+                }
+                let Rule: GatewayBillingRule = Decode(Input)?;
+                if let Some(Id) = &Rule.InstanceId {
+                    self.Configuration.RequireInference(Id).await?;
+                }
+                json!(self.Store.PublishBilling(Rule).await?)
+            }
+            "Billing/Review" | "Billing/Reestimate" => {
+                Caller.RequireScope(&Scope::GatewayRead)?;
+                json!(
+                    self.Store
+                        .ReviewPricing(Decode(Input)?, Operation == "Billing/Reestimate")
+                        .await?
+                )
+            }
+            "PriceBooks/Read" => {
+                let Request: GatewayPriceBookRead = Decode(Input)?;
+                json!(ArmillaryServerPorts::Gateway::PriceBook::Read(
+                    &Request.Provider
+                )?)
+            }
+            "PriceBooks/Quote" => json!(ArmillaryServerPorts::Gateway::PriceBook::Quote(Decode(
+                Input
+            )?)?),
+            "Models/Change" => {
+                Caller.RequireScope(&Scope::GatewayRead)?;
+                Caller.RequireScope(&Scope::ConfigurationRead)?;
+                json!(self.ChangeModel(Caller, Decode(Input)?).await?)
+            }
             "Configurations/List" => {
                 json!(self.Store.GatewayConfigurations(&Decode(Input)?).await?)
             }
@@ -98,11 +146,18 @@ impl GatewayService {
                         .await?
                 )
             }
-            "Configurations/Publish" => json!(
-                self.Store
-                    .PublishGatewayConfiguration(&Decode(Input)?)
-                    .await?
-            ),
+            "Configurations/Publish" => {
+                let Request: GatewayPublishRequest = Decode(Input)?;
+                if let GatewayConfiguration::Prices(Price) = &Request.Configuration {
+                    if let Some(Instance) = &Price.Value.Instance {
+                        self.Configuration.RequireInference(&Instance.Id).await?;
+                    }
+                    if let Some(Provider) = &Price.Value.Provider {
+                        self.Configuration.RequireInferenceDriver(Provider)?;
+                    }
+                }
+                json!(self.Store.PublishGatewayConfiguration(&Request).await?)
+            }
             "Catalog/List" => json!(self.Store.GatewayCatalog(&Decode(Input)?).await?),
             "Catalog/Read" => {
                 let Value: GatewayCatalogRead = Decode(Input)?;
@@ -147,6 +202,7 @@ impl GatewayService {
                         .await?
                 )
             }
+            "Rates/List" => json!(self.Driver.Scheduler().RateReadings(Decode(Input)?)),
             "Instances/Status" => {
                 let Value: GatewayInstanceRequest = Decode(Input)?;
                 json!(self.GatewayInstanceStatus(&Value.Instance).await?)

@@ -54,13 +54,11 @@ fn Project(Value: &Value) -> Option<GitLabProject> {
                 .bytes()
                 .all(|Byte| Byte.is_ascii_alphanumeric() || b"_-.".contains(&Byte))
     });
+    let Id = Value["id"].as_u64()?;
     Valid.then(|| GitLabProject {
-        Id: Value["id"].as_u64().unwrap_or_default(),
+        Id,
         Path: Path.to_owned(),
-        Name: Value["name_with_namespace"]
-            .as_str()
-            .unwrap_or(Path)
-            .to_owned(),
+        Name: crate::TextOr(&Value["name_with_namespace"], Path).to_owned(),
         Branch: Value["default_branch"]
             .as_str()
             .filter(|_| Value["empty_repo"] != true)
@@ -227,7 +225,7 @@ impl GitLab {
             .filter_map(|Snippet| {
                 Some(GitLabSnippet {
                     Id: Snippet["id"].as_u64()?,
-                    Title: Snippet["title"].as_str().unwrap_or_default().to_owned(),
+                    Title: crate::OptionalText(&Snippet["title"]).to_owned(),
                 })
             })
             .collect())

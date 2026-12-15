@@ -287,7 +287,7 @@ pub fn InspectVideo(Bytes: &[u8]) -> Result<Media> {
         for (Kind, Body, BodyEnd) in Boxes(Bytes, Start, End) {
             if Kind == b"mvhd" {
                 let Header = &Bytes[Body..BodyEnd];
-                let Version = Header.first().copied().unwrap_or(0);
+                let Version = Header.first().map_or(0, |Value| *Value);
                 let (Scale, Duration) = if Version == 1 {
                     (ReadBe32(Header, 20), ReadBe64(Header, 24))
                 } else {
@@ -305,7 +305,7 @@ pub fn InspectVideo(Bytes: &[u8]) -> Result<Media> {
                 for (Inner, At, End) in Boxes(Bytes, Body, BodyEnd) {
                     if Inner == b"tkhd" && !Properties.contains_key("Width") {
                         let Header = &Bytes[At..End];
-                        let Version = Header.first().copied().unwrap_or(0);
+                        let Version = Header.first().map_or(0, |Value| *Value);
                         let Offset = if Version == 1 { 88 } else { 76 };
                         if let (Some(Width), Some(Height)) =
                             (ReadBe32(Header, Offset), ReadBe32(Header, Offset + 4))

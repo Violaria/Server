@@ -359,17 +359,34 @@ async fn SeedImageEditChargesTheReferenceAndOutputTierOnce() {
             .unwrap();
     };
     Publish("Quota", Quota.clone()).await;
+    let Directory = Host.Configuration.Services().await.unwrap();
+    assert!(
+        Directory
+            .SpecializedInference
+            .Items
+            .iter()
+            .any(|Item| Item.Id == "seed")
+    );
+    assert!(
+        !Directory
+            .LanguageModels
+            .Items
+            .iter()
+            .any(|Item| Item.Id == "seed")
+    );
+    // One small output plus the published reference rate costs 0.031, over the quota.
+    // The negotiated reference rate brings that same edit to 0.028.
     for (Metric, Rate) in [
-        ("ImageOutputSmall", "0.020"),
+        ("ImageOutputSmall", "0.023"),
         ("ImageOutputMedium", "0.035"),
         ("ImageOutputLarge", "0.079"),
-        ("ImageInput", "0.008"),
+        ("ImageInput", "0.005"),
     ] {
         if Metric == "ImageInput" {
             assert!(
                 Host.Tooling
                     .Capabilities
-                    .Call(&Session, "unpriced", &Edit)
+                    .Call(&Session, "above-limit-at-list-price", &Edit)
                     .await
                     .is_err()
             );

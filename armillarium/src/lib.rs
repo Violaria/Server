@@ -26,9 +26,13 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 pub mod DeviceEndpoint;
+#[cfg(unix)]
+mod MobileConnections;
 mod PasswordAuthentication;
 #[cfg(target_os = "linux")]
 pub mod SandboxGuest;
+#[cfg(target_os = "linux")]
+pub mod SandboxManagement;
 mod ServerConfiguration;
 mod Session;
 pub use PasswordAuthentication::{
@@ -123,9 +127,7 @@ impl Service {
             .with_state(self.clone())
             .merge(CompatRouter(self.clone()));
         let Router = match &self.Config.WebDirectory {
-            Some(Directory) => {
-                Api.fallback_service(WebAssets(Directory, &self.Config.DashboardPeers)?)
-            }
+            Some(Directory) => Api.fallback_service(WebAssets(Directory, &self.Config)?),
             None => Api.fallback(NotFound),
         };
         Ok(Router
@@ -138,8 +140,8 @@ impl Service {
 /// Serves the web directory, compressed for clients that accept it. A path
 /// that names no asset answers with the same fault as an unknown API route,
 /// whatever the method.
-fn WebAssets(Directory: &Path, Peers: &[String]) -> Result<Router> {
-    let Policy = StaticPolicy(Peers)?;
+fn WebAssets(Directory: &Path, Config: &Config) -> Result<Router> {
+    let Policy = StaticPolicy(Config)?;
     let Assets = tower_http::services::ServeDir::new(Directory)
         .call_fallback_on_method_not_allowed(true)
         .fallback(any(NotFound));
@@ -223,18 +225,30 @@ impl Prepared {
             }
         };
         tokio::pin!(DeviceLoop);
+        let Mobile = async {
+            #[cfg(unix)]
+            MobileConnections::Run(&Service).await;
+            #[cfg(not(unix))]
+            std::future::pending::<()>().await;
+        };
         let (ManagementResult, DeviceResult) = tokio::select! {
             Result = &mut Serving => (Some(Result),None),
             Result = &mut DeviceLoop => (None,Some(Result)),
+            _ = Mobile => (None,None),
             _ = Signal => (None,None),
             _ = Shutdown.cancelled() => (None,None),
         };
         Shutdown.cancel();
         let Drained = match ManagementResult {
             Some(Result) => Result,
-            None => tokio::time::timeout(ShutdownGrace, &mut Serving)
-                .await
-                .unwrap_or(Ok(())),
+            None => match tokio::time::timeout(ShutdownGrace, &mut Serving).await {
+                Ok(Result) => Result,
+                Err(_) => {
+                    // Shutdown already cancelled admission. Do not block device cleanup.
+                    eprintln!("HTTP shutdown grace period elapsed");
+                    Ok(())
+                }
+            },
         };
         let Stopped = match DeviceResult {
             Some(Result) => Result,

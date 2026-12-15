@@ -1,0 +1,30 @@
+{
+  "OpenAI": {
+    "compared": 20,
+    "fingerprint": "ff80bc0649f029dadd0bd6a2aa9a12bca9945ea75507dfeba6063f1b1ece91a4"
+  },
+  "DeepSeek": {
+    "compared": 12,
+    "fingerprint": "400a8e92062b0a735573477fb2b7eb5ed38afa5f0d45445eb06e232ecd64587c"
+  },
+  "DeepSeekCN": {
+    "compared": 12,
+    "fingerprint": "70b4a58a6a9967b5689dc821f95d2575626c9819620bf880b83e5eb84b725471"
+  },
+  "Gemini": {
+    "compared": 12,
+    "fingerprint": "aae30f09bc9b51fa846fa8c3999200c5cb1662e450babc71afdbcd21353ccfd0"
+  },
+  "Grok": {
+    "compared": 24,
+    "fingerprint": "fa8c54dd222f387bafa5f4eddff1dc397e4b0bb685e4e5e57d984bb91a1fc645"
+  },
+  "Meta": {
+    "compared": 27,
+    "fingerprint": "9e17d317298d72c43a4e18aaef42732dd90ae2ec0d25661445a876d1b0ba2b2d"
+  },
+  "Seed": {
+    "compared": 14,
+    "fingerprint": "0019ee78909647440db0d3a8e428a30a346a6e17fd481635e8c99e0f16d60e43"
+  }
+}

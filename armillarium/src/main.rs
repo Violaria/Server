@@ -16,7 +16,16 @@ struct Cli {
 const CommandGroups: [(&str, &[&str]); 3] = [
     ("Service", &["init", "serve"]),
     ("Data", &["backup", "restore"]),
-    ("Access", &["principal", "key", "login", "device-identity"]),
+    (
+        "Access",
+        &[
+            "principal",
+            "key",
+            "login",
+            "device-identity",
+            "sandbox-reserve",
+        ],
+    ),
 ];
 const ConfigHelp: &str = "Server configuration file; server.json in the armillarium configuration directory when omitted";
 #[derive(Subcommand)]
@@ -28,6 +37,29 @@ enum Command {
         Config: Option<PathBuf>,
         #[command(subcommand)]
         Action: DeviceIdentityAction,
+    },
+    /// Reserve the public identity of a managed sandbox guest: its device,
+    /// key and folder identifiers. Prints the identity for the manager's
+    /// inventory and the Host's configuration.
+    SandboxReserve {
+        /// Manager that runs the instance.
+        #[arg(long)]
+        Manager: String,
+        /// Instance name on that manager.
+        #[arg(long)]
+        Instance: String,
+        /// Principal the guest device belongs to.
+        #[arg(long)]
+        Principal: String,
+        /// SHA-256 of the read-only raw template.
+        #[arg(long)]
+        TemplateDigest: String,
+        /// Workspace path inside the guest.
+        #[arg(long, default_value = "/work")]
+        Path: String,
+        /// Generation of the identity; each replacement of the guest takes the next one.
+        #[arg(long, default_value_t = 1)]
+        Generation: u64,
     },
     /// Create an empty server configuration and its private browser session key.
     Init {
@@ -75,6 +107,17 @@ enum Command {
 #[derive(Subcommand)]
 #[command(rename_all = "kebab-case")]
 enum LoginAction {
+    /// Grant an existing administrator and its key read and management of all mobile terminals.
+    GrantMobileDirectory {
+        /// For an existing directory administrator, also enable mobile use and control.
+        #[arg(long)]
+        Interaction: bool,
+        #[arg(long, value_name = "FILE", help = ConfigHelp)]
+        Config: Option<PathBuf>,
+        /// Existing web console account that will receive mobile access.
+        #[arg(long, value_name = "NAME")]
+        Account: String,
+    },
     /// Create an account, or replace its key and password; the password is read from the terminal.
     Set {
         #[arg(long, value_name = "FILE", help = ConfigHelp)]
@@ -177,7 +220,10 @@ fn Spelled(
     let mut Current = Root;
     let mut Spelled = Vec::new();
     for (Index, Argument) in Arguments.enumerate() {
-        let Word = Argument.to_str().unwrap_or_default();
+        let Some(Word) = Argument.to_str() else {
+            Spelled.push(Argument);
+            continue;
+        };
         let Known = if Index == 0 {
             None
         } else if let Some(Given) = Word.strip_prefix("--") {
@@ -332,9 +378,59 @@ async fn Interrupted() {
         eprintln!("server.signal: {Error}");
     }
 }
+async fn GrantMobileDirectory(
+    Interaction: bool,
+    Config: Option<PathBuf>,
+    Account: String,
+) -> ArmillaryServerPorts::Result<()> {
+    let Config = Config::Read(&Config::Path(Config)?).await?;
+    let Logins = Armillarium::ReadLogins(&Armillarium::LoginFile(&Config)).await?;
+    let Login = Logins.Accounts.get(&Account).ok_or_else(|| {
+        ArmillaryServerPorts::Fault::New("Login.Missing", "Account does not exist")
+    })?;
+    if Logins
+        .Accounts
+        .values()
+        .filter(|L| L.KeyId == Login.KeyId)
+        .count()
+        != 1
+    {
+        return Err(ArmillaryServerPorts::Fault::New(
+            "Login.Shared",
+            "Multiple accounts use this key",
+        ));
+    }
+    let Store = ArmillaryStore::Store::Open(&Config.Host.DataDir).await?;
+    let Caller = &ArmillaryServerCore::Caller::LocalOwner;
+    let Changed = if Interaction {
+        Store.GrantMobileInteraction(Caller, &Login.KeyId).await
+    } else {
+        Store.GrantMobileDirectory(Caller, &Login.KeyId).await
+    };
+    Store.Close().await;
+    let Access = if Interaction {
+        "Mobile interaction"
+    } else {
+        "Mobile directory"
+    };
+    if Changed? {
+        println!("{Access} access granted");
+    } else {
+        println!("{Access} access already granted");
+    }
+    Ok(())
+}
+
 /// The `login` commands: the accounts that sign in to the web console with a password.
 async fn Login(Action: LoginAction) -> ArmillaryServerPorts::Result<()> {
     match Action {
+        LoginAction::GrantMobileDirectory {
+            Config,
+            Account,
+            Interaction,
+        } => {
+            GrantMobileDirectory(Interaction, Config, Account).await?;
+        }
         LoginAction::Set {
             Config,
             Account,
@@ -446,6 +542,24 @@ async fn Execute() -> ArmillaryServerPorts::Result<()> {
             Armillarium::Initialize(&Path).await?;
             println!("Created {}", Path.display());
         }
+        Command::SandboxReserve {
+            Manager,
+            Instance,
+            Principal,
+            TemplateDigest,
+            Path,
+            Generation,
+        } => {
+            let Identity = ArmillaryServerCore::ReserveGuest(
+                Manager,
+                Instance,
+                Generation,
+                Principal,
+                TemplateDigest,
+                &Path,
+            )?;
+            println!("{}", serde_json::json!(Identity));
+        }
         Command::DeviceIdentity { Config, Action } => {
             let Config = Config::Read(&Config::Path(Config)?).await?;
             use Armillarium::DeviceEndpoint::{Provision, PublicTrust};
@@ -461,6 +575,21 @@ async fn Execute() -> ArmillaryServerPorts::Result<()> {
         Command::Serve { Config } => {
             let Path = Config::Path(Config)?;
             let Config = Config::Read(&Path).await?;
+            #[cfg(target_os = "linux")]
+            let Service = match Armillarium::SandboxManagement::Assemble(
+                Config.SandboxManagement.as_ref(),
+            )? {
+                Some((Extensions, Activation)) => {
+                    let Service = Service::NewWithExtensions(Config, Extensions).await?;
+                    if let Err(Error) = Activation.Run(&Service).await {
+                        Service.Stop().await;
+                        return Err(Error);
+                    }
+                    Service
+                }
+                None => Service::New(Config).await?,
+            };
+            #[cfg(not(target_os = "linux"))]
             let Service = Service::New(Config).await?;
             let Listener = match tokio::net::TcpListener::bind(Service.Config.Bind).await {
                 Ok(Listener) => Listener,
@@ -525,7 +654,7 @@ async fn Execute() -> ArmillaryServerPorts::Result<()> {
             let Host = OwnerHost(Config).await?;
             let Access = serde_json::json!({
                 "Scopes": ArmillaryProtocol::Scopes,
-                "Grants": {"Models": {"Kind": "All"}, "Recipes": {"Kind": "All"}, "Workspaces": {"Kind": "All"}}
+                "Grants": {"Phones": {"Kind": "All"}, "Models": {"Kind": "All"}, "Recipes": {"Kind": "All"}, "Workspaces": {"Kind": "All"}}
             });
             let Created = Host
                 .CreatePrincipal(
@@ -612,15 +741,15 @@ mod Tests {
     #[test]
     fn AStartFailureShowsItsCodeMessageAndEachParameter() {
         assert_eq!(
-            Failure(&Fault::New("store.locked", "Locked")),
-            "error: store.locked\n  Locked"
+            Failure(&Fault::New("Store.Locked", "Locked")),
+            "error: Store.Locked\n  Locked"
         );
         let Refused = Fault::New("Platform.Sandbox", "No sandbox")
             .Param("Detail", "bwrap: no\nsecond line")
             .Param("Uid", 1000);
         assert_eq!(
             Failure(&Refused),
-            "error: platform.sandbox\n  No sandbox\n  detail  bwrap: no\n    second line\n  uid     1000"
+            "error: Platform.Sandbox\n  No sandbox\n  Detail  bwrap: no\n    second line\n  Uid     1000"
         );
     }
     #[test]

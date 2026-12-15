@@ -146,6 +146,7 @@ pub(super) struct Chat {
     Calls: BTreeMap<u64, Value>,
     Size: usize,
     Model: String,
+    ReportedTier: Option<String>,
     pub UsageMapper: fn(&Value) -> ArmillaryProtocol::GatewayUsage,
     Wire: &'static History::ChatWire,
     NamedTool: Option<String>,
@@ -164,6 +165,7 @@ impl Chat {
     pub fn New(Binding: &ModelBinding, Wire: &'static History::ChatWire) -> Self {
         Self {
             Wire,
+            ReportedTier: None,
             UsageMapper: crate::Usage::Chat,
             Done: false,
             Message: json!({"role":"assistant","content":""}),
@@ -214,9 +216,14 @@ impl Chat {
         let Value: Value =
             serde_json::from_str(&Data).map_err(|_| Error("Invalid native JSON event"))?;
         self.Identity(&Value)?;
+        if let Some(Tier) = crate::Usage::Tier(&Value) {
+            self.ReportedTier = Some(Tier);
+        }
         if Value["usage"].is_object() {
             self.Usage = Value["usage"].clone();
-            Sink.Usage(&(self.UsageMapper)(&self.Usage)).await?;
+            let mut Usage = (self.UsageMapper)(&self.Usage);
+            Usage.ReportedTier = self.ReportedTier.clone().or(Usage.ReportedTier);
+            Sink.Usage(&Usage).await?;
         }
         let Choices = Value["choices"]
             .as_array()
@@ -328,7 +335,9 @@ impl Chat {
         self.Message = Choice["message"].clone();
         self.Finish = Choice["finish_reason"].as_str().map(str::to_owned);
         self.Usage = Value["usage"].clone();
-        Sink.Usage(&(self.UsageMapper)(&self.Usage)).await?;
+        let mut Usage = (self.UsageMapper)(&self.Usage);
+        Usage.ReportedTier = crate::Usage::Tier(&Value).or(Usage.ReportedTier);
+        Sink.Usage(&Usage).await?;
         for (Key, Kind) in [
             ("content", "Model.Text"),
             ("refusal", "Model.Text"),
@@ -401,7 +410,7 @@ fn ServerToolCalls(Value: &Value, Message: &mut Message) {
                 .chain(Action["query"].as_str())
                 .collect();
             let Input = if Queries.is_empty() {
-                Action["url"].as_str().unwrap_or_default().to_owned()
+                crate::OptionalText(&Action["url"]).to_owned()
             } else {
                 Queries.join("\n")
             };
@@ -418,17 +427,14 @@ fn ServerToolCalls(Value: &Value, Message: &mut Message) {
                 .filter_map(|Source| {
                     Some((
                         Source["url"].as_str()?.to_owned(),
-                        Source["title"].as_str().unwrap_or_default().to_owned(),
+                        crate::OptionalText(&Source["title"]).to_owned(),
                     ))
                 })
                 .collect();
             if let Some(Url) = Call["page"]["url"].as_str() {
                 Sources.push((
                     Url.to_owned(),
-                    Call["page"]["title"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned(),
+                    crate::OptionalText(&Call["page"]["title"]).to_owned(),
                 ));
             }
             let Failed = Call.get("error").is_some_and(|Error| !Error.is_null())
@@ -437,7 +443,7 @@ fn ServerToolCalls(Value: &Value, Message: &mut Message) {
                     .is_some_and(|Status| Status != "completed");
             Found.push(HostedTools::Activity(
                 Tool,
-                Call["id"].as_str().unwrap_or("server"),
+                crate::TextOr(&Call["id"], "server"),
                 &Input,
                 Failed,
                 Sources,
@@ -453,7 +459,7 @@ fn ServerToolCalls(Value: &Value, Message: &mut Message) {
             let Citation = &Note["url_citation"];
             Some((
                 Citation["url"].as_str()?.to_owned(),
-                Citation["title"].as_str().unwrap_or_default().to_owned(),
+                crate::OptionalText(&Citation["title"]).to_owned(),
             ))
         })
         .collect();

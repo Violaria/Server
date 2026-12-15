@@ -22,6 +22,7 @@ mod Jobs;
 mod Limits;
 pub mod Mcp;
 mod Process;
+mod ProjectSettings;
 pub mod Pty;
 pub use Jobs::CommandJobExecutor;
 mod Search;
@@ -111,7 +112,9 @@ impl Drop for MutationLease {
     fn drop(&mut self) {
         // Drop path with no caller to tell: closing the file right after
         // releases the lock even when the explicit unlock fails.
-        let _ = self.0.unlock();
+        if self.0.unlock().is_err() {
+            eprintln!("Directory lock release failed");
+        }
     }
 }
 
@@ -366,11 +369,19 @@ impl ReadArguments {
     }
     /// A read that states no offset starts at the first byte.
     fn Offset(&self) -> u64 {
-        self.Offset.unwrap_or(0)
+        match self.Offset {
+            Some(Explicit) => Explicit,
+            // An initial read starts at the beginning of the file.
+            None => 0,
+        }
     }
     /// A read that states no limit gets the default page.
     fn Limit(&self) -> usize {
-        self.Limit.unwrap_or(DefaultReadBytes) as usize
+        (match self.Limit {
+            Some(Explicit) => Explicit,
+            // Unbounded reads still use one page.
+            None => DefaultReadBytes,
+        }) as usize
     }
 }
 /// Arguments of InspectFile as its input schema declares them.

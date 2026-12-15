@@ -58,6 +58,9 @@ pub enum ExecutionReservation {
 /// its cost at the prices it pins.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CostBound {
+    /// Effective driver request facts. Background execution is not a batch API.
+    pub RequestedTier: Option<String>,
+    pub Batch: bool,
     pub InputTokens: u64,
     pub OutputTokens: u64,
     /// Native billable quantities with an exact (metric, unit) price.
@@ -209,6 +212,8 @@ pub fn PageTotals(Page: &GatewayUsagePage) -> Result<Vec<UsageTotal>> {
 
 #[async_trait]
 pub trait GatewayLedger: Send + Sync {
+    /// Account identity comes from the accepted call, never from a driver or API body.
+    async fn GatewayPrincipalRate(&self, Call: &str) -> Result<Option<(String, GatewayRateLimit)>>;
     async fn CheckpointGatewayInitial(
         &self,
         _Id: &str,

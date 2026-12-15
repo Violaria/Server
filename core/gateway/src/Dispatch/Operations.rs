@@ -56,7 +56,8 @@ impl PreparedModel {
         self.Recheck()?;
         let Attempt = Ledger.GatewayAttempt(Id).await?;
         let Call = Ledger.GatewayCall(&Attempt.CallId).await?;
-        if self.Target.Profile.as_deref() != Some("Background")
+        if (self.Target.Profile.as_deref() != Some("Background")
+            && self.Target.Driver != "Armillary")
             || Attempt.Decision.Target != self.Target
             || Attempt.EffectiveRequestDigest.as_deref() != Some(&self.Check.Digest)
             || Call.Spec.Intent.RequestDigest != self.InputDigest
@@ -73,22 +74,27 @@ impl PreparedModel {
         let Access = Ledger.AuthorizeGatewayOperation(Id, Authority).await?;
         let Deadline = Access.DeadlineUnixMs;
         let Operation = async {
-            let Permit = self
-                .Backend
-                .Scheduler()
-                .AcquireBounded(
-                    &self.Scope.Inference().Instance.ResourceGroup,
-                    self.Scope.Inference().Instance.MaxConcurrency,
-                    self.Policy.MaxQueued,
-                    self.Policy.MaxQueueMs,
-                    &self.Scope.Inference().Control.Cancel,
-                )
+            let Scheduler = self.Backend.Scheduler();
+            let mut Permit = Scheduler
+                .AcquireGateway(GatewayAdmission {
+                    Group: &self.Scope.Inference().Instance.ResourceGroup,
+                    Capacity: self.Scope.Inference().Instance.MaxConcurrency,
+                    Job: None,
+                    Policy: &self.Policy,
+                    Instance: InstancePolicy(&self.Frozen),
+                    Principal: Ledger.GatewayPrincipalRate(&Attempt.CallId).await?,
+                    Charge: RateCharge::default(),
+                    Interactive: false,
+                    Cancel: &self.Scope.Inference().Control.Cancel,
+                })
                 .await?;
             // Recheck after a possibly long resource wait. Authorization never uses
             // the historical worker epoch stored at original request creation.
             let Access = Ledger.AuthorizeGatewayOperation(Id, Authority).await?;
             self.Recheck()?;
+            Permit.CommitRate(Id);
             let Grant = DispatchGrant {
+                Scheduler: Scheduler.clone(),
                 Ledger: Ledger.clone(),
                 Attempt,
                 Permit,
@@ -132,6 +138,7 @@ impl PreparedModel {
                     Response,
                     Usage,
                 } => {
+                    SettleRate(&Scheduler, Id, &Usage);
                     Ledger
                         .TerminateGatewayOperation(
                             Id,
@@ -151,6 +158,7 @@ impl PreparedModel {
                     ))
                 }
                 RemoteOperationResult::Completed(Completion) => {
+                    SettleRate(&Scheduler, Id, &Completion.Receipt.Usage);
                     let Output: ModelOutcome = Completion.Output.into();
                     Output.Validate(&self.Scope.Inference(), self.Check.OutputTokens)?;
                     let Response =

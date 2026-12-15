@@ -55,6 +55,7 @@ impl ModelDriver for NativeModel {
     ) -> Result<ArmillaryServerPorts::Gateway::Dispatch::ModelRequestCheck> {
         let OutputTokens = Remaining.min(Context.Binding.MaxOutputTokens);
         Ok(ArmillaryServerPorts::Gateway::Dispatch::ModelRequestCheck {
+            RequestedTier: None,
             SequenceOutputTokens: None,
             Digest: ArmillaryServerPorts::StableJson::Digest(&json!({
                 "Binding":Context.Binding,"Messages":Messages,"Tools":Tools,

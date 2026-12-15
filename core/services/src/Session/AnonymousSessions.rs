@@ -37,9 +37,7 @@ pub(crate) struct Leases(Arc<std::sync::Mutex<HashMap<String, (usize, Instant)>>
 
 impl Leases {
     fn Lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, (usize, Instant)>> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        ArmillaryServerPorts::RecoverLock(&self.0)
     }
     /// Starts the lease of a new Session.
     fn Start(&self, Session: &str) {

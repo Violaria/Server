@@ -216,11 +216,17 @@ fn TextFields(Parameters: &Value) -> Vec<String> {
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .map(|Name| Name.split('^').next().unwrap_or(Name).to_owned())
+        .map(|Name| {
+            Name.split('^')
+                .next()
+                .expect("split always yields at least one field")
+                .to_owned()
+        })
         .collect()
 }
 ImplementCapabilityDriver!(
     Elasticsearch,
+    KnowledgeSource,
     ArmillaryServerPorts::Gateway::Accounting::OpaqueUsage
 );
 

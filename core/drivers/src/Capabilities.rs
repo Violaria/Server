@@ -14,6 +14,7 @@ mod ElasticsearchSearch;
 mod GeminiMedia;
 mod GitLabProjects;
 mod Images;
+mod JmapMail;
 mod MarkdownSources;
 mod MediaChat;
 mod MediaWikiSource;
@@ -22,10 +23,12 @@ mod NotionPages;
 mod OllamaEmbeddingDriver;
 mod OpenAIEmbeddingDriver;
 mod OpenAIRealtimeSpeech;
+mod PhoneFrame;
 mod RAGFlowSearch;
 mod SeedImageGeneration;
 mod SeedVideoGeneration;
 mod Transcribe;
+mod Triton;
 mod VoiceSynthesis;
 mod WikiText;
 pub use CohereRerankDriver::CohereRerank;
@@ -41,6 +44,7 @@ pub use Images::{
     GeminiImage, GeminiImageConfig, GeminiImageTokens, GeminiImages, Generation, OpenAiImageTokens,
     OpenAiImages, ParseGeneration,
 };
+pub use JmapMail::{AttachmentBytes as MailAttachmentBytes, Jmap, MailCapability};
 pub use MarkdownSources::{
     Markdown, NoteDriver, NoteFolders, NotePassage, NoteRoot, NoteSelection, NoteSource,
     SnippetFolder, WikiFolder,
@@ -52,10 +56,12 @@ pub use NotionPages::{Notion, NotionEntry, NotionParent};
 pub use OllamaEmbeddingDriver::OllamaEmbed;
 pub use OpenAIEmbeddingDriver::OpenAiEmbeddings;
 pub use OpenAIRealtimeSpeech::{OpenAiSpeech, RealtimeUrl};
+pub use PhoneFrame::{LocalPhoneEndpoint, PhoneFrame as PrivatePhoneFrame, PhoneLabels};
 pub use RAGFlowSearch::RagFlow;
 pub use SeedImageGeneration::SeedImages;
 pub use SeedVideoGeneration::SeedVideo;
 pub use Transcribe::{GeminiTranscribe, OpenAiTranscribe, WaveSeconds};
+pub use Triton::Triton as TritonDriver;
 pub use VoiceSynthesis::{GptSoVits, RvcVoice};
 
 /// Every capability driver built into this crate, for one transport.
@@ -80,6 +86,9 @@ pub fn BuiltIn(Transport: &Arc<HttpTransport>) -> Vec<Arc<dyn CapabilityDriver>>
             Transport: Transport.clone(),
         }),
         Arc::new(Confluence {
+            Transport: Transport.clone(),
+        }),
+        Arc::new(Jmap {
             Transport: Transport.clone(),
         }),
     ]
@@ -259,7 +268,7 @@ fn Request<P: Provider>(
     Input: &Value,
 ) -> Result<(String, Value)> {
     Validate(Provider, Resolved)?;
-    let Model = Resolved.Binding.Model.as_deref().unwrap_or_default();
+    let Model = Resolved.Binding.Model.as_ref().map_or("", String::as_str);
     Provider.Request(Resolved, Model, Input)
 }
 fn Preflight<P: Provider>(
@@ -528,9 +537,12 @@ fn EmbeddingOutput(Resolved: &ResolvedCapability, Vectors: Vec<Value>) -> Result
 /// so every provider states its own implementation; each method is the shared
 /// function applied to that provider.
 macro_rules! ImplementCapabilityDriver {
-    ($Provider:ty, $Usage:path) => {
+    ($Provider:ty, $Service:ident, $Usage:path) => {
         #[async_trait::async_trait]
         impl ArmillaryServerPorts::CapabilityDriver for $Provider {
+            fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+                ArmillaryServerPorts::CapabilityService::$Service
+            }
             fn Manifest(&self) -> ArmillaryProtocol::DriverManifest {
                 super::Manifest::<Self>()
             }

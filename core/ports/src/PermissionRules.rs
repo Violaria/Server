@@ -9,6 +9,8 @@ use ArmillaryProtocol::{
 
 /// The tool whose rules name commands.
 const Exec: &str = "Exec";
+/// The tool whose rules name recipients.
+const MailSend: &str = "MailSend";
 /// The Job kind, and the tool of rules, that copies files between devices.
 const Transfer: &str = "Transfer";
 /// The Job kind, and the tool of rules, that opens a shell on a device.
@@ -31,9 +33,13 @@ pub fn Validate(Rule: &PermissionRule) -> Result<()> {
         Rule.ReadOnly.is_some(),
         Rule.Program.is_some(),
         Rule.Path.is_some(),
+        Rule.Recipients.is_some(),
     ];
     if Limits.iter().filter(|Limit| **Limit).count() > 1 {
-        return Invalid("A rule names at most one of ReadOnly, Program and Path");
+        return Invalid("A rule names at most one of ReadOnly, Program, Path and Recipients");
+    }
+    if Rule.Recipients.is_some() && Rule.Tool != MailSend {
+        return Invalid("Only MailSend rules name recipients");
     }
     if Rule.ReadOnly == Some(false) {
         return Invalid("ReadOnly can only be true");
@@ -63,6 +69,9 @@ pub fn Covering<'a>(
     Call: &ToolCall,
     Preview: Option<&ToolPreview>,
 ) -> Option<&'a PermissionRuleView> {
+    if matches!(Preview, Some(ToolPreview::Phone(_))) {
+        return None;
+    }
     let Find = |Tool: &str, Covers: &dyn Fn(&PermissionRule) -> bool| {
         Rules
             .iter()
@@ -73,6 +82,7 @@ pub fn Covering<'a>(
             && Rule.Program.is_none()
             && Rule.Path.is_none()
             && Rule.Device.is_none()
+            && Rule.Recipients.is_none()
     };
     if let Some(View) = Find(&Call.Name, &Whole) {
         return Some(View);
@@ -113,6 +123,25 @@ pub fn Covering<'a>(
         }
         return First;
     }
+    if let Some(ToolPreview::Mail(Mail)) = Preview {
+        let Addresses: Vec<&str> = Mail
+            .Mail
+            .To
+            .iter()
+            .chain(&Mail.Mail.Cc)
+            .map(|Address| Address.Email.as_str())
+            .collect();
+        return Find(MailSend, &|Rule| {
+            Rule.Recipients.as_ref().is_some_and(|Patterns| {
+                !Addresses.is_empty()
+                    && Addresses.iter().all(|Address| {
+                        Patterns
+                            .iter()
+                            .any(|Pattern| MatchesAddress(Pattern, Address))
+                    })
+            })
+        });
+    }
     let Some(ToolPreview::FileChange(File)) = Preview else {
         return None;
     };
@@ -135,6 +164,7 @@ pub fn Suggested(Call: &ToolCall, Preview: Option<&ToolPreview>) -> Vec<Permissi
             More: None,
             Path: None,
             Device: Some(format!("#{}", Target.Number)),
+            Recipients: None,
         }];
     }
     if let Some(Target) = RequestedTransfer(Preview) {
@@ -146,6 +176,7 @@ pub fn Suggested(Call: &ToolCall, Preview: Option<&ToolPreview>) -> Vec<Permissi
             More: None,
             Path: None,
             Device: Some(format!("#{}", Target.Number)),
+            Recipients: None,
         }];
     }
     if let Some((Command, Device)) = RequestedCommand(Call, Preview) {
@@ -166,8 +197,29 @@ pub fn Suggested(Call: &ToolCall, Preview: Option<&ToolPreview>) -> Vec<Permissi
         More: None,
         Path: None,
         Device: None,
+        Recipients: None,
     };
     match Preview {
+        Some(ToolPreview::Mail(Mail)) => {
+            // One rule for the domains the message goes to.
+            let mut Domains: Vec<String> = Vec::new();
+            for Address in Mail.Mail.To.iter().chain(&Mail.Mail.Cc) {
+                let Some((_, Domain)) = Address.Email.rsplit_once('@') else {
+                    return vec![];
+                };
+                let Pattern = format!("*@{}", Domain.to_ascii_lowercase());
+                if !Domains.contains(&Pattern) {
+                    Domains.push(Pattern);
+                }
+            }
+            if Domains.is_empty() || Domains.len() > 32 {
+                return vec![];
+            }
+            vec![PermissionRule {
+                Recipients: Some(Domains),
+                ..Tool(MailSend)
+            }]
+        }
         Some(ToolPreview::FileChange(File)) => {
             let Path = &File.FileChange.Path;
             if Path.contains(['*', '?']) {
@@ -189,6 +241,7 @@ pub fn Suggested(Call: &ToolCall, Preview: Option<&ToolPreview>) -> Vec<Permissi
                 })
                 .collect()
         }
+        Some(ToolPreview::Phone(_)) => Vec::new(),
         None | Some(ToolPreview::Mcp(_) | ToolPreview::Research(_)) => vec![Tool(&Call.Name)],
         _ => vec![],
     }
@@ -367,6 +420,7 @@ fn SuggestedCommands(Request: &Request) -> Vec<PermissionRule> {
                 More: None,
                 Path: None,
                 Device: None,
+                Recipients: None,
             })
         } else if Command[0].Pattern {
             None
@@ -437,10 +491,29 @@ fn CommandRule(Command: &Command, Named: usize, More: bool) -> Option<Permission
         More: More.then_some(true),
         Path: None,
         Device: None,
+        Recipients: None,
     })
 }
 
 /// `*` and `?` match within a name, `**` any number of folders.
+/// Whether `address` matches `pattern`, where `*` stands for any characters;
+/// letters match in either case.
+pub fn MatchesAddress(Pattern: &str, Address: &str) -> bool {
+    fn Glob(Pattern: &[u8], Text: &[u8]) -> bool {
+        match Pattern.split_first() {
+            None => Text.is_empty(),
+            Some((b'*', Rest)) => (0..=Text.len()).any(|Skip| Glob(Rest, &Text[Skip..])),
+            Some((Byte, Rest)) => Text
+                .split_first()
+                .is_some_and(|(First, Tail)| First == Byte && Glob(Rest, Tail)),
+        }
+    }
+    Glob(
+        Pattern.to_ascii_lowercase().as_bytes(),
+        Address.to_ascii_lowercase().as_bytes(),
+    )
+}
+
 fn MatchesPath(Pattern: &str, Path: &str) -> bool {
     fn Segments(Pattern: &[&str], Path: &[&str]) -> bool {
         match (Pattern, Path) {
@@ -536,6 +609,68 @@ mod Tests {
     }
     fn Covers(Rules: &[PermissionRule], (Call, Preview): &(ToolCall, ToolPreview)) -> bool {
         Covering(&Views(Rules), Call, Some(Preview)).is_some()
+    }
+    #[test]
+    fn PhonePreviewCannotBeRememberedOrCoveredByAWholeToolRule() {
+        let Call = ToolCall {
+            Id: "call".into(),
+            Name: "PhoneTap".into(),
+            Arguments: json!({}),
+        };
+        let Digest = "0".repeat(64);
+        let Preview = serde_json::from_value(json!({"Kind":"Phone","Digest":Digest,"Phone":{
+            "Action":"Tap","Package":"org.armillary.fixture","PhoneId":Digest,"BindingDigest":Digest
+        }}))
+        .unwrap();
+        let Grant = Views(&[Rule(json!({"Tool":"PhoneTap"}))]);
+        assert!(Covering(&Grant, &Call, None).is_some());
+        assert!(Covering(&Grant, &Call, Some(&Preview)).is_none());
+        assert!(Suggested(&Call, Some(&Preview)).is_empty());
+    }
+
+    fn Mail(To: &[&str], Cc: &[&str]) -> (ToolCall, ToolPreview) {
+        let Address = |Email: &&str| json!({"Email": Email});
+        let Preview = json!({"Kind":"Mail","Digest":"0".repeat(64),"Mail":{
+            "Mailbox":"sender","From":{"Email":"sender@local.internal"},
+            "To":To.iter().map(Address).collect::<Vec<_>>(),
+            "Cc":Cc.iter().map(Address).collect::<Vec<_>>(),
+            "Subject":"Report","Body":"Done."}});
+        let Call = ToolCall {
+            Id: "c".into(),
+            Name: MailSend.into(),
+            Arguments: json!({}),
+        };
+        (Call, serde_json::from_value(Preview).unwrap())
+    }
+
+    #[test]
+    fn AMailRuleCoversASendOnlyWhenEveryRecipientMatches() {
+        let Rules = [Rule(
+            json!({"Tool":"MailSend","Recipients":["*@local.internal","operator@example.com"]}),
+        )];
+        assert!(Covers(&Rules, &Mail(&["agent@local.internal"], &[])));
+        assert!(Covers(
+            &Rules,
+            &Mail(&["Agent@Local.Internal"], &["OPERATOR@example.com"])
+        ));
+        assert!(!Covers(&Rules, &Mail(&["someone@example.com"], &[])));
+        assert!(!Covers(
+            &Rules,
+            &Mail(&["agent@local.internal"], &["someone@example.com"])
+        ));
+        assert!(!Covers(
+            &Rules,
+            &Mail(&["agent@local.internal.example.com"], &[])
+        ));
+        // A rule for every MailSend covers any recipient; a recipient rule
+        // belongs to MailSend alone.
+        assert!(Covers(
+            &[Rule(json!({"Tool":"MailSend"}))],
+            &Mail(&["someone@example.com"], &[])
+        ));
+        let Other: PermissionRule =
+            serde_json::from_value(json!({"Tool":"Write","Recipients":["*"]})).unwrap();
+        assert!(Validate(&Other).is_err());
     }
 
     #[test]

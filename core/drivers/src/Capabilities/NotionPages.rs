@@ -46,7 +46,7 @@ fn Identity(Value: &Value) -> Option<String> {
     (Id.len() == 32 && Id.bytes().all(|Byte| Byte.is_ascii_hexdigit())).then_some(Id)
 }
 fn Parent(Value: &Value) -> NotionParent {
-    let Kind = Value["type"].as_str().unwrap_or_default();
+    let Kind = crate::OptionalText(&Value["type"]);
     let Id = Identity(&Value[Kind]);
     match (Kind, Id) {
         ("page_id" | "data_source_id", Some(Id)) => NotionParent::Entry(Id),
@@ -77,15 +77,14 @@ fn Entry(Value: &Value) -> Option<NotionEntry> {
             .into_iter()
             .flat_map(|Properties| Properties.values())
             .find(|Property| Property["type"] == "title")
-            .map(|Property| RichText(&Property["title"]))
-            .unwrap_or_default()
+            .map_or_else(Default::default, |Property| RichText(&Property["title"]))
     } else {
         RichText(&Value["title"])
     };
     Some(NotionEntry {
         Id: Identity(&Value["id"])?,
         Title,
-        Edited: Value["last_edited_time"].as_str().unwrap_or("").into(),
+        Edited: crate::OptionalText(&Value["last_edited_time"]).into(),
         Parent: Parent(&Value[if Page { "parent" } else { "database_parent" }]),
         Page,
         Row: Value["parent"]["type"] == "data_source_id",

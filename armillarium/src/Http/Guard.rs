@@ -27,8 +27,19 @@ async fn GuardWithin(Limit: Duration, Request: Request, Next: Next) -> Response 
         .into_response(),
     }
 }
-pub(crate) fn StaticPolicy(Peers: &[String]) -> Result<header::HeaderValue> {
-    let Sources = Peers
+pub(crate) fn StaticPolicy(Config: &Config) -> Result<header::HeaderValue> {
+    let Screens = Config
+        .PhoneScreens
+        .values()
+        .filter_map(|S| S.Origin())
+        .collect::<std::collections::BTreeSet<_>>();
+    let Frames = Screens
+        .into_iter()
+        .fold(String::from("'self'"), |Rest, Origin| {
+            format!("{Rest} {Origin}")
+        });
+    let Sources = Config
+        .DashboardPeers
         .iter()
         .fold(String::from("'self'"), |mut Sources, Peer| {
             Sources.push(' ');
@@ -36,7 +47,7 @@ pub(crate) fn StaticPolicy(Peers: &[String]) -> Result<header::HeaderValue> {
             Sources
         });
     header::HeaderValue::from_str(&format!(
-        "default-src 'self'; script-src 'self'; style-src 'self'; connect-src {Sources}; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        "default-src 'self'; script-src 'self'; style-src 'self'; connect-src {Sources}; frame-src {Frames}; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     ))
     .map_err(|_| Fault::New("Server.Config", "Invalid dashboard connection policy"))
 }

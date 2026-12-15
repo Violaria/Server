@@ -1,5 +1,5 @@
 //! Typed execution slots. The caller retains the journal, authority and cancellation controls.
-use crate::{AgentJournal, Fault, Journal, Result, Runtime, SessionContext};
+use crate::{AgentJournal, Fault, Result, RunJournal, Runtime, SessionContext};
 use ArmillaryProtocol::{CompactionRequest, WorkflowRunInput};
 use async_trait::async_trait;
 use serde_json::Value;
@@ -18,7 +18,7 @@ pub trait RunExecutor: Send + Sync {
         &self,
         Services: &Runtime,
         Context: SessionContext,
-        Journal: Arc<dyn Journal>,
+        Journal: Arc<dyn RunJournal>,
         Action: RunAction<'_>,
     ) -> Result<()>;
 }

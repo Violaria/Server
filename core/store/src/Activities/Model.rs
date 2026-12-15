@@ -1,6 +1,12 @@
 use super::*;
 #[async_trait]
 impl AgentJournal for StepJournal {
+    fn AutomaticCompaction(&self) -> Option<&dyn CompactionJournal> {
+        None
+    }
+    async fn Deadline(&self) -> Result<Option<tokio::time::Instant>> {
+        Ok(None)
+    }
     async fn PendingModel(&self) -> Result<Option<ArmillaryServerPorts::SamplingReservation>> {
         self.Ready().await?;
         let mut Transaction = self

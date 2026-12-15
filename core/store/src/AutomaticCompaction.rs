@@ -182,7 +182,12 @@ impl StoreJournal {
                 .await
                 .map_err(Database)?;
         // A Session without a state row has not failed yet.
-        if Failures.unwrap_or(0) as u64 >= Policy.MaxConsecutiveFailures
+        if match Failures {
+            Some(Explicit) => Explicit,
+            // A first attempt has no prior failures.
+            None => 0,
+        } as u64
+            >= Policy.MaxConsecutiveFailures
             || Count as u64 >= Policy.MaxAttemptsPerRun
         {
             return Ok(false);

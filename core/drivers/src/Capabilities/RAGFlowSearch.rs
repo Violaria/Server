@@ -148,6 +148,7 @@ impl Provider for RagFlow {
 }
 ImplementCapabilityDriver!(
     RagFlow,
+    KnowledgeSource,
     ArmillaryServerPorts::Gateway::Accounting::OpaqueUsage
 );
 

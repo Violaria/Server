@@ -149,10 +149,12 @@ async fn CallStream(
 }
 
 pub(crate) async fn ListModels(
+    Headers: HeaderMap,
     Extension(Caller): Extension<Caller>,
     State(Service): State<Arc<Service>>,
     Query(Filter): Query<BTreeMap<String, String>>,
 ) -> Api<ModelList> {
+    Via(&Headers, &Service.Host.HostId)?;
     Ok(Json(
         Service
             .Gateway
@@ -161,10 +163,12 @@ pub(crate) async fn ListModels(
     ))
 }
 pub(crate) async fn GetModel(
+    Headers: HeaderMap,
     Extension(Caller): Extension<Caller>,
     State(Service): State<Arc<Service>>,
     RoutePath(Model): RoutePath<String>,
 ) -> Api<ModelContract> {
+    Via(&Headers, &Service.Host.HostId)?;
     Ok(Json(Service.Gateway.Model(&Caller, &Model).await?))
 }
 pub(crate) async fn CreateModelCall(
@@ -176,9 +180,18 @@ pub(crate) async fn CreateModelCall(
     Body: Body,
 ) -> std::result::Result<Response, ApiError> {
     let Key = IdempotencyKey(&Headers)?;
+    let mut Request: ModelCallRequest = Parse(Body, "ModelCallRequest")?;
+    if Request.Via.is_some() {
+        return Err(Fault::New(
+            "Request.Invalid",
+            "Forwarding identities belong in Armillary-Via",
+        )
+        .into());
+    }
+    Request.Via = Via(&Headers, &Service.Host.HostId)?;
     let Call = Service
         .Gateway
-        .CreateModelCall(&Caller, &Model, Key, Parse(Body, "ModelCallRequest")?)
+        .CreateModelCall(&Caller, &Model, Key, Request)
         .await?;
     if WantsStream(&Headers) {
         return Ok(CallStream(Service, Caller, Identity, Call.Id, StartCursor)
@@ -188,11 +201,13 @@ pub(crate) async fn CreateModelCall(
     Ok(Json(Call).into_response())
 }
 pub(crate) async fn PreviewModelCall(
+    Headers: HeaderMap,
     Extension(Caller): Extension<Caller>,
     State(Service): State<Arc<Service>>,
     RoutePath(Model): RoutePath<String>,
     Body: Body,
 ) -> Api<ModelCallPreview> {
+    Via(&Headers, &Service.Host.HostId)?;
     Ok(Json(
         Service
             .Gateway
@@ -217,10 +232,12 @@ pub(crate) async fn ListModelCalls(
     ))
 }
 pub(crate) async fn GetModelCall(
+    Headers: HeaderMap,
     Extension(Caller): Extension<Caller>,
     State(Service): State<Arc<Service>>,
     RoutePath(Call): RoutePath<String>,
 ) -> Api<ModelCall> {
+    Via(&Headers, &Service.Host.HostId)?;
     Ok(Json(Service.Gateway.ModelCall(&Caller, &Call).await?))
 }
 pub(crate) async fn ModelCallEvents(
@@ -231,15 +248,51 @@ pub(crate) async fn ModelCallEvents(
     Query(Filter): Query<BTreeMap<String, String>>,
     Headers: HeaderMap,
 ) -> std::result::Result<Response, ApiError> {
+    Via(&Headers, &Service.Host.HostId)?;
     let After = ResumePoint(&Filter, &Headers, &Call)?;
     Ok(CallStream(Service, Caller, Identity, Call, After)
         .await?
         .into_response())
 }
 pub(crate) async fn CancelModelCall(
+    Headers: HeaderMap,
     Extension(Caller): Extension<Caller>,
     State(Service): State<Arc<Service>>,
     RoutePath(Call): RoutePath<String>,
 ) -> Api<ModelCall> {
+    Via(&Headers, &Service.Host.HostId)?;
     Ok(Json(Service.Gateway.CancelModelCall(&Caller, &Call).await?))
+}
+
+fn Via(Headers: &HeaderMap, Host: &str) -> Result<Option<Vec<String>>> {
+    let mut Hops = Vec::new();
+    let Invalid = || Fault::New("Request.Invalid", "Invalid Armillary-Via");
+    for Header in Headers.get_all("armillary-via") {
+        for Id in Header
+            .to_str()
+            .map_err(|_| Invalid())?
+            .split(',')
+            .map(str::trim)
+        {
+            if Id.is_empty()
+                || Id.len() > 128
+                || !Id
+                    .bytes()
+                    .all(|B| B.is_ascii_alphanumeric() || b"-_.".contains(&B))
+            {
+                return Err(Invalid());
+            }
+            if Id == Host || Hops.iter().any(|Prior| Prior == Id) {
+                return Err(Fault::New("Gateway.LoopDetected", "Model forwarding loop"));
+            }
+            if Hops.len() >= 4 {
+                return Err(Fault::New(
+                    "Gateway.HopExceeded",
+                    "Too many model forwarding hops",
+                ));
+            }
+            Hops.push(Id.to_owned());
+        }
+    }
+    Ok((!Hops.is_empty()).then_some(Hops))
 }

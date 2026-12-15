@@ -1,0 +1,8 @@
+# The manager's own copy of bubblewrap may create user namespaces.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile armillary-sandbox-launcher /opt/Armillary/manager/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/armillary-sandbox-launcher>
+}

@@ -122,6 +122,7 @@ impl GatewayService {
             Intent: GatewayCallIntent {
                 CallId: Id.clone(),
                 Owner: GatewayCallOwner::Host(GatewayHostOwner {
+                    SessionId: None,
                     Kind: "Host".into(),
                     OperationId: Id.clone(),
                 }),

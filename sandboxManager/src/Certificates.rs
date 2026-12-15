@@ -8,7 +8,9 @@ use tokio_rustls::rustls::{
     version::TLS13,
 };
 
-const Protocol: &[u8] = b"armillary-sandbox/1";
+pub(super) const Protocol: &[u8] = b"armillary-sandbox/1";
+/// Carries one guest device channel after a single request frame.
+pub(super) const RelayProtocol: &[u8] = b"armillary-sandbox-relay/1";
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,12 +82,12 @@ impl Credentials {
             .with_client_cert_verifier(Clients)
             .with_single_cert(Keys.Chain, Keys.Key)
             .map_err(|_| Invalid())?;
-        Config.alpn_protocols = vec![Protocol.to_vec()];
+        Config.alpn_protocols = vec![Protocol.to_vec(), RelayProtocol.to_vec()];
         Config.send_tls13_tickets = 0;
         Config.max_early_data_size = 0;
         Ok(TlsAcceptor::from(Arc::new(Config)))
     }
-    pub(super) fn Connector(&self) -> Result<TlsConnector> {
+    pub(super) fn Connector(&self, Alpn: &[u8]) -> Result<TlsConnector> {
         let Keys = self.Load()?;
         let mut Config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
             .with_protocol_versions(&[&TLS13])
@@ -93,19 +95,23 @@ impl Credentials {
             .with_root_certificates(Keys.Roots)
             .with_client_auth_cert(Keys.Chain, Keys.Key)
             .map_err(|_| Invalid())?;
-        Config.alpn_protocols = vec![Protocol.to_vec()];
+        Config.alpn_protocols = vec![Alpn.to_vec()];
         Config.resumption = Resumption::disabled();
         Config.enable_early_data = false;
         Ok(TlsConnector::from(Arc::new(Config)))
     }
 }
 
-pub(super) fn Verify(State: &tokio_rustls::rustls::CommonState, Pin: &str) -> Result<()> {
+pub(super) fn Verify(
+    State: &tokio_rustls::rustls::CommonState,
+    Pin: &str,
+    Alpn: &[u8],
+) -> Result<()> {
     let Leaf = State
         .peer_certificates()
         .and_then(|Chain| Chain.first())
         .ok_or_else(Unavailable)?;
-    if State.alpn_protocol() != Some(Protocol) || Digest(Leaf.as_ref()) != Pin {
+    if State.alpn_protocol() != Some(Alpn) || Digest(Leaf.as_ref()) != Pin {
         return Err(Unavailable());
     }
     Ok(())

@@ -41,7 +41,11 @@ fn Shape(Request: &Generation<'_>) -> Result<(u32, u32)> {
             "Seedream 5.5 requires one image, up to ten references, native quality and PNG for transparency",
         ));
     }
-    let (Width, Height) = Request.Size.unwrap_or((2048, 2048));
+    let (Width, Height) = match Request.Size {
+        Some(Explicit) => Explicit,
+        // Use the driver preset only for omitted image options.
+        None => (2048, 2048),
+    };
     OutputTier(Width, Height)?;
     Ok((Width, Height))
 }
@@ -61,8 +65,12 @@ impl SeedImages {
         for (_, Bytes) in &References {
             let Media = crate::Media::Inspect(Bytes)?;
             let (W, H) = (
-                Media.Properties["Width"].as_u64().unwrap_or(0),
-                Media.Properties["Height"].as_u64().unwrap_or(0),
+                Media.Properties["Width"]
+                    .as_u64()
+                    .ok_or_else(|| InvalidInput("Missing reference dimensions"))?,
+                Media.Properties["Height"]
+                    .as_u64()
+                    .ok_or_else(|| InvalidInput("Missing reference dimensions"))?,
             );
             if W.min(H) <= 14
                 || W.max(H) > W.min(H) * 16
@@ -80,6 +88,9 @@ impl SeedImages {
 
 #[async_trait::async_trait]
 impl CapabilityDriver for SeedImages {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::SpecializedInference
+    }
     fn Manifest(&self) -> DriverManifest {
         DriverManifest {
             Id: Id.into(),
@@ -271,8 +282,7 @@ impl CapabilityDriver for SeedImages {
             Binding,
             CallId,
             &Bytes,
-            Media.ContentType,
-            Media.Properties,
+            Media,
         )
         .await?;
         Images::Output(vec![Artifact], None, Usage)

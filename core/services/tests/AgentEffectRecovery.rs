@@ -1,7 +1,7 @@
 use ArmillaryProtocol::*;
 use ArmillaryServerPorts::{
-    AgentJournal, Control, EventSink, Journal, LanguageModel, ModelOutput, Runtime, SessionContext,
-    TextMessage, ToolHost, ToolSpec,
+    AgentJournal, ApprovalJournal, Control, EventSink, LanguageModel, ModelOutput, Runtime,
+    SessionContext, TextMessage, ToolHost, ToolJournal, ToolSpec,
 };
 use ArmillaryStore::Store;
 use ArmillaryTools::{Tools, Workers, Workspace};

@@ -25,8 +25,12 @@ impl Provider for OllamaEmbed {
         Input: &Value,
     ) -> Result<(String, Value)> {
         let Parameters = &Resolved.Instance.Parameters;
-        let KeepAlive = crate::Configuration::IntegerParameter(Parameters, "KeepAliveSeconds")?
-            .unwrap_or(DefaultKeepAliveSeconds);
+        let KeepAlive =
+            match crate::Configuration::IntegerParameter(Parameters, "KeepAliveSeconds")? {
+                Some(Explicit) => Explicit,
+                // An explicit driver setting overrides the provider preset.
+                None => DefaultKeepAliveSeconds,
+            };
         let mut Body = json!({"model":Model,"input":EmbeddingTexts(Input)?,"truncate":false,"keep_alive":format!("{KeepAlive}s")});
         if let Some(Dimensions) = Resolved.Binding.Parameters.get("Dimensions") {
             Body["dimensions"] = Dimensions.clone();
@@ -61,4 +65,4 @@ impl Provider for OllamaEmbed {
         EmbeddingOutput(Resolved, Rows.clone())
     }
 }
-ImplementCapabilityDriver!(OllamaEmbed, crate::Usage::OllamaEmbed);
+ImplementCapabilityDriver!(OllamaEmbed, SpecializedInference, crate::Usage::OllamaEmbed);

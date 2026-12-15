@@ -275,7 +275,11 @@ impl MemoryService {
             .await?;
         // What the caller already has, and repetitions of one text, would take
         // the place of other evidence.
-        let Excluded = Work.Request.ExcludeDigests.as_deref().unwrap_or_default();
+        let Excluded = Work
+            .Request
+            .ExcludeDigests
+            .as_ref()
+            .map_or(&[][..], Vec::as_slice);
         let mut Texts = std::collections::BTreeSet::new();
         Valid.retain(|(Candidate, Snippet)| {
             !Excluded.contains(&Candidate.Chunk.Source.Digest)
@@ -490,7 +494,7 @@ impl MemoryService {
             .take(Count)
             .map(|(_, Document)| {
                 SearchText(
-                    Document.HeadingPath.as_deref().unwrap_or_default(),
+                    Document.HeadingPath.as_ref().map_or(&[][..], Vec::as_slice),
                     &Document.Kind,
                     &Document.Content,
                 )

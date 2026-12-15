@@ -335,3 +335,84 @@ async fn TimeoutKeepsAnUnknownReceiptAndBlocksCompetingOperations() {
     assert_eq!(Driver.0.load(Ordering::SeqCst), 1);
     Restart.abort();
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn RelayCarriesTheApprovedStartAndANewerAttachmentReplacesTheOlder() {
+    use ArmillaryProtocol::SandboxRelayPort;
+    use ArmillarySandboxManager::RelayClient;
+    use ArmillaryServerPorts::Sandboxes::DevicePorts;
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::UnixStream,
+    };
+    let Directory = tempfile::tempdir().unwrap();
+    let Dir = Directory.path().canonicalize().unwrap();
+    Issue(&Dir);
+    let Root = Dir.join("ports");
+    std::fs::create_dir(&Root).unwrap();
+    std::fs::set_permissions(&Root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let Manager = Manager::Open(
+        "manager".into(),
+        vec![Target()],
+        &Dir.join("journal"),
+        Some(Arc::new(Counter(AtomicUsize::new(0)))),
+    )
+    .await
+    .unwrap()
+    .WithRelay(Root.clone())
+    .unwrap();
+    let Server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let Address = Server.local_addr().unwrap();
+    let ServerKeys = Keys(&Dir, "manager", "control");
+    tokio::spawn(async move { Serve(Server, ServerKeys, Arc::new(Manager)).await.unwrap() });
+    let Relay = RelayClient::New(
+        Address,
+        "localhost".into(),
+        "manager".into(),
+        Keys(&Dir, "control", "manager"),
+    )
+    .unwrap();
+    let Expired = SandboxIntent {
+        ApprovalExpiresAtUnixMs: Now() - 1,
+        ..Intent("expired")
+    };
+    assert_eq!(
+        Relay
+            .Attach(&Expired, SandboxRelayPort::Requests)
+            .await
+            .unwrap_err()
+            .Code,
+        "Sandbox.ApprovalExpired"
+    );
+    let Start = Intent("start");
+    let mut Host = Relay
+        .Attach(&Start, SandboxRelayPort::Requests)
+        .await
+        .unwrap();
+    let Receipt = Connect(&Dir, Address).Dispatch(&Start).await.unwrap();
+    assert_eq!(Receipt.Outcome, "Succeeded");
+    let Socket = DevicePorts::Directory(&Root, &Target(), &Start)
+        .unwrap()
+        .join("requests");
+    let mut Guest = UnixStream::connect(&Socket).await.unwrap();
+    Guest.write_all(b"hello").await.unwrap();
+    let mut Bytes = [0; 5];
+    Host.read_exact(&mut Bytes).await.unwrap();
+    assert_eq!(&Bytes, b"hello");
+    Host.write_all(b"world").await.unwrap();
+    Host.flush().await.unwrap();
+    Guest.read_exact(&mut Bytes).await.unwrap();
+    assert_eq!(&Bytes, b"world");
+    // After dispatch the start is still in effect: a Host may attach again.
+    let mut Again = Relay
+        .Attach(&Start, SandboxRelayPort::Requests)
+        .await
+        .unwrap();
+    assert_eq!(Guest.read(&mut Bytes).await.unwrap(), 0);
+    let mut Reopened = UnixStream::connect(&Socket).await.unwrap();
+    Reopened.write_all(b"again").await.unwrap();
+    Again.read_exact(&mut Bytes).await.unwrap();
+    assert_eq!(&Bytes, b"again");
+}

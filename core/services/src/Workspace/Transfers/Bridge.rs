@@ -41,7 +41,7 @@ struct Registration<'a> {
 }
 impl Drop for Registration<'_> {
     fn drop(&mut self) {
-        let mut Held = self.Pool.0.lock().unwrap_or_else(|E| E.into_inner());
+        let mut Held = ArmillaryServerPorts::RecoverLock(&self.Pool.0);
         if Held
             .get(self.Id)
             .is_some_and(|Entry| Arc::ptr_eq(&Entry.Turn, &self.Turn))
@@ -110,7 +110,7 @@ impl WorkspaceService {
         let (Give, mut Taken) = oneshot::channel();
         let Turn = Arc::new(());
         let Joined = 'join: {
-            let mut Held = self.Bridges.0.lock().unwrap_or_else(|E| E.into_inner());
+            let mut Held = ArmillaryServerPorts::RecoverLock(&self.Bridges.0);
             if let Some(Other) = Held.remove(&Side.Id)
                 && Other.Source != Side.Source
             {
@@ -171,7 +171,12 @@ impl WorkspaceService {
             {
                 return;
             }
-            let _ = tokio::io::copy_bidirectional(&mut Stream, &mut Peer.Stream).await;
+            if tokio::io::copy_bidirectional(&mut Stream, &mut Peer.Stream)
+                .await
+                .is_err()
+            {
+                eprintln!("Sandbox bridge failed");
+            }
         };
         tokio::select! {
             biased;

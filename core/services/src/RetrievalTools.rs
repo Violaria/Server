@@ -3,7 +3,9 @@
 use crate::*;
 use ArmillaryServerPorts::{Digest, EventSink, Gateway::Ledger::DispatchAuthority, ToolSpec};
 use async_trait::async_trait;
-use std::sync::{OnceLock, Weak};
+
+mod Mail;
+pub(crate) use Mail::MailCapability;
 
 const History: &str = "HistorySearch";
 const Knowledge: &str = "KnowledgeSearch";
@@ -17,7 +19,7 @@ fn IsIndexed(Base: &ResolvedCapability) -> bool {
 }
 /// Whether `name` is one of this host's tools.
 pub(crate) fn Owns(Name: &str) -> bool {
-    ToolNames.contains(&Name)
+    ToolNames.contains(&Name) || Mail::MailNames.contains(&Name)
 }
 /// Matches a history search returns when it states no limit.
 const DefaultLimit: u64 = 5;
@@ -27,7 +29,7 @@ const MaxLimit: u64 = 20;
 pub(crate) struct RetrievalTools {
     pub Inner: Arc<Skills::SkillTools>,
     Descriptions: BTreeMap<String, String>,
-    pub Host: Arc<OnceLock<Weak<MemoryService>>>,
+    Memory: Arc<ServiceLink<MemoryService>>,
 }
 impl std::ops::Deref for RetrievalTools {
     type Target = Skills::SkillTools;
@@ -80,6 +82,7 @@ impl RetrievalTools {
     pub fn New(
         Inner: Arc<Skills::SkillTools>,
         Descriptions: &BTreeMap<String, String>,
+        Memory: Arc<ServiceLink<MemoryService>>,
     ) -> Result<Self> {
         if Inner.Describe().iter().any(|Spec| Owns(&Spec.Name)) {
             return Err(Fault::New(
@@ -94,7 +97,7 @@ impl RetrievalTools {
                 .filter(|(Name, _)| Owns(Name))
                 .map(|(Name, Text)| (Name.clone(), Text.clone()))
                 .collect(),
-            Host: Arc::default(),
+            Memory,
         })
     }
     /// The tool as a Session sees it, with what it may search, or, without a
@@ -234,15 +237,21 @@ impl RetrievalTools {
         }
         Ok((Name.clone(), (*Base).clone(), json!({"Read":Read})))
     }
+    pub(crate) fn MemoryService(&self) -> Result<Arc<MemoryService>> {
+        self.Memory
+            .Resolve()
+            .ok_or_else(|| Fault::New("Server.Stopping", "The Host is stopping"))
+    }
     async fn SearchHistory(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolResult> {
         let Input = self.History(Call)?;
-        let Host = self
-            .Host
-            .get()
-            .and_then(Weak::upgrade)
-            .ok_or_else(|| Fault::New("Server.Stopping", "The Host is stopping"))?;
-        let Limit = Input.Limit.unwrap_or(DefaultLimit).min(MaxLimit) as usize;
-        let Found = Host
+        let Memory = self.MemoryService()?;
+        let Limit = (match Input.Limit {
+            Some(Explicit) => Explicit,
+            // Search returns a bounded page when no limit was requested.
+            None => DefaultLimit,
+        })
+        .min(MaxLimit) as usize;
+        let Found = Memory
             .Store
             .SearchHistory(
                 &Context.WorkspaceId,
@@ -317,6 +326,11 @@ impl ToolHost for RetrievalTools {
     fn Describe(&self) -> Vec<ToolSpec> {
         let mut Tools = self.Inner.Describe();
         Tools.extend(ToolNames.iter().filter_map(|Name| self.Spec(None, Name)));
+        Tools.extend(
+            Mail::MailNames
+                .iter()
+                .filter_map(|Name| self.MailSpec(None, Name)),
+        );
         Tools
     }
     fn DescribeFor(&self, Snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
@@ -325,6 +339,11 @@ impl ToolHost for RetrievalTools {
             ToolNames
                 .iter()
                 .filter_map(|Name| self.Spec(Some(Snapshot), Name)),
+        );
+        Tools.extend(
+            Mail::MailNames
+                .iter()
+                .filter_map(|Name| self.MailSpec(Some(Snapshot), Name)),
         );
         Tools
     }
@@ -339,7 +358,9 @@ impl ToolHost for RetrievalTools {
         }
     }
     fn ValidateFor(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
-        if Owns(&Call.Name) {
+        if Mail::MailNames.contains(&Call.Name.as_str()) {
+            self.MailValidated(Context, Call)
+        } else if Owns(&Call.Name) {
             self.Validated(Context, Call)
         } else {
             self.Inner.ValidateFor(Context, Call)
@@ -350,7 +371,9 @@ impl ToolHost for RetrievalTools {
         Context: &SessionContext,
         Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
-        if Owns(&Call.Name) {
+        if Mail::MailNames.contains(&Call.Name.as_str()) {
+            self.MailPreview(Context, Call).await
+        } else if Owns(&Call.Name) {
             self.Validated(Context, Call)?;
             Ok(None)
         } else {
@@ -364,7 +387,9 @@ impl ToolHost for RetrievalTools {
         Preview: Option<&ToolPreview>,
         Events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if Owns(&Call.Name) {
+        if Mail::MailNames.contains(&Call.Name.as_str()) {
+            self.MailInvoke(Context, Call, Preview, Events).await
+        } else if Owns(&Call.Name) {
             self.Invoke(Context, Call, Events).await
         } else {
             self.Inner
@@ -380,6 +405,9 @@ impl ToolHost for RetrievalTools {
     ) -> Result<ToolResult> {
         if !Owns(&Call.Name) {
             return self.Inner.Invoke(Context, Call, Events).await;
+        }
+        if Mail::MailNames.contains(&Call.Name.as_str()) {
+            return self.MailInvoke(Context, Call, None, Events).await;
         }
         self.Validated(Context, Call)?;
         if Context.Control.Cancel.is_cancelled() {

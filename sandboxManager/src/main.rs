@@ -48,6 +48,18 @@ fn ReadSettings() -> std::io::Result<Settings> {
 async fn main() -> std::io::Result<()> {
     let Config = ReadSettings()?;
     #[cfg(target_os = "linux")]
+    let RelayRoot = Config
+        .Kvm
+        .as_ref()
+        .filter(|Settings| Settings.Relay)
+        .map(|Settings| {
+            Settings
+                .DeviceSockets
+                .clone()
+                .ok_or_else(|| Error::other("Sandbox.Invalid"))
+        })
+        .transpose()?;
+    #[cfg(target_os = "linux")]
     let Backend = if let Some(Settings) = Config.Kvm {
         let Entries = Config.Inventory.clone();
         let Kvm = tokio::task::spawn_blocking(move || {
@@ -65,6 +77,11 @@ async fn main() -> std::io::Result<()> {
     let Manager = Manager::Open(Config.ManagerId, Config.Inventory, &Config.Journal, Backend)
         .await
         .map_err(|E| Error::other(E.Code))?;
+    #[cfg(target_os = "linux")]
+    let Manager = match RelayRoot {
+        Some(Root) => Manager.WithRelay(Root).map_err(|E| Error::other(E.Code))?,
+        None => Manager,
+    };
     let Listener = TcpListener::bind(Config.Bind).await?;
     Serve(Listener, Config.Credentials, Arc::new(Manager))
         .await

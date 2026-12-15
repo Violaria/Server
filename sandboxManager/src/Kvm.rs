@@ -14,6 +14,10 @@ pub struct Config {
     pub Templates: PathBuf,
     pub Disks: PathBuf,
     pub DeviceSockets: Option<PathBuf>,
+    /// The manager owns the device sockets and relays them to a Host on
+    /// another machine; the hypervisor reconnects after each hang-up.
+    #[serde(default)]
+    pub Relay: bool,
     pub ImageTool: PathBuf,
     pub Emulator: PathBuf,
     pub Launcher: PathBuf,
@@ -205,6 +209,30 @@ impl Kvm {
     }
 }
 
+/// Whether no process names the disk among its arguments. The launcher
+/// receives the layer's path as an argument, and its emulator ends with it.
+fn Unheld(Layer: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Name = Layer.as_os_str().as_bytes();
+    let Ok(Entries) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    for Entry in Entries.flatten() {
+        if !Entry.file_name().as_bytes().iter().all(u8::is_ascii_digit) {
+            continue;
+        }
+        // A process that ends meanwhile has nothing to read.
+        if let Ok(Line) = std::fs::read(Entry.path().join("cmdline"))
+            && Line
+                .split(|Byte| *Byte == 0)
+                .any(|Argument| Argument == Name)
+        {
+            return false;
+        }
+    }
+    true
+}
+
 fn ValidLayer(Path: &Path) -> bool {
     Path.symlink_metadata().is_ok_and(|Meta| {
         Meta.is_file() && Meta.nlink() == 1 && Meta.mode() & 0o077 == 0 && Meta.len() > 0
@@ -239,6 +267,18 @@ impl Backend for Kvm {
             && Child
                 .as_mut()
                 .is_some_and(|Machine| matches!(Machine.Exited(), Ok(false)))
+    }
+
+    fn Idle(&self, Target: &SandboxAssignment) -> bool {
+        let Some(Slot) = self.Slots.get(&Target.Identity.InstanceId) else {
+            return false;
+        };
+        Slot.Assignment == *Target
+            && Slot
+                .Machine
+                .try_lock()
+                .is_ok_and(|Machine| Machine.is_none())
+            && Unheld(&Slot.Layer)
     }
 
     fn Supports(&self, Action: &SandboxAction) -> bool {
@@ -349,7 +389,8 @@ impl Backend for Kvm {
                     };
                     match GuestProcess::Launch(Command, &Slot.Assignment.Template).await {
                         Ok(Child) => *Running = Some(Child),
-                        Err(_) => return Outcome::Unknown,
+                        Err(Machine::LaunchFault::Gone) => return Outcome::Failed,
+                        Err(Machine::LaunchFault::Uncertain) => return Outcome::Unknown,
                     }
                 }
                 Outcome::Succeeded

@@ -2,7 +2,7 @@
 mod ModelRoutes;
 use ArmillaryProtocol::*;
 use ArmillaryServerCore::{Host, HostConfig};
-use ArmillaryServerPorts::{Control, Digest, Journal, SessionContext, ToolHost};
+use ArmillaryServerPorts::{Control, Digest, SessionContext, ToolHost, ToolJournal};
 use ArmillaryTools::{Tools, Workers, Workspace};
 use serde_json::json;
 use std::{collections::BTreeMap, sync::Arc};

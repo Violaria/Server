@@ -4,6 +4,7 @@ extern crate self as ArmillaryDrivers;
 pub mod Capabilities;
 pub mod ComfyUi;
 pub mod Configuration;
+pub mod Exchange;
 mod Limits;
 pub mod Media;
 pub mod Native;
@@ -70,4 +71,16 @@ async fn BoundedBody(Response: reqwest::Response, Limit: usize) -> Result<Vec<u8
         Bytes.extend_from_slice(&Chunk);
     }
     Ok(Bytes)
+}
+
+/// Optional provider annotations are display text, never an authority or ID.
+fn OptionalText(Field: &serde_json::Value) -> &str {
+    TextOr(Field, "")
+}
+fn TextOr<'a>(Field: &'a serde_json::Value, Absent: &'a str) -> &'a str {
+    Field.as_str().unwrap_or(Absent)
+}
+
+fn GeminiModelName(Model: &str) -> &str {
+    Model.strip_prefix("models/").unwrap_or(Model)
 }

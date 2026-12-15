@@ -352,6 +352,9 @@ impl<S: NoteSource> NoteDriver<S> {
 }
 #[async_trait::async_trait]
 impl<S: NoteSource> CapabilityDriver for NoteDriver<S> {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::KnowledgeSource
+    }
     fn Manifest(&self) -> DriverManifest {
         DriverManifest {
             PromptCacheSeconds: None,

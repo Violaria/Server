@@ -215,12 +215,22 @@ impl Store {
         After: Option<&str>,
         Limit: u64,
     ) -> Result<ModelCallPage> {
+        self.GrantedModelCalls(Principal, After, Limit, None).await
+    }
+    pub async fn GrantedModelCalls(
+        &self,
+        Principal: &str,
+        After: Option<&str>,
+        Limit: u64,
+        Models: Option<&[String]>,
+    ) -> Result<ModelCallPage> {
+        let Models = Models.map(|Ids| Encode(&Ids)).transpose()?;
         let Limit = Limit.clamp(1, ArmillaryProtocol::LimitListPage);
         let Cursor: Option<i64> = match After {
             Some(After) => Some(
-                sqlx::query_scalar("SELECT rowid FROM ModelCalls WHERE Id=? AND PrincipalId=?")
+                sqlx::query_scalar("SELECT rowid FROM ModelCalls WHERE Id=?1 AND PrincipalId=?2 AND (?3 IS NULL OR json_extract(Target,'$.Route.Id') IN (SELECT value FROM json_each(?3)))")
                     .bind(After)
-                    .bind(Principal)
+                    .bind(Principal).bind(&Models)
                     .fetch_optional(&self.Pool)
                     .await
                     .map_err(Database)?
@@ -229,11 +239,11 @@ impl Store {
             None => None,
         };
         let Rows = sqlx::query(&format!(
-            "SELECT {CallColumns} FROM ModelCalls WHERE PrincipalId=?1 AND (?2 IS NULL OR rowid<?2) ORDER BY rowid DESC LIMIT ?3"
+            "SELECT {CallColumns} FROM ModelCalls WHERE PrincipalId=?1 AND (?2 IS NULL OR rowid<?2) AND (?4 IS NULL OR json_extract(Target,'$.Route.Id') IN (SELECT value FROM json_each(?4))) ORDER BY rowid DESC LIMIT ?3"
         ))
         .bind(Principal)
         .bind(Cursor)
-        .bind(i64::try_from(Limit + 1).map_err(Database)?)
+        .bind(i64::try_from(Limit + 1).map_err(Database)?).bind(&Models)
         .fetch_all(&self.Pool)
         .await
         .map_err(Database)?;

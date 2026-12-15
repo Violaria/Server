@@ -105,7 +105,7 @@ async fn MemoryRoutesRequireAuthVersionOriginCsrfAndCurrentArchiveScope() {
             .status()
             .is_success()
     );
-    let Denied = With(&Access, "workspaceId", json!("b"));
+    let Denied = With(&Access, "WorkspaceId", json!("b"));
     assert_eq!(
         Fixture
             .Request(reqwest::Method::POST, "/Api/V3/Memory/Captures/List")
@@ -151,39 +151,39 @@ async fn MemoryHttpAndEmbeddedShareReceiptsRecallAndTombstones() {
     let Fixture = Fixture::New(false).await;
     let Access = Archive(&Fixture).await;
     let Source = json!({"OperationId":"Import","SourceId":"port","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"note"},"MediaType":"text/plain","Content":"Relay port 7315. 中文原文。"});
-    let Request = With(&Access, "source", Source);
-    let Imported = Call(&Fixture, "sources/import", &Request).await;
+    let Request = With(&Access, "Source", Source);
+    let Imported = Call(&Fixture, "Sources/Import", &Request).await;
     assert_eq!(
         Fixture
             .Service
             .Host
             .MemoryOperation(
                 &ArmillaryServerCore::Caller::LocalOwner,
-                "sources/import",
+                "Sources/Import",
                 Request.clone()
             )
             .await
             .unwrap(),
         Imported
     );
-    let Inventory = With(&Access, "page", json!({"Limit":100}));
+    let Inventory = With(&Access, "Page", json!({"Limit":100}));
     assert_eq!(
-        Call(&Fixture, "sources/list", &Inventory).await,
+        Call(&Fixture, "Sources/List", &Inventory).await,
         Fixture
             .Service
             .Host
             .MemoryOperation(
                 &ArmillaryServerCore::Caller::LocalOwner,
-                "sources/list",
+                "Sources/List",
                 Inventory
             )
             .await
             .unwrap()
     );
-    let Rebuild=Call(&Fixture,"indexes/rebuild",&With(&Access,"rebuild",json!({"OperationId":"build","Chunking":{"MaxBytes":128,"OverlapBytes":0,"MaxChunks":64}}))).await;
+    let Rebuild=Call(&Fixture,"Indexes/Rebuild",&With(&Access,"Rebuild",json!({"OperationId":"build","Chunking":{"MaxBytes":128,"OverlapBytes":0,"MaxChunks":64}}))).await;
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let Status = Call(&Fixture, "indexes/list", &Access).await;
+            let Status = Call(&Fixture, "Indexes/List", &Access).await;
             if Status["PublishedId"] == Rebuild["Id"] {
                 break;
             }
@@ -202,16 +202,16 @@ async fn MemoryHttpAndEmbeddedShareReceiptsRecallAndTombstones() {
     .unwrap();
     let Recall = With(
         &Access,
-        "recall",
+        "Recall",
         json!({"OperationId":"query","Query":"7315","Plan":{"LexicalCandidates":10,"DenseCandidates":0,"ResultLimit":5,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":true,"NeighborChunks":0,"MaxEvidenceBytes":4096}}),
     );
-    let Query = Call(&Fixture, "queries/recall", &Recall).await;
+    let Query = Call(&Fixture, "Queries/Recall", &Recall).await;
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let Status = Call(
                 &Fixture,
-                "queries/status",
-                &With(&Access, "queryId", Query["Id"].clone()),
+                "Queries/Status",
+                &With(&Access, "QueryId", Query["Id"].clone()),
             )
             .await;
             if Status["State"] == "Ready" {
@@ -225,10 +225,10 @@ async fn MemoryHttpAndEmbeddedShareReceiptsRecallAndTombstones() {
     .unwrap();
     let Request = With(
         &Access,
-        "page",
+        "Page",
         json!({"QueryId":Query["Id"],"Offset":0,"Limit":10}),
     );
-    let Page = Call(&Fixture, "queries/page", &Request).await;
+    let Page = Call(&Fixture, "Queries/Page", &Request).await;
     assert_eq!(
         Page,
         Fixture
@@ -236,7 +236,7 @@ async fn MemoryHttpAndEmbeddedShareReceiptsRecallAndTombstones() {
             .Host
             .MemoryOperation(
                 &ArmillaryServerCore::Caller::LocalOwner,
-                "queries/page",
+                "Queries/Page",
                 Request.clone()
             )
             .await
@@ -249,27 +249,27 @@ async fn MemoryHttpAndEmbeddedShareReceiptsRecallAndTombstones() {
         json!({"Citation":Page["Items"][0]["Citation"],"MaxBytes":4096}),
     );
     assert_eq!(
-        Call(&Fixture, "citations/read", &Cite).await["Evidence"]["Content"],
+        Call(&Fixture, "Citations/Read", &Cite).await["Evidence"]["Content"],
         "Relay port 7315. 中文原文。"
     );
     Call(
         &Fixture,
-        "sources/delete",
+        "Sources/Delete",
         &With(
             &Access,
-            "source",
+            "Source",
             json!({"OperationId":"delete","SourceId":"port","ExpectedRevision":1}),
         ),
     )
     .await;
     assert!(
-        Call(&Fixture, "citations/read", &Cite)
+        Call(&Fixture, "Citations/Read", &Cite)
             .await
             .get("Evidence")
             .is_none()
     );
     assert!(
-        Call(&Fixture, "queries/page", &Request).await["Items"]
+        Call(&Fixture, "Queries/Page", &Request).await["Items"]
             .as_array()
             .unwrap()
             .is_empty()
@@ -283,9 +283,9 @@ async fn MemoryBodyLimitSupportsOriginalImportsAndRejectsOversizedEnvelopes() {
     let Fixture = Fixture::New(false).await;
     let Access = Archive(&Fixture).await;
     let Source = json!({"OperationId":"large","SourceId":"large","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"note"},"MediaType":"text/plain","Content":"x".repeat(1_100_000)});
-    let mut Input = With(&Access, "source", Source);
+    let mut Input = With(&Access, "Source", Source);
     assert_eq!(
-        Call(&Fixture, "sources/import", &Input).await["Bytes"],
+        Call(&Fixture, "Sources/Import", &Input).await["Bytes"],
         1_100_000
     );
     Input["Source"]["Content"] = json!("\0".repeat(3_000_000));
@@ -307,9 +307,9 @@ async fn SignedFederationHasHttpLocalParityAndWithdrawsAfterSourceAclRemoval() {
     let Target = Fixture::New(false).await;
     let SourceAccess = Archive(&Source).await;
     let TargetAccess = Archive(&Target).await;
-    let Original = Call(&Source,"sources/import",&With(&SourceAccess,"source",json!({"OperationId":"original","SourceId":"fact","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observation"},"MediaType":"text/plain","Content":"Numerus 23871. 原始证据。"}))).await;
-    let Left = Call(&Source, "federation/identity", &SourceAccess).await;
-    let Right = Call(&Target, "federation/identity", &TargetAccess).await;
+    let Original = Call(&Source,"Sources/Import",&With(&SourceAccess,"Source",json!({"OperationId":"original","SourceId":"fact","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observation"},"MediaType":"text/plain","Content":"Numerus 23871. 原始证据。"}))).await;
+    let Left = Call(&Source, "Federation/Identity", &SourceAccess).await;
+    let Right = Call(&Target, "Federation/Identity", &TargetAccess).await;
     let Now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -317,8 +317,8 @@ async fn SignedFederationHasHttpLocalParityAndWithdrawsAfterSourceAclRemoval() {
     let mut Definition = json!({"OperationId":"Receive","Kind":"Receive","Peer":Left,"SourceSpace":Original["Source"]["Space"],"DestinationSpace":{"Authority":Target.Service.Host.HostId,"SpaceId":"Project"},"Mode":"Durable","SourceIds":["fact"],"MaxBytes":4096,"ExpiresAtUnixMs":Now+3600000,"LeaseSeconds":60,"Disconnect":"Retain"});
     let Receive = Call(
         &Target,
-        "federation/grants/create",
-        &With(&TargetAccess, "grant", Definition.clone()),
+        "Federation/Grants/Create",
+        &With(&TargetAccess, "Grant", Definition.clone()),
     )
     .await;
     Definition["Kind"] = json!("Export");
@@ -327,13 +327,13 @@ async fn SignedFederationHasHttpLocalParityAndWithdrawsAfterSourceAclRemoval() {
     Definition["DestinationGrantId"] = Receive["Id"].clone();
     let Export = Call(
         &Source,
-        "federation/grants/create",
-        &With(&SourceAccess, "grant", Definition),
+        "Federation/Grants/Create",
+        &With(&SourceAccess, "Grant", Definition),
     )
     .await;
-    let mut Request = With(&SourceAccess, "grantId", Export["Id"].clone());
+    let mut Request = With(&SourceAccess, "GrantId", Export["Id"].clone());
     Request["OperationId"] = json!("First");
-    let Packet = Call(&Source, "federation/export", &Request).await;
+    let Packet = Call(&Source, "Federation/Export", &Request).await;
     assert_eq!(
         Packet,
         Source
@@ -341,14 +341,14 @@ async fn SignedFederationHasHttpLocalParityAndWithdrawsAfterSourceAclRemoval() {
             .Host
             .MemoryOperation(
                 &ArmillaryServerCore::Caller::LocalOwner,
-                "federation/export",
+                "Federation/Export",
                 Request.clone()
             )
             .await
             .unwrap()
     );
-    let Incoming = With(&TargetAccess, "packet", Packet.clone());
-    let Receipt = Call(&Target, "federation/receive", &Incoming).await;
+    let Incoming = With(&TargetAccess, "Packet", Packet.clone());
+    let Receipt = Call(&Target, "Federation/Receive", &Incoming).await;
     assert_eq!(
         Receipt,
         Target
@@ -356,7 +356,7 @@ async fn SignedFederationHasHttpLocalParityAndWithdrawsAfterSourceAclRemoval() {
             .Host
             .MemoryOperation(
                 &ArmillaryServerCore::Caller::LocalOwner,
-                "federation/receive",
+                "Federation/Receive",
                 Incoming
             )
             .await
@@ -364,18 +364,18 @@ async fn SignedFederationHasHttpLocalParityAndWithdrawsAfterSourceAclRemoval() {
     );
     let Read = With(
         &TargetAccess,
-        "source",
+        "Source",
         Receipt["Items"][0]["Source"].clone(),
     );
     assert_eq!(
-        Call(&Target, "sources/read", &Read).await["Document"]["Content"],
+        Call(&Target, "Sources/Read", &Read).await["Document"]["Content"],
         "Numerus 23871. 原始证据。"
     );
     let mut Forged = Packet;
     Forged["Payload"]["DestinationSpace"]["SpaceId"] = json!("unapproved");
     let Response = Target
         .Request(reqwest::Method::POST, "/Api/V3/Memory/Federation/Receive")
-        .json(&With(&TargetAccess, "packet", Forged))
+        .json(&With(&TargetAccess, "Packet", Forged))
         .send()
         .await
         .unwrap();
@@ -398,19 +398,19 @@ async fn SignedFederationHasHttpLocalParityAndWithdrawsAfterSourceAclRemoval() {
         .await
         .unwrap();
     Request["OperationId"] = json!("withdraw");
-    let Withdrawal = Call(&Source, "federation/export", &Request).await;
+    let Withdrawal = Call(&Source, "Federation/Export", &Request).await;
     assert_eq!(Withdrawal["Payload"]["State"], "Revoked");
     assert_eq!(
         Call(
             &Target,
-            "federation/receive",
-            &With(&TargetAccess, "packet", Withdrawal)
+            "Federation/Receive",
+            &With(&TargetAccess, "Packet", Withdrawal)
         )
         .await["State"],
         "Revoked"
     );
     assert!(
-        Call(&Target, "sources/read", &Read)
+        Call(&Target, "Sources/Read", &Read)
             .await
             .get("Document")
             .is_none()

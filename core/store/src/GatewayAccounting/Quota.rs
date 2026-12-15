@@ -16,7 +16,10 @@ fn CurrencyKey(Currency: Option<&str>) -> &str {
 fn Period(Limit: &GatewayQuotaLimit, Timestamp: u64) -> Result<(u64, u64)> {
     ArmillaryServerPorts::Gateway::CostQuotas::Period(Limit, Timestamp)
 }
-async fn Group(Transaction: &mut Transaction<'_, Sqlite>, Id: &str) -> Result<GatewayQuotaGroup> {
+pub(crate) async fn Group(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
+) -> Result<GatewayQuotaGroup> {
     let GatewayConfiguration::Quotas(Value) =
         Gateway::Latest(Transaction, Kinds::Quotas, Id).await?
     else {
@@ -148,7 +151,7 @@ pub(super) async fn Reserve(
     let mut Result = Vec::new();
     for Required in &RequiredGroups {
         let Id = Required.Id.as_str();
-        let Estimates = Groups.get(Id).cloned().unwrap_or_default();
+        let Estimates = Groups.get(Id).map_or_else(Default::default, Clone::clone);
         let Configured = Group(Transaction, Id).await?;
         let mut Limits = BTreeSet::new();
         // Cost limits are bounded here, from the prices this attempt pinned.
@@ -168,12 +171,24 @@ pub(super) async fn Reserve(
                 .PriceSnapshot
                 .as_deref()
                 .ok_or_else(|| Invalid("Attempt has no pinned price snapshot"))?;
+            let Rates = ArmillaryServerPorts::Gateway::PriceBook::Ceiling(
+                Prices,
+                Attempt.PricePlan.as_ref(),
+                &Attempt.Decision.Target.Driver,
+                Bound,
+            )?;
             Estimates.push(QuotaEstimate {
                 Group: Version(&Configured.Id, Configured.Revision),
                 LimitId: Limit.Id.clone(),
-                Quantity: ArmillaryServerPorts::Gateway::CostQuotas::LimitBound(
-                    Prices, Bound, Limit,
-                )?
+                Quantity: Billing::LimitBound(
+                    Transaction,
+                    &Rates,
+                    Attempt.PricePlan.as_ref(),
+                    Bound,
+                    Limit,
+                    Attempt.CreatedAtUnixMs,
+                )
+                .await?
                 .to_string(),
             });
         }
@@ -312,6 +327,15 @@ fn Quantity(
     }
     let mut Total = Amount::Zero;
     for Cost in &Value.Costs {
+        if let Some(C) = &Cost.Conversion
+            && Limit.Currency.as_ref() == Some(&C.ReportingCurrency)
+        {
+            let Some(Amount) = C.ReportingAmount.as_deref() else {
+                return Ok(None);
+            };
+            Total = Total.CheckedAdd(Amount.parse()?)?;
+            continue;
+        }
         let Amount: Amount = Cost
             .Amount
             .as_deref()

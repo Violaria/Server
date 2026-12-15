@@ -197,6 +197,36 @@ impl ConfigurationService {
         Snapshot.ConfigurationRevisions = Some(Revisions);
         Ok((Snapshot, Model))
     }
+    async fn LoadLayers(
+        &self,
+        Owner: &str,
+        Workspace: &str,
+        Key: &str,
+        Local: bool,
+    ) -> Result<ArmillaryServerPorts::Layers::Layers> {
+        let mut Layers = self
+            .Store
+            .SettingsLayers(Owner, Workspace, Key, None)
+            .await?;
+        if Local
+            && Layers
+                .Workspace
+                .as_ref()
+                .and_then(|Layer| Layer.ProjectFiles)
+                != Some(false)
+        {
+            let Directory = self
+                .Tools
+                .Workspaces
+                .get(Workspace)
+                .ok_or_else(|| Fault::New("Workspace.NotAuthorized", "Workspace is unavailable"))?
+                .clone();
+            Layers.Project = tokio::task::spawn_blocking(move || Directory.ProjectSettings())
+                .await
+                .map_err(|Error| Fault::New("Workspace.Missing", Error.to_string()))?;
+        }
+        Ok(Layers)
+    }
     async fn ResolveSession(
         &self,
         Caller: &Caller,
@@ -234,7 +264,13 @@ impl ConfigurationService {
             ("sessionId".into(), Key.to_string()),
             ("workspaceId".into(), Workspace.to_string()),
         ]);
-        let mut Snapshot = self.Store.Resolve(Recipe, &Values).await?;
+        let Layers = self
+            .LoadLayers(Caller.Owner(), Workspace, Key, Folder.is_none())
+            .await?;
+        let mut Snapshot = self
+            .Store
+            .ResolveWithLayers(Recipe, &Values, Some(&Layers))
+            .await?;
         if Folder.is_some() {
             self.Identity.ReachMemory(Caller, &Snapshot)?;
         }
@@ -279,7 +315,22 @@ impl ConfigurationService {
         for Name in &Snapshot.Recipe.Permissions.AllowedTools {
             self.Tools.Workers.AuthorizeFor(Name, Workspace)?;
         }
-        self.PinPlace(&mut Snapshot, Workspace).await?;
+        self.PinPlace(&mut Snapshot, Workspace, Some(&Layers))
+            .await?;
+        // A bound sandbox Session sees its guest whatever device the guest
+        // was paired as; device abilities still come from the Recipe.
+        if let Some(Binding) = Binding
+            && let Some(Grants) = Snapshot.Recipe.Devices.as_mut()
+            && !Grants
+                .iter()
+                .any(|Grant| Grant.Device == "*" || Grant.Device == Binding.Identity.DeviceId)
+        {
+            Grants.push(ArmillaryProtocol::RecipeDeviceGrant {
+                Device: Binding.Identity.DeviceId.clone(),
+                Abilities: Vec::new(),
+                Phones: None,
+            });
+        }
         if let Some(Binding) = Binding
             && (Snapshot.Folder != Folder
                 || !crate::DeviceGrants::DeviceGrants::Of(&Snapshot.Recipe)
@@ -308,7 +359,32 @@ impl ConfigurationService {
             None => BTreeMap::new(),
         };
         let (mut Resolved, _) = ArmillaryStore::References::Resolving(Pinned, async {
-            let mut Resolved = self.Store.Resolve(&View.Recipe, Values).await?;
+            let Layers = if let Some(Settings) = &Snapshot.Settings {
+                let Level = |Name: &str| {
+                    Settings
+                        .Levels
+                        .iter()
+                        .find(|Entry| Entry.Level == Name)
+                        .ok_or_else(|| Fault::New("Snapshot.Mismatch", "Missing settings level"))
+                };
+                let mut Layers = self
+                    .Store
+                    .SettingsLayers(
+                        &Level("User")?.Id,
+                        &View.WorkspaceId,
+                        &Level("Session")?.Id,
+                        Some(Settings),
+                    )
+                    .await?;
+                Layers.Project = ArmillaryServerPorts::Layers::Project::Frozen(Settings, Snapshot)?;
+                Some(Layers)
+            } else {
+                None
+            };
+            let mut Resolved = self
+                .Store
+                .ResolveWithLayers(&View.Recipe, Values, Layers.as_ref())
+                .await?;
             if let Some(Route) = &View.Model {
                 Routes::ChoosePrimaryRoute(&mut Resolved, Route);
             }
@@ -318,7 +394,8 @@ impl ConfigurationService {
             // at admission. A new policy revision does not rewrite an old Session.
             self.RestoreModelRoutes(Snapshot, &mut Resolved).await?;
             // Regenerate every definition and compare the complete resolved snapshot.
-            self.PinPlace(&mut Resolved, &View.WorkspaceId).await?;
+            self.PinPlace(&mut Resolved, &View.WorkspaceId, Layers.as_ref())
+                .await?;
             Ok(Resolved)
         })
         .await?;
@@ -355,6 +432,7 @@ impl ConfigurationService {
         &self,
         Snapshot: &mut SessionSnapshot,
         Workspace: &str,
+        Layers: Option<&ArmillaryServerPorts::Layers::Layers>,
     ) -> Result<()> {
         if let Some(Folder) = self.Store.Folder(Workspace).await? {
             Snapshot.WorkspaceFingerprint = Some(ArmillaryServerPorts::Digest(
@@ -372,6 +450,9 @@ impl ConfigurationService {
                     })?
                     .Fingerprint()?,
             );
+        }
+        if let Some(Layers) = Layers {
+            Layers.Restrict(Snapshot);
         }
         Snapshot.ToolDefinitions = self.PinnedTools(Snapshot);
         Ok(())
@@ -391,7 +472,24 @@ impl ConfigurationService {
             .map(|Tool| Tool.Name)
             .filter(|Name| !Has.contains(Name) && !crate::RetrievalTools::Owns(Name))
             .collect();
-        let Kept = |Name: &String| !Lacks.contains(Name);
+        // A folder mounted read-only holds back the tools that change it or run
+        // a command there.
+        let Held: std::collections::BTreeSet<String> = match &Snapshot.Folder {
+            Some(Folder) if Folder.Mode == Some(ArmillaryProtocol::FolderMode::ReadOnly) => {
+                let mut Writable = Snapshot.clone();
+                if let Some(Folder) = Writable.Folder.as_mut() {
+                    Folder.Mode = None;
+                }
+                self.Tools
+                    .DescribeFor(&Writable)
+                    .into_iter()
+                    .map(|Tool| Tool.Name)
+                    .filter(|Name| !Has.contains(Name))
+                    .collect()
+            }
+            _ => Default::default(),
+        };
+        let Kept = |Name: &String| !Lacks.contains(Name) && !Held.contains(Name);
         let Permissions = &mut Snapshot.Recipe.Permissions;
         Permissions.AllowedTools.retain(Kept);
         Permissions.RequireApproval.retain(Kept);
@@ -436,10 +534,19 @@ impl ConfigurationService {
         Definition: &TriggerDefinition,
         Session: &str,
     ) -> Result<(SessionSnapshot, String)> {
+        let Owner = self.Store.TriggerOwner(&Definition.Id).await?;
+        self.TriggerSnapshotFor(Definition, Session, &Owner).await
+    }
+    pub(crate) async fn TriggerSnapshotFor(
+        &self,
+        Definition: &TriggerDefinition,
+        Session: &str,
+        Owner: &str,
+    ) -> Result<(SessionSnapshot, String)> {
         // Each configuration ID resolves once; the snapshot keeps the revisions.
         let (mut Snapshot, Revisions) = ArmillaryStore::References::Resolving(
             BTreeMap::new(),
-            self.ResolveTrigger(Definition, Session),
+            self.ResolveTrigger(Definition, Session, Owner),
         )
         .await?;
         Snapshot.ConfigurationRevisions = Some(Revisions);
@@ -450,6 +557,7 @@ impl ConfigurationService {
         &self,
         Definition: &TriggerDefinition,
         Session: &str,
+        Owner: &str,
     ) -> Result<SessionSnapshot> {
         let Workspace = self
             .Tools
@@ -466,8 +574,16 @@ impl ConfigurationService {
             ("workspaceId".into(), Definition.WorkspaceId.clone()),
         ]);
         let Recipe = self.Store.Exact("Recipes", &Definition.Recipe).await?;
-        let mut Snapshot = self.Store.Resolve(&Recipe, &Values).await?;
+        let Layers = self
+            .LoadLayers(Owner, &Definition.WorkspaceId, Session, true)
+            .await?;
+        let mut Snapshot = self
+            .Store
+            .ResolveWithLayers(&Recipe, &Values, Some(&Layers))
+            .await?;
+        Layers.Restrict(&mut Snapshot);
         self.Capabilities.Pin(&mut Snapshot).await?;
+        self.Research.Pin(&mut Snapshot)?;
         self.PinModelRoutes(&mut Snapshot, None).await?;
         self.Store.PinModelSelectors(&mut Snapshot, &Values).await?;
         Snapshot.ToolDefinitions = self.PinnedTools(&Snapshot);

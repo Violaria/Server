@@ -39,7 +39,8 @@ fn EachCapabilityProviderOwnsItsEndpointBodyAndParameters() {
             "RAGFlow",
             "Elasticsearch",
             "MediaWiki",
-            "Confluence"
+            "Confluence",
+            "JMAP"
         ]
     );
     let Texts = json!({"Texts":["a","b"]});

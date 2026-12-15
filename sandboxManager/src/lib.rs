@@ -24,9 +24,13 @@ use tokio_rustls::{TlsAcceptor, TlsConnector};
 mod Certificates;
 mod Dispatch;
 mod Journal;
+#[cfg(target_os = "linux")]
+mod Relay;
 mod Transport;
 pub use Certificates::Credentials;
 pub use Dispatch::{Backend, Manager, Outcome, ParametersDigest};
+#[cfg(target_os = "linux")]
+pub use Relay::{Channel, RelayClient};
 pub use Transport::{Client, Serve};
 
 fn Invalid() -> Fault {

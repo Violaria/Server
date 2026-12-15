@@ -1,6 +1,7 @@
 use ArmillaryProtocol::*;
 use ArmillaryServerPorts::{
-    Journal, MemoryArchiveAccess::MemoryArchive, TextMessage, ToolAttributeRules,
+    MemoryArchiveAccess::MemoryArchive, RunJournal, TextMessage, ToolAttributeRules, ToolJournal,
+    TranscriptJournal,
 };
 use ArmillaryStore::Store;
 use serde_json::json;

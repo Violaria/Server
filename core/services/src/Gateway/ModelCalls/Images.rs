@@ -17,7 +17,47 @@ pub(super) fn Check(
 ) -> Result<()> {
     let mut Count = 0;
     for Message in &Request.Messages {
+        // External clients transfer bytes only. References belong to this Host.
+        if Message.Blocks.iter().any(|B| {
+            B.ToolResult
+                .as_ref()
+                .is_some_and(|T| !T.Artifacts.is_empty())
+        }) {
+            return Err(InvalidImage());
+        }
         let mut Slots = BTreeSet::new();
+        for Part in Message.Media.iter().flatten() {
+            Count += 1;
+            let Capability = match Part.ContentType.as_str() {
+                "image/png" | "image/jpeg" | "image/webp" => "ImageInput",
+                "application/pdf" => "DocumentInput",
+                "audio/wav" => "AudioInput",
+                _ => return Err(InvalidImage()),
+            };
+            let Block = Message
+                .Blocks
+                .get(Part.Block as usize)
+                .ok_or_else(InvalidImage)?;
+            let User = Message.Role == "User"
+                && Block.Kind == "Text"
+                && Block.Text.as_deref() == Some("")
+                && Slots.insert(Part.Block);
+            // A tool result can contain several images. Their wire order is significant.
+            let Tool = Message.Role == "Tool"
+                && Block.Kind == "ToolResult"
+                && Block.ToolResult.is_some()
+                && Capability == "ImageInput";
+            if Count > 16 || !(User || Tool) {
+                return Err(InvalidImage());
+            }
+            if Preview || !Model.Capabilities.iter().any(|C| C == Capability) {
+                return Err(Fault::New(
+                    "Call.InputUnsupported",
+                    "Model does not accept this attachment",
+                )
+                .Param("Input", Capability));
+            }
+        }
         for Image in Message.Images.iter().flatten() {
             Count += 1;
             let Block = Message
@@ -98,8 +138,24 @@ impl GatewayService {
     ) -> Result<()> {
         let mut Total = 0;
         for Message in &mut Request.Messages {
+            let mut Parts = Vec::new();
+            for Part in Message.Media.take().into_iter().flatten() {
+                Parts.push((
+                    Part.Block,
+                    Some(Part.ContentType),
+                    STANDARD.decode(&Part.Data).map_err(|_| InvalidImage())?,
+                ));
+            }
             for Image in Message.Images.take().into_iter().flatten() {
                 let Bytes = self.ImageBytes(&Image.Url, Control).await?;
+                let Declared = Image
+                    .Url
+                    .strip_prefix("data:")
+                    .and_then(|D| D.split_once(';'))
+                    .map(|(Kind, _)| Kind.to_owned());
+                Parts.push((Image.Block, Declared, Bytes));
+            }
+            for (Slot, Declared, Bytes) in Parts {
                 Total += Bytes.len();
                 if Bytes.len() > LimitMediaAttachmentBytes as usize || Total > 16 * 1024 * 1024 {
                     return Err(Fault::New(
@@ -112,16 +168,16 @@ impl GatewayService {
                     .map_err(|_| Fault::New("Attachment.Busy", "Media decoders are busy"))?;
                 let (Bytes, Media) = tokio::task::spawn_blocking(move || {
                     let _Decoder = Decoder;
-                    let Media = ArmillaryDrivers::Media::Inspect(&Bytes)?;
+                    let Media = ArmillaryDrivers::Media::InspectAttachment(&Bytes)?;
                     Ok::<_, Fault>((Bytes, Media))
                 })
                 .await
                 .map_err(|_| InvalidImage())??;
-                if !Media.ContentType.starts_with("image/")
-                    || (Image.Url.starts_with("data:")
-                        && !Image
-                            .Url
-                            .starts_with(&format!("data:{};", Media.ContentType)))
+                if Declared
+                    .as_deref()
+                    .map_or(!Media.ContentType.starts_with("image/"), |Kind| {
+                        Kind != Media.ContentType
+                    })
                 {
                     return Err(InvalidImage());
                 }
@@ -136,8 +192,12 @@ impl GatewayService {
                     .await?;
                 let Block = Message
                     .Blocks
-                    .get_mut(Image.Block as usize)
+                    .get_mut(Slot as usize)
                     .ok_or_else(InvalidImage)?;
+                if let Some(Result) = &mut Block.ToolResult {
+                    Result.Artifacts.push(Artifact);
+                    continue;
+                }
                 Block.Kind = "Artifact".into();
                 Block.Text = None;
                 Block.Artifact = Some(Artifact);
@@ -147,5 +207,44 @@ impl GatewayService {
             self.Store.SaveCallImages(Id, Request).await?;
         }
         Ok(())
+    }
+}
+
+impl GatewayService {
+    pub(super) async fn ExportCallMedia(
+        &self,
+        Call: &CallContext,
+        Reply: &Message,
+    ) -> Result<(Vec<ContentBlock>, Option<Vec<ModelCallMedia>>)> {
+        use ArmillaryServerPorts::Native::ArtifactReader;
+        let mut Blocks = Reply.Blocks.clone();
+        let mut Media = Vec::new();
+        let mut Total = 0;
+        for (Index, Block) in Blocks.iter_mut().enumerate() {
+            if let Some(Ref) = Block.Artifact.take() {
+                if !Call.Inference().OwnsArtifact(&Ref.Owner) {
+                    return Err(InvalidImage());
+                }
+                let Bytes = self
+                    .Store
+                    .Read(&Ref.Owner, &Ref, LimitMediaAttachmentBytes as usize)
+                    .await?;
+                Total += Bytes.len();
+                if Total > 16 * 1024 * 1024 || Media.len() >= 16 {
+                    return Err(Fault::New(
+                        "Attachment.Limit",
+                        "Model output exceeds the media limit",
+                    ));
+                }
+                Media.push(ModelCallMedia {
+                    Block: Index as u64,
+                    ContentType: Ref.MediaType,
+                    Data: STANDARD.encode(Bytes),
+                });
+                Block.Kind = "Text".into();
+                Block.Text = Some(String::new());
+            }
+        }
+        Ok((Blocks, (!Media.is_empty()).then_some(Media)))
     }
 }

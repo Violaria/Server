@@ -148,8 +148,10 @@ impl ser::Serializer for Tree {
         Ok(Node::Struct(vec![(Name.into(), Value.serialize(Tree)?)]))
     }
     fn serialize_seq(self, Len: Option<usize>) -> Result<Array> {
-        // A sequence of unknown length starts empty; the capacity is only a hint.
-        Ok(Array(Vec::with_capacity(Len.unwrap_or(0))))
+        Ok(Array(match Len {
+            Some(Length) => Vec::with_capacity(Length),
+            None => Vec::new(),
+        }))
     }
     fn serialize_tuple(self, Len: usize) -> Result<Array> {
         self.serialize_seq(Some(Len))

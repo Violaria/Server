@@ -7,9 +7,11 @@ pub(super) async fn Usage(Store: &Store, Query: &GatewayUsageQuery) -> Result<Ga
     }
     let State = Query.State.as_ref().map(Wire).transpose()?;
     let mut Transaction = Store.Pool.begin().await.map_err(Database)?;
-    let Rows = sqlx::query("SELECT a.Sequence,a.Body,json_extract(c.Body,'$.Spec.Intent') AS CallBody FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE a.Sequence>? AND a.CreatedMs>=? AND a.CreatedMs<? AND (? IS NULL OR a.InstanceId=?) AND (? IS NULL OR a.Consumer=?) AND (? IS NULL OR a.CallId=?) AND (? IS NULL OR a.State=?) ORDER BY a.Sequence LIMIT ?")
+    let Rows = sqlx::query("SELECT a.Sequence,a.Body,(SELECT Body FROM GatewayReestimates WHERE AttemptId=a.Id) AS Reestimate,json_extract(c.Body,'$.Spec.Intent') AS CallBody FROM GatewayAttempts a JOIN GatewayCalls c ON c.Id=a.CallId WHERE a.Sequence>? AND a.CreatedMs>=? AND a.CreatedMs<? AND (? IS NULL OR a.InstanceId=?) AND (? IS NULL OR a.Consumer=?) AND (? IS NULL OR a.CallId=?) AND (? IS NULL OR a.State=?) ORDER BY a.Sequence LIMIT ?")
         // A usage read without a cursor starts before the first sequence.
-        .bind(Query.AfterSequence.unwrap_or(0) as i64)
+        .bind(match Query.AfterSequence {Some(Explicit) => Explicit,
+// An initial replay begins before the first event.
+ None => 0,} as i64)
         .bind(Query.FromUnixMs as i64).bind(Query.UntilUnixMs as i64)
         .bind(&Query.InstanceId).bind(&Query.InstanceId)
         .bind(&Query.Consumer).bind(&Query.Consumer).bind(&Query.CallId).bind(&Query.CallId)
@@ -21,6 +23,11 @@ pub(super) async fn Usage(Store: &Store, Query: &GatewayUsageQuery) -> Result<Ga
         let Attempt: GatewayAttempt = Decode(Row.get("Body"))?;
         let Accounting = Some(Accounting::Status(&mut Transaction, &Attempt).await?);
         Items.push(GatewayAttemptView {
+            Reestimate: Row
+                .get::<Option<String>, _>("Reestimate")
+                .as_deref()
+                .map(Decode)
+                .transpose()?,
             Accounting,
             Sequence: Row.get::<i64, _>("Sequence") as u64,
             Call: Decode(Row.get("CallBody"))?,

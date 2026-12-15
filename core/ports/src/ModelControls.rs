@@ -445,7 +445,14 @@ pub fn Standard(
             }
             Some("list") => {
                 Seen.Kind = "List".into();
-                Seen.MaxItems = Some(Rule["max"].as_u64().unwrap_or(16).clamp(1, 16));
+                Seen.MaxItems = Some(
+                    (match Rule["max"].as_u64() {
+                        Some(Explicit) => Explicit,
+                        // Limit the list even if the model omits a bound.
+                        None => 16,
+                    })
+                    .clamp(1, 16),
+                );
                 Seen.Minimum = None;
                 Seen.Maximum = None;
             }
@@ -453,7 +460,14 @@ pub fn Standard(
         }
         if *Name == OutputLimit {
             Seen.Minimum = Some(1.0);
-            Seen.Maximum = Some(Seen.Maximum.unwrap_or(f64::MAX).min(MaxOutputTokens as f64));
+            Seen.Maximum = Some(
+                (match Seen.Maximum {
+                    Some(Explicit) => Explicit,
+                    // No upper bound was declared.
+                    None => f64::MAX,
+                })
+                .min(MaxOutputTokens as f64),
+            );
         }
         Found.insert((*Name).to_owned(), Seen);
     }
@@ -567,7 +581,12 @@ pub fn Admits(Control: &ModelControlContract, Value: &Value) -> bool {
             .as_f64()
             .is_some_and(|Number| Number.fract() == 0.0 && Within(Number)),
         "List" => Value.as_array().is_some_and(|Items| {
-            Items.len() as u64 <= Control.MaxItems.unwrap_or(16)
+            Items.len() as u64
+                <= (match Control.MaxItems {
+                    Some(Explicit) => Explicit,
+                    // Limit the list even if the model omits a bound.
+                    None => 16,
+                })
                 && Items
                     .iter()
                     .all(|Item| Item.as_str().is_some_and(|Text| !Text.is_empty()))

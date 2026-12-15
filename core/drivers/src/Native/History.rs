@@ -71,7 +71,7 @@ pub(super) fn Neutral(
     let mut Value = json!({"role":super::Responses::WireRole(Message),"content":""});
     let mut Attached = vec![];
     let Append = |Value: &mut Value, Text: &str| {
-        let Old = Value["content"].as_str().unwrap_or_default();
+        let Old = crate::OptionalText(&Value["content"]);
         let Joined = if Old.is_empty() {
             Text.to_owned()
         } else {
@@ -92,7 +92,7 @@ pub(super) fn Neutral(
                     .as_deref()
                     .ok_or_else(|| Error("Text block has no content"))?;
                 // The first text block finds the field absent and starts from the empty string.
-                let Old = Value[Field].as_str().unwrap_or_default().to_owned();
+                let Old = crate::OptionalText(&Value[Field]).to_owned();
                 Value[Field] = json!(Old + Text);
             }
             "ToolCall" => {
@@ -163,7 +163,7 @@ pub(super) fn Neutral(
         }
     }
     if !Attached.is_empty() {
-        let Text = Value["content"].as_str().unwrap_or_default().to_owned();
+        let Text = crate::OptionalText(&Value["content"]).to_owned();
         if !Text.is_empty() {
             Attached.push(json!({"type":"text","text":Text}));
         }
@@ -229,7 +229,7 @@ fn TellSight(Context: &InferenceContext<'_>, Encodes: &[&str], Messages: &mut Ve
     }
     match Messages.first_mut() {
         Some(First) if First["role"] == "system" => {
-            let Text = First["content"].as_str().unwrap_or_default();
+            let Text = crate::OptionalText(&First["content"]);
             First["content"] = json!(format!("{Text}\n\n{Sight}"));
         }
         _ => Messages.insert(0, json!({"role":"system","content":Sight})),

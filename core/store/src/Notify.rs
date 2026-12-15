@@ -5,7 +5,7 @@ use super::*;
 use sqlx::sqlite::SqliteOperation;
 use std::{
     collections::HashMap,
-    sync::{Mutex as SyncMutex, MutexGuard as SyncGuard, PoisonError},
+    sync::{Mutex as SyncMutex, MutexGuard as SyncGuard},
 };
 use tokio::{
     runtime::Handle,
@@ -94,7 +94,7 @@ impl Change {
 
 fn Held<T>(Mutex: &SyncMutex<T>) -> SyncGuard<'_, T> {
     // No code panics while holding these locks: a poisoned lock still guards consistent data.
-    Mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    ArmillaryServerPorts::RecoverLock(&Mutex)
 }
 
 #[derive(Default)]
@@ -282,7 +282,9 @@ impl Drop for WriteTransaction {
             self.Runtime.spawn(async move {
                 // The outcome has no reader: a rollback that fails is issued
                 // again when the transaction is dropped.
-                let _ = Transaction.rollback().await;
+                if Transaction.rollback().await.is_err() {
+                    eprintln!("Notification rollback failed");
+                }
                 drop(Guard);
             });
         }

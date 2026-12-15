@@ -14,8 +14,10 @@ fn Access(Allowed: Vec<Scope>) -> PrincipalAccess {
         Ids: vec![],
     });
     PrincipalAccess {
+        Rate: None,
         Scopes: Allowed,
         Grants: ResourceGrants {
+            Phones: None,
             Models: Nothing.clone(),
             Recipes: Nothing.clone(),
             Workspaces: Nothing,
@@ -333,6 +335,14 @@ async fn ExpiredIssuerAndRevokedDeviceKeysCancelPendingGrants() {
 async fn PairingSurvivesAnEmptySandboxRollbackAndUpgrade() {
     let F = Fixture::New().await;
     let Grant = F.Issue(None).await.unwrap();
+    F.Exec(include_str!("../schema/rollback/61-Phones.sql"))
+        .await;
+    F.Exec(include_str!("../schema/rollback/60-Billing.sql"))
+        .await;
+    F.Exec(include_str!("../schema/rollback/59-FolderMounts.sql"))
+        .await;
+    F.Exec(include_str!("../schema/rollback/58-FolderNames.sql"))
+        .await;
     F.Exec(include_str!("../schema/rollback/57-SandboxSessions.sql"))
         .await;
     F.Exec(include_str!("../schema/rollback/56-SandboxDecisions.sql"))
@@ -356,7 +366,12 @@ async fn OriginIsAtomicBoundToTheCurrentDeviceKeyAndRevokedWithIt() {
     F.Exec("DROP TRIGGER RejectOrigin;").await;
     let Id = F.Redeem("host", &Grant.Secret, None).await.unwrap();
     F.Store
-        .OpenFolder("folder-test", &Id, "/work")
+        .OpenFolder(
+            "folder-test",
+            &Id,
+            "/work",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     let mut Target = SandboxIdentity {
@@ -416,6 +431,14 @@ async fn OriginIsAtomicBoundToTheCurrentDeviceKeyAndRevokedWithIt() {
             .await
             .unwrap()
     );
+    F.Exec(include_str!("../schema/rollback/61-Phones.sql"))
+        .await;
+    F.Exec(include_str!("../schema/rollback/60-Billing.sql"))
+        .await;
+    F.Exec(include_str!("../schema/rollback/59-FolderMounts.sql"))
+        .await;
+    F.Exec(include_str!("../schema/rollback/58-FolderNames.sql"))
+        .await;
     F.Exec(include_str!("../schema/rollback/57-SandboxSessions.sql"))
         .await;
     F.Exec(include_str!("../schema/rollback/56-SandboxDecisions.sql"))

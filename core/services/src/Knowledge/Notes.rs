@@ -18,7 +18,7 @@ use ArmillaryServerPorts::{
     MemoryRetrieval::{Fuse, FusedCandidate, FusionPlan},
 };
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{OnceLock, RwLock, Weak};
+use std::sync::RwLock;
 use std::time::SystemTime;
 use tokio::time::Instant;
 
@@ -274,7 +274,7 @@ pub(crate) struct Notes {
     Directory: PathBuf,
     pub Pages: Pages::Pages,
     pub Repos: Repos::Repos,
-    pub Memory: OnceLock<Weak<MemoryService>>,
+    Memory: Arc<ServiceLink<MemoryService>>,
     Index: tokio::sync::OnceCell<EmbeddedIndex>,
     Bases: RwLock<BTreeMap<String, Arc<Base>>>,
     /// Bases that cannot be set up.
@@ -283,12 +283,12 @@ pub(crate) struct Notes {
     Dimensions: Mutex<BTreeMap<String, usize>>,
 }
 impl Notes {
-    pub fn New(DataDir: &Path) -> Arc<Self> {
+    pub fn New(DataDir: &Path, Memory: Arc<ServiceLink<MemoryService>>) -> Arc<Self> {
         Arc::new(Self {
             Directory: DataDir.join("knowledge-index"),
             Pages: Pages::Pages::New(DataDir),
             Repos: Repos::Repos::New(DataDir),
-            Memory: OnceLock::new(),
+            Memory,
             Index: tokio::sync::OnceCell::new(),
             Bases: RwLock::default(),
             Refused: RwLock::default(),
@@ -302,8 +302,7 @@ impl Notes {
     }
     fn Service(&self) -> Result<Arc<MemoryService>> {
         self.Memory
-            .get()
-            .and_then(Weak::upgrade)
+            .Resolve()
             .ok_or_else(|| Fault::New("Server.Stopping", "The Host is stopping"))
     }
     /// The folder an instance's notes lie in.
@@ -325,6 +324,7 @@ fn Owned() -> (DispatchAuthority, String) {
     (
         DispatchAuthority {
             Owner: GatewayCallOwner::Host(GatewayHostOwner {
+                SessionId: None,
                 Kind: "Host".into(),
                 OperationId: Operation.clone(),
             }),
@@ -351,10 +351,9 @@ impl MemoryService {
                     _=Shutdown.cancelled()=>return,
                     Result=Memory.UpkeepNotes()=>Result,
                 };
-                let Failure = Result
-                    .err()
-                    .map(|Error| format!("{}: {}", Error.Code, Error.Message))
-                    .unwrap_or_default();
+                let Failure = Result.err().map_or_else(Default::default, |Error| {
+                    format!("{}: {}", Error.Code, Error.Message)
+                });
                 if Failure != Reported && !Failure.is_empty() {
                     eprintln!("Note index upkeep: {Failure}");
                 }
@@ -891,8 +890,12 @@ impl Naming<'_> {
         let Headings: Vec<String> = Headings.iter().skip(Names.len()).cloned().collect();
         match self.Kind {
             Kind::Repos => {
-                let File = Path.rsplit('/').next().unwrap_or(Path).to_owned();
-                let Title = Headings.last().cloned().unwrap_or(File);
+                let File = Path
+                    .rsplit('/')
+                    .next()
+                    .expect("split always yields at least one field")
+                    .to_owned();
+                let Title = Headings.last().map_or_else(|| File, Clone::clone);
                 let Place = format!("{Path}:{}-{}", Lines.0, Lines.1);
                 let Location: Vec<String> = [Place].into_iter().chain(Headings).collect();
                 let Url = self
@@ -902,7 +905,7 @@ impl Naming<'_> {
                 (Title, Location.join(" > "), Url)
             }
             Kind::Pages => (
-                Names.last().cloned().unwrap_or_default(),
+                Names.last().map_or_else(Default::default, Clone::clone),
                 Headings.join(" > "),
                 Some(Pages::Address(Pages::Named(Path).0)),
             ),
@@ -910,7 +913,7 @@ impl Naming<'_> {
                 let Place = self.Root.join(Path).to_string_lossy().into_owned();
                 let Location: Vec<String> = [Place].into_iter().chain(Headings).collect();
                 (
-                    Names.last().cloned().unwrap_or_default(),
+                    Names.last().map_or_else(Default::default, Clone::clone),
                     Location.join(" > "),
                     None,
                 )
@@ -1008,7 +1011,11 @@ fn ExactPassages(
             Taken = Last + 1;
             let Span = (First as u64 + 1, Last as u64 + 1);
             let (_, Location, Url) = Naming.Name(&Path, &[], Span);
-            let Title = Path.rsplit('/').next().unwrap_or(&Path).to_owned();
+            let Title = Path
+                .rsplit('/')
+                .next()
+                .expect("split always yields at least one field")
+                .to_owned();
             let Location = match Naming.Kind {
                 Kind::Repos => Location,
                 _ => format!(
@@ -1041,6 +1048,60 @@ const ReadLines: u64 = 400;
 const ReadBytes: usize = 32_768;
 
 /// The path of a file below a root, as a passage's location or a call names it.
+/// The lines a read returns: from `Start` to `End`, both counted from 1, at
+/// most `ReadLines` lines and `ReadBytes` bytes.
+#[derive(Debug, PartialEq)]
+struct Lines {
+    First: u64,
+    /// The last line returned; 0 for an empty file.
+    Last: u64,
+    Total: u64,
+    Text: String,
+    /// Lines asked for were left out.
+    Truncated: bool,
+}
+fn Window(Content: &str, Start: Option<u64>, End: Option<u64>) -> Lines {
+    let All: Vec<&str> = Content.split_inclusive('\n').collect();
+    let Total = All.len() as u64;
+    let First = (match Start {
+        Some(Explicit) => Explicit,
+        // Line numbers are one-based and a read spans at most one page.
+        None => 1,
+    })
+    .clamp(1, Total.max(1));
+    // An end before the start reads the start line.
+    let mut Last = (match End {
+        Some(Explicit) => Explicit,
+        // Line numbers are one-based and a read spans at most one page.
+        None => First + ReadLines - 1,
+    })
+    .clamp(First, First + ReadLines - 1)
+    .min(Total);
+    let mut Text = String::new();
+    let mut Truncated = End.is_some_and(|End| End > Last);
+    for Line in First..=Last {
+        let Line = All[(Line - 1) as usize];
+        if Text.len() + Line.len() > ReadBytes {
+            Truncated = true;
+            break;
+        }
+        Text.push_str(Line);
+    }
+    if Truncated {
+        Last = First + Text.matches('\n').count().max(1) as u64 - 1;
+        Last = Last.min(Total);
+    }
+    if Total == 0 {
+        Last = 0;
+    }
+    Lines {
+        First,
+        Last,
+        Total,
+        Text,
+        Truncated,
+    }
+}
 fn Named(Root: &Path, Asked: &str) -> Option<String> {
     let Asked = Asked.split(" > ").next()?.trim();
     // A location ends with the lines of the passage.
@@ -1225,30 +1286,14 @@ impl NoteFolders for Notes {
                 return Err(Outside());
             }
             let Content = ReadNote(&File).map_err(Unreadable)?;
-            let Lines: Vec<&str> = Content.split_inclusive('\n').collect();
-            let Total = Lines.len() as u64;
-            let First = Start.unwrap_or(1).clamp(1, Total.max(1));
-            let mut Last = End
-                .unwrap_or(First + ReadLines - 1)
-                .min(First + ReadLines - 1)
-                .min(Total);
-            let mut Text = String::new();
-            let mut Truncated = End.is_some_and(|End| End > Last);
-            for Line in First..=Last {
-                let Line = Lines[(Line - 1) as usize];
-                if Text.len() + Line.len() > ReadBytes {
-                    Truncated = true;
-                    break;
-                }
-                Text.push_str(Line);
-            }
-            if Truncated {
-                Last = First + Text.matches('\n').count().max(1) as u64 - 1;
-                Last = Last.min(Total);
-            }
-            if Total == 0 {
-                Last = 0;
-            }
+            let Lines = Window(&Content, Start, End);
+            let (First, Last, Total, Text, Truncated) = (
+                Lines.First,
+                Lines.Last,
+                Lines.Total,
+                Lines.Text,
+                Lines.Truncated,
+            );
             let Naming = Naming::New(&Root, Kind, &Endpoint);
             let (_, _, Url) = Naming.Name(&Relative, &[], (First, Last.max(First)));
             let mut Read = json!({
@@ -1363,5 +1408,88 @@ mod Tests {
             ["b/c.markdown"]
         );
         assert!(Walk(&Root.path().join("gone"), &Selection, false).is_err());
+    }
+
+    #[test]
+    fn AReadStaysWithinTheFileAndItsBounds() {
+        let Text: String = (1..=1000).map(|N| format!("line {N}\n")).collect();
+        let Read = Window(&Text, None, None);
+        assert_eq!((Read.First, Read.Last, Read.Total), (1, 400, 1000));
+        assert!(!Read.Truncated);
+        assert!(Read.Text.ends_with("line 400\n"));
+        let Read = Window(&Text, Some(990), Some(2000));
+        assert_eq!((Read.First, Read.Last), (990, 1000));
+        assert!(Read.Truncated);
+        let Read = Window(&Text, Some(5000), None);
+        assert_eq!((Read.First, Read.Last), (1000, 1000));
+        assert_eq!(Read.Text, "line 1000\n");
+        let Read = Window(&Text, Some(10), Some(3));
+        assert_eq!(
+            (Read.First, Read.Last, Read.Text.as_str()),
+            (10, 10, "line 10\n")
+        );
+        let Read = Window(&Text, Some(0), Some(2));
+        assert_eq!((Read.First, Read.Last), (1, 2));
+        let Read = Window(&Text, Some(1), Some(900));
+        assert_eq!(Read.Last, 400);
+        assert!(Read.Truncated);
+        // Long lines end a read at its byte bound, on a whole line.
+        let Wide: String = (0..20).map(|_| format!("{}\n", "x".repeat(4000))).collect();
+        let Read = Window(&Wide, None, None);
+        assert_eq!(Read.Last, 8);
+        assert!(Read.Text.len() <= ReadBytes && Read.Truncated);
+        assert_eq!(
+            Window("", Some(3), None),
+            Lines {
+                First: 1,
+                Last: 0,
+                Total: 0,
+                Text: String::new(),
+                Truncated: false
+            }
+        );
+        let Root = Path::new("/data/knowledge-repos/i");
+        assert_eq!(
+            Named(Root, "Armillary/src/a.rs:3-9").as_deref(),
+            Some("Armillary/src/a.rs")
+        );
+        assert_eq!(
+            Named(Root, "/data/knowledge-repos/i/Armillary/a.rs").as_deref(),
+            Some("Armillary/a.rs")
+        );
+        for Outside in ["../i2/a.rs", "Armillary/../../x", "/etc/passwd", ""] {
+            assert_eq!(Named(Root, Outside), None, "{Outside}");
+        }
+    }
+
+    #[test]
+    fn AnExactSearchStopsAtItsLimitWithTheLinesAroundEachPlace() {
+        let Root = tempfile::tempdir().unwrap();
+        let Text: String = (1..=40)
+            .map(|N| {
+                if N % 10 == 0 || N == 11 {
+                    format!("needle {N}\n")
+                } else {
+                    format!("hay {N}\n")
+                }
+            })
+            .collect();
+        for Name in ["a.md", "b.md"] {
+            std::fs::write(Root.path().join(Name), &Text).unwrap();
+        }
+        let Naming = Naming::New(Root.path(), Kind::Folder, "");
+        let (All, Complete) =
+            ExactPassages(&Naming, &NoteSelection::default(), "needle", 100).unwrap();
+        assert!(Complete);
+        // Lines 10 and 11 share one passage; each file gives four.
+        assert_eq!(All.len(), 8);
+        assert_eq!(All[0].Lines, Some((7, 13)));
+        assert!(All[0].Text.starts_with("hay 7\n") && All[0].Text.ends_with("hay 13\n"));
+        assert_eq!(All[3].Lines, Some((37, 40)));
+        let (Few, _) = ExactPassages(&Naming, &NoteSelection::default(), "needle", 3).unwrap();
+        assert_eq!(Few.len(), 3);
+        assert!(Few.iter().all(|Passage| Passage.Title == "a.md"));
+        let (None_, _) = ExactPassages(&Naming, &NoteSelection::default(), "absent", 3).unwrap();
+        assert!(None_.is_empty());
     }
 }

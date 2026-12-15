@@ -1,5 +1,5 @@
 use super::*;
-use ArmillaryServerPorts::Journal;
+use ArmillaryServerPorts::{RunJournal, ToolJournal, TranscriptJournal};
 use tokio_util::sync::CancellationToken;
 
 fn Notices(Messages: &[Message], Job: &str) -> Vec<Value> {

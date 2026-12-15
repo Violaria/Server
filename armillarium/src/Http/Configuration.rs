@@ -1,6 +1,11 @@
 use super::*;
 use ArmillaryServerCore::Caller;
 
+pub(crate) async fn ListServices(
+    State(Service): State<Arc<Service>>,
+) -> Api<ArmillaryProtocol::ServiceDirectory> {
+    Ok(Json(Service.Configuration.Services().await?))
+}
 pub(crate) async fn ListConfig(
     State(Service): State<Arc<Service>>,
     RoutePath(Kind): RoutePath<String>,

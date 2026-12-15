@@ -63,7 +63,7 @@ impl Runtime {
     pub async fn ExecuteCalls(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn ToolJournal,
         Calls: &[ToolCall],
     ) -> Result<()> {
         self.ExecuteCallsWithFailures(Context, Journal, Calls)
@@ -73,7 +73,7 @@ impl Runtime {
     pub(crate) async fn ExecuteCallsWithFailures(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn ToolJournal,
         Calls: &[ToolCall],
     ) -> Result<Vec<Fault>> {
         self.ExecuteBatch(Context, Journal, Calls, None, None).await
@@ -81,7 +81,7 @@ impl Runtime {
     pub async fn ExecuteWorkflowCall(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn ToolJournal,
         Call: &ToolCall,
         Workflow: &WorkflowRunInput,
         ParkedCall: Option<&str>,
@@ -99,7 +99,7 @@ impl Runtime {
     pub async fn ExecuteBatch(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn ToolJournal,
         Calls: &[ToolCall],
         Submission: Option<&WorkflowRunInput>,
         ParkedCall: Option<&str>,
@@ -178,15 +178,17 @@ impl Runtime {
                             let mut Reviewed = Preview;
                             loop {
                                 let Hook = Hook.as_ref();
-                                let Judgment =
-                                    if Journal.Judges(Call, Reviewed.as_ref(), Hook).await? {
-                                        Some(
-                                            self.Judge(Context, Journal, Call, Reviewed.as_ref())
-                                                .await?,
-                                        )
-                                    } else {
-                                        None
-                                    };
+                                let Judgment = if let Some(Sampling) = Journal
+                                    .JudgmentSampling(Call, Reviewed.as_ref(), Hook)
+                                    .await?
+                                {
+                                    Some(
+                                        self.Judge(Context, Sampling, Call, Reviewed.as_ref())
+                                            .await?,
+                                    )
+                                } else {
+                                    None
+                                };
                                 if !Journal
                                     .ApprovalForTurn(
                                         Context,
@@ -295,7 +297,7 @@ impl Runtime {
     async fn InvokeOne(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn ToolJournal,
         Call: &ToolCall,
         Preview: Option<&ToolPreview>,
     ) -> Result<Invoked> {
@@ -311,13 +313,13 @@ impl Runtime {
         };
         let Port = JournalDispatch {
             Runtime: self,
-            Context: Context,
-            Journal: Journal,
+            Context,
+            Journal,
         };
         let Prepared = PreparedCall {
-            Call: Call,
+            Call,
             Definition: &Spec,
-            Preview: Preview,
+            Preview,
         };
         let (Result, Failure) = match Prepared.Dispatch(&Port).await? {
             Completion::Replay(Saved) => return Ok(Invoked::Settled(Saved)),
@@ -352,7 +354,7 @@ fn RecordedAttributes(Context: &SessionContext, Call: &ToolCall) -> ToolAttribut
 struct JournalDispatch<'a> {
     Runtime: &'a Runtime,
     Context: &'a SessionContext,
-    Journal: &'a dyn Journal,
+    Journal: &'a dyn ToolJournal,
 }
 impl ReceiptPort<PreparedCall<'_>> for JournalDispatch<'_> {
     type Reply = ToolResult;
@@ -399,7 +401,7 @@ impl ExecutionPort for JournalDispatch<'_> {
 }
 
 async fn Reject(
-    Journal: &dyn Journal,
+    Journal: &dyn ToolJournal,
     Call: &ToolCall,
     Error: Fault,
     Attributes: &ToolAttributes,

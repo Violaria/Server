@@ -7,6 +7,7 @@ pub struct PreparedProbe {
     Instance: BackendInstance,
     Target: GatewayTargetIdentity,
     Policy: GatewayPolicy,
+    InstancePolicy: GatewayInstancePolicy,
     Digest: String,
     Cancel: CancellationToken,
 }
@@ -60,6 +61,7 @@ impl PreparedProbe {
             Instance: Instance.clone(),
             Target,
             Policy: Policy.clone(),
+            InstancePolicy: InstancePolicy.clone(),
             Digest,
             Cancel: Cancel.clone(),
         })
@@ -106,6 +108,8 @@ impl PreparedProbe {
                 Instance: &self.Instance,
                 Policy: &self.Policy,
                 Frozen: None,
+                RatePolicy: &self.InstancePolicy,
+                Charge: RateCharge::default(),
                 Requirements: &Requirements,
                 Cancel: &self.Cancel,
                 Scheduler: self.Backend.Scheduler(),

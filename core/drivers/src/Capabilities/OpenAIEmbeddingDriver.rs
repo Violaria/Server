@@ -30,7 +30,7 @@ impl Provider for OpenAiEmbeddings {
     }
     fn Usage(&self, Body: &Value) -> Value {
         // A response without a usage object reports no counters.
-        Body.get("usage").cloned().unwrap_or_else(|| json!({}))
+        Body.get("usage").map_or_else(|| json!({}), Clone::clone)
     }
     /// Rows carry their own input index and may arrive in any order.
     fn Output(
@@ -59,4 +59,8 @@ impl Provider for OpenAiEmbeddings {
         EmbeddingOutput(Resolved, Vectors)
     }
 }
-ImplementCapabilityDriver!(OpenAiEmbeddings, crate::Usage::Embedding);
+ImplementCapabilityDriver!(
+    OpenAiEmbeddings,
+    SpecializedInference,
+    crate::Usage::Embedding
+);

@@ -112,7 +112,7 @@ pub(crate) async fn ApproveSandboxOperation(
     let Intent = Controller.ApproveCurrent(&Caller, Op).await?;
     if Intent.Operation.Action == SandboxAction::Start {
         #[cfg(target_os = "linux")]
-        Service.ListenForGuest(Controller.Target(), &Intent)?;
+        Service.ListenForGuest(Controller.Target(), &Intent).await?;
         #[cfg(not(target_os = "linux"))]
         return Err(Unconfirmed().into());
     }

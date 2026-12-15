@@ -237,7 +237,7 @@ impl ArmillaryServerPorts::Orchestration::RunExecutor for Registration {
         &self,
         Services: &ArmillaryServerPorts::Runtime,
         Context: ArmillaryServerPorts::SessionContext,
-        Journal: Arc<dyn ArmillaryServerPorts::Journal>,
+        Journal: Arc<dyn ArmillaryServerPorts::RunJournal>,
         Action: ArmillaryServerPorts::Orchestration::RunAction<'_>,
     ) -> ArmillaryServerPorts::Result<()> {
         self.Runs.lock().await.push(Context.RunId.clone());

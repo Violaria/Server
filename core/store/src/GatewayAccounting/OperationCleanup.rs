@@ -173,14 +173,24 @@ impl Store {
                 .map_err(Database)?;
         let Failures = if Code.is_some() {
             // The first failed cleanup finds no row and counts from zero.
-            Prior.unwrap_or(0).saturating_add(1).min(30)
+            (match Prior {
+                Some(Explicit) => Explicit,
+                // A first attempt has no prior failures.
+                None => 0,
+            })
+            .saturating_add(1)
+            .min(30)
         } else {
             0
         };
         let Delay = (1000_u64 << Failures.min(6))
             .min(60_000)
             // A provider that gives no retry hint is retried after the local backoff alone.
-            .max(RetryAfter.unwrap_or(0));
+            .max(match RetryAfter {
+                Some(Explicit) => Explicit,
+                // Without a retry deadline cleanup can proceed immediately.
+                None => 0,
+            });
         let Next = Timestamp
             .saturating_add(Delay)
             .min(ArmillaryServerPorts::Limits::ExactInteger);

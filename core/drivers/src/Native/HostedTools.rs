@@ -154,6 +154,9 @@ pub(super) fn Meter(Usage: &mut GatewayUsage, Metric: &str, Unit: &str, Amount: 
 /// The sum of two usages by metric and unit; `raw` is the later one's.
 pub(super) fn Sum(Earlier: &GatewayUsage, Later: &GatewayUsage) -> GatewayUsage {
     let mut Total = Later.clone();
+    if Total.ReportedTier.is_none() {
+        Total.ReportedTier.clone_from(&Earlier.ReportedTier);
+    }
     for Quantity in &Earlier.Quantities {
         let Some(Amount) = Quantity
             .Quantity

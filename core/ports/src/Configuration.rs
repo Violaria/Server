@@ -101,6 +101,24 @@ pub fn BindingInstance(
 /// field path with `*` for every entry of a map or list, and the kind named. A
 /// path ends at a version reference, whose ID is the name.
 const References: &[(&str, &str, &str)] = &[
+    (
+        "GlobalSettings",
+        "/CapabilityBindings/*",
+        "CapabilityBindings",
+    ),
+    ("GlobalSettings", "/SkillBindings/*", "Skills"),
+    (
+        "UserSettings",
+        "/CapabilityBindings/*",
+        "CapabilityBindings",
+    ),
+    ("UserSettings", "/SkillBindings/*", "Skills"),
+    (
+        "WorkspaceSettings",
+        "/CapabilityBindings/*",
+        "CapabilityBindings",
+    ),
+    ("WorkspaceSettings", "/SkillBindings/*", "Skills"),
     ("Recipes", "/ModelRoute", "Routes"),
     ("Recipes", "/ModelBindings/*", "Bindings"),
     ("Recipes", "/ModelRoutes/*/ModelBinding", "Bindings"),
@@ -483,7 +501,7 @@ mod Tests {
         );
         assert_eq!(
             ReferringKinds("Bindings"),
-            BTreeSet::from(["Recipes", "Agents", "Bindings"])
+            BTreeSet::from(["Recipes", "Bindings"])
         );
     }
 }

@@ -1222,3 +1222,198 @@ async fn SeedRegionalKeysDiscoveryAndStatelessToolReplay() {
         2
     );
 }
+
+#[tokio::test]
+async fn GrokStatelessReplayAndFetchedItemsAreDistinctFromSearchCalls() {
+    use ArmillaryDrivers::Native::GrokDriver;
+    let (mut F, _) = Fixture().await;
+    let G = GrokDriver {
+        Transport: F.Driver.Transport.clone(),
+        Responses: F.Driver.Responses.clone(),
+    };
+    F.Context.Snapshot.Instance.Driver = "Grok".into();
+    F.Context.Snapshot.Binding.ProviderModel = "grok-4.7".into();
+    F.Context.Snapshot.Binding.Parameters =
+        json!({"stream":true,"temperature":1.6,"reasoning":{"effort":"xhigh"}});
+    *F.Backend.Chat.lock().await = (
+        200,
+        Stream(&[json!({"type":"response.completed","response":Response(Calls())})]),
+    );
+    let Recorder = Sink::default();
+    let First = G
+        .InferMeasured(&F.Context.Inference(), &[], &[Tool()], 64, &Recorder)
+        .await
+        .unwrap();
+    let Results:Message=serde_json::from_value(json!({"Id":"tools","Role":"Tool","Blocks":(["call1","call2"].map(|Id|json!({"Kind":"ToolResult","ToolResult":{"CallId":Id,"Name":"Read","Artifacts":[],"IsError":false,"Content":"read"}})))})).unwrap();
+    Hosted(
+        &mut F,
+        "NativeTools",
+        json!([{"type":"x_search"},{"type":"web_search"},{"type":"code_execution"}]),
+    );
+    for Grant in F
+        .Context
+        .Snapshot
+        .Recipe
+        .Permissions
+        .NativeTools
+        .as_mut()
+        .unwrap()
+    {
+        Grant.Driver = "Grok".into();
+    }
+    let mut Raw =
+        Response(json!([{"type":"x_search_call","id":"x1","status":"completed"},Message()]));
+    Raw["usage"]["server_side_tool_usage_details"] = json!({"x_search_calls":1,"web_search_calls":2,"x_posts_fetched":44,"x_users_fetched":3,"code_interpreter_calls":1});
+    Raw["usage"]["cost_in_usd_ticks"] = json!(123456);
+    *F.Backend.Chat.lock().await = (200, Raw.to_string());
+    G.InferMeasured(
+        &F.Context.Inference(),
+        &[First.Message, Results],
+        &[Tool()],
+        64,
+        &Recorder,
+    )
+    .await
+    .unwrap();
+    let Requests = F.Backend.Requests.lock().await;
+    assert_eq!(Requests[0]["body"]["temperature"], 1.0);
+    assert_eq!(Requests[0]["body"]["store"], false);
+    assert!(
+        Requests[1]["body"]["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|V| V["encrypted_content"] == "opaque-signature")
+    );
+    let Events = Recorder.0.lock().await;
+    let Usage = &Events.iter().rev().find(|(K, _)| K == "usage").unwrap().1;
+    for (Metric, N) in [
+        ("XPostsFetched", "44"),
+        ("XUsersFetched", "3"),
+        ("WebSearch", "2"),
+        ("CodeExecution", "1"),
+    ] {
+        assert!(
+            Usage["Quantities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|Q| Q["Metric"] == Metric && Q["Quantity"] == N)
+        );
+    }
+    assert!(Usage["Raw"].to_string().contains("123456"));
+}
+#[tokio::test]
+async fn MetaContributorRequiresConsentAtDiscoveryAndDispatchAndCountsQueries() {
+    use ArmillaryDrivers::Native::MetaDriver;
+    let (mut F, _) = Fixture().await;
+    let G = MetaDriver {
+        Transport: F.Driver.Transport.clone(),
+        Responses: F.Driver.Responses.clone(),
+    };
+    F.Context.Snapshot.Instance.Driver = "Meta".into();
+    let Model = "muse-spark-1.3-contributor";
+    F.Context.Snapshot.Binding.ProviderModel = Model.into();
+    let List = json!({"data":[{"id":"muse-ember-1.0"},{"id":Model},{"id":"future"}]});
+    *F.Backend.Chat.lock().await = (200, List.to_string());
+    let R = G.Probe(&F.Context.Snapshot.Instance).await.unwrap();
+    assert_eq!(R["Models"], json!(["muse-ember-1.0", "future"]));
+    assert_eq!(
+        R["ModelDetails"]["muse-ember-1.0"]["ContextTokens"],
+        1048576
+    );
+    assert!(G.Preflight(&F.Context.Inference(), &[], &[], 64).is_err());
+    F.Context.Snapshot.Instance.Parameters["Contributor"] = json!(true);
+    assert_eq!(
+        G.Probe(&F.Context.Snapshot.Instance).await.unwrap()["Models"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    Hosted(&mut F, "NativeTools", json!([{"type":"web_search"}]));
+    F.Context
+        .Snapshot
+        .Recipe
+        .Permissions
+        .NativeTools
+        .as_mut()
+        .unwrap()[0]
+        .Driver = "Meta".into();
+    let Recorder = Sink::default();
+    *F.Backend.Chat.lock().await=(200,Response(json!([{"type":"web_search_call","id":"w","status":"completed","action":{"type":"search","queries":["a","b"]}},Message()])).to_string());
+    G.InferMeasured(&F.Context.Inference(), &[], &[], 64, &Recorder)
+        .await
+        .unwrap();
+    let Requests = F.Backend.Requests.lock().await;
+    assert_eq!(
+        Requests[2]["body"]["include"],
+        json!(["reasoning.encrypted_content"])
+    );
+    let Events = Recorder.0.lock().await;
+    let Usage = &Events.iter().find(|(K, _)| K == "usage").unwrap().1;
+    assert!(
+        Usage["Quantities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|Q| Q["Metric"] == "WebSearch" && Q["Quantity"] == "2")
+    );
+}
+
+#[tokio::test]
+async fn MetaMeasuresReconstructedInputAndGrokRejectsUnsupportedEffortBeforeSending() {
+    use ArmillaryDrivers::Native::{GrokDriver, MetaDriver};
+    let (mut F, _) = Fixture().await;
+    F.Context.Snapshot.Instance.Endpoint = F
+        .Context
+        .Snapshot
+        .Instance
+        .Endpoint
+        .replace("/prefix/v1", "/meta/v1");
+    let G = MetaDriver {
+        Transport: F.Driver.Transport.clone(),
+        Responses: F.Driver.Responses.clone(),
+    };
+    F.Context.Snapshot.Instance.Driver = "Meta".into();
+    F.Context.Snapshot.Instance.Parameters["ContextMeter"] = json!("ProviderCount");
+    F.Context.Snapshot.Binding.ProviderModel = "muse-spark-1.3".into();
+    F.Context.Snapshot.Binding.Parameters = json!({"stream":false,"reasoning":{"effort":"max"}});
+    *F.Backend.Render.lock().await = (200, json!({"input_tokens":133}));
+    let M = G
+        .Measure(
+            &F.Context.Inference(),
+            &[TextMessage("User", "measure")],
+            &[],
+            64,
+        )
+        .await
+        .unwrap();
+    assert_eq!(json!(M)["InputTokens"], 133);
+    let Requests = F.Backend.Requests.lock().await;
+    assert_eq!(Requests[0]["path"], "/meta/v1/responses/input_tokens");
+    assert_eq!(Requests[0]["body"]["input"][0]["content"], "measure");
+    let Grok = GrokDriver {
+        Transport: F.Driver.Transport.clone(),
+        Responses: F.Driver.Responses.clone(),
+    };
+    F.Context.Snapshot.Instance.Driver = "Grok".into();
+    F.Context.Snapshot.Instance.Parameters["ContextMeter"] = json!("Utf8Estimate");
+    F.Context.Snapshot.Binding.ProviderModel = "grok-4.5".into();
+    F.Context.Snapshot.Binding.Parameters = json!({"reasoning":{"effort":"xhigh"}});
+    assert!(
+        Grok.Preflight(&F.Context.Inference(), &[], &[], 64)
+            .is_err()
+    );
+    F.Context.Snapshot.Binding.Parameters = json!({"frequency_penalty":1});
+    assert!(
+        Grok.Preflight(&F.Context.Inference(), &[], &[], 64)
+            .is_err()
+    );
+    F.Context.Snapshot.Binding.Parameters = json!({});
+    F.Context.Snapshot.Instance.Parameters["Region"] = json!("us");
+    assert!(
+        Grok.Preflight(&F.Context.Inference(), &[], &[], 64)
+            .is_err()
+    );
+}

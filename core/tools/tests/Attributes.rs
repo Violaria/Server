@@ -161,7 +161,7 @@ fn EveryBuiltInToolDeclaresItsAttributes() {
     ] {
         let Actual = Attributes(&Tools, Name);
         assert_eq!(Actual, Expected, "{Name}");
-        assert!(Actual.Capture && !Actual.SelfRecorded, "{Name}");
+        assert!(!Actual.Capture && !Actual.SelfRecorded, "{Name}");
     }
     for Spec in Tools.Describe() {
         ArmillaryProtocol::ValidateDocument("ToolDefinition", &json!(Spec)).unwrap();

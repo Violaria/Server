@@ -4,7 +4,7 @@ impl Execution<'_> {
     pub(crate) async fn PrepareCompaction(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn CompactionJournal,
         Request: &CompactionRequest,
     ) -> Result<ContextCompaction> {
         self.PrepareSummary(
@@ -19,7 +19,7 @@ impl Execution<'_> {
     pub(crate) async fn PrepareSummary(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn CompactionJournal,
         Request: &CompactionRequest,
         Budget: u64,
         Automatic: bool,

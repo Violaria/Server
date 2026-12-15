@@ -20,6 +20,15 @@ pub struct SessionAgentJournal {
     pub(super) Cancel: CancellationToken,
 }
 impl Store {
+    /// Only the parent Run executor may transition its Run.
+    ///
+    /// ```compile_fail,E0599
+    /// use ArmillaryServerPorts::RunJournal;
+    /// async fn Parent(Store: &ArmillaryStore::Store) {
+    ///     let Agent = Store.AgentJournal("s", "a", "e", tokio_util::sync::CancellationToken::new()).await.unwrap();
+    ///     Agent.Transition(ArmillaryProtocol::RunState::Completed, None).await.unwrap();
+    /// }
+    /// ```
     pub async fn AgentJournal(
         &self,
         Session: &str,
@@ -197,21 +206,31 @@ impl EventSink for SessionAgentJournal {
         Ok(())
     }
 }
+
 #[async_trait]
-impl Journal for SessionAgentJournal {
-    async fn SelectorSampling(
-        &self,
-        Parent: &SamplingReservation,
-    ) -> Result<ArmillaryServerPorts::ModelResults::Selectors::SelectorSampling> {
-        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
-        self.Guard(&mut Transaction).await?;
-        crate::ModelSelectors::Sampling::Load(
-            &mut Transaction,
-            &self.GatewayAuthority().Owner,
-            Parent,
-        )
-        .await
+impl CheckpointJournal for SessionAgentJournal {
+    async fn Checkpoint(&self, Label: &str) -> Result<()> {
+        if Label == "ToolsCompleted" {
+            let mut Tx = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
+                .await
+                .map_err(Database)?;
+            self.Fence(&mut Tx).await?;
+            sqlx::query("DELETE FROM AgentApprovalTurns WHERE ExecutionId=?")
+                .bind(&self.Execution)
+                .execute(&mut **Tx)
+                .await
+                .map_err(Database)?;
+            Tx.Commit().await.map_err(Database)?;
+        }
+        self.Ready().await
     }
+}
+
+#[async_trait]
+impl InferenceJournal for SessionAgentJournal {
     fn InferenceAuthority(
         &self,
     ) -> Result<ArmillaryServerPorts::Gateway::Ledger::DispatchAuthority> {
@@ -231,7 +250,74 @@ impl Journal for SessionAgentJournal {
             ),
         )
     }
+    async fn SelectorSampling(
+        &self,
+        Parent: &SamplingReservation,
+    ) -> Result<ArmillaryServerPorts::ModelResults::Selectors::SelectorSampling> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        crate::ModelSelectors::Sampling::Load(
+            &mut Transaction,
+            &self.GatewayAuthority().Owner,
+            Parent,
+        )
+        .await
+    }
+}
 
+#[async_trait]
+impl TranscriptJournal for SessionAgentJournal {
+    async fn Messages(&self) -> Result<Vec<Message>> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        let Messages = super::Projection(&mut Transaction, &self.Agent).await?;
+        Transaction.commit().await.map_err(Database)?;
+        Ok(Messages)
+    }
+    async fn AppendMessage(&self, Message: &Message) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
+            .await
+            .map_err(Database)?;
+        self.Guard(&mut Transaction).await?;
+        self.Message(&mut Transaction, Message).await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(())
+    }
+    async fn ConsumeInputs(&self, _Woke: bool) -> Result<()> {
+        loop {
+            self.Ready().await?;
+            let mut Transaction = self
+                .Store
+                .Write
+                .Begin(&self.Store.Pool)
+                .await
+                .map_err(Database)?;
+            match self.Guard(&mut Transaction).await {
+                Err(Error) if Error.Code == "Agent.Paused" => continue,
+                Other => {
+                    Other?;
+                }
+            }
+            let Count = Inbox::ConsumeTransaction(
+                &mut Transaction,
+                &self.Session,
+                &self.Agent,
+                &self.Execution,
+                Agents::Policy(&self.Snapshot)?.MaxTranscriptBytes,
+            )
+            .await?;
+            Transaction.Commit().await.map_err(Database)?;
+            if Count < 16 {
+                return Ok(());
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl ContextJournal for SessionAgentJournal {
     async fn SourceMemoryContext(&self) -> Result<Option<SourceMemoryContext>> {
         if self.Snapshot.Recipe.SourceMemory.is_none() {
             return Ok(None);
@@ -298,35 +384,10 @@ impl Journal for SessionAgentJournal {
         Transaction.Commit().await.map_err(Database)?;
         Ok(Saved)
     }
-    async fn ConsumeInputs(&self, _Woke: bool) -> Result<()> {
-        loop {
-            self.Ready().await?;
-            let mut Transaction = self
-                .Store
-                .Write
-                .Begin(&self.Store.Pool)
-                .await
-                .map_err(Database)?;
-            match self.Guard(&mut Transaction).await {
-                Err(Error) if Error.Code == "Agent.Paused" => continue,
-                Other => {
-                    Other?;
-                }
-            }
-            let Count = Inbox::ConsumeTransaction(
-                &mut Transaction,
-                &self.Session,
-                &self.Agent,
-                &self.Execution,
-                Agents::Policy(&self.Snapshot)?.MaxTranscriptBytes,
-            )
-            .await?;
-            Transaction.Commit().await.map_err(Database)?;
-            if Count < 16 {
-                return Ok(());
-            }
-        }
-    }
+}
+
+#[async_trait]
+impl SamplingJournal for SessionAgentJournal {
     async fn BudgetState(&self) -> Result<BudgetState> {
         let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
         self.Fence(&mut Transaction).await?;
@@ -366,6 +427,84 @@ impl Journal for SessionAgentJournal {
             self.ConfirmModel(Reservation, Output).await
         }
     }
+}
+
+#[async_trait]
+impl ApprovalJournal for SessionAgentJournal {
+    async fn JudgmentSampling(
+        &self,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Hook: Option<&HookNotice>,
+    ) -> Result<Option<&dyn SamplingJournal>> {
+        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
+        let Asked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM AgentApprovals WHERE AgentId=? AND ExecutionId=? AND CallId=?)",
+        )
+        .bind(&self.Agent)
+        .bind(&self.Execution)
+        .bind(&Call.Id)
+        .fetch_one(&mut *Transaction)
+        .await
+        .map_err(Database)?;
+        let Request = crate::PermissionRules::Request {
+            Call,
+            Preview,
+            Hook,
+        };
+        Ok((!Asked
+            && crate::ApprovalModes::Judges(&mut Transaction, &self.Session, &Request).await?)
+            .then_some(self))
+    }
+    async fn ParkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
+        let mut Tx = self.Store.Pool.begin().await.map_err(Database)?;
+        self.Fence(&mut Tx).await?;
+        let Row =
+            sqlx::query("SELECT Snapshot,Calls,CallId FROM AgentApprovalTurns WHERE ExecutionId=?")
+                .bind(&self.Execution)
+                .fetch_optional(&mut *Tx)
+                .await
+                .map_err(Database)?;
+        Row.map(crate::RunJournal::ParkedTurn).transpose()
+    }
+    async fn ApprovalForTurn(
+        &self,
+        Context: &ArmillaryServerPorts::SessionContext,
+        Calls: &[ToolCall],
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Attributes: &ToolAttributes,
+        Notes: ArmillaryServerPorts::ApprovalNotes<'_>,
+    ) -> Result<bool> {
+        self.RequestApproval(
+            Call,
+            Preview,
+            Attributes,
+            Notes,
+            &Context.Control.Cancel,
+            Some((&Context.Snapshot, Calls)),
+        )
+        .await
+    }
+    async fn Approval(
+        &self,
+        Call: &ToolCall,
+        Preview: Option<&ToolPreview>,
+        Attributes: &ToolAttributes,
+        Hook: Option<&HookNotice>,
+        Cancel: &CancellationToken,
+    ) -> Result<bool> {
+        let Notes = ArmillaryServerPorts::ApprovalNotes {
+            Hook,
+            Judgment: None,
+        };
+        self.RequestApproval(Call, Preview, Attributes, Notes, Cancel, None)
+            .await
+    }
+}
+
+#[async_trait]
+impl ToolJournal for SessionAgentJournal {
     async fn ToolCallIds(&self) -> Result<Vec<String>> {
         sqlx::query_scalar("SELECT Id FROM AgentActivities WHERE AgentId=? AND Kind='Tool'")
             .bind(&self.Agent)
@@ -373,55 +512,8 @@ impl Journal for SessionAgentJournal {
             .await
             .map_err(Database)
     }
-    async fn BeginAutomaticCompaction(&self, Attempt: &AutomaticCompactionAttempt) -> Result<bool> {
-        self.BeginAttempt(Attempt).await
-    }
-    async fn FailAutomaticCompaction(&self, Id: &str, Error: &Fault) -> Result<()> {
-        let mut Transaction = self
-            .Store
-            .Write
-            .Begin(&self.Store.Pool)
-            .await
-            .map_err(Database)?;
-        self.Fence(&mut Transaction).await?;
-        sqlx::query("UPDATE AgentCompactionAttempts SET State='Failed',ErrorCode=? WHERE Id=? AND ExecutionId=? AND State='Started'")
-            .bind(&Error.Code).bind(Id).bind(&self.Execution).execute(&mut **Transaction).await.map_err(Database)?;
-        Transaction.Commit().await.map_err(Database)?;
-        Ok(())
-    }
-    async fn CommitAutomaticCompaction(
-        &self,
-        Id: &str,
-        Checkpoint: &ContextCompaction,
-    ) -> Result<()> {
-        self.CommitCheckpoint(Id, Checkpoint).await
-    }
     fn RequiresEffectReconciliation(&self, Effect: &SideEffect) -> bool {
         *Effect != SideEffect::None
-    }
-    async fn Messages(&self) -> Result<Vec<Message>> {
-        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
-        let Messages = super::Projection(&mut Transaction, &self.Agent).await?;
-        Transaction.commit().await.map_err(Database)?;
-        Ok(Messages)
-    }
-    async fn AppendMessage(&self, Message: &Message) -> Result<()> {
-        let mut Transaction = self
-            .Store
-            .Write
-            .Begin(&self.Store.Pool)
-            .await
-            .map_err(Database)?;
-        self.Guard(&mut Transaction).await?;
-        self.Message(&mut Transaction, Message).await?;
-        Transaction.Commit().await.map_err(Database)?;
-        Ok(())
-    }
-    async fn Transition(&self, _State: RunState, _Error: Option<&Fault>) -> Result<()> {
-        Err(Fault::New(
-            "Agent.ParentState",
-            "A child journal cannot transition its parent Run",
-        ))
     }
     async fn SavedCall(&self, Call: &ToolCall) -> Result<Option<ToolResult>> {
         let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
@@ -597,98 +689,45 @@ impl Journal for SessionAgentJournal {
         Transaction.Commit().await.map_err(Database)?;
         Ok(())
     }
-    async fn Judges(
-        &self,
-        Call: &ToolCall,
-        Preview: Option<&ToolPreview>,
-        Hook: Option<&HookNotice>,
-    ) -> Result<bool> {
-        let mut Transaction = self.Store.Pool.begin().await.map_err(Database)?;
-        let Asked: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM AgentApprovals WHERE AgentId=? AND ExecutionId=? AND CallId=?)",
-        )
-        .bind(&self.Agent)
-        .bind(&self.Execution)
-        .bind(&Call.Id)
-        .fetch_one(&mut *Transaction)
-        .await
-        .map_err(Database)?;
-        let Request = crate::PermissionRules::Request {
-            Call,
-            Preview,
-            Hook,
-        };
-        Ok(!Asked
-            && crate::ApprovalModes::Judges(&mut Transaction, &self.Session, &Request).await?)
+}
+
+#[async_trait]
+impl CompactionJournal for SessionAgentJournal {
+    fn SummaryPrograms(&self) -> Option<&dyn SummaryProgramJournal> {
+        None
     }
-    async fn ParkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
-        let mut Tx = self.Store.Pool.begin().await.map_err(Database)?;
-        self.Fence(&mut Tx).await?;
-        let Row =
-            sqlx::query("SELECT Snapshot,Calls,CallId FROM AgentApprovalTurns WHERE ExecutionId=?")
-                .bind(&self.Execution)
-                .fetch_optional(&mut *Tx)
-                .await
-                .map_err(Database)?;
-        Row.map(crate::RunJournal::ParkedTurn).transpose()
+    async fn BeginAutomaticCompaction(&self, Attempt: &AutomaticCompactionAttempt) -> Result<bool> {
+        self.BeginAttempt(Attempt).await
     }
-    async fn ApprovalForTurn(
-        &self,
-        Context: &ArmillaryServerPorts::SessionContext,
-        Calls: &[ToolCall],
-        Call: &ToolCall,
-        Preview: Option<&ToolPreview>,
-        Attributes: &ToolAttributes,
-        Notes: ArmillaryServerPorts::ApprovalNotes<'_>,
-    ) -> Result<bool> {
-        self.RequestApproval(
-            Call,
-            Preview,
-            Attributes,
-            Notes,
-            &Context.Control.Cancel,
-            Some((&Context.Snapshot, Calls)),
-        )
-        .await
-    }
-    async fn Approval(
-        &self,
-        Call: &ToolCall,
-        Preview: Option<&ToolPreview>,
-        Attributes: &ToolAttributes,
-        Hook: Option<&HookNotice>,
-        Cancel: &CancellationToken,
-    ) -> Result<bool> {
-        let Notes = ArmillaryServerPorts::ApprovalNotes {
-            Hook,
-            Judgment: None,
-        };
-        self.RequestApproval(Call, Preview, Attributes, Notes, Cancel, None)
+    async fn FailAutomaticCompaction(&self, Id: &str, Error: &Fault) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
             .await
+            .map_err(Database)?;
+        self.Fence(&mut Transaction).await?;
+        sqlx::query("UPDATE AgentCompactionAttempts SET State='Failed',ErrorCode=? WHERE Id=? AND ExecutionId=? AND State='Started'")
+            .bind(&Error.Code).bind(Id).bind(&self.Execution).execute(&mut **Transaction).await.map_err(Database)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(())
     }
-    async fn Checkpoint(&self, Label: &str) -> Result<()> {
-        if Label == "ToolsCompleted" {
-            let mut Tx = self
-                .Store
-                .Write
-                .Begin(&self.Store.Pool)
-                .await
-                .map_err(Database)?;
-            self.Fence(&mut Tx).await?;
-            sqlx::query("DELETE FROM AgentApprovalTurns WHERE ExecutionId=?")
-                .bind(&self.Execution)
-                .execute(&mut **Tx)
-                .await
-                .map_err(Database)?;
-            Tx.Commit().await.map_err(Database)?;
-        }
-        self.Ready().await
+    async fn CommitAutomaticCompaction(
+        &self,
+        Id: &str,
+        Checkpoint: &ContextCompaction,
+    ) -> Result<()> {
+        self.CommitCheckpoint(Id, Checkpoint).await
     }
 }
+
 #[async_trait]
 impl AgentJournal for SessionAgentJournal {
-    fn Compacts(&self) -> bool {
-        true
+    async fn Deadline(&self) -> Result<Option<tokio::time::Instant>> {
+        self.BudgetState().await?.Deadline().map(Some)
+    }
+    fn AutomaticCompaction(&self) -> Option<&dyn CompactionJournal> {
+        Some(self)
     }
     async fn PendingModel(&self) -> Result<Option<SamplingReservation>> {
         self.Ready().await?;
@@ -932,7 +971,7 @@ impl SessionAgentJournal {
             .bind(&self.Execution)
             .bind(&Attempt.Id)
             .bind(Attempt.WindowTokens.map(|Tokens| Tokens as i64))
-            .bind(Attempt.WindowSource.as_ref().map(|Source| json!(Source).as_str().unwrap_or_default().to_owned()))
+            .bind(Attempt.WindowSource.as_ref().map(|Source| json!(Source).as_str().expect("source enum serializes as a string").to_owned()))
             .execute(&mut **Transaction)
             .await
             .map_err(Database)?;

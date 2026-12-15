@@ -88,7 +88,7 @@ fn Results(Answer: &Value) -> &[Value] {
 
 /// The text of a page's markup: headings marked as in Markdown, one line for
 /// each paragraph, item and table row.
-fn Prose(Markup: &str) -> String {
+pub(super) fn Prose(Markup: &str) -> String {
     let mut Text = String::new();
     Write(
         Html::parse_fragment(Markup).root_element(),
@@ -196,7 +196,10 @@ fn Line(Text: &mut String, Cell: bool) {
         }
         return;
     }
-    let Last = Text.rsplit('\n').next().unwrap_or_default();
+    let Last = Text
+        .rsplit('\n')
+        .next()
+        .expect("split always yields at least one field");
     if Last == "- " || (Last.ends_with("# ") && Last.trim_end().chars().all(|Sign| Sign == '#')) {
         return;
     }
@@ -298,7 +301,11 @@ impl Provider for Confluence {
             return Ok(None);
         }
         let Query = Plain(Query);
-        let Kept = Terms(&Query).unwrap_or_else(|| Query.clone());
+        let Kept = match Terms(&Query) {
+            Some(Explicit) => Explicit,
+            // Use the original query when there are no extractable terms.
+            None => Query.clone(),
+        };
         let Words: Vec<_> = Kept.split_whitespace().take(QueryWords).collect();
         if Words == [Query.as_str()] {
             return Ok(None);
@@ -355,6 +362,7 @@ impl Provider for Confluence {
 }
 ImplementCapabilityDriver!(
     Confluence,
+    KnowledgeSource,
     ArmillaryServerPorts::Gateway::Accounting::OpaqueUsage
 );
 

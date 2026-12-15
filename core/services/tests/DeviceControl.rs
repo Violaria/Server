@@ -5,6 +5,8 @@
 mod DeviceFixture;
 #[path = "../../../fixtures/ModelRoutes.rs"]
 mod ModelRoutes;
+#[path = "DeviceControl/Selection.rs"]
+mod Selection;
 use ArmillaryProtocol::*;
 use DeviceFixture::*;
 use serde_json::{Value, json};
@@ -765,7 +767,7 @@ async fn AnOperatorOpensAShellOfTheirOwn() {
 #[tokio::test]
 async fn RecallAfterHostRestartOnlySettlesTheOriginalFolderEffect() {
     use ArmillaryServerCore::{Host, HostExtensions};
-    use ArmillaryServerPorts::{Digest, FilePreview, Journal, StableJson, ToolAttributePolicy};
+    use ArmillaryServerPorts::{Digest, FilePreview, StableJson, ToolAttributePolicy, ToolJournal};
     use std::time::Duration;
     let Fixture = Fixture::New(2).await;
     let Device = Fixture.Join("Laptop", &[], None, false).await;
@@ -777,6 +779,7 @@ async fn RecallAfterHostRestartOnlySettlesTheOriginalFolderEffect() {
             &Device.Id,
             &FolderOpen {
                 Path: "/work".into(),
+                Mode: None,
             },
         )
         .await
@@ -1009,4 +1012,239 @@ async fn RecallAfterHostRestartOnlySettlesTheOriginalFolderEffect() {
     );
     drop(Stream);
     Reopened.Stop().await;
+}
+
+/// A folder mounted read-only on either side is read-only: the Host cannot
+/// lift the device's mode, its Sessions get no tool that changes files or runs
+/// commands, and the device is never asked to change one.
+#[tokio::test]
+async fn AReadOnlyMountOnEitherSideOffersItsSessionsNoChange() {
+    let Fixture = Fixture::New(1).await;
+    let View = Fixture.Join("Laptop", &[], None, false).await;
+    let Open = |Mode| FolderOpen {
+        Path: "/work".into(),
+        Mode,
+    };
+    let Set = |Folder: &str, Mode| {
+        let (Host, Device, Folder) = (Fixture.Host.clone(), View.Id.clone(), Folder.to_owned());
+        async move {
+            Host.SetFolderMode(&Owner, &Device, &Folder, &FolderModeChange { Mode })
+                .await
+                .unwrap()
+        }
+    };
+    let Modes = |Folder: &Folder| {
+        (
+            Folder.Mode.clone(),
+            Folder.HostMode.clone(),
+            Folder.DeviceMode.clone(),
+        )
+    };
+    let Folder = Fixture
+        .Host
+        .OpenFolder(&Owner, &View.Id, &Open(Some(FolderMode::ReadOnly)))
+        .await
+        .unwrap();
+    assert_eq!(
+        Modes(&Folder),
+        (Some(FolderMode::ReadOnly), None, Some(FolderMode::ReadOnly))
+    );
+    let Kept = Set(&Folder.Id, FolderMode::ReadWrite).await;
+    assert_eq!(Kept.Mode, Some(FolderMode::ReadOnly));
+    // The device mounts it read-write again; the Host's side then decides.
+    let Opened = Fixture
+        .Host
+        .OpenFolder(&Owner, &View.Id, &Open(None))
+        .await
+        .unwrap();
+    assert_eq!(Modes(&Opened), (None, None, None));
+    let Locked = Set(&Folder.Id, FolderMode::ReadOnly).await;
+    assert_eq!(
+        Modes(&Locked),
+        (Some(FolderMode::ReadOnly), Some(FolderMode::ReadOnly), None)
+    );
+    let Listed = Fixture.Device(&View.Id).await;
+    assert_eq!(
+        Listed
+            .Folders
+            .iter()
+            .find(|Listed| Listed.Id == Folder.Id)
+            .unwrap()
+            .Mode,
+        Some(FolderMode::ReadOnly)
+    );
+
+    Fixture
+        .Host
+        .PublishConfig(
+            &Owner,
+            "Recipes",
+            0,
+            json!({"Id":"Mounted","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","Write","Edit","Exec"],"RequireApproval":["Write","Edit","Exec"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":60}}),
+        )
+        .await
+        .unwrap();
+    let Session = Fixture
+        .Host
+        .CreateSession(
+            &Owner,
+            SessionCreate {
+                Anonymous: None,
+                ApprovalMode: None,
+                Worktree: None,
+                Model: None,
+                Controls: None,
+                Recipe: VersionRef {
+                    Id: "Mounted".into(),
+                    Revision: 1,
+                }
+                .into(),
+                WorkspaceId: Folder.Id.clone(),
+            },
+        )
+        .await
+        .unwrap()
+        .Id;
+    let Device = Fixture.Connect(&View).await;
+    let Run = Fixture
+        .Ask(
+            &Session,
+            "Write",
+            json!({"Path":"proof.txt","Content":"proof","ExpectedVersion":"Missing"}),
+        )
+        .await;
+    let Result = Fixture.Result(&Session, &Run, "Write").await;
+    assert_eq!(Result["IsError"], true, "{Result}");
+    let Frozen = Fixture.Host.RunSnapshot(&Owner, &Run).await.unwrap();
+    let Allowed = &Frozen.Recipe.Permissions.AllowedTools;
+    for Name in ["Read"] {
+        assert!(Allowed.iter().any(|Tool| Tool == Name), "{Allowed:?}");
+    }
+    for Name in ["Write", "Edit", "Exec"] {
+        assert!(!Allowed.iter().any(|Tool| Tool == Name), "{Allowed:?}");
+    }
+    assert!(
+        !Device
+            .State
+            .Calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|Call| Call.Call.as_ref().is_some_and(|Call| Call.Name == "Write"))
+    );
+    Device.Disconnect();
+    Fixture.Stop().await;
+}
+
+async fn Phones(Fixture: &Fixture, Session: &str) -> Value {
+    let Run = Fixture.Ask(Session, "ListPhones", json!({})).await;
+    let Result = Fixture.Result(Session, &Run, "ListPhones").await;
+    assert_eq!(Result["IsError"], false, "{Result}");
+    Result["Content"]["Phones"].clone()
+}
+
+#[tokio::test]
+async fn PhoneInventoryRequiresExactGrantsAndIntersectsTheNodePolicy() {
+    let Fixture = Fixture::New(8).await;
+    let Apps = json!([{"Package":"org.example.test","Actions":["Observe"]}]);
+    let Entries = [1, 2].map(|Number| {
+        json!({
+            "Trust":"a".repeat(64),"Registration":format!("23456789-1234-4abc-8123-{Number:012}"),
+            "Kind":"Emulator","State":"Connected","Name":format!("Test{Number}"),
+            "ConnectionId":format!("12345678-1234-4abc-8123-{Number:012}"),
+            "Applications":Apps
+        })
+    });
+    let (Calls, _Receiver) = tokio::sync::mpsc::channel(1);
+    let _Link = Fixture
+        .Host
+        .Store
+        .ConnectMobile(
+            Owner.Owner(),
+            "mobile",
+            "local",
+            Calls,
+            serde_json::from_value(json!(Entries)).unwrap(),
+        )
+        .unwrap();
+    assert!(
+        Fixture
+            .Host
+            .Store
+            .Devices(Owner.Owner())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    use ArmillaryStore::Phones::{Change, Stage};
+    let Store = &Fixture.Host.Store;
+    let OwnerId = Owner.Owner();
+    let List = Store.PhoneCandidates(OwnerId).await.unwrap();
+    let Claim = Change {
+        Request: "claim",
+        Target: None,
+        Token: Some(&List[1].Token),
+    };
+    let Stage::Pending { Phone, Next, .. } = Store.BeginPhoneChange(OwnerId, &Claim).await.unwrap()
+    else {
+        panic!()
+    };
+    let Id = &Phone;
+    Store
+        .FinishPhoneChange(OwnerId, &Claim, Id, Next.as_ref())
+        .await
+        .unwrap();
+    Fixture.Recipe("Legacy", None).await;
+    Fixture
+        .Recipe(
+            "All",
+            Some(json!([{"Device":"*","Abilities":["Shell","Commands"]}])),
+        )
+        .await;
+    for Id in ["Legacy", "All"] {
+        assert_eq!(
+            Phones(&Fixture, &Fixture.Session(Id).await).await,
+            json!([])
+        );
+    }
+    let mut Recipe = Store.Config("Recipes", "Legacy", 1).await.unwrap();
+    Recipe["Id"] = json!("Exact");
+    Recipe["Devices"] = json!([]);
+    Recipe["Phones"] = json!([{"PhoneId":Id,"BindingRevision":1,"Applications":Apps}]);
+    Fixture
+        .Host
+        .PublishConfig(&Owner, "Recipes", 0, Recipe)
+        .await
+        .unwrap();
+    assert!(Listed(&Fixture, "Exact").await.is_empty());
+    let Session = Fixture.Session("Exact").await;
+    assert_eq!(
+        Phones(&Fixture, &Session).await,
+        json!([{"PhoneId":Id,"Kind":"Emulator","Name":"Test2",
+        "State":"Connected","Applications":Apps}])
+    );
+    let mut Revision = Fixture
+        .Host
+        .Store
+        .Config("Recipes", "Exact", 1)
+        .await
+        .unwrap();
+    Revision["Revision"] = json!(2);
+    let mut NoTool = Revision.clone();
+    NoTool["Permissions"]["AllowedTools"] =
+        json!(["StartJob", "GetJob", "CancelJob", "ListDevices"]);
+    Fixture
+        .Host
+        .PublishConfig(&Owner, "Recipes", 1, NoTool)
+        .await
+        .unwrap();
+    assert_eq!(Phones(&Fixture, &Session).await, json!([]));
+    Revision["Revision"] = json!(3);
+    Revision["Phones"] = json!([]);
+    Fixture
+        .Host
+        .PublishConfig(&Owner, "Recipes", 2, Revision)
+        .await
+        .unwrap();
+    assert_eq!(Phones(&Fixture, &Session).await, json!([]));
 }

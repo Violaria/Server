@@ -1,5 +1,5 @@
 use super::*;
-use ArmillaryServerPorts::Journal;
+use ArmillaryServerPorts::{RunJournal, SamplingJournal, SummaryProgramJournal, TranscriptJournal};
 use std::sync::atomic::Ordering;
 async fn SummaryFixture(
     Chunked: bool,

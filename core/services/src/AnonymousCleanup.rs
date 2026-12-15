@@ -49,10 +49,11 @@ impl ServerCore {
         }
         Ok(())
     }
-    /// Deletes the anonymous Sessions an earlier run of the Host left, then
-    /// keeps closing and deleting those whose lease runs out.
-    pub(crate) async fn StartAnonymousSessions(self: &Arc<Self>) -> Result<()> {
-        self.SweepAnonymous(true).await?;
+    pub(crate) async fn RecoverAnonymousSessions(&self) -> Result<()> {
+        self.SweepAnonymous(true).await
+    }
+
+    pub(crate) fn StartAnonymousSweep(self: &Arc<Self>) {
         let Weak = Arc::downgrade(self);
         let Shutdown = self.Shutdown.clone();
         self.Tasks.spawn(async move {
@@ -66,6 +67,5 @@ impl ServerCore {
                 }
             }
         });
-        Ok(())
     }
 }

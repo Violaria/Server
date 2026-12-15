@@ -141,7 +141,14 @@ impl RemoteCapabilityDriver for SeedVideo {
         Input: &Value,
     ) -> Result<String> {
         let Spec = ParseVideo(&Resolved.Binding.Parameters, Input)?;
-        Tier(&Spec, Resolved.Binding.Model.as_deref().unwrap_or(""))?;
+        Tier(
+            &Spec,
+            Resolved
+                .Binding
+                .Model
+                .as_deref()
+                .ok_or_else(|| InvalidOutput("Missing Seedance model"))?,
+        )?;
         let mut Content = vec![json!({"type":"text","text":Spec.Prompt})];
         for (I, Id) in Spec.Images.iter().enumerate() {
             let (Artifact, Bytes) = self
@@ -163,7 +170,7 @@ impl RemoteCapabilityDriver for SeedVideo {
             .Request(&Resolved.Instance, reqwest::Method::POST, None)
             .await?;
         let Response=Self::Json(Request.json(&json!({"model":Resolved.Binding.Model,"content":Content,"duration":Spec.Seconds,"resolution":Spec.Resolution,"ratio":Ratio}))).await?;
-        Ok(TaskId(Response["id"].as_str().unwrap_or(""))?.into())
+        Ok(TaskId(crate::OptionalText(&Response["id"]))?.into())
     }
     async fn Retrieve(
         &self,
@@ -212,7 +219,14 @@ impl RemoteCapabilityDriver for SeedVideo {
                 _ => return Err(InvalidOutput("Unknown Seedance task state")),
             }
         };
-        let (Index, _) = Tier(&Spec, Resolved.Binding.Model.as_deref().unwrap_or(""))?;
+        let (Index, _) = Tier(
+            &Spec,
+            Resolved
+                .Binding
+                .Model
+                .as_deref()
+                .ok_or_else(|| InvalidOutput("Missing Seedance model"))?,
+        )?;
         let Usage = json!({"Tier":Tiers[Index],"Provider":Snapshot["usage"]});
         GeminiMedia::UsageBytes(&Usage)?;
         Observer.Observe(&self.NativeUsage(&Usage)).await?;
@@ -255,8 +269,7 @@ impl RemoteCapabilityDriver for SeedVideo {
         }
         let Duration = Media.Properties["DurationMs"]
             .as_u64()
-            .map(|Ms| Ms as f64 / 1000.0)
-            .unwrap_or(Spec.Seconds as f64);
+            .map_or(Spec.Seconds as f64, |Ms| Ms as f64 / 1000.0);
         let Artifact = GeminiMedia::Publish(
             self.Artifacts.as_ref(),
             DriverId,
@@ -264,8 +277,7 @@ impl RemoteCapabilityDriver for SeedVideo {
             Resolved,
             CallId,
             &Bytes,
-            Media.ContentType,
-            Media.Properties,
+            Media,
         )
         .await?;
         Ok(CapabilityOutput {
@@ -304,6 +316,9 @@ impl RemoteCapabilityDriver for SeedVideo {
 }
 #[async_trait::async_trait]
 impl CapabilityDriver for SeedVideo {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::SpecializedInference
+    }
     fn Manifest(&self) -> DriverManifest {
         DriverManifest {
             Id: DriverId.into(),
@@ -351,7 +366,14 @@ impl CapabilityDriver for SeedVideo {
     fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
         self.Validate(Resolved)?;
         let Spec = ParseVideo(&Resolved.Binding.Parameters, Input)?;
-        Tier(&Spec, Resolved.Binding.Model.as_deref().unwrap_or(""))?;
+        Tier(
+            &Spec,
+            Resolved
+                .Binding
+                .Model
+                .as_deref()
+                .ok_or_else(|| InvalidOutput("Missing Seedance model"))?,
+        )?;
         Ratio(&Spec, Input, &Resolved.Binding.Parameters)?;
         Ok(ArmillaryServerPorts::StableJson::Digest(
             &json!({"Driver":DriverId,"Endpoint":Resolved.Instance.Endpoint,"Model":Resolved.Binding.Model,"Parameters":Resolved.Binding.Parameters,"Input":Input}),
@@ -393,7 +415,14 @@ impl CapabilityDriver for SeedVideo {
     }
     fn CostBound(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<Option<CostBound>> {
         let Spec = ParseVideo(&Resolved.Binding.Parameters, Input)?;
-        let (Index, N) = Tier(&Spec, Resolved.Binding.Model.as_deref().unwrap_or(""))?;
+        let (Index, N) = Tier(
+            &Spec,
+            Resolved
+                .Binding
+                .Model
+                .as_deref()
+                .ok_or_else(|| InvalidOutput("Missing Seedance model"))?,
+        )?;
         Ok(Some(CostBound {
             Quantities: Tiers
                 .into_iter()

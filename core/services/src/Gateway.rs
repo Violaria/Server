@@ -1,7 +1,9 @@
 use crate::*;
 pub(crate) mod CachedContents;
+mod Exchange;
 pub(crate) mod GatewayManagement;
 pub(crate) mod ModelCalls;
+mod ModelChange;
 pub(crate) mod Probes;
 pub(crate) mod RemoteCleanup;
 
@@ -11,9 +13,10 @@ pub struct GatewayService {
     Accounting: Arc<AccountingService>,
     Driver: Arc<ModelDrivers>,
     Inference: Arc<Inference::GovernedModel>,
-    Capabilities: Arc<Capabilities>,
+    pub(crate) Capabilities: Arc<Capabilities>,
     Credentials: Arc<ArmillaryStore::CredentialVault>,
     Config: Arc<HostConfig>,
+    Feed: ArmillaryDrivers::Exchange::ExchangeFeed,
     CallControls: Mutex<BTreeMap<String, ModelCalls::RunningCall>>,
     Tasks: TaskTracker,
     Shutdown: CancellationToken,
@@ -55,6 +58,7 @@ impl GatewayService {
             Config: Resources.Config.clone(),
             Tasks: Resources.Tasks.clone(),
             Shutdown: Resources.Shutdown.clone(),
+            Feed: Default::default(),
             CallControls: Default::default(),
         }
     }

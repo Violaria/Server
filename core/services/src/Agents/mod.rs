@@ -1,18 +1,9 @@
 use crate::*;
-use ArmillaryServerPorts::Journal;
+use ArmillaryServerPorts::SamplingJournal;
 mod Api;
 mod Tools;
+use ArmillaryProtocol::DelegationTools as Tools;
 pub(crate) use Tools::AgentTools;
-const Tools: &[&str] = &[
-    "AgentStart",
-    "AgentContinue",
-    "AgentSend",
-    "AgentResult",
-    "AgentStop",
-    "TeamCreate",
-    "TeamSend",
-    "TeamDelete",
-];
 /// The Agent tools that address a team.
 const TeamTools: [&str; 3] = ["TeamCreate", "TeamSend", "TeamDelete"];
 /// Whether `name` is one of the Agent tools.
@@ -475,8 +466,16 @@ impl ServerCore {
                 Err(Fault) => {
                     Control.Cancel.cancel();
                     // The fault is the outcome; calls in flight record their own results.
-                    let _ =
-                        tokio::time::timeout(ArmillaryServerPorts::ToolSettlement, Execution).await;
+                    if tokio::time::timeout(ArmillaryServerPorts::ToolSettlement, Execution)
+                        .await
+                        .is_err()
+                    {
+                        eprintln!(
+                            "Timed operation exceeded its settlement period at {}:{}",
+                            file!(),
+                            line!()
+                        );
+                    }
                     Err(Fault)
                 }
             };
@@ -556,9 +555,15 @@ impl ServerCore {
 /// How long a start waits for its Agent: the requested time, else the
 /// foreground default, else not at all.
 fn WaitMs(Mode: &AgentMode, Requested: Option<u64>) -> u64 {
-    Requested.unwrap_or(if *Mode == AgentMode::Foreground {
-        crate::Limits::AgentWaitMs
-    } else {
-        0
-    })
+    match Requested {
+        Some(Explicit) => Explicit,
+        // Only foreground calls wait by default.
+        None => {
+            if *Mode == AgentMode::Foreground {
+                crate::Limits::AgentWaitMs
+            } else {
+                0
+            }
+        }
+    }
 }

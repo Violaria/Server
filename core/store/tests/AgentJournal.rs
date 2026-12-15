@@ -1,5 +1,8 @@
 use ArmillaryProtocol::*;
-use ArmillaryServerPorts::{AgentJournal, Journal, ModelOutput, TextMessage};
+use ArmillaryServerPorts::{
+    AgentJournal, ApprovalJournal, CheckpointJournal, CompactionJournal, ModelOutput,
+    SamplingJournal, TextMessage, ToolJournal, TranscriptJournal,
+};
 use ArmillaryStore::Store;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -183,14 +186,14 @@ async fn ModelAndToolReceiptsSurviveReopenWithoutParentRunOrJob() {
             .Code,
         "Tool.ResultConflict"
     );
-    assert_eq!(
+    assert!(
         Journal
-            .Transition(RunState::Completed, None)
-            .await
-            .unwrap_err()
-            .Code,
-        "Agent.ParentState"
+            .AutomaticCompaction()
+            .unwrap()
+            .SummaryPrograms()
+            .is_none()
     );
+    assert!(Journal.Deadline().await.unwrap().is_some());
     let View = Store
         .AgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await

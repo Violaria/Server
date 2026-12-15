@@ -59,7 +59,14 @@ impl MemoryService {
             }
             (Chunking, Embedding) => {
                 self.Configuration
-                    .IndexSpec(Chunking.unwrap_or_default(), Embedding)
+                    .IndexSpec(
+                        match Chunking {
+                            Some(Explicit) => Explicit,
+                            // An archive without overrides uses the standard chunking policy.
+                            None => Default::default(),
+                        },
+                        Embedding,
+                    )
                     .await?
             }
         };

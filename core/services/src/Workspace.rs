@@ -1,10 +1,12 @@
 use crate::*;
 pub(crate) mod Folders;
+mod PhoneHandoff;
 pub(crate) mod Shells;
 pub(crate) mod Transfers;
 pub(crate) mod Worktrees;
 
 pub struct WorkspaceService {
+    PhoneChanges: Option<Arc<Jobs::Phones::Changes>>,
     Store: Store,
     Identity: Arc<IdentityService>,
     Configuration: Arc<ConfigurationService>,
@@ -31,9 +33,11 @@ impl WorkspaceService {
         Sessions: Arc<SessionService>,
         Folders: Folders::Devices,
         Worktrees: Option<Arc<Worktrees::Worktrees>>,
+        PhoneChanges: Option<Arc<Jobs::Phones::Changes>>,
     ) -> Self {
         Self {
             Store: Resources.Store.clone(),
+            PhoneChanges,
             Identity,
             Configuration,
             Sessions,

@@ -12,6 +12,7 @@ allowed = {
     'ArmillarySandboxManager': {'ArmillaryServerPorts', 'ArmillaryProtocol'},
     'ArmillaryServerOrchestration': {'ArmillaryServerPorts', 'ArmillaryProtocol'},
     'Armillarium': {
+        'ArmillarySandboxManager',  # Private transport client at the composition root only.
         'ArmillaryServerOrchestration',
         'ArmillaryServerCore',
         'ArmillaryServerPorts',
@@ -100,6 +101,12 @@ for member in members:
         code = re.sub(r'//.*|"(?:[^"\\]|\\.)*"', '', path.read_text())
         # The standalone manager owns a separate receipt database. Its sole
         # database module must never become a general Server storage adapter.
+        if member == 'armillarium' and 'ArmillarySandboxManager' in code:
+            # Only the transport adapter may import the private client. Keep
+            # manager dispatch, hypervisor backends and the journal out of HTTP.
+            rest = re.sub(r'ArmillarySandboxManager::(?:Channel\b|\{Client, Credentials, RelayClient\})', '', code)
+            if path != root / 'armillarium/src/SandboxManagement.rs' or 'ArmillarySandboxManager' in rest:
+                raise SystemExit(f'Sandbox manager implementation leaked into the Host: {path}')
         if path == root / 'sandboxManager/src/Journal.rs':
             continue
         if member != 'core/store' and re.search(r'\b(?:sqlx|rusqlite|sqlite|libsqlite3_sys|diesel|sea_orm)\s*::', code):

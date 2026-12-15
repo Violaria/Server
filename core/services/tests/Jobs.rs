@@ -3,7 +3,8 @@ mod ModelRoutes;
 use ArmillaryProtocol::*;
 use ArmillaryServerCore::{JobConfig, JobManager};
 use ArmillaryServerPorts::{
-    Control, Fault, JobExecutor, JobExecutorSpec, JobOutput, Journal, Result, SessionContext,
+    Control, Fault, JobExecutor, JobExecutorSpec, JobOutput, Result, RunJournal, SessionContext,
+    ToolJournal, TranscriptJournal,
 };
 use ArmillaryStore::Store;
 use async_trait::async_trait;
@@ -66,6 +67,8 @@ fn Config() -> JobConfig {
         DeviceDescription: None,
         TransferDescription: None,
         ListDevicesDescription: None,
+        ListPhonesDescription: None,
+        PhoneDescriptions: Default::default(),
         Terminal: None,
         MaxActivePerSession: 4,
         MaxRunningPerSession: None,
@@ -204,17 +207,19 @@ async fn Submit(
     Result
 }
 async fn WaitJob(Store: &Store, Id: &str, State: JobState) -> JobView {
+    let mut Last = None;
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let Job = Store.Job("Session", Id).await.unwrap();
             if Job.Summary.State == State {
                 return Job;
             }
+            Last = Some((Job.Summary.State, Job.Error.map(|Error| Error.Code)));
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
-    .unwrap()
+    .unwrap_or_else(|_| panic!("Job {Id} expected {State:?}, last state and error code {Last:?}"))
 }
 
 #[tokio::test]

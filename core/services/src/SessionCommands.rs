@@ -1,6 +1,6 @@
 //! Connect Session commands to workspace, memory, job and execution services.
 use crate::*;
-use ArmillaryServerPorts::Journal as _;
+use ArmillaryServerPorts::RunJournal as _;
 
 impl Session::SessionResources for ServerCore {
     async fn Worktree(
@@ -238,6 +238,9 @@ impl ServerCore {
     /// terminal state; an abnormal exit is recorded here before ownership is
     /// released, so the Session never keeps a Run nobody executes.
     async fn SettleRun(&self, SessionId: &str, RunId: &str, Exit: Result<Result<()>>) {
+        if let Some(Jobs) = self.Jobs.Manager() {
+            Jobs.EndPhones(SessionId, RunId).await;
+        }
         match Exit {
             Ok(Ok(())) => {}
             Ok(Err(Error)) => eprintln!("Run {RunId} ended: {}", Error.Code),

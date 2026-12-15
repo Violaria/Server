@@ -30,7 +30,10 @@ fn Summary(Job: &JobView) -> String {
         return format!("{}: {}", Error.Code, Error.Message);
     }
     let Some(Outcome) = &Job.Outcome else {
-        return Job.Note.clone().unwrap_or_default();
+        return Job
+            .Note
+            .as_ref()
+            .map_or_else(Default::default, Clone::clone);
     };
     let mut Text = ArmillaryServerPorts::StableJson::ToString(&Outcome.Content).expect("JSON");
     if Text.len() > SummaryBytes {

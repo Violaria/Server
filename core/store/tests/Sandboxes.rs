@@ -2,6 +2,14 @@ use ArmillaryStore::Store;
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 const Rollback: &str = concat!(
+    include_str!("../schema/rollback/61-Phones.sql"),
+    "\n",
+    include_str!("../schema/rollback/60-Billing.sql"),
+    "\n",
+    include_str!("../schema/rollback/59-FolderMounts.sql"),
+    "\n",
+    include_str!("../schema/rollback/58-FolderNames.sql"),
+    "\n",
     include_str!("../schema/rollback/57-SandboxSessions.sql"),
     "\n",
     include_str!("../schema/rollback/56-SandboxDecisions.sql"),
@@ -175,11 +183,21 @@ async fn AGuestNameNeverSubstitutesForOwnerDeviceOrFolderIdentity() {
     let Guest = Store.JoinDevice("guest", &Join, None, 90).await.unwrap();
     let Physical = Store.JoinDevice("owner", &Join, None, 90).await.unwrap();
     Store
-        .OpenFolder("guest-folder", &Guest, "/work")
+        .OpenFolder(
+            "guest-folder",
+            &Guest,
+            "/work",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     Store
-        .OpenFolder("owner-folder", &Physical, "/work")
+        .OpenFolder(
+            "owner-folder",
+            &Physical,
+            "/work",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     let mut Pin: ArmillaryProtocol::SandboxRegistration =
@@ -226,7 +244,12 @@ async fn DisabledGuestDoesNotRemainOnlineWhileTheStreamCloses() {
         serde_json::from_value(serde_json::json!({"Name":"Sandbox","Platform":"Linux"})).unwrap();
     let Guest = Store.JoinDevice("guest", &Join, None, 90).await.unwrap();
     Store
-        .OpenFolder("guest-folder", &Guest, "/work")
+        .OpenFolder(
+            "guest-folder",
+            &Guest,
+            "/work",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     Store.SetOnline(&Guest, true);

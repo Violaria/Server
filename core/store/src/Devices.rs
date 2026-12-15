@@ -2,12 +2,12 @@
 use super::*;
 use ArmillaryProtocol::{
     DeviceCapabilities, DeviceFolder, DeviceIcon, DeviceJoin, DeviceMembership, DeviceProgramGrant,
-    DeviceProgramView, DeviceView, Folder, FolderContext, PrincipalAccess,
+    DeviceProgramView, DeviceView, Folder, FolderContext, FolderMode, PrincipalAccess,
 };
 use sqlx::SqliteConnection;
 use std::collections::BTreeSet;
 
-const Folder: &str = "SELECT f.Id,f.DeviceId,c.Name,c.Platform,f.Path FROM Folders f JOIN Devices c ON c.Id=f.DeviceId";
+const Folder: &str = "SELECT f.Id,f.DeviceId,c.Name,c.Platform,f.Path,f.Name AS FolderName,f.HostMode,f.DeviceMode FROM Folders f JOIN Devices c ON c.Id=f.DeviceId";
 
 /// `Name`, or the first of `Name-2`, `Name-3` and so on that `Taken` lacks.
 fn FreeName(Name: &str, Taken: &BTreeSet<String>) -> String {
@@ -58,13 +58,43 @@ pub(crate) async fn UniqueNames(Connection: &mut SqliteConnection) -> sqlx::Resu
     Ok(())
 }
 
+/// The column value of a mode.
+fn ModeName(Mode: FolderMode) -> &'static str {
+    match Mode {
+        FolderMode::ReadWrite => "ReadWrite",
+        FolderMode::ReadOnly => "ReadOnly",
+    }
+}
+/// The mode in a `HostMode` or `DeviceMode` column.
+fn ModeIn(Row: &SqliteRow, Column: &str) -> Result<FolderMode> {
+    Decode(&Encode(&Row.get::<String, _>(Column))?)
+}
+/// The effective, Host and device modes of a folder row, each shown only
+/// when read-only, as the protocol leaves read-write implicit.
+fn Modes(Row: &SqliteRow) -> Result<(Option<FolderMode>, Option<FolderMode>, Option<FolderMode>)> {
+    let Host = ModeIn(Row, "HostMode")?;
+    let Device = ModeIn(Row, "DeviceMode")?;
+    let Shown = |Mode: FolderMode| (Mode == FolderMode::ReadOnly).then_some(Mode);
+    let Effective = if Host == FolderMode::ReadOnly || Device == FolderMode::ReadOnly {
+        FolderMode::ReadOnly
+    } else {
+        FolderMode::ReadWrite
+    };
+    Ok((Shown(Effective), Shown(Host), Shown(Device)))
+}
+
 fn FolderRow(Row: &SqliteRow) -> Result<Folder> {
+    let (Mode, HostMode, DeviceMode) = Modes(Row)?;
     Ok(Folder {
+        Mode,
+        HostMode,
+        DeviceMode,
         Id: Row.get("Id"),
         DeviceId: Row.get("DeviceId"),
         Device: Row.get("Name"),
         Platform: Decode(&Encode(&Row.get::<String, _>("Platform"))?)?,
         Path: Row.get("Path"),
+        Name: Row.get("FolderName"),
     })
 }
 
@@ -252,6 +282,19 @@ impl Store {
         Capabilities: &DeviceCapabilities,
         Digest: Option<&str>,
     ) -> Result<()> {
+        // A v3 peer may still send mobile data. It is never device inventory.
+        let Sanitized;
+        let Capabilities = if Capabilities.Phones.is_some() || Capabilities.PhoneDiscovery.is_some()
+        {
+            Sanitized = DeviceCapabilities {
+                Phones: None,
+                PhoneDiscovery: None,
+                ..Capabilities.clone()
+            };
+            &Sanitized
+        } else {
+            Capabilities
+        };
         let Allowed: Option<String> =
             sqlx::query_scalar("SELECT AllowedPrograms FROM Devices WHERE Id=?")
                 .bind(Id)
@@ -381,6 +424,48 @@ impl Store {
         Transaction.commit().await.map_err(Database)?;
         Ok(())
     }
+    /// Names a folder of a device, or clears its name; the folder, or none
+    /// when the device has no such folder.
+    pub async fn NameFolder(
+        &self,
+        Device: &str,
+        Id: &str,
+        Name: Option<&str>,
+    ) -> Result<Option<Folder>> {
+        let _Lock = self.Write.Lock().await;
+        let Done = sqlx::query("UPDATE Folders SET Name=? WHERE Id=? AND DeviceId=?")
+            .bind(Name)
+            .bind(Id)
+            .bind(Device)
+            .execute(&self.Pool)
+            .await
+            .map_err(Database)?;
+        if Done.rows_affected() != 1 {
+            return Ok(None);
+        }
+        self.Folder(Id).await
+    }
+    /// Sets the Host's mode of a folder of a device; the folder, or none when
+    /// the device has no such folder.
+    pub async fn SetFolderMode(
+        &self,
+        Device: &str,
+        Id: &str,
+        Mode: FolderMode,
+    ) -> Result<Option<Folder>> {
+        let _Lock = self.Write.Lock().await;
+        let Done = sqlx::query("UPDATE Folders SET HostMode=? WHERE Id=? AND DeviceId=?")
+            .bind(ModeName(Mode))
+            .bind(Id)
+            .bind(Device)
+            .execute(&self.Pool)
+            .await
+            .map_err(Database)?;
+        if Done.rows_affected() != 1 {
+            return Ok(None);
+        }
+        self.Folder(Id).await
+    }
     /// Forgets a folder of a device that no Session uses.
     pub async fn DeleteFolder(&self, Device: &str, Id: &str) -> Result<bool> {
         let _Lock = self.Write.Lock().await;
@@ -434,13 +519,13 @@ impl Store {
         {
             let Id: String = Row.get("Id");
             let Folders = sqlx::query(&format!(
-                "SELECT f.Id,f.DeviceId,c.Name,c.Platform,f.Path,(SELECT COUNT(*) FROM Sessions s WHERE s.WorkspaceId=f.Id) AS Sessions FROM Folders f JOIN Devices c ON c.Id=f.DeviceId WHERE f.DeviceId=? ORDER BY f.Path"
+                "SELECT f.Id,f.DeviceId,c.Name,c.Platform,f.Path,f.Name AS FolderName,f.HostMode,f.DeviceMode,(SELECT COUNT(*) FROM Sessions s WHERE s.WorkspaceId=f.Id) AS Sessions FROM Folders f JOIN Devices c ON c.Id=f.DeviceId WHERE f.DeviceId=? ORDER BY f.Path"
             ))
                 .bind(&Id)
                 .fetch_all(&self.Pool)
                 .await
                 .map_err(Database)?;
-            let Capabilities: Option<DeviceCapabilities> = Row
+            let mut Capabilities: Option<DeviceCapabilities> = Row
                 .get::<Option<String>, _>("Capabilities")
                 .map(|Text| Decode(&Text))
                 .transpose()?;
@@ -458,7 +543,10 @@ impl Store {
                     Interpreter: Program.Interpreter,
                 })
                 .collect();
+            if let Some(C) = &mut Capabilities { C.Phones = None; C.PhoneDiscovery = None; }
+            let Phones = None;
             Views.push(DeviceView {
+                Phones,
                 Capabilities,
                 CapabilitiesAt: Row.get("CapabilitiesAt"),
                 Programs,
@@ -484,6 +572,10 @@ impl Store {
                             Device: Opened.Device,
                             Platform: Opened.Platform,
                             Path: Opened.Path,
+                            Name: Opened.Name,
+                            Mode: Opened.Mode,
+                            HostMode: Opened.HostMode,
+                            DeviceMode: Opened.DeviceMode,
                             Sessions: Row.get::<i64, _>("Sessions") as u64,
                         })
                     })
@@ -493,16 +585,24 @@ impl Store {
         }
         Ok(Views)
     }
-    /// The folder of a device at `path`, recorded under `id` the first time.
-    pub async fn OpenFolder(&self, Id: &str, Device: &str, Path: &str) -> Result<Folder> {
+    /// The folder of a device at `path`, recorded under `id` the first time,
+    /// with the mode the device mounts it in.
+    pub async fn OpenFolder(
+        &self,
+        Id: &str,
+        Device: &str,
+        Path: &str,
+        Mode: FolderMode,
+    ) -> Result<Folder> {
         {
             let _Lock = self.Write.Lock().await;
             sqlx::query(
-                "INSERT INTO Folders(Id,DeviceId,Path) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+                "INSERT INTO Folders(Id,DeviceId,Path,DeviceMode) VALUES(?,?,?,?) ON CONFLICT(Id) DO UPDATE SET DeviceMode=excluded.DeviceMode",
             )
             .bind(Id)
             .bind(Device)
             .bind(Path)
+            .bind(ModeName(Mode))
             .execute(&self.Pool)
             .await
             .map_err(Database)?;

@@ -738,3 +738,33 @@ async fn OnePrincipalQuotaFollowsCallsAcrossSessionsAndRestart() {
         50
     );
 }
+
+#[tokio::test]
+async fn RateFollowsTheStoredPrincipalAcrossSessionsAndAccessEdits() {
+    let (_Dir, Store, Snapshot) = Setup("Priority", false).await;
+    let mut Account: PrincipalCreate = serde_json::from_value(json!({
+        "Id":"Operator","Name":"Operator","Access":{"Scopes":[],
+        "Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}},
+        "Rate":{"Concurrent":4}}
+    }))
+    .unwrap();
+    Store.CreatePrincipal(&Account, None).await.unwrap();
+    for Session in ["First", "Second"] {
+        let Run = SessionRun(&Store, Session, Some("Operator")).await;
+        let mut Call = Spec(&Snapshot, Session);
+        Call.Intent.Owner =
+            serde_json::from_value(json!({"Kind":"Run","SessionId":Session,"RunId":Run.Id}))
+                .unwrap();
+        Store.AcceptGatewayCall(&Call).await.unwrap();
+        assert_eq!(
+            Store.GatewayPrincipalRate(Session).await.unwrap(),
+            Some(("Operator".into(), Account.Access.Rate.clone().unwrap()))
+        );
+    }
+    Account.Access.Rate = None;
+    Store
+        .SetPrincipalAccess("Operator", &Account.Access)
+        .await
+        .unwrap();
+    assert_eq!(Store.GatewayPrincipalRate("First").await.unwrap(), None);
+}

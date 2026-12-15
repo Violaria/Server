@@ -236,8 +236,10 @@ impl NativeApi for ResponsesDriver {
             Controls,
             Tools,
             Remaining,
-            Context,
-            vec![],
+            Options {
+                Context,
+                Constraints: vec![],
+            },
         )
     }
     fn ValidateHistory(&self, Context: &InferenceContext<'_>, Messages: &[Message]) -> Result<()> {
@@ -320,7 +322,11 @@ impl NativeApi for ResponsesDriver {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct Options<'a> {
+    pub Context: Option<&'a InferenceContext<'a>>,
+    pub Constraints: Vec<FieldConstraint<'a>>,
+}
+
 pub(super) fn Prepare<T: NativeApi>(
     Api: &T,
     Instance: &BackendInstance,
@@ -328,14 +334,22 @@ pub(super) fn Prepare<T: NativeApi>(
     Controls: Option<&ControlValues>,
     Tools: &[ToolSpec],
     Remaining: u64,
-    Context: Option<&InferenceContext<'_>>,
-    ExtraConstraints: Vec<FieldConstraint<'_>>,
+    Options {
+        Context,
+        Constraints: ExtraConstraints,
+    }: Options<'_>,
 ) -> Result<EffectiveRequest> {
     Api.ValidateInstance(Instance)?;
     let mut Resolved =
         crate::Recipes::Resolve(&Api.Manifest(), Instance, Binding, Controls, Assemble)?;
-    let Hosted =
-        super::ResponsesTools::Declarations(Binding, Controls, &mut Resolved.Parameters, Context)?;
+    let Hosted = super::ResponsesTools::Declarations(
+        T::Id,
+        Binding,
+        Controls,
+        &mut Resolved.Parameters,
+        Context,
+    )?;
+    super::ResponsesDialect::Controls(T::Id, &Binding.ProviderModel, &mut Resolved.Parameters)?;
     let Background = Binding
         .Recipe
         .as_ref()
@@ -486,6 +500,7 @@ pub(super) async fn Send<T: NativeApi>(
         return Err(Api.ResponseError(Response).await);
     }
     let mut Parser = super::ResponsesStream::Responses::New(&Request.Body["tools"]);
+    Parser.Dialect = super::ResponsesDialect::ResponsesDialect::For(T::Id);
     if Streaming {
         let mut Frames = Frames::New(Context, Response, Parser.FrameLimit());
         while !Parser.Done() {

@@ -221,11 +221,19 @@ impl Capabilities {
             && let Ok(Saved) = self.Store.GatewayAttempt(&Attempt.AttemptId).await
             && let Some(Id) = Saved.RemoteCapabilityId
         {
-            let _ = tokio::time::timeout(
+            if tokio::time::timeout(
                 std::time::Duration::from_secs(5),
                 Remote.Completed(Resolved, &Id),
             )
-            .await;
+            .await
+            .is_err()
+            {
+                eprintln!(
+                    "Timed operation exceeded its settlement period at {}:{}",
+                    file!(),
+                    line!()
+                );
+            }
         }
         Ok(Output)
     }

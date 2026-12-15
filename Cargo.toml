@@ -12,6 +12,7 @@ license-file = "LICENSE.md"
 ArmillaryKernel = { path = "vendor/armillaryKernel", version = "=0.1.0" }
 ArmillaryProtocol = { path = "vendor/armillaryProtocolRust", version = "=0.1.0" }
 ArmillaryServerPorts = { path = "core/ports" }
+ArmillarySandboxManager = { path = "sandboxManager" }
 ArmillaryStore = { path = "core/store" }
 ArmillaryDrivers = { path = "core/drivers" }
 ArmillaryTools = { path = "core/tools" }

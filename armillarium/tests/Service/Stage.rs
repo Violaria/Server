@@ -20,7 +20,7 @@ async fn TheStageSettingsAreReadAndWrittenVersionByVersionUnderTheConfigurationS
             .Host
             .Meta()
             .Features
-            .contains(&"stageSettings".into())
+            .contains(&"StageSettings".into())
     );
     let Initial: Value = Fixture
         .Request(Method::GET, "/Api/V3/Stage")
@@ -35,7 +35,7 @@ async fn TheStageSettingsAreReadAndWrittenVersionByVersionUnderTheConfigurationS
         Initial,
         json!({"Version":0,"Without":[],"MaxObjects":2,"EmptyPercent":33})
     );
-    let Update = json!({"ExpectedVersion":0,"Without":["dragon","hotAirBalloon"],"MaxObjects":1,"EmptyPercent":45});
+    let Update = json!({"ExpectedVersion":0,"Without":["Dragon","HotAirBalloon"],"MaxObjects":1,"EmptyPercent":45});
     let Stored: Value = Fixture
         .Request(Method::POST, "/Api/V3/Stage")
         .json(&Update)
@@ -48,7 +48,7 @@ async fn TheStageSettingsAreReadAndWrittenVersionByVersionUnderTheConfigurationS
     ValidateDocument("StageSettings", &Stored).unwrap();
     assert_eq!(
         Stored,
-        json!({"Version":1,"Without":["dragon","hotAirBalloon"],"MaxObjects":1,"EmptyPercent":45})
+        json!({"Version":1,"Without":["Dragon","HotAirBalloon"],"MaxObjects":1,"EmptyPercent":45})
     );
     // A second writer that read version 0 is told the current version and changes nothing.
     let Late = Fixture
@@ -60,11 +60,11 @@ async fn TheStageSettingsAreReadAndWrittenVersionByVersionUnderTheConfigurationS
     assert_eq!(Late.status(), StatusCode::CONFLICT);
     let Fault: Value = Late.json().await.unwrap();
     assert_eq!(Fault["Error"]["Code"], "Stage.Conflict");
-    assert_eq!(Fault["Error"]["Params"]["currentVersion"], 1);
+    assert_eq!(Fault["Error"]["Params"]["CurrentVersion"], 1);
     for Refused in [
         json!({"ExpectedVersion":1,"Without":[],"MaxObjects":3,"EmptyPercent":33}),
-        json!({"ExpectedVersion":1,"Without":["hot air balloon"],"MaxObjects":2,"EmptyPercent":33}),
-        json!({"ExpectedVersion":1,"Without":[],"MaxObjects":2,"EmptyPercent":33,"extra":true}),
+        json!({"ExpectedVersion":1,"Without":["Hot air balloon"],"MaxObjects":2,"EmptyPercent":33}),
+        json!({"ExpectedVersion":1,"Without":[],"MaxObjects":2,"EmptyPercent":33,"Extra":true}),
     ] {
         let Response = Fixture
             .Request(Method::POST, "/Api/V3/Stage")

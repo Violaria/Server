@@ -101,7 +101,6 @@ pub fn Prompt(Text: &str, Frames: usize, Seconds: f64) -> String {
 }
 
 /// The H3 graph in ComfyUI's API form, saving to `armillary/<id>`.
-#[allow(clippy::too_many_arguments)]
 pub fn Graph(
     Weights: &Weights,
     Prompt: &str,
@@ -338,12 +337,11 @@ impl ComfyUiVideo {
                 Some("pending" | "in_progress") => {}
                 Some("cancelled") => return Err(Fault::Cancelled()),
                 Some("failed") => {
-                    let Detail = Status["execution_error"]["exception_message"]
-                        .as_str()
-                        .unwrap_or("")
-                        .chars()
-                        .take(300)
-                        .collect::<String>();
+                    let Detail =
+                        crate::OptionalText(&Status["execution_error"]["exception_message"])
+                            .chars()
+                            .take(300)
+                            .collect::<String>();
                     return Err(
                         Fault::New("Render.Failed", "ComfyUI could not render the video")
                             .Param("Detail", Detail),
@@ -369,8 +367,7 @@ impl ComfyUiVideo {
             Binding,
             CallId,
             &Bytes,
-            Media.ContentType,
-            Media.Properties,
+            Media,
         )
         .await?;
         Ok(CapabilityOutput {
@@ -407,6 +404,9 @@ pub fn Request<'a>(Parameters: &'a Value, Input: &'a Value) -> Result<Request<'a
 
 #[async_trait::async_trait]
 impl CapabilityDriver for ComfyUiVideo {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::SpecializedInference
+    }
     fn Manifest(&self) -> DriverManifest {
         DriverManifest {
             PromptCacheSeconds: None,
@@ -441,7 +441,7 @@ impl CapabilityDriver for ComfyUiVideo {
     fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
         self.ValidateInstance(&Resolved.Instance)?;
         CheckVersion(Resolved, VideoCapability, "1.0.0")?;
-        Weights(Resolved.Binding.Model.as_deref().unwrap_or(""))?;
+        Weights(Resolved.Binding.Model.as_ref().map_or("", String::as_str))?;
         CheckVideoParameters(&Resolved.Binding.Parameters)
     }
     fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {

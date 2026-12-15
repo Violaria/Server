@@ -8,8 +8,8 @@ use ArmillaryServerPorts::{
         GatewayConfigurationStore,
         Ledger::*,
     },
-    Journal, ModelOutput, Result, SamplingKind, SamplingReservation, SessionContext, TextMessage,
-    ToolSpec,
+    ModelOutput, Result, RunJournal, SamplingJournal, SamplingKind, SamplingReservation,
+    SessionContext, TextMessage, ToolSpec,
 };
 use ArmillaryStore::Store;
 use async_trait::async_trait;
@@ -80,6 +80,7 @@ impl ModelDriver for Native {
     ) -> Result<ModelRequestCheck> {
         let Request = self.Render(Context, Messages, Tools, Remaining)?;
         Ok(ModelRequestCheck {
+            RequestedTier: None,
             SequenceOutputTokens: None,
             Digest: ArmillaryServerPorts::StableJson::Digest(
                 &json!({"Body":Request.Body,"Headers":Request.Headers,"Query":Request.Query,"betas":Request.Betas}),
@@ -129,6 +130,9 @@ impl ModelDriver for Native {
         EventSink
             .Emit("Model.Text", json!({"Text":"answer"}))
             .await?;
+        if Context.Binding.ProviderModel == "rate-report" {
+            EventSink.Usage(&serde_json::from_value(json!({"Quantities":[{"Metric":"Output","Unit":"Token","Quantity":"2","Provenance":"Reported"}]})).unwrap()).await?;
+        }
         if Context.Binding.ProviderModel == "hang" {
             std::future::pending::<()>().await;
         }
@@ -172,10 +176,22 @@ async fn Fixture() -> (
     Arc<ModelDrivers>,
     Arc<Native>,
 ) {
+    FixtureWith(|_| {}).await
+}
+async fn FixtureWith(
+    Configure: impl FnOnce(&mut SessionSnapshot),
+) -> (
+    tempfile::TempDir,
+    Store,
+    SessionContext,
+    Arc<ModelDrivers>,
+    Arc<Native>,
+) {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
-    let Snapshot: SessionSnapshot =
+    let mut Snapshot: SessionSnapshot =
         serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
+    Configure(&mut Snapshot);
     Store
         .CreateSession(
             "s",
@@ -333,6 +349,27 @@ async fn FixtureAdmission(
     Estimates: Vec<QuotaEstimate>,
     Tokens: Option<u64>,
 ) -> GatewayAttempt {
+    AdmitWithReservation(
+        Store,
+        Prepared,
+        Snapshot,
+        Intent,
+        Estimates,
+        Tokens.map(|Tokens| ExecutionReservation::ReserveRun {
+            Kind: SamplingKind::Main,
+            Tokens,
+        }),
+    )
+    .await
+}
+async fn AdmitWithReservation(
+    Store: &Store,
+    Prepared: &PreparedModel,
+    Snapshot: GatewayRouteSnapshot,
+    Intent: GatewayCallIntent,
+    Estimates: Vec<QuotaEstimate>,
+    Execution: Option<ExecutionReservation>,
+) -> GatewayAttempt {
     let Candidate = Snapshot.Route.Candidates[0].Id.clone();
     let AttemptId = format!("attempt:{}", Intent.CallId);
     let NowUnixMs = Intent.CreatedAtUnixMs;
@@ -352,10 +389,7 @@ async fn FixtureAdmission(
                 Rejection: None,
             }],
             Estimates,
-            Execution: Tokens.map(|Tokens| ExecutionReservation::ReserveRun {
-                Kind: SamplingKind::Main,
-                Tokens,
-            }),
+            Execution,
             NowUnixMs,
             EffectiveRequestDigests: BTreeMap::from([(
                 Candidate,
@@ -1469,3 +1503,6 @@ mod Resilience;
 
 #[path = "Gateway/Accounts.rs"]
 mod Accounts;
+
+#[path = "Gateway/Burst.rs"]
+mod Burst;

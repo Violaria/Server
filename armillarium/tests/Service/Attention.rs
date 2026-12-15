@@ -60,7 +60,7 @@ async fn AttentionFollowsARunAcrossItsApprovalAndCompletionUntilSeen() {
     let Streaming = reqwest::Client::builder().no_proxy().build().unwrap();
     let Stream = Streaming
         .get(format!(
-            "{}/Api/V3/Attention/Events?after={}",
+            "{}/Api/V3/Attention/Events?After={}",
             Fixture.Url,
             Start["Cursor"].as_str().unwrap()
         ))

@@ -16,6 +16,12 @@ pub struct Config {
     /// Origins this browser dashboard may observe.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub DashboardPeers: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub PhoneConnectors: BTreeMap<String, PhoneConnector>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub PhoneScreens: BTreeMap<String, PhoneScreen>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub PhoneWatches: BTreeMap<String, PhoneWatch>,
     /// Dashboard origins allowed to read this Host's attention with a key.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub DashboardReaders: Vec<String>,
@@ -23,9 +29,66 @@ pub struct Config {
     pub Triggers: Option<ArmillaryServerCore::TriggerConfig>,
     #[serde(default)]
     pub WebDirectory: Option<PathBuf>,
+    /// Sandbox managers and the guests they run for this Host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub SandboxManagement: Option<ArmillaryProtocol::SandboxManagement>,
     #[serde(flatten)]
     pub Host: ArmillaryServerCore::HostConfig,
 }
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneConnector {
+    pub Principal: String,
+    pub Name: String,
+    pub Socket: PathBuf,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneScreen {
+    pub BindingRevision: u64,
+    pub Url: String,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneWatch {
+    pub Principal: String,
+    pub BindingRevision: u64,
+    pub Socket: PathBuf,
+    #[serde(default)]
+    pub Controllers: bool,
+    #[serde(default)]
+    pub ViewerKeys: Vec<String>,
+}
+
+impl PhoneWatch {
+    fn Valid(&self) -> bool {
+        cfg!(unix)
+            && self.BindingRevision > 0
+            && !self.Principal.is_empty()
+            && self.Socket.is_absolute()
+            && (self.Controllers || !self.ViewerKeys.is_empty())
+            && self.ViewerKeys.len() <= 64
+            && self
+                .ViewerKeys
+                .iter()
+                .all(|K| K.len() == 16 && K.bytes().all(|B| B.is_ascii_hexdigit()))
+    }
+}
+
+impl PhoneScreen {
+    pub fn Origin(&self) -> Option<&str> {
+        if self.BindingRevision == 0
+            || self.Url.len() > 4096
+            || !self.Url.bytes().all(|B| B.is_ascii_graphic() && B != b'\\')
+        {
+            return None;
+        }
+        let (Authority, _) = self.Url.strip_prefix("https://")?.split_once('/')?;
+        let Origin = &self.Url[..8 + Authority.len()];
+        DashboardOrigin(Origin).then_some(Origin)
+    }
+}
+
 const DashboardLimit: usize = 8;
 
 fn DashboardOrigin(Value: &str) -> bool {
@@ -59,6 +122,47 @@ fn DashboardOrigin(Value: &str) -> bool {
 
 impl Config {
     pub(crate) fn ValidateDashboardOrigins(&self) -> Result<()> {
+        let mut Paths = std::collections::BTreeSet::new();
+        if self.PhoneConnectors.len() > 64
+            || self.PhoneConnectors.iter().any(|(Node, C)| {
+                !cfg!(unix)
+                    || !Node
+                        .as_bytes()
+                        .first()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                    || Node.len() > 64
+                    || !Node
+                        .bytes()
+                        .all(|B| B.is_ascii_alphanumeric() || b"-_".contains(&B))
+                    || C.Principal.trim().is_empty()
+                    || C.Name.trim().is_empty()
+                    || C.Name.len() > 128
+                    || C.Name.chars().any(char::is_control)
+                    || !C.Socket.is_absolute()
+                    || !Paths.insert(&C.Socket)
+            })
+        {
+            return Err(Fault::New("Server.Config", "Invalid mobile connector"));
+        }
+        if self.PhoneWatches.len() > 64
+            || self.PhoneWatches.iter().any(|(Id, Watch)| {
+                Id.len() != 64
+                    || !Id
+                        .bytes()
+                        .all(|B| B.is_ascii_hexdigit() && !B.is_ascii_uppercase())
+                    || !Watch.Valid()
+            })
+            || self.PhoneScreens.len() > 64
+            || self.PhoneScreens.iter().any(|(Id, Screen)| {
+                Id.len() != 64
+                    || !Id
+                        .bytes()
+                        .all(|B| B.is_ascii_hexdigit() && !B.is_ascii_uppercase())
+                    || Screen.Origin().is_none()
+            })
+        {
+            return Err(Fault::New("Server.Config", "Invalid mobile screen mapping"));
+        }
         for Origins in [&self.DashboardPeers, &self.DashboardReaders] {
             if Origins.len() > DashboardLimit
                 || !Origins.iter().all(|Origin| DashboardOrigin(Origin))
@@ -238,7 +342,7 @@ mod Tests {
         let mut Value = Document();
         Value["Workspaces"] = json!({"main": "/srv/main"});
         Value["Jobs"] = json!(null);
-        Value["webDirectory"] = json!("/srv/web");
+        Value["WebDirectory"] = json!("/srv/web");
         let Config: Config = serde_json::from_value(Value).unwrap();
         assert_eq!(Config.Host.DataDir, PathBuf::from("/var/lib/armillarium"));
         assert_eq!(Config.Host.Workspaces["main"], PathBuf::from("/srv/main"));
@@ -305,5 +409,32 @@ mod Tests {
         assert!(Config.Bind.ip().is_loopback());
         assert!(Config.Host.Workspaces.is_empty());
         assert!(Config.Triggers.is_none() && Config.WebDirectory.is_none());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn ScreenOriginsAreExactAndCredentialFree() {
+    let Origin = |Url: &str| {
+        PhoneScreen {
+            BindingRevision: 1,
+            Url: Url.into(),
+        }
+        .Origin()
+        .map(str::to_string)
+    };
+    assert_eq!(
+        Origin("https://screen.example:9443/#!view=1").as_deref(),
+        Some("https://screen.example:9443")
+    );
+    for Bad in [
+        "http://screen.example/",
+        "https://a.example@b.example/",
+        "https://*.example/",
+        "https://a.example/ x",
+        "https://a.example;script-src/",
+        "data:text/plain,x",
+    ] {
+        assert!(Origin(Bad).is_none());
     }
 }

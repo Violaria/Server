@@ -13,11 +13,14 @@ aws-lc-rs = "1.20"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 hex = "0.4"
+base64 = "0.22"
 zeroize = "1"
 tempfile.workspace = true
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
 tower = { version = "0.5", features = ["util"] }
 ArmillaryServerPorts.workspace = true
+ArmillarySandboxManager.workspace = true
+async-trait.workspace = true
 ArmillaryServerCore.workspace = true
 ArmillaryProtocol.workspace = true
 ArmillaryStore.workspace = true

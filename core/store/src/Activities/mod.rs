@@ -13,6 +13,21 @@ pub struct StepJournal {
     ModelRequest: Value,
 }
 impl Store {
+    /// Step progress belongs to the workflow Job.
+    ///
+    /// ```compile_fail,E0277
+    /// async fn Parent(Store: &ArmillaryStore::Store, Context: ArmillaryServerPorts::Workflow::NodeContext) {
+    ///     let Step = Store.WorkflowJournal(Context, None, serde_json::Value::Null).await.unwrap();
+    ///     let _: &dyn ArmillaryServerPorts::RunJournal = Step.as_ref();
+    /// }
+    /// ```
+    ///
+    /// ```compile_fail,E0277
+    /// async fn Compact(Store: &ArmillaryStore::Store, Context: ArmillaryServerPorts::Workflow::NodeContext) {
+    ///     let Step = Store.WorkflowJournal(Context, None, serde_json::Value::Null).await.unwrap();
+    ///     let _: &dyn ArmillaryServerPorts::CompactionJournal = Step.as_ref();
+    /// }
+    /// ```
     pub async fn WorkflowJournal(
         &self,
         Context: NodeContext,

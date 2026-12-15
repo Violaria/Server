@@ -6,6 +6,26 @@ use serde_json::Value;
 /// The normalized metric for input tokens served from a provider cache.
 const CacheRead: &str = "CacheRead";
 
+/// Only propagate bounded tier identifiers, never arbitrary provider metadata.
+pub(crate) fn Tier(Raw: &Value) -> Option<String> {
+    let Value = if Raw["speed"] == "fast" {
+        "fast"
+    } else {
+        Raw.get("service_tier")
+            .or_else(|| Raw.get("serviceTier"))?
+            .as_str()?
+    };
+    if Value.is_empty()
+        || Value.len() > 64
+        || !Value
+            .bytes()
+            .all(|Byte| Byte.is_ascii_alphanumeric() || b"_-".contains(&Byte))
+    {
+        return Some("unknown".into());
+    }
+    Some(Value.to_ascii_lowercase())
+}
+
 fn Count(Usage: &mut GatewayUsage, Metric: &str, Unit: &str, Value: &Value, Parent: Option<&str>) {
     let Value = Value
         .as_u64()
@@ -35,6 +55,7 @@ fn Count(Usage: &mut GatewayUsage, Metric: &str, Unit: &str, Value: &Value, Pare
 }
 pub(crate) fn Chat(Raw: &Value) -> GatewayUsage {
     let mut Usage = OpaqueUsage(Raw);
+    Usage.ReportedTier = Tier(Raw);
     Count(&mut Usage, "Input", "Token", &Raw["prompt_tokens"], None);
     Count(
         &mut Usage,
@@ -74,6 +95,7 @@ pub(crate) fn GeminiOutput(Raw: &Value) -> Option<u64> {
 }
 pub(crate) fn Gemini(Raw: &Value) -> GatewayUsage {
     let mut Usage = OpaqueUsage(Raw);
+    Usage.ReportedTier = Tier(Raw);
     let Output = GeminiOutput(Raw);
     Count(&mut Usage, "Input", "Token", &Raw["promptTokenCount"], None);
     Count(
@@ -87,8 +109,7 @@ pub(crate) fn Gemini(Raw: &Value) -> GatewayUsage {
     if Raw.get("promptTokenCount").is_some() {
         let Cached = Raw
             .get("cachedContentTokenCount")
-            .cloned()
-            .unwrap_or(serde_json::json!(0));
+            .map_or_else(|| serde_json::json!(0), Clone::clone);
         Count(&mut Usage, CacheRead, "Token", &Cached, Some("Input"));
     }
     if Raw.get("thoughtsTokenCount").is_some() {
@@ -302,9 +323,9 @@ pub(crate) fn GeminiVideo(Raw: &Value) -> GatewayUsage {
         &Raw["total_input_tokens"],
         None,
     );
-    let Output = Raw["total_output_tokens"]
-        .as_u64()
-        .map(|Output| Output.saturating_add(Raw["total_thought_tokens"].as_u64().unwrap_or(0)));
+    let Output = Raw["total_output_tokens"].as_u64().map(|Output| {
+        Output.saturating_add(crate::Usage::TokenCount(&Raw["total_thought_tokens"]))
+    });
     Count(
         &mut Usage,
         "Output",
@@ -337,6 +358,7 @@ pub(crate) fn GeminiVideo(Raw: &Value) -> GatewayUsage {
 }
 pub(crate) fn Responses(Raw: &Value) -> GatewayUsage {
     let mut Usage = OpaqueUsage(Raw);
+    Usage.ReportedTier = Tier(Raw);
     Count(&mut Usage, "Input", "Token", &Raw["input_tokens"], None);
     Count(&mut Usage, "Output", "Token", &Raw["output_tokens"], None);
     for (Metric, Parent, Value) in [
@@ -373,6 +395,7 @@ pub(crate) fn GeminiWithoutTools(Raw: &Value) -> GatewayUsage {
 }
 pub(crate) fn ResponsesWithTools(Response: &Value) -> GatewayUsage {
     let mut Usage = Responses(&Response["usage"]);
+    Usage.ReportedTier = Tier(Response).or(Usage.ReportedTier);
     let Searches = Response["output"]
         .as_array()
         .into_iter()
@@ -513,7 +536,11 @@ pub(crate) fn OllamaChat(Raw: &Value) -> GatewayUsage {
 pub(crate) fn Rerank(Raw: &Value) -> GatewayUsage {
     let mut Usage = OpaqueUsage(Raw);
     // Rerank counters arrive in a `usage` object or, without one, at the top level.
-    let Native = Raw.get("usage").unwrap_or(Raw);
+    let Native = match Raw.get("usage") {
+        Some(Explicit) => Explicit,
+        // Some providers return the usage object at the top level.
+        None => Raw,
+    };
     if !Native["prompt_tokens"].is_null() {
         Count(&mut Usage, "Input", "Token", &Native["prompt_tokens"], None);
     }
@@ -678,4 +705,91 @@ mod Tests {
             .unwrap();
         assert_eq!(Output.Quantity.as_deref(), Some("64"));
     }
+}
+
+/// Grok bills X posts and profiles independently of the number of calls.
+/// Retain the original usage (including cost_in_usd_ticks) for reconciliation.
+pub(crate) fn Grok(Response: &Value) -> GatewayUsage {
+    let mut U = Responses(&Response["usage"]);
+    U.ReportedTier = Some(
+        if Tier(Response).or(U.ReportedTier).as_deref() == Some("priority") {
+            "priority"
+        } else {
+            "standard"
+        }
+        .into(),
+    );
+    let D = &Response["usage"]["server_side_tool_usage_details"];
+    let Items = Response["output"].as_array().into_iter().flatten();
+    for (Metric, Field, Unit, Types) in [
+        (
+            "WebSearch",
+            "web_search_calls",
+            "Request",
+            &["web_search_call"][..],
+        ),
+        (
+            "XSearch",
+            "x_search_calls",
+            "Request",
+            &["x_search_call"][..],
+        ),
+        (
+            "CodeExecution",
+            "code_interpreter_calls",
+            "Request",
+            &["code_execution_call", "code_interpreter_call"][..],
+        ),
+    ] {
+        let Observed = Value::from(
+            Items
+                .clone()
+                .filter(|I| I["type"].as_str().is_some_and(|Kind| Types.contains(&Kind)))
+                .count(),
+        );
+        Count(
+            &mut U,
+            Metric,
+            Unit,
+            D.get(Field).map_or(&Observed, std::convert::identity),
+            None,
+        );
+    }
+    let HasSearch = U
+        .Quantities
+        .iter()
+        .any(|Q| Q.Metric == "XSearch" && Q.Quantity.as_deref() != Some("0"));
+    for (Metric, Field, Unit) in [
+        ("XPostsFetched", "x_posts_fetched", "Post"),
+        ("XUsersFetched", "x_users_fetched", "Profile"),
+    ] {
+        if HasSearch || D.get(Field).is_some() {
+            Count(&mut U, Metric, Unit, &D[Field], None);
+        }
+    }
+    U
+}
+pub(crate) fn Meta(Response: &Value) -> GatewayUsage {
+    let mut U = Responses(&Response["usage"]);
+    let Queries: usize = Response["output"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|I| {
+            I["type"] == "web_search_call"
+                && I["action"]["type"].as_str().is_none_or(|T| T == "search")
+        })
+        .map(|I| {
+            I["action"]["queries"]
+                .as_array()
+                .map_or(1, |Q| Q.len().max(1))
+        })
+        .sum();
+    Count(&mut U, "WebSearch", "Request", &Value::from(Queries), None);
+    U
+}
+
+/// A missing optional token breakdown contributes nothing to its total.
+pub(crate) fn TokenCount(Entry: &serde_json::Value) -> u64 {
+    Entry.as_u64().unwrap_or(0)
 }

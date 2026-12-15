@@ -20,12 +20,16 @@ pub(crate) struct Request<'a> {
     pub Hook: Option<&'a HookNotice>,
 }
 impl Request<'_> {
+    /// Operator-only requests are never satisfied by saved rules, a mode
+    /// change or an automatic judgment. The preview comes from preparation.
+    pub fn OperatorOnly(&self) -> bool {
+        ArmillaryServerPorts::Dialogue::Personal(&self.Call.Name)
+            || matches!(self.Preview, Some(ToolPreview::Phone(_)))
+    }
+
     /// The rules that would cover a request of this status.
     pub fn Suggestion(&self, Status: &str) -> Option<Vec<PermissionRule>> {
-        if Status != "Pending"
-            || self.Hook.is_some()
-            || ArmillaryServerPorts::Dialogue::Personal(&self.Call.Name)
-        {
+        if Status != "Pending" || self.Hook.is_some() || self.OperatorOnly() {
             return None;
         }
         Some(Suggested(self.Call, self.Preview)).filter(|Rules| !Rules.is_empty())
@@ -33,7 +37,7 @@ impl Request<'_> {
     /// The decider when `rules` cover the request. A hook's request is for a
     /// person.
     pub fn Decider(&self, Rules: &[PermissionRuleView]) -> Option<ApprovalDecider> {
-        if self.Hook.is_some() || ArmillaryServerPorts::Dialogue::Personal(&self.Call.Name) {
+        if self.Hook.is_some() || self.OperatorOnly() {
             return None;
         }
         Covering(Rules, self.Call, self.Preview).map(|View| ApprovalDecider {

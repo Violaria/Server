@@ -232,12 +232,16 @@ async fn PendingInputCanRecoverItsReceiptButCannotAdvanceOrChange() {
     Manager.Stop().await;
 }
 
+// The ticket clock starts before holder verification and sandbox startup.
+// Leave room for both and an in-flight read before detaching under load.
+const RecoverySeconds: u64 = 10;
+
 #[tokio::test]
 async fn MissingHolderIsReconciledAndDoesNotLaunchAgain() {
     let Root = tempfile::tempdir().unwrap();
     let Store = Store::Open(&Root.path().join("data")).await.unwrap();
     let Context = Context(&Store).await;
-    let Manager = TerminalManager(&Store, Root.path(), 4);
+    let Manager = TerminalManager(&Store, Root.path(), RecoverySeconds);
     let Id = Terminal(
         &Store,
         &Manager,
@@ -247,7 +251,7 @@ async fn MissingHolderIsReconciledAndDoesNotLaunchAgain() {
     .await;
     Manager.Stop().await;
     std::fs::remove_file(Root.path().join("holders").join(&Id).join("holder.sock")).unwrap();
-    let Manager = TerminalManager(&Store, Root.path(), 4);
+    let Manager = TerminalManager(&Store, Root.path(), RecoverySeconds);
     Store.Recover().await.unwrap();
     Manager.RecoverBindings().await.unwrap();
     assert_eq!(
@@ -266,7 +270,7 @@ async fn AdoptionDoesNotRenewDeadlineAndClosedOwnerCannotRetryPendingInput() {
     let Root = tempfile::tempdir().unwrap();
     let Store = Store::Open(&Root.path().join("data")).await.unwrap();
     let Context = Context(&Store).await;
-    let Manager = TerminalManager(&Store, Root.path(), 4);
+    let Manager = TerminalManager(&Store, Root.path(), RecoverySeconds);
     let Id = Terminal(&Store, &Manager, &Context, "read -r line; sleep 20").await;
     let Request = Input("1", "dGVzdAo=");
     let Preview = Manager
@@ -287,7 +291,7 @@ async fn AdoptionDoesNotRenewDeadlineAndClosedOwnerCannotRetryPendingInput() {
         .unwrap()
         .unwrap()
         .ExpiresAt;
-    let Manager = TerminalManager(&Store, Root.path(), 4);
+    let Manager = TerminalManager(&Store, Root.path(), RecoverySeconds);
     Store.Recover().await.unwrap();
     Manager.RecoverBindings().await.unwrap();
     assert_eq!(
@@ -312,7 +316,8 @@ async fn AdoptionDoesNotRenewDeadlineAndClosedOwnerCannotRetryPendingInput() {
         "Job.InteractionPending"
     );
     Manager.Cancel("Session", &Id).await.unwrap();
-    WaitJob(&Store, &Id, JobState::Cancelled).await;
+    let Ended = WaitJob(&Store, &Id, JobState::Cancelled).await;
+    assert_eq!(Ended.Outcome.unwrap().Content["State"], "Cancelled");
     Manager.Stop().await;
 }
 
@@ -321,17 +326,31 @@ async fn DetachedTerminalExpiresAtItsOriginalDeadline() {
     let Root = tempfile::tempdir().unwrap();
     let Store = Store::Open(&Root.path().join("data")).await.unwrap();
     let Context = Context(&Store).await;
-    let Manager = TerminalManager(&Store, Root.path(), 3);
-    let Started = tokio::time::Instant::now();
+    let Manager = TerminalManager(&Store, Root.path(), RecoverySeconds);
     let Id = Terminal(&Store, &Manager, &Context, "sleep 20; touch escaped").await;
+    let Original = Store.JobBinding("Session", &Id).await.unwrap().unwrap();
     Manager.Stop().await;
+    assert_eq!(
+        Store.Job("Session", &Id).await.unwrap().Summary.State,
+        JobState::ReconcileRequired
+    );
     tokio::time::sleep(Duration::from_secs(2)).await;
-    let Manager = TerminalManager(&Store, Root.path(), 3);
+    let Manager = TerminalManager(&Store, Root.path(), RecoverySeconds);
     Store.Recover().await.unwrap();
     Manager.RecoverBindings().await.unwrap();
+    assert_eq!(
+        Store.JobBinding("Session", &Id).await.unwrap().unwrap(),
+        Original
+    );
     let Ended = WaitJob(&Store, &Id, JobState::Failed).await;
     assert_eq!(Ended.Outcome.unwrap().Content["State"], "TimedOut");
-    assert!(Started.elapsed() < Duration::from_secs(6));
+    // Measure settlement, independent of when the test task next gets CPU time.
+    let Settled = chrono::DateTime::parse_from_rfc3339(&Ended.Summary.UpdatedAt).unwrap();
+    let Late = Settled.timestamp_millis() - Original.ExpiresAt as i64;
+    assert!(
+        (0..2000).contains(&Late),
+        "settled {Late} ms after original expiry"
+    );
     assert!(!Root.path().join("work/escaped").exists());
     Manager.Stop().await;
 }

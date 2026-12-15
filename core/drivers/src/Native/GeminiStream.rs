@@ -30,6 +30,9 @@ impl Gemini {
                 self.Usage = json!({});
             }
             let Merged = self.Usage.as_object_mut().expect("usage object");
+            if let Some(Tier) = crate::Usage::Tier(Value) {
+                Merged.insert("serviceTier".into(), json!(Tier));
+            }
             for (Key, Count) in Usage {
                 Merged.insert(Key.clone(), Count.clone());
             }
@@ -136,7 +139,7 @@ impl Gemini {
                 let Web = &Chunk["web"];
                 Some((
                     Web["uri"].as_str()?.to_owned(),
-                    Web["title"].as_str().unwrap_or_default().to_owned(),
+                    crate::OptionalText(&Web["title"]).to_owned(),
                 ))
             })
             .collect();
@@ -256,10 +259,8 @@ impl Gemini {
                             .ok_or_else(|| Error("Invalid GenerateContent function ID"))
                     })
                     .transpose()?;
-                let Id = NativeId
-                    .map(str::to_owned)
-                    // Gemini may omit the function call ID; the call then gets a local one.
-                    .unwrap_or_else(ArmillaryServerPorts::Id);
+                let Id = // Gemini may omit the function call ID; the call then gets a local one.
+NativeId.map_or_else(ArmillaryServerPorts::Id, str::to_owned);
                 if !Call["args"].is_object()
                     || Call.get("partialArgs").is_some()
                     || Call.get("willContinue").is_some_and(|Value| Value != false)
@@ -284,35 +285,36 @@ impl Gemini {
                     NativeTool: None,
                 });
             } else if let Some(Code) = Part.get("executableCode") {
-                PendingCode = Code["code"].as_str().unwrap_or_default().to_owned();
+                PendingCode = crate::OptionalText(&Code["code"]).to_owned();
             } else if let Some(Result) = Part.get("codeExecutionResult") {
                 let Failed = Result["outcome"] != "OUTCOME_OK";
                 Message.Blocks.push(super::HostedTools::Activity(
                     "codeExecution",
-                    Part["id"].as_str().unwrap_or("code"),
+                    crate::TextOr(&Part["id"], "code"),
                     &std::mem::take(&mut PendingCode),
                     Failed,
                     [],
-                    Result["output"].as_str().unwrap_or_default(),
+                    crate::OptionalText(&Result["output"]),
                 ));
             } else if let Some(Call) = Part.get("toolCall") {
-                let Id = Call["id"].as_str().unwrap_or_default().to_owned();
+                let Id = crate::OptionalText(&Call["id"]).to_owned();
                 ServerCalls.insert(Id, Call.clone());
             } else if let Some(Response) = Part.get("toolResponse") {
-                let Id = Response["id"].as_str().unwrap_or_default();
-                let Call = ServerCalls.get(Id).cloned().unwrap_or(Value::Null);
+                let Id = crate::OptionalText(&Response["id"]);
+                let Call = ServerCalls
+                    .get(Id)
+                    .map_or_else(|| Value::Null, Clone::clone);
                 let Tool = ToolName(Response["toolType"].as_str().or(Call["toolType"].as_str()));
                 let Input = ["queries", "urls"]
                     .iter()
                     .find_map(|Key| Call["args"][*Key].as_array())
-                    .map(|Items| {
+                    .map_or_else(Default::default, |Items| {
                         Items
                             .iter()
                             .filter_map(Value::as_str)
                             .collect::<Vec<_>>()
                             .join("; ")
-                    })
-                    .unwrap_or_default();
+                    });
                 let Failed = Response["response"].get("error").is_some();
                 Message.Blocks.push(super::HostedTools::Activity(
                     &Tool,

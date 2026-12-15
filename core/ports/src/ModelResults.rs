@@ -107,7 +107,12 @@ impl ModelOutcome {
             }
             Native::ValidateOutput(Context, Message)?;
         }
-        if !matches!(self.Result, ModelInferenceResult::Message(_))
+        // An interrupted Host stream resumes as the same single assistant message.
+        let RemoteResume = Context.Instance.Driver == "Armillary"
+            && Context.Session().is_some()
+            && matches!(self.Result, ModelInferenceResult::Operation(_));
+        if !RemoteResume
+            && !matches!(self.Result, ModelInferenceResult::Message(_))
             && Context
                 .Binding
                 .Recipe

@@ -250,6 +250,9 @@ macro_rules! SpeechDriver {
     ($Name:ty) => {
         #[async_trait::async_trait]
         impl CapabilityDriver for $Name {
+            fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+                ArmillaryServerPorts::CapabilityService::SpecializedInference
+            }
             fn Manifest(&self) -> DriverManifest {
                 DriverManifest {
                     PromptCacheSeconds: None,

@@ -1,0 +1,24 @@
+[Unit]
+Description=Armillary sandbox guest node
+After=systemd-udev-settle.service
+
+[Service]
+User=sandbox
+WorkingDirectory=/work
+Environment=HOME=/home/sandbox
+ExecStart=/usr/local/bin/arml device connect --sandbox --endpoint 127.0.0.1:8643 --trust-file /etc/armillary/host-trust.json
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+ReadWritePaths=/work /home/sandbox
+LimitCORE=0
+TasksMax=1024
+
+[Install]
+WantedBy=multi-user.target

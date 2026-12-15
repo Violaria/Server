@@ -80,6 +80,32 @@ impl Capabilities {
 
 #[async_trait]
 impl CapabilityDispatch for Capabilities {
+    fn RateCharge(
+        &self,
+        Resolved: &ResolvedCapability,
+        Input: &Value,
+    ) -> Result<ArmillaryServerPorts::RateCharge> {
+        let Driver = self.Driver(&Resolved.Instance.Driver)?;
+        let mut Charge = ArmillaryServerPorts::RateCharge::default();
+        if let Some(Bound) = Driver.CostBound(Resolved, Input)? {
+            Charge.Input = Bound.InputTokens;
+            Charge.Output = Bound.OutputTokens;
+        }
+        for Bound in Driver.QuotaBounds(Resolved, Input)? {
+            if Bound.Unit == "Token" && Bound.Currency.is_none() {
+                let Value = match Bound.Metric.as_str() {
+                    "Input" => &mut Charge.Input,
+                    "Output" => &mut Charge.Output,
+                    _ => continue,
+                };
+                *Value = (*Value).max(Bound.Quantity.parse::<u64>().map_err(|_| {
+                    Fault::New("Gateway.QuotaEstimate", "Expected an integer token bound")
+                })?);
+            }
+        }
+        Ok(Charge)
+    }
+
     fn NativeUsage(&self, Resolved: &ResolvedCapability, Usage: &Value) -> Result<GatewayUsage> {
         Ok(self.Driver(&Resolved.Instance.Driver)?.NativeUsage(Usage))
     }
@@ -171,7 +197,12 @@ impl CapabilityDispatch for Capabilities {
             _=Cancel.cancelled()=>return Err(Fault::Cancelled()),
             Value=tokio::time::timeout(Duration::from_secs(Resolved.Binding.TimeoutSeconds),Invoke)=>Value.map_err(|_|Fault::New("Capability.Timeout", "Capability execution exceeded its deadline"))??,
         };
-        if Output.Artifacts.len() > 8 {
+        let MaxArtifacts = if Resolved.Capability.Id == "Tensor.Infer" {
+            16
+        } else {
+            8
+        };
+        if Output.Artifacts.len() > MaxArtifacts {
             return Err(Fault::New("Capability.Output", "Too many media results"));
         }
         for Reference in &Output.Artifacts {

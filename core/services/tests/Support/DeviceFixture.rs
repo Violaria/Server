@@ -1,7 +1,6 @@
 //! A Host with Jobs and a scripted model, and devices the tests play: each
 //! joins with its capabilities, opens its call stream and answers the calls
 //! of remote commands and shells as a device would.
-#![allow(dead_code)]
 use ArmillaryProtocol::*;
 use ArmillaryServerCore::{Caller, Host, HostConfig};
 use axum::{Json, Router, http::header, response::IntoResponse, routing::post};
@@ -73,6 +72,7 @@ impl Fixture {
         let Config: HostConfig = serde_json::from_value(json!({
             "DataDir": Dir.path().join("data"),
             "Workspaces": {"work": Dir.path()},
+            "ToolDescriptions": {"Write": "Write a versioned file.", "Edit": "Edit a versioned file."},
             "ShellsPerSession": ShellsPerSession,
             "Jobs": {
                 "MaxConcurrent": 8,
@@ -81,6 +81,7 @@ impl Fixture {
                 "DeviceDescription": "Run a registered program on a device.",
                 "TransferDescription": "Copy files between devices.",
                 "ListDevicesDescription": "List the devices.",
+                "ListPhonesDescription": "List the phones.",
                 "Descriptions": {"StartJob": "Start a Job.", "GetJob": "Get a Job.", "CancelJob": "Cancel a Job."}
             }
         }))
@@ -104,7 +105,7 @@ impl Fixture {
     /// Publishes a Recipe whose Sessions start Jobs and list devices; `devices`
     /// is its device grants, absent for none.
     pub(crate) async fn Recipe(&self, Id: &str, Devices: Option<Value>) {
-        let mut Recipe = json!({"Id":Id,"Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["StartJob","GetJob","CancelJob","ListDevices"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":60}});
+        let mut Recipe = json!({"Id":Id,"Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["StartJob","GetJob","CancelJob","ListDevices","ListPhones"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":60}});
         if let Some(Devices) = Devices {
             Recipe["Devices"] = Devices;
         }

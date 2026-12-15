@@ -71,7 +71,14 @@ pub(crate) async fn Invoke(
     Validate(Call)?;
     let Decider = Store.CallDecider(&Context.RunId, &Call.Id).await?;
     let (By, Answers) = match Decider {
-        Some(Decider) => (Decider.SetBy, Decider.Answers.unwrap_or_default()),
+        Some(Decider) => (
+            Decider.SetBy,
+            match Decider.Answers {
+                Some(Explicit) => Explicit,
+                // No answers were supplied.
+                None => Default::default(),
+            },
+        ),
         None => {
             return Err(Fault::New(
                 "Permission.DialogueApproval",

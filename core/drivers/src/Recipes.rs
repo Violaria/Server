@@ -392,12 +392,10 @@ pub fn Resolve(
     let mut Advisory = BTreeSet::new();
     for (Source, Input) in Inputs {
         Wire("ModelRequestLayer", &Input)?;
-        let Aliases = Input
+        let Aliases = // A layer that uses no aliases contributes the empty alias set.
+Input
             .Aliases
-            .as_ref()
-            .map(|Value| json!(Value))
-            // A layer that uses no aliases contributes the empty alias set.
-            .unwrap_or_else(|| json!({}));
+            .as_ref().map_or_else(|| json!({}), |Value| json!(Value));
         if Aliases != json!({})
             && (Catalog.is_none()
                 || Input.CatalogRevision.as_deref()
@@ -408,15 +406,17 @@ pub fn Resolve(
                 "Alias interpretation requires the exact driver catalog revision",
             ));
         }
-        let Rules = Catalog
-            .map(|Catalog| json!(Catalog))
-            // A driver without a catalog interprets no aliases: its rule set is empty.
-            .unwrap_or_else(|| json!({"Parameters":{}}));
+        let Rules = // A driver without a catalog interprets no aliases: its rule set is empty.
+Catalog.map_or_else(|| json!({"Parameters":{}}), |Catalog| json!(Catalog));
         let Plan = Parameters::Plan(&Rules, &Aliases, &json!(Input.Parameters))?;
         Advisory.extend(Plan.AdvisoryParameters.iter().cloned());
         let mut Compiled = Assemble(Plan)?;
         // A layer that removes nothing lists no removals.
-        Compiled.Remove = Input.Remove.unwrap_or_default();
+        Compiled.Remove = match Input.Remove {
+            Some(Explicit) => Explicit,
+            // No removals were requested.
+            None => Default::default(),
+        };
         for Removed in &Compiled.Remove {
             Sources.retain(|Path: &String, _| {
                 Path != Removed && !Path.starts_with(&format!("{Removed}/"))
@@ -547,7 +547,11 @@ impl ResolvedRecipe {
         let Capacity = Budget
             .Maximum
             .min(Budget.Remaining)
-            .min(self.OutputLimit.unwrap_or(u64::MAX));
+            .min(match self.OutputLimit {
+                Some(Explicit) => Explicit,
+                // No upper bound was declared.
+                None => u64::MAX,
+            });
         if Capacity == 0 {
             return Err(Fault("BudgetConflict", "No output token budget remains"));
         }

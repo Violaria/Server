@@ -76,7 +76,7 @@ async fn SelectedResearchCollectionRequiresAuthProtocolCsrfAndRealEvidence() {
         .unwrap_err();
     assert_eq!(Direct.Code, "Research.EvidenceMissing");
     let mut Malformed = Input;
-    Malformed["rawHtml"] = json!("forged");
+    Malformed["RawHtml"] = json!("forged");
     assert_eq!(
         Fixture
             .Request(reqwest::Method::POST, "/Api/V3/Research/Collect")
@@ -93,7 +93,7 @@ async fn SelectedResearchCollectionRequiresAuthProtocolCsrfAndRealEvidence() {
             .Host
             .Meta()
             .Features
-            .contains(&"researchCollection".into())
+            .contains(&"ResearchCollection".into())
     );
     Fixture.Stop().await;
 }

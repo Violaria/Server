@@ -233,6 +233,51 @@ impl Store {
 }
 
 impl Store {
+    /// The start a running managed guest was approved with: the latest
+    /// successful power change of the current generation, when it is a start.
+    pub async fn ActiveSandboxStart(
+        &self,
+        Entry: &SandboxAssignment,
+    ) -> Result<Option<SandboxIntent>> {
+        let Receipt: Option<String> = sqlx::query_scalar(
+            "SELECT O.Receipt FROM SandboxOperations O JOIN Sandboxes S ON S.Id=O.SandboxId
+              WHERE O.SandboxId=? AND O.ExpectedGeneration=? AND S.Generation=O.ExpectedGeneration
+              AND S.State IN ('Starting','Ready') AND O.State='Succeeded'
+              AND O.Action IN ('Start','Stop','Reset','Destroy')
+              ORDER BY O.rowid DESC LIMIT 1",
+        )
+        .bind(&Entry.SandboxId)
+        .bind(Entry.Identity.Generation as i64)
+        .fetch_optional(&self.Pool)
+        .await
+        .map_err(Database)?;
+        let Some(Receipt) = Receipt else {
+            return Ok(None);
+        };
+        let Receipt: SandboxReceipt = Decode(&Receipt)?;
+        Ok((Receipt.Intent.Operation.Action == SandboxAction::Start
+            && Receipt.Intent.InstanceId == Entry.Identity.InstanceId)
+            .then_some(Receipt.Intent))
+    }
+
+    /// The public pairing a device's current key was enrolled with on this Host.
+    pub async fn DevicePairingOrigin(
+        &self,
+        Device: &str,
+        Key: &str,
+        HostId: &str,
+    ) -> Result<Option<String>> {
+        sqlx::query_scalar(
+            "SELECT PairingId FROM DevicePairingOrigins WHERE DeviceId=? AND KeyId=? AND HostId=?",
+        )
+        .bind(Device)
+        .bind(Key)
+        .bind(HostId)
+        .fetch_optional(&self.Pool)
+        .await
+        .map_err(Database)
+    }
+
     /// Observed, independently confirmed guests may have no ledger entry.
     /// Once managed, a stale generation or any outstanding change freezes use.
     pub async fn SandboxCanProbe(&self, Id: &str, Target: &SandboxIdentity) -> Result<bool> {

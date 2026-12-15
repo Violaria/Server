@@ -178,6 +178,16 @@ async fn Attach<P: AttachmentProvider>(
     );
     let Native = json!({"Uri":Uri,"Parameters":Input,"Source":{"ArtifactId":Source.Id,"Sha256":Source.Sha256}});
     let (Endpoint, Body) = super::Request(Driver, Binding, &Native)?;
+    if Source.Metadata["PhoneButton"] == true {
+        if P::Id != "vLLM-Vision" || !super::LocalPhoneEndpoint(&Binding.Instance.Endpoint) {
+            return Err(InvalidInput("Private media requires local vision"));
+        }
+        // Filter before returning to the gateway, including the usage object.
+        let Reply = super::Answer(Driver, Binding, Endpoint, Body)
+            .await
+            .map_err(|_| InvalidOutput("Local button recognition unavailable"))?;
+        return super::PhoneFrame::Classification(CompleteText(&Reply)?, &Reply["usage"]);
+    }
     super::Exchange(Driver, Binding, Endpoint, Body, &Native).await
 }
 
@@ -185,6 +195,9 @@ macro_rules! AttachmentChatDriver {
     ($Name:ty) => {
         #[async_trait::async_trait]
         impl CapabilityDriver for $Name {
+            fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+                ArmillaryServerPorts::CapabilityService::SpecializedInference
+            }
             fn Manifest(&self) -> DriverManifest { super::Manifest::<Self>() }
             fn ImplementationDigest(&self) -> String { super::ImplementationDigest::<Self>() }
             fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {

@@ -95,6 +95,7 @@ pub fn FixedAdmission(
             Id: Instance.Id.clone(),
         },
         Enabled: true,
+        Rate: None,
         QuotaGroup: None,
         Circuit: None,
         Probe: None,
@@ -197,6 +198,47 @@ pub fn AdmitModelRoute(
     }
     Ok(Pool)
 }
+/// The same static requirements apply during a model change and live admission.
+pub fn CheckModelRequirements(
+    Binding: &ModelBinding,
+    Requirements: &GatewayNativeRequirements,
+    Info: &ArmillaryServerPorts::Gateway::Dispatch::DriverInfo,
+) -> Result<()> {
+    if Requirements.EmbeddingFingerprint.is_some()
+        || Requirements.Capabilities.iter().any(|Capability| {
+            !Binding.Capabilities.contains(Capability)
+                || !Info.Manifest.Capabilities.contains(Capability)
+        })
+    {
+        return Err(Refused(GatewayRejection::Capability, "Model.Capability"));
+    }
+    if !Requirements.Profiles.is_empty()
+        && Binding
+            .Recipe
+            .as_ref()
+            .map(|Options| &Options.Profile)
+            .is_none_or(|Profile| !Requirements.Profiles.contains(Profile))
+    {
+        return Err(Refused(GatewayRejection::NativeProfile, "Model.Profile"));
+    }
+    if Requirements
+        .ContinuationFormats
+        .iter()
+        .any(|Format| !Info.NativeFormats.contains(Format))
+    {
+        return Err(Refused(
+            GatewayRejection::Continuation,
+            "Model.NativeFormat",
+        ));
+    }
+    if Requirements
+        .MinimumContextTokens
+        .is_some_and(|Tokens| Binding.ContextTokens < Tokens)
+    {
+        return Err(Refused(GatewayRejection::Context, "Model.ContextCapacity"));
+    }
+    Ok(())
+}
 impl PreparedModel {
     pub fn Admit(
         Backend: Arc<dyn ModelDispatch>,
@@ -214,38 +256,7 @@ impl PreparedModel {
         if Info.Digest != Target.DriverDigest {
             return Err(Refused(GatewayRejection::Unready, "Model.DriverChanged"));
         }
-        if Requirements.EmbeddingFingerprint.is_some()
-            || Requirements.Capabilities.iter().any(|Capability| {
-                !Target.Model.Binding.Capabilities.contains(Capability)
-                    || !Info.Manifest.Capabilities.contains(Capability)
-            })
-        {
-            return Err(Refused(GatewayRejection::Capability, "Model.Capability"));
-        }
-        if !Requirements.Profiles.is_empty()
-            && Identity
-                .Profile
-                .as_ref()
-                .is_none_or(|Profile| !Requirements.Profiles.contains(Profile))
-        {
-            return Err(Refused(GatewayRejection::NativeProfile, "Model.Profile"));
-        }
-        if Requirements
-            .ContinuationFormats
-            .iter()
-            .any(|Format| !Info.NativeFormats.contains(Format))
-        {
-            return Err(Refused(
-                GatewayRejection::Continuation,
-                "Model.NativeFormat",
-            ));
-        }
-        if Requirements
-            .MinimumContextTokens
-            .is_some_and(|Tokens| Target.Model.Binding.ContextTokens < Tokens)
-        {
-            return Err(Refused(GatewayRejection::Context, "Model.ContextCapacity"));
-        }
+        CheckModelRequirements(&Target.Model.Binding, Requirements, &Info)?;
         if matches!(Input.Owner, InferenceOwner::Call(_))
             && Identity.Profile.as_deref() == Some("Background")
         {
@@ -276,11 +287,13 @@ impl PreparedModel {
                     RemainingTokens: Input.Remaining,
                 };
                 (
-                    (Identity.Profile.as_deref() == Some("Background")).then(|| {
-                        ArmillaryServerPorts::Gateway::Operations::RemoteModelRequest::Capture(
-                            Request,
-                        )
-                    }),
+                    (Identity.Profile.as_deref() == Some("Background")
+                        || Identity.Driver == "Armillary")
+                        .then(|| {
+                            ArmillaryServerPorts::Gateway::Operations::RemoteModelRequest::Capture(
+                                Request,
+                            )
+                        }),
                     Request.Digest(),
                 )
             }
@@ -333,6 +346,9 @@ impl PreparedModel {
     pub fn EffectiveRequestDigest(&self) -> &str {
         &self.Check.Digest
     }
+    pub fn RequestedTier(&self) -> Option<String> {
+        self.Check.RequestedTier.clone()
+    }
     pub fn OutputTokens(&self) -> u64 {
         self.Check.OutputTokens
     }
@@ -367,16 +383,21 @@ impl PreparedModel {
                 || ["urlContext", "url_context", "deepseek_read_url"].contains(&Name)
             {
                 "WebFetch"
+            } else if Name == "code_execution" {
+                "CodeExecution"
+            } else if Name == "x_search" {
+                "XSearch"
             } else if Name == "code_interpreter" {
                 // OpenAI bills each container session the code interpreter opens.
                 "CodeContainers"
             } else {
                 continue;
             };
-            let Limit = Fields
-                .get("max_uses")
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(ProviderToolUses);
+            let Limit = match Fields.get("max_uses").and_then(serde_json::Value::as_u64) {
+                Some(Explicit) => Explicit,
+                // Use the tool budget when no call limit was requested.
+                None => ProviderToolUses,
+            };
             *Uses.entry(Metric.to_owned()).or_default() += Limit;
         }
         Uses
@@ -525,11 +546,9 @@ impl PreparedCapability {
             Backend,
             Resolved: Resolved.clone(),
             Context: Input.Context.cloned(),
-            Cancel: Input
-                .Context
-                .map(|Context| Context.Control.Cancel.clone())
-                // A call outside a Session has no Run control; it is cancelled by its own token.
-                .unwrap_or_else(|| Input.Cancel.clone()),
+            Cancel: // A call outside a Session has no Run control; it is cancelled by its own token.
+Input
+                .Context.map_or_else(|| Input.Cancel.clone(), |Context| Context.Control.Cancel.clone()),
             Input: Input.Value.clone(),
             Digest,
             InputDigest: ArmillaryServerPorts::StableJson::Digest(

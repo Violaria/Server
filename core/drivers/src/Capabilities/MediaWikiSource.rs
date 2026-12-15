@@ -58,10 +58,10 @@ fn Search(Resolved: &ResolvedCapability, Query: &str, Limit: u64) -> Result<Stri
 }
 /// A page's name as its readers see it.
 fn Title(Page: &Value) -> String {
-    let Shown = Page["pageprops"]["displaytitle"].as_str().unwrap_or("");
+    let Shown = crate::OptionalText(&Page["pageprops"]["displaytitle"]);
     let Shown = Plain(Shown);
     if Shown.is_empty() {
-        Page["title"].as_str().unwrap_or("").to_owned()
+        crate::OptionalText(&Page["title"]).to_owned()
     } else {
         Shown
     }
@@ -86,13 +86,19 @@ fn Found(Answer: &Value, Query: &str, Limit: u64) -> Vec<Value> {
     let Query = Query.to_lowercase();
     let mut Pages: Vec<Value> = Answer["query"]["pages"]
         .as_array()
-        .cloned()
-        .unwrap_or_default();
+        .map_or_else(Default::default, Clone::clone);
     Pages.sort_by_cached_key(|Page| {
-        let Named = [Title(Page), Page["title"].as_str().unwrap_or("").to_owned()]
+        let Named = [Title(Page), crate::OptionalText(&Page["title"]).to_owned()]
             .iter()
             .any(|Name| Name.chars().count() > 1 && Query.contains(&Name.to_lowercase()));
-        (!Named, Page["index"].as_u64().unwrap_or(u64::MAX))
+        (
+            !Named,
+            match Page["index"].as_u64() {
+                Some(Explicit) => Explicit,
+                // Unranked pages sort after ranked hits.
+                None => u64::MAX,
+            },
+        )
     });
     Pages.truncate(Limit as usize);
     Pages
@@ -119,7 +125,12 @@ fn Prose(Wikitext: &str) -> String {
             break;
         };
         let Target = &Link[..End];
-        Text.push_str(Target.rsplit('|').next().unwrap_or(Target));
+        Text.push_str(
+            Target
+                .rsplit('|')
+                .next()
+                .expect("split always yields at least one field"),
+        );
         Rest = &Link[End + 2..];
     }
     Text.push_str(Rest);
@@ -159,7 +170,7 @@ impl Provider for MediaWiki {
             .flat_map(|Namespaces| Namespaces.values())
             .filter_map(|Namespace| Some((Namespace["id"].as_u64()?, Namespace)))
             .filter(|(Id, _)| Id % 2 == 0)
-            .map(|(Id, Namespace)| (Id, Namespace["name"].as_str().unwrap_or("")))
+            .map(|(Id, Namespace)| (Id, crate::OptionalText(&Namespace["name"])))
             .collect();
         Listed.sort_unstable();
         Listed
@@ -303,6 +314,7 @@ fn Pages(Answer: &Value) -> bool {
 }
 ImplementCapabilityDriver!(
     MediaWiki,
+    KnowledgeSource,
     ArmillaryServerPorts::Gateway::Accounting::OpaqueUsage
 );
 

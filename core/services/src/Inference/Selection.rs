@@ -6,7 +6,7 @@ impl GovernedModel {
     pub(super) async fn Select(
         &self,
         Request: ModelRequest<'_>,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Slot: &str,
     ) -> Result<SessionContext> {
         let Context = Request.Context;

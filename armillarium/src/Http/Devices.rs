@@ -144,6 +144,10 @@ pub(crate) async fn RenewDeviceLease(
             .await?,
     ))
 }
+// The v3 device-scoped route cannot reach a mobile connection.
+pub(crate) async fn PhoneHandoff() -> std::result::Result<Response, ApiError> {
+    Err(Fault::New("Phone.NotFound", "Use the mobile directory").into())
+}
 pub(crate) async fn RevokeDevice(
     Extension(Caller): Extension<ArmillaryServerCore::Caller>,
     State(Service): State<Arc<Service>>,
@@ -191,6 +195,34 @@ pub(crate) async fn DeleteFolder(
         .DeleteFolder(&Caller, &Device, &FolderId)
         .await?;
     Ok(Json(json!({})))
+}
+pub(crate) async fn NameFolder(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Device, FolderId)): RoutePath<(String, String)>,
+    Body: Body,
+) -> Api<ArmillaryProtocol::Folder> {
+    let Request: ArmillaryProtocol::FolderName = Parse(Body, "FolderName")?;
+    Ok(Json(
+        Service
+            .Workspace
+            .NameFolder(&Caller, &Device, &FolderId, &Request)
+            .await?,
+    ))
+}
+pub(crate) async fn SetFolderMode(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Device, FolderId)): RoutePath<(String, String)>,
+    Body: Body,
+) -> Api<ArmillaryProtocol::Folder> {
+    let Request: ArmillaryProtocol::FolderModeChange = Parse(Body, "FolderModeChange")?;
+    Ok(Json(
+        Service
+            .Workspace
+            .SetFolderMode(&Caller, &Device, &FolderId, &Request)
+            .await?,
+    ))
 }
 pub(crate) async fn DeleteDevice(
     Extension(Caller): Extension<ArmillaryServerCore::Caller>,
@@ -458,4 +490,126 @@ pub(crate) async fn RedeemPairing(
         Service.AnnounceRevocation();
     }
     Ok(Json(Answer))
+}
+
+fn PrivatePhone<T: serde::Serialize>(View: T) -> Response {
+    let mut Response = Json(View).into_response();
+    Response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    Response
+}
+mod Watch;
+pub(crate) use Watch::ReadPhoneScreen;
+
+pub(crate) async fn ListPhoneResources(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+) -> std::result::Result<Response, ApiError> {
+    let mut Directory = Service.Workspace.PhoneDirectory(&Caller).await?;
+    for Resource in &mut Directory.Items {
+        Resource.CanWatch = Watch::Source(&Service, &Caller, Resource).map(|_| true);
+    }
+    Ok(PrivatePhone(Directory))
+}
+pub(crate) async fn GetPhoneResource(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
+) -> std::result::Result<Response, ApiError> {
+    let mut Resource = Service.Workspace.PhoneResource(&Caller, &Id).await?;
+    Resource.CanWatch = Watch::Source(&Service, &Caller, &Resource).map(|_| true);
+    Ok(PrivatePhone(Resource))
+}
+pub(crate) async fn ClaimPhone(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let R: ArmillaryProtocol::PhoneClaim = Parse(Body, "PhoneClaim")?;
+    Ok(PrivatePhone(
+        Service
+            .Workspace
+            .ChangePhone(&Caller, &R.RequestId, None, Some(&R.Token))
+            .await?,
+    ))
+}
+pub(crate) async fn RebindPhone(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let R: ArmillaryProtocol::PhoneRebind = Parse(Body, "PhoneRebind")?;
+    Ok(PrivatePhone(
+        Service
+            .Workspace
+            .ChangePhone(
+                &Caller,
+                &R.RequestId,
+                Some((&Id, R.BindingRevision)),
+                Some(&R.Token),
+            )
+            .await?,
+    ))
+}
+pub(crate) async fn RetirePhone(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let R: ArmillaryProtocol::PhoneRetire = Parse(Body, "PhoneRetire")?;
+    Ok(PrivatePhone(
+        Service
+            .Workspace
+            .ChangePhone(&Caller, &R.RequestId, Some((&Id, R.BindingRevision)), None)
+            .await?,
+    ))
+}
+pub(crate) async fn ControlPhone(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Id): RoutePath<String>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let R: ArmillaryProtocol::PhoneHandoffRequest = Parse(Body, "PhoneHandoffRequest")?;
+    let mut View = Service.Workspace.ControlPhone(&Caller, &Id, &R).await?;
+    // A node cannot choose a frame origin. Never move the operator's screen across bindings.
+    if View.State == "Human"
+        && let Some(Screen) = Service.Config.PhoneScreens.get(&Id)
+        && let Ok(Live) = Service.Workspace.PhoneResource(&Caller, &Id).await
+        && Live.Binding == "Active"
+        && Live.Control == "Human"
+        && Live.BindingRevision == Screen.BindingRevision
+    {
+        View.ScreenUrl = Some(Screen.Url.clone());
+    }
+    Ok(PrivatePhone(View))
+}
+
+pub(crate) async fn ScanPhones(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let Request: ArmillaryProtocol::PhoneScan = Parse(Body, "PhoneScan")?;
+    Ok(PrivatePhone(
+        Service
+            .Workspace
+            .ScanPhones(&Caller, &Request.Device)
+            .await?,
+    ))
+}
+
+pub(crate) async fn RegisterPhone(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let Request = Parse(Body, "PhoneSelection")?;
+    Ok(PrivatePhone(
+        Service.Workspace.RegisterPhone(&Caller, Request).await?,
+    ))
 }

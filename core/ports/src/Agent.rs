@@ -8,29 +8,24 @@ pub struct AgentState {
     pub ChargedTokens: u64,
 }
 #[async_trait]
-pub trait AgentJournal: Journal {
+pub trait AgentJournal: ContextJournal + ToolJournal {
     /// Reuse an accepted but unpublished result under the current journal fence.
     /// Unknown dispatched work must fail here instead of creating another sample.
-    async fn PendingModel(&self) -> Result<Option<SamplingReservation>> {
-        Ok(None)
-    }
+    async fn PendingModel(&self) -> Result<Option<SamplingReservation>>;
 
     async fn State(&self) -> Result<AgentState>;
     async fn ReserveModel(&self, Tokens: u64) -> Result<String>;
-    async fn ReserveSelectedModel(&self, Tokens: u64, _Selection: Option<&str>) -> Result<String> {
-        self.ReserveModel(Tokens).await
-    }
+    async fn ReserveSelectedModel(&self, Tokens: u64, Selection: Option<&str>) -> Result<String>;
     async fn CommitModel(&self, Reservation: &str, Output: &ModelOutput) -> Result<()>;
-    /// Whether the journal stores automatic compaction checkpoints for its transcript.
-    fn Compacts(&self) -> bool {
-        false
-    }
+    fn AutomaticCompaction(&self) -> Option<&dyn CompactionJournal>;
+    /// Workflow steps inherit their Job deadline.
+    async fn Deadline(&self) -> Result<Option<tokio::time::Instant>>;
 }
 impl Runtime {
     pub async fn RunNodeTool(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn ToolJournal,
         Call: &ToolCall,
     ) -> Result<ToolResult> {
         self.RunNodeToolAttempt(Context, Journal, Call)
@@ -41,7 +36,7 @@ impl Runtime {
     pub async fn RunNodeToolAttempt(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn ToolJournal,
         Call: &ToolCall,
     ) -> Result<(ToolResult, Option<Fault>)> {
         let Failures = self

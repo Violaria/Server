@@ -179,6 +179,9 @@ pub(super) async fn Publish(Tx: &mut SqliteConnection, Body: &Value, Expected: u
             .bind(&Id).bind(Family).execute(&mut *Tx).await.map_err(Database)?;
         if let Some(Prior) = Prior {
             let Prior: Value = Decode(&Prior)?;
+            if Prior.get("Phones").is_some() && Recipe.get("Phones").is_none() {
+                return Err(Invalid("Upgrade the editor or explicitly clear Phones"));
+            }
             Recipe["Revision"] = Prior["Revision"].clone();
             // A deleted member comes back as a new revision.
             if Owner.is_some() && Recipe == Prior && !Retired {

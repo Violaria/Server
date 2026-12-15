@@ -156,16 +156,16 @@ impl GeminiTranscribe {
             .ok_or_else(|| InvalidOutput("Gemini returned no transcript"))?;
         Ok((
             Transcript.to_owned(),
-            Value["language"]
-                .as_str()
-                .unwrap_or(Undetermined)
-                .to_owned(),
+            crate::TextOr(&Value["language"], Undetermined).to_owned(),
         ))
     }
 }
 
 #[async_trait::async_trait]
 impl CapabilityDriver for GeminiTranscribe {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::SpecializedInference
+    }
     fn Manifest(&self) -> DriverManifest {
         Manifest(Self::Id, "Gemini")
     }
@@ -183,7 +183,7 @@ impl CapabilityDriver for GeminiTranscribe {
     fn Validate(&self, Resolved: &ResolvedCapability) -> Result<()> {
         self.ValidateInstance(&Resolved.Instance)?;
         CheckVersion(Resolved, Transcribe, "1.0.0")?;
-        GeminiModel(Resolved.Binding.Model.as_deref().unwrap_or(""))?;
+        GeminiModel(Resolved.Binding.Model.as_ref().map_or("", String::as_str))?;
         Ok(())
     }
     fn Preflight(&self, Resolved: &ResolvedCapability, Input: &Value) -> Result<String> {
@@ -285,6 +285,9 @@ impl OpenAiTranscribe {
 
 #[async_trait::async_trait]
 impl CapabilityDriver for OpenAiTranscribe {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::SpecializedInference
+    }
     fn Manifest(&self) -> DriverManifest {
         Manifest(Self::Id, "OpenAI")
     }

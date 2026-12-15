@@ -1,5 +1,6 @@
 //! One Host's resource capacity, shared across transport and execution adapters.
 use crate::{Fault, Result};
+pub(crate) mod Rates;
 use std::{
     collections::BTreeMap,
     sync::{
@@ -14,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 /// A permit belongs to one Host scheduler and resource declaration. It cannot be
 /// copied or substituted by another Host with an identically named GPU group.
 pub struct ResourcePermit {
+    Rate: Option<Rates::Lease>,
     Group: String,
     Capacity: u64,
     Semaphore: Arc<Semaphore>,
@@ -23,6 +25,7 @@ pub struct ResourcePermit {
 type Groups = BTreeMap<String, (u64, Arc<Semaphore>)>;
 #[derive(Default)]
 pub struct ResourceScheduler {
+    Rates: Arc<Rates::Book>,
     Groups: Mutex<Groups>,
     pub(crate) Jobs:
         std::sync::Mutex<BTreeMap<String, std::sync::Weak<crate::JobResources::JobSlot>>>,
@@ -107,6 +110,7 @@ impl ResourceScheduler {
             }
         };
         Ok(ResourcePermit {
+            Rate: None,
             Group: Name.into(),
             Capacity,
             Semaphore,
@@ -154,6 +158,7 @@ impl ResourceScheduler {
             Permit = Semaphore.clone().acquire_owned() => Permit.map_err(|_| Fault::New("Driver.Closed", "Resource scheduler is closed"))?,
         };
         Ok(ResourcePermit {
+            Rate: None,
             Group: Name.into(),
             Capacity,
             Semaphore,

@@ -1,6 +1,6 @@
 use super::Candidates::{AssertSelected, Pending, Setup, SetupBudget};
 use super::*;
-use ArmillaryServerPorts::Journal;
+use ArmillaryServerPorts::{SamplingJournal, TranscriptJournal};
 
 fn Choice(Event: &Event) -> ModelCandidateDecision {
     ModelCandidateDecision {

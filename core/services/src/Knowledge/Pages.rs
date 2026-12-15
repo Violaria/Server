@@ -80,7 +80,10 @@ fn FileTitle(Title: &str) -> String {
 }
 /// The ID and the title of a copied page, by its path.
 pub(crate) fn Named(Path: &str) -> (&str, &str) {
-    let Name = Path.rsplit('/').next().unwrap_or(Path);
+    let Name = Path
+        .rsplit('/')
+        .next()
+        .expect("split always yields at least one field");
     let Stem = Name.strip_suffix(".md").unwrap_or(Name);
     Stem.split_once(' ').unwrap_or((Stem, ""))
 }
@@ -122,7 +125,11 @@ fn Top<'a>(
             let NotionParent::Block(Block) = Parent else {
                 break;
             };
-            Parent = Blocks.get(Block).unwrap_or(&NotionParent::Top);
+            Parent = match Blocks.get(Block) {
+                Some(Explicit) => Explicit,
+                // An unparented block belongs to the page root.
+                None => &NotionParent::Top,
+            };
         }
         match Parent {
             NotionParent::Entry(Next) if Entries.contains_key(Next.as_str()) => Top = Next,

@@ -1,5 +1,8 @@
 use ArmillaryProtocol::*;
-use ArmillaryServerPorts::{AgentJournal, Journal, ModelOutput, SamplingKind, TextMessage};
+use ArmillaryServerPorts::{
+    AgentJournal, ModelOutput, RunJournal, SamplingJournal, SamplingKind, TextMessage,
+    TranscriptJournal,
+};
 use ArmillaryStore::Store;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;

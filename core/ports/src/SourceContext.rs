@@ -96,11 +96,15 @@ pub fn Policy(Snapshot: &SessionSnapshot) -> Result<Option<&SourceMemoryContextP
 /// Evidence a ready recall withheld for the byte budget; an unavailable
 /// recall states no count because it selected nothing.
 pub fn Withheld(Recall: &SourceMemoryRecall) -> u64 {
-    Recall.Withheld.unwrap_or(0)
+    match Recall.Withheld {
+        Some(Explicit) => Explicit,
+        // An absent withheld count means nothing was withheld.
+        None => 0,
+    }
 }
 /// A source context that freezes no contributions carries the empty list.
 fn Contributed<T>(Contributions: &Option<Vec<T>>) -> &[T] {
-    Contributions.as_deref().unwrap_or_default()
+    Contributions.as_ref().map_or(&[][..], Vec::as_slice)
 }
 fn MemoryQueryInvalid(Error: impl std::fmt::Display) -> Fault {
     Fault::New("Memory.ContextInvalid", Error.to_string())
@@ -219,8 +223,7 @@ pub fn ValidateContext(
         .SourceMemory
         .as_ref()
         .and_then(|Policy| Policy.Knowledge.as_ref())
-        .map(|Knowledge| Knowledge.Bases.as_slice())
-        .unwrap_or_default();
+        .map_or_else(Default::default, |Knowledge| Knowledge.Bases.as_slice());
     if Context
         .Knowledge
         .iter()
@@ -550,7 +553,10 @@ pub fn ProjectWindow(
         .into_iter()
         .flat_map(|GroupIndex| {
             // The last group runs to the end of the source.
-            Source[Starts[GroupIndex]..Starts.get(GroupIndex + 1).copied().unwrap_or(Source.len())]
+            Source[Starts[GroupIndex]
+                ..Starts
+                    .get(GroupIndex + 1)
+                    .map_or(Source.len(), |Value| *Value)]
                 .iter()
                 .cloned()
         })
@@ -561,7 +567,7 @@ impl Runtime {
     pub async fn PrepareSourceMemory(
         &self,
         Context: &mut SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn ContextJournal,
         Deadline: tokio::time::Instant,
     ) -> Result<()> {
         let Messages = Journal.Messages().await?;
@@ -615,7 +621,7 @@ impl Runtime {
     pub async fn RequestMessages(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn ContextJournal,
         Source: &[Message],
         Remaining: u64,
         RequireFit: bool,

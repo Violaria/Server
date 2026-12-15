@@ -192,6 +192,41 @@ impl Journal {
             .fetch_one(&mut *self.0.lock().await).await.map_err(Database)
     }
 
+    /// The starts and stops of an instance whose outcome is unknown.
+    pub(super) async fn UnknownPower(&self, InstanceId: &str) -> Result<Vec<SandboxReceipt>> {
+        let mut Db = self.0.lock().await;
+        let Ids: Vec<String> = sqlx::query_scalar(
+            "SELECT Id FROM Receipts WHERE InstanceId=? AND Outcome='Unknown'
+            AND json_extract(CAST(Body AS TEXT),'$.Intent.Operation.Action') IN ('Start','Stop')",
+        )
+        .bind(InstanceId)
+        .fetch_all(&mut *Db)
+        .await
+        .map_err(Database)?;
+        let mut Found = Vec::new();
+        for Id in Ids {
+            Found.push(Self::Get(&mut Db, &Id).await?.ok_or_else(Invalid)?);
+        }
+        Ok(Found)
+    }
+
+    pub(super) async fn Find(&self, Id: &str) -> Result<Option<SandboxReceipt>> {
+        Self::Get(&mut *self.0.lock().await, Id).await
+    }
+
+    /// The latest power change of an instance that has not provably failed.
+    pub(super) async fn LatestPower(&self, InstanceId: &str) -> Result<Option<String>> {
+        sqlx::query_scalar(
+            "SELECT Id FROM Receipts WHERE InstanceId=? AND Outcome!='Failed'
+            AND json_extract(CAST(Body AS TEXT),'$.Intent.Operation.Action') IN ('Start','Stop','Reset','Destroy')
+            ORDER BY rowid DESC LIMIT 1",
+        )
+        .bind(InstanceId)
+        .fetch_optional(&mut *self.0.lock().await)
+        .await
+        .map_err(Database)
+    }
+
     pub(super) async fn Receipt(&self, Id: &str) -> Result<SandboxReceipt> {
         Self::Get(&mut *self.0.lock().await, Id)
             .await?

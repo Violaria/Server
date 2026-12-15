@@ -6,6 +6,14 @@ use tokio::{
     process::{Child, ChildStdin, ChildStdout},
 };
 
+/// Why a launch did not produce a running guest.
+pub(super) enum LaunchFault {
+    /// No emulator process is left: the start failed.
+    Gone,
+    /// The emulator may still run.
+    Uncertain,
+}
+
 pub(super) struct Machine {
     Process: Child,
     Control: ChildStdin,
@@ -83,7 +91,10 @@ impl Machine {
             for Name in DevicePorts::Names {
                 Command
                     .arg("-chardev")
-                    .arg(format!("socket,id={Name},path=/{Name},server=off"))
+                    .arg(format!(
+                        "socket,id={Name},path=/{Name},server=off{}",
+                        if Config.Relay { ",reconnect=1" } else { "" }
+                    ))
                     .arg("-device")
                     .arg(format!(
                         "virtserialport,chardev={Name},name=armillary.{Name}"
@@ -92,7 +103,25 @@ impl Machine {
         }
         Ok(Command)
     }
-    pub(super) async fn Launch(mut Command: Command, Template: &SandboxTemplate) -> Result<Self> {
+    /// Starts the guest. A failure after the process exists ends it and waits
+    /// for its exit, so only an emulator that cannot be reaped stays uncertain.
+    pub(super) async fn Launch(
+        Command: Command,
+        Template: &SandboxTemplate,
+    ) -> std::result::Result<Self, LaunchFault> {
+        let Some(mut Vm) = Self::Spawn(Command, Template) else {
+            return Err(LaunchFault::Gone);
+        };
+        if Vm.Begin().await.is_ok() {
+            return Ok(Vm);
+        }
+        let _ = Vm.Process.start_kill();
+        match tokio::time::timeout(Duration::from_secs(10), Vm.Process.wait()).await {
+            Ok(Ok(_)) => Err(LaunchFault::Gone),
+            _ => Err(LaunchFault::Uncertain),
+        }
+    }
+    fn Spawn(mut Command: Command, Template: &SandboxTemplate) -> Option<Self> {
         let mut Process = Command
             .args([
                 "-accel",
@@ -135,21 +164,25 @@ impl Machine {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|_| Unavailable())?;
-        let mut Vm = Self {
-            Control: Process.stdin.take().ok_or_else(Unavailable)?,
-            Replies: BufReader::new(Process.stdout.take().ok_or_else(Unavailable)?),
+            .ok()?;
+        // Taking the pipes cannot fail after a spawn with both piped; a
+        // dropped child is killed on drop.
+        Some(Self {
+            Control: Process.stdin.take()?,
+            Replies: BufReader::new(Process.stdout.take()?),
             Process,
-        };
-        if Vm.Read().await?.get("QMP").is_none() {
+        })
+    }
+    async fn Begin(&mut self) -> Result<()> {
+        if self.Read().await?.get("QMP").is_none() {
             return Err(Invalid());
         }
-        Vm.Execute("qmp_capabilities").await?;
-        Vm.Execute("cont").await?;
-        if Vm.Execute("query-status").await?["running"] != true {
+        self.Execute("qmp_capabilities").await?;
+        self.Execute("cont").await?;
+        if self.Execute("query-status").await?["running"] != true {
             return Err(Unavailable());
         }
-        Ok(Vm)
+        Ok(())
     }
     async fn Read(&mut self) -> Result<serde_json::Value> {
         let mut Bytes = Vec::new();

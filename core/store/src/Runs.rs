@@ -1,5 +1,6 @@
 //! Run admission, approval decisions, effect reconciliation and startup recovery.
 use super::*;
+use ArmillaryServerPorts::RunJournal as _;
 
 #[derive(Default)]
 pub struct RunAdmission<'a> {
@@ -356,6 +357,9 @@ async fn AcceptRunIn(
                     "Sandbox Run requires an authenticated caller",
                 ));
             }
+        }
+        if let Some(Sources) = &mut Snapshot.Settings {
+            ArmillaryServerPorts::Layers::RecordSession(Sources, Session, &Settings);
         }
         MemoryFederation::AttachContributions(
             Transaction,

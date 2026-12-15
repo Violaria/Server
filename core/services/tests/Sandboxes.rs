@@ -9,8 +9,10 @@ fn Operator(Id: &str, Allowed: Vec<Scope>) -> Caller {
         Id: Id.into(),
         KeyId: None,
         Access: PrincipalAccess {
+            Rate: None,
             Scopes: Allowed,
             Grants: ResourceGrants {
+                Phones: None,
                 Models: All.clone(),
                 Recipes: All.clone(),
                 Workspaces: All,
@@ -74,7 +76,12 @@ async fn ObservationDoesNotCrossIntoTheDeviceListOrRevealGuestPaths() {
     let Guest = Store.JoinDevice("Guest", &Join, None, 90).await.unwrap();
     let Physical = Store.JoinDevice("Observer", &Join, None, 90).await.unwrap();
     Store
-        .OpenFolder("folder-work", &Guest, "/private/work")
+        .OpenFolder(
+            "folder-work",
+            &Guest,
+            "/private/work",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     drop(Store);
@@ -215,7 +222,12 @@ async fn EnrollmentRequiresCurrentIndependentConfirmationsAndAnActiveGuestKey() 
         .await
         .unwrap();
     Store
-        .OpenFolder("folder-work", &DeviceId, "/work")
+        .OpenFolder(
+            "folder-work",
+            &DeviceId,
+            "/work",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     Store.Close().await;
@@ -442,6 +454,7 @@ impl Lab {
                 &Device,
                 &FolderOpen {
                     Path: "/work".into(),
+                    Mode: None,
                 },
             )
             .await
@@ -731,6 +744,7 @@ async fn SandboxPairingBindsTheBootWithoutPreissuingADeviceKey() {
             &Target.DeviceId,
             &FolderOpen {
                 Path: "/work".into(),
+                Mode: None,
             },
         )
         .await
@@ -974,10 +988,61 @@ async fn SandboxApprovalNeedsDecisionAuthorityAndCannotOutliveItsDeadline() {
     );
 }
 
-#[path = "../../../fixtures/ModelRoutes.rs"]
-mod ModelRoutes;
 #[path = "Sandboxes/Sessions.rs"]
 mod BoundSessions;
+#[path = "../../../fixtures/ModelRoutes.rs"]
+mod ModelRoutes;
 
 #[path = "Sandboxes/Lifecycle.rs"]
 mod Lifecycle;
+
+#[derive(Default)]
+struct WakeCount(AtomicUsize);
+
+#[async_trait::async_trait]
+impl ArmillaryServerPorts::Orchestration::BackgroundService for WakeCount {
+    async fn Wake(
+        &self,
+        _: tokio_util::sync::CancellationToken,
+    ) -> ArmillaryServerCore::Result<()> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn FailedRecoveryDropsPendingServicesAndTheSameHostCanReopen() {
+    use ArmillaryServerCore::{HostExtensions, SandboxRecovery};
+    let Lab = Lab::New().await;
+    let Binding = SandboxRecovery {
+        Assignment: Assignment(&Lab),
+        Control: Arc::new(LostReply::default()),
+    };
+    let PreviousId = Lab.Host.HostId.clone();
+    let Settings: HostConfig = serde_json::from_value(Config(Lab._Root.path(), json!([]))).unwrap();
+    Lab.Host.Stop().await;
+    drop(Lab.Host);
+
+    let Extensions = || HostExtensions::New(ArmillaryServerOrchestration::Executors());
+    let Wake = Arc::new(WakeCount::default());
+    let mut Duplicate = Extensions();
+    Duplicate.SandboxRecovery = vec![Binding.clone(), Binding.clone()];
+    Duplicate
+        .Background
+        .Register("Pending", Duration::from_secs(60), Wake.clone())
+        .unwrap();
+    let Error = Host::Open(Settings.clone(), Duplicate)
+        .await
+        .err()
+        .expect("duplicate assignment");
+    assert_eq!(Error.Code, "Sandbox.NotFound");
+    assert_eq!(Error.Params["StartupPhase"], "SandboxRecovery");
+    assert_eq!(Arc::strong_count(&Wake), 1);
+    assert_eq!(Wake.0.load(Ordering::SeqCst), 0);
+
+    let mut Corrected = Extensions();
+    Corrected.SandboxRecovery = vec![Binding];
+    let Host = Host::Open(Settings, Corrected).await.unwrap();
+    assert_eq!(Host.HostId, PreviousId);
+    Host.Stop().await;
+}

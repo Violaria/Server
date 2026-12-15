@@ -122,9 +122,7 @@ pub(crate) fn Lacks(
         Reasons.push("Program");
     }
     let Capabilities = Device.Capabilities.as_ref();
-    let Gpus = Capabilities
-        .map(|Capabilities| &Capabilities.Gpus[..])
-        .unwrap_or(&[]);
+    let Gpus = Capabilities.map_or(&[][..], |Capabilities| &Capabilities.Gpus[..]);
     if let Some(Needs) = Needs {
         if Needs.Gpu == Some(true) && Gpus.is_empty() {
             Reasons.push("Gpu");
@@ -325,6 +323,9 @@ impl JobExecutor for RemoteCommand {
             Command.Folder = Some(Folder.Path.clone());
         }
         let Device = self.Choose(Context, &Command).await?;
+        if let Some(Path) = &Command.Folder {
+            crate::Workspace::Folders::Writable(&Device, Path)?;
+        }
         let Request = DeviceCall {
             Id: ArmillaryServerPorts::Id(),
             Kind: DeviceCallKind::Prepare,
@@ -426,7 +427,7 @@ impl JobExecutor for RemoteCommand {
                 )
                 .await?,
         )?;
-        let Running = Reply.Running.unwrap_or(false);
+        let Running = Reply.Running == Some(true);
         Ok(JobObservation {
             Text: format!(
                 "#{} {}: {}",

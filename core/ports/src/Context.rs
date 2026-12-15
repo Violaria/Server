@@ -81,9 +81,11 @@ fn JsonBytes(Value: &serde_json::Value) -> Result<u64> {
 /// per-sequence reservation when the request samples several sequences, else
 /// the whole output allowance.
 pub fn ContextOutputTokens(Measurement: &ContextMeasurement) -> u64 {
-    Measurement
-        .SequenceOutputTokens
-        .unwrap_or(Measurement.ReservedOutputTokens)
+    match Measurement.SequenceOutputTokens {
+        Some(Explicit) => Explicit,
+        // Without a separate sequence budget, reserve the output budget.
+        None => Measurement.ReservedOutputTokens,
+    }
 }
 
 pub fn Measurement(

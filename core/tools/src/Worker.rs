@@ -327,7 +327,12 @@ impl Running {
         // would end a worker that keeps logging with a broken-pipe failure.
         let Log = tokio::spawn(async move {
             // The copy ends with the pipe; its result carries nothing the invocation uses.
-            let _ = tokio::io::copy(&mut { Stderr }, &mut tokio::io::sink()).await;
+            if tokio::io::copy(&mut { Stderr }, &mut tokio::io::sink())
+                .await
+                .is_err()
+            {
+                eprintln!("Worker cleanup failed");
+            }
         });
         Ok(Self { Child, Group, Log })
     }
@@ -336,7 +341,16 @@ impl Running {
         // The child may have exited already; the kill then has nothing to do.
         let _ = self.Child.start_kill();
         // A child that outlives the grace period is left to the group kill above.
-        let _ = tokio::time::timeout(Duration::from_secs(2), self.Child.wait()).await;
+        if tokio::time::timeout(Duration::from_secs(2), self.Child.wait())
+            .await
+            .is_err()
+        {
+            eprintln!(
+                "Timed operation exceeded its settlement period at {}:{}",
+                file!(),
+                line!()
+            );
+        }
         self.Group.Disarm();
         self.Log.abort();
     }
@@ -533,12 +547,10 @@ async fn BoundedLine(Reader: &mut BufReader<tokio::process::ChildStdout>) -> Res
                 "Worker exited before a complete response",
             ));
         }
-        let End = Buffer
+        let End = // Without a newline the whole buffer belongs to the current line.
+Buffer
             .iter()
-            .position(|Buffer| *Buffer == b'\n')
-            .map(|Index| Index + 1)
-            // Without a newline the whole buffer belongs to the current line.
-            .unwrap_or(Buffer.len());
+            .position(|Buffer| *Buffer == b'\n').map_or(Buffer.len(), |Index| Index + 1);
         if Line.len() + End > MaxLine {
             return Err(Fault::New(
                 "Worker.Limit",

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(super) struct Responses {
+    pub(super) Dialect: super::ResponsesDialect::ResponsesDialect,
     Tools: BTreeSet<String>,
     Terminal: Option<Value>,
     Response: Option<String>,
@@ -124,6 +125,8 @@ fn Projection(Response: &Value, Tools: &BTreeSet<String>) -> Result<Message> {
                 "web_search_call"
                 | "file_search_call"
                 | "code_interpreter_call"
+                | "code_execution_call"
+                | "x_search_call"
                 | "image_generation_call",
             ) => {
                 super::ResponsesTools::ValidateItem(Item, Tools)?;
@@ -199,7 +202,7 @@ fn Projection(Response: &Value, Tools: &BTreeSet<String>) -> Result<Message> {
             Seen.insert(Url.to_owned()).then(|| {
                 (
                     Url.to_owned(),
-                    Note["title"].as_str().unwrap_or_default().to_owned(),
+                    crate::OptionalText(&Note["title"]).to_owned(),
                 )
             })
         });
@@ -237,8 +240,7 @@ impl Responses {
             return Err(Invalid("Duplicate Responses terminal event"));
         }
         // Usage remains observable even when a failed/incomplete operation cannot be executed.
-        Sink.Usage(&crate::Usage::ResponsesWithTools(&Value))
-            .await?;
+        Sink.Usage(&self.Dialect.Usage(&Value)).await?;
         if let Some(Id) = &self.Id
             && Value["id"].as_str() != Some(Id)
         {

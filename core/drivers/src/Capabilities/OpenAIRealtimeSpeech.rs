@@ -63,7 +63,11 @@ impl OpenAiSpeech {
 
     /// The session the text is read in: audio only, the voice and style in the instructions.
     pub fn Session(Speech: &Speech) -> Result<Value> {
-        let Voice = Speech.Voice.unwrap_or(DefaultVoice);
+        let Voice = match Speech.Voice {
+            Some(Explicit) => Explicit,
+            // An explicit driver setting overrides the provider preset.
+            None => DefaultVoice,
+        };
         if !Voices.contains(&Voice) {
             return Err(InvalidInput("Unknown OpenAI voice").Param("Voice", Voice.to_owned()));
         }
@@ -176,7 +180,7 @@ impl OpenAiSpeech {
                 }
                 Some("response.done") => break Event,
                 Some("error") => {
-                    let Message = Event["error"]["message"].as_str().unwrap_or("");
+                    let Message = crate::OptionalText(&Event["error"]["message"]);
                     return Err(Fault::New(
                         "Capability.Http",
                         "Speech provider rejected the request",
@@ -186,13 +190,15 @@ impl OpenAiSpeech {
                 _ => {}
             }
         };
-        let _ = Socket.close(None).await;
+        if Socket.close(None).await.is_err() {
+            eprintln!("Realtime speech close failed");
+        }
         let Response = &Done["response"];
         if Response["status"] != "completed" {
             return Err(
                 Fault::New("Capability.Output", "The speech response did not complete").Param(
                     "Status",
-                    Response["status"].as_str().unwrap_or("").to_owned(),
+                    crate::OptionalText(&Response["status"]).to_owned(),
                 ),
             );
         }
@@ -215,8 +221,7 @@ impl OpenAiSpeech {
             Binding,
             CallId,
             &Wave,
-            Media.ContentType,
-            Media.Properties,
+            Media,
         )
         .await?;
         Ok(CapabilityOutput {
@@ -230,6 +235,9 @@ impl OpenAiSpeech {
 
 #[async_trait::async_trait]
 impl CapabilityDriver for OpenAiSpeech {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::SpecializedInference
+    }
     fn Manifest(&self) -> DriverManifest {
         DriverManifest {
             PromptCacheSeconds: None,

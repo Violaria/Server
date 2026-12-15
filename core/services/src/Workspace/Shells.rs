@@ -106,16 +106,16 @@ async fn Shown(
 }
 
 /// Output as text without the control characters of the terminal.
-fn Text(Data: &str) -> String {
-    let Bytes = STANDARD.decode(Data).unwrap_or_default();
-    let Stripped = strip(&Bytes);
-    String::from_utf8_lossy(&Stripped)
+fn Text(Data: &str) -> Result<String> {
+    let Bytes = STANDARD.decode(Data).map_err(|_| Unexpected())?;
+    let Stripped = Strip(&Bytes);
+    Ok(String::from_utf8_lossy(&Stripped)
         .chars()
         .filter(|Character| !Character.is_control() || matches!(Character, '\n' | '\t'))
-        .collect()
+        .collect())
 }
 /// Removes escape sequences: CSI, OSC and two-byte escapes.
-fn strip(Bytes: &[u8]) -> Vec<u8> {
+fn Strip(Bytes: &[u8]) -> Vec<u8> {
     let mut Out = Vec::with_capacity(Bytes.len());
     let mut Index = 0;
     while Index < Bytes.len() {
@@ -346,7 +346,7 @@ impl JobExecutor for ShellJobs {
                 &Read(After, 0),
             )
             .await?;
-        let mut Shown = Text(&View.Data);
+        let mut Shown = Text(&View.Data)?;
         let Omitted = Shown.len() > ArmillaryProtocol::LimitJobObservationTextBytes as usize;
         if Omitted {
             Shown = Shown.split_off(Shown.ceil_char_boundary(
@@ -501,8 +501,8 @@ impl JobExecutor for ShellJobs {
                 }
             }
         };
-        let Next: u64 = View.NextCursor.parse().unwrap_or(0);
-        let First: u64 = View.FirstCursor.parse().unwrap_or(0);
+        let Next: u64 = View.NextCursor.parse().map_err(|_| Unexpected())?;
+        let First: u64 = View.FirstCursor.parse().map_err(|_| Unexpected())?;
         let From = Next.saturating_sub(Tail).max(First);
         let Last = self
             .Shown(
@@ -518,7 +518,7 @@ impl JobExecutor for ShellJobs {
             Content: json!({
                 "State": Last.State,
                 "ExitCode": Last.ExitCode,
-                "Text": Text(&Last.Data),
+                "Text": Text(&Last.Data)?,
                 "Truncated": Last.Gap || From > First,
             }),
             IsError: Last.State != PtyState::Exited || Last.ExitCode != Some(0),

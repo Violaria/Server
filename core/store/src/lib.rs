@@ -1,6 +1,8 @@
 use ArmillaryProtocol::*;
 use ArmillaryServerPorts::{
-    Digest, EventSink, Fault, Id, Journal, ParkedToolTurn, Result, TextMessage, ToolAttributeRules,
+    ApprovalJournal, CheckpointJournal, CompactionJournal, ContextJournal, Digest, EventSink,
+    Fault, Id, InferenceJournal, ParkedToolTurn, Result, SamplingJournal, SummaryProgramJournal,
+    TextMessage, ToolAttributeRules, ToolJournal, TranscriptJournal,
 };
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
@@ -48,6 +50,7 @@ mod Configs;
 mod ConfigurationRemoval;
 mod DevicePairings;
 mod Devices;
+pub mod Phones;
 mod SandboxOperations;
 mod SandboxSessions;
 pub use SandboxSessions::SandboxBinding;
@@ -104,6 +107,7 @@ mod Compaction;
 mod Credentials;
 mod Crons;
 mod Gateway;
+pub use Gateway::ModelChangePlan;
 mod Research;
 mod ResearchCollection;
 mod ResearchLedger;
@@ -308,6 +312,22 @@ const Migrations: &[(i64, SchemaStep)] = &[
         57,
         SchemaStep::Script(include_str!("../schema/57-SandboxSessions.sql")),
     ),
+    (
+        58,
+        SchemaStep::Script(include_str!("../schema/58-FolderNames.sql")),
+    ),
+    (
+        59,
+        SchemaStep::Script(include_str!("../schema/59-FolderMounts.sql")),
+    ),
+    (
+        60,
+        SchemaStep::Script(include_str!("../schema/60-Billing.sql")),
+    ),
+    (
+        61,
+        SchemaStep::Script(include_str!("../schema/61-Phones.sql")),
+    ),
 ];
 /// The oldest schema a backup may hold.
 pub(crate) const OldestSchema: u64 = Baseline as u64;
@@ -464,6 +484,9 @@ async fn Migrate(Pool: &SqlitePool) -> Result<()> {
                     .map_err(Fail)?;
             }
         }
+        if Step == 61 {
+            Phones::Import(&mut Transaction).await?;
+        }
         sqlx::raw_sql(&format!("PRAGMA user_version={Step}"))
             .execute(&mut *Transaction)
             .await
@@ -479,6 +502,12 @@ async fn Migrate(Pool: &SqlitePool) -> Result<()> {
     .fetch_one(Pool)
     .await
     .map_err(Database)?;
+    let Directory: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('Phones','PhoneBindings','PhoneChanges')",
+    ).fetch_one(Pool).await.map_err(Database)?;
+    if Directory != 3 {
+        return Err(Incompatible("The phone directory is incomplete", Observed));
+    }
     if Tables != 9 {
         return Err(Incompatible("The sandbox ledger is incomplete", Observed));
     }
@@ -499,6 +528,7 @@ pub struct Store {
     Pool: SqlitePool,
     Write: Arc<Notify::WriteLock>,
     /// The devices connected to this Host.
+    MobileLinks: Arc<std::sync::RwLock<BTreeMap<String, Phones::Link>>>,
     Connected: Arc<std::sync::RwLock<std::collections::BTreeSet<String>>>,
     pub DataDir: PathBuf,
 }
@@ -576,6 +606,7 @@ impl Store {
         let Store = Self {
             Pool,
             Write,
+            MobileLinks: Arc::default(),
             Connected: Arc::default(),
             DataDir: DataDir.into(),
         };

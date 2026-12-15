@@ -31,7 +31,8 @@ pub(super) async fn Bind(Store: &Store, Id: &str, Request: &RemoteModelRequest) 
         .map_err(Database)?;
     let Attempt = AttemptTransaction(&mut Transaction, Id).await?;
     let Call = CallTransaction(&mut Transaction, &Attempt.CallId).await?;
-    if Attempt.Decision.Target.Profile.as_deref() != Some("Background")
+    if (Attempt.Decision.Target.Profile.as_deref() != Some("Background")
+        && Attempt.Decision.Target.Driver != "Armillary")
         || Request.InputDigest() != Call.Spec.Intent.RequestDigest
         || Call.WorkspaceId.as_deref() != Some(Request.WorkspaceId.as_str())
         || Call.Spec.SelectionId.as_deref()

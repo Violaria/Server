@@ -491,7 +491,7 @@ async fn SessionWithoutAgentPolicyKeepsItsSnapshotAndCannotStartAgents() {
 
 #[tokio::test]
 async fn MainRunOriginReservesADurableBudgetBeforeCreatingAgent() {
-    use ArmillaryServerPorts::Journal;
+    use ArmillaryServerPorts::{RunJournal, SamplingJournal};
     let (_Dir, Store) = Seeded().await;
     let (Run, _) = Store
         .AcceptRun(
@@ -606,7 +606,7 @@ async fn AnAgentForkCanOnlyExpandExplicitlyDelegatedSkills() {
         ArmillaryServerPorts::Skills::Expand("root-only", &Skill("root-only"), "", "Skills")
             .unwrap(),
     );
-    ArmillaryServerPorts::Journal::AppendMessage(
+    ArmillaryServerPorts::TranscriptJournal::AppendMessage(
         Store.Journal("Skills", &Run.Id).as_ref(),
         &Historical,
     )

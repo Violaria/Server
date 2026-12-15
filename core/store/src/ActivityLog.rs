@@ -207,7 +207,9 @@ impl ActivityScope<'_> {
         let KnownRemote: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM GatewayRemoteOperations o JOIN GatewayOperationContexts c ON c.AttemptId=o.AttemptId JOIN GatewayOperationRequests q ON q.AttemptId=o.AttemptId WHERE o.AttemptId=? AND json_extract(o.Body,'$.CancelReason') IS NULL)")
             .bind(&Attempt.AttemptId).fetch_one(&mut **Transaction).await.map_err(Database)?;
         if !Accepted
-            && !(KnownRemote && Attempt.Decision.Target.Profile.as_deref() == Some("Background"))
+            && !(KnownRemote
+                && (Attempt.Decision.Target.Profile.as_deref() == Some("Background")
+                    || Attempt.Decision.Target.Driver == "Armillary"))
         {
             if Attempt.DispatchEvidence != GatewayDispatchEvidence::NotSent {
                 return Err(Fault::New(

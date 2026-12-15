@@ -251,10 +251,7 @@ impl Transport {
                 {
                     return Ok(crate::Http::NotFound().await);
                 }
-                let mut Response = Routes
-                    .oneshot(Request.map(Body::new))
-                    .await
-                    .unwrap_or_else(|Never| match Never {});
+                let Ok(mut Response) = Routes.oneshot(Request.map(Body::new)).await;
                 Response.headers_mut().insert(
                     header::CACHE_CONTROL,
                     header::HeaderValue::from_static("no-store"),
@@ -318,9 +315,7 @@ impl Endpoint {
             &Identity,
         )?;
         Ok(Self {
-            Outer: Config
-                .AllowWebSocket
-                .unwrap_or(false)
+            Outer: (Config.AllowWebSocket == Some(true))
                 .then(|| Carrier::OuterConfig(Transport.Tls.config()))
                 .transpose()?,
             Transport: Arc::new(Transport),

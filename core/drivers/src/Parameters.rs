@@ -191,16 +191,14 @@ pub fn Plan(ApiCatalog: &Value, Aliases: &Value, Native: &Value) -> Result<Param
             Result.AdapterParameters.insert(Name.clone(), Value.clone());
             continue;
         }
-        let Key = Value
-            .as_str()
-            .map(str::to_owned)
-            // A non-string alias value selects its map entry by its JSON spelling.
-            .unwrap_or_else(|| Value.to_string());
-        let Wire = Rule
-            .get("map")
-            .and_then(|Map| Map.get(&Key))
+        let Key = // A non-string alias value selects its map entry by its JSON spelling.
+Value
+            .as_str().map_or_else(|| Value.to_string(), str::to_owned);
+        let Wire = match Rule.get("map").and_then(|Map| Map.get(&Key)) {
+            Some(Explicit) => Explicit,
             // A value without a catalog mapping is sent as written.
-            .unwrap_or(Value);
+            None => Value,
+        };
         let Keys = Location(Name, Rule)?;
         Put(&mut Result.Fields, &Keys, Wire.clone())?;
         let Beta = Rule.get("beta").and_then(|Beta| {

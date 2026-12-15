@@ -85,7 +85,7 @@ impl ConfigurationService {
         let _Gate = self.CompactionGate.lock().await;
         let mut All = Read(&self.DataDir).await?;
         let Key = CallerKey(Caller);
-        let Current = All.get(&Key).cloned().unwrap_or_else(Initial);
+        let Current = All.get(&Key).map_or_else(Initial, Clone::clone);
         if Current.Version != Update.ExpectedVersion {
             return Err(Fault::New(
                 "Compaction.Conflict",

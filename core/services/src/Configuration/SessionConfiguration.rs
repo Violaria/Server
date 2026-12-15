@@ -21,6 +21,13 @@ impl ConfigurationService {
         Binding: &ModelBinding,
     ) -> BTreeMap<String, ModelControlContract> {
         let Driver = Instance.Driver.as_str();
+        if Driver == "Armillary"
+            && let Ok(Contract) = serde_json::from_value::<ArmillaryProtocol::ModelContract>(
+                Binding.Parameters["Contract"].clone(),
+            )
+        {
+            return Contract.Controls;
+        }
         let Catalog = self
             .Driver
             .Manifests()
@@ -147,7 +154,7 @@ pub(crate) fn SessionControls(
     // settings carries every Session value.
     match Settings {
         Some(Settings) => Settings.Controls.clone(),
-        None => Created.cloned().unwrap_or_default(),
+        None => Created.map_or_else(Default::default, Clone::clone),
     }
 }
 
@@ -175,9 +182,15 @@ pub(crate) fn ApplyInstructions(
     else {
         return;
     };
-    let Some(Prompt) = Snapshot.Prompts.get_mut("System") else {
-        return;
-    };
+    let Prompt = Snapshot.Prompts.entry("System".into()).or_insert_with(|| {
+        ArmillaryServerPorts::Layers::Instruction(
+            "Session",
+            "Session",
+            Settings.Revision,
+            String::new(),
+        )
+        .Prompt
+    });
     Prompt.Content = match Settings.InstructionsMode.as_str() {
         "Replace" => Instructions.to_owned(),
         _ if Prompt.Content.trim().is_empty() => {

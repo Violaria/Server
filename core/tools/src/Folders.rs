@@ -19,6 +19,9 @@ const TimeoutSeconds: u64 = 120;
 pub trait Devices: Send + Sync {
     /// Refuses a call that its device cannot take now.
     fn Reach(&self, Folder: &Folder) -> Result<()>;
+    /// Refuses a change in a folder that is mounted read-only now, on the
+    /// device or on the Host.
+    async fn Writable(&self, Folder: &Folder) -> Result<()>;
     /// The preview of a change, as the device sees its files now.
     async fn Prepare(
         &self,
@@ -34,6 +37,19 @@ pub trait Devices: Send + Sync {
         Call: &ToolCall,
         Preview: Option<&ToolPreview>,
     ) -> Result<ToolResult>;
+}
+
+/// The refusal of a change in a folder mounted read-only.
+pub fn ReadOnly(Folder: &Folder) -> Fault {
+    Fault::New(
+        "Workspace.ReadOnly",
+        format!("{} is mounted read-only", Folder.Path),
+    )
+}
+
+/// Whether Sessions may only read in a folder.
+fn ReadsOnly(Folder: &Folder) -> bool {
+    Folder.Mode == Some(ArmillaryProtocol::FolderMode::ReadOnly)
 }
 
 /// The refusal of something that only a directory of the Host has.
@@ -133,7 +149,11 @@ impl Exec {
     }
     pub(crate) fn Prepare(&self, Folder: &Folder, Call: &ToolCall) -> Result<ToolPreview> {
         let Command = self.Decode(Call)?;
-        let Cwd = Command.Cwd.unwrap_or_else(|| ".".into());
+        let Cwd = match Command.Cwd {
+            Some(Explicit) => Explicit,
+            // Relative commands start in the selected workspace.
+            None => ".".into(),
+        };
         let (Program, Before) = Shell(&Folder.Platform);
         let mut Arguments: Vec<String> = Before.iter().map(|&Word| Word.into()).collect();
         Arguments.push(Command.Command);
@@ -149,7 +169,11 @@ impl Exec {
             Isolation: "None".into(),
             Network: "Host".into(),
             Environment: BTreeMap::new(),
-            TimeoutSeconds: Command.TimeoutSeconds.unwrap_or(TimeoutSeconds),
+            TimeoutSeconds: match Command.TimeoutSeconds {
+                Some(Explicit) => Explicit,
+                // A per-command timeout overrides the workspace policy.
+                None => TimeoutSeconds,
+            },
             OutputLimitBytes: crate::Limits::ExecOutputBytes,
         }))
     }
@@ -257,7 +281,7 @@ impl crate::Tools {
     /// Lets Sessions work in folders of devices.
     pub fn UseDevices(&self, Devices: Arc<dyn Devices>) {
         // The Host sets it once, before it runs any Session.
-        let _ = self.Devices.set(Devices);
+        self.Devices.get_or_init(|| Devices);
     }
     pub(crate) fn Device(&self) -> Result<&Arc<dyn Devices>> {
         self.Devices.get().ok_or_else(Unsupported)
@@ -268,9 +292,18 @@ impl crate::Tools {
             crate::Inventory::Specification(),
             crate::Inventory::SearchSpecification(),
         ];
-        Specs.extend(self.FileTools.Describe());
+        // A read-only mount offers no tool that changes its files or runs a command.
+        let Reads = ReadsOnly(Folder);
+        Specs.extend(
+            self.FileTools
+                .Describe()
+                .into_iter()
+                .filter(|Spec| !Reads || Spec.SideEffect == SideEffect::None),
+        );
         Specs.extend(self.SearchTools.Describe());
-        Specs.push(self.FolderExec.Describe(&Folder.Platform));
+        if !Reads {
+            Specs.push(self.FolderExec.Describe(&Folder.Platform));
+        }
         Specs.extend(self.Desk.Describe());
         Specs
     }
@@ -293,6 +326,9 @@ impl crate::Tools {
         Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
         let Spec = self.ValidateFolder(Folder, Call)?;
+        if self.Changes(Call, &Spec) {
+            self.Device()?.Writable(Folder).await?;
+        }
         if Call.Name == "Exec" {
             // Nobody is asked to approve what cannot run.
             self.Device()?.Reach(Folder)?;
@@ -326,9 +362,17 @@ impl crate::Tools {
                 "A change requires its approved preview",
             ));
         }
+        if self.Changes(Call, &Spec) {
+            self.Device()?.Writable(Folder).await?;
+        }
         if Context.Control.Cancel.is_cancelled() {
             return Ok(FileFailure(Call, Fault::Cancelled()));
         }
         self.Device()?.Invoke(Context, Folder, Call, Preview).await
+    }
+    /// Whether a call changes the files of its folder or runs a command there.
+    fn Changes(&self, Call: &ToolCall, Spec: &ToolSpec) -> bool {
+        Call.Name == "Exec"
+            || (self.FileTools.Contains(&Call.Name) && Spec.SideEffect != SideEffect::None)
     }
 }

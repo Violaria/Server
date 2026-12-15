@@ -34,6 +34,7 @@ fn Configured(Root: &Path) -> Config {
         Templates,
         Disks,
         DeviceSockets: None,
+        Relay: false,
         Launcher: "/usr/bin/true".into(),
         Emulator: "/usr/bin/true".into(),
         ImageTool: "/usr/bin/true".into(),
@@ -193,13 +194,14 @@ done
         ));
     }
     drop(Driver);
-    // Missing KVM or a failed launcher must never silently use emulation.
+    // Missing KVM or a failed launcher must never silently use emulation:
+    // a launcher that exits and is reaped is a failed start.
     let Driver = Kvm::Open(Configured(Root), std::slice::from_ref(&Target)).unwrap();
     assert!(matches!(
         Driver
             .Apply(&Target, &Intent(SandboxAction::Start), End)
             .await,
-        Outcome::Unknown
+        Outcome::Failed
     ));
     assert_eq!(fs::read_dir(Root.join("layers")).unwrap().count(), 1);
 }
@@ -212,9 +214,15 @@ async fn DeviceSocketsArePrivateAndBoundToOneApprovedBoot() {
     let Sockets = Root.path().join("s");
     fs::create_dir(&Sockets).unwrap();
     fs::set_permissions(&Sockets, fs::Permissions::from_mode(0o755)).unwrap();
+    let Launched = Root.path().join("launched");
     let Mutate = || {
         let mut Config = Configured(Root.path());
         Config.DeviceSockets = Some(Sockets.clone());
+        Config.Launcher = Tool(
+            Root.path(),
+            "launch",
+            &format!("touch '{}'", Launched.display()),
+        );
         Config
     };
     assert!(Kvm::Open(Mutate(), &[Entry()]).is_err());
@@ -253,14 +261,16 @@ async fn DeviceSocketsArePrivateAndBoundToOneApprovedBoot() {
         Kvm.Apply(&Target, &Start, End).await,
         Outcome::Failed
     ));
+    assert!(!Launched.exists());
     fs::remove_file(Dir.join("requests")).unwrap();
     let _Requests = UnixListener::bind(Dir.join("requests")).unwrap();
-    // The test launcher exits without a QMP greeting. Only a complete
-    // socket set can progress as far as spawning it.
+    // The test launcher exits without a QMP greeting, so the start fails.
+    // Only a complete socket set progresses as far as spawning it.
     assert!(matches!(
         Kvm.Apply(&Target, &Start, End).await,
-        Outcome::Unknown
+        Outcome::Failed
     ));
+    assert!(Launched.exists());
 }
 
 #[tokio::test]

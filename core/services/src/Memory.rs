@@ -6,7 +6,6 @@ use ArmillaryServerPorts::{
     Digest, EventSink, Memory, MemoryArchiveAccess::MemoryArchive, ToolSpec,
 };
 use async_trait::async_trait;
-use std::sync::{OnceLock, Weak};
 
 const ToolNames: &[&str] = &["MemoryWrite", "MemoryForget", "MemorySearch"];
 /// Whether `name` is one of the memory tools.
@@ -24,7 +23,6 @@ fn TypedInput<T: serde::de::DeserializeOwned>(Arguments: &Value) -> Result<T> {
 pub(crate) struct MemoryTools {
     pub Inner: Arc<RetrievalTools::RetrievalTools>,
     Descriptions: BTreeMap<String, String>,
-    Host: Arc<OnceLock<Weak<MemoryService>>>,
 }
 impl std::ops::Deref for MemoryTools {
     type Target = RetrievalTools::RetrievalTools;
@@ -76,18 +74,10 @@ impl MemoryTools {
                 "Worker duplicates reserved memory tool",
             ));
         }
-        let Host = Inner.Host.clone();
         Ok(Self {
             Inner,
             Descriptions,
-            Host,
         })
-    }
-    fn Host(&self) -> Result<Arc<MemoryService>> {
-        self.Host
-            .get()
-            .and_then(Weak::upgrade)
-            .ok_or_else(|| Fault::New("Server.Stopping", "The Host is stopping"))
     }
     /// The tool as a Session that binds archives sees it, or, without a
     /// snapshot, as this Host configures it for every Session.
@@ -158,7 +148,7 @@ impl MemoryTools {
         Ok(Spec)
     }
     async fn Search(&self, Context: &SessionContext, Input: MemorySearchInput) -> Result<Value> {
-        let Host = self.Host()?;
+        let Host = self.MemoryService()?;
         let (Binding, Archive) = Archive(&Context.Snapshot, &Input.Memory)?;
         let Plan = Binding
             .Recall
@@ -170,7 +160,11 @@ impl MemoryTools {
                     "The memory binding has no recall plan",
                 )
             })?;
-        let Limit = Input.Limit.unwrap_or(DefaultSearchLimit) as usize;
+        let Limit = match Input.Limit {
+            Some(Explicit) => Explicit,
+            // Search returns a bounded page when no limit was requested.
+            None => DefaultSearchLimit,
+        } as usize;
         let Receipt = Host
             .ContextQuery(
                 Context,
@@ -302,7 +296,7 @@ impl ToolHost for MemoryTools {
                 let Input: MemoryWriteInput = TypedInput(&Call.Arguments)?;
                 let (_, Archive) = Archive(&Context.Snapshot, &Input.Memory)?;
                 json!(
-                    self.Host()?
+                    self.MemoryService()?
                         .Store
                         .WriteMemoryEntry(
                             Archive,
@@ -326,7 +320,7 @@ impl ToolHost for MemoryTools {
                 let Input: MemoryForgetInput = TypedInput(&Call.Arguments)?;
                 let (_, Archive) = Archive(&Context.Snapshot, &Input.Memory)?;
                 let Forgotten = self
-                    .Host()?
+                    .MemoryService()?
                     .Store
                     .ForgetMemoryEntry(
                         Archive,

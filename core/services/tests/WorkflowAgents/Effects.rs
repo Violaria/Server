@@ -1,5 +1,7 @@
 use super::*;
-use ArmillaryServerPorts::{Control, Journal, SessionContext, ToolHost, Workflow::NodeContext};
+use ArmillaryServerPorts::{
+    ApprovalJournal, Control, SessionContext, ToolHost, ToolJournal, Workflow::NodeContext,
+};
 use ArmillaryTools::{Tools, Workers, Workspace};
 use std::collections::BTreeMap;
 

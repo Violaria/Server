@@ -1,12 +1,11 @@
 use super::*;
 use ArmillaryServerPorts::{Digest, EventSink, ToolSpec};
 use async_trait::async_trait;
-use std::sync::{OnceLock, Weak};
 
 pub(crate) struct AgentTools {
     pub Inner: Arc<Memory::MemoryTools>,
     Descriptions: BTreeMap<String, String>,
-    pub Host: Arc<OnceLock<Weak<Host>>>,
+    Host: Arc<ServiceLink<Host>>,
     Execution: Option<String>,
 }
 /// Arguments of the team tools besides the team.
@@ -37,15 +36,19 @@ impl std::ops::Deref for AgentTools {
     }
 }
 impl AgentTools {
+    #[cfg(test)]
+    pub(crate) fn HostLink(&self) -> Arc<ServiceLink<Host>> {
+        self.Host.clone()
+    }
     fn OwningHost(&self) -> Result<Arc<Host>> {
         self.Host
-            .get()
-            .and_then(Weak::upgrade)
+            .Resolve()
             .ok_or_else(|| Fault::New("Server.Stopping", "Agent Host is unavailable"))
     }
     pub fn New(
         Inner: Arc<Memory::MemoryTools>,
         Descriptions: BTreeMap<String, String>,
+        Host: Arc<ServiceLink<Host>>,
     ) -> Result<Self> {
         if Inner
             .Describe()
@@ -60,7 +63,7 @@ impl AgentTools {
         Ok(Self {
             Inner,
             Descriptions,
-            Host: Arc::new(OnceLock::new()),
+            Host,
             Execution: None,
         })
     }
@@ -237,7 +240,17 @@ impl AgentTools {
             }
         }
     }
-    fn ScopedCall(&self, Call: &ToolCall) -> ToolCall {
+    fn ScopedCall(&self, Context: &SessionContext, Call: &ToolCall) -> ToolCall {
+        // A self-recording tool commits to this execution's journal itself.
+        // Its result must name the original activity, even during replay.
+        if Context
+            .Snapshot
+            .ToolDefinitions
+            .iter()
+            .any(|Tool| Tool.Name == Call.Name && Tool.Attributes.SelfRecorded)
+        {
+            return Call.clone();
+        }
         let mut Scoped = Call.clone();
         if let Some(Execution) = &self.Execution {
             Scoped.Id = format!(
@@ -270,6 +283,20 @@ fn Expand(Value: &Value, Root: &Value) -> Value {
 }
 #[async_trait]
 impl ToolHost for AgentTools {
+    async fn TurnNotices(
+        &self,
+        Context: &SessionContext,
+        Turn: u64,
+        Replay: bool,
+    ) -> Result<Vec<Message>> {
+        match &self.Jobs {
+            Some(Jobs) if self.Execution.is_none() => {
+                Jobs.PhoneNotices(Context, Turn, Replay).await
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+
     async fn LoadSourceMemory(
         &self,
         Context: &SessionContext,
@@ -326,7 +353,9 @@ impl ToolHost for AgentTools {
             self.ValidateFor(Context, Call)?;
             Ok(None)
         } else {
-            self.Inner.Prepare(Context, &self.ScopedCall(Call)).await
+            self.Inner
+                .Prepare(Context, &self.ScopedCall(Context, Call))
+                .await
         }
     }
     async fn InvokePrepared(
@@ -345,7 +374,7 @@ impl ToolHost for AgentTools {
             }
             return self.Invoke(Context, Call, Events).await;
         }
-        let Scoped = self.ScopedCall(Call);
+        let Scoped = self.ScopedCall(Context, Call);
         let mut Result = self
             .Inner
             .InvokePrepared(Context, &Scoped, Preview, Events)

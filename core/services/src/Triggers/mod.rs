@@ -5,6 +5,7 @@ use ArmillaryStore::{PendingTriggerFire, TriggerAdmission, TriggerPublisher};
 use serde::{Deserialize, Serialize};
 use std::sync::Weak;
 mod Api;
+mod Mail;
 mod Validation;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -18,6 +19,8 @@ pub(crate) struct TriggerManager {
     Gate: Mutex<()>,
     Tasks: TaskTracker,
     Shutdown: CancellationToken,
+    /// When each mail trigger last asked its mailbox.
+    MailPolls: std::sync::Mutex<std::collections::HashMap<String, u64>>,
 }
 /// Whether a failed admission is the trigger's own fault and pauses it for
 /// review. A lost revision race and a storage fault say nothing about it.
@@ -50,6 +53,7 @@ impl ServerCore {
             Gate: Mutex::new(()),
             Tasks: TaskTracker::new(),
             Shutdown: self.Shutdown.child_token(),
+            MailPolls: Default::default(),
         });
         let mut Services = ArmillaryServerPorts::Orchestration::BackgroundServices::default();
         self.Executors.Schedule.Triggers(
@@ -152,6 +156,9 @@ impl TriggerManager {
         Ok(())
     }
     async fn TickTrigger(&self, Host: &Host, Trigger: &TriggerView, Now: u64) -> Result<()> {
+        if let TriggerSchedule::Mail(Schedule) = &Trigger.Definition.Schedule {
+            return self.WatchMail(Host, Trigger, Schedule, Now).await;
+        }
         let Some(ArmillaryServerPorts::Orchestration::Occurrence {
             Nominal,
             State,
@@ -190,20 +197,6 @@ impl TriggerManager {
                 .FinishTriggerFire(&Pending.View.Id, Some(&Run.Id), None)
                 .await;
         }
-        let (_, Fingerprint) = Host
-            .Configuration
-            .TriggerSnapshot(&Pending.Definition, "triggerDependency")
-            .await?;
-        if Fingerprint != Pending.DependencyDigest {
-            return Err(Fault::New(
-                "Trigger.DependencyChanged",
-                "Published trigger dependencies changed; publish a reviewed revision",
-            ));
-        }
-        let (Snapshot, _) = Host
-            .Configuration
-            .TriggerSnapshot(&Pending.Definition, &Pending.SessionKey)
-            .await?;
         let Caller = match &Pending.Publisher {
             Some(TriggerPublisher::LocalOwner) => Caller::LocalOwner,
             Some(TriggerPublisher::Key { PrincipalId, KeyId }) => {
@@ -224,6 +217,20 @@ impl TriggerManager {
             }
         };
         Host.AuthorizeTrigger(&Caller, &Pending.Definition).await?;
+        let (_, Fingerprint) = Host
+            .Configuration
+            .TriggerSnapshotFor(&Pending.Definition, "triggerDependency", Caller.Owner())
+            .await?;
+        if Fingerprint != Pending.DependencyDigest {
+            return Err(Fault::New(
+                "Trigger.DependencyChanged",
+                "Published trigger dependencies changed; publish a reviewed revision",
+            ));
+        }
+        let (Snapshot, _) = Host
+            .Configuration
+            .TriggerSnapshotFor(&Pending.Definition, &Pending.SessionKey, Caller.Owner())
+            .await?;
         let Session = Host.Store.CreateTriggerSession(Pending, &Snapshot).await?;
         if self.Shutdown.is_cancelled() {
             return Err(Fault::New("Server.Stopping", "Scheduler is stopping"));

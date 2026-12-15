@@ -18,6 +18,8 @@ pub struct DriverInfo {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ModelRequestCheck {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub RequestedTier: Option<String>,
     /// Hash of the adapter's effective native body and request option references.
     /// It must exclude diagnostics, clocks and secret contents.
     pub Digest: String,
@@ -30,7 +32,11 @@ impl ModelRequestCheck {
     /// per-sequence allowance when the request samples several sequences,
     /// else the whole output allowance.
     pub fn ContextOutputTokens(&self) -> u64 {
-        self.SequenceOutputTokens.unwrap_or(self.OutputTokens)
+        match self.SequenceOutputTokens {
+            Some(Explicit) => Explicit,
+            // Without a separate sequence budget, reserve the output budget.
+            None => self.OutputTokens,
+        }
     }
     pub fn Validate(&self, Maximum: u64) -> Result<()> {
         if !crate::MemoryIndexContracts::IsDigest(&self.Digest)
@@ -135,6 +141,8 @@ pub trait ModelDispatch: Send + Sync {
 
 #[async_trait]
 pub trait CapabilityDispatch: Send + Sync {
+    fn RateCharge(&self, Resolved: &ResolvedCapability, Input: &Value)
+    -> Result<crate::RateCharge>;
     fn NativeUsage(&self, _Resolved: &ResolvedCapability, Usage: &Value) -> Result<GatewayUsage> {
         Ok(super::Accounting::OpaqueUsage(Usage))
     }

@@ -18,7 +18,7 @@ async fn Exchange(
 ) -> Value {
     let Response = Http.send_request(Authorized(Request, Key)).await.unwrap();
     assert_eq!(Response.status(), Expected);
-    let Data = to_bytes(Body::new(Response.into_body()), 65536)
+    let Data = axum::body::to_bytes(Body::new(Response.into_body()), 65536)
         .await
         .unwrap();
     serde_json::from_slice(&Data).unwrap()

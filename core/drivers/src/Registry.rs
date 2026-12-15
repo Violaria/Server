@@ -71,6 +71,7 @@ pub trait ModelDriver: Send + Sync {
 
     fn MeasurementUsage(&self) -> ArmillaryProtocol::GatewayUsage {
         ArmillaryProtocol::GatewayUsage {
+            ReportedTier: None,
             Quantities: vec![],
             Raw: None,
         }
@@ -136,6 +137,7 @@ pub trait ModelDriver: Send + Sync {
     }
     fn ProbeUsage(&self, _Instance: &BackendInstance) -> GatewayUsage {
         GatewayUsage {
+            ReportedTier: None,
             Quantities: vec![],
             Raw: None,
         }

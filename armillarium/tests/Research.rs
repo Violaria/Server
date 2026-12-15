@@ -35,7 +35,7 @@ async fn ResearchCatalogAndPublicationRequireAuthenticationAndHideMachineEgress(
     let mut Config = Config::Initial().unwrap();
     Config.Host.DataDir = Root.path().join("data");
     Config.BrowserKeyFile = Root.path().join("browser.key");
-    Config.Host.ResearchEgress = serde_json::from_value(json!({"proxy":{"Mode":"requiredProxy","ProxyEndpoint":"http://127.0.0.1:9999","Resolver":{"Kind":"tcp","Endpoint":"127.0.0.1:6053"}}})).unwrap();
+    Config.Host.ResearchEgress = serde_json::from_value(json!({"proxy":{"Mode":"RequiredProxy","ProxyEndpoint":"http://127.0.0.1:9999","Resolver":{"Kind":"Tcp","Endpoint":"127.0.0.1:6053"}}})).unwrap();
     let Service = Service::New(Config).await.unwrap();
     let Token = OwnerKey(&Service).await;
     let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

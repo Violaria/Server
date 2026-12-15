@@ -12,7 +12,7 @@ impl GovernedModel {
     pub(super) async fn RunSelector(
         &self,
         Request: ModelRequest<'_>,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Parent: &SamplingReservation,
         Selection: &CandidateSelection,
         Result: &ModelCandidatesResult,

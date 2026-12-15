@@ -1,0 +1,4 @@
+# The guest node opens its three ports as the account that runs it.
+SUBSYSTEM=="virtio-ports", ATTR{name}=="armillary.pair", OWNER="sandbox", GROUP="sandbox", MODE="0600"
+SUBSYSTEM=="virtio-ports", ATTR{name}=="armillary.requests", OWNER="sandbox", GROUP="sandbox", MODE="0600"
+SUBSYSTEM=="virtio-ports", ATTR{name}=="armillary.calls", OWNER="sandbox", GROUP="sandbox", MODE="0600"

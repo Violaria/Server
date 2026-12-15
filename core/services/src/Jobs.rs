@@ -6,6 +6,7 @@ use ArmillaryServerPorts::{ExecutionClass, JobAdmissionPolicy};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 mod Interactions;
+pub(crate) mod Phones;
 use JobAdmissionPolicy::{Admission, Decision, Grant, Limits};
 
 const ExecutorSettlementSeconds: u64 = 3;
@@ -48,6 +49,11 @@ pub struct JobConfig {
     /// The description of ListDevices; without one Sessions have no such tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ListDevicesDescription: Option<String>,
+    /// Phone inventory is opt-in even when remote commands are enabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ListPhonesDescription: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub PhoneDescriptions: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub Terminal: Option<ArmillaryTools::Pty::TerminalConfig>,
 }
@@ -59,7 +65,11 @@ impl JobConfig {
             self.MaxRunningPerSession,
             self.MaxRunningPerPrincipal,
         )?;
-        if self.Descriptions.len() != 3
+        if self.PhoneDescriptions.iter().any(|(Name, Description)| {
+            Phones::Action(Name).is_none()
+                || Description.trim().is_empty()
+                || Description.len() > crate::Limits::DescriptionBytes
+        }) || self.Descriptions.len() != 3
             || self.Terminal.as_ref().is_some_and(|Terminal| {
                 Terminal.InteractionDescription.trim().is_empty()
                     || Terminal.InteractionDescription.len() > crate::Limits::DescriptionBytes
@@ -75,6 +85,7 @@ impl JobConfig {
                 &self.DeviceDescription,
                 &self.TransferDescription,
                 &self.ListDevicesDescription,
+                &self.ListPhonesDescription,
             ]
             .into_iter()
             .flatten()
@@ -127,6 +138,8 @@ pub(super) fn WorkflowExecutor(
 }
 
 pub struct JobManager {
+    Phones: Phones::Manager,
+    pub(crate) PhoneChanges: Arc<Phones::Changes>,
     Identity: Option<Arc<IdentityService>>,
     Store: Store,
     Config: JobConfig,
@@ -266,7 +279,7 @@ impl JobManager {
         Store: Store,
         Config: JobConfig,
         Executors: Vec<Arc<dyn JobExecutor>>,
-        Identity: Option<Arc<IdentityService>>,
+        Devices: Option<crate::Folders::Devices>,
     ) -> Result<Arc<Self>> {
         let Limits = Config.Validate()?;
         let mut Registry = BTreeMap::new();
@@ -319,8 +332,10 @@ impl JobManager {
             ));
         }
         Ok(Arc::new(Self {
+            Phones: Phones::Manager::New(Store.clone()),
             Store,
-            Identity,
+            Identity: Devices.as_ref().map(|Value| Value.Identity.clone()),
+            PhoneChanges: Arc::default(),
             Admission: Admission::New(Limits),
             Permits: Mutex::new(BTreeMap::new()),
             Config,
@@ -1098,6 +1113,9 @@ impl JobManager {
             .iter()
             .map(|Spec| json!({"Kind":Spec.Kind,"Digest":Spec.ImplementationDigest}))
             .collect();
+        // Enabling phone inventory must not invalidate existing job snapshots.
+        let PhoneDescription = Config.ListPhonesDescription.take();
+        let Actions = std::mem::take(&mut Config.PhoneDescriptions);
         let Identity = json!({"Version":"armillaryJobs","Config":Config,"Executors":Executors});
         let ImplementationDigest =
             Digest(&ArmillaryServerPorts::StableJson::ToVec(&Identity).expect("JSON"));
@@ -1183,6 +1201,25 @@ impl JobManager {
                 self.InteractionSpec(&Terminal.InteractionDescription, &ImplementationDigest),
             );
         }
+        Tools.extend(Phones::Specs(&Actions));
+        if let Some(Description) = &PhoneDescription {
+            Tools.push(ToolSpec {
+                Name: ListPhones.into(),
+                Description: Description.clone(),
+                InputSchema: json!({"type":"object","properties":{},"additionalProperties":false}),
+                OutputSchema: json!({"type":"object"}),
+                SideEffect: SideEffect::None,
+                ImplementationDigest: ArmillaryServerPorts::StableJson::Digest(&(
+                    "Phone.List",
+                    Description,
+                )),
+                Attributes: ArmillaryServerPorts::ToolAttributePolicy::Declared(
+                    "Phone.List",
+                    ArmillaryProtocol::ToolApprovalKind::Never,
+                    ArmillaryProtocol::ToolScope::Main,
+                ),
+            });
+        }
         if let Some(Description) = &Config.ListDevicesDescription
             && Specs.iter().any(|Spec| {
                 self.Registry
@@ -1205,6 +1242,99 @@ impl JobManager {
             });
         }
         Tools
+    }
+    async fn PhoneList(&self, Context: &SessionContext) -> Result<Value> {
+        let Phones: Vec<_> = self
+            .AuthorizedPhones(Context, ListPhones, Phones::Interest::List)
+            .await?
+            .into_iter()
+            .map(|(_, Phone, _)| Phone)
+            .collect();
+        Ok(json!({"Phones":Phones}))
+    }
+    async fn AuthorizedPhones(
+        &self,
+        Context: &SessionContext,
+        Tool: &str,
+        Interest: Phones::Interest<'_>,
+    ) -> Result<Vec<(String, PhoneView, Option<u64>)>> {
+        use crate::DeviceGrants::DeviceGrants;
+        let Recipe = &Context.Snapshot.Recipe;
+        let Frozen = DeviceGrants::Of(Recipe);
+        if !Recipe
+            .Permissions
+            .AllowedTools
+            .iter()
+            .any(|Name| Name == Tool)
+            || !Frozen.HasPhones()
+            || self.Store.SandboxBound(&Context.SessionId).await?
+        {
+            return Ok(vec![]);
+        }
+        let Head = self.Store.LatestConfig("Recipes", &Recipe.Id).await?;
+        let Current: ArmillaryProtocol::AgentRecipe = serde_json::from_value(
+            self.Store
+                .Config("Recipes", &Head.Id, Head.Revision)
+                .await?,
+        )
+        .map_err(|_| Fault::New("Config.Invalid", "Invalid phone grants"))?;
+        if !Current
+            .Permissions
+            .AllowedTools
+            .iter()
+            .any(|Name| Name == Tool)
+        {
+            return Ok(vec![]);
+        }
+        if Tool == "PhoneScreenshot" {
+            let Some(Target) = CapabilityRouting::PhoneVision::Granted(&Context.Snapshot, &Current)
+            else {
+                return Ok(vec![]);
+            };
+            for (Kind, Id, Revision) in [
+                (
+                    "CapabilityBindings",
+                    &Target.Binding.Id,
+                    Target.Binding.Revision,
+                ),
+                ("Instances", &Target.Instance.Id, Target.Instance.Revision),
+                (
+                    "Capabilities",
+                    &Target.Capability.Id,
+                    Target.Capability.Revision,
+                ),
+            ] {
+                if self.Store.LatestConfig(Kind, Id).await?.Revision != Revision {
+                    return Ok(vec![]);
+                }
+            }
+        }
+        let Live = DeviceGrants::Of(&Current);
+        let Caller = self.Store.RunDispatchCaller(&Context.RunId).await?;
+        if !Caller.HasScope(&Scope::PhonesUse) {
+            return Ok(vec![]);
+        }
+        let Phones = self
+            .Store
+            .PhoneResources(Caller.Owner())
+            .await?
+            .into_iter()
+            .filter(|R| {
+                Caller.Allows(
+                    ArmillaryServerPorts::Principals::Resource::Phones,
+                    &R.Phone.PhoneId,
+                )
+            })
+            .filter_map(|R| {
+                let View = Frozen.Phone(&R, &Live)?;
+                if Interest.Includes(&View) {
+                    self.PhoneChanges
+                        .Follow(Context, Caller.Owner(), Tool, &R, &View);
+                }
+                Some((R.Device, View, (!R.Legacy).then_some(R.BindingRevision)))
+            })
+            .collect();
+        Ok(Phones)
     }
     /// The devices of a Session's principal, as a model reads them: what
     /// each has and which programs it may run.
@@ -1248,7 +1378,7 @@ impl JobManager {
                     "Programs": Device.Programs.iter().filter(|Program| Program.Allowed).map(|Program| &Program.Name).collect::<Vec<_>>(),
                     "Folders": Device.Folders.iter().map(|Folder| &Folder.Path).collect::<Vec<_>>(),
                     "RunningJobs": Device.Jobs,
-                    "ShellAccess": Capabilities.and_then(|Capabilities| Capabilities.ShellAccess).unwrap_or(false),
+                    "ShellAccess": Capabilities.and_then(|Capabilities| Capabilities.ShellAccess) == Some(true),
                     "Granted": Granted,
                 })
             })
@@ -1292,6 +1422,7 @@ impl JobOutput for Recorder {
 
 /// The tool that lists the devices remote commands run on.
 const ListDevices: &str = "ListDevices";
+const ListPhones: &str = "ListPhones";
 pub(crate) struct JobTools {
     pub Inner: Arc<CapabilityRouting::CapabilityTools>,
     pub Jobs: Option<Arc<JobManager>>,
@@ -1400,7 +1531,14 @@ impl ToolHost for JobTools {
                 .map_err(|Error| Fault::New("Job.Input", Error.to_string()))?;
             return Jobs.Prepare(Context, &Request).await.map(Some);
         }
-        if Call.Name == ListDevices && self.Jobs.is_some() {
+        if let Some(Jobs) = &self.Jobs
+            && Jobs.Config.PhoneDescriptions.contains_key(&Call.Name)
+        {
+            self.ValidateFor(Context, Call)?;
+            let (_, Request) = Jobs.CheckPhone(Context, Call).await?;
+            return Ok(Phones::Preview(&Request, Call));
+        }
+        if matches!(Call.Name.as_str(), ListDevices | ListPhones) && self.Jobs.is_some() {
             self.ValidateFor(Context, Call)?;
             return Ok(None);
         }
@@ -1434,7 +1572,17 @@ impl ToolHost for JobTools {
                 Err(Error) => Ok(ToolResult(Call, Err(Error))),
             };
         }
-        if matches!(Call.Name.as_str(), "GetJob" | "CancelJob" | ListDevices) && self.Jobs.is_some()
+        if let Some(Jobs) = &self.Jobs
+            && Jobs.Config.PhoneDescriptions.contains_key(&Call.Name)
+        {
+            self.ValidateFor(Context, Call)?;
+            return Box::pin(Jobs.PhoneTool(Context, Call, Preview, &self.Capabilities, Events))
+                .await;
+        }
+        if matches!(
+            Call.Name.as_str(),
+            "GetJob" | "CancelJob" | ListDevices | ListPhones
+        ) && self.Jobs.is_some()
         {
             if Preview.is_some() {
                 return Err(Fault::New(
@@ -1461,6 +1609,17 @@ impl ToolHost for JobTools {
                     "StartJob requires prepared invocation",
                 ));
             }
+            if Jobs.Config.PhoneDescriptions.contains_key(&Call.Name) {
+                self.ValidateFor(Context, Call)?;
+                return Err(Fault::New(
+                    "Tool.InvalidPreview",
+                    "Phone calls require preparation",
+                ));
+            }
+            if Call.Name == ListPhones {
+                self.ValidateFor(Context, Call)?;
+                return Ok(ToolResult(Call, Jobs.PhoneList(Context).await));
+            }
             if Call.Name == ListDevices {
                 self.ValidateFor(Context, Call)?;
                 return Ok(ToolResult(Call, Jobs.DeviceList(Context).await));
@@ -1469,7 +1628,11 @@ impl ToolHost for JobTools {
                 self.ValidateFor(Context, Call)?;
                 let Id = Call.Arguments["JobId"].as_str().expect("Validated ID");
                 let Result = if Call.Name == "GetJob" {
-                    let Wait = Call.Arguments["WaitMs"].as_u64().unwrap_or(0);
+                    let Wait = match Call.Arguments["WaitMs"].as_u64() {
+                        Some(Explicit) => Explicit,
+                        // Without a wait interval the caller polls once.
+                        None => 0,
+                    };
                     Jobs.WaitJob(&Context.SessionId, Id, Wait, &Context.Control.Cancel)
                         .await
                 } else {
@@ -1499,15 +1662,14 @@ impl ToolHost for JobTools {
                     .as_ref()
                     .ok()
                     .and_then(|View| View.Outcome.as_ref())
-                    .map(|Outcome| {
+                    .map_or_else(Default::default, |Outcome| {
                         Outcome
                             .Artifacts
                             .iter()
                             .filter(|Artifact| Artifact.MediaType.starts_with("image/"))
                             .cloned()
                             .collect()
-                    })
-                    .unwrap_or_default();
+                    });
                 let mut Finished = ToolResult(Call, Result.map(|View| {
                     if View.WorkflowSteps.is_some() {
                         // Full step values belong to the user-facing Job view. Keep the
@@ -1541,6 +1703,29 @@ fn ToolResult(Call: &ToolCall, Result: Result<Value>) -> ToolResult {
         Artifacts: vec![],
         Receipt: None,
     }
+}
+
+async fn TerminalExecutor(
+    Config: &HostConfig,
+    Tools: Arc<Tools>,
+) -> Result<Option<ArmillaryTools::Pty::TerminalJobExecutor>> {
+    let Some(Terminal) = Config.Jobs.as_ref().and_then(|Jobs| Jobs.Terminal.clone()) else {
+        return Ok(None);
+    };
+    let Execution = Config.Execution.clone().ok_or_else(|| {
+        Fault::New(
+            "Pty.Config",
+            "Terminal Jobs require execution configuration",
+        )
+    })?;
+    let Root = Config.DataDir.join("terminals");
+    Ok(Some(
+        tokio::task::spawn_blocking(move || {
+            ArmillaryTools::Pty::TerminalJobExecutor::New(Tools, Execution, &Terminal, Root)
+        })
+        .await
+        .map_err(|Error| Fault::New("Pty.Config", Error.to_string()))??,
+    ))
 }
 
 pub(crate) async fn Assemble(
@@ -1596,12 +1781,7 @@ pub(crate) async fn Assemble(
             if Config.WorkflowDescription.is_some() {
                 Executors.push(Arc::new(Workflows::WorkflowJob(Workflows.clone())));
             }
-            JobManager::WithIdentity(
-                Store.clone(),
-                Config,
-                Executors,
-                Some(Devices.Identity.clone()),
-            )
+            JobManager::WithIdentity(Store.clone(), Config, Executors, Some(Devices.clone()))
         })
         .transpose()
 }

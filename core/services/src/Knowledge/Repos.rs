@@ -277,7 +277,11 @@ impl MemoryService {
             Newest
                 .values()
                 .filter_map(|Instance| {
-                    let Wanted = Wants.remove(&Instance.Id).unwrap_or_default();
+                    let Wanted = match Wants.remove(&Instance.Id) {
+                        Some(Explicit) => Explicit,
+                        // An unselected repository has no requested copies.
+                        None => Default::default(),
+                    };
                     // A change of the instance or of what is selected is followed at once.
                     let Key = ArmillaryServerPorts::StableJson::Digest(&json!([
                         Key(Instance),
@@ -523,7 +527,9 @@ fn Run(mut Command: Command, Input: Option<Vec<u8>>) -> std::io::Result<Vec<u8>>
     });
     let Errors = std::thread::spawn(move || {
         let mut Bytes = vec![];
-        let _ = Stderr.read_to_end(&mut Bytes);
+        if Stderr.read_to_end(&mut Bytes).is_err() {
+            eprintln!("Git worker cleanup failed");
+        }
         Bytes
     });
     let Deadline = std::time::Instant::now() + GitLimit;
@@ -532,19 +538,27 @@ fn Run(mut Command: Command, Input: Option<Vec<u8>>) -> std::io::Result<Vec<u8>>
             break Status;
         }
         if std::time::Instant::now() > Deadline {
-            let _ = Child.kill();
-            let _ = Child.wait();
+            if Child.kill().is_err() {
+                eprintln!("Git worker cleanup failed");
+            }
+            if Child.wait().is_err() {
+                eprintln!("Git worker cleanup failed");
+            }
             return Err(std::io::Error::other("git did not finish in time"));
         }
         std::thread::sleep(Duration::from_millis(50));
     };
     if let Some(Writer) = Writer {
-        let _ = Writer.join();
+        if Writer.join().is_err() {
+            eprintln!("Git worker cleanup failed");
+        }
     }
     let Output = Reader
         .join()
         .map_err(|_| std::io::Error::other("git output was lost"))??;
-    let Errors = Errors.join().unwrap_or_default();
+    let Errors = Errors
+        .join()
+        .map_err(|_| std::io::Error::other("Git diagnostic reader failed"))?;
     if !Status.success() {
         let Message = String::from_utf8_lossy(&Errors);
         let Message = Message.trim();
@@ -830,9 +844,15 @@ fn CopyRepository(
             }
             Ok(())
         })();
-        let _ = Writer.join();
-        let _ = Child.kill();
-        let _ = Child.wait();
+        if Writer.join().is_err() {
+            eprintln!("Git worker cleanup failed");
+        }
+        if Child.kill().is_err() {
+            eprintln!("Git worker cleanup failed");
+        }
+        if Child.wait().is_err() {
+            eprintln!("Git worker cleanup failed");
+        }
         Read?;
     }
     // Files no longer in the commit, or no longer taken, leave the copy.
@@ -845,7 +865,9 @@ fn CopyRepository(
         .arg(&Clone)
         .args(["gc", "--quiet", "--prune=now"]);
     // A clone that keeps old objects still copies correctly.
-    let _ = Run(Pruned, None);
+    if Run(Pruned, None).is_err() {
+        eprintln!("Git worker cleanup failed");
+    }
     Ok(Copied {
         Project: Project.to_owned(),
         Commit,
@@ -878,6 +900,144 @@ mod Tests {
         assert_eq!(Unfit(b"a\0b"), Some("Binary"));
         assert_eq!(Unfit("代码".as_bytes()), None);
     }
+    /// Commits the files of `Files` as the whole tree of `Source`.
+    fn Commit(Source: &Path, Files: &[(&str, &str)]) {
+        let Git = |Args: &[&str]| {
+            let Done = std::process::Command::new("git")
+                .arg("-C")
+                .arg(Source)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(Args)
+                .output()
+                .unwrap();
+            assert!(
+                Done.status.success(),
+                "{}",
+                String::from_utf8_lossy(&Done.stderr)
+            );
+        };
+        for Entry in std::fs::read_dir(Source).unwrap() {
+            let Entry = Entry.unwrap();
+            if Entry.file_name() != ".git" {
+                let Path = Entry.path();
+                if Path.is_dir() {
+                    std::fs::remove_dir_all(Path).unwrap();
+                } else {
+                    std::fs::remove_file(Path).unwrap();
+                }
+            }
+        }
+        for (Path, Content) in Files {
+            let File = Source.join(Path);
+            std::fs::create_dir_all(File.parent().unwrap()).unwrap();
+            std::fs::write(File, Content).unwrap();
+        }
+        Git(&["add", "-A"]);
+        Git(&["commit", "-q", "--allow-empty", "-m", "c"]);
+    }
+
+    #[test]
+    fn ACopyFollowsItsRepositoryWritingOnlyWhatChangedAndRemovingWhatLeft() {
+        let Work = tempfile::tempdir().unwrap();
+        let Source = Work.path().join("source");
+        std::fs::create_dir_all(&Source).unwrap();
+        let Init = std::process::Command::new("git")
+            .args(["init", "-q", "-b", "main"])
+            .arg(&Source)
+            .status()
+            .unwrap();
+        assert!(Init.success());
+        let Remote = format!("file://{}", Source.display());
+        let Root = Work.path().join("copy");
+        let Folder = "Group/Project";
+        let Header = "Authorization: Bearer none";
+        // A repository without commits has no files.
+        let Empty = CopyRepository(&Root, Folder, &Remote, "Group/Project", Header, None).unwrap();
+        assert!(Empty.Commit.is_empty() && Empty.Files.is_empty());
+        Commit(
+            &Source,
+            &[
+                ("src/lib.rs", "pub fn a() {}\n"),
+                ("src/old.rs", "pub fn old() {}\n"),
+                ("keep.rs", "pub fn keep() {}\n"),
+                ("Cargo.lock", "lock"),
+                ("web/node_modules/x/index.js", "x"),
+                ("image.bin", "a\0b"),
+            ],
+        );
+        let First = CopyRepository(&Root, Folder, &Remote, "Group/Project", Header, None).unwrap();
+        let Directory = Root.join(Folder);
+        assert_eq!(
+            First.Files.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["keep.rs", "src/lib.rs", "src/old.rs"]
+        );
+        assert_eq!(
+            First.Skipped,
+            BTreeMap::from([
+                ("Binary".to_owned(), 1),
+                ("Dependency".to_owned(), 1),
+                ("Lock".to_owned(), 1)
+            ])
+        );
+        assert!(!Directory.join("image.bin").exists());
+        // The same commit is not copied again.
+        std::fs::write(Directory.join("keep.rs"), "untouched").unwrap();
+        let Same = CopyRepository(
+            &Root,
+            Folder,
+            &Remote,
+            "Group/Project",
+            Header,
+            Some(First.clone()),
+        )
+        .unwrap();
+        assert_eq!((&Same.Commit, &Same.Files), (&First.Commit, &First.Files));
+        Commit(
+            &Source,
+            &[
+                ("src/lib.rs", "pub fn a() { b() }\n"),
+                ("keep.rs", "pub fn keep() {}\n"),
+                ("src/new/mod.rs", "pub fn new() {}\n"),
+            ],
+        );
+        let Next = CopyRepository(
+            &Root,
+            Folder,
+            &Remote,
+            "Group/Project",
+            Header,
+            Some(First.clone()),
+        )
+        .unwrap();
+        assert_ne!(Next.Commit, First.Commit);
+        assert_eq!(
+            Next.Files.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["keep.rs", "src/lib.rs", "src/new/mod.rs"]
+        );
+        assert_eq!(
+            std::fs::read_to_string(Directory.join("src/lib.rs")).unwrap(),
+            "pub fn a() { b() }\n"
+        );
+        // A file whose blob did not change is left as it is.
+        assert_eq!(
+            std::fs::read_to_string(Directory.join("keep.rs")).unwrap(),
+            "untouched"
+        );
+        assert!(!Directory.join("src/old.rs").exists());
+        assert!(Next.Skipped.is_empty());
+        // A repository that leaves the selection leaves no files or clone.
+        Remove(&Root, Folder, &Next).unwrap();
+        assert!(!Directory.exists());
+        assert!(!Mirror(&Root, Folder).exists());
+    }
+
     #[test]
     fn AFileOfTheCopyIsAddressedOnTheService() {
         let mut Record = Record::default();

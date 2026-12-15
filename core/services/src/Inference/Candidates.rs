@@ -4,7 +4,7 @@ impl GovernedModel {
     pub(super) async fn ResolveCandidates(
         &self,
         Request: ModelRequest<'_>,
-        Journal: &dyn Journal,
+        Journal: &dyn InferenceJournal,
         Reservation: &SamplingReservation,
         Outcome: ModelOutcome,
     ) -> Result<ModelOutput> {

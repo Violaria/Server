@@ -41,7 +41,10 @@ pub fn CandidateFilter(Request: &MemoryRecallRequest) -> CandidateFilter {
         .as_ref()
         .map_or_else(CandidateFilter::default, |Filter| CandidateFilter {
             // A filter that names no sources restricts none.
-            SourceIds: Filter.SourceIds.clone().unwrap_or_default(),
+            SourceIds: Filter
+                .SourceIds
+                .as_ref()
+                .map_or_else(Default::default, Clone::clone),
             Kind: Filter.Kind.clone(),
             Actor: Filter.Actor.clone(),
         })

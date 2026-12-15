@@ -7,6 +7,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::BTreeSet;
 
 pub(super) fn Declarations(
+    Driver: &str,
     Binding: &ModelBinding,
     Controls: Option<&ControlValues>,
     Parameters: &mut Value,
@@ -60,7 +61,8 @@ pub(super) fn Declarations(
                 .as_str()
                 .ok_or_else(|| Fault::New("Model.Parameter", "Native tool type is missing"))?;
             // `web_search_preview` stays accepted on existing bindings and is not offered.
-            if !(super::ProviderTools::Known("OpenAI", Kind) || Kind == "web_search_preview")
+            if !(super::ProviderTools::Known(Driver, Kind)
+                || (Driver == "OpenAI" && Kind == "web_search_preview"))
                 || (Kind == "image_generation" && !["Media", "Background"].contains(&Profile))
             {
                 return Err(Fault::New(
@@ -107,6 +109,12 @@ pub(super) fn ValidateItem(Item: &Value, Tools: &BTreeSet<String>) -> Result<()>
             }
         }
         Some("file_search_call") => "file_search",
+        Some("x_search_call") => "x_search",
+        Some("code_execution_call" | "code_interpreter_call")
+            if Tools.contains("code_execution") =>
+        {
+            "code_execution"
+        }
         Some("code_interpreter_call") => "code_interpreter",
         Some("image_generation_call") => "image_generation",
         _ => return Err(Error("Unsupported native tool result")),
@@ -200,30 +208,28 @@ pub(super) fn Activity(Item: &Value) -> Option<ArmillaryProtocol::ContentBlock> 
     let Tool = match Item["type"].as_str()? {
         "web_search_call" => "web_search",
         "file_search_call" => "file_search",
+        "x_search_call" => "x_search",
+        "code_execution_call" => "code_execution",
         "code_interpreter_call" => "code_interpreter",
         _ => return None,
     };
     let Strings = |Value: &Value| -> String {
-        Value
-            .as_array()
-            .map(|Items| {
-                Items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            })
-            .unwrap_or_default()
+        Value.as_array().map_or_else(Default::default, |Items| {
+            Items
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
     };
     let Action = &Item["action"];
     let Input = match Tool {
-        "web_search" => Action["query"]
+        "web_search" | "x_search" => Action["query"]
             .as_str()
             .or(Action["url"].as_str())
-            .map(str::to_owned)
-            .unwrap_or_else(|| Strings(&Action["queries"])),
+            .map_or_else(|| Strings(&Action["queries"]), str::to_owned),
         "file_search" => Strings(&Item["queries"]),
-        _ => Item["code"].as_str().unwrap_or_default().to_owned(),
+        _ => crate::OptionalText(&Item["code"]).to_owned(),
     };
     let mut Sources: Vec<(String, String)> = Action["sources"]
         .as_array()
@@ -232,7 +238,7 @@ pub(super) fn Activity(Item: &Value) -> Option<ArmillaryProtocol::ContentBlock> 
         .filter_map(|Source| {
             Some((
                 Source["url"].as_str()?.to_owned(),
-                Source["title"].as_str().unwrap_or_default().to_owned(),
+                crate::OptionalText(&Source["title"]).to_owned(),
             ))
         })
         .collect();
@@ -245,7 +251,7 @@ pub(super) fn Activity(Item: &Value) -> Option<ArmillaryProtocol::ContentBlock> 
                 .filter_map(|Result| {
                     Some((
                         Result["file_id"].as_str()?.to_owned(),
-                        Result["filename"].as_str().unwrap_or_default().to_owned(),
+                        crate::OptionalText(&Result["filename"]).to_owned(),
                     ))
                 }),
         );
@@ -259,7 +265,7 @@ pub(super) fn Activity(Item: &Value) -> Option<ArmillaryProtocol::ContentBlock> 
         .join("\n");
     Some(super::HostedTools::Activity(
         Tool,
-        Item["id"].as_str().unwrap_or(Tool),
+        crate::TextOr(&Item["id"], Tool),
         &Input,
         Item["status"] == "failed",
         Sources,

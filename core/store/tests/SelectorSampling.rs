@@ -1,7 +1,8 @@
 //! Real SQLite transactions for generation/selector paired reservations.
 use ArmillaryProtocol::*;
 use ArmillaryServerPorts::{
-    AgentJournal, Journal, ModelResults::Selectors, SamplingKind, SamplingReservation,
+    AgentJournal, InferenceJournal, ModelResults::Selectors, RunJournal, SamplingJournal,
+    SamplingKind, SamplingReservation, TranscriptJournal,
 };
 use ArmillaryStore::Store;
 use serde_json::json;

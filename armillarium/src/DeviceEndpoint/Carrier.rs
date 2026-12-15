@@ -30,11 +30,12 @@ pub(super) async fn Before<T, E>(
 }
 
 pub(super) fn OuterConfig(Inner: &ServerConfig) -> Result<Arc<ServerConfig>> {
-    let mut Config = ServerConfig::builder_with_provider(default_provider().into())
-        .with_protocol_versions(&[&rustls::version::TLS13])
-        .map_err(|_| Invalid())?
-        .with_no_client_auth()
-        .with_cert_resolver(Inner.cert_resolver.clone());
+    let mut Config =
+        ServerConfig::builder_with_provider(rustls::crypto::aws_lc_rs::default_provider().into())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .map_err(|_| Invalid())?
+            .with_no_client_auth()
+            .with_cert_resolver(Inner.cert_resolver.clone());
     Config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
     Config.send_tls13_tickets = 0;

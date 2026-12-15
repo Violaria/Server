@@ -75,7 +75,7 @@ async fn BackgroundRoutedLoopsKeepTheFrozenTargetAndNativeToolContinuation() {
 
 #[tokio::test]
 async fn RestartResumesOnlyKnownRemoteIdentityOnOriginalRunAndBudget() {
-    use ArmillaryServerPorts::Journal;
+    use ArmillaryServerPorts::SamplingJournal;
     use std::sync::atomic::Ordering;
     for Known in [true, false] {
         let Dir = tempfile::tempdir().unwrap();
@@ -394,7 +394,7 @@ async fn ChildAndWorkflowRecoveryReuseOriginalRemoteSamplingUnderNewEpoch() {
 
 #[tokio::test]
 async fn CancelledRemoteJobRetriesCleanupAfterRestartWithoutPublishingTools() {
-    use ArmillaryServerPorts::Journal;
+    use ArmillaryServerPorts::{SamplingJournal, TranscriptJournal};
     use std::sync::atomic::Ordering;
     let (_Dir, Host, Evidence, Session) = Candidates::Setup(Value::Null).await;
     Evidence.RemoteBlocked.store(true, Ordering::SeqCst);
@@ -510,7 +510,7 @@ async fn CancelledRemoteJobRetriesCleanupAfterRestartWithoutPublishingTools() {
 
 #[tokio::test]
 async fn ARecoveryRefusedForADisabledInstanceProceedsOnceItIsEnabled() {
-    use ArmillaryServerPorts::Journal;
+    use ArmillaryServerPorts::SamplingJournal;
     use std::sync::atomic::Ordering;
     let Dir = tempfile::tempdir().unwrap();
     std::fs::write(

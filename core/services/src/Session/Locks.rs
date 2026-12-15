@@ -1,7 +1,7 @@
 //! Per-Session command serialization.
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex},
 };
 use tokio::sync::OwnedMutexGuard;
 
@@ -25,7 +25,7 @@ impl SessionLocks {
     }
     fn Table(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<tokio::sync::Mutex<()>>>> {
         // The table is consistent between statements; a panicking holder leaves it usable.
-        self.Held.lock().unwrap_or_else(PoisonError::into_inner)
+        ArmillaryServerPorts::RecoverLock(&self.Held)
     }
     #[cfg(test)]
     fn Len(&self) -> usize {

@@ -80,7 +80,12 @@ async fn JoiningNamesAndNumbersADeviceAndRejoiningKeepsThem() {
         .await
         .unwrap();
     Store
-        .OpenFolder("folder.a", &A, "D:\\Workspace")
+        .OpenFolder(
+            "folder.a",
+            &A,
+            "D:\\Workspace",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     let Again = Store
@@ -236,14 +241,24 @@ async fn ACredentialIsRevokedOnRejoiningRevokingAndDeleting() {
 async fn AFolderWithoutSessionsIsForgottenAndOneWithSessionsIsInUse() {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
-    let a = Join(&Store, "p", "LILIES").await;
-    let a = a.as_str();
+    let DeviceId = Join(&Store, "p", "LILIES").await;
+    let DeviceId = DeviceId.as_str();
     Store
-        .OpenFolder("folder.used", a, "D:\\Workspace")
+        .OpenFolder(
+            "folder.used",
+            DeviceId,
+            "D:\\Workspace",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     Store
-        .OpenFolder("folder.spare", a, "D:\\Temp")
+        .OpenFolder(
+            "folder.spare",
+            DeviceId,
+            "D:\\Temp",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     let Pool = Connect(Dir.path()).await;
@@ -262,14 +277,17 @@ async fn AFolderWithoutSessionsIsForgottenAndOneWithSessionsIsInUse() {
         Counts(Store.Devices("p").await.unwrap()),
         [("D:\\Temp".into(), 0), ("D:\\Workspace".into(), 1)]
     );
-    let InUse = Store.DeleteFolder(a, "folder.used").await.unwrap_err();
+    let InUse = Store
+        .DeleteFolder(DeviceId, "folder.used")
+        .await
+        .unwrap_err();
     assert_eq!(InUse.Code, "Folder.InUse");
     // A closed Session still keeps the device of its folder.
-    let Kept = Store.DeleteDevice(a).await.unwrap_err();
+    let Kept = Store.DeleteDevice(DeviceId).await.unwrap_err();
     assert_eq!(Kept.Code, "Folder.InUse");
     // A folder of another device is not this device's to forget.
     assert!(!Store.DeleteFolder("b", "folder.spare").await.unwrap());
-    assert!(Store.DeleteFolder(a, "folder.spare").await.unwrap());
+    assert!(Store.DeleteFolder(DeviceId, "folder.spare").await.unwrap());
     assert_eq!(
         Counts(Store.Devices("p").await.unwrap()),
         [("D:\\Workspace".into(), 1)]
@@ -277,7 +295,12 @@ async fn AFolderWithoutSessionsIsForgottenAndOneWithSessionsIsInUse() {
     assert!(Store.Folder("folder.spare").await.unwrap().is_none());
     // Opened again, the folder is recorded again.
     Store
-        .OpenFolder("folder.spare", a, "D:\\Temp")
+        .OpenFolder(
+            "folder.spare",
+            DeviceId,
+            "D:\\Temp",
+            ArmillaryProtocol::FolderMode::ReadWrite,
+        )
         .await
         .unwrap();
     assert!(Store.Folder("folder.spare").await.unwrap().is_some());
@@ -364,7 +387,373 @@ async fn SchemaStepNumbersDevicesThatShareANameAndKeepsNamesUnique() {
     let Key = Store.StoredKey("kkkkkkkkkkkk").await.unwrap().unwrap().Key;
     assert_eq!(
         Key.Access.Scopes,
-        [Scope::SessionsWrite, Scope::DevicesJoin, Scope::DevicesShell]
+        [
+            Scope::SessionsWrite,
+            Scope::DevicesJoin,
+            Scope::DevicesShell
+        ]
     );
     Store.Close().await;
+}
+
+fn PhoneCapabilities(Registration: &str) -> DeviceCapabilities {
+    serde_json::from_value(serde_json::json!({
+        "Platform":"Linux","Gpus":[],"Programs":[],
+        "Phones":[{"Registration":Registration,"Name":"Test","Kind":"Emulator","State":"Offline",
+                   "Applications":[{"Package":"org.example.app","Actions":["Observe"]}]}]
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn PhoneIdentitiesBelongToOneNodeAndEnrollment() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Db = Connect(Dir.path()).await;
+    sqlx::raw_sql(include_str!("../schema/rollback/61-Phones.sql"))
+        .execute(&Db)
+        .await
+        .unwrap();
+    let First = Join(&Store, "p", "node").await;
+    let Other = Join(&Store, "q", "node").await;
+    let Report = PhoneCapabilities("87654321-4321-4765-8765-123456789012");
+    // Populate the pre-migration layout, which new device writes cannot produce.
+    sqlx::query("UPDATE Devices SET Capabilities=?")
+        .bind(serde_json::to_string(&Report).unwrap())
+        .execute(&Db)
+        .await
+        .unwrap();
+    drop(Store);
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Read = async |Owner: &str| {
+        Store
+            .PhoneResources(Owner)
+            .await
+            .unwrap()
+            .remove(0)
+            .Phone
+            .PhoneId
+    };
+    let Old = Read("p").await;
+    assert!(
+        Store
+            .OperatorPhone("p", &First, &Old)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let (Calls, _Receiver) = tokio::sync::mpsc::channel(1);
+    let Link = Store
+        .ConnectMobile("p", &First, "node", Calls, Report.Phones.clone().unwrap())
+        .unwrap();
+    assert_ne!(Old, Read("q").await);
+    assert!(
+        Store
+            .OperatorPhone("p", &First, &Old)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        Store
+            .OperatorPhone("q", &First, &Old)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        Store
+            .OperatorPhone("q", &Other, &Old)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    Store
+        .RecordCapabilities(&First, &Report, None)
+        .await
+        .unwrap();
+    assert_eq!(Old, Read("p").await);
+    let Rebuilt = PhoneCapabilities("87654321-4321-4765-8765-123456789013");
+    Store
+        .RecordCapabilities(&First, &Rebuilt, None)
+        .await
+        .unwrap();
+    Link.Update(Rebuilt.Phones.clone().unwrap()).unwrap();
+    assert_eq!(Old, Read("p").await);
+    assert_eq!(
+        Old,
+        ArmillaryServerPorts::StableJson::Digest(&(
+            "Phone",
+            "p",
+            &First,
+            "87654321-4321-4765-8765-123456789012"
+        ))
+    );
+    assert_eq!(
+        Store.PhoneResources("p").await.unwrap()[0].Binding,
+        "Unavailable"
+    );
+    assert!(
+        sqlx::raw_sql(include_str!("../schema/rollback/61-Phones.sql"))
+            .execute(&Db)
+            .await
+            .is_err()
+    );
+    assert!(
+        Store
+            .OperatorPhone("p", &First, &Old)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn ConflictingPhoneReportsDoNotReplaceThePreviousSet() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Node = Join(&Store, "p", "node").await;
+    let mut Report = PhoneCapabilities("87654321-4321-4765-8765-123456789012");
+    Store
+        .RecordCapabilities(&Node, &Report, None)
+        .await
+        .unwrap();
+    let Phones = Report.Phones.as_mut().unwrap();
+    let (Calls, _Receiver) = tokio::sync::mpsc::channel(1);
+    let Link = Store
+        .ConnectMobile("p", &Node, "node", Calls, Phones.clone())
+        .unwrap();
+    let mut Other = Phones[0].clone();
+    Other.Name = "Alias".into();
+    Phones.push(Other);
+    assert_eq!(
+        Link.Update(Phones.clone()).unwrap_err().Code,
+        "Phone.Duplicate"
+    );
+    let View = Store.Devices("p").await.unwrap().remove(0);
+    assert!(View.Phones.is_none());
+    assert!(Store.PhoneResources("p").await.unwrap().is_empty());
+    let Db = Connect(Dir.path()).await;
+    let Count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM Devices WHERE json_extract(Capabilities,'$.Phones') IS NOT NULL",
+    )
+    .fetch_one(&Db)
+    .await
+    .unwrap();
+    assert_eq!(Count, 0);
+    assert!(View.Capabilities.unwrap().Phones.is_none());
+}
+
+#[tokio::test]
+async fn OnlyConfirmedBindingsSurviveReconnectionAndRetirement() {
+    use ArmillaryStore::Phones::{Change, Stage};
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let A = String::from("A");
+    let B = String::from("B");
+    let (Calls, _Receiver) = tokio::sync::mpsc::channel(1);
+    let mut Report = PhoneCapabilities("87654321-4321-4765-8765-123456789012");
+    let Phone = &mut Report.Phones.as_mut().unwrap()[0];
+    Phone.Trust = Some("a".repeat(64));
+    Phone.State = PhoneState::Connected;
+    Phone.ConnectionId = Some(ArmillaryServerPorts::Id());
+    let Links = [&A, &B].map(|Node| {
+        Store
+            .ConnectMobile(
+                "p",
+                Node,
+                Node,
+                Calls.clone(),
+                Report.Phones.clone().unwrap(),
+            )
+            .unwrap()
+    });
+    assert!(Store.Devices("p").await.unwrap().is_empty());
+    assert!(Store.DiscoveryNodes("foreign").await.unwrap().is_empty());
+    assert_eq!(Store.DiscoveryNodes("p").await.unwrap().len(), 2);
+    let List = Store.PhoneCandidates("p").await.unwrap();
+    assert_eq!(List.len(), 2);
+    let Claim = Change {
+        Request: "a",
+        Token: Some(&List[0].Token),
+        Target: None,
+    };
+    assert!(Store.BeginPhoneChange("foreign", &Claim).await.is_err());
+    let Stage::Pending { Phone, Next, .. } = Store.BeginPhoneChange("p", &Claim).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(
+        Store
+            .BeginPhoneChange(
+                "p",
+                &Change {
+                    Request: "race",
+                    ..Claim
+                }
+            )
+            .await
+            .is_err()
+    );
+    let R = Store
+        .FinishPhoneChange("p", &Claim, &Phone, Next.as_ref())
+        .await
+        .unwrap();
+    assert_eq!(R.Device, A);
+    assert!(
+        matches!(Store.BeginPhoneChange("p",&Claim).await.unwrap(),Stage::Done(Saved) if Saved==R)
+    );
+    assert!(
+        Store
+            .BeginPhoneChange(
+                "p",
+                &Change {
+                    Request: "compete",
+                    ..Claim
+                }
+            )
+            .await
+            .is_err()
+    );
+    let Switch = Change {
+        Request: "switch",
+        Target: Some((&Phone, 1)),
+        Token: Some(&List[1].Token),
+    };
+    Store
+        .PhoneEffect("p", &Phone, 1, "operation", "Pending")
+        .await
+        .unwrap();
+    assert!(Store.BeginPhoneChange("p", &Switch).await.is_err());
+    assert!(
+        Store
+            .PhoneEffect("p", &Phone, 1, "another", "Confirmed")
+            .await
+            .is_err()
+    );
+    Store
+        .PhoneEffect("p", &Phone, 1, "operation", "Confirmed")
+        .await
+        .unwrap();
+    let Stage::Pending { Next, .. } = Store.BeginPhoneChange("p", &Switch).await.unwrap() else {
+        panic!()
+    };
+    assert!(
+        Store
+            .OperatorPhone("p", &A, &Phone)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        Store
+            .BeginPhoneChange(
+                "p",
+                &Change {
+                    Request: "other",
+                    ..Switch
+                }
+            )
+            .await
+            .is_err()
+    );
+    drop(Links);
+    drop(Store);
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    assert_eq!(
+        Store.PhoneResources("p").await.unwrap()[0].Binding,
+        "Frozen"
+    );
+    assert!(
+        Store
+            .FinishPhoneChange("p", &Switch, &Phone, Next.as_ref())
+            .await
+            .is_err()
+    );
+    let _Link = Store
+        .ConnectMobile("p", &B, &B, Calls, Report.Phones.unwrap())
+        .unwrap();
+    let R = Store
+        .FinishPhoneChange("p", &Switch, &Phone, Next.as_ref())
+        .await
+        .unwrap();
+    assert_eq!((R.BindingRevision, R.Device), (2, B.clone()));
+    assert!(
+        Store
+            .OperatorPhone("p", &A, &Phone)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        Store
+            .OperatorPhone("p", &B, &Phone)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let Retire = Change {
+        Request: "retire",
+        Target: Some((&Phone, 2)),
+        Token: None,
+    };
+    Store.BeginPhoneChange("p", &Retire).await.unwrap();
+    Store
+        .FinishPhoneChange("p", &Retire, &Phone, None)
+        .await
+        .unwrap();
+    assert!(Store.Devices("p").await.unwrap().is_empty());
+    assert!(Store.PhoneCandidates("p").await.unwrap().is_empty());
+    assert_eq!(
+        Store.PhoneResources("p").await.unwrap()[0].Binding,
+        "Retired"
+    );
+    assert!(
+        Store
+            .OperatorPhone("p", &B, &Phone)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn DiscoveryOnlyListsAnOptedInOnlineNodeOfTheCaller() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let A = Join(&Store, "p", "A").await;
+    let B = Join(&Store, "p", "B").await;
+    let Registration = "87654321-4321-4765-8765-123456789012";
+    let mut Report = PhoneCapabilities(Registration);
+    let Phone = &mut Report.Phones.as_mut().unwrap()[0];
+    Phone.Applications.clear();
+    Phone.Trust = Some("a".repeat(64));
+    Phone.State = PhoneState::Connected;
+    Phone.ConnectionId = Some(ArmillaryServerPorts::Id());
+    Store.SetOnline(&B, true);
+    Store.RecordCapabilities(&B, &Report, None).await.unwrap();
+    Report.PhoneDiscovery = Some(true);
+    Store.RecordCapabilities(&A, &Report, None).await.unwrap();
+    assert!(Store.DiscoveryNodes("p").await.unwrap().is_empty());
+    Store.SetOnline(&A, true);
+    assert!(Store.PhoneCandidates("p").await.unwrap().is_empty());
+    assert!(Store.DiscoveryNodes("p").await.unwrap().is_empty());
+    let (Calls, _Receiver) = tokio::sync::mpsc::channel(1);
+    let Link = Store
+        .ConnectMobile("p", &A, "A", Calls, Report.Phones.unwrap())
+        .unwrap();
+    let Nodes = Store.DiscoveryNodes("p").await.unwrap();
+    assert_eq!(Nodes.len(), 1);
+    assert_eq!(Nodes[0].Device, A);
+    assert!(Store.DiscoveryNodes("foreign").await.unwrap().is_empty());
+    let Matching = Store
+        .MatchingCandidates("p", Some((&A, Registration)))
+        .await
+        .unwrap();
+    assert_eq!(Matching.len(), 1);
+    assert_eq!(Matching[0].Device, A);
+    assert!(Matching[0].Applications.is_empty());
+    drop(Link);
+    assert!(Store.PhoneCandidates("p").await.unwrap().is_empty());
+    assert!(Store.DiscoveryNodes("p").await.unwrap().is_empty());
 }

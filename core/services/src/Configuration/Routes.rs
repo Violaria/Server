@@ -33,7 +33,7 @@ pub(crate) fn ChoosePrimaryRoute(Snapshot: &mut SessionSnapshot, Route: &Version
 
 /// Model routes a Recipe maps; a Recipe that maps none pins none.
 fn RecipeRoutes(Recipe: &AgentRecipe) -> &[GatewayModelRouteBinding] {
-    Recipe.ModelRoutes.as_deref().unwrap_or(&[])
+    Recipe.ModelRoutes.as_ref().map_or(&[][..], Vec::as_slice)
 }
 
 /// The model bindings a Session embeds, at their frozen revisions: the

@@ -3,7 +3,7 @@ use SandboxManagerCommand as Command;
 use SandboxManagerReply as Reply;
 use tokio_rustls::rustls::pki_types::ServerName;
 
-async fn Read<T: DeserializeOwned + Serialize>(
+pub(super) async fn Read<T: DeserializeOwned + Serialize>(
     Stream: &mut (impl AsyncRead + Unpin),
     Name: &str,
 ) -> Result<T> {
@@ -18,7 +18,10 @@ async fn Read<T: DeserializeOwned + Serialize>(
         .map_err(|_| Unavailable())?;
     Decode(Name, &Bytes)
 }
-async fn Write<T: Serialize>(Stream: &mut (impl AsyncWrite + Unpin), Value: &T) -> Result<()> {
+pub(super) async fn Write<T: Serialize>(
+    Stream: &mut (impl AsyncWrite + Unpin),
+    Value: &T,
+) -> Result<()> {
     let Bytes = Encode(Value)?;
     Stream
         .write_u32(Bytes.len() as u32)
@@ -28,14 +31,9 @@ async fn Write<T: Serialize>(Stream: &mut (impl AsyncWrite + Unpin), Value: &T) 
     Stream.flush().await.map_err(|_| Unavailable())
 }
 
-async fn Handle(
-    Socket: TcpStream,
-    Acceptor: TlsAcceptor,
-    Pin: &str,
-    Manager: &Manager,
-) -> Result<()> {
-    let mut Stream = Acceptor.accept(Socket).await.map_err(|_| Unavailable())?;
-    Certificates::Verify(Stream.get_ref().1, Pin)?;
+type Accepted = tokio_rustls::server::TlsStream<TcpStream>;
+
+async fn Answer(mut Stream: Accepted, Manager: &Manager) -> Result<()> {
     let Request: SandboxManagerRequest = Read(&mut Stream, "SandboxManagerRequest").await?;
     let Response = match Manager.Answer(Request).await {
         Ok(Reply) => Reply,
@@ -48,6 +46,64 @@ async fn Handle(
     Stream.shutdown().await.map_err(|_| Unavailable())
 }
 
+/// After the request frame the stream belongs to the guest port; it is no
+/// longer bound by the request deadline.
+#[cfg(target_os = "linux")]
+async fn Relay(mut Stream: Accepted, Manager: &Manager) -> Result<()> {
+    let Request: SandboxRelayRequest = Read(&mut Stream, "SandboxRelayRequest").await?;
+    match Manager.Attach(&Request).await {
+        Ok(Ports) => {
+            Write(
+                &mut Stream,
+                &SandboxRelayReply::Ready(SandboxRelayReady {
+                    Kind: "Ready".into(),
+                }),
+            )
+            .await?;
+            Ports.Offer(&Request.Port, Stream);
+            Ok(())
+        }
+        Err(Error) => {
+            Write(
+                &mut Stream,
+                &SandboxRelayReply::Refused(SandboxRefusal {
+                    Kind: "Refused".into(),
+                    Code: Error.Code,
+                }),
+            )
+            .await?;
+            Stream.shutdown().await.map_err(|_| Unavailable())
+        }
+    }
+}
+
+async fn Handle(
+    Socket: TcpStream,
+    Acceptor: TlsAcceptor,
+    Pin: &str,
+    Manager: &Manager,
+    Relays: &tokio::sync::Semaphore,
+) -> Result<()> {
+    let Stream = Acceptor.accept(Socket).await.map_err(|_| Unavailable())?;
+    let Alpn = Stream.get_ref().1.alpn_protocol().map(<[u8]>::to_vec);
+    match Alpn.as_deref() {
+        Some(Certificates::Protocol) => {
+            Certificates::Verify(Stream.get_ref().1, Pin, Certificates::Protocol)?;
+            Answer(Stream, Manager).await
+        }
+        #[cfg(target_os = "linux")]
+        Some(Certificates::RelayProtocol) => {
+            Certificates::Verify(Stream.get_ref().1, Pin, Certificates::RelayProtocol)?;
+            // A relay holds its permit only while it is admitted.
+            let _Permit = Relays
+                .try_acquire()
+                .map_err(|_| Fault::New("Sandbox.Capacity", "Relay connection limit reached"))?;
+            Relay(Stream, Manager).await
+        }
+        _ => Err(Unavailable()),
+    }
+}
+
 pub async fn Serve(
     Listener: TcpListener,
     Credentials: Credentials,
@@ -56,6 +112,9 @@ pub async fn Serve(
     let Acceptor = Credentials.Acceptor()?;
     let Permits = Arc::new(tokio::sync::Semaphore::new(
         LimitSandboxManagerConnections as usize,
+    ));
+    let Relays = Arc::new(tokio::sync::Semaphore::new(
+        LimitSandboxRelayConnections as usize,
     ));
     loop {
         let Permit = Permits
@@ -66,13 +125,15 @@ pub async fn Serve(
         let (Socket, _) = Listener.accept().await.map_err(|_| Unavailable())?;
         let Manager = Manager.clone();
         let Acceptor = Acceptor.clone();
+        let Relays = Relays.clone();
         let Pin = Credentials.PeerSha256.clone();
         let End = Instant::now() + Timeout;
         tokio::spawn(async move {
             let _Permit = Permit;
             // A malformed connection is isolated. Never log certificates or request bodies.
             if !matches!(
-                tokio::time::timeout_at(End, Handle(Socket, Acceptor, &Pin, &Manager)).await,
+                tokio::time::timeout_at(End, Handle(Socket, Acceptor, &Pin, &Manager, &Relays))
+                    .await,
                 Ok(Ok(()))
             ) {
                 eprintln!("Sandbox.ConnectionClosed");
@@ -105,7 +166,7 @@ impl Client {
             Address,
             Name: ServerName::try_from(Name).map_err(|_| Invalid())?,
             ManagerId,
-            Connector: Credentials.Connector()?,
+            Connector: Credentials.Connector(Certificates::Protocol)?,
             Pin: Credentials.PeerSha256,
             Budget,
         })
@@ -128,7 +189,7 @@ impl Client {
                 .connect(self.Name.clone(), Socket)
                 .await
                 .map_err(|_| Unavailable())?;
-            Certificates::Verify(Stream.get_ref().1, &self.Pin)?;
+            Certificates::Verify(Stream.get_ref().1, &self.Pin, Certificates::Protocol)?;
             if Instant::now() >= End {
                 return Err(Expired());
             }

@@ -37,6 +37,7 @@ impl ModelDispatch for Backend {
         _: u64,
     ) -> ArmillaryServerPorts::Result<ModelRequestCheck> {
         Ok(ModelRequestCheck {
+            RequestedTier: None,
             Digest: "c".repeat(64),
             OutputTokens: 20,
             SequenceOutputTokens: None,

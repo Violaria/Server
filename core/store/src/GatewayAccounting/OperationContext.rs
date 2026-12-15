@@ -4,6 +4,8 @@ use ArmillaryServerPorts::Gateway::Operations::{RemoteOperation, RemoteOperation
 
 fn IsBackground(Attempt: &GatewayAttempt) -> bool {
     Attempt.Decision.Target.Profile.as_deref() == Some("Background")
+        || (Attempt.Decision.Target.Driver == "Armillary"
+            && (Attempt.ExecutionBudget.is_some() || Attempt.WorkflowBudget.is_some()))
 }
 fn Conflict(Message: &str) -> Fault {
     Fault::New("Model.OperationContext", Message)

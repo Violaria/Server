@@ -3,7 +3,7 @@ mod ModelRoutes;
 use ArmillaryProtocol::*;
 use ArmillaryServerCore::{Host, HostConfig};
 use ArmillaryServerPorts::Gateway::GatewayConfigurationStore;
-use ArmillaryServerPorts::Journal;
+use ArmillaryServerPorts::{RunJournal, ToolJournal};
 use axum::{Json, Router, extract::State, http::header, response::IntoResponse, routing::post};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};

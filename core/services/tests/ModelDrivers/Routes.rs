@@ -1405,3 +1405,9 @@ async fn ARunOfAnEarlierSessionUsesTheRevisionsItRecorded() {
     assert_eq!(Recorded["Bindings"]["a"], 1);
     assert_eq!(Recorded["Instances"]["b"], 1);
 }
+
+#[path = "Routes/ModelChange.rs"]
+mod ModelChange;
+
+#[path = "Routes/PriceBook.rs"]
+mod PriceBook;

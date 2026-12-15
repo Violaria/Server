@@ -56,8 +56,12 @@ fn System(Request: &Value) -> String {
         .to_owned()
 }
 
-#[tokio::test]
-async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
+async fn Fixture() -> (
+    tempfile::TempDir,
+    Arc<Host>,
+    Arc<Mutex<Vec<Value>>>,
+    tokio::task::JoinHandle<()>,
+) {
     let Dir = tempfile::tempdir().unwrap();
     let Config: HostConfig = serde_json::from_value(
         json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()}}),
@@ -88,6 +92,11 @@ async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
     .unwrap();
     crate::ModelRoutes::Single(&Host.Store, "b", 1).await;
     Host.PublishConfig(&ArmillaryServerCore::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b"},"Prompts":{"System":{"Mode":"Reference","Reference":{"Id":"System","Language":"en"}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":30}})).await.unwrap();
+    (Dir, Host, Requests, Server)
+}
+#[tokio::test]
+async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
+    let (_Dir, Host, Requests, Server) = Fixture().await;
     let Session = Host
         .CreateSession(
             &Caller::LocalOwner,
@@ -165,6 +174,15 @@ async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
 
     let First = Complete(&Host, &Session, "First").await;
     assert_eq!(First.Settings.as_ref().unwrap().Revision, 1);
+    let Sources = Host
+        .Store
+        .RunSnapshot(&First.Id)
+        .await
+        .unwrap()
+        .Settings
+        .unwrap();
+    assert_eq!(Sources.Levels.last().unwrap().Revision, 1);
+    assert_eq!(Sources.Instructions.last().unwrap().Level, "Session");
     {
         let Requests = Requests.lock().await;
         let Body = Requests.last().unwrap();
@@ -204,6 +222,156 @@ async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
         assert_eq!(Body["max_tokens"], json!(256));
         assert_eq!(System(Body), "Only English.");
     }
+    Host.Stop().await;
+    Server.abort();
+}
+
+#[tokio::test]
+async fn AcceptedRunsAndPinnedSessionsRetainLayersWhileFamiliesRefresh() {
+    let (Dir, Host, Requests, Server) = Fixture().await;
+    let Owner = &Caller::LocalOwner;
+    let File = Dir.path().join("AGENTS.md");
+    std::fs::write(&File, "Project one").unwrap();
+    let Skill = Dir.path().join(".armillary/skills/review");
+    std::fs::create_dir_all(&Skill).unwrap();
+    std::fs::write(
+        Skill.join("SKILL.md"),
+        "---\nname: review\ndescription: Local review\nallowed-tools: Exec\n---\nLocal text",
+    )
+    .unwrap();
+    let mut Root = Host.Config("Recipes", "r", 1).await.unwrap();
+    for Field in ["Id", "Revision"] {
+        Root.as_object_mut().unwrap().remove(Field);
+    }
+    Root["Permissions"]["AllowedTools"] = json!(["Exec"]);
+    Root["SkillBindings"] = json!({"review":{"Id":"Shared"},"check":{"Id":"Shared"}});
+    for (Kind, Body) in [
+        ("GlobalSettings", json!({"Id":"other","Revision":1})),
+        ("UserSettings", json!({"Id":"missing","Revision":1})),
+        (
+            "UserSettings",
+            json!({"Id":"LocalOwner","Revision":1,"Permissions":{"DeniedTools":["Read"]}}),
+        ),
+        ("WorkspaceSettings", json!({"Id":"missing","Revision":1})),
+        (
+            "GlobalSettings",
+            json!({"Id":"Global","Revision":1,"SkillBindings":{"missing":{"Id":"unknown"}}}),
+        ),
+    ] {
+        assert!(
+            Host.PublishConfig(Owner, Kind, 0, Body).await.is_err(),
+            "{Kind}"
+        );
+    }
+    for (Kind, Body) in [
+        (
+            "Skills",
+            json!({"Id":"Shared","Revision":1,"Description":"Shared skill","Content":"Shared text"}),
+        ),
+        (
+            "GlobalSettings",
+            json!({"Id":"Global","Revision":1,"SkillBindings":{"shared":{"Id":"Shared"}},"Instructions":"Global one"}),
+        ),
+        (
+            "UserSettings",
+            json!({"Id":"LocalOwner","Revision":1,"Instructions":"Personal"}),
+        ),
+        (
+            "WorkspaceSettings",
+            json!({"Id":"w","Revision":1,"Permissions":{"DeniedTools":["Exec"]},"Instructions":"Workspace one"}),
+        ),
+        (
+            "RecipeFamilies",
+            json!({"Id":"Family","Revision":1,"Root":Root,"Branches":{"Coding":{}}}),
+        ),
+    ] {
+        Host.PublishConfig(Owner, Kind, 0, Body).await.unwrap();
+    }
+    let Create = async |Id: &str| {
+        Host.CreateSession(
+            Owner,
+            serde_json::from_value(json!({"Recipe":{"Id":Id,"Revision":1},"WorkspaceId":"w"}))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .Id
+    };
+    let Pinned = Create("r").await;
+    let Following = Create("Family@Coding").await;
+    let First = Complete(&Host, &Following, "one").await;
+    let Old = Host.Store.RunSnapshot(&First.Id).await.unwrap();
+    let Sources = Old.Settings.as_ref().unwrap();
+    assert_eq!(
+        json!(Sources.Skills),
+        json!({"shared":"Global","review":"Workspace","check":"Recipe"})
+    );
+    assert_eq!(Sources.Files.len(), 2);
+    assert_eq!(
+        Sources.Files[0].Sha256,
+        Some(ArmillaryServerPorts::Digest(b"Project one"))
+    );
+    assert!(Old.Recipe.Permissions.AllowedTools.is_empty());
+    assert_eq!(
+        Old.SkillDefinitions.as_ref().unwrap()["review"]
+            .Content
+            .trim(),
+        "Local text"
+    );
+    let Text = System(&Requests.lock().await[0]);
+    let mut Rest = Text.as_str();
+    for Part in [
+        "Global one",
+        "Personal",
+        "Answer briefly.",
+        "Workspace one",
+        "Workspace project instructions (AGENTS.md)",
+        "Project one",
+    ] {
+        Rest = Rest
+            .split_once(Part)
+            .unwrap_or_else(|| panic!("Missing {Part} in {Text}"))
+            .1;
+    }
+    std::fs::write(&File, "Project two").unwrap();
+    Host.PublishConfig(
+        Owner,
+        "GlobalSettings",
+        1,
+        json!({"Id":"Global","Revision":2,"Instructions":"Global two"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(Complete(&Host, &Following, "one").await.Id, First.Id);
+    assert_eq!(Host.Store.RunSnapshot(&First.Id).await.unwrap(), Old);
+    let Next = Complete(&Host, &Following, "two").await;
+    let New = Host.Store.RunSnapshot(&Next.Id).await.unwrap();
+    assert!(New.Prompts["System"].Content.contains("Project two"));
+    assert_eq!(New.Settings.unwrap().Levels[0].Revision, 2);
+    Host.PublishConfig(
+        Owner,
+        "WorkspaceSettings",
+        1,
+        json!({"Id":"w","Revision":2,"ProjectFiles":false,"Permissions":{"DeniedTools":["Exec"]}}),
+    )
+    .await
+    .unwrap();
+    let Last = Complete(&Host, &Following, "three").await;
+    assert!(
+        Host.Store
+            .RunSnapshot(&Last.Id)
+            .await
+            .unwrap()
+            .Settings
+            .unwrap()
+            .Files
+            .is_empty()
+    );
+    let Fixed = Complete(&Host, &Pinned, "fixed").await;
+    let Content = Host.Store.RunSnapshot(&Fixed.Id).await.unwrap().Prompts["System"]
+        .Content
+        .clone();
+    assert!(Content.contains("Project one") && Content.contains("Global one"));
     Host.Stop().await;
     Server.abort();
 }

@@ -20,7 +20,11 @@ pub(super) fn FirstModel(Route: &GatewayRoute) -> Option<ConfigRef> {
 /// Maps an agent's binding to its route in the recipe. A binding the recipe
 /// already maps to the same route is mapped once; to another route, it is
 /// refused, as a Session calls each binding through one route.
-fn MapAgentRoute(Recipe: &mut AgentRecipe, Binding: &ConfigRef, Route: &ConfigRef) -> Result<()> {
+pub(super) fn MapAgentRoute(
+    Recipe: &mut AgentRecipe,
+    Binding: &ConfigRef,
+    Route: &ConfigRef,
+) -> Result<()> {
     let Routes = Recipe.ModelRoutes.get_or_insert_with(Vec::new);
     match Routes
         .iter()
@@ -86,6 +90,23 @@ impl Store {
             ArmillaryServerPorts::Prompts::NormalizeDefinition(&mut Prompt)?;
             if let Some(Variants) = Prompt.Variants {
                 Body["Variants"] = serde_json::to_value(Variants).map_err(Database)?;
+            }
+        }
+        if Schema == "SettingsLayer" {
+            let Layer: SettingsLayer = serde_json::from_value(Body.clone()).map_err(Database)?;
+            if (Kind == "GlobalSettings" && Layer.Id != "Global")
+                || (Kind != "WorkspaceSettings" && Layer.ProjectFiles.is_some())
+                || (Kind == "UserSettings" && Layer.Permissions.is_some())
+            {
+                return Err(Fault::New(
+                    "Config.Invalid",
+                    "Invalid scope for these settings",
+                ));
+            }
+            if Kind == "UserSettings" && Layer.Id != ArmillaryServerPorts::Principals::LocalOwner {
+                self.Principal(&Layer.Id)
+                    .await
+                    .map_err(|Error| Error.Param("Account", Layer.Id))?;
             }
         }
         self.ValidatePromptSelections(Kind, &mut Body).await?;
@@ -165,14 +186,7 @@ impl Store {
             )
             .await?;
         }
-        sqlx::query("INSERT INTO Configs(Kind,Id,Revision,Body) VALUES(?,?,?,?)")
-            .bind(Kind)
-            .bind(Key)
-            .bind(Revision as i64)
-            .bind(Encode(&Body)?)
-            .execute(&mut **Transaction)
-            .await
-            .map_err(Database)?;
+        AppendConfig(&mut Transaction, Kind, Key, Revision, &Body).await?;
         Transaction.Commit().await.map_err(Database)?;
         Ok(Body)
     }
@@ -231,6 +245,46 @@ impl Store {
             Revision: u64::try_from(Revision).map_err(Database)?,
         })
     }
+    /// Current public identities and whether each connection serves only capability bindings.
+    /// Read all three kinds at one snapshot without decoding transport settings or credentials.
+    pub async fn ServiceConnections(&self) -> Result<Vec<(ServiceIdentity, bool)>> {
+        let Query = format!(
+            "WITH Current AS (
+                SELECT c.Kind,c.Id,c.Revision,c.Body FROM Configs c
+                WHERE c.Kind IN ('Instances','Bindings','CapabilityBindings')
+                AND c.Revision=(SELECT MAX(Revision) FROM Configs WHERE Kind=c.Kind AND Id=c.Id)
+                AND NOT {}
+             ), Uses AS (
+                SELECT json_extract(Body,'$.Instance.Id') AS ConnectionId,
+                       MAX(Kind='Bindings') AS HasModel
+                FROM Current WHERE Kind IN ('Bindings','CapabilityBindings')
+                GROUP BY ConnectionId
+             )
+             SELECT c.Id,c.Revision,json_extract(c.Body,'$.Driver'),json_extract(c.Body,'$.DisplayName'),
+                    COALESCE(u.HasModel=0,0)
+             FROM Current c LEFT JOIN Uses u ON u.ConnectionId=c.Id
+             WHERE c.Kind='Instances' ORDER BY c.Id",
+            ConfigurationRemoval::DeletedCondition
+        );
+        let Rows: Vec<(String, i64, String, Option<String>, bool)> = sqlx::query_as(&Query)
+            .fetch_all(&self.Pool)
+            .await
+            .map_err(Database)?;
+        Rows.into_iter()
+            .map(|(Id, Revision, Driver, DisplayName, Specialized)| {
+                Ok((
+                    ServiceIdentity {
+                        Id,
+                        Revision: Revision.try_into().map_err(Database)?,
+                        Driver,
+                        DisplayName,
+                    },
+                    Specialized,
+                ))
+            })
+            .collect()
+    }
+
     pub async fn Configs(&self, Kind: &str) -> Result<Vec<Value>> {
         // A deleted name is left out with its earlier revisions.
         let Query = format!(
@@ -275,6 +329,14 @@ impl Store {
         Reference: &VersionRef,
         Values: &BTreeMap<String, String>,
     ) -> Result<SessionSnapshot> {
+        self.ResolveWithLayers(Reference, Values, None).await
+    }
+    pub async fn ResolveWithLayers(
+        &self,
+        Reference: &VersionRef,
+        Values: &BTreeMap<String, String>,
+        Layers: Option<&ArmillaryServerPorts::Layers::Layers>,
+    ) -> Result<SessionSnapshot> {
         let Body = self
             .StoredConfig("Recipes", &Reference.Id, Reference.Revision)
             .await?;
@@ -305,6 +367,9 @@ impl Store {
                 );
             }
         }
+        let Settings = Layers
+            .map(|Input| Input.Merge(&mut Recipe, &mut Prompts))
+            .transpose()?;
         let mut Capabilities = BTreeMap::new();
         for (Alias, Reference) in Recipe.CapabilityBindings.as_ref().into_iter().flatten() {
             let Binding: CapabilityBinding =
@@ -349,6 +414,9 @@ impl Store {
             ArmillaryServerPorts::Skills::ValidateDefinition(&Skill)?;
             Skills.insert(Alias.clone(), Skill);
         }
+        if let Some(Layers) = Layers {
+            Skills.extend(Layers.Project.Skills.clone());
+        }
         if ArmillaryServerPorts::StableJson::ToVec(&Skills)
             .expect("JSON")
             .len()
@@ -378,6 +446,7 @@ impl Store {
             None => None,
         };
         Ok(SessionSnapshot {
+            Settings,
             ConfigurationRevisions: None,
             Folder: None,
             SummaryRoute: None,
@@ -498,4 +567,25 @@ impl Store {
         }
         Ok(AgentDefinitions)
     }
+}
+
+pub(super) async fn AppendConfig(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Kind: &str,
+    Key: &str,
+    Revision: u64,
+    Body: &Value,
+) -> Result<()> {
+    if Kind=="Recipes" && Body.get("Phones").is_none() && sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM Configs WHERE Kind='Recipes' AND Id=? AND json_type(Body,'$.Phones') IS NOT NULL)").bind(Key).fetch_one(&mut **Transaction).await.map_err(Database)?{
+        return Err(Fault::New("Config.Invalid","Upgrade the editor or explicitly clear Phones"))
+    }
+    sqlx::query("INSERT INTO Configs(Kind,Id,Revision,Body) VALUES(?,?,?,?)")
+        .bind(Kind)
+        .bind(Key)
+        .bind(Revision as i64)
+        .bind(Encode(Body)?)
+        .execute(&mut **Transaction)
+        .await
+        .map_err(Database)?;
+    Ok(())
 }

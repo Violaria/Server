@@ -289,7 +289,7 @@ async fn StatusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
         "Gateway.ProbeDisabled"
     );
     Host.GatewayOperation(&ArmillaryServerCore::Caller::LocalOwner, "Configurations/Publish",json!({"OperationId":"enable-probe","ExpectedRevision":0,"Configuration":{"Kind":"InstancePolicies","Value":{
-        "Id":"probe-policy","Revision":1,"Instance":{"Id":"accountA"},"Enabled":true,"Probe":{"Enabled":true,"IntervalSeconds":60}}}})).await.unwrap();
+        "Id":"probe-policy","Revision":1,"Instance":{"Id":"accountA"},"Enabled":true,"Rate":{"Concurrent":2},"Probe":{"Enabled":true,"IntervalSeconds":60}}}})).await.unwrap();
     let Probe = Host
         .GatewayOperation(
             &ArmillaryServerCore::Caller::LocalOwner,
@@ -298,6 +298,18 @@ async fn StatusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
         )
         .await
         .unwrap();
+    let Rates = Host
+        .GatewayOperation(
+            &ArmillaryServerCore::Caller::LocalOwner,
+            "Rates/List",
+            json!({"Offset":0,"Limit":20}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(Rates["Items"][0]["Id"], "accountA");
+    assert_eq!(Rates["Items"][0]["Rate"]["Concurrent"], 2);
+    assert_eq!(Rates["Items"][0]["Usage"]["RequestsPerMinute"], 1);
+    assert_eq!(Rates["Items"][0]["Usage"]["Concurrent"], 0);
     assert_eq!(
         Probe["Observation"]["Models"],
         json!(["discovered", "paged"])
@@ -526,4 +538,90 @@ async fn ManagedCredentialsRotateActualNativeHeadersWithoutEnteringTheCatalogOrL
     assert!(!format!("{Error:?}").contains(New));
     Host.Stop().await;
     Server.abort();
+}
+
+#[tokio::test]
+async fn ServiceDirectoryOwnsConnectionsAndRestrictsBillingPublication() {
+    let (_Dir, Host) = Fixture().await;
+    let Owner = &ArmillaryServerCore::Caller::LocalOwner;
+    let Directory = Host.Configuration.Services().await.unwrap();
+    assert!(
+        Directory
+            .LanguageModels
+            .Drivers
+            .contains(&"nativeCatalog".into())
+    );
+    assert!(
+        Directory
+            .SpecializedInference
+            .Drivers
+            .contains(&"ComfyUI".into())
+    );
+    assert!(Directory.MailAccounts.Drivers.contains(&"JMAP".into()));
+    assert_eq!(
+        Directory.KnowledgeSources.Drivers,
+        [
+            "Confluence",
+            "Elasticsearch",
+            "GitLab",
+            "Markdown",
+            "MediaWiki",
+            "Notion",
+            "RAGFlow"
+        ]
+    );
+    for Driver in &Directory.KnowledgeSources.Drivers {
+        assert!(!Directory.SpecializedInference.Drivers.contains(Driver));
+        assert!(!Directory.LanguageModels.Drivers.contains(Driver));
+    }
+    let mut Account = json!({"Id":"mailbox","Revision":1,"Driver":"JMAP","Endpoint":"http://127.0.0.1:9","ResourceGroup":"mail","MaxConcurrency":1,"Parameters":{}});
+    Catalog(&Host, "Instances", Account.clone()).await;
+    Account["Revision"] = json!(2);
+    Account["DisplayName"] = json!("Personal");
+    Catalog(&Host, "Instances", Account.clone()).await;
+    let Directory = Host.Configuration.Services().await.unwrap();
+    assert_eq!(
+        json!(Directory.MailAccounts.Items),
+        json!([{"Id":"mailbox","Revision":2,"DisplayName":"Personal","Driver":"JMAP"}])
+    );
+    assert!(Directory.LanguageModels.Items.is_empty());
+    assert!(Directory.SpecializedInference.Items.is_empty());
+    let Mutate = |Operation, Request| Host.GatewayOperation(Owner, Operation, Request);
+    let Currency =
+        json!({"Kind":"Instance","InstanceId":"mailbox","Revision":1,"BillingCurrency":"USD"});
+    let Rejected = Mutate("Billing/Publish", Currency).await.unwrap_err();
+    assert_eq!(Rejected.Params["Driver"], "JMAP");
+    for Scope in [
+        json!({"Instance":{"Id":"mailbox"}}),
+        json!({"Scope":"Provider","Provider":"JMAP"}),
+        json!({"Scope":"Provider","Provider":"GitLab"}),
+    ] {
+        let mut Price = json!({"Id":"charge","Revision":1,"Metric":"Request","Unit":"Request","Currency":"USD","PricePerUnit":"1","EffectiveFromUnixMs":1});
+        Price
+            .as_object_mut()
+            .unwrap()
+            .extend(Scope.as_object().unwrap().clone());
+        let Rejected=Mutate("Configurations/Publish",json!({"OperationId":"deny-price","ExpectedRevision":0,"Configuration":{"Kind":"Prices","Value":Price}})).await.unwrap_err();
+        assert!(Rejected.Params.get("Driver").is_some(), "{Rejected:?}");
+    }
+    Account["Revision"] = json!(3);
+    Account["Driver"] = json!("nativeCatalog");
+    let Rejected = Host
+        .PublishConfig(Owner, "Instances", 2, Account)
+        .await
+        .unwrap_err();
+    assert_eq!(Rejected.Code, "Config.Invalid");
+    assert_eq!(
+        Host.Config("Instances", "mailbox", 1).await.unwrap()["Driver"],
+        "JMAP"
+    );
+    let mut Model = Instance("accountA", "http://127.0.0.1:9");
+    Model["Driver"] = json!("nativeCatalog");
+    Catalog(&Host, "Instances", Model).await;
+    Mutate(
+        "Billing/Publish",
+        json!({"Kind":"Instance","InstanceId":"accountA","Revision":1,"BillingCurrency":"USD"}),
+    )
+    .await
+    .unwrap();
 }

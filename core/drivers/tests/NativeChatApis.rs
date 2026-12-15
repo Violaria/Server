@@ -288,3 +288,152 @@ async fn AnEndpointWithoutAnErrorContractNeverProvesNonExecution() {
         );
     }
 }
+
+#[tokio::test]
+async fn LocalServersDiscoverAndStreamBelowTheConfiguredPrefix() {
+    let mut Formats = std::collections::BTreeSet::new();
+    for Id in ["llama.cpp", "MLX", "SGLang", "LMStudio"] {
+        let mut F = Fixture::New().await;
+        let Driver = ArmillaryDrivers::Native::BuiltIn(&F.Driver.Transport, &F.Driver.Responses)
+            .into_iter()
+            .find(|D| D.Manifest().Id == Id)
+            .unwrap();
+        assert!(Formats.insert(Driver.NativeFormats()[0]));
+        F.Context.Snapshot.Instance.Driver = Id.into();
+        F.Context.Snapshot.Instance.Parameters = json!({"ContextMeter":"Utf8Estimate"});
+        F.Context.Snapshot.Binding.ContextTokens = 32768;
+        F.Context.Snapshot.Instance.Endpoint = F
+            .Context
+            .Snapshot
+            .Instance
+            .Endpoint
+            .trim_end_matches("/v1")
+            .into();
+        for P in [
+            json!({"n":2}),
+            json!({"tools":[]}),
+            json!({"messages":[]}),
+            json!({"model":"other"}),
+            json!({"n_predict":-1}),
+            json!({"max_tokens":2,"max_completion_tokens":4}),
+            json!({"max_completion_tokens":128}),
+            json!({"chat_template_kwargs":{"tools":[]}}),
+        ] {
+            F.Context.Snapshot.Binding.Parameters = P;
+            assert!(
+                Driver
+                    .Preflight(&F.Context.Inference(), &[], &[Tool()], 64)
+                    .is_err(),
+                "{Id}"
+            );
+        }
+        assert!(F.Backend.Requests.lock().await.is_empty());
+        *F.Backend.Chat.lock().await = (200, json!({"data":[{"id":"opaque"}]}).to_string());
+        assert_eq!(
+            Driver.Probe(&F.Context.Snapshot.Instance).await.unwrap()["Models"],
+            json!(["opaque"])
+        );
+        F.Context.Snapshot.Instance.Endpoint.push_str("/v1/");
+        F.Context.Snapshot.Binding.Parameters =
+            json!({"stream":true,"top_p":0.95,"max_completion_tokens":32});
+        let Reason = if Id == "MLX" {
+            "reasoning"
+        } else {
+            "reasoning_content"
+        };
+        let Events = [
+            json!({"model":"opaque","choices":[{"index":0,"delta":{"role":"assistant",(Reason):"fragment"}}]}),
+            json!({"model":"opaque","choices":[{"index":0,"delta":{"content":"result"},"finish_reason":"stop"}]}),
+            json!({"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":4}}),
+        ];
+        *F.Backend.Chat.lock().await = (
+            200,
+            Events
+                .iter()
+                .map(|V| format!("data: {V}\n\n"))
+                .collect::<String>()
+                + "data: [DONE]\n\n",
+        );
+        let Out = Driver
+            .InferMeasured(
+                &F.Context.Inference(),
+                &[TextMessage("User", "input")],
+                &[Tool()],
+                64,
+                &Sink::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(Out.OutputTokens, 4);
+        assert_eq!(
+            Out.Message
+                .Blocks
+                .iter()
+                .filter(|B| B.Kind == "Reasoning")
+                .count(),
+            1
+        );
+        let Calls = F.Backend.Requests.lock().await;
+        assert_eq!(Calls[0]["path"], "/prefix/v1/models");
+        assert_eq!(Calls[1]["path"], "/prefix/v1/chat/completions");
+        let P = &Calls[1]["body"];
+        assert_eq!(P["model"], "opaque");
+        assert_eq!(P["top_p"], 0.95);
+        assert_eq!(P["max_tokens"], 32);
+        assert_eq!(P["stream_options"]["include_usage"], true);
+    }
+}
+
+#[tokio::test]
+async fn DeepInferOnlyAcceptsLocalTextAndReportsRealCounters() {
+    let mut F = Fixture::New().await;
+    let Driver = ArmillaryDrivers::Native::BuiltIn(&F.Driver.Transport, &F.Driver.Responses)
+        .into_iter()
+        .find(|D| D.Manifest().Id == "DeepInfer")
+        .unwrap();
+    assert_eq!(Driver.Manifest().Capabilities, ["Chat"]);
+    F.Context.Snapshot.Instance.Driver = "DeepInfer".into();
+    F.Context.Snapshot.Instance.Parameters = json!({"ContextMeter":"Utf8Estimate"});
+    F.Context.Snapshot.Binding.Capabilities = vec!["Chat".into()];
+    F.Context.Snapshot.Binding.ContextTokens = 32768;
+    for P in [
+        json!({"stream":true}),
+        json!({"model":"remote"}),
+        json!({"adapter":"other"}),
+        json!({"max_tokens":512}),
+    ] {
+        F.Context.Snapshot.Binding.Parameters = P;
+        assert!(
+            Driver
+                .Preflight(&F.Context.Inference(), &[], &[], 64)
+                .is_err()
+        );
+    }
+    F.Context.Snapshot.Binding.Parameters = json!({"temperature":0.0});
+    assert!(
+        Driver
+            .Preflight(&F.Context.Inference(), &[], &[Tool()], 64)
+            .is_err()
+    );
+    assert!(F.Backend.Requests.lock().await.is_empty());
+    *F.Backend.Chat.lock().await = (
+        200,
+        Response(json!({"role":"assistant","content":"ok"}), "stop"),
+    );
+    let Output = Driver
+        .InferMeasured(
+            &F.Context.Inference(),
+            &[TextMessage("User", "input")],
+            &[],
+            64,
+            &Sink::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(Output.OutputTokens, 7);
+    let Calls = F.Backend.Requests.lock().await;
+    let Body = &Calls[0]["body"];
+    assert_eq!(Body["stream"], false);
+    assert_eq!(Body["max_tokens"], 64);
+    assert!(Body.get("stream_options").is_none());
+}

@@ -27,10 +27,7 @@ pub(super) fn Base(Endpoint: &str) -> String {
 }
 fn Endpoint(Instance: &BackendInstance, Binding: &ModelBinding) -> Result<String> {
     // A model may be bound with or without the `models/` resource prefix.
-    let Name = Binding
-        .ProviderModel
-        .strip_prefix("models/")
-        .unwrap_or(&Binding.ProviderModel);
+    let Name = crate::GeminiModelName(&Binding.ProviderModel);
     if Name.is_empty()
         || !Name
             .bytes()
@@ -475,11 +472,7 @@ impl NativeApi for GeminiDriver {
         Request: &EffectiveRequest,
     ) -> Result<ArmillaryProtocol::ContextMeasurement> {
         Endpoint(Context.Instance, Context.Binding)?;
-        let Name = Context
-            .Binding
-            .ProviderModel
-            .strip_prefix("models/")
-            .unwrap_or(&Context.Binding.ProviderModel);
+        let Name = crate::GeminiModelName(&Context.Binding.ProviderModel);
         let mut Inner = Request.Body.clone();
         Inner["model"] = json!(format!("models/{Name}"));
         let Url = format!(
@@ -623,7 +616,7 @@ impl NativeApi for GeminiDriver {
                     .ok_or_else(|| Error("Missing GenerateContent roster"))?
                     .iter()
                     .filter_map(|Model| Model["name"].as_str())
-                    .map(|Name| Name.strip_prefix("models/").unwrap_or(Name).to_owned()),
+                    .map(|Name| crate::GeminiModelName(Name).to_owned()),
             );
             Token = Value["nextPageToken"]
                 .as_str()

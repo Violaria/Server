@@ -1,0 +1,75 @@
+{
+  "Provider": "Seed",
+  "Revision": 1,
+  "Currencies": [
+    "USD"
+  ],
+  "Calendars": {},
+  "Schedules": {},
+  "Models": [
+    {
+      "Model": "dola-seed-2-1-turbo-260628",
+      "Aliases": [
+        "dola-seed-2-1-turbo"
+      ],
+      "Patterns": [],
+      "Sources": [
+        "https://docs.byteplus.com/en/docs/modelark/model-pricing"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.5"}, "When": {"Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.1"}, "When": {"Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "2.5"}, "When": {"Batch": false}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.25"}, "When": {"Batch": true}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.1"}, "When": {"Batch": true}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.25"}, "When": {"Batch": true}}
+      ]
+    },
+    {
+      "Model": "dola-seedream-5-5-261028",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://docs.byteplus.com/en/docs/modelark/model-pricing"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "ImageInput", "Unit": "Image", "Per": 1, "Amounts": {"USD": "0.008"}, "When": {"Batch": false}},
+        {"Metric": "ImageOutputSmall", "Unit": "Image", "Per": 1, "Amounts": {"USD": "0.02"}, "When": {"Batch": false}},
+        {"Metric": "ImageOutputMedium", "Unit": "Image", "Per": 1, "Amounts": {"USD": "0.035"}, "When": {"Batch": false}},
+        {"Metric": "ImageOutputLarge", "Unit": "Image", "Per": 1, "Amounts": {"USD": "0.079"}, "When": {"Batch": false}}
+      ]
+    },
+    {
+      "Model": "dreamina-seedance-2-5-260628",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://docs.byteplus.com/en/docs/modelark/model-pricing"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Video720pOutputTokens", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "10.7"}, "When": {"Batch": false}},
+        {"Metric": "Video1080pOutputTokens", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "11.7"}, "When": {"Batch": false}},
+        {"Metric": "Video4kOutputTokens", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "4.7"}, "When": {"Batch": false}}
+      ]
+    },
+    {
+      "Model": "dreamina-seedance-2-5-flash-261115",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://docs.byteplus.com/en/docs/modelark/model-pricing"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Video720pOutputTokens", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "7"}, "When": {"Batch": false}}
+      ]
+    }
+  ]
+}

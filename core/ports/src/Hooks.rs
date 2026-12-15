@@ -93,7 +93,7 @@ impl Runtime {
     pub(crate) async fn AppendNotices(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn TranscriptJournal,
         Notices: &[HookNotice],
     ) -> Result<()> {
         for Notice in Notices {
@@ -118,7 +118,7 @@ impl Runtime {
     pub async fn ContinuesAfterStop(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn TranscriptJournal,
         Continuations: u64,
     ) -> Result<bool> {
         if Continuations >= StopContinuations {

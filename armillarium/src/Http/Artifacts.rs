@@ -75,7 +75,7 @@ pub(crate) async fn GetArtifact(
 ) -> std::result::Result<Response, ApiError> {
     let Session = Filter
         .get("SessionId")
-        .ok_or_else(|| Fault::New("Artifact.OwnerRequired", "sessionId is required"))?;
+        .ok_or_else(|| Fault::New("Artifact.OwnerRequired", "SessionId is required"))?;
     let (Reference, File) = Service
         .Sessions
         .OpenArtifact(&Caller, Session, &Artifact)
@@ -158,4 +158,42 @@ fn VerifiedContent(
             }
         }
     })
+}
+
+pub(crate) async fn ImportTensor(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Headers: HeaderMap,
+    Data: axum::body::Bytes,
+) -> Api<ArtifactRef> {
+    if !Headers
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|V| V == "application/octet-stream")
+    {
+        return Err(Fault::New(
+            "Attachment.ContentType",
+            "Expected application/octet-stream",
+        )
+        .into());
+    }
+    Ok(Json(
+        Service.Host.ImportTensor(&Caller, &Session, &Data).await?,
+    ))
+}
+
+pub(crate) async fn TrialTensor(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Session): RoutePath<String>,
+    Body: Body,
+) -> Api<TensorTrialResult> {
+    let Value = Document(Body)?;
+    ValidateDocument("TensorTrialRequest", &Value)
+        .map_err(|_| Fault::New("Tensor.Input", "Invalid tensor trial request"))?;
+    let Request = serde_json::from_value(Value)
+        .map_err(|_| Fault::New("Tensor.Input", "Invalid tensor trial request"))?;
+    Ok(Json(
+        Service.Host.TrialTensor(&Caller, &Session, Request).await?,
+    ))
 }

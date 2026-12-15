@@ -34,7 +34,10 @@ pub enum CodeLanguage {
 impl CodeLanguage {
     /// The language of a file, by its extension.
     pub fn OfPath(Path: &str) -> Option<Self> {
-        let Name = Path.rsplit('/').next().unwrap_or(Path);
+        let Name = Path
+            .rsplit('/')
+            .next()
+            .expect("split always yields at least one field");
         let (_, Extension) = Name.rsplit_once('.')?;
         Some(match Extension.to_ascii_lowercase().as_str() {
             "rs" => Self::Rust,
@@ -216,9 +219,21 @@ fn Units(Language: CodeLanguage, Text: &str) -> Option<Vec<Unit>> {
     // Lines are kept whole and what lies between spans is filled in.
     let mut Units = Vec::new();
     let mut Cursor = 0;
-    for (Range, Headings) in Spans {
-        let Start = LineStart(Text, Range.start).max(Cursor);
-        let End = LineEnd(Text, Range.end).max(Start);
+    // Where each span starts, at the start of its line when only blank space
+    // stands before it there.
+    let Starts: Vec<usize> = Spans
+        .iter()
+        .map(|(Range, _)| LineStart(Text, Range.start))
+        .collect();
+    for (Index, (Range, Headings)) in Spans.into_iter().enumerate() {
+        let Start = Starts[Index].max(Cursor);
+        // A span that ends in the indentation of the next one leaves it to it.
+        let Next = Starts
+            .get(Index + 1)
+            .copied()
+            .filter(|&Next| Next == 0 || Text.as_bytes()[Next - 1] == b'\n')
+            .unwrap_or(usize::MAX);
+        let End = LineEnd(Text, Range.end).min(Next).max(Start);
         if Start > Cursor {
             Units.push(Unit {
                 Range: Cursor..Start,
@@ -266,7 +281,11 @@ fn Walk(
             Leading.get_or_insert(Child.start_byte());
             continue;
         }
-        let Start = Leading.take().unwrap_or(Child.start_byte());
+        let Start = match Leading.take() {
+            Some(Explicit) => Explicit,
+            // Without a leading comment the unit starts at the declaration.
+            None => Child.start_byte(),
+        };
         let (Inner, Role) = Unwrapped(Language, Child);
         match Role {
             Role::Definition => {
@@ -346,7 +365,9 @@ fn Name(Text: &str, Node: Node) -> String {
     let Of = |Node: Node| Node.utf8_text(Text.as_bytes()).unwrap_or("").to_owned();
     let Named = match Node.kind() {
         "impl_item" => {
-            let Type = Node.child_by_field_name("type").map(Of).unwrap_or_default();
+            let Type = Node
+                .child_by_field_name("type")
+                .map_or_else(Default::default, Of);
             match Node.child_by_field_name("trait").map(Of) {
                 Some(Trait) => Some(format!("impl {Trait} for {Type}")),
                 None => Some(format!("impl {Type}")),

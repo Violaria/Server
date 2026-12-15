@@ -20,7 +20,11 @@ impl ProcessGroup {
     pub fn Terminate(&self) {
         if self.Armed {
             // The group may already be gone; a kill that finds nothing leaves nothing to clean up.
-            let _ = rustix::process::kill_process_group(self.Leader, rustix::process::Signal::KILL);
+            if rustix::process::kill_process_group(self.Leader, rustix::process::Signal::KILL)
+                .is_err()
+            {
+                eprintln!("Worker process group termination failed");
+            }
         }
     }
     /// The leader has been reaped: its identifier may now belong to another

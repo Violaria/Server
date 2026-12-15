@@ -31,8 +31,7 @@ impl ConfigurationService {
         let Index = Archive.Index.as_ref();
         let Chunking = Index
             .and_then(|Index| Index.Chunking.as_ref())
-            .map(ParseChunking)
-            .unwrap_or_default();
+            .map_or_else(Default::default, ParseChunking);
         let Embedding = Index.and_then(|Index| Index.Embedding.as_ref());
         self.IndexSpec(
             Chunking,

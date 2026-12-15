@@ -647,7 +647,10 @@ impl Drop for Temporary<'_> {
     fn drop(&mut self) {
         if !self.Renamed {
             // Drop path: no caller is left to hear that the temporary file could not be removed.
-            let _ = rustix::fs::unlinkat(self.Parent, &self.Name, rustix::fs::AtFlags::empty());
+            if rustix::fs::unlinkat(self.Parent, &self.Name, rustix::fs::AtFlags::empty()).is_err()
+            {
+                eprintln!("Temporary workspace file removal failed");
+            }
         }
     }
 }

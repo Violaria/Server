@@ -78,12 +78,15 @@ pub(super) fn Excerpt(Page: &str, Query: &str, Heading: fn(&str) -> bool) -> (St
         Section.push_str(Line);
         Section.push('\n');
     }
-    let Words: Vec<String> = Terms(Query)
-        .unwrap_or_else(|| Query.to_owned())
-        .to_lowercase()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
+    let Words: Vec<String> = (match Terms(Query) {
+        Some(Explicit) => Explicit,
+        // Use the original query when there are no extractable terms.
+        None => Query.to_owned(),
+    })
+    .to_lowercase()
+    .split_whitespace()
+    .map(str::to_owned)
+    .collect();
     let mut Order: Vec<usize> = (0..Sections.len()).collect();
     Order.sort_by_key(|&Index| {
         let Section = Sections[Index].to_lowercase();

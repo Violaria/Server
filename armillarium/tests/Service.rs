@@ -22,8 +22,6 @@ mod Attention;
 mod ClientApi;
 #[path = "Service/Devices.rs"]
 mod Devices;
-#[path = "Service/SandboxControls.rs"]
-mod SandboxControlsHttp;
 #[path = "Service/Gateway.rs"]
 mod Gateway;
 #[path = "Service/Inputs.rs"]
@@ -32,8 +30,12 @@ mod Inputs;
 mod JobInteractions;
 #[path = "Service/Memory.rs"]
 mod Memory;
+#[path = "Service/ModelProvider.rs"]
+mod ModelProvider;
 #[path = "Service/Research.rs"]
 mod Research;
+#[path = "Service/SandboxControls.rs"]
+mod SandboxControlsHttp;
 #[path = "Service/Stage.rs"]
 mod Stage;
 #[path = "Service/Triggers.rs"]
@@ -143,6 +145,11 @@ async fn CapabilityDiscoveryAndArtifactDownloadObeySessionOwnership() {
         "Gemini",
         "DeepSeek",
         "TensorRT-LLM",
+        "llama.cpp",
+        "MLX",
+        "DeepInfer",
+        "SGLang",
+        "LMStudio",
         "Seed",
     ] {
         let Native = Items.iter().find(|Driver| Driver["Id"] == Id).unwrap();
@@ -294,6 +301,8 @@ impl Fixture {
                 DeviceDescription: None,
                 TransferDescription: None,
                 ListDevicesDescription: None,
+                ListPhonesDescription: None,
+                PhoneDescriptions: Default::default(),
                 MaxActivePerSession: 4,
                 MaxRunningPerSession: None,
                 MaxRunningPerPrincipal: None,
@@ -1136,7 +1145,7 @@ async fn EmbeddedAndHttpHostsShareTranscriptEventsAndIdempotency() {
     );
     assert_eq!(Fixture.Send(&Remote, "Read", "same").await.Id, RemoteRun.Id);
     for Run in [&LocalRun, &RemoteRun] {
-        use ArmillaryServerPorts::Journal;
+        use ArmillaryServerPorts::SamplingJournal;
         let Budget = Fixture
             .Service
             .Store
@@ -1249,7 +1258,7 @@ async fn AcceptedRun(Fixture: &Fixture, Session: &SessionView, Key: &str, Input:
 }
 #[tokio::test]
 async fn JobHttpOwnershipCursorsCancelAndReconciliation() {
-    use ArmillaryServerPorts::{Control, JobPreview, Journal, SessionContext};
+    use ArmillaryServerPorts::{Control, JobPreview, RunJournal, SessionContext, ToolJournal};
     let Fixture = Fixture::New(false).await;
     let Session = Fixture.Session("a").await;
     let Other = Fixture.Session("b").await;
@@ -1632,7 +1641,7 @@ async fn ConfigurationFormsDiscoverSchemasAndRejectInvalidParametersBeforePublis
 async fn DeletingAConfigurationNeedsItsRevisionAndNoReferences() {
     let Fixture = Fixture::New(false).await;
     let Delete = |Path: &str| Fixture.Request(reqwest::Method::DELETE, Path);
-    let Response = Delete("/Api/V3/Config/Bindings/Brain")
+    let Response = Delete("/Api/V3/Config/Bindings/brain")
         .header("If-Match", "1")
         .send()
         .await
@@ -1641,7 +1650,7 @@ async fn DeletingAConfigurationNeedsItsRevisionAndNoReferences() {
     let Fault = Response.json::<Value>().await.unwrap();
     assert_eq!(Fault["Error"]["Code"], "Config.InUse");
     assert_eq!(
-        Fault["Error"]["Params"]["references"],
+        Fault["Error"]["Params"]["References"],
         json!([{"Kind":"Routes","Id":"brain"}])
     );
     let mut Spare = Fixture
@@ -1661,7 +1670,7 @@ async fn DeletingAConfigurationNeedsItsRevisionAndNoReferences() {
         )
         .await
         .unwrap();
-    let Response = Delete("/Api/V3/Config/Bindings/Spare")
+    let Response = Delete("/Api/V3/Config/Bindings/spare")
         .send()
         .await
         .unwrap();
@@ -1669,7 +1678,7 @@ async fn DeletingAConfigurationNeedsItsRevisionAndNoReferences() {
         Response.json::<Value>().await.unwrap()["Error"]["Code"],
         "Config.ExpectedRevision"
     );
-    let Deletion: Value = Delete("/Api/V3/Config/Bindings/Spare")
+    let Deletion: Value = Delete("/Api/V3/Config/Bindings/spare")
         .header("If-Match", "1")
         .send()
         .await
@@ -1843,7 +1852,7 @@ async fn StaticAssetsCarryFixedHeadersAndUnknownApiPathsAnswerInJson() {
     std::fs::write(Web.join("index.html"), Page).unwrap();
     std::fs::write(
         Web.join("manifest.json"),
-        json!({"ProtocolVersion":"2.0","Files":{"index.html":ArmillaryServerPorts::Digest(Page)}})
+        json!({"ProtocolVersion":CurrentProtocolVersion,"Files":{"index.html":ArmillaryServerPorts::Digest(Page)}})
             .to_string(),
     )
     .unwrap();
@@ -1903,6 +1912,39 @@ async fn StaticAssetsCarryFixedHeadersAndUnknownApiPathsAnswerInJson() {
     let Service = Service::New(Restarted).await.unwrap();
     assert_eq!(std::fs::read(&Key).unwrap(), Before);
     Service.Stop().await;
+}
+
+#[tokio::test]
+async fn CatalogEncodingPreservesTheDocumentAndRespectsNegotiation() {
+    use std::io::Read;
+    let mut Fixture = Fixture::New(false).await;
+    Fixture.Client = reqwest::Client::builder()
+        .no_proxy()
+        .no_gzip()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let Read = |Encoding| {
+        Fixture
+            .Request(reqwest::Method::GET, "/Api/V3/Drivers")
+            .header(header::ACCEPT_ENCODING, Encoding)
+            .send()
+    };
+    let Plain = Read("identity").await.unwrap();
+    assert_eq!(Plain.status(), 200);
+    assert!(!Plain.headers().contains_key(header::CONTENT_ENCODING));
+    let Original = Plain.bytes().await.unwrap();
+    let Compressed = Read("gzip").await.unwrap();
+    assert_eq!(Compressed.status(), 200);
+    assert_eq!(Compressed.headers()[header::CONTENT_ENCODING], "gzip");
+    let Encoded = Compressed.bytes().await.unwrap();
+    assert!(Encoded.len() < Original.len());
+    let mut Document = Vec::new();
+    flate2::read::GzDecoder::new(&Encoded[..])
+        .read_to_end(&mut Document)
+        .unwrap();
+    assert_eq!(Document, Original);
+    Fixture.Stop().await;
 }
 
 #[tokio::test]
@@ -2008,7 +2050,7 @@ async fn ProtocolVersionIsJudgedBeforeAuthentication() {
     assert_eq!(Status, 501);
     assert_eq!(Fault["Error"]["Code"], "Protocol.UnsupportedVersion");
     assert_eq!(
-        Fault["Error"]["Params"]["supported"],
+        Fault["Error"]["Params"]["Supported"],
         json!([CurrentProtocolVersion])
     );
     // Without the header, authentication is judged first and the version after it.
@@ -2113,7 +2155,7 @@ async fn ArtifactDownloadStreamsVerifiedContentAndEndsShortWhenItDiffers() {
         .await
         .unwrap();
     let Path = format!(
-        "/Api/V3/Artifacts/{}?sessionId={}",
+        "/Api/V3/Artifacts/{}?SessionId={}",
         Reference.Id, Session.Id
     );
     let Response = Fixture
@@ -2200,10 +2242,10 @@ async fn IdleEventStreamDeliversEventsCommittedAfterItOpened() {
 async fn WorktreeRoutesAnswerWithTheUnavailableFaultOnAHostWithoutWorktrees() {
     let Fixture = Fixture::New(false).await;
     for (Method, Path, Body) in [
-        (reqwest::Method::GET, "/Api/V3/Workspaces/A/Worktrees", None),
+        (reqwest::Method::GET, "/Api/V3/Workspaces/a/Worktrees", None),
         (
             reqwest::Method::POST,
-            "/Api/V3/Worktrees/W1/remove",
+            "/Api/V3/Worktrees/W1/Remove",
             Some(json!({"DiscardChanges": true})),
         ),
         (
@@ -2240,4 +2282,44 @@ async fn WorktreeRoutesAnswerWithTheUnavailableFaultOnAHostWithoutWorktrees() {
         "Request.Invalid"
     );
     Fixture.Stop().await;
+}
+
+#[tokio::test]
+async fn SettingsKindsUseRevisionedConfigurationRoutes() {
+    let Fixture = Fixture::New(false).await;
+    assert!(
+        Fixture
+            .Service
+            .Host
+            .Meta()
+            .Features
+            .contains(&"LayeredSettings".into())
+    );
+    for (Kind, Id) in [
+        ("GlobalSettings", "Global"),
+        ("UserSettings", "LocalOwner"),
+        ("WorkspaceSettings", "a"),
+    ] {
+        let Path = format!("/Api/V3/Config/{Kind}");
+        let Body = json!({"Id":Id,"Revision":1,"Instructions":"Example"});
+        let Response = Fixture
+            .Request(reqwest::Method::POST, &Path)
+            .header("If-Match", "0")
+            .json(&Body)
+            .send()
+            .await
+            .unwrap();
+        assert!(
+            Response.status().is_success(),
+            "{}",
+            Response.text().await.unwrap()
+        );
+        let List = Fixture
+            .Request(reqwest::Method::GET, &Path)
+            .send()
+            .await
+            .unwrap();
+        assert!(List.status().is_success());
+        assert!(List.text().await.unwrap().contains(Id));
+    }
 }

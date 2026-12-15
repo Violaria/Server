@@ -13,7 +13,11 @@ pub enum ModelToolMode {
 
 /// A scope that states no native tool permissions grants none.
 fn Granted(Permissions: Option<&[NativeToolPermission]>) -> &[NativeToolPermission] {
-    Permissions.unwrap_or_default()
+    match Permissions {
+        Some(Explicit) => Explicit,
+        // An omitted grant list confers no access.
+        None => Default::default(),
+    }
 }
 
 pub fn RequireSubset(

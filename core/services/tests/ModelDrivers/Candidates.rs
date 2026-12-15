@@ -1,5 +1,5 @@
 use super::*;
-use ArmillaryServerPorts::Journal;
+use ArmillaryServerPorts::{InferenceJournal, SamplingJournal, TranscriptJournal};
 
 pub(super) async fn Setup(Policy: Value) -> (tempfile::TempDir, Arc<Host>, Arc<Evidence>, String) {
     SetupBudget(Policy, 4, 512).await

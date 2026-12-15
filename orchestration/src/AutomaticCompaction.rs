@@ -5,7 +5,7 @@ impl Execution<'_> {
     async fn AutomaticPlan(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn CompactionJournal,
         Remaining: u64,
     ) -> Result<Option<AutomaticCompactionAttempt>> {
         let Some(Policy) = Context
@@ -83,7 +83,7 @@ impl Execution<'_> {
     pub(crate) async fn MaybeCompact(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn CompactionJournal,
         Remaining: &mut u64,
         Deadline: Instant,
     ) -> Result<()> {
@@ -128,7 +128,12 @@ impl Execution<'_> {
         match Prepared {
             Ok(Checkpoint) => {
                 if let Err(Error) = self
-                    .CommitSummary(Context, Journal, &Checkpoint, Some(&Attempt.Id), Deadline)
+                    .CommitSummary(
+                        Context,
+                        Journal,
+                        || Journal.CommitAutomaticCompaction(&Attempt.Id, &Checkpoint),
+                        Deadline,
+                    )
                     .await
                 {
                     if Context

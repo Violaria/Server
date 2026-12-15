@@ -88,7 +88,7 @@ impl ServerCore {
         )?;
         let (_, Hash) = self
             .Configuration
-            .TriggerSnapshot(&Request.Definition, "triggerDependency")
+            .TriggerSnapshotFor(&Request.Definition, "triggerDependency", Caller.Owner())
             .await?;
         self.Store
             .PublishTrigger(Request, &Hash, Calendar::TzdbVersion, &Publisher)

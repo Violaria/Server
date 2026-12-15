@@ -153,10 +153,14 @@ pub fn ParseGeneration<'a>(Parameters: &'a Value, Input: &'a Value) -> Result<Ge
     Ok(Generation {
         Prompt,
         Size: Field("Size").map(Size).transpose()?.flatten(),
-        Quality: Field("Quality")
+        Quality: match Field("Quality")
             .map(|Value| Choice(Value, &["auto", "low", "medium", "high"], Invalid))
             .transpose()?
-            .unwrap_or("auto"),
+        {
+            Some(Explicit) => Explicit,
+            // Use the driver preset only for omitted image options.
+            None => "auto",
+        },
         Count: match &Input["Count"] {
             Value::Null => 1,
             Value => Value
@@ -169,10 +173,14 @@ pub fn ParseGeneration<'a>(Parameters: &'a Value, Input: &'a Value) -> Result<Ge
             Value::Null => None,
             Value => Some(Choice(Value, &["auto", "opaque", "transparent"], Invalid)?),
         },
-        Format: Field("Format")
+        Format: match Field("Format")
             .map(|Value| Choice(Value, &["png", "jpeg"], Invalid))
             .transpose()?
-            .unwrap_or("png"),
+        {
+            Some(Explicit) => Explicit,
+            // Use the driver preset only for omitted image options.
+            None => "png",
+        },
     })
 }
 
@@ -222,7 +230,11 @@ pub fn OpenAiImageTokens(Size: Option<(u32, u32)>, Quality: &str) -> u64 {
         "medium" => 1056,
         _ => 4160,
     };
-    let (Width, Height) = Size.unwrap_or((2048, 1024));
+    let (Width, Height) = match Size {
+        Some(Explicit) => Explicit,
+        // Use the driver preset only for omitted image options.
+        None => (2048, 1024),
+    };
     let Pixels = u64::from(Width) * u64::from(Height);
     4 * (Base * Pixels).div_ceil(1024 * 1024)
 }
@@ -318,7 +330,6 @@ async fn CheckReferences(
 }
 
 /// Stores one generated image as a Session artifact.
-#[allow(clippy::too_many_arguments)]
 async fn Publish(
     Artifacts: &dyn SessionMediaPort,
     Provider: &str,
@@ -526,7 +537,7 @@ pub(super) fn Output(
 
 /// The Gemini model path segment of a binding's model.
 pub(super) fn GeminiModel(Model: &str) -> Result<&str> {
-    let Name = Model.strip_prefix("models/").unwrap_or(Model);
+    let Name = crate::GeminiModelName(Model);
     if Name.is_empty()
         || Name == "."
         || Name == ".."
@@ -576,7 +587,7 @@ fn GeminiUsage(Responses: &[Value]) -> Value {
                         .find(|Existing| Existing["modality"] == Modality)
                     {
                         Some(Existing) => {
-                            let Sum = Existing["tokenCount"].as_u64().unwrap_or(0);
+                            let Sum = crate::Usage::TokenCount(&Existing["tokenCount"]);
                             Existing["tokenCount"] = json!(Sum.saturating_add(Count));
                         }
                         None => List.push(json!({"modality":Modality,"tokenCount":Count})),
@@ -602,9 +613,10 @@ pub fn GeminiImage(Response: &Value) -> Result<Vec<u8>> {
     });
     match Image {
         Some(Part) => Decode(&Part["inlineData"]["data"]),
-        None => Err(Refused(
-            Candidate["finishReason"].as_str().unwrap_or("NO_IMAGE"),
-        )),
+        None => Err(Refused(crate::TextOr(
+            &Candidate["finishReason"],
+            "NO_IMAGE",
+        ))),
     }
 }
 
@@ -686,6 +698,9 @@ macro_rules! ImageDriver {
     ($Name:ty, $Family:literal, $Usage:path, $PerImage:expr) => {
         #[async_trait::async_trait]
         impl CapabilityDriver for $Name {
+            fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+                ArmillaryServerPorts::CapabilityService::SpecializedInference
+            }
             fn Manifest(&self) -> DriverManifest {
                 DriverManifest {
                     PromptCacheSeconds: None,

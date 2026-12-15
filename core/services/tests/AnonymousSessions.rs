@@ -303,3 +303,62 @@ async fn AnonymousSessionsLeaveNothingButAccounting() {
     Host.Snapshot(&Owner, &Named.Id).await.unwrap();
     Host.Stop().await;
 }
+
+struct FirstWake {
+    Store: ArmillaryStore::Store,
+    Result: tokio::sync::mpsc::Sender<usize>,
+}
+
+#[async_trait::async_trait]
+impl ArmillaryServerPorts::Orchestration::BackgroundService for FirstWake {
+    async fn Wake(
+        &self,
+        Stop: tokio_util::sync::CancellationToken,
+    ) -> ArmillaryServerCore::Result<()> {
+        let Remaining = self.Store.AnonymousSessions().await?.len();
+        self.Result.try_send(Remaining).unwrap();
+        Stop.cancelled().await;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn FirstRegisteredWakeObservesTheRecoveredDirectoryAndStopsWithItsHost() {
+    use ArmillaryServerCore::HostExtensions;
+    let Dir = tempfile::tempdir().unwrap();
+    let Previous = Open(Dir.path(), "http://127.0.0.1:1").await;
+    let Config = Previous.Config.clone();
+    let Store = Previous.Store.clone();
+    let PreviousId = Previous.HostId.clone();
+    Create(&Previous, true).await;
+    Previous.Stop().await;
+    drop(Previous);
+    assert_eq!(Store.AnonymousSessions().await.unwrap().len(), 1);
+
+    let Extensions = || HostExtensions::New(ArmillaryServerOrchestration::Executors());
+    let mut Services = Extensions();
+    let (Result, mut Observations) = tokio::sync::mpsc::channel(1);
+    Services
+        .Background
+        .Register(
+            "After recovery",
+            Duration::from_secs(60),
+            Arc::new(FirstWake { Store, Result }),
+        )
+        .unwrap();
+    let Running = Host::Open(Config.clone(), Services).await.unwrap();
+    let First = tokio::time::timeout(Duration::from_secs(5), Observations.recv())
+        .await
+        .unwrap();
+    assert_eq!(First, Some(0));
+    let WeakHost = Arc::downgrade(&Running);
+    let WeakMemory = Arc::downgrade(&Running.Memory);
+    Running.Stop().await;
+    assert!(Observations.is_closed());
+    drop(Running);
+    assert!(WeakHost.upgrade().is_none());
+    assert!(WeakMemory.upgrade().is_none());
+    let Next = Host::Open(Config, Extensions()).await.unwrap();
+    assert_eq!(Next.HostId, PreviousId);
+    Next.Stop().await;
+}

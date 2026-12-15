@@ -172,7 +172,7 @@ impl Runtime {
     pub(crate) async fn Judge(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn SamplingJournal,
         Call: &ToolCall,
         Preview: Option<&ToolPreview>,
     ) -> Result<Judgment> {
@@ -199,7 +199,7 @@ impl Runtime {
     async fn Judgment(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn SamplingJournal,
         Call: &ToolCall,
         Preview: Option<&ToolPreview>,
     ) -> Result<Judgment> {

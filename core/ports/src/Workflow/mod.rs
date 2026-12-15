@@ -502,5 +502,7 @@ pub trait WorkflowExecutor: Send + Sync {
 /// Path of a step within its Job; a top-level step states none and is
 /// addressed by its node.
 pub fn StepPath(Step: &WorkflowStepRun) -> &str {
-    Step.StepPath.as_deref().unwrap_or(&Step.NodeId)
+    Step.StepPath
+        .as_ref()
+        .map_or(Step.NodeId.as_str(), String::as_str)
 }

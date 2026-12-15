@@ -290,11 +290,14 @@ impl Store {
                 ));
             }
             let (Parent, Neighbors) = ExpansionRefs(&mut Transaction, &Work, &Row.Chunk).await?;
-            let Selected = Parent
+            let Selected = match Parent
                 .as_ref()
                 .filter(|Parent| Parent.Range.End - Parent.Range.Start <= Remaining)
+            {
+                Some(Explicit) => Explicit,
                 // The parent replaces its chunk only when it fits the remaining budget.
-                .unwrap_or(&Row.Chunk);
+                None => &Row.Chunk,
+            };
             if Selected.Range.End - Selected.Range.Start > Remaining {
                 if Items.is_empty() && Withheld == 0 {
                     return Err(Fault::New(

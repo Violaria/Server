@@ -2,7 +2,7 @@
 mod ModelRoutes;
 use ArmillaryProtocol::*;
 use ArmillaryServerCore::{Host, HostConfig};
-use ArmillaryServerPorts::{Journal, MemoryArchiveAccess::MemoryArchive};
+use ArmillaryServerPorts::{MemoryArchiveAccess::MemoryArchive, RunJournal};
 use serde_json::json;
 use std::time::Duration;
 

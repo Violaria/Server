@@ -3,14 +3,14 @@ use crate::*;
 use std::collections::HashSet;
 
 impl Execution<'_> {
-    pub async fn Run(&self, Context: SessionContext, Journal: Arc<dyn Journal>) -> Result<()> {
+    pub async fn Run(&self, Context: SessionContext, Journal: Arc<dyn RunJournal>) -> Result<()> {
         self.RunSelected(Context, Journal, None, None).await
     }
     /// An operator-selected workflow uses the same admitted tool path as a model call.
     pub async fn RunWorkflow(
         &self,
         Context: SessionContext,
-        Journal: Arc<dyn Journal>,
+        Journal: Arc<dyn RunJournal>,
         Workflow: &WorkflowRunInput,
     ) -> Result<()> {
         self.RunSelected(Context, Journal, Some(Workflow), None)
@@ -19,16 +19,16 @@ impl Execution<'_> {
     pub async fn RunCompaction(
         &self,
         Context: SessionContext,
-        Journal: Arc<dyn Journal>,
+        Journal: Arc<dyn RunJournal>,
         Request: &CompactionRequest,
     ) -> Result<()> {
         self.RunSelected(Context, Journal, None, Some(Request))
             .await
     }
-    async fn RunSelected(
+    pub(crate) async fn RunSelected(
         &self,
         mut Context: SessionContext,
-        Journal: Arc<dyn Journal>,
+        Journal: Arc<dyn RunJournal>,
         Workflow: Option<&WorkflowRunInput>,
         Compaction: Option<&CompactionRequest>,
     ) -> Result<()> {
@@ -154,7 +154,12 @@ impl Execution<'_> {
         // The Store serializes persistent cancellation and commit under its write lock.
         let Result = match Result {
             Ok(Some(Checkpoint)) => match self
-                .CommitSummary(&Context, Journal.as_ref(), &Checkpoint, None, Deadline)
+                .CommitSummary(
+                    &Context,
+                    Journal.as_ref(),
+                    || Journal.CommitCompaction(&Checkpoint),
+                    Deadline,
+                )
                 .await
             {
                 Ok(()) => return Ok(()),
@@ -175,7 +180,7 @@ impl Execution<'_> {
     async fn ReuseSummary(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn RunJournal,
         Request: &CompactionReuse,
         Deadline: tokio::time::Instant,
     ) -> Result<()> {
@@ -191,7 +196,7 @@ impl Execution<'_> {
     async fn SubmitWorkflow(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn ToolJournal,
         Workflow: &WorkflowRunInput,
         ParkedCall: Option<&str>,
     ) -> Result<()> {
@@ -215,23 +220,17 @@ impl Execution<'_> {
         }
         Journal.Checkpoint("WorkflowSubmitted").await
     }
-    pub(crate) async fn CommitSummary(
+    pub(crate) async fn CommitSummary<F: std::future::Future<Output = Result<()>>>(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
-        Checkpoint: &ContextCompaction,
-        Attempt: Option<&str>,
+        Journal: &dyn CheckpointJournal,
+        Commit: impl Fn() -> F,
         Deadline: tokio::time::Instant,
     ) -> Result<()> {
         loop {
             self.Within(Context, Deadline, Context.Control.SafePoint(Journal))
                 .await?;
-            let Result = if let Some(Id) = Attempt {
-                Journal.CommitAutomaticCompaction(Id, Checkpoint).await
-            } else {
-                Journal.CommitCompaction(Checkpoint).await
-            };
-            match Result {
+            match Commit().await {
                 Err(Error) if Error.Code == "Compaction.Paused" => continue,
                 Result => return Result,
             }
@@ -252,13 +251,19 @@ impl Execution<'_> {
         }
         Context.Control.Cancel.cancel();
         // The deadline is the outcome; the calls record their own results.
-        let _ = tokio::time::timeout(ToolSettlement, Future).await;
+        if tokio::time::timeout(ToolSettlement, Future).await.is_err() {
+            eprintln!(
+                "Timed operation exceeded its settlement period at {}:{}",
+                file!(),
+                line!()
+            );
+        }
         Err(Fault::New("Budget.Timeout", "Run exceeded its time budget"))
     }
     async fn Execute(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn RunJournal,
         Deadline: tokio::time::Instant,
         Parked: Option<ParkedToolTurn>,
     ) -> Result<()> {
@@ -313,8 +318,7 @@ impl Execution<'_> {
                 self.CommitSummary(
                     &Original,
                     Journal,
-                    &Checkpoint,
-                    Some(&AutomaticId),
+                    || Journal.CommitAutomaticCompaction(&AutomaticId, &Checkpoint),
                     Deadline,
                 )
                 .await?;
@@ -404,7 +408,7 @@ impl Execution<'_> {
     async fn ExecuteTurn(
         &self,
         Context: &SessionContext,
-        Journal: &dyn Journal,
+        Journal: &dyn RunJournal,
         Remaining: u64,
         Seen: &mut HashSet<String>,
         Deadline: tokio::time::Instant,
@@ -428,6 +432,14 @@ impl Execution<'_> {
             .await?;
         let Budget = Journal.BudgetState().await?;
         let Turns = Budget.Turns.saturating_sub(u64::from(Pending.is_some()));
+        Messages.extend(
+            self.Within(
+                Context,
+                Deadline,
+                self.Tools.TurnNotices(Context, Turns, Pending.is_some()),
+            )
+            .await?,
+        );
         crate::LastTurn::Announce(Context, &mut Messages, Turns, Budget.MaxTurns);
         let Reservation = if let Some(Pending) = Pending {
             Pending
@@ -483,7 +495,7 @@ impl Execution<'_> {
         .await?;
         Ok(Some(self.CompletedTools(Journal, &Calls).await?))
     }
-    async fn CompletedTools(&self, Journal: &dyn Journal, Calls: &[ToolCall]) -> Result<bool> {
+    async fn CompletedTools(&self, Journal: &dyn ToolJournal, Calls: &[ToolCall]) -> Result<bool> {
         Journal.Checkpoint("ToolsCompleted").await?;
         let mut Woke = false;
         for Call in Calls

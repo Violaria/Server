@@ -1,0 +1,37 @@
+[Unit]
+Description=Armillary sandbox manager
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/data
+
+[Service]
+User=armlmgr
+Group=armlmgr
+SupplementaryGroups=kvm
+ExecStart=/opt/Armillary/manager/bin/armillary-sandbox-manager /etc/armillary-sandbox-manager/settings.json
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/data/ArmillaryManager
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+DevicePolicy=closed
+DeviceAllow=/dev/kvm rw
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=10.0.0.1/32
+CapabilityBoundingSet=
+LimitCORE=0
+TasksMax=512
+MemoryMax=20G
+CPUQuota=800%
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

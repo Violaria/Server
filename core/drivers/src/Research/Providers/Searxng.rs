@@ -70,11 +70,10 @@ impl Service for SearxngSearch {
         Native.get("results").is_some()
     }
     fn PartialErrors(Native: &Value) -> Vec<Value> {
+        // A response that lists no unresponsive engines reports no partial errors.
         Native["unresponsive_engines"]
             .as_array()
-            .cloned()
-            // A response that lists no unresponsive engines reports no partial errors.
-            .unwrap_or_default()
+            .map_or_else(|| Default::default(), Clone::clone)
     }
 }
 ImplementWebSearchProvider!(SearxngSearch);

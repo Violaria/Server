@@ -37,16 +37,16 @@ impl IntoResponse for CompatError {
         let Fault = WithholdInternal(self.0, &RequestId);
         let Error = Fault.ErrorInfo(RequestId);
         let Status = StatusCode::from_u16(FaultHttpStatus(&Error.Class))
-            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            .expect("Protocol fault registry has valid HTTP statuses");
         (Status, Json(ErrorBody(&Error))).into_response()
     }
 }
 fn ErrorBody(Error: &ErrorInfo) -> Value {
     json!({"error":{
         "message": Error.Message,
-        "type": serde_json::to_value(&Error.Class).unwrap_or(Value::Null),
+        "type": Error.Class,
         "code": Error.Code,
-        "param": Error.Params.get("Pointer").cloned().unwrap_or(Value::Null),
+        "param": Error.Params.get("Pointer"),
         "armillary": {"RequestId": Error.RequestId, "Params": Error.Params},
     }})
 }
@@ -150,7 +150,9 @@ fn ContentText(Content: &Value, Pointer: &str) -> Result<Option<String>> {
             let mut Text = String::new();
             for (Index, Part) in Parts.iter().enumerate() {
                 match Part["type"].as_str() {
-                    Some("text") => Text.push_str(Part["text"].as_str().unwrap_or_default()),
+                    Some("text") => Text.push_str(Part["text"].as_str().ok_or_else(|| {
+                        Invalid(&format!("{Pointer}/{Index}/text"), "Expected text")
+                    })?),
                     Some(Other) => {
                         return Err(Invalid(
                             &format!("{Pointer}/{Index}"),
@@ -214,6 +216,7 @@ fn UserMessage(Content: &Value, Pointer: &str) -> Result<ModelCallMessage> {
         return Err(Invalid(Pointer, "User content is required"));
     }
     Ok(ModelCallMessage {
+        Media: None,
         Role: "User".into(),
         Blocks,
         Images: (!Images.is_empty()).then_some(Images),
@@ -336,6 +339,7 @@ fn NativeRequest(
                 }
                 if !Blocks.is_empty() {
                     Messages.push(ModelCallMessage {
+                        Media: None,
                         Images: None,
                         Role: "Assistant".into(),
                         Blocks,
@@ -353,7 +357,7 @@ fn NativeRequest(
                     .get(CallId)
                     .cloned()
                     .or_else(|| Message["name"].as_str().map(str::to_owned))
-                    .unwrap_or_default();
+                    .ok_or_else(|| Invalid(&Pointer, "Tool result has no matching name"))?;
                 let Block = ContentBlock {
                     Kind: "ToolResult".into(),
                     Text: None,
@@ -361,7 +365,10 @@ fn NativeRequest(
                     ToolResult: Some(ToolResult {
                         CallId: CallId.into(),
                         Name,
-                        Content: json!(Content.unwrap_or_default()),
+                        Content: Value::String(
+                            Content
+                                .ok_or_else(|| Invalid(&Pointer, "Tool result needs content"))?,
+                        ),
                         IsError: false,
                         Artifacts: Vec::new(),
                         Receipt: None,
@@ -374,6 +381,7 @@ fn NativeRequest(
                 match Messages.last_mut() {
                     Some(Last) if Last.Role == "Tool" => Last.Blocks.push(Block),
                     _ => Messages.push(ModelCallMessage {
+                        Media: None,
                         Images: None,
                         Role: "Tool".into(),
                         Blocks: vec![Block],
@@ -404,7 +412,16 @@ fn NativeRequest(
             })?;
             Ok(ModelCallTool {
                 Name: Name.into(),
-                Description: Function["description"].as_str().unwrap_or_default().into(),
+                Description: match &Function["description"] {
+                    Value::Null => String::new(),
+                    Value::String(Text) => Text.clone(),
+                    _ => {
+                        return Err(Invalid(
+                            &format!("/tools/{Index}/function/description"),
+                            "Expected text",
+                        ));
+                    }
+                },
                 InputSchema: match &Function["parameters"] {
                     Value::Null => json!({"type":"object","properties":{}}),
                     Schema => Schema.clone(),
@@ -428,6 +445,9 @@ fn NativeRequest(
         .or_else(|| Body["max_tokens"].as_u64());
     let Controls = Controls(Body, Offered)?;
     let Request = json!(ModelCallRequest {
+        Via: None,
+        ExpectedRevision: None,
+        AllowedNativeTools: None,
         System: (!System.is_empty()).then(|| System.join("\n\n")),
         Messages,
         After: None,
@@ -446,12 +466,18 @@ fn NativeRequest(
 fn TerminalStatus(Status: &ModelCallStatus) -> bool {
     !matches!(Status, ModelCallStatus::Queued | ModelCallStatus::Running)
 }
-fn Quantity(Call: &ModelCall, Metric: &str) -> Option<u64> {
-    Call.Usage.as_ref()?.Quantities.iter().find_map(|Quantity| {
-        (Quantity.Metric == Metric && Quantity.Unit == "Token")
-            .then(|| Quantity.Quantity.as_deref()?.parse().ok())
-            .flatten()
-    })
+fn Quantity(Call: &ModelCall, Metric: &str) -> u64 {
+    match Call
+        .Usage
+        .iter()
+        .flat_map(|Usage| &Usage.Quantities)
+        .filter(|Entry| Entry.Metric == Metric && Entry.Unit == "Token")
+        .find_map(|Entry| Entry.Quantity.as_deref()?.parse::<u64>().ok())
+    {
+        Some(Count) => Count,
+        // The compatibility response requires a count even for an unreported metric.
+        None => 0,
+    }
 }
 fn Usage(Call: &ModelCall) -> Value {
     let Prompt = Call
@@ -465,8 +491,8 @@ fn Usage(Call: &ModelCall) -> Value {
         })
         .filter_map(|Q| Q.Quantity.as_deref()?.parse::<u64>().ok())
         .sum::<u64>();
-    let Completion = Quantity(Call, "Output").unwrap_or(0);
-    let Reasoning = Quantity(Call, "Reasoning").unwrap_or(0);
+    let Completion = Quantity(Call, "Output");
+    let Reasoning = Quantity(Call, "Reasoning");
     // Reasoning is part of the completion unless the provider counted it inside output.
     let ReasoningSeparate = Call.Usage.as_ref().is_some_and(|Usage| {
         Usage
@@ -479,7 +505,7 @@ fn Usage(Call: &ModelCall) -> Value {
         "prompt_tokens": Prompt,
         "completion_tokens": Completion,
         "total_tokens": Prompt + Completion,
-        "prompt_tokens_details": {"cached_tokens": Quantity(Call, "CacheRead").unwrap_or(0)},
+        "prompt_tokens_details": {"cached_tokens": Quantity(Call, "CacheRead")},
         "completion_tokens_details": {"reasoning_tokens": Reasoning},
     })
 }
@@ -500,8 +526,8 @@ fn Output(Call: &ModelCall) -> (String, String, Vec<Value>) {
     let (mut Text, mut Reasoning, mut Tools) = (String::new(), String::new(), Vec::new());
     for Block in Call.Output.iter().flat_map(|Output| &Output.Blocks) {
         match Block.Kind.as_str() {
-            "Text" => Text.push_str(Block.Text.as_deref().unwrap_or_default()),
-            "Reasoning" => Reasoning.push_str(Block.Text.as_deref().unwrap_or_default()),
+            "Text" => Text.extend(Block.Text.as_deref()),
+            "Reasoning" => Reasoning.extend(Block.Text.as_deref()),
             "ToolCall" => {
                 if let Some(Call) = &Block.ToolCall {
                     let Arguments = match &Call.Arguments {
@@ -524,11 +550,10 @@ fn FinishReason(Call: &ModelCall, HasTools: bool) -> &'static str {
     if HasTools {
         return "tool_calls";
     }
-    let Reason = Call
-        .StopReason
-        .as_deref()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let Some(Reason) = &Call.StopReason else {
+        return "stop";
+    };
+    let Reason = Reason.to_ascii_lowercase();
     if Reason.contains("max") || Reason.contains("length") {
         "length"
     } else if Reason.contains("refus") || Reason.contains("safety") || Reason.contains("filter") {
@@ -572,11 +597,13 @@ async fn ChatCompletion(
         })
         .collect();
     let (Model, Request) = NativeRequest(&Body, |Name| Contract.Controls.contains_key(Name))?;
-    let Key = Headers
-        .get(HeaderIdempotencyKey)
-        .and_then(|Value| Value.to_str().ok())
-        .map(str::to_owned)
-        .unwrap_or_else(Id);
+    let Key = match Headers.get(HeaderIdempotencyKey) {
+        Some(Header) => Header
+            .to_str()
+            .map_err(|_| Invalid(HeaderIdempotencyKey, "Invalid idempotency key"))?
+            .to_owned(),
+        None => Id(),
+    };
     let Call = Service
         .Gateway
         .CreateModelCall(&Caller, &Model, &Key, Request)
@@ -689,10 +716,12 @@ async fn Stream(
                 if let Some(Receiver) = Deltas.as_mut() {
                     while let Ok(Event) = Receiver.try_recv() {
                         if let Some(Delta) = &Event.Delta {
-                            let Piece = Delta.Text.clone().unwrap_or_default();
+                            let Some(Piece) = Delta.Text.as_deref() else {
+                                continue;
+                            };
                             match Delta.Kind.as_str() {
-                                "Reasoning" => Reasoning.push_str(&Piece),
-                                _ => Text.push_str(&Piece),
+                                "Reasoning" => Reasoning.push_str(Piece),
+                                _ => Text.push_str(Piece),
                             }
                             let Field = if Delta.Kind == "Reasoning" {
                                 "reasoning_content"
@@ -730,10 +759,10 @@ async fn Stream(
                 Received = Delta => match Received {
                     Some(Event) => {
                         let Some(Delta) = &Event.Delta else { continue };
-                        let Piece = Delta.Text.clone().unwrap_or_default();
+                        let Some(Piece) = Delta.Text.as_deref() else { continue };
                         let Field = match Delta.Kind.as_str() {
-                            "Reasoning" => { Reasoning.push_str(&Piece); "reasoning_content" }
-                            "Text" => { Text.push_str(&Piece); "content" }
+                            "Reasoning" => { Reasoning.push_str(Piece); "reasoning_content" }
+                            "Text" => { Text.push_str(Piece); "content" }
                             _ => continue,
                         };
                         let Value = Chunk(&Call, &Model, Created, json!([{"index":0,"delta":{Field:Piece},"finish_reason":null}]));
@@ -876,6 +905,19 @@ mod Tests {
             json!(Request.Controls),
             json!({"temperature":0.4,"topP":0.75,"reasoningEffort":"high","frequencyPenalty":0.2,"presencePenalty":0.1,"stop":["END"]})
         );
+    }
+
+    #[test]
+    fn MalformedTextAndToolMetadataAreNotTreatedAsEmpty() {
+        let User = json!({"role":"user","content":"Hello"});
+        for Body in [
+            json!({"model":"test","messages":[{"role":"system","content":[{"type":"text","text":42}]},User]}),
+            json!({"model":"test","messages":[User,{"role":"tool","tool_call_id":"unknown","content":"result"}]}),
+            json!({"model":"test","messages":[User,{"role":"tool","tool_call_id":"call","name":"lookup","content":null}]}),
+            json!({"model":"test","messages":[User],"tools":[{"type":"function","function":{"name":"lookup","description":false}}]}),
+        ] {
+            assert!(NativeRequest(&Body, |_| true).is_err());
+        }
     }
 
     #[test]

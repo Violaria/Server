@@ -9,7 +9,6 @@ use async_trait::async_trait;
 pub(crate) struct Workflows {
     pub Registry: Registry,
     Scheduler: Arc<dyn Workflow::WorkflowExecutor>,
-    pub Host: crate::WorkflowAgents::SourceHost,
     Store: Store,
 }
 pub(crate) fn SandboxWorkers(Workers: &Workers) -> Vec<ToolDefinition> {
@@ -24,7 +23,6 @@ impl Workflows {
     pub fn New(
         Store: Store,
         Capabilities: Arc<Capabilities>,
-        Host: crate::WorkflowAgents::SourceHost,
         Scheduler: Arc<dyn Workflow::WorkflowExecutor>,
         mut Additional: Vec<Arc<dyn NodeExecutor>>,
     ) -> Result<Arc<Self>> {
@@ -34,7 +32,6 @@ impl Workflows {
         Ok(Arc::new(Self {
             Registry: Registry::New(Additional)?,
             Scheduler,
-            Host,
             Store,
         }))
     }
@@ -212,10 +209,14 @@ impl WorkflowPlanner for WorkflowJob {
             .map_err(|Error| Fault::New("Workflow.Input", Error.to_string()))?;
         let mut Prepared = json!({"Definition":Definition,"Nodes":self.0.Registry.Identities(Definition)?,"Capabilities":Snapshot.CapabilityBindings,"Composition":Composition.Prepared(&self.0.Registry)?});
         // A definition that states no budget may spend the whole grant of its Session.
-        let Budget = Definition.Budget.clone().unwrap_or(WorkflowBudget {
-            MaxTurns: Snapshot.Recipe.Budget.MaxTurns,
-            MaxOutputTokens: Snapshot.Recipe.Budget.MaxOutputTokens,
-        });
+        let Budget = match Definition.Budget.clone() {
+            Some(Explicit) => Explicit,
+            // Only an omitted budget uses the workflow policy.
+            None => WorkflowBudget {
+                MaxTurns: Snapshot.Recipe.Budget.MaxTurns,
+                MaxOutputTokens: Snapshot.Recipe.Budget.MaxOutputTokens,
+            },
+        };
         if Budget.MaxTurns > Snapshot.Recipe.Budget.MaxTurns
             || Budget.MaxOutputTokens > Snapshot.Recipe.Budget.MaxOutputTokens
         {

@@ -502,7 +502,9 @@ impl Network {
             .map_err(|_| Fail("Research.Http", "HTTP handshake failed"))?;
         let Task = tokio::spawn(async move {
             // Connection errors reach the caller through the request sender; this task has no one else to tell.
-            let _ = Connection.await;
+            if Connection.await.is_err() {
+                eprintln!("Research transport failed");
+            }
         });
         struct Abort(tokio::task::JoinHandle<()>);
         impl Drop for Abort {
@@ -568,7 +570,7 @@ impl Network {
                 Wire.extend_from_slice(&Data);
             }
         }
-        let Encoding = Headers
+        let Encoding = match Headers
             .get("content-encoding")
             .map(|Value| {
                 Value
@@ -576,8 +578,11 @@ impl Network {
                     .map_err(|_| Fail("Research.Encoding", "Invalid HTTP content encoding"))
             })
             .transpose()?
+        {
+            Some(Explicit) => Explicit,
             // RFC 9110: a response without Content-Encoding is in the identity encoding.
-            .unwrap_or("identity");
+            None => "identity",
+        };
         let Decoded = Decode(&Wire, Encoding, MaxDecoded)?;
         Ok(Response {
             Status,

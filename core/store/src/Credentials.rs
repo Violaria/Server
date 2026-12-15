@@ -103,7 +103,11 @@ impl CredentialVault {
             ));
         }
         let Digest = ArmillaryServerPorts::StableJson::Digest(Request);
-        let Expected = Request.ExpectedRevision.unwrap_or(UnwrittenRevision);
+        let Expected = match Request.ExpectedRevision {
+            Some(Explicit) => Explicit,
+            // A write without a revision can only create a credential.
+            None => UnwrittenRevision,
+        };
         let mut Transaction = BeginImmediate(&self.Pool).await.map_err(VaultError)?;
         let Prior: Option<(String, i64)> =
             sqlx::query_as("SELECT digest,Revision FROM writes WHERE reference=? AND operation=?")

@@ -1,6 +1,6 @@
 use crate::Execution;
 use crate::Orchestration::{AgentExecutor, Executors, RunAction, RunExecutor};
-use crate::{AgentJournal, Journal, Result, Runtime, SessionContext};
+use crate::{AgentJournal, Result, RunJournal, Runtime, SessionContext};
 use async_trait::async_trait;
 use serde_json::Value;
 use std::sync::Arc;
@@ -23,22 +23,17 @@ impl RunExecutor for Runs {
         &self,
         Services: &Runtime,
         Context: SessionContext,
-        Journal: Arc<dyn Journal>,
+        Journal: Arc<dyn RunJournal>,
         Action: RunAction<'_>,
     ) -> Result<()> {
-        match Action {
-            RunAction::Generate => Execution(Services).Run(Context, Journal).await,
-            RunAction::Workflow(Workflow) => {
-                Execution(Services)
-                    .RunWorkflow(Context, Journal, Workflow)
-                    .await
-            }
-            RunAction::Compact(Request) => {
-                Execution(Services)
-                    .RunCompaction(Context, Journal, Request)
-                    .await
-            }
-        }
+        // Poll just one run future. In debug builds the three large branches
+        // otherwise exhaust the worker stack during cold schema compilation.
+        let (Workflow, Compaction) = match Action {
+            RunAction::Generate => (None, None),
+            RunAction::Workflow(Input) => (Some(Input), None),
+            RunAction::Compact(Request) => (None, Some(Request)),
+        };
+        Box::pin(Execution(Services).RunSelected(Context, Journal, Workflow, Compaction)).await
     }
 }
 

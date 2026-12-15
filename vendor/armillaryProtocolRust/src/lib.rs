@@ -1,3 +1,4 @@
+pub mod Mobile;
 mod DeviceEndpoint;
 mod DeviceHelloRecord;
 mod Commands;
@@ -53,6 +54,8 @@ impl ToolPreview {
             Self::Mcp(V) => &V.Digest,
             Self::Research(V) => &V.Digest,
             Self::JobInteraction(V) => &V.Digest,
+            Self::Mail(V) => &V.Digest,
+            Self::Phone(V) => &V.Digest,
         }
     }
     pub fn FileChangeDetails(&self) -> Option<&FileChangePreview> {
@@ -77,7 +80,17 @@ impl EffectReceipt {
             Self::Mcp(V) => &V.Mcp.Preview,
             Self::Research(V) => &V.Research.Preview,
             Self::JobInteraction(V) => &V.JobInteraction.Preview,
+            Self::Mail(V) => &V.Mail.Preview,
+            Self::Phone(V) => &V.Phone.Preview,
         }
+    }
+}
+impl From<MailReceipt> for EffectReceipt {
+    fn from(Mail: MailReceipt) -> Self {
+        Self::Mail(MailEffectReceipt {
+            Kind: "Mail".into(),
+            Mail,
+        })
     }
 }
 impl From<FileChangeReceipt> for EffectReceipt {

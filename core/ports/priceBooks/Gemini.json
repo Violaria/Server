@@ -1,0 +1,119 @@
+{
+  "Provider": "Gemini",
+  "Revision": 1,
+  "Currencies": [
+    "USD"
+  ],
+  "Calendars": {},
+  "Schedules": {},
+  "Models": [
+    {
+      "Model": "gemini-4-carbon",
+      "Aliases": [
+        "models/gemini-4-carbon"
+      ],
+      "Patterns": [],
+      "Sources": [
+        "https://ai.google.dev/gemini-api/docs/pricing"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "4"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "20"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.2"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "2"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "10"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.1"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "2"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "10"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.1"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "7.2"}, "When": {"ServiceTier": "priority", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "36"}, "When": {"ServiceTier": "priority", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.36"}, "When": {"ServiceTier": "priority", "Batch": false}}
+      ],
+      "EffectiveUntilUnixMs": 1799712000000
+    },
+    {
+      "Model": "gemini-4-argon",
+      "Aliases": [
+        "models/gemini-4-argon"
+      ],
+      "Patterns": [],
+      "Sources": [
+        "https://ai.google.dev/gemini-api/docs/pricing"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "4"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "20"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.2"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "2"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "10"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.1"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "2"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "10"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.1"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "7.2"}, "When": {"ServiceTier": "priority", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "36"}, "When": {"ServiceTier": "priority", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.36"}, "When": {"ServiceTier": "priority", "Batch": false}}
+      ],
+      "EffectiveUntilUnixMs": 1799712000000
+    },
+    {
+      "Model": "gemini-4-neon",
+      "Aliases": [
+        "models/gemini-4-neon"
+      ],
+      "Patterns": [],
+      "Sources": [
+        "https://ai.google.dev/gemini-api/docs/pricing"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "3"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "15"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.15"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.5"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "7.5"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.075"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.5"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "7.5"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.075"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "5.4"}, "When": {"ServiceTier": "priority", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "27"}, "When": {"ServiceTier": "priority", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.27"}, "When": {"ServiceTier": "priority", "Batch": false}}
+      ],
+      "EffectiveUntilUnixMs": 1799712000000
+    },
+    {
+      "Model": "gemini-4-hydrogen",
+      "Aliases": [
+        "models/gemini-4-hydrogen"
+      ],
+      "Patterns": [],
+      "Sources": [
+        "https://ai.google.dev/gemini-api/docs/pricing"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.5"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "7.5"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.075"}, "When": {"ServiceTier": "standard", "Batch": false}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.75"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "3.75"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.0375"}, "When": {"ServiceTier": "standard", "Batch": true}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.75"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "3.75"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.0375"}, "When": {"ServiceTier": "flex", "Batch": false}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "2.7"}, "When": {"ServiceTier": "priority", "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "13.5"}, "When": {"ServiceTier": "priority", "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.135"}, "When": {"ServiceTier": "priority", "Batch": false}}
+      ],
+      "EffectiveUntilUnixMs": 1799712000000
+    }
+  ]
+}

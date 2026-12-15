@@ -53,21 +53,25 @@ impl PreparedModel {
         if Ledger.AuthorizeGatewayCleanup(Id, Now()).await?.is_none() {
             return Ok(true);
         }
-        let Permit = self
-            .Backend
-            .Scheduler()
-            .AcquireBounded(
-                &self.Scope.Inference().Instance.ResourceGroup,
-                self.Scope.Inference().Instance.MaxConcurrency,
-                self.Policy.MaxQueued,
-                self.Policy.MaxQueueMs,
-                &self.Scope.Inference().Control.Cancel,
-            )
+        let Scheduler = self.Backend.Scheduler();
+        let mut Permit = Scheduler
+            .AcquireGateway(GatewayAdmission {
+                Group: &self.Scope.Inference().Instance.ResourceGroup,
+                Capacity: self.Scope.Inference().Instance.MaxConcurrency,
+                Job: None,
+                Policy: &self.Policy,
+                Instance: InstancePolicy(&self.Frozen),
+                Principal: Ledger.GatewayPrincipalRate(&Attempt.CallId).await?,
+                Charge: RateCharge::default(),
+                Interactive: false,
+                Cancel: &self.Scope.Inference().Control.Cancel,
+            })
             .await?;
         let Some(Operation) = Ledger.AuthorizeGatewayCleanup(Id, Now()).await? else {
             return Ok(true);
         };
         self.Recheck()?;
+        Permit.CommitRate(Id);
         let Result = self
             .Backend
             .CancelOperationGranted(
@@ -92,6 +96,7 @@ impl PreparedModel {
                 Ok(false)
             }
             RemoteOperationResult::Completed(Completion) => {
+                SettleRate(&Scheduler, Id, &Completion.Receipt.Usage);
                 Ledger
                     .TerminateGatewayOperation(Id, &Completion.Receipt, Now())
                     .await?;
@@ -104,6 +109,7 @@ impl PreparedModel {
                 Response,
                 Usage,
             } => {
+                SettleRate(&Scheduler, Id, &Usage);
                 Ledger
                     .TerminateGatewayOperation(
                         Id,

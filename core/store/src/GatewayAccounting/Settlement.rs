@@ -156,6 +156,17 @@ pub(super) async fn AcceptChecked(
             "Terminal attempt cannot accept a different result",
         ));
     }
+    // A new receipt must agree with the durable dispatch marker. Never
+    // recalculate an accepted response on replay.
+    if Attempt.PricePlan.is_some()
+        && Response.Settlement.Costs
+            != ArmillaryServerPorts::Gateway::Accounting::AttemptEstimate(
+                &Attempt,
+                &Response.Settlement.Usage,
+            )?
+    {
+        return Err(Invalid("Settlement differs from the frozen price plan"));
+    }
     sqlx::query("INSERT INTO GatewayResponses(AttemptId,Body) VALUES(?,?)")
         .bind(&Attempt.AttemptId)
         .bind(Body)
@@ -279,12 +290,20 @@ pub(super) async fn SettleTransaction(
     if Value.DispatchEvidence == GatewayDispatchEvidence::NotSent {
         Execution::ReleaseUnsent(Transaction, &Attempt).await?;
     }
-    Quota::Settle(Transaction, &Attempt, Value).await?;
+    let mut Converted = Value.clone();
+    Billing::Convert(
+        Transaction,
+        &Attempt,
+        &mut Converted.Costs,
+        Value.SettledAtUnixMs,
+    )
+    .await?;
+    Quota::Settle(Transaction, &Attempt, &Converted).await?;
     Attempt.State = serde_json::from_value(json!(Value.State)).map_err(Database)?;
     Attempt.DispatchEvidence = Value.DispatchEvidence.clone();
     Attempt.SettledAtUnixMs = Some(Value.SettledAtUnixMs);
     Attempt.Usage = Some(Value.Usage.clone());
-    Attempt.Costs = Some(Value.Costs.clone());
+    Attempt.Costs = Some(Converted.Costs);
     Attempt.ResultDigest = Value.ResultDigest.clone();
     Attempt.ErrorCode = Value.ErrorCode.clone();
     SaveAttempt(Transaction, &Attempt).await?;
@@ -346,13 +365,19 @@ pub(super) async fn Project(
     // currencies and reported versus estimated costs are separate projection keys.
     let mut Costs: BTreeMap<(String, String), Option<Amount>> = BTreeMap::new();
     for Cost in ArmillaryServerPorts::Gateway::SettledCosts(Attempt) {
-        let Some(Currency) = &Cost.Currency else {
+        let (Code, Value) = Cost
+            .Conversion
+            .as_ref()
+            .map_or((Cost.Currency.as_ref(), Cost.Amount.as_deref()), |C| {
+                (Some(&C.ReportingCurrency), C.ReportingAmount.as_deref())
+            });
+        let Some(Currency) = Code else {
             continue;
         };
         let Entry = Costs
             .entry((Currency.clone(), Cost.Provenance.clone()))
             .or_insert(Some(Amount::Zero));
-        *Entry = match (*Entry, Cost.Amount.as_deref()) {
+        *Entry = match (*Entry, Value) {
             (Some(Total), Some(Amount)) => Some(Total.CheckedAdd(Amount.parse()?)?),
             _ => None,
         };

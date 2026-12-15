@@ -145,6 +145,9 @@ impl Provider for MiniCpmOcr {
 
 #[async_trait::async_trait]
 impl CapabilityDriver for MiniCpmOcr {
+    fn Service(&self) -> ArmillaryServerPorts::CapabilityService {
+        ArmillaryServerPorts::CapabilityService::SpecializedInference
+    }
     fn Manifest(&self) -> DriverManifest {
         super::Manifest::<Self>()
     }

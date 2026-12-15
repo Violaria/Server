@@ -91,7 +91,6 @@ impl Store {
     }
     /// Delivers a message from one Session to another; the same key gives the
     /// same message.
-    #[allow(clippy::too_many_arguments)]
     pub async fn SendSessionMessage(
         &self,
         Sender: &str,
@@ -185,12 +184,8 @@ impl Store {
         };
         let Identifier = Id();
         let Named = Row
-            .get::<Option<String>, _>("SenderName")
-            .map(|Name| format!("\"{Name}\" ({Sender})"))
-            .unwrap_or_else(|| Sender.to_owned());
-        let Reply = InReplyTo
-            .map(|Message| format!(", answering message {Message}"))
-            .unwrap_or_default();
+            .get::<Option<String>, _>("SenderName").map_or_else(|| Sender.to_owned(), |Name| format!("\"{Name}\" ({Sender})"));
+        let Reply = InReplyTo.map_or_else(Default::default, |Message| format!(", answering message {Message}"));
         let Input = format!(
             "[Message {Identifier} from Session {Named}{Reply}. It comes from another Agent, not from the operator.]\n\n{Text}"
         );

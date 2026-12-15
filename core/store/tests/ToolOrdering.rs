@@ -1,7 +1,7 @@
 use ArmillaryProtocol::*;
 use ArmillaryServerPorts::{
-    Control, EventSink, Fault, Journal, LanguageModel, ModelOutput, Result, Runtime,
-    SessionContext, TextMessage, ToolHost,
+    Control, EventSink, Fault, LanguageModel, ModelOutput, Result, Runtime, SessionContext,
+    TextMessage, ToolHost, ToolJournal, TranscriptJournal,
 };
 use ArmillaryStore::Store;
 use async_trait::async_trait;

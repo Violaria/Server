@@ -45,8 +45,15 @@ pub fn Resolve(Request: &SessionCronRequest, Now: u64) -> Result<Timing> {
             ),
         ));
     }
-    let Recurring = Request.Recurring.unwrap_or(DefaultRecurring);
-    let Fold = Request.Fold.clone().unwrap_or_else(|| DefaultFold.into());
+    let Recurring = match Request.Recurring {
+        Some(Explicit) => Explicit,
+        // Omitted options follow the session schedule policy.
+        None => DefaultRecurring,
+    };
+    let Fold = Request
+        .Fold
+        .as_ref()
+        .map_or_else(|| DefaultFold.into(), Clone::clone);
     let Next = Calendar::Next(&Request.Cron, &Request.Timezone, &Fold, Now)?.ok_or_else(|| {
         Fault::New(
             "Cron.NoMatch",
@@ -62,7 +69,11 @@ pub fn Resolve(Request: &SessionCronRequest, Now: u64) -> Result<Timing> {
     }
     Ok(Timing {
         Recurring,
-        Durable: Request.Durable.unwrap_or(DefaultDurable),
+        Durable: match Request.Durable {
+            Some(Explicit) => Explicit,
+            // Omitted options follow the session schedule policy.
+            None => DefaultDurable,
+        },
         Fold,
         Expires,
         Next,

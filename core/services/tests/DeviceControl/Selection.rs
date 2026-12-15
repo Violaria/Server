@@ -2,12 +2,8 @@
 //! among devices that are active, online and allow the program; program
 //! allowances that follow the device's report; a device that stays away
 //! after approval; and permission rules that name a device.
-#[path = "Support/DeviceFixture.rs"]
-mod DeviceFixture;
-#[path = "../../../fixtures/ModelRoutes.rs"]
-mod ModelRoutes;
+use super::DeviceFixture::*;
 use ArmillaryProtocol::*;
-use DeviceFixture::*;
 use serde_json::{Value, json};
 use std::{sync::atomic::Ordering, time::Duration};
 

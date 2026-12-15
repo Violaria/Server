@@ -64,7 +64,11 @@ mod Tests {
             let (Status, _) = Answer(Fault::New(Code, "Upstream outcome is uncertain")).await;
             assert_eq!(Status, 502);
         }
-        let (Status, _) = Answer(Fault::New("storage.db", "Write could not be confirmed")).await;
+        let (Status, _) = Answer(Fault::New(
+            "Storage.Failure",
+            "Write could not be confirmed",
+        ))
+        .await;
         assert_eq!(Status, 500);
     }
     #[tokio::test]
@@ -101,11 +105,14 @@ mod Tests {
     }
     #[tokio::test]
     async fn StorageFaultTextStaysOnTheServer() {
-        let Fault = Fault::New("storage.db", "unable to open /srv/private/armillary.db")
-            .Param("Path", json!("/srv/private"));
+        let Fault = Fault::New(
+            "Storage.Failure",
+            "unable to open /srv/private/armillary.db",
+        )
+        .Param("Path", json!("/srv/private"));
         let (Status, Value) = Answer(Fault).await;
         assert_eq!(Status, 500);
-        assert_eq!(Value["Error"]["Code"], "storage.db");
+        assert_eq!(Value["Error"]["Code"], "Storage.Failure");
         assert!(!Value.to_string().contains("/srv/private"));
         assert_eq!(Value["Error"]["Params"], json!({}));
         // The class decides, whatever the code's prefix.

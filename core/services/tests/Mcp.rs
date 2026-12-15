@@ -3,8 +3,8 @@ mod ModelRoutes;
 use ArmillaryProtocol::*;
 use ArmillaryServerCore::{Host, HostConfig};
 use ArmillaryServerPorts::{
-    AgentJournal, Control, Digest, EventSink, Journal, LanguageModel, ModelOutput, Runtime,
-    SessionContext, ToolHost, ToolSpec,
+    AgentJournal, Control, Digest, EventSink, LanguageModel, ModelOutput, RunJournal, Runtime,
+    SessionContext, ToolHost, ToolSpec, TranscriptJournal,
 };
 use ArmillaryTools::{Tools, Workers, Workspace};
 use serde_json::json;

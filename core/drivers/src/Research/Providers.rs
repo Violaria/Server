@@ -281,10 +281,18 @@ const DefaultMaxLength: u64 = 16384;
 /// Items an array parameter may hold when its rule states no `maxItems`.
 const DefaultMaxItems: u64 = 64;
 fn MaxLength(Rule: &Value) -> u64 {
-    Rule["maxLength"].as_u64().unwrap_or(DefaultMaxLength)
+    match Rule["maxLength"].as_u64() {
+        Some(Explicit) => Explicit,
+        // Keep a finite bound even for schemas without an explicit maximum.
+        None => DefaultMaxLength,
+    }
 }
 fn MaxItems(Rule: &Value) -> u64 {
-    Rule["maxItems"].as_u64().unwrap_or(DefaultMaxItems)
+    match Rule["maxItems"].as_u64() {
+        Some(Explicit) => Explicit,
+        // Keep a finite bound even for schemas without an explicit maximum.
+        None => DefaultMaxItems,
+    }
 }
 fn ValidateRule(Value: &Value, Rule: &Value) -> Result<()> {
     let Valid = match Rule["type"].as_str() {
@@ -586,9 +594,9 @@ fn Output<S: Service>(
             break;
         }
         // A result without a title keeps an empty one; only its URL is required.
-        let Title = Item["title"].as_str().unwrap_or("");
+        let Title = crate::OptionalText(&Item["title"]);
         // A result without a snippet keeps an empty one; only its URL is required.
-        let Snippet = Item[S::Snippet].as_str().unwrap_or("");
+        let Snippet = crate::OptionalText(&Item[S::Snippet]);
         if Title.len() > 16384 || Snippet.len() > 65536 || Index > 10000 {
             Truncated = true;
             continue;

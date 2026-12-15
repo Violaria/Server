@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license-file.workspace = true
 [dependencies]
-chrono.workspace = true
+chrono = { workspace = true, features = ["clock"] }
 ArmillaryServerPorts.workspace = true
 ArmillaryProtocol.workspace = true
 async-trait.workspace = true

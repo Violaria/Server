@@ -1,0 +1,142 @@
+{
+  "Provider": "Meta",
+  "Revision": 1,
+  "Currencies": [
+    "USD"
+  ],
+  "Calendars": {},
+  "Schedules": {},
+  "Models": [
+    {
+      "Model": "muse-wonder-1.0",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://dev.meta.ai/docs/pricing-rate-limits"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "4"}, "When": {"Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.2"}, "When": {"Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "20"}, "When": {"Batch": false}},
+        {"Metric": "WebSearch", "Unit": "Request", "Per": 1000, "Amounts": {"USD": "2.5"}, "When": {"Batch": false}}
+      ]
+    },
+    {
+      "Model": "muse-spark-1.3",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://dev.meta.ai/docs/pricing-rate-limits"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.25"}, "When": {"Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.15"}, "When": {"Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "4.25"}, "When": {"Batch": false}},
+        {"Metric": "WebSearch", "Unit": "Request", "Per": 1000, "Amounts": {"USD": "2.5"}, "When": {"Batch": false}}
+      ]
+    },
+    {
+      "Model": "muse-spark-1.2",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://dev.meta.ai/docs/pricing-rate-limits"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.25"}, "When": {"Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.15"}, "When": {"Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "4.25"}, "When": {"Batch": false}},
+        {"Metric": "WebSearch", "Unit": "Request", "Per": 1000, "Amounts": {"USD": "2.5"}, "When": {"Batch": false}}
+      ]
+    },
+    {
+      "Model": "muse-spark-1.1",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://dev.meta.ai/docs/pricing-rate-limits"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.25"}, "When": {"Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.15"}, "When": {"Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "4.25"}, "When": {"Batch": false}},
+        {"Metric": "WebSearch", "Unit": "Request", "Per": 1000, "Amounts": {"USD": "2.5"}, "When": {"Batch": false}}
+      ]
+    },
+    {
+      "Model": "muse-spark-1.3-contributor",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://dev.meta.ai/docs/pricing-rate-limits"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.1"}, "When": {"Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.002"}, "When": {"Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.2"}, "When": {"Batch": false}},
+        {"Metric": "WebSearch", "Unit": "Request", "Per": 1000, "Amounts": {"USD": "2.5"}, "When": {"Batch": false}}
+      ]
+    },
+    {
+      "Model": "muse-spark-1.2-contributor",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://dev.meta.ai/docs/pricing-rate-limits"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.1"}, "When": {"Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.002"}, "When": {"Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.2"}, "When": {"Batch": false}},
+        {"Metric": "WebSearch", "Unit": "Request", "Per": 1000, "Amounts": {"USD": "2.5"}, "When": {"Batch": false}}
+      ]
+    },
+    {
+      "Model": "muse-ember-1.1",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://dev.meta.ai/docs/pricing-rate-limits"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.07"}, "When": {"Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.002"}, "When": {"Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.35"}, "When": {"Batch": false}},
+        {"Metric": "WebSearch", "Unit": "Request", "Per": 1000, "Amounts": {"USD": "2.5"}, "When": {"Batch": false}}
+      ]
+    },
+    {
+      "Model": "muse-ember-1.0",
+      "Aliases": [],
+      "Patterns": [],
+      "Sources": [
+        "https://dev.meta.ai/docs/pricing-rate-limits"
+      ],
+      "CheckedOn": "2026-12-13",
+      "EffectiveFromUnixMs": 1797120000000,
+      "Rates": [
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.3"}, "When": {"InputAtLeast": 200001, "Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.012"}, "When": {"InputAtLeast": 200001, "Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "1.5"}, "When": {"InputAtLeast": 200001, "Batch": false}},
+        {"Metric": "Input", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.1"}, "When": {"Batch": false}},
+        {"Metric": "CacheRead", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.004"}, "When": {"Batch": false}},
+        {"Metric": "Output", "Unit": "Token", "Per": 1000000, "Amounts": {"USD": "0.5"}, "When": {"Batch": false}},
+        {"Metric": "WebSearch", "Unit": "Request", "Per": 1000, "Amounts": {"USD": "2.5"}, "When": {"Batch": false}}
+      ]
+    }
+  ]
+}

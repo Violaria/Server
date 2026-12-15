@@ -1,4 +1,6 @@
 //! Native adapters share bounded transport and artifact ownership, not API semantics.
+mod Armillary;
+pub use Armillary::ArmillaryDriver;
 mod Api;
 mod ChatApi;
 mod Deepseek;
@@ -7,10 +9,13 @@ mod GeminiCache;
 mod GeminiStream;
 mod History;
 mod HostedTools;
+mod LocalChat;
 mod Media;
 mod Ollama;
 mod ProviderTools;
 mod Responses;
+mod ResponsesDialect;
+pub use ResponsesDialect::{GrokDriver, MetaDriver};
 mod ResponsesCreate;
 #[cfg(test)]
 mod ResponsesCreateTests;
@@ -48,15 +53,19 @@ pub fn BuiltIn(
             })),*]
         };
     }
-    Drivers![
+    let mut All: Vec<std::sync::Arc<dyn crate::ModelDriver>> = Drivers![
         VllmDriver,
         OllamaDriver,
         DeepSeekDriver,
         TensorRtDriver,
         GeminiDriver,
         ResponsesDriver,
-        SeedDriver
-    ]
+        SeedDriver,
+        GrokDriver,
+        MetaDriver
+    ];
+    All.extend(LocalChat::Drivers(Transport, Responses));
+    All
 }
 use crate::{HttpTransport, Recipes::EffectiveRequest};
 use ArmillaryProtocol::{BackendInstance, DriverManifest};
@@ -285,16 +294,20 @@ async fn RequestWithAuth(
 fn Idle(Context: &InferenceContext<'_>) -> Result<Duration> {
     let Configured =
         crate::Configuration::IntegerParameter(&Context.Instance.Parameters, "IdleTimeoutSeconds")?;
-    Ok(Duration::from_secs(
-        Configured.unwrap_or(DefaultIdleSeconds),
-    ))
+    Ok(Duration::from_secs(match Configured {
+        Some(Explicit) => Explicit,
+        // An explicit driver setting overrides the provider preset.
+        None => DefaultIdleSeconds,
+    }))
 }
 /// Idle limit of an instance that does not configure `idleTimeoutSeconds`.
 const DefaultIdleSeconds: u64 = 60;
 /// The `stream` value of resolved native parameters: what the Recipe decides,
 /// else a streamed response.
 pub(super) fn StreamParameter(Parameters: &Value) -> Value {
-    Parameters.get("stream").cloned().unwrap_or(json!(true))
+    Parameters
+        .get("stream")
+        .map_or_else(|| json!(true), Clone::clone)
 }
 /// Usage is reported in a stream only on request; ask for it unless the Recipe
 /// decides `include_usage` itself. An explicit native value stays caller-controlled.
