@@ -82,6 +82,32 @@ pub(crate) fn Chat(Raw: &Value) -> GatewayUsage {
     }
     Usage
 }
+/// Usage of a set of decisions: the tokens of their completions and the questions answered or refused.
+pub(crate) fn Decisions(Raw: &Value) -> GatewayUsage {
+    let mut Usage = Chat(Raw);
+    Count(&mut Usage, "Decisions", "Question", &Raw["Questions"], None);
+    Usage
+}
+/// Usage of a generated piece of audio: one request and the seconds it lasts.
+pub(crate) fn GeneratedAudio(Raw: &Value) -> GatewayUsage {
+    let mut Usage = Gemini(&Raw["usageMetadata"]);
+    Usage.Raw = OpaqueUsage(Raw).Raw;
+    Count(
+        &mut Usage,
+        "Request",
+        "Request",
+        &serde_json::json!(1),
+        None,
+    );
+    Count(
+        &mut Usage,
+        "AudioSeconds",
+        "Second",
+        &Raw["AudioSeconds"],
+        None,
+    );
+    Usage
+}
 /// Candidate plus thinking tokens. Gemini omits a zero count, and a response whose
 /// output budget went entirely to thinking reports no candidate count at all.
 pub(crate) fn GeminiOutput(Raw: &Value) -> Option<u64> {
@@ -247,6 +273,76 @@ pub(crate) fn OpenAiRealtime(Raw: &Value) -> GatewayUsage {
         "Token",
         &Raw["output_token_details"]["audio_tokens"],
         Some("Output"),
+    );
+    // Uncached audio input; cached audio is already part of the cache reads.
+    let Details = &Raw["input_token_details"];
+    let Audio = match (
+        Details["audio_tokens"].as_u64(),
+        Details["cached_tokens_details"]["audio_tokens"].as_u64(),
+    ) {
+        (Some(Audio), Some(Cached)) => Value::from(Audio.saturating_sub(Cached)),
+        (Some(Audio), None) => Value::from(Audio),
+        (None, _) => Value::Null,
+    };
+    Count(
+        &mut Usage,
+        "AudioInputTokens",
+        "Token",
+        &Audio,
+        Some("Input"),
+    );
+    Usage
+}
+/// Usage of a provider realtime voice session: the provider's summed token
+/// counts with their audio parts, and the seconds of audio each way.
+pub(crate) fn RealtimeVoice(Raw: &Value) -> GatewayUsage {
+    let Native = &Raw["Usage"];
+    let mut Usage = if Raw["Provider"] == "Gemini" {
+        // Gemini Live names its reply counts as responses rather than candidates.
+        let mut Counts = Native.clone();
+        if let Some(Object) = Counts.as_object_mut() {
+            if let Some(Value) = Object.remove("responseTokenCount") {
+                Object.insert("candidatesTokenCount".into(), Value);
+            }
+            if let Some(Value) = Object.remove("responseTokensDetails") {
+                Object.insert("candidatesTokensDetails".into(), Value);
+            }
+        }
+        let mut Usage = Gemini(&Counts);
+        let Input = Modality(&Counts["promptTokensDetails"], "AUDIO");
+        let Output = Modality(&Counts["candidatesTokensDetails"], "AUDIO");
+        Count(
+            &mut Usage,
+            "AudioInputTokens",
+            "Token",
+            &Input,
+            Some("Input"),
+        );
+        Count(
+            &mut Usage,
+            "AudioOutputTokens",
+            "Token",
+            &Output,
+            Some("Output"),
+        );
+        Usage
+    } else {
+        OpenAiRealtime(Native)
+    };
+    Usage.Raw = OpaqueUsage(Raw).Raw;
+    Count(
+        &mut Usage,
+        "AudioInputSeconds",
+        "Second",
+        &Raw["InputSeconds"],
+        None,
+    );
+    Count(
+        &mut Usage,
+        "AudioOutputSeconds",
+        "Second",
+        &Raw["OutputSeconds"],
+        None,
     );
     Usage
 }

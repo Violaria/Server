@@ -325,3 +325,122 @@ pub fn InspectVideo(Bytes: &[u8]) -> Result<Media> {
         Properties: Value::Object(Properties),
     })
 }
+
+/// Bitrates of MPEG-1 Layer III, in kbit/s, by header index.
+const Mpeg1Bitrates: [u32; 15] = [
+    0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+];
+/// Bitrates of MPEG-2 and MPEG-2.5 Layer III, in kbit/s, by header index.
+const Mpeg2Bitrates: [u32; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+
+/// One Layer III frame header: its length in bytes, sample rate, samples and channels.
+fn MpegFrame(Header: &[u8]) -> Option<(usize, u32, u32, u64)> {
+    let [First, Second, Third, Fourth] = *Header.get(..4)? else {
+        return None;
+    };
+    if First != 0xFF || Second & 0xE0 != 0xE0 || (Second >> 1) & 3 != 1 {
+        return None;
+    }
+    let Version = (Second >> 3) & 3;
+    let (Bitrates, Rates, Samples, Coefficient): (&[u32; 15], [u32; 3], u32, u32) = match Version {
+        3 => (&Mpeg1Bitrates, [44100, 48000, 32000], 1152, 144),
+        2 => (&Mpeg2Bitrates, [22050, 24000, 16000], 576, 72),
+        0 => (&Mpeg2Bitrates, [11025, 12000, 8000], 576, 72),
+        _ => return None,
+    };
+    let Bitrate = *Bitrates.get(usize::from(Third >> 4))?;
+    let Rate = *Rates.get(usize::from((Third >> 2) & 3))?;
+    if Bitrate == 0 {
+        return None;
+    }
+    let Length = (Coefficient * Bitrate * 1000 / Rate + u32::from((Third >> 1) & 1)) as usize;
+    let Channels = if Fourth >> 6 == 3 { 1 } else { 2 };
+    Some((Length, Rate, Samples, Channels))
+}
+
+/// Admits an MP3 (MPEG Layer III) by walking its frames: an optional ID3v2 tag,
+/// frames of one sample rate to the end, and an optional ID3v1 tag after them.
+pub fn InspectMpeg(Bytes: &[u8]) -> Result<Media> {
+    let Invalid = || Fault::New("Capability.Output", "Audio is not a valid MP3 stream");
+    let mut Offset = 0usize;
+    if Bytes.starts_with(b"ID3") {
+        let Size = Bytes
+            .get(6..10)
+            .filter(|Size| Size.iter().all(|Byte| Byte & 0x80 == 0))
+            .ok_or_else(Invalid)?
+            .iter()
+            .fold(0usize, |Total, Byte| (Total << 7) | usize::from(*Byte));
+        let Footer = if Bytes[5] & 0x10 != 0 { 10 } else { 0 };
+        Offset = 10 + Size + Footer;
+    }
+    let End = if Bytes.len() >= 128 && Bytes[Bytes.len() - 128..].starts_with(b"TAG") {
+        Bytes.len() - 128
+    } else {
+        Bytes.len()
+    };
+    let mut Format = None;
+    let mut Samples = 0u64;
+    while Offset < End {
+        let (Length, Rate, FrameSamples, Channels) =
+            MpegFrame(&Bytes[Offset..End]).ok_or_else(Invalid)?;
+        if Format.is_some_and(|(Known, _)| Known != Rate) || Offset + Length > End {
+            return Err(Invalid());
+        }
+        Format = Some((
+            Rate,
+            Format.map_or(Channels, |(_, Known): (u32, u64)| Known.max(Channels)),
+        ));
+        Samples += u64::from(FrameSamples);
+        Offset += Length;
+    }
+    let (Rate, Channels) = Format.ok_or_else(Invalid)?;
+    Ok(Media {
+        ContentType: "audio/mpeg",
+        Properties: json!({
+            "SampleRate":Rate,"Channels":Channels,
+            "DurationMs":Samples * 1000 / u64::from(Rate)
+        }),
+    })
+}
+
+#[cfg(test)]
+mod MpegTests {
+    use super::*;
+
+    /// A stream of `count` MPEG-1 Layer III frames of 128 kbit/s at 44.1 kHz.
+    fn Stream(Count: usize, Mono: bool) -> Vec<u8> {
+        let Header = [0xFF, 0xFB, 0x90, if Mono { 0xC4 } else { 0x44 }];
+        let Length = 144 * 128_000 / 44_100;
+        let mut Bytes = Vec::new();
+        for _ in 0..Count {
+            Bytes.extend_from_slice(&Header);
+            Bytes.resize(Bytes.len() + Length - 4, 0);
+        }
+        Bytes
+    }
+
+    #[test]
+    fn DurationCountsFramesAfterTheTag() {
+        let mut Bytes = b"ID3\x04\x00\x00\x00\x00\x00\x05".to_vec();
+        Bytes.extend_from_slice(&[0; 5]);
+        Bytes.extend(Stream(100, false));
+        let Media = InspectMpeg(&Bytes).expect("mp3");
+        assert_eq!(Media.ContentType, "audio/mpeg");
+        assert_eq!(Media.Properties["DurationMs"], 100 * 1152 * 1000 / 44100);
+        assert_eq!(Media.Properties["Channels"], 2);
+        let Mono = InspectMpeg(&Stream(3, true)).expect("mono");
+        assert_eq!(Mono.Properties["Channels"], 1);
+    }
+
+    #[test]
+    fn TruncatedOrForeignBytesAreRefused() {
+        let Bytes = Stream(10, false);
+        assert!(InspectMpeg(&Bytes[..Bytes.len() - 5]).is_err());
+        assert!(InspectMpeg(b"RIFF....WAVE").is_err());
+        assert!(InspectMpeg(&[]).is_err());
+        let mut Mixed = Stream(2, false);
+        Mixed.extend_from_slice(&[0xFF, 0xFB, 0x98, 0x44]);
+        Mixed.resize(Mixed.len() + 413, 0);
+        assert!(InspectMpeg(&Mixed).is_err());
+    }
+}

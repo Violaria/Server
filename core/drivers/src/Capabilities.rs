@@ -10,8 +10,10 @@ use std::sync::Arc;
 mod CohereRerankDriver;
 mod ComfyVideo;
 mod ConfluenceSource;
+mod DecisionLogprobs;
 mod ElasticsearchSearch;
 mod GeminiMedia;
+mod GeminiMusicGeneration;
 mod GitLabProjects;
 mod Images;
 mod JmapMail;
@@ -24,6 +26,7 @@ mod OllamaEmbeddingDriver;
 mod OpenAIEmbeddingDriver;
 mod OpenAIRealtimeSpeech;
 mod PhoneFrame;
+mod ProviderVoice;
 mod RAGFlowSearch;
 mod SeedImageGeneration;
 mod SeedVideoGeneration;
@@ -34,11 +37,13 @@ mod WikiText;
 pub use CohereRerankDriver::CohereRerank;
 pub use ComfyVideo::ComfyUiVideo;
 pub use ConfluenceSource::Confluence;
+pub use DecisionLogprobs::{DecisionProfile, Decisions, DeepSeekDecisions, VllmDecisions};
 pub use ElasticsearchSearch::Elasticsearch;
 pub use GeminiMedia::{
     GeminiAudio, GeminiSpeech, GeminiVideo, InteractionVideo, ParseSpeech, ParseVideo, Speech,
     Video, VideoTokensPerSecond,
 };
+pub use GeminiMusicGeneration::GeminiMusic;
 pub use GitLabProjects::{GitLab, GitLabProject, GitLabSnippet};
 pub use Images::{
     GeminiImage, GeminiImageConfig, GeminiImageTokens, GeminiImages, Generation, OpenAiImageTokens,
@@ -57,6 +62,7 @@ pub use OllamaEmbeddingDriver::OllamaEmbed;
 pub use OpenAIEmbeddingDriver::OpenAiEmbeddings;
 pub use OpenAIRealtimeSpeech::{OpenAiSpeech, RealtimeUrl};
 pub use PhoneFrame::{LocalPhoneEndpoint, PhoneFrame as PrivatePhoneFrame, PhoneLabels};
+pub use ProviderVoice::{Provider as RealtimeProvider, RealtimeVoice};
 pub use RAGFlowSearch::RagFlow;
 pub use SeedImageGeneration::SeedImages;
 pub use SeedVideoGeneration::SeedVideo;

@@ -57,6 +57,31 @@ pub(crate) fn Assemble(
         Transport: Driver.Transport.clone(),
         Artifacts: Arc::new(Store.clone()),
     }));
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GeminiMusic {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
+    }));
+    let Links: ArmillaryServerPorts::Realtime::SharedLinks = Arc::default();
+    for Provider in [
+        ArmillaryDrivers::Capabilities::RealtimeProvider::OpenAi,
+        ArmillaryDrivers::Capabilities::RealtimeProvider::Gemini,
+    ] {
+        Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::RealtimeVoice {
+            Provider,
+            Transport: Driver.Transport.clone(),
+            Links: Links.clone(),
+        }));
+    }
+    for Profile in [
+        ArmillaryDrivers::Capabilities::VllmDecisions,
+        ArmillaryDrivers::Capabilities::DeepSeekDecisions,
+    ] {
+        Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::Decisions {
+            Transport: Driver.Transport.clone(),
+            Artifacts: Arc::new(Store.clone()),
+            Profile,
+        }));
+    }
     Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::SeedVideo {
         Transport: Driver.Transport.clone(),
         Artifacts: Arc::new(Store.clone()),
@@ -93,6 +118,8 @@ pub(crate) fn Assemble(
     // A scoped media reader must use the same transport and credential resolver
     // as the registered vision driver. Custom registries do not opt in.
     Arc::make_mut(&mut Capabilities).VisionTransport = Some(Driver.Transport.clone());
+    // Voice connections hand their audio to the realtime drivers through these links.
+    Arc::make_mut(&mut Capabilities).Links = Links;
     if Capabilities
         .Manifests()
         .iter()
@@ -119,6 +146,8 @@ pub struct Capabilities {
     pub Scheduler: Arc<ResourceScheduler>,
     /// The Host's compiled schemas; every Host validation point reads this one.
     pub(crate) Schemas: Arc<ArmillaryServerPorts::Schemas::SchemaCache>,
+    /// Open voice connections waiting for their realtime capability call.
+    pub(crate) Links: ArmillaryServerPorts::Realtime::SharedLinks,
 }
 impl Capabilities {
     pub fn New(
@@ -146,6 +175,7 @@ impl Capabilities {
             Artifacts,
             Scheduler,
             Schemas: Arc::default(),
+            Links: Arc::default(),
         }))
     }
     pub fn Manifests(&self) -> Vec<DriverManifest> {

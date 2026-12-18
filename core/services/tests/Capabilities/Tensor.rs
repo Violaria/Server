@@ -65,7 +65,7 @@ async fn TensorTrialChecksBeforeDispatchAndChargesOneRequest() {
     let Contract = &Probe["ModelDetails"]["densenet_onnx"]["Tensor"];
     assert_eq!(Contract["Inputs"][0]["Shape"], json!([3, 224, 224]));
     Host.PublishConfig(&LocalOwner,"CapabilityBindings",0,json!({"Id":"classifier","Revision":1,"Instance":{"Id":"vision"},"Capability":{"Id":"Tensor.Infer"},"Model":"densenet_onnx","TimeoutSeconds":15,"MaxOutputBytes":1048576,"Parameters":{"Contract":Contract}})).await.unwrap();
-    let Request = |Artifact: &str| -> TensorTrialRequest {
+    let Request = |Artifact: &str| -> CapabilityTrialRequest {
         serde_json::from_value(json!({"Binding":{"Id":"classifier","Revision":1},"OperationId":Id(),"Input":{"Inputs":[{"Name":"data_0","Datatype":"FP32","Shape":[3,224,224],"ArtifactId":Artifact}],"Outputs":["fc6_1"]}})).unwrap()
     };
     let Bad = Host
@@ -73,7 +73,7 @@ async fn TensorTrialChecksBeforeDispatchAndChargesOneRequest() {
         .await
         .unwrap();
     let Error = Host
-        .TrialTensor(&LocalOwner, &Session, Request(&Bad.Id))
+        .TrialCapability(&LocalOwner, &Session, Request(&Bad.Id))
         .await
         .unwrap_err();
     assert_eq!(Error.Code, "Tensor.ByteCount", "{Error:?}");
@@ -85,27 +85,28 @@ async fn TensorTrialChecksBeforeDispatchAndChargesOneRequest() {
         .unwrap();
     let Other = Fixture.Session().await.SessionId;
     assert!(
-        Host.TrialTensor(&LocalOwner, &Other, Request(&Good.Id))
+        Host.TrialCapability(&LocalOwner, &Other, Request(&Good.Id))
             .await
             .is_err()
     );
     assert_eq!(Count.load(Ordering::Relaxed), 0);
-    let Trial: TensorTrialRequest = Request(&Good.Id);
+    let Trial: CapabilityTrialRequest = Request(&Good.Id);
     let Output = Host
-        .TrialTensor(&LocalOwner, &Session, Trial.clone())
+        .TrialCapability(&LocalOwner, &Session, Trial.clone())
         .await
         .unwrap();
     assert_eq!(Count.load(Ordering::Relaxed), 1);
     let Replay = Host
-        .TrialTensor(&LocalOwner, &Session, Trial)
+        .TrialCapability(&LocalOwner, &Session, Trial)
         .await
         .unwrap();
     assert_eq!(Output, Replay);
     assert_eq!(Count.load(Ordering::Relaxed), 1);
-    assert_eq!(Output.Outputs[0].Shape, vec![1000]);
-    assert_eq!(Output.Artifacts[0].Id, Output.Outputs[0].ArtifactId);
+    let Tensors: TensorOutput = serde_json::from_value(Output.Data.clone()).unwrap();
+    assert_eq!(Tensors.Outputs[0].Shape, vec![1000]);
+    assert_eq!(Output.Artifacts[0].Id, Tensors.Outputs[0].ArtifactId);
     assert_eq!(
-        Host.Artifact(&LocalOwner, &Session, &Output.Outputs[0].ArtifactId)
+        Host.Artifact(&LocalOwner, &Session, &Tensors.Outputs[0].ArtifactId)
             .await
             .unwrap()
             .1

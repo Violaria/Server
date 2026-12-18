@@ -62,6 +62,7 @@ pub mod Principals;
 mod ReadOnlyCommands;
 mod ShellScript;
 pub use ModelResults::ModelOutcome;
+pub mod Realtime;
 pub mod Research;
 pub mod Schemas;
 

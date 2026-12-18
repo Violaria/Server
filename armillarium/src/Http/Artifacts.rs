@@ -182,18 +182,21 @@ pub(crate) async fn ImportTensor(
     ))
 }
 
-pub(crate) async fn TrialTensor(
+pub(crate) async fn TrialCapability(
     Extension(Caller): Extension<ArmillaryServerCore::Caller>,
     State(Service): State<Arc<Service>>,
     RoutePath(Session): RoutePath<String>,
     Body: Body,
-) -> Api<TensorTrialResult> {
+) -> Api<CapabilityTrialResult> {
     let Value = Document(Body)?;
-    ValidateDocument("TensorTrialRequest", &Value)
-        .map_err(|_| Fault::New("Tensor.Input", "Invalid tensor trial request"))?;
+    ValidateDocument("CapabilityTrialRequest", &Value)
+        .map_err(|_| Fault::New("Capability.Input", "Invalid capability trial request"))?;
     let Request = serde_json::from_value(Value)
-        .map_err(|_| Fault::New("Tensor.Input", "Invalid tensor trial request"))?;
+        .map_err(|_| Fault::New("Capability.Input", "Invalid capability trial request"))?;
     Ok(Json(
-        Service.Host.TrialTensor(&Caller, &Session, Request).await?,
+        Service
+            .Host
+            .TrialCapability(&Caller, &Session, Request)
+            .await?,
     ))
 }

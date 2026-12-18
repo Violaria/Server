@@ -96,7 +96,17 @@ fn UnsupportedVersion() -> Response {
 /// Layer of the whole router, ahead of authentication: a request under the
 /// API prefix that names another Protocol version is refused for that reason
 /// whoever sends it and whatever path it names.
-pub(crate) async fn ProtocolVersion(Request: Request, Next: Next) -> Response {
+pub(crate) async fn ProtocolVersion(mut Request: Request, Next: Next) -> Response {
+    if Request.headers().get(ProtocolHeader).is_none()
+        && let Some(Version) = OfferedVersion(Request.headers())
+    {
+        match header::HeaderValue::from_str(&Version) {
+            Ok(Version) => {
+                Request.headers_mut().insert(ProtocolHeader, Version);
+            }
+            Err(_) => return UnsupportedVersion(),
+        }
+    }
     let UnderApi = Request
         .uri()
         .path()

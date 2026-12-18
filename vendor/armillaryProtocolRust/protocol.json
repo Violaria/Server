@@ -29418,15 +29418,382 @@
       ],
       "additionalProperties": false
     },
-    "TensorTrialRequest": {
+    "DecisionKind": {
+      "type": "string",
+      "enum": [
+        "Binary",
+        "Choice",
+        "Score",
+        "Box"
+      ]
+    },
+    "DecisionOption": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+        },
+        "Description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "Name"
+      ],
+      "additionalProperties": false
+    },
+    "DecisionQuestion": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+        },
+        "Kind": {
+          "$ref": "#/$defs/DecisionKind"
+        },
+        "Question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "Options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/DecisionOption"
+          },
+          "description": "Choice: the criteria. Score: the levels from lowest to highest, at most 10."
+        },
+        "Image": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Box: the index of the image in Images; the first when omitted."
+        }
+      },
+      "required": [
+        "Name",
+        "Kind",
+        "Question"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "Kind": {
+                "enum": [
+                  "Choice",
+                  "Score"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Options"
+            ],
+            "not": {
+              "required": [
+                "Image"
+              ]
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "Options"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "Kind": {
+                "const": "Score"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "Options": {
+                "maxItems": 10
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "Kind": {
+                "const": "Binary"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "Image"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "DecisionInput": {
+      "type": "object",
+      "properties": {
+        "State": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768
+        },
+        "Images": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "Questions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/DecisionQuestion"
+          }
+        }
+      },
+      "required": [
+        "State",
+        "Questions"
+      ],
+      "additionalProperties": false
+    },
+    "DecisionProbability": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+        },
+        "Probability": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "Name",
+        "Probability"
+      ],
+      "additionalProperties": false
+    },
+    "DecisionBox": {
+      "type": "object",
+      "properties": {
+        "Left": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "Top": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "Right": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "Bottom": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "Left",
+        "Top",
+        "Right",
+        "Bottom"
+      ],
+      "additionalProperties": false,
+      "description": "A region as fractions of the image width and height, from its top left corner."
+    },
+    "DecisionOutcome": {
+      "type": "string",
+      "enum": [
+        "Answered",
+        "Refused"
+      ]
+    },
+    "DecisionAnswer": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+        },
+        "Kind": {
+          "$ref": "#/$defs/DecisionKind"
+        },
+        "Outcome": {
+          "$ref": "#/$defs/DecisionOutcome"
+        },
+        "Probability": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Binary: the probability that the condition holds."
+        },
+        "Choice": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "description": "Choice and Score: the most probable option."
+        },
+        "Probabilities": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/DecisionProbability"
+          },
+          "description": "Choice and Score: every option in question order; the probabilities sum to 1."
+        },
+        "Box": {
+          "$ref": "#/$defs/DecisionBox"
+        }
+      },
+      "required": [
+        "Name",
+        "Kind",
+        "Outcome"
+      ],
+      "additionalProperties": false
+    },
+    "DecisionOutput": {
+      "type": "object",
+      "properties": {
+        "Answers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/DecisionAnswer"
+          }
+        }
+      },
+      "required": [
+        "Answers"
+      ],
+      "additionalProperties": false
+    },
+    "AudioGenerationInput": {
+      "type": "object",
+      "properties": {
+        "Prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "Lyrics": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "Instrumental": {
+          "type": "boolean"
+        },
+        "DurationSeconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 300
+        },
+        "ReferenceArtifactId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "Prompt"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "Instrumental": {
+                "const": true
+              }
+            },
+            "required": [
+              "Instrumental"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "Lyrics"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "AudioGenerationOutput": {
+      "type": "object",
+      "properties": {
+        "AudioArtifactId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "DurationSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "SampleRate": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "Channels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "Text": {
+          "type": "string",
+          "maxLength": 16384,
+          "description": "The lyrics or structure the provider returned with the audio."
+        }
+      },
+      "required": [
+        "AudioArtifactId",
+        "DurationSeconds",
+        "SampleRate",
+        "Channels"
+      ],
+      "additionalProperties": false
+    },
+    "CapabilityTrialRequest": {
       "type": "object",
       "properties": {
         "Binding": {
           "$ref": "#/$defs/VersionRef"
         },
-        "Input": {
-          "$ref": "#/$defs/TensorInput"
-        },
+        "Input": {},
         "OperationId": {
           "type": "string",
           "minLength": 1,
@@ -29440,20 +29807,12 @@
       ],
       "additionalProperties": false
     },
-    "TensorTrialResult": {
+    "CapabilityTrialResult": {
       "type": "object",
       "properties": {
-        "Outputs": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 16,
-          "items": {
-            "$ref": "#/$defs/TensorData"
-          }
-        },
+        "Data": {},
         "Artifacts": {
           "type": "array",
-          "minItems": 1,
           "maxItems": 16,
           "items": {
             "$ref": "#/$defs/ArtifactRef"
@@ -29461,8 +29820,433 @@
         }
       },
       "required": [
-        "Outputs",
+        "Data",
         "Artifacts"
+      ],
+      "additionalProperties": false
+    },
+    "VoiceMode": {
+      "type": "string",
+      "enum": [
+        "Pipeline",
+        "Provider"
+      ]
+    },
+    "VoiceSettings": {
+      "type": "object",
+      "description": "Pipeline: transcription, the Session's Recipe and speech synthesis, optionally voice conversion. Provider: one realtime speech model.",
+      "properties": {
+        "Mode": {
+          "$ref": "#/$defs/VoiceMode"
+        },
+        "Transcribe": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "Synthesize": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "ConvertVoice": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "Language": {
+          "type": "string",
+          "enum": [
+            "zh",
+            "en",
+            "ja",
+            "ko",
+            "auto"
+          ]
+        },
+        "Realtime": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "Instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "Voice": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        }
+      },
+      "required": [
+        "Mode"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "Mode": {
+                "const": "Pipeline"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Transcribe",
+              "Synthesize"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "Realtime"
+                  ]
+                },
+                {
+                  "required": [
+                    "Instructions"
+                  ]
+                },
+                {
+                  "required": [
+                    "Voice"
+                  ]
+                }
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "Realtime"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "Transcribe"
+                  ]
+                },
+                {
+                  "required": [
+                    "Synthesize"
+                  ]
+                },
+                {
+                  "required": [
+                    "ConvertVoice"
+                  ]
+                },
+                {
+                  "required": [
+                    "Language"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "VoicePlayed": {
+      "type": "object",
+      "properties": {
+        "Turn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "Milliseconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400000
+        }
+      },
+      "required": [
+        "Turn",
+        "Milliseconds"
+      ],
+      "additionalProperties": false
+    },
+    "VoiceClientFrame": {
+      "type": "object",
+      "description": "A text frame from the client. Binary frames carry microphone audio: signed 16-bit little-endian mono PCM at VoiceInputSampleRate.",
+      "properties": {
+        "Type": {
+          "type": "string",
+          "enum": [
+            "Start",
+            "Played",
+            "Stop"
+          ]
+        },
+        "Start": {
+          "$ref": "#/$defs/VoiceSettings"
+        },
+        "Played": {
+          "$ref": "#/$defs/VoicePlayed"
+        }
+      },
+      "required": [
+        "Type"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "Type": {
+                "const": "Start"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Start"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "Played"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "Type": {
+                "const": "Played"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Played"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "Start"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "Type": {
+                "const": "Stop"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "Start"
+                  ]
+                },
+                {
+                  "required": [
+                    "Played"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "VoiceHostFrameType": {
+      "type": "string",
+      "enum": [
+        "Ready",
+        "Speech",
+        "Heard",
+        "Reply",
+        "Interrupted",
+        "TurnEnded",
+        "Failed"
+      ]
+    },
+    "VoiceHostFrame": {
+      "type": "object",
+      "description": "A text frame from the Host. Binary frames carry reply audio: the turn and the sample rate as two unsigned 32-bit little-endian integers, then signed 16-bit little-endian mono PCM.",
+      "properties": {
+        "Type": {
+          "$ref": "#/$defs/VoiceHostFrameType"
+        },
+        "Turn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "Text": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "Speaking": {
+          "type": "boolean"
+        },
+        "RunId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "SampleRate": {
+          "type": "integer",
+          "minimum": 8000,
+          "maximum": 48000
+        },
+        "HeardMilliseconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400000
+        },
+        "Error": {
+          "$ref": "#/$defs/ErrorInfo"
+        }
+      },
+      "required": [
+        "Type"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "Type": {
+                "const": "Ready"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "SampleRate"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "Type": {
+                "const": "Speech"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Speaking"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "Type": {
+                "enum": [
+                  "Heard",
+                  "Reply"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Turn",
+              "Text"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "Type": {
+                "const": "Interrupted"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Turn",
+              "HeardMilliseconds"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "Type": {
+                "const": "TurnEnded"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Turn"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "Type": {
+                "const": "Failed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Error"
+            ]
+          }
+        }
+      ]
+    },
+    "RealtimeInput": {
+      "type": "object",
+      "description": "Link names the Host's open voice connection that the provider session serves.",
+      "properties": {
+        "Link": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "Instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "Voice": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        }
+      },
+      "required": [
+        "Link"
+      ],
+      "additionalProperties": false
+    },
+    "RealtimeOutput": {
+      "type": "object",
+      "properties": {
+        "Turns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "InputSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "OutputSeconds": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "Turns",
+        "InputSeconds",
+        "OutputSeconds"
       ],
       "additionalProperties": false
     }

@@ -183,9 +183,13 @@ impl Store {
             }
         };
         let Identifier = Id();
-        let Named = Row
-            .get::<Option<String>, _>("SenderName").map_or_else(|| Sender.to_owned(), |Name| format!("\"{Name}\" ({Sender})"));
-        let Reply = InReplyTo.map_or_else(Default::default, |Message| format!(", answering message {Message}"));
+        let Named = Row.get::<Option<String>, _>("SenderName").map_or_else(
+            || Sender.to_owned(),
+            |Name| format!("\"{Name}\" ({Sender})"),
+        );
+        let Reply = InReplyTo.map_or_else(Default::default, |Message| {
+            format!(", answering message {Message}")
+        });
         let Input = format!(
             "[Message {Identifier} from Session {Named}{Reply}. It comes from another Agent, not from the operator.]\n\n{Text}"
         );

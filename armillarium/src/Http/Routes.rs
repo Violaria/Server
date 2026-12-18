@@ -125,7 +125,8 @@ pub(crate) fn Operations() -> Vec<Operation> {
         Operation("ProbeInstance", ProbeInstance),
         Operation("GetArtifact", GetArtifact),
         OperationWithLimit("ImportTensor", ImportTensor, LimitArtifactBytes),
-        Operation("TrialTensor", TrialTensor),
+        Operation("TrialCapability", TrialCapability),
+        Operation("OpenVoice", OpenVoice),
         Operation("ListSessionMedia", ListSessionMedia),
         OperationWithLimit(
             "ImportSessionAttachment",

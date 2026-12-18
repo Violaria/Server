@@ -21,8 +21,11 @@ pub const Implementations: &[(&str, &str, &str, &[&str])] = &[
     ("Gemini", "Audio.Synthesize", "Gemini-Speech", &[]),
     ("Gemini", "Audio.Transcribe", "Gemini-Transcribe", &[]),
     ("Gemini", "Video.Generate", "Gemini-Video", &[]),
+    ("Gemini", "Audio.Generate", "Gemini-Music", &[]),
+    ("Gemini", "Audio.Realtime", "Gemini-Live", &[]),
     ("OpenAI", "Image.Generate", "OpenAI-Images", &[]),
     ("OpenAI", "Audio.Synthesize", "OpenAI-Speech", &[]),
+    ("OpenAI", "Audio.Realtime", "OpenAI-Realtime", &[]),
     ("OpenAI", "Audio.Transcribe", "OpenAI-Transcribe", &[]),
     ("Seed", "Image.Generate", "Seed-Images", &[]),
     ("Seed", "Video.Generate", "Seed-Video", &[]),
@@ -38,6 +41,8 @@ pub const Implementations: &[(&str, &str, &str, &[&str])] = &[
     ("vLLM", "Audio.Transcribe", "Qwen3-ASR", &[]),
     ("vLLM", "Text.Rerank", "Cohere-Rerank", &[]),
     ("vLLM", "Text.Embedding", "OpenAI-Embeddings", &[]),
+    ("vLLM", "Text.Decide", "vLLM-Decisions", &[]),
+    ("DeepSeek", "Text.Decide", "DeepSeek-Decisions", &[]),
 ];
 
 /// The implementation `driver` serves `capability` through, when not by itself.

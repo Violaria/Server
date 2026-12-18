@@ -1,10 +1,11 @@
-//! Operator trials use a published binding and only the caller's session artifacts.
+//! Operator trials call a published capability binding in one of the caller's
+//! active Sessions, through the governed dispatch and with that Session's artifacts.
 use crate::CapabilityRouting::CapabilityInvocation;
 use crate::*;
 use ArmillaryServerPorts::{Gateway::Ledger::DispatchAuthority, StableJson};
 
 impl ServerCore {
-    async fn TensorSession(&self, Caller: &Caller, Session: &str) -> Result<SessionView> {
+    async fn TrialSession(&self, Caller: &Caller, Session: &str) -> Result<SessionView> {
         Caller.RequireScope(&Scope::SessionsWrite)?;
         Caller.RequireScope(&Scope::SessionsRead)?;
         self.Identity.Reach(Caller, Session).await?;
@@ -23,7 +24,7 @@ impl ServerCore {
         Session: &str,
         Data: &[u8],
     ) -> Result<ArtifactRef> {
-        self.TensorSession(Caller, Session).await?;
+        self.TrialSession(Caller, Session).await?;
         if Data.len() > LimitArtifactBytes as usize {
             return Err(Fault::New(
                 "Attachment.Limit",
@@ -39,30 +40,22 @@ impl ServerCore {
             )
             .await
     }
-    pub async fn TrialTensor(
+    pub async fn TrialCapability(
         &self,
         Caller: &Caller,
         Session: &str,
-        Request: TensorTrialRequest,
-    ) -> Result<TensorTrialResult> {
+        Request: CapabilityTrialRequest,
+    ) -> Result<CapabilityTrialResult> {
         Caller.RequireScope(&Scope::ConfigurationWrite)?;
         Caller.RequireScope(&Scope::GatewayRead)?;
-        let Owner = self.TensorSession(Caller, Session).await?;
-        ValidateDocument("TensorTrialRequest", &json!(Request))
-            .map_err(|_| Fault::New("Tensor.Input", "Invalid tensor trial"))?;
+        let Owner = self.TrialSession(Caller, Session).await?;
         let Target = self
             .Configuration
             .ExactCapabilityBinding(&Request.Binding)
             .await?;
-        if Target.Instance.Driver != "Triton" || Target.Capability.Id != "Tensor.Infer" {
-            return Err(Fault::New(
-                "Tensor.Contract",
-                "A Triton tensor binding is required",
-            ));
-        }
         // Caller-supplied IDs are scoped to the principal and session. Only the Host creates the authority.
         let Operation = StableJson::Digest(&json!([
-            "TensorTrial",
+            "CapabilityTrial",
             Caller.PrincipalId(),
             Session,
             Request.OperationId
@@ -98,14 +91,12 @@ impl ServerCore {
                     Fingerprint: None,
                 },
                 &Target,
-                &json!(Request.Input),
+                &Request.Input,
                 &Context.Control.Cancel,
             )
             .await?;
-        let Data: TensorOutput = serde_json::from_value(Output.Data)
-            .map_err(|_| Fault::New("Tensor.Response", "Invalid tensor trial result"))?;
-        Ok(TensorTrialResult {
-            Outputs: Data.Outputs,
+        Ok(CapabilityTrialResult {
+            Data: Output.Data,
             Artifacts: Output.Artifacts,
         })
     }

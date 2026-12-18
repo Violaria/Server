@@ -7,12 +7,10 @@ use ArmillaryServerPorts::Gateway::Ledger::{CostBound, QuotaBound};
 use ArmillaryServerPorts::{SessionContext, SessionMediaPort};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, StreamExt};
-use std::time::Duration;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 
 const SpeechCapability: &str = "Audio.Synthesize";
 const Rate: u32 = 24_000;
-const Connect: Duration = Duration::from_secs(30);
 /// Audio tokens OpenAI counts for one second of speech, with a margin.
 const AudioTokensPerSecond: u64 = 25;
 pub const Voices: &[&str] = &[
@@ -111,36 +109,7 @@ impl OpenAiSpeech {
                 .map_err(|_| Fault::New("Secret.Invalid", "Credential is not a valid header"))?;
             Request.headers_mut().insert("Authorization", Value);
         }
-        // Device TLS also enables AWS-LC. Keep the existing speech transport
-        // on ring without installing a process-wide crypto provider.
-        use tokio_rustls::rustls;
-        let Tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|_| Failure("TLS unavailable"))?
-        .with_root_certificates(rustls::RootCertStore::from_iter(
-            webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
-        ))
-        .with_no_client_auth();
-        let Socket = tokio_tungstenite::connect_async_tls_with_config(
-            Request,
-            None,
-            false,
-            Some(tokio_tungstenite::Connector::Rustls(Tls.into())),
-        );
-        let (mut Socket, _) = tokio::time::timeout(Connect, Socket)
-            .await
-            .map_err(|_| Failure("connection timed out"))?
-            .map_err(|Error| match Error {
-                tokio_tungstenite::tungstenite::Error::Http(Response)
-                    if [401, 403, 429].contains(&Response.status().as_u16()) =>
-                {
-                    Fault::New("Capability.Refused", "Speech provider refused the request")
-                        .Param("Status", u64::from(Response.status().as_u16()))
-                }
-                Error => Failure(&Error.to_string()),
-            })?;
+        let mut Socket = super::ProviderVoice::Dial(Request).await?;
         for Message in &Messages {
             Socket
                 .send(Message::Text(Message.to_string().into()))

@@ -172,6 +172,16 @@ impl Store {
             *Sources = json!(Layers);
         }
         let TaskMemo = crate::StoredTaskMemos::Latest(&mut Transaction, Key).await?;
+        // Each spoken reply the user cut short, on the Run's last assistant message.
+        let Cuts: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT e.Payload, (SELECT m.Id FROM Messages m WHERE m.SessionId=e.SessionId AND m.RunId=e.RunId
+                AND json_extract(m.Body,'$.Role')='Assistant' ORDER BY m.Ordinal DESC LIMIT 1)
+             FROM Events e WHERE e.SessionId=? AND e.Kind='Extension.Voice.Interrupted' ORDER BY e.Sequence",
+        )
+        .bind(Key)
+        .fetch_all(&mut *Transaction)
+        .await
+        .map_err(Database)?;
         Transaction.commit().await.map_err(Database)?;
         let mut Value = json!({"Cursor":Session.Cursor,"Session":Session,"Runs":Runs,"Messages":Messages,"Approvals":Approvals,"ConfigSnapshot":Config,"Settings":Settings});
         if let Some(Context) = SourceContext {
@@ -188,6 +198,17 @@ impl Store {
         }
         if !Jobs.is_empty() {
             Value["Jobs"] = json!(Jobs);
+        }
+        let mut VoiceCuts = vec![];
+        for (Payload, Message) in Cuts {
+            let mut Cut: Value = Decode(&Payload)?;
+            if let Some(Message) = Message {
+                Cut["MessageId"] = json!(Message);
+                VoiceCuts.push(Cut);
+            }
+        }
+        if !VoiceCuts.is_empty() {
+            Value["VoiceCuts"] = json!(VoiceCuts);
         }
         if let Some((Measurement, Composition)) = Measurement {
             Value["ContextMeasurement"] = Decode::<Value>(&Measurement)?;

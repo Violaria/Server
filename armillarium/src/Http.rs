@@ -37,6 +37,7 @@ mod Sessions;
 mod Stage;
 mod Transfers;
 mod Triggers;
+mod Voice;
 pub(crate) use Agents::*;
 pub(crate) use Artifacts::*;
 pub(crate) use Attention::*;
@@ -69,6 +70,7 @@ pub(crate) use Sessions::*;
 pub(crate) use Stage::*;
 pub(crate) use Transfers::*;
 pub(crate) use Triggers::*;
+pub(crate) use Voice::*;
 
 type Api<T> = std::result::Result<Json<T>, ApiError>;
 type Body = std::result::Result<Json<Value>, JsonRejection>;
