@@ -40,7 +40,7 @@ fn Quote(Data: &Value, Pair: &GatewayCurrencyPair, Now: u64) -> Result<GatewayBi
         .as_u64()
         .and_then(|T| T.checked_mul(1000))
         .ok_or_else(Missing)?;
-    if Data["base"] != "USD" || Time > Now || Now - Time > 3 * 3600_000 || Pair.From == Pair.To {
+    if Data["base"] != "USD" || Time > Now || Now - Time > 3 * 3_600_000 || Pair.From == Pair.To {
         return Err(Missing());
     }
     let From = Units(Data, &Pair.From)?;

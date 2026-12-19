@@ -15,31 +15,7 @@ impl Execution<'_> {
             Journal.Checkpoint("Dispatch").await?;
             Context.Control.SafePoint(Journal).await?;
             let State = Journal.State().await?;
-            let mut Seen = HashSet::new();
-            let mut Answered = HashSet::new();
-            for Message in &State.Messages {
-                for Block in &Message.Blocks {
-                    if let Some(Call) = &Block.ToolCall
-                        && (Call.Id.is_empty() || !Seen.insert(Call.Id.clone()))
-                    {
-                        return Err(Fault::New(
-                            "Model.InvalidCalls",
-                            "Tool IDs must be unique within the Agent node",
-                        ));
-                    }
-                    if let Some(Result) = &Block.ToolResult {
-                        Answered.insert(Result.CallId.clone());
-                    }
-                }
-            }
-            let Pending: Vec<ToolCall> = State
-                .Messages
-                .iter()
-                .flat_map(|Message| &Message.Blocks)
-                .filter_map(|Block| Block.ToolCall.as_ref())
-                .filter(|Call| !Answered.contains(&Call.Id))
-                .cloned()
-                .collect();
+            let (mut Seen, Pending) = PendingCalls(&State.Messages)?;
             if let Some(Turn) = Journal.ParkedToolTurn().await? {
                 if !Pending.is_empty() {
                     if Pending.iter().any(|Call| !Turn.Calls.contains(Call)) {
@@ -218,4 +194,34 @@ PendingModel
             crate::RunPolicy::CheckAnswered(Context, &Output, Reserved)?;
         }
     }
+}
+
+/// The IDs of every tool call in a transcript and the calls that have no
+/// result yet. Every call must carry a unique ID.
+fn PendingCalls(Messages: &[Message]) -> Result<(HashSet<String>, Vec<ToolCall>)> {
+    let mut Seen = HashSet::new();
+    let mut Answered = HashSet::new();
+    for Message in Messages {
+        for Block in &Message.Blocks {
+            if let Some(Call) = &Block.ToolCall
+                && (Call.Id.is_empty() || !Seen.insert(Call.Id.clone()))
+            {
+                return Err(Fault::New(
+                    "Model.InvalidCalls",
+                    "Tool IDs must be unique within the Agent node",
+                ));
+            }
+            if let Some(Result) = &Block.ToolResult {
+                Answered.insert(Result.CallId.clone());
+            }
+        }
+    }
+    let Pending = Messages
+        .iter()
+        .flat_map(|Message| &Message.Blocks)
+        .filter_map(|Block| Block.ToolCall.as_ref())
+        .filter(|Call| !Answered.contains(&Call.Id))
+        .cloned()
+        .collect();
+    Ok((Seen, Pending))
 }

@@ -39,15 +39,15 @@ pub(super) async fn Send(Request: RequestBuilder, Limit: Duration) -> Result<Res
         "Model.RemoteHost",
         "Armillary refused the request",
     );
-    if let Ok(Body) = Read(R, Limit).await {
-        if let Some(Code) = Body["Error"]["Code"].as_str().filter(|Code| {
+    if let Ok(Body) = Read(R, Limit).await
+        && let Some(Code) = Body["Error"]["Code"].as_str().filter(|Code| {
             matches!(
                 *Code,
                 "Gateway.LoopDetected" | "Gateway.HopExceeded" | "Call.ContractChanged"
             )
-        }) {
-            F.Code = Code.to_owned();
-        }
+        })
+    {
+        F.Code = Code.to_owned();
     }
     Err(F)
 }

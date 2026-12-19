@@ -76,7 +76,7 @@ fn View(Id: String, R: PhoneReport) -> PhoneView {
 }
 
 fn Expiry() -> u64 {
-    let Period = LimitPhoneCandidateSeconds as u64 * 1000;
+    let Period = LimitPhoneCandidateSeconds * 1000;
     (chrono::Utc::now().timestamp_millis() as u64 / Period + 1) * Period
 }
 
@@ -388,8 +388,8 @@ impl Store {
                 .map_or_else(|| Hash(&("PhoneResource", Id())), |R| R.get("PhoneId"));
             (Phone, 1)
         };
-        if Saved.is_none() {
-            if sqlx::query("INSERT INTO PhoneChanges VALUES(?,?,?,?,?,NULL) ON CONFLICT DO NOTHING")
+        if Saved.is_none()
+            && sqlx::query("INSERT INTO PhoneChanges VALUES(?,?,?,?,?,NULL) ON CONFLICT DO NOTHING")
                 .bind(Owner)
                 .bind(Change.Request)
                 .bind(Key)
@@ -400,9 +400,8 @@ impl Store {
                 .map_err(Database)?
                 .rows_affected()
                 != 1
-            {
-                return Err(Stale());
-            }
+        {
+            return Err(Stale());
         }
         Tx.commit().await.map_err(Database)?;
         Ok(Stage::Pending {

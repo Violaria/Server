@@ -64,6 +64,12 @@ pub(super) fn Resolved<T: NativeApi>(
     Ok(ResolvedHosted(Api, Instance, Binding, Controls, Tools, None)?.0)
 }
 
+/// The context of a turn and the reader of its hosted tool results.
+type HostedTurn<'a, 'b> = (
+    Option<&'a InferenceContext<'b>>,
+    fn(&Value) -> Option<String>,
+);
+
 /// Resolve a Recipe that may declare provider tools: they are taken out of the
 /// parameters and returned for the request, after their grants are checked.
 pub(super) fn ResolvedHosted<T: NativeApi>(
@@ -72,7 +78,7 @@ pub(super) fn ResolvedHosted<T: NativeApi>(
     Binding: &ArmillaryProtocol::ModelBinding,
     Controls: Option<&ArmillaryServerPorts::ModelControls::ControlValues>,
     Tools: &[ToolSpec],
-    Hosted: Option<(Option<&InferenceContext<'_>>, fn(&Value) -> Option<String>)>,
+    Hosted: Option<HostedTurn<'_, '_>>,
 ) -> Result<(crate::Recipes::ResolvedRecipe, Vec<Value>)> {
     Api.ValidateInstance(Instance)?;
     let mut Resolved =

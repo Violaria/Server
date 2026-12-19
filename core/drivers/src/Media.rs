@@ -309,11 +309,11 @@ pub fn InspectVideo(Bytes: &[u8]) -> Result<Media> {
                         let Offset = if Version == 1 { 88 } else { 76 };
                         if let (Some(Width), Some(Height)) =
                             (ReadBe32(Header, Offset), ReadBe32(Header, Offset + 4))
+                            && Width >> 16 > 0
+                            && Height >> 16 > 0
                         {
-                            if Width >> 16 > 0 && Height >> 16 > 0 {
-                                Properties.insert("Width".into(), json!(Width >> 16));
-                                Properties.insert("Height".into(), json!(Height >> 16));
-                            }
+                            Properties.insert("Width".into(), json!(Width >> 16));
+                            Properties.insert("Height".into(), json!(Height >> 16));
                         }
                     }
                 }

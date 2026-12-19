@@ -3,6 +3,16 @@ use super::*;
 use ArmillaryServerPorts::Digest;
 use ArmillaryServerPorts::Principals::Resource;
 use ArmillaryTools::Folders::{Browser, Editor, Notebook, Notice};
+
+/// What a client chose for a new Session: the Recipe, the workspace, and the
+/// model and control values that override the Recipe's.
+#[derive(Clone, Copy)]
+pub(crate) struct SessionChoice<'a> {
+    pub Recipe: &'a VersionRef,
+    pub Workspace: &'a str,
+    pub Model: Option<&'a str>,
+    pub Controls: Option<&'a ArmillaryServerPorts::ModelControls::ControlValues>,
+}
 impl ConfigurationService {
     pub(crate) fn ValidateSnapshot(&self, Snapshot: &SessionSnapshot) -> Result<()> {
         ArmillaryServerPorts::ModelResults::Selectors::Validate(Snapshot)?;
@@ -163,32 +173,27 @@ impl ConfigurationService {
         Controls: Option<&ArmillaryServerPorts::ModelControls::ControlValues>,
     ) -> Result<(SessionSnapshot, Option<VersionRef>)> {
         let Binding = self.Identity.SessionBinding(Caller, Key).await?;
-        self.FreezeBoundSession(
-            Caller,
-            Key,
+        let Choice = SessionChoice {
             Recipe,
             Workspace,
             Model,
             Controls,
-            Binding.as_ref(),
-        )
-        .await
+        };
+        self.FreezeBoundSession(Caller, Key, Choice, Binding.as_ref())
+            .await
     }
     pub(crate) async fn FreezeBoundSession(
         &self,
         Caller: &Caller,
         Key: &str,
-        Recipe: &VersionRef,
-        Workspace: &str,
-        Model: Option<&str>,
-        Controls: Option<&ArmillaryServerPorts::ModelControls::ControlValues>,
+        Choice: SessionChoice<'_>,
         Binding: Option<&ArmillaryStore::SandboxBinding>,
     ) -> Result<(SessionSnapshot, Option<VersionRef>)> {
         // Each configuration ID resolves to its newest revision once; the
         // snapshot keeps the revisions so later Runs resolve with them.
         let ((mut Snapshot, Model), Revisions) = ArmillaryStore::References::Resolving(
             BTreeMap::new(),
-            self.ResolveSession(Caller, Key, Recipe, Workspace, Model, Controls, Binding),
+            self.ResolveSession(Caller, Key, Choice, Binding),
         )
         .await?;
         if let Some(Binding) = Binding {
@@ -231,12 +236,15 @@ impl ConfigurationService {
         &self,
         Caller: &Caller,
         Key: &str,
-        Recipe: &VersionRef,
-        Workspace: &str,
-        Model: Option<&str>,
-        Controls: Option<&ArmillaryServerPorts::ModelControls::ControlValues>,
+        Choice: SessionChoice<'_>,
         Binding: Option<&ArmillaryStore::SandboxBinding>,
     ) -> Result<(SessionSnapshot, Option<VersionRef>)> {
+        let SessionChoice {
+            Recipe,
+            Workspace,
+            Model,
+            Controls,
+        } = Choice;
         let Current = self.Store.FamilyHead(Recipe).await?;
         let Recipe = match &Current {
             Some(Head) => Head,

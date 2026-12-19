@@ -436,7 +436,7 @@ async fn EffectApprovalIsOwnedAndUnknownDispatchRequiresInvestigation() {
                 &ApprovalDecision {
                     Answers: None,
                     Decision: "Approve".into(),
-                    PreviewDigest: Some("wrong").map(str::to_owned),
+                    PreviewDigest: Some(str::to_owned("wrong")),
                     Remember: None,
                 },
                 None,

@@ -160,7 +160,7 @@ async fn Serve(
                         break Some(Fault::New("Voice.Frame", "Audio frame exceeds its limit"));
                     }
                     Some(Ok(Message::Text(Text))) => match ClientFrame(Text.as_str()) {
-                        Ok(Frame) => VoiceInbound::Frame(Frame),
+                        Ok(Frame) => VoiceInbound::Frame(Box::new(Frame)),
                         Err(Fault) => break Some(Fault),
                     },
                     Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_))) => continue,

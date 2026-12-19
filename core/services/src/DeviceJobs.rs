@@ -91,7 +91,7 @@ pub(crate) fn Answer(Outcome: Outcome) -> Result<DeviceReply> {
     match Outcome {
         Outcome::Reply(Reply) => match Reply.Fault {
             Some(Fault) => Err(Fault::New(&Fault.Code, Fault.Message)),
-            None => Ok(Reply),
+            None => Ok(*Reply),
         },
         Outcome::Offline | Outcome::Lost => Err(Fault::New(
             "Workspace.Offline",
@@ -484,22 +484,24 @@ impl JobExecutor for RemoteCommand {
             )
             .await?
         {
-            Outcome::Reply(DeviceReply {
-                Result: Some(Result),
-                ..
-            }) => Ok(JobOutcome {
-                Content: Result.Content,
-                IsError: Result.IsError,
-                Artifacts: vec![],
-                Receipt: None,
-            }),
-            Outcome::Reply(DeviceReply {
-                Fault: Some(Fault), ..
-            }) if Fault.Unknown == Some(true) => Err(Fault::New(&Fault.Code, Fault.Message)),
-            Outcome::Reply(DeviceReply {
-                Fault: Some(Fault), ..
-            }) => Ok(Failure(&Fault.Code)),
-            Outcome::Reply(_) => Err(Identity()),
+            Outcome::Reply(Reply) => match *Reply {
+                DeviceReply {
+                    Result: Some(Result),
+                    ..
+                } => Ok(JobOutcome {
+                    Content: Result.Content,
+                    IsError: Result.IsError,
+                    Artifacts: vec![],
+                    Receipt: None,
+                }),
+                DeviceReply {
+                    Fault: Some(Fault), ..
+                } if Fault.Unknown == Some(true) => Err(Fault::New(&Fault.Code, Fault.Message)),
+                DeviceReply {
+                    Fault: Some(Fault), ..
+                } => Ok(Failure(&Fault.Code)),
+                _ => Err(Identity()),
+            },
             Outcome::Offline if !Context.Recovering => Ok(Failure("Workspace.Offline")),
             Outcome::Offline | Outcome::Lost => Err(Fault::New(
                 "Execution.Unresolved",

@@ -548,10 +548,10 @@ fn Run(mut Command: Command, Input: Option<Vec<u8>>) -> std::io::Result<Vec<u8>>
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    if let Some(Writer) = Writer {
-        if Writer.join().is_err() {
-            eprintln!("Git worker cleanup failed");
-        }
+    if let Some(Writer) = Writer
+        && Writer.join().is_err()
+    {
+        eprintln!("Git worker cleanup failed");
     }
     let Output = Reader
         .join()
@@ -652,40 +652,7 @@ fn CopyRepository(
         });
     }
     let Clone = Mirror(Root, Folder);
-    if !Clone.join("HEAD").exists() {
-        if Clone.exists() {
-            std::fs::remove_dir_all(&Clone)?;
-        }
-        let mut Cloned = Git(Some(Header));
-        Cloned
-            .args([
-                "clone",
-                "--bare",
-                "--quiet",
-                "--depth",
-                "1",
-                "--filter=blob:limit=1m",
-                "--no-tags",
-                "--single-branch",
-                "--",
-                Remote,
-            ])
-            .arg(&Clone);
-        Run(Cloned, None)?;
-    } else {
-        let mut Fetched = Git(Some(Header));
-        Fetched.arg("-C").arg(&Clone).args([
-            "fetch",
-            "--quiet",
-            "--depth",
-            "1",
-            "--filter=blob:limit=1m",
-            "--no-tags",
-            "origin",
-            "HEAD",
-        ]);
-        Run(Fetched, None)?;
-    }
+    Fetch(&Clone, Remote, Header)?;
     let Local = |Args: &[&str], Input: Option<Vec<u8>>| {
         let mut Command = Git(None);
         Command.arg("-C").arg(&Clone).args(Args);
@@ -721,7 +688,7 @@ fn CopyRepository(
         }
     }
     // Blobs the clone holds: those left out by the filter are large.
-    let Held: HashMap<String, u64> = Text(Local(
+    let Held = HeldBlobs(&Text(Local(
         &[
             "cat-file",
             "--batch-check=%(objectname) %(objecttype) %(objectsize)",
@@ -729,17 +696,7 @@ fn CopyRepository(
             "--unordered",
         ],
         None,
-    )?)
-    .lines()
-    .filter_map(|Line| {
-        let mut Fields = Line.split(' ');
-        let (Blob, Kind, Size) = (Fields.next()?, Fields.next()?, Fields.next()?);
-        if Kind != "blob" {
-            return None;
-        }
-        Some((Blob.to_owned(), Size.parse().ok()?))
-    })
-    .collect();
+    )?));
     Entries.retain(|(_, Blob)| {
         let Small = Held.get(Blob).is_some_and(|Size| *Size < FileBytes);
         if !Small {
@@ -810,7 +767,7 @@ fn CopyRepository(
         let mut Stdin = Child.stdin.take().expect("piped");
         let Asked: Vec<u8> = Changed
             .iter()
-            .flat_map(|(_, Blob)| Blob.bytes().chain([b'\n']))
+            .flat_map(|(_, Blob)| Blob.bytes().chain(*b"\n"))
             .collect();
         let Writer = std::thread::spawn(move || Stdin.write_all(&Asked));
         let mut Reader = BufReader::new(Child.stdout.take().expect("piped"));
@@ -875,6 +832,61 @@ fn CopyRepository(
         Skipped,
         Synced: Now,
     })
+}
+
+/// Clones the default branch of a repository shallowly into its mirror, or
+/// fetches its latest commit when the mirror exists.
+fn Fetch(Clone: &Path, Remote: &str, Header: &str) -> std::io::Result<()> {
+    if !Clone.join("HEAD").exists() {
+        if Clone.exists() {
+            std::fs::remove_dir_all(Clone)?;
+        }
+        let mut Cloned = Git(Some(Header));
+        Cloned
+            .args([
+                "clone",
+                "--bare",
+                "--quiet",
+                "--depth",
+                "1",
+                "--filter=blob:limit=1m",
+                "--no-tags",
+                "--single-branch",
+                "--",
+                Remote,
+            ])
+            .arg(Clone);
+        Run(Cloned, None)?;
+    } else {
+        let mut Fetched = Git(Some(Header));
+        Fetched.arg("-C").arg(Clone).args([
+            "fetch",
+            "--quiet",
+            "--depth",
+            "1",
+            "--filter=blob:limit=1m",
+            "--no-tags",
+            "origin",
+            "HEAD",
+        ]);
+        Run(Fetched, None)?;
+    }
+    Ok(())
+}
+
+/// The size of each blob a `cat-file --batch-check` listing names.
+fn HeldBlobs(Listing: &str) -> HashMap<String, u64> {
+    Listing
+        .lines()
+        .filter_map(|Line| {
+            let mut Fields = Line.split(' ');
+            let (Blob, Kind, Size) = (Fields.next()?, Fields.next()?, Fields.next()?);
+            if Kind != "blob" {
+                return None;
+            }
+            Some((Blob.to_owned(), Size.parse().ok()?))
+        })
+        .collect()
 }
 
 #[cfg(test)]

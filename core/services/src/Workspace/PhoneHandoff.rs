@@ -319,15 +319,14 @@ impl WorkspaceService {
         {
             return Err(Stale());
         }
-        if let Some(Preview) = &View.Preview {
-            if Request.Operation != "Inspect"
+        if let Some(Preview) = &View.Preview
+            && (Request.Operation != "Inspect"
                 || !matches!(
                     (View.State.as_str(), Preview.Kind.as_str()),
                     ("Busy", "OpenChat" | "SendMessage") | ("Paused", "Checkout" | "Bill")
-                )
-            {
-                return Err(Stale());
-            }
+                ))
+        {
+            return Err(Stale());
         }
         Ok(View)
     }

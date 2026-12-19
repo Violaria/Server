@@ -96,7 +96,7 @@ pub mod SnapshotReferences;
 mod TransactionSteps;
 mod VoiceTurns;
 use Runs::*;
-pub use Runs::{FolderAttempt, RunAdmission};
+pub use Runs::{FolderAttempt, NewSession, RunAdmission};
 use TransactionSteps::*;
 pub use VoiceTurns::VoiceExchange;
 mod ActivityLog;

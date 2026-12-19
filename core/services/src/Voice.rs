@@ -18,14 +18,14 @@ const PlaybackLag: u64 = 300;
 
 /// What the connection receives from the client.
 pub enum VoiceInbound {
-    Frame(VoiceClientFrame),
+    Frame(Box<VoiceClientFrame>),
     /// Microphone audio: signed 16-bit little-endian mono PCM.
     Audio(Vec<u8>),
 }
 
 /// What the connection sends to the client.
 pub enum VoiceOutbound {
-    Frame(VoiceHostFrame),
+    Frame(Box<VoiceHostFrame>),
     /// Reply audio: signed 16-bit little-endian mono PCM at `Rate`.
     Audio {
         Turn: u64,
@@ -74,7 +74,7 @@ impl Connection {
     async fn Fail(&self, Error: &Fault) {
         let mut Failed = Frame(VoiceHostFrameType::Failed);
         Failed.Error = Some(Error.ErrorInfo(&self.Name));
-        self.Tell(VoiceOutbound::Frame(Failed)).await;
+        self.Tell(VoiceOutbound::Frame(Box::new(Failed))).await;
     }
     /// Calls a binding for this connection; `Step` names the call within it.
     async fn Call(
@@ -288,30 +288,30 @@ impl Connection {
     async fn Ready(&self) {
         let mut Ready = Frame(VoiceHostFrameType::Ready);
         Ready.SampleRate = Some(LimitVoiceInputSampleRate);
-        self.Tell(VoiceOutbound::Frame(Ready)).await;
+        self.Tell(VoiceOutbound::Frame(Box::new(Ready))).await;
     }
     async fn Speaking(&self, Speaking: bool) {
         let mut Speech = Frame(VoiceHostFrameType::Speech);
         Speech.Speaking = Some(Speaking);
-        self.Tell(VoiceOutbound::Frame(Speech)).await;
+        self.Tell(VoiceOutbound::Frame(Box::new(Speech))).await;
     }
     async fn Text(&self, Type: VoiceHostFrameType, Turn: u64, Text: String) {
         let mut Said = Frame(Type);
         Said.Turn = Some(Turn);
         Said.Text = Some(Text);
-        self.Tell(VoiceOutbound::Frame(Said)).await;
+        self.Tell(VoiceOutbound::Frame(Box::new(Said))).await;
     }
     async fn Ended(&self, Turn: u64, Run: Option<String>) {
         let mut Ended = Frame(VoiceHostFrameType::TurnEnded);
         Ended.Turn = Some(Turn);
         Ended.RunId = Run;
-        self.Tell(VoiceOutbound::Frame(Ended)).await;
+        self.Tell(VoiceOutbound::Frame(Box::new(Ended))).await;
     }
     async fn Interrupted(&self, Turn: u64, Heard: u64) {
         let mut Interrupted = Frame(VoiceHostFrameType::Interrupted);
         Interrupted.Turn = Some(Turn);
         Interrupted.HeardMilliseconds = Some(Heard);
-        self.Tell(VoiceOutbound::Frame(Interrupted)).await;
+        self.Tell(VoiceOutbound::Frame(Box::new(Interrupted))).await;
     }
 
     async fn Pipeline(
@@ -342,16 +342,15 @@ impl Connection {
             let Audio = match Message {
                 None => break,
                 Some(VoiceInbound::Frame(Frame)) if Frame.Type == "Stop" => break,
-                Some(VoiceInbound::Frame(VoiceClientFrame {
-                    Played: Some(Played),
-                    ..
-                })) => {
-                    if let Some(Reply) = Reply.as_mut().filter(|Reply| Reply.Turn == Played.Turn) {
+                Some(VoiceInbound::Frame(Frame)) => {
+                    if let Some(Played) = &Frame.Played
+                        && let Some(Reply) =
+                            Reply.as_mut().filter(|Reply| Reply.Turn == Played.Turn)
+                    {
                         Reply.Played = Reply.Played.max(Played.Milliseconds.min(Reply.Sent));
                     }
                     continue;
                 }
-                Some(VoiceInbound::Frame(_)) => continue,
                 Some(VoiceInbound::Audio(Audio)) => Audio,
             };
             for Signal in Detector.Push(&Audio) {
@@ -670,16 +669,15 @@ impl Connection {
             while let Some(Message) = Inbound.recv().await {
                 let Sent = match Message {
                     VoiceInbound::Audio(Audio) => Inbound::Audio(Audio),
-                    VoiceInbound::Frame(VoiceClientFrame {
-                        Played: Some(Played),
-                        ..
-                    }) => Inbound::Played {
-                        Turn: Played.Turn,
-                        Milliseconds: Played.Milliseconds,
+                    VoiceInbound::Frame(Frame) => match &Frame.Played {
+                        Some(Played) => Inbound::Played {
+                            Turn: Played.Turn,
+                            Milliseconds: Played.Milliseconds,
+                        },
+                        // Stop ends the provider session and settles its call.
+                        None if Frame.Type == "Stop" => break,
+                        None => continue,
                     },
-                    // Stop ends the provider session and settles its call.
-                    VoiceInbound::Frame(Frame) if Frame.Type == "Stop" => break,
-                    VoiceInbound::Frame(_) => continue,
                 };
                 if Microphone.send(Sent).await.is_err() {
                     break;
@@ -811,8 +809,10 @@ mod Tests {
         let (Mono, Rate) = Mono(&Wave).unwrap();
         assert_eq!(Rate, 32_000);
         let Samples: Vec<i16> = Mono
-            .chunks_exact(2)
-            .map(|P| i16::from_le_bytes([P[0], P[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|P| i16::from_le_bytes(*P))
             .collect();
         assert_eq!(Samples, vec![200, -200]);
     }

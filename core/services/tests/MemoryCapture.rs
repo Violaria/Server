@@ -91,27 +91,7 @@ async fn HostRecoversSourceCaptureAfterSessionClosureWithoutAnyInferenceService(
         .Code,
         "Memory.ArchiveConfig"
     );
-    for (Kind, Body) in [
-        (
-            "Instances",
-            json!({"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
-        ),
-        (
-            "Bindings",
-            json!({"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"unused","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
-        ),
-        (
-            "Recipes",
-            json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":10},"SourceMemory":{"Bindings":{"Project":{"Archive":{"Id":"a"},"Policy":{"Revision":1,"MaxRecordBytes":65536}}}}}),
-        ),
-    ] {
-        if Kind == "Recipes" {
-            crate::ModelRoutes::Single(&Host.Store, "b", 1).await;
-        }
-        Host.PublishConfig(&ArmillaryServerCore::Caller::LocalOwner, Kind, 0, Body)
-            .await
-            .unwrap();
-    }
+    PublishRecipe(&Host).await;
     let Session = Host
         .CreateSession(
             &ArmillaryServerCore::Caller::LocalOwner,
@@ -219,4 +199,30 @@ async fn HostRecoversSourceCaptureAfterSessionClosureWithoutAnyInferenceService(
     );
     assert_eq!(Reopened.Store.Sessions().await.unwrap().len(), 1);
     Reopened.Stop().await;
+}
+
+/// Publishes the Recipe `r`, which binds the archive `a` as project memory, with
+/// a model route to an instance that is never reached.
+async fn PublishRecipe(Host: &Host) {
+    for (Kind, Body) in [
+        (
+            "Instances",
+            json!({"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
+        ),
+        (
+            "Bindings",
+            json!({"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"unused","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+        ),
+        (
+            "Recipes",
+            json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":10},"SourceMemory":{"Bindings":{"Project":{"Archive":{"Id":"a"},"Policy":{"Revision":1,"MaxRecordBytes":65536}}}}}),
+        ),
+    ] {
+        if Kind == "Recipes" {
+            crate::ModelRoutes::Single(&Host.Store, "b", 1).await;
+        }
+        Host.PublishConfig(&ArmillaryServerCore::Caller::LocalOwner, Kind, 0, Body)
+            .await
+            .unwrap();
+    }
 }

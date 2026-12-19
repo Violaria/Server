@@ -220,7 +220,7 @@ mod Tests {
         let Remote = Caller::Principal {
             Id: "admin".into(),
             KeyId: Some(Target.into()),
-            Access: Legacy(),
+            Access: Box::new(Legacy()),
         };
         assert!(Store.GrantMobileDirectory(&Remote, Target).await.is_err());
     }

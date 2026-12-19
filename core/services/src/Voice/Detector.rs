@@ -51,8 +51,10 @@ impl Detector {
     }
     fn Energy(Frame: &[u8]) -> f64 {
         let Sum: f64 = Frame
-            .chunks_exact(2)
-            .map(|Pair| f64::from(i16::from_le_bytes([Pair[0], Pair[1]])).powi(2))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|Pair| f64::from(i16::from_le_bytes(*Pair)).powi(2))
             .sum();
         (Sum / FrameSamples as f64).sqrt()
     }
@@ -65,8 +67,10 @@ impl Detector {
             .Pending
             .drain(..Whole)
             .collect::<Vec<u8>>()
-            .chunks_exact(FrameBytes)
-            .map(<[u8]>::to_vec)
+            .as_chunks::<FrameBytes>()
+            .0
+            .iter()
+            .map(|Frame| Frame.to_vec())
             .collect();
         for Frame in Frames {
             if let Some(Signal) = self.Frame(Frame) {

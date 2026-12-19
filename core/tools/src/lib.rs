@@ -229,17 +229,22 @@ impl Workspace {
         );
         Ok(Opened.map(File::from))
     }
+    /// The directory's identity: its path, its file system and its inode. The
+    /// file system is named by its ID, which keeps across reboots and disk
+    /// renumbering, unlike the device number.
     pub fn Fingerprint(&self) -> Result<String> {
         let Metadata = self
             .Directory
             .metadata()
             .map_err(|Error| Fault::New("Workspace.Missing", Error.to_string()))?;
+        let FileSystem = rustix::fs::fstatvfs(&*self.Directory)
+            .map_err(|Error| Fault::New("Workspace.Missing", Error.to_string()))?;
         use std::os::unix::fs::MetadataExt;
         Ok(ArmillaryServerPorts::Digest(
             format!(
-                "{}:{}:{}",
+                "{}:{:x}:{}",
                 self.Path.display(),
-                Metadata.dev(),
+                FileSystem.f_fsid,
                 Metadata.ino()
             )
             .as_bytes(),

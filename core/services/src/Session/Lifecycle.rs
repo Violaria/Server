@@ -78,10 +78,12 @@ impl SessionService {
             .FreezeBoundSession(
                 Caller,
                 &Key,
-                &Reference,
-                &Request.WorkspaceId,
-                Request.Model.as_deref(),
-                Request.Controls.as_ref(),
+                crate::Configuration::SessionChoice {
+                    Recipe: &Reference,
+                    Workspace: &Request.WorkspaceId,
+                    Model: Request.Model.as_deref(),
+                    Controls: Request.Controls.as_ref(),
+                },
                 Binding,
             )
             .await?;

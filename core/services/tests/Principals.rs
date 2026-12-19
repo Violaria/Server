@@ -14,10 +14,10 @@ async fn SessionWriteScopeDoesNotGrantJobInteraction() {
     let Caller = Caller::Principal {
         KeyId: None,
         Id: "writer".into(),
-        Access: Access(json!({
+        Access: Box::new(Access(json!({
             "Scopes":["Sessions:Read","Sessions:Write"],
             "Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"All"},"Workspaces":{"Kind":"All"}}
-        })),
+        }))),
     };
     assert_eq!(
         Host.SetPrincipalStatus(&Caller, "writer", PrincipalStatus::Disabled)

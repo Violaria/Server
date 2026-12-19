@@ -142,35 +142,7 @@ impl StoreJournal {
             .map_err(Database)?;
         let Row = sqlx::query("SELECT r.State,r.Snapshot,s.State AS SessionState,EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=r.Id) AS Cancelled FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND r.SessionId=?")
             .bind(&self.RunId).bind(&self.SessionId).fetch_one(&mut **Transaction).await.map_err(Database)?;
-        if matches!(Row.get::<&str, _>("SessionState"), "Paused" | "Pausing")
-            && Row.get::<i64, _>("Cancelled") == 0
-        {
-            return Err(Fault::New(
-                "Compaction.Paused",
-                "Session paused before checkpoint commit",
-            ));
-        }
-        if Row.get::<i64, _>("Cancelled") != 0 || Row.get::<String, _>("SessionState") != "Active" {
-            return Err(Fault::Cancelled());
-        }
-        if Row.get::<String, _>("State") != "Running"
-            || Checkpoint.SessionId != self.SessionId
-            || Checkpoint.RunId != self.RunId
-        {
-            return Err(Fault::New(
-                "Compaction.State",
-                "Compaction does not own the running Session",
-            ));
-        }
-        if !matches!(
-            (Automatic, Checkpoint.Trigger.as_deref()),
-            (Some(_), Some("Automatic")) | (None, None | Some("Idle"))
-        ) {
-            return Err(Fault::New(
-                "Compaction.State",
-                "Checkpoint origin differs from operation",
-            ));
-        }
+        Owned(&Row, Checkpoint, Automatic, &self.SessionId, &self.RunId)?;
         let mut Attempt = if let Some(Id) = Automatic {
             let Attempt = AutomaticCompaction::Attempt(&mut Transaction, &self.RunId, Id).await?;
             if Attempt.ModelSelectionId != Checkpoint.ModelSelectionId
@@ -387,4 +359,45 @@ pub(crate) async fn SelectedSnapshot(
         return Err(Invalid());
     }
     Ok(Frozen)
+}
+
+/// Checks that the running Session still owns the checkpoint and that its
+/// origin matches the operation that commits it.
+fn Owned(
+    Row: &sqlx::sqlite::SqliteRow,
+    Checkpoint: &ContextCompaction,
+    Automatic: Option<&str>,
+    SessionId: &str,
+    RunId: &str,
+) -> Result<()> {
+    if matches!(Row.get::<&str, _>("SessionState"), "Paused" | "Pausing")
+        && Row.get::<i64, _>("Cancelled") == 0
+    {
+        return Err(Fault::New(
+            "Compaction.Paused",
+            "Session paused before checkpoint commit",
+        ));
+    }
+    if Row.get::<i64, _>("Cancelled") != 0 || Row.get::<String, _>("SessionState") != "Active" {
+        return Err(Fault::Cancelled());
+    }
+    if Row.get::<String, _>("State") != "Running"
+        || Checkpoint.SessionId != SessionId
+        || Checkpoint.RunId != RunId
+    {
+        return Err(Fault::New(
+            "Compaction.State",
+            "Compaction does not own the running Session",
+        ));
+    }
+    if !matches!(
+        (Automatic, Checkpoint.Trigger.as_deref()),
+        (Some(_), Some("Automatic")) | (None, None | Some("Idle"))
+    ) {
+        return Err(Fault::New(
+            "Compaction.State",
+            "Checkpoint origin differs from operation",
+        ));
+    }
+    Ok(())
 }

@@ -183,8 +183,6 @@ impl JobService {
         })
         .await
     }
-    /// Probe an instance on an operator's request.
-
     pub(super) fn New(
         Resources: &Resources,
         Identity: Arc<IdentityService>,

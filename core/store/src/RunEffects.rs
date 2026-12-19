@@ -68,7 +68,7 @@ pub(crate) async fn CurrentCaller(
     Ok(Caller::Principal {
         Id: Operator.PrincipalId,
         KeyId: Operator.KeyId,
-        Access,
+        Access: Box::new(Access),
     })
 }
 

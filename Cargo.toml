@@ -47,3 +47,7 @@ all = { level = "deny", priority = -1 }
 too_many_lines = { level = "deny", priority = 1 }
 # The Clippy lint recognizes the standard spelling `is_empty`. Project methods use PascalCase.
 len_without_is_empty = "allow"
+# integration/gates/silentDefaults.py counts `unwrap_or*`; a default is written as a match whose arm states why it applies.
+manual_unwrap_or = "allow"
+manual_unwrap_or_default = "allow"
+map_or_identity = "allow"

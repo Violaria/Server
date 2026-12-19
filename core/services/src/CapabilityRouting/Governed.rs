@@ -220,20 +220,18 @@ impl Capabilities {
         if let Some(Remote) = self.Driver(&Resolved.Instance.Driver)?.Remote()
             && let Ok(Saved) = self.Store.GatewayAttempt(&Attempt.AttemptId).await
             && let Some(Id) = Saved.RemoteCapabilityId
-        {
-            if tokio::time::timeout(
+            && tokio::time::timeout(
                 std::time::Duration::from_secs(5),
                 Remote.Completed(Resolved, &Id),
             )
             .await
             .is_err()
-            {
-                eprintln!(
-                    "Timed operation exceeded its settlement period at {}:{}",
-                    file!(),
-                    line!()
-                );
-            }
+        {
+            eprintln!(
+                "Timed operation exceeded its settlement period at {}:{}",
+                file!(),
+                line!()
+            );
         }
         Ok(Output)
     }

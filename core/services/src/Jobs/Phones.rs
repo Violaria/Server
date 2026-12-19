@@ -522,10 +522,10 @@ impl JobManager {
             async move {
                 if let Some((Device, mut Request)) = Slot.lock().await.take() {
                     Request.Phase = "Release".into();
-                    if Manager.Send(&Device, Cancel, &Request, None).await.is_ok() {
-                        if self.Store.ReleasePhoneLease(&Request).await.is_err() {
-                            eprintln!("Phone lease release failed");
-                        }
+                    if Manager.Send(&Device, Cancel, &Request, None).await.is_ok()
+                        && self.Store.ReleasePhoneLease(&Request).await.is_err()
+                    {
+                        eprintln!("Phone lease release failed");
                     }
                 }
             }

@@ -29,12 +29,15 @@ pub struct Pairing {
     pub Delivered: oneshot::Sender<String>,
 }
 
+/// Issues the pairing of a sandbox guest, when it has one.
+type IssuePairing = dyn Fn(&SandboxAssignment) -> Result<Option<Pairing>> + Send + Sync;
+
 /// Only trusted startup code can supply the private socket directory and
 /// pairing issuer. Neither endpoint is selectable in a management request.
 pub(crate) enum Ports {
     Local {
         Root: std::path::PathBuf,
-        Issue: Box<dyn Fn(&SandboxAssignment) -> Result<Option<Pairing>> + Send + Sync>,
+        Issue: Box<IssuePairing>,
     },
     /// Channels relayed by managers on other machines.
     Remote(Arc<crate::SandboxManagement::Remote>),

@@ -387,7 +387,9 @@ pub fn Resample(Pcm: &[u8], From: u32, To: u32) -> Vec<u8> {
         return Pcm.to_vec();
     }
     let Samples: Vec<i16> = Pcm
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|Pair| i16::from_le_bytes([Pair[0], Pair[1]]))
         .collect();
     let Last = match Samples.len().checked_sub(1) {

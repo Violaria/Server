@@ -521,6 +521,83 @@ enum DeviceIdentityAction {
     },
 }
 
+/// Serves the Host until it is interrupted or terminated.
+async fn Serve(Config: Option<PathBuf>) -> ArmillaryServerPorts::Result<()> {
+    let Path = Config::Path(Config)?;
+    let Config = Config::Read(&Path).await?;
+    #[cfg(target_os = "linux")]
+    let Service = match Armillarium::SandboxManagement::Assemble(Config.SandboxManagement.as_ref())?
+    {
+        Some((Extensions, Activation)) => {
+            let Service = Service::NewWithExtensions(Config, Extensions).await?;
+            if let Err(Error) = Activation.Run(&Service).await {
+                Service.Stop().await;
+                return Err(Error);
+            }
+            Service
+        }
+        None => Service::New(Config).await?,
+    };
+    #[cfg(not(target_os = "linux"))]
+    let Service = Service::New(Config).await?;
+    let Listener = match tokio::net::TcpListener::bind(Service.Config.Bind).await {
+        Ok(Listener) => Listener,
+        Err(Error) => {
+            Service.Stop().await;
+            return Err(ArmillaryServerPorts::Fault::New(
+                "Server.Listen",
+                Error.to_string(),
+            ));
+        }
+    };
+    let Address = Listener
+        .local_addr()
+        .map_err(|Error| ArmillaryServerPorts::Fault::New("Server.Listen", Error.to_string()))?;
+    let Prepared = Armillarium::Prepare(Service.clone(), Listener).await?;
+    println!(
+        "Armillarium {}\n{}",
+        env!("CARGO_PKG_VERSION"),
+        Block(
+            &[
+                ("Listening", format!("http://{Address}")),
+                ("Protocol", ArmillaryProtocol::CurrentProtocolVersion.into()),
+                ("Schema", ArmillaryStore::SchemaVersion.to_string()),
+                ("Data", Service.Config.Host.DataDir.display().to_string()),
+                (
+                    "Web client",
+                    match &Service.Config.WebDirectory {
+                        Some(Directory) => Directory.display().to_string(),
+                        None => "not served".into(),
+                    },
+                ),
+                ("Configuration", Path.display().to_string()),
+            ],
+            0
+        )
+    );
+    Prepared
+        .Run(async {
+            #[cfg(unix)]
+            {
+                if let Ok(mut Term) =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                {
+                    tokio::select! {
+                        _ = tokio::signal::ctrl_c() => {}
+                        _ = Term.recv() => {}
+                    }
+                } else {
+                    Interrupted().await;
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                Interrupted().await;
+            }
+        })
+        .await
+}
+
 async fn Execute() -> ArmillaryServerPorts::Result<()> {
     let Command = Root();
     let Arguments = Spelled(&Command, std::env::args_os());
@@ -572,82 +649,7 @@ async fn Execute() -> ArmillaryServerPorts::Result<()> {
                 }
             }
         }
-        Command::Serve { Config } => {
-            let Path = Config::Path(Config)?;
-            let Config = Config::Read(&Path).await?;
-            #[cfg(target_os = "linux")]
-            let Service = match Armillarium::SandboxManagement::Assemble(
-                Config.SandboxManagement.as_ref(),
-            )? {
-                Some((Extensions, Activation)) => {
-                    let Service = Service::NewWithExtensions(Config, Extensions).await?;
-                    if let Err(Error) = Activation.Run(&Service).await {
-                        Service.Stop().await;
-                        return Err(Error);
-                    }
-                    Service
-                }
-                None => Service::New(Config).await?,
-            };
-            #[cfg(not(target_os = "linux"))]
-            let Service = Service::New(Config).await?;
-            let Listener = match tokio::net::TcpListener::bind(Service.Config.Bind).await {
-                Ok(Listener) => Listener,
-                Err(Error) => {
-                    Service.Stop().await;
-                    return Err(ArmillaryServerPorts::Fault::New(
-                        "Server.Listen",
-                        Error.to_string(),
-                    ));
-                }
-            };
-            let Address = Listener.local_addr().map_err(|Error| {
-                ArmillaryServerPorts::Fault::New("Server.Listen", Error.to_string())
-            })?;
-            let Prepared = Armillarium::Prepare(Service.clone(), Listener).await?;
-            println!(
-                "Armillarium {}\n{}",
-                env!("CARGO_PKG_VERSION"),
-                Block(
-                    &[
-                        ("Listening", format!("http://{Address}")),
-                        ("Protocol", ArmillaryProtocol::CurrentProtocolVersion.into()),
-                        ("Schema", ArmillaryStore::SchemaVersion.to_string()),
-                        ("Data", Service.Config.Host.DataDir.display().to_string()),
-                        (
-                            "Web client",
-                            match &Service.Config.WebDirectory {
-                                Some(Directory) => Directory.display().to_string(),
-                                None => "not served".into(),
-                            },
-                        ),
-                        ("Configuration", Path.display().to_string()),
-                    ],
-                    0
-                )
-            );
-            Prepared
-                .Run(async {
-                    #[cfg(unix)]
-                    {
-                        if let Ok(mut Term) = tokio::signal::unix::signal(
-                            tokio::signal::unix::SignalKind::terminate(),
-                        ) {
-                            tokio::select! {
-                                _ = tokio::signal::ctrl_c() => {}
-                                _ = Term.recv() => {}
-                            }
-                        } else {
-                            Interrupted().await;
-                        }
-                    }
-                    #[cfg(not(unix))]
-                    {
-                        Interrupted().await;
-                    }
-                })
-                .await?;
-        }
+        Command::Serve { Config } => Serve(Config).await?,
         Command::Principal {
             Action: PrincipalAction::Create { Config, Id, Name },
         } => {

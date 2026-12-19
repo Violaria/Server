@@ -300,10 +300,12 @@ impl SessionService {
         let Accepted = self
             .Store
             .AcceptRunSession(
-                &Session,
-                &Request.WorkspaceId,
-                &Snapshot,
-                &Terms,
+                ArmillaryStore::NewSession {
+                    Id: &Session,
+                    Workspace: &Request.WorkspaceId,
+                    Snapshot: &Snapshot,
+                    Terms: &Terms,
+                },
                 Caller,
                 Key,
                 &Request.Run,

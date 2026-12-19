@@ -2,6 +2,7 @@
 use crate::*;
 pub(crate) mod CompactionPreferences;
 mod Freeze;
+pub(crate) use Freeze::SessionChoice;
 mod Index;
 pub(crate) mod RecipeCatalog;
 mod Routes;

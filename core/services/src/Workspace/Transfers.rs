@@ -173,7 +173,7 @@ impl Transfer {
                 return Err("Sandbox.NotGranted");
             }
             match self.Devices.Run(Cancel, Device, Request.clone()).await {
-                Outcome::Reply(Reply) => return Ok(Reply),
+                Outcome::Reply(Reply) => return Ok(*Reply),
                 Outcome::Cancelled => return Err("Run.Cancelled"),
                 Outcome::Offline | Outcome::Lost => {}
             }
@@ -231,10 +231,10 @@ async fn Sweep_(Store: &Store) -> Result<()> {
     Store.ExpireTransfers().await?;
     for Id in Store.EndedTransfers().await? {
         let Path = Staging(Store, &Id);
-        if tokio::fs::try_exists(&Path).await.map_err(|_| Identity())? {
-            if tokio::fs::remove_dir_all(&Path).await.is_err() {
-                eprintln!("Transfer staging cleanup failed");
-            }
+        if tokio::fs::try_exists(&Path).await.map_err(|_| Identity())?
+            && tokio::fs::remove_dir_all(&Path).await.is_err()
+        {
+            eprintln!("Transfer staging cleanup failed");
         }
     }
     Ok(())
@@ -549,17 +549,16 @@ impl JobExecutor for Transfer {
         };
         // Whatever the destination came to, the source stops.
         Source.cancel();
-        if !SourceDone {
-            if tokio::time::timeout(Duration::from_secs(15), &mut SourceRun)
+        if !SourceDone
+            && tokio::time::timeout(Duration::from_secs(15), &mut SourceRun)
                 .await
                 .is_err()
-            {
-                eprintln!(
-                    "Timed operation exceeded its settlement period at {}:{}",
-                    file!(),
-                    line!()
-                );
-            }
+        {
+            eprintln!(
+                "Timed operation exceeded its settlement period at {}:{}",
+                file!(),
+                line!()
+            );
         }
         let (State, Outcome) = match Ended {
             Ok(DeviceReply {
@@ -804,10 +803,11 @@ impl WorkspaceService {
                 return Err(Error);
             }
         };
-        if !New && Recorded.State == ArmillaryProtocol::TransferChunkState::Delivered {
-            if tokio::fs::remove_file(&Path).await.is_err() {
-                eprintln!("Transfer staging cleanup failed");
-            }
+        if !New
+            && Recorded.State == ArmillaryProtocol::TransferChunkState::Delivered
+            && tokio::fs::remove_file(&Path).await.is_err()
+        {
+            eprintln!("Transfer staging cleanup failed");
         }
         Ok(Recorded)
     }
@@ -865,13 +865,12 @@ impl WorkspaceService {
                 },
             )
             .await?;
-        if WasStaged {
-            if tokio::fs::remove_file(Staged(&self.Store, Id, File, Index))
+        if WasStaged
+            && tokio::fs::remove_file(Staged(&self.Store, Id, File, Index))
                 .await
                 .is_err()
-            {
-                eprintln!("Transfer staging cleanup failed");
-            }
+        {
+            eprintln!("Transfer staging cleanup failed");
         }
         Ok(Chunk)
     }

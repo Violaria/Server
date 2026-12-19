@@ -8,7 +8,7 @@ fn Operator(Id: &str, Allowed: Vec<Scope>) -> Caller {
     Caller::Principal {
         Id: Id.into(),
         KeyId: None,
-        Access: PrincipalAccess {
+        Access: Box::new(PrincipalAccess {
             Rate: None,
             Scopes: Allowed,
             Grants: ResourceGrants {
@@ -17,7 +17,7 @@ fn Operator(Id: &str, Allowed: Vec<Scope>) -> Caller {
                 Recipes: All.clone(),
                 Workspaces: All,
             },
-        },
+        }),
     }
 }
 

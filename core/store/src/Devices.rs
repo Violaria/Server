@@ -518,9 +518,7 @@ impl Store {
         .map_err(Database)?
         {
             let Id: String = Row.get("Id");
-            let Folders = sqlx::query(&format!(
-                "SELECT f.Id,f.DeviceId,c.Name,c.Platform,f.Path,f.Name AS FolderName,f.HostMode,f.DeviceMode,(SELECT COUNT(*) FROM Sessions s WHERE s.WorkspaceId=f.Id) AS Sessions FROM Folders f JOIN Devices c ON c.Id=f.DeviceId WHERE f.DeviceId=? ORDER BY f.Path"
-            ))
+            let Folders = sqlx::query("SELECT f.Id,f.DeviceId,c.Name,c.Platform,f.Path,f.Name AS FolderName,f.HostMode,f.DeviceMode,(SELECT COUNT(*) FROM Sessions s WHERE s.WorkspaceId=f.Id) AS Sessions FROM Folders f JOIN Devices c ON c.Id=f.DeviceId WHERE f.DeviceId=? ORDER BY f.Path")
                 .bind(&Id)
                 .fetch_all(&self.Pool)
                 .await

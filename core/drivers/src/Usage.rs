@@ -108,6 +108,25 @@ pub(crate) fn GeneratedAudio(Raw: &Value) -> GatewayUsage {
     );
     Usage
 }
+/// Usage of a local speech service: one request and the seconds of audio it returned.
+pub(crate) fn SpokenAudio(Raw: &Value) -> GatewayUsage {
+    let mut Usage = OpaqueUsage(Raw);
+    Count(
+        &mut Usage,
+        "Request",
+        "Request",
+        &serde_json::json!(1),
+        None,
+    );
+    Count(
+        &mut Usage,
+        "AudioSeconds",
+        "Second",
+        &Raw["AudioSeconds"],
+        None,
+    );
+    Usage
+}
 /// Candidate plus thinking tokens. Gemini omits a zero count, and a response whose
 /// output budget went entirely to thinking reports no candidate count at all.
 pub(crate) fn GeminiOutput(Raw: &Value) -> Option<u64> {
@@ -652,10 +671,111 @@ pub(crate) fn Rerank(Raw: &Value) -> GatewayUsage {
     Usage
 }
 
+/// Grok bills X posts and profiles independently of the number of calls.
+/// Retain the original usage (including cost_in_usd_ticks) for reconciliation.
+pub(crate) fn Grok(Response: &Value) -> GatewayUsage {
+    let mut U = Responses(&Response["usage"]);
+    U.ReportedTier = Some(
+        if Tier(Response).or(U.ReportedTier).as_deref() == Some("priority") {
+            "priority"
+        } else {
+            "standard"
+        }
+        .into(),
+    );
+    let D = &Response["usage"]["server_side_tool_usage_details"];
+    let Items = Response["output"].as_array().into_iter().flatten();
+    for (Metric, Field, Unit, Types) in [
+        (
+            "WebSearch",
+            "web_search_calls",
+            "Request",
+            &["web_search_call"][..],
+        ),
+        (
+            "XSearch",
+            "x_search_calls",
+            "Request",
+            &["x_search_call"][..],
+        ),
+        (
+            "CodeExecution",
+            "code_interpreter_calls",
+            "Request",
+            &["code_execution_call", "code_interpreter_call"][..],
+        ),
+    ] {
+        let Observed = Value::from(
+            Items
+                .clone()
+                .filter(|I| I["type"].as_str().is_some_and(|Kind| Types.contains(&Kind)))
+                .count(),
+        );
+        Count(
+            &mut U,
+            Metric,
+            Unit,
+            D.get(Field).map_or(&Observed, std::convert::identity),
+            None,
+        );
+    }
+    let HasSearch = U
+        .Quantities
+        .iter()
+        .any(|Q| Q.Metric == "XSearch" && Q.Quantity.as_deref() != Some("0"));
+    for (Metric, Field, Unit) in [
+        ("XPostsFetched", "x_posts_fetched", "Post"),
+        ("XUsersFetched", "x_users_fetched", "Profile"),
+    ] {
+        if HasSearch || D.get(Field).is_some() {
+            Count(&mut U, Metric, Unit, &D[Field], None);
+        }
+    }
+    U
+}
+pub(crate) fn Meta(Response: &Value) -> GatewayUsage {
+    let mut U = Responses(&Response["usage"]);
+    let Queries: usize = Response["output"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|I| {
+            I["type"] == "web_search_call"
+                && I["action"]["type"].as_str().is_none_or(|T| T == "search")
+        })
+        .map(|I| {
+            I["action"]["queries"]
+                .as_array()
+                .map_or(1, |Q| Q.len().max(1))
+        })
+        .sum();
+    Count(&mut U, "WebSearch", "Request", &Value::from(Queries), None);
+    U
+}
+
+/// A missing optional token breakdown contributes nothing to its total.
+pub(crate) fn TokenCount(Entry: &serde_json::Value) -> u64 {
+    Entry.as_u64().unwrap_or(0)
+}
+
 #[cfg(test)]
 mod Tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn LocalSpeechCountsTheRequestAndItsSeconds() {
+        let Usage = SpokenAudio(&json!({"AudioSeconds":7}));
+        ArmillaryServerPorts::Gateway::ValidateUsage(&Usage).unwrap();
+        let Count = |Name: &str| {
+            Usage
+                .Quantities
+                .iter()
+                .find(|Q| Q.Metric == Name)
+                .and_then(|Q| Q.Quantity.clone())
+        };
+        assert_eq!(Count("Request").as_deref(), Some("1"));
+        assert_eq!(Count("AudioSeconds").as_deref(), Some("7"));
+    }
     #[test]
     fn VideoUsesTheRenderedGridOrProviderModalitiesWithoutChargingOutputTwice() {
         let Price = |Metric: &str, Unit: &str, Rate: &str, Exclude: &[&str]| {
@@ -801,91 +921,4 @@ mod Tests {
             .unwrap();
         assert_eq!(Output.Quantity.as_deref(), Some("64"));
     }
-}
-
-/// Grok bills X posts and profiles independently of the number of calls.
-/// Retain the original usage (including cost_in_usd_ticks) for reconciliation.
-pub(crate) fn Grok(Response: &Value) -> GatewayUsage {
-    let mut U = Responses(&Response["usage"]);
-    U.ReportedTier = Some(
-        if Tier(Response).or(U.ReportedTier).as_deref() == Some("priority") {
-            "priority"
-        } else {
-            "standard"
-        }
-        .into(),
-    );
-    let D = &Response["usage"]["server_side_tool_usage_details"];
-    let Items = Response["output"].as_array().into_iter().flatten();
-    for (Metric, Field, Unit, Types) in [
-        (
-            "WebSearch",
-            "web_search_calls",
-            "Request",
-            &["web_search_call"][..],
-        ),
-        (
-            "XSearch",
-            "x_search_calls",
-            "Request",
-            &["x_search_call"][..],
-        ),
-        (
-            "CodeExecution",
-            "code_interpreter_calls",
-            "Request",
-            &["code_execution_call", "code_interpreter_call"][..],
-        ),
-    ] {
-        let Observed = Value::from(
-            Items
-                .clone()
-                .filter(|I| I["type"].as_str().is_some_and(|Kind| Types.contains(&Kind)))
-                .count(),
-        );
-        Count(
-            &mut U,
-            Metric,
-            Unit,
-            D.get(Field).map_or(&Observed, std::convert::identity),
-            None,
-        );
-    }
-    let HasSearch = U
-        .Quantities
-        .iter()
-        .any(|Q| Q.Metric == "XSearch" && Q.Quantity.as_deref() != Some("0"));
-    for (Metric, Field, Unit) in [
-        ("XPostsFetched", "x_posts_fetched", "Post"),
-        ("XUsersFetched", "x_users_fetched", "Profile"),
-    ] {
-        if HasSearch || D.get(Field).is_some() {
-            Count(&mut U, Metric, Unit, &D[Field], None);
-        }
-    }
-    U
-}
-pub(crate) fn Meta(Response: &Value) -> GatewayUsage {
-    let mut U = Responses(&Response["usage"]);
-    let Queries: usize = Response["output"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|I| {
-            I["type"] == "web_search_call"
-                && I["action"]["type"].as_str().is_none_or(|T| T == "search")
-        })
-        .map(|I| {
-            I["action"]["queries"]
-                .as_array()
-                .map_or(1, |Q| Q.len().max(1))
-        })
-        .sum();
-    Count(&mut U, "WebSearch", "Request", &Value::from(Queries), None);
-    U
-}
-
-/// A missing optional token breakdown contributes nothing to its total.
-pub(crate) fn TokenCount(Entry: &serde_json::Value) -> u64 {
-    Entry.as_u64().unwrap_or(0)
 }

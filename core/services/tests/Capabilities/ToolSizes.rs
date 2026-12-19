@@ -164,8 +164,7 @@ async fn ToolResult(
         .unwrap()
         .iter()
         .flat_map(|Message| Message["Blocks"].as_array().unwrap())
-        .filter(|Block| Block["Kind"] == "ToolResult")
-        .last()
+        .rfind(|Block| Block["Kind"] == "ToolResult")
         .unwrap()["ToolResult"]
         .clone()
 }

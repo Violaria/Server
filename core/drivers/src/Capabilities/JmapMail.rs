@@ -100,7 +100,7 @@ fn Addresses(Value: &Value) -> Vec<Value> {
         .collect()
 }
 fn Clipped(Value: &Value, Characters: usize) -> String {
-    crate::OptionalText(&Value)
+    crate::OptionalText(Value)
         .chars()
         .take(Characters)
         .collect()
@@ -348,7 +348,7 @@ impl Jmap {
         Names
             .iter()
             .map(|Name| {
-                let Name = crate::OptionalText(&Name);
+                let Name = crate::OptionalText(Name);
                 Self::Find(Folders, Name)
                     .map(|Folder| Folder.Id.clone())
                     .ok_or_else(|| {

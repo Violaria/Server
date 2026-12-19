@@ -171,7 +171,7 @@ pub(super) async fn Current(
         let Issuer = Caller::Principal {
             Id: PrincipalId.clone(),
             KeyId: IssuerKeyId.clone(),
-            Access: Intersect(&Decode(&Principal)?, &Decode(&Credential)?),
+            Access: Box::new(Intersect(&Decode(&Principal)?, &Decode(&Credential)?)),
         };
         if !Issuer.HasScope(&Scope::SandboxesUse)
             || !Issuer.HasScope(&Scope::SessionsWrite)

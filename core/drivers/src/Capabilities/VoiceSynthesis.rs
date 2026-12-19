@@ -241,7 +241,7 @@ async fn Response<P: SpeechProvider>(
     Ok(CapabilityOutput {
         Summary: Data.clone(),
         Data,
-        Usage: json!({}),
+        Usage: json!({"AudioSeconds":super::Transcribe::WaveSeconds(&Bytes)}),
         Artifacts: vec![Reference],
     })
 }
@@ -265,6 +265,9 @@ macro_rules! SpeechDriver {
                 }
             }
             fn ImplementationDigest(&self) -> String { Digest(Self::Id.as_bytes()) }
+            fn NativeUsage(&self, Usage: &Value) -> ArmillaryProtocol::GatewayUsage {
+                crate::Usage::SpokenAudio(Usage)
+            }
             fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
                 if Instance.Driver != Self::Id {
                     return Err(Fault::New("Driver.Missing", "Instance selects a different speech driver"));

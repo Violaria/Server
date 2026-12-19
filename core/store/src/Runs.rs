@@ -113,14 +113,17 @@ impl Store {
     /// and request returns the original Run.
     pub async fn AcceptRunSession(
         &self,
-        Session: &str,
-        Workspace: &str,
-        Snapshot: &SessionSnapshot,
-        Terms: &crate::SessionTerms,
+        New: NewSession<'_>,
         Caller: &ArmillaryServerPorts::Principals::Caller,
         Key: &str,
         Request: &RunRequest,
     ) -> Result<(RunView, bool)> {
+        let NewSession {
+            Id: Session,
+            Workspace,
+            Snapshot,
+            Terms,
+        } = New;
         let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
         let Exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Sessions WHERE Id=?)")
             .bind(Session)
@@ -153,6 +156,14 @@ impl Store {
         let _Guard = Transaction.Commit().await.map_err(Database)?;
         Ok((self.Run(&Run).await?, Accepted))
     }
+}
+
+/// A Session that `AcceptRunSession` creates together with its first Run.
+pub struct NewSession<'a> {
+    pub Id: &'a str,
+    pub Workspace: &'a str,
+    pub Snapshot: &'a SessionSnapshot,
+    pub Terms: &'a crate::SessionTerms,
 }
 
 /// Install the validated head only while it still belongs to this admission.
@@ -234,90 +245,7 @@ async fn AcceptRunIn(
         if Row.get::<String, _>("State") != "Active" {
             return Err(Fault::New("Session.NotActive", "Session is not active"));
         }
-        let Active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM Runs WHERE SessionId=? AND State IN ('Queued','Running','AwaitingPermission','ReconcileRequired')")
-            .bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
-        if Active != 0 {
-            return Err(Fault::New(
-                "Run.Active",
-                "Session already has an active or unreconciled Run",
-            ));
-        }
-        let Unresolved: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM Jobs WHERE SessionId=? AND State='ReconcileRequired'",
-        )
-        .bind(Session)
-        .fetch_one(&mut **Transaction)
-        .await
-        .map_err(Database)?;
-        if Unresolved > 0 {
-            return Err(Fault::New(
-                "Job.ReconcileRequired",
-                "Session has unreconciled jobs",
-            ));
-        }
-        if Inputs.is_some() {
-            let Settling:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs j JOIN Runs r ON r.Id=j.RunId WHERE j.SessionId=? AND r.State!='Completed' AND j.State IN ('Queued','Running','Waiting'))")
-                .bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
-            if Settling {
-                return Err(Fault::New(
-                    "Input.Settling",
-                    "Cancelled Run jobs are still settling",
-                ));
-            }
-        }
-        if let Some(Parent) = &Request.AttemptOf {
-            let Prior: Option<String> =
-                sqlx::query_scalar("SELECT Request FROM Runs WHERE Id=? AND SessionId=?")
-                    .bind(Parent)
-                    .bind(Session)
-                    .fetch_optional(&mut **Transaction)
-                    .await
-                    .map_err(Database)?;
-            if let Some(Prior) = Prior {
-                let Prior: RunRequest = Decode(&Prior)?;
-                if Prior.Workflow != Request.Workflow
-                    || Prior.Skill != Request.Skill
-                    || Prior.Compaction != Request.Compaction
-                {
-                    return Err(Fault::New(
-                        "Workflow.AttemptSelector",
-                        "A retry must preserve its original workflow, skill or compaction selector",
-                    ));
-                }
-            }
-            let State: Option<String> =
-                sqlx::query_scalar("SELECT State FROM Runs WHERE Id=? AND SessionId=?")
-                    .bind(Parent)
-                    .bind(Session)
-                    .fetch_optional(&mut **Transaction)
-                    .await
-                    .map_err(Database)?;
-            if !matches!(
-                State.as_deref(),
-                Some("Interrupted" | "Failed" | "Cancelled")
-            ) {
-                return Err(Fault::New(
-                    "Run.InvalidAttempt",
-                    "Attempt must reference an interrupted, failed or cancelled Run in this Session",
-                ));
-            }
-        }
-        let Latest =
-            sqlx::query("SELECT Id,State FROM Runs WHERE SessionId=? ORDER BY rowid DESC LIMIT 1")
-                .bind(Session)
-                .fetch_optional(&mut **Transaction)
-                .await
-                .map_err(Database)?;
-        if let Some(Latest) = Latest
-            && Latest.get::<String, _>("State") == "Interrupted"
-            && Request.AttemptOf.as_deref() != Some(Latest.get::<&str, _>("Id"))
-        {
-            return Err(Fault::New(
-                "Run.AttemptRequired",
-                "Continuing an interrupted Run requires an explicit AttemptOf reference",
-            )
-            .Param("RunId", Latest.get::<String, _>("Id")));
-        }
+        Admissible(Transaction, Session, Request, Inputs.is_some()).await?;
         let Run = Id();
         let Settings =
             crate::StoredSessionSettings::SettingsTransaction(Transaction, Session).await?;
@@ -429,6 +357,102 @@ async fn AcceptRunIn(
         }
         Ok((Run, true))
     }
+}
+
+/// Checks that the Session can take a new Run: nothing is active or
+/// unreconciled, consumed inputs have settled, and a retry names a Run that
+/// ended without completing.
+async fn Admissible(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Session: &str,
+    Request: &RunRequest,
+    Consuming: bool,
+) -> Result<()> {
+    let Active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM Runs WHERE SessionId=? AND State IN ('Queued','Running','AwaitingPermission','ReconcileRequired')")
+        .bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
+    if Active != 0 {
+        return Err(Fault::New(
+            "Run.Active",
+            "Session already has an active or unreconciled Run",
+        ));
+    }
+    let Unresolved: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM Jobs WHERE SessionId=? AND State='ReconcileRequired'",
+    )
+    .bind(Session)
+    .fetch_one(&mut **Transaction)
+    .await
+    .map_err(Database)?;
+    if Unresolved > 0 {
+        return Err(Fault::New(
+            "Job.ReconcileRequired",
+            "Session has unreconciled jobs",
+        ));
+    }
+    if Consuming {
+        let Settling:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Jobs j JOIN Runs r ON r.Id=j.RunId WHERE j.SessionId=? AND r.State!='Completed' AND j.State IN ('Queued','Running','Waiting'))")
+            .bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
+        if Settling {
+            return Err(Fault::New(
+                "Input.Settling",
+                "Cancelled Run jobs are still settling",
+            ));
+        }
+    }
+    if let Some(Parent) = &Request.AttemptOf {
+        let Prior: Option<String> =
+            sqlx::query_scalar("SELECT Request FROM Runs WHERE Id=? AND SessionId=?")
+                .bind(Parent)
+                .bind(Session)
+                .fetch_optional(&mut **Transaction)
+                .await
+                .map_err(Database)?;
+        if let Some(Prior) = Prior {
+            let Prior: RunRequest = Decode(&Prior)?;
+            if Prior.Workflow != Request.Workflow
+                || Prior.Skill != Request.Skill
+                || Prior.Compaction != Request.Compaction
+            {
+                return Err(Fault::New(
+                    "Workflow.AttemptSelector",
+                    "A retry must preserve its original workflow, skill or compaction selector",
+                ));
+            }
+        }
+        let State: Option<String> =
+            sqlx::query_scalar("SELECT State FROM Runs WHERE Id=? AND SessionId=?")
+                .bind(Parent)
+                .bind(Session)
+                .fetch_optional(&mut **Transaction)
+                .await
+                .map_err(Database)?;
+        if !matches!(
+            State.as_deref(),
+            Some("Interrupted" | "Failed" | "Cancelled")
+        ) {
+            return Err(Fault::New(
+                "Run.InvalidAttempt",
+                "Attempt must reference an interrupted, failed or cancelled Run in this Session",
+            ));
+        }
+    }
+    let Latest =
+        sqlx::query("SELECT Id,State FROM Runs WHERE SessionId=? ORDER BY rowid DESC LIMIT 1")
+            .bind(Session)
+            .fetch_optional(&mut **Transaction)
+            .await
+            .map_err(Database)?;
+    if let Some(Latest) = Latest
+        && Latest.get::<String, _>("State") == "Interrupted"
+        && Request.AttemptOf.as_deref() != Some(Latest.get::<&str, _>("Id"))
+    {
+        return Err(Fault::New(
+            "Run.AttemptRequired",
+            "Continuing an interrupted Run requires an explicit AttemptOf reference",
+        )
+        .Param("RunId", Latest.get::<String, _>("Id")));
+    }
+    Ok(())
 }
 
 impl Store {

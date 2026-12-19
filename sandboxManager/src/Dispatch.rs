@@ -244,7 +244,7 @@ impl Manager {
             .Claim(&Intent, Replacement, || self.Check(&Intent, End))
             .await?
         {
-            Claim::Replay(Recorded) => return Ok(Recorded),
+            Claim::Replay(Recorded) => return Ok(*Recorded),
             Claim::New => {}
         }
         let Backend = self.Backend.as_ref().ok_or_else(Unavailable)?;

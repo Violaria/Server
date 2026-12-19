@@ -772,10 +772,9 @@ impl RemoteCapabilityDriver for GeminiVideo {
         if let Ok(At) = Self::Interaction(Binding, Id)
             && let Ok(Secret) = self.Transport.Secret(&Binding.Instance).await
             && let Ok(Request) = Keyed(self.Transport.ClientFor(&At).delete(&At), &Secret)
+            && Request.send().await.is_err()
         {
-            if Request.send().await.is_err() {
-                eprintln!("Media cancellation failed");
-            }
+            eprintln!("Media cancellation failed");
         }
     }
     async fn Retrieve(

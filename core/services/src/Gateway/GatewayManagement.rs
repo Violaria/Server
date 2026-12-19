@@ -163,45 +163,8 @@ impl GatewayService {
                 let Value: GatewayCatalogRead = Decode(Input)?;
                 json!({"Kind":Value.Kind,"Value":self.Configuration.Config(&Value.Kind,&Value.Reference.Id,Value.Reference.Revision).await?})
             }
-            "Catalog/Publish" => {
-                let mut Input = Input;
-                if let (Some(Kind), Some(Expected)) = (
-                    Input["Configuration"]["Kind"].as_str().map(str::to_owned),
-                    Input["ExpectedRevision"].as_u64(),
-                ) {
-                    crate::Api::AssignInstanceId(
-                        &Kind,
-                        Expected,
-                        &mut Input["Configuration"]["Value"],
-                    );
-                }
-                let Value: GatewayCatalogPublish = Decode(Input)?;
-                let Data = json!(Value.Configuration);
-                let Kind = Data["Kind"]
-                    .as_str()
-                    .ok_or_else(|| Fault::New("Gateway.Invalid", "Missing catalog kind"))?;
-                let Value = self
-                    .Configuration
-                    .PublishConfig(Caller, Kind, Value.ExpectedRevision, Data["Value"].clone())
-                    .await?;
-                json!({"Kind":Kind,"Value":Value})
-            }
-            "Rosters/List" => {
-                let Query: GatewayRosterQuery = Decode(Input)?;
-                self.Configuration
-                    .Config("Instances", &Query.Instance.Id, Query.Instance.Revision)
-                    .await?;
-                json!(
-                    self.Store
-                        .GatewayCatalog(&GatewayCatalogQuery {
-                            Kind: "Bindings".into(),
-                            Limit: Query.Limit,
-                            AfterId: Query.AfterId,
-                            Instance: Some(Query.Instance),
-                        })
-                        .await?
-                )
-            }
+            "Catalog/Publish" => self.PublishCatalog(Caller, Input).await?,
+            "Rosters/List" => self.Roster(Input).await?,
             "Rates/List" => json!(self.Driver.Scheduler().RateReadings(Decode(Input)?)),
             "Instances/Status" => {
                 let Value: GatewayInstanceRequest = Decode(Input)?;
@@ -245,6 +208,44 @@ impl GatewayService {
             )
         })?;
         Ok(Output)
+    }
+
+    /// Publishes a catalog configuration; a new instance is given its ID here.
+    async fn PublishCatalog(&self, Caller: &Caller, mut Input: Value) -> Result<Value> {
+        if let (Some(Kind), Some(Expected)) = (
+            Input["Configuration"]["Kind"].as_str().map(str::to_owned),
+            Input["ExpectedRevision"].as_u64(),
+        ) {
+            crate::Api::AssignInstanceId(&Kind, Expected, &mut Input["Configuration"]["Value"]);
+        }
+        let Value: GatewayCatalogPublish = Decode(Input)?;
+        let Data = json!(Value.Configuration);
+        let Kind = Data["Kind"]
+            .as_str()
+            .ok_or_else(|| Fault::New("Gateway.Invalid", "Missing catalog kind"))?;
+        let Value = self
+            .Configuration
+            .PublishConfig(Caller, Kind, Value.ExpectedRevision, Data["Value"].clone())
+            .await?;
+        Ok(json!({"Kind":Kind,"Value":Value}))
+    }
+
+    /// The bindings that serve one instance revision.
+    async fn Roster(&self, Input: Value) -> Result<Value> {
+        let Query: GatewayRosterQuery = Decode(Input)?;
+        self.Configuration
+            .Config("Instances", &Query.Instance.Id, Query.Instance.Revision)
+            .await?;
+        Ok(json!(
+            self.Store
+                .GatewayCatalog(&GatewayCatalogQuery {
+                    Kind: "Bindings".into(),
+                    Limit: Query.Limit,
+                    AfterId: Query.AfterId,
+                    Instance: Some(Query.Instance),
+                })
+                .await?
+        ))
     }
 
     pub async fn GatewayInstanceHealth(&self, Instance: &VersionRef) -> Result<GatewayHealthView> {

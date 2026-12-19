@@ -1910,7 +1910,7 @@ async fn KeyStatusSurvivesIssueLookupAndRevocation() {
     let Principal = PrincipalCreate {
         Id: "owner".into(),
         Name: "Owner".into(),
-        Access: Access,
+        Access,
     };
     Store.CreatePrincipal(&Principal, None).await.unwrap();
     let Create = KeyCreate {

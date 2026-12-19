@@ -97,7 +97,7 @@ impl IdentityService {
         let Caller = Caller::Principal {
             KeyId: Some(Key.KeyId.clone()),
             Id: Principal.Id.clone(),
-            Access: Access.clone(),
+            Access: Box::new(Access.clone()),
         };
         Ok((
             Caller,

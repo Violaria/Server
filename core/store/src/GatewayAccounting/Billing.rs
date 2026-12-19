@@ -92,9 +92,7 @@ impl Store {
             }
             _ => return Err(Invalid("Unknown billing configuration")),
         };
-        let Active = Rule
-            .EffectiveFromUnixMs
-            .map_or_else(Now, std::convert::identity);
+        let Active = Rule.EffectiveFromUnixMs.unwrap_or_else(Now);
         let Prior = Current(&mut T, &Rule.Kind, &Id, i64::MAX as u64).await?;
         if Prior.as_ref() == Some(&Rule) {
             return Ok(Rule);
@@ -173,7 +171,7 @@ async fn Exchange(
     if Rule.Source.as_deref() == Some("https://exchangerate.fun/")
         && Rule
             .EffectiveFromUnixMs
-            .is_none_or(|Time| At.saturating_sub(Time) > 3 * 3600_000)
+            .is_none_or(|Time| At.saturating_sub(Time) > 3 * 3_600_000)
     {
         return Ok(None);
     }

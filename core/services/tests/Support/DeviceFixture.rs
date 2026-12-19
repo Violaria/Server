@@ -219,8 +219,7 @@ impl Fixture {
             .unwrap()
             .iter()
             .flat_map(|Message| Message["Blocks"].as_array().unwrap())
-            .filter(|Block| Block["ToolResult"]["Name"] == Tool)
-            .next_back()
+            .rfind(|Block| Block["ToolResult"]["Name"] == Tool)
             .unwrap_or_else(|| panic!("No result of {Tool}"))["ToolResult"]
             .clone()
     }

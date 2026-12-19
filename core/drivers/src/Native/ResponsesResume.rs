@@ -97,7 +97,7 @@ impl Replay {
                 RemoteId: self.Operation.RemoteId.clone(),
                 State: super::Responses::RemoteState(Status).into(),
                 Response: Response.to_string(),
-                Usage: crate::Usage::ResponsesWithTools(&Response),
+                Usage: crate::Usage::ResponsesWithTools(Response),
             });
         }
         if !self.Failed {

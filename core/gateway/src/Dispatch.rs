@@ -90,6 +90,114 @@ async fn Grant(
             "Use the saved response or reconcile the dispatched attempt; do not send again",
         ));
     }
+    CheckPrepared(&Attempt, &Call, &Request)?;
+    let mut Pending = PendingAttempt {
+        Ledger: Ledger.clone(),
+        Id: Id.into(),
+        Armed: !Retrieving,
+    };
+    let Job = match &Call.Spec.Intent.Owner {
+        GatewayCallOwner::Job(Owner) => Some(Owner.JobId.as_str()),
+        _ => None,
+    };
+    let Admission = async {
+        // Measuring a prepared request is not another inference. Its measured
+        // input is charged once, on generation.
+        if Call.Spec.Intent.Purpose == GatewayPurpose::Measure {
+            return Request
+                .Scheduler
+                .AcquireForJob(
+                    Job,
+                    &Request.Instance.ResourceGroup,
+                    Request.Instance.MaxConcurrency,
+                    Request.Policy.MaxQueued,
+                    Request.Policy.MaxQueueMs,
+                    Request.Cancel,
+                )
+                .await;
+        }
+        let Interactive = matches!(
+            Call.Spec.Intent.Owner,
+            GatewayCallOwner::Run(_) | GatewayCallOwner::Client(_)
+        ) && !matches!(
+            Call.Spec.Intent.Purpose,
+            GatewayPurpose::Summarize | GatewayPurpose::Probe
+        );
+        Request
+            .Scheduler
+            .AcquireGateway(GatewayAdmission {
+                Job,
+                Group: &Request.Instance.ResourceGroup,
+                Capacity: Request.Instance.MaxConcurrency,
+                Policy: Request.Policy,
+                Instance: Request.RatePolicy,
+                Principal: Ledger.GatewayPrincipalRate(&Attempt.CallId).await?,
+                Charge: if Retrieving {
+                    RateCharge::default()
+                } else {
+                    Request.Charge
+                },
+                Interactive,
+                Cancel: Request.Cancel,
+            })
+            .await
+    }
+    .await;
+    let mut Permit = match Admission {
+        Ok(Permit) => Permit,
+        Err(Error) => {
+            Pending.Cancel(&Error.Code).await?;
+            return Err(Error);
+        }
+    };
+    if Request.Cancel.is_cancelled() {
+        Pending.Cancel("Run.Cancelled").await?;
+        return Err(Fault::Cancelled());
+    }
+    // Store rechecks the current worker fence, budget and all quota scopes in
+    // the same transaction as the send marker, after waiting for the GPU.
+    if Retrieving {
+        Ledger.CheckCapabilityRetrieval(Id).await?;
+    } else {
+        let SentAt = Now();
+        match Ledger.DispatchGatewayAttempt(Id, SentAt).await {
+            Ok(true) => {
+                Pending.Armed = false;
+                // Settle using the same marker that the Store and recovery use.
+                Attempt.DispatchedAtUnixMs = Some(SentAt);
+            }
+            Ok(false) => {
+                return Err(Fault::New(
+                    "Gateway.ReplayRequired",
+                    "Another caller already owns this dispatch attempt",
+                ));
+            }
+            Err(Error) => {
+                Pending.Cancel(&Error.Code).await?;
+                return Err(Error);
+            }
+        }
+    }
+    Permit.CommitRate(Id);
+    Ok(DispatchGrant {
+        Scheduler: Request.Scheduler,
+        Ledger,
+        Attempt,
+        Permit,
+        Digest: Request.Digest.into(),
+        InputDigest: Request.InputDigest.into(),
+        Scope: Scope(Request.Owner),
+        Purpose: Call.Spec.Intent.Purpose,
+    })
+}
+
+/// Checks that a prepared request still matches its durable attempt, its frozen
+/// route, the worker authority, its owner and its output reservations.
+fn CheckPrepared(
+    Attempt: &GatewayAttempt,
+    Call: &ArmillaryServerPorts::Gateway::Ledger::CallRecord,
+    Request: &Request<'_>,
+) -> Result<()> {
     if &Attempt.Decision.Target != Request.Target
         || Call.Spec.Intent.RequestDigest != Request.InputDigest
         || Attempt.EffectiveRequestDigest.as_deref() != Some(Request.Digest)
@@ -207,104 +315,7 @@ async fn Grant(
             ));
         }
     }
-    let mut Pending = PendingAttempt {
-        Ledger: Ledger.clone(),
-        Id: Id.into(),
-        Armed: !Retrieving,
-    };
-    let Job = match &Call.Spec.Intent.Owner {
-        GatewayCallOwner::Job(Owner) => Some(Owner.JobId.as_str()),
-        _ => None,
-    };
-    let Admission = async {
-        // Measuring a prepared request is not another inference. Its measured
-        // input is charged once, on generation.
-        if Call.Spec.Intent.Purpose == GatewayPurpose::Measure {
-            return Request
-                .Scheduler
-                .AcquireForJob(
-                    Job,
-                    &Request.Instance.ResourceGroup,
-                    Request.Instance.MaxConcurrency,
-                    Request.Policy.MaxQueued,
-                    Request.Policy.MaxQueueMs,
-                    Request.Cancel,
-                )
-                .await;
-        }
-        let Interactive = matches!(
-            Call.Spec.Intent.Owner,
-            GatewayCallOwner::Run(_) | GatewayCallOwner::Client(_)
-        ) && !matches!(
-            Call.Spec.Intent.Purpose,
-            GatewayPurpose::Summarize | GatewayPurpose::Probe
-        );
-        Request
-            .Scheduler
-            .AcquireGateway(GatewayAdmission {
-                Job,
-                Group: &Request.Instance.ResourceGroup,
-                Capacity: Request.Instance.MaxConcurrency,
-                Policy: Request.Policy,
-                Instance: Request.RatePolicy,
-                Principal: Ledger.GatewayPrincipalRate(&Attempt.CallId).await?,
-                Charge: if Retrieving {
-                    RateCharge::default()
-                } else {
-                    Request.Charge
-                },
-                Interactive,
-                Cancel: Request.Cancel,
-            })
-            .await
-    }
-    .await;
-    let mut Permit = match Admission {
-        Ok(Permit) => Permit,
-        Err(Error) => {
-            Pending.Cancel(&Error.Code).await?;
-            return Err(Error);
-        }
-    };
-    if Request.Cancel.is_cancelled() {
-        Pending.Cancel("Run.Cancelled").await?;
-        return Err(Fault::Cancelled());
-    }
-    // Store rechecks the current worker fence, budget and all quota scopes in
-    // the same transaction as the send marker, after waiting for the GPU.
-    if Retrieving {
-        Ledger.CheckCapabilityRetrieval(Id).await?;
-    } else {
-        let SentAt = Now();
-        match Ledger.DispatchGatewayAttempt(Id, SentAt).await {
-            Ok(true) => {
-                Pending.Armed = false;
-                // Settle using the same marker that the Store and recovery use.
-                Attempt.DispatchedAtUnixMs = Some(SentAt);
-            }
-            Ok(false) => {
-                return Err(Fault::New(
-                    "Gateway.ReplayRequired",
-                    "Another caller already owns this dispatch attempt",
-                ));
-            }
-            Err(Error) => {
-                Pending.Cancel(&Error.Code).await?;
-                return Err(Error);
-            }
-        }
-    }
-    Permit.CommitRate(Id);
-    Ok(DispatchGrant {
-        Scheduler: Request.Scheduler,
-        Ledger,
-        Attempt,
-        Permit,
-        Digest: Request.Digest.into(),
-        InputDigest: Request.InputDigest.into(),
-        Scope: Scope(Request.Owner),
-        Purpose: Call.Spec.Intent.Purpose,
-    })
+    Ok(())
 }
 struct PendingAttempt {
     Ledger: Arc<dyn GatewayLedger>,

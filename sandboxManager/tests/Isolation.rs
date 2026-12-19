@@ -132,7 +132,7 @@ async fn ConcurrentCreatesPublishExactlyOneLayerAndNeverReplaceIt() {
     // The layer was made outside the journal. Even the correct filename
     // and assignment cannot make a fresh journal accept this disk.
     drop(Backend);
-    let Reopened = Kvm::Open(Configured(Dir.path()), std::slice::from_ref(&Entry)).unwrap();
+    let Reopened = Reopen(Dir.path(), &Entry).await;
     assert!(
         Manager::Open(
             "manager".into(),
@@ -144,6 +144,21 @@ async fn ConcurrentCreatesPublishExactlyOneLayerAndNeverReplaceIt() {
         .is_err()
     );
     assert_eq!(fs::read_dir(Dir.path().join("layers")).unwrap().count(), 1);
+}
+
+/// Opens the backend again once its lock is free. A child that another test
+/// forks inherits the descriptor of the disk root until it executes.
+async fn Reopen(Root: &Path, Entry: &SandboxAssignment) -> Kvm {
+    let End = Instant::now() + Duration::from_secs(5);
+    loop {
+        match Kvm::Open(Configured(Root), std::slice::from_ref(Entry)) {
+            Ok(Backend) => return Backend,
+            Err(Error) if Error.Code == "Sandbox.Busy" && Instant::now() < End => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Err(Error) => panic!("{Error:?}"),
+        }
+    }
 }
 
 fn Tool(Root: &Path, Name: &str, Body: &str) -> std::path::PathBuf {

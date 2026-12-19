@@ -73,7 +73,7 @@ impl Service for SearxngSearch {
         // A response that lists no unresponsive engines reports no partial errors.
         Native["unresponsive_engines"]
             .as_array()
-            .map_or_else(|| Default::default(), Clone::clone)
+            .map_or_else(Default::default, Clone::clone)
     }
 }
 ImplementWebSearchProvider!(SearxngSearch);

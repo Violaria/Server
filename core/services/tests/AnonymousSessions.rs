@@ -164,7 +164,7 @@ async fn AnonymousSessionsLeaveNothingButAccounting() {
         .into_iter()
         .map(|View| View.Id)
         .collect();
-    assert_eq!(Listed, [Named.Id.clone()]);
+    assert_eq!(Listed, std::slice::from_ref(&Named.Id));
     assert!(
         Host.FiledSessions(&Owner, true)
             .await

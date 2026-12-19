@@ -11,7 +11,7 @@ pub enum Caller {
     Principal {
         Id: String,
         KeyId: Option<String>,
-        Access: PrincipalAccess,
+        Access: Box<PrincipalAccess>,
     },
 }
 

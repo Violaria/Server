@@ -11,7 +11,7 @@ pub(super) struct Journal(Mutex<SqliteConnection>);
 
 pub(super) enum Claim {
     New,
-    Replay(SandboxReceipt),
+    Replay(Box<SandboxReceipt>),
 }
 
 const Schema: &str = "
@@ -247,7 +247,7 @@ impl Journal {
                 return Err(Conflict());
             }
             Tx.commit().await.map_err(Database)?;
-            return Ok(Claim::Replay(Previous));
+            return Ok(Claim::Replay(Box::new(Previous)));
         }
         Check()?;
         let Retired: bool = sqlx::query_scalar(

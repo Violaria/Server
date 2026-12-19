@@ -219,7 +219,7 @@ impl Drop for DeviceStream {
 
 /// What a call came to.
 pub(crate) enum Outcome {
-    Reply(DeviceReply),
+    Reply(Box<DeviceReply>),
     /// The device was offline before the call was sent.
     Offline,
     /// The device went away while it had the call.
@@ -547,7 +547,7 @@ impl Devices {
         };
         tokio::pin!(Cancelled);
         let Outcome = tokio::select! {
-            Reply = &mut Answer => Reply.map_or(Outcome::Lost, Outcome::Reply),
+            Reply = &mut Answer => Reply.map_or(Outcome::Lost, |Reply| Outcome::Reply(Box::new(Reply))),
             _ = &mut Cancelled => Outcome::Cancelled,
             _ = &mut Gone => Outcome::Lost,
             _ = tokio::time::sleep(Duration::from_secs(3)), if Recall => Outcome::Lost,
@@ -641,14 +641,16 @@ impl Reaches for Devices {
             )
             .await?
         {
-            Outcome::Reply(DeviceReply {
-                Preview: Some(Preview),
-                ..
-            }) => Ok(Preview),
-            Outcome::Reply(DeviceReply {
-                Fault: Some(Fault), ..
-            }) => Err(Fault::New(&Fault.Code, Fault.Message)),
-            Outcome::Reply(_) => Err(Malformed()),
+            Outcome::Reply(Reply) => match *Reply {
+                DeviceReply {
+                    Preview: Some(Preview),
+                    ..
+                } => Ok(Preview),
+                DeviceReply {
+                    Fault: Some(Fault), ..
+                } => Err(Fault::New(&Fault.Code, Fault.Message)),
+                _ => Err(Malformed()),
+            },
             Outcome::Offline | Outcome::Lost => Err(Offline(Folder)),
             Outcome::Cancelled => Err(Fault::Cancelled()),
         }
@@ -691,21 +693,23 @@ impl Reaches for Devices {
             )
             .await?
         {
-            Outcome::Reply(DeviceReply {
-                Result: Some(Result),
-                ..
-            }) if Result.CallId == Call.Id && Result.Name == Call.Name => Ok(Result),
-            Outcome::Reply(DeviceReply {
-                Fault: Some(Fault), ..
-            }) => {
-                let Known = Fault::New(&Fault.Code, Fault.Message);
-                if Fault.Unknown == Some(true) {
-                    Uncertain(Known)
-                } else {
-                    Ok(Failure(Call, Known))
+            Outcome::Reply(Reply) => match *Reply {
+                DeviceReply {
+                    Result: Some(Result),
+                    ..
+                } if Result.CallId == Call.Id && Result.Name == Call.Name => Ok(Result),
+                DeviceReply {
+                    Fault: Some(Fault), ..
+                } => {
+                    let Known = Fault::New(&Fault.Code, Fault.Message);
+                    if Fault.Unknown == Some(true) {
+                        Uncertain(Known)
+                    } else {
+                        Ok(Failure(Call, Known))
+                    }
                 }
-            }
-            Outcome::Reply(_) => Uncertain(Malformed()),
+                _ => Uncertain(Malformed()),
+            },
             Outcome::Offline => Ok(Failure(Call, Offline(Folder))),
             Outcome::Lost => Uncertain(Offline(Folder)),
             Outcome::Cancelled => Uncertain(Fault::Cancelled()),

@@ -42,6 +42,29 @@ pub(super) fn OuterConfig(Inner: &ServerConfig) -> Result<Arc<ServerConfig>> {
     Ok(Arc::new(Config))
 }
 
+/// Answers the carrier's upgrade request with its subprotocol, and any other
+/// request as an unknown path.
+struct Handshake;
+
+impl server::Callback for Handshake {
+    fn on_request(
+        self,
+        Request: &server::Request,
+        mut Response: server::Response,
+    ) -> std::result::Result<server::Response, server::ErrorResponse> {
+        if !Allowed(Request) {
+            let mut Error = server::ErrorResponse::new(None);
+            *Error.status_mut() = axum::http::StatusCode::NOT_FOUND;
+            return Err(Error);
+        }
+        Response.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            header::HeaderValue::from_static(Protocol),
+        );
+        Ok(Response)
+    }
+}
+
 fn Allowed(Request: &server::Request) -> bool {
     let Headers = Request.headers();
     let Path = DeviceRoutes
@@ -98,22 +121,7 @@ impl Endpoint {
             .max_message_size(Some(Frame));
         let Socket = Before(
             Deadline,
-            accept_hdr_async_with_config(
-                Outer,
-                |Request: &server::Request, mut Response: server::Response| {
-                    if !Allowed(Request) {
-                        let mut Error = server::ErrorResponse::new(None);
-                        *Error.status_mut() = axum::http::StatusCode::NOT_FOUND;
-                        return Err(Error);
-                    }
-                    Response.headers_mut().insert(
-                        header::SEC_WEBSOCKET_PROTOCOL,
-                        header::HeaderValue::from_static(Protocol),
-                    );
-                    Ok(Response)
-                },
-                Some(Config),
-            ),
+            accept_hdr_async_with_config(Outer, Handshake, Some(Config)),
         )
         .await?;
         let (Transport, Pipe) = tokio::io::duplex(Queue);

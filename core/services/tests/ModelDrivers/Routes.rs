@@ -1088,7 +1088,7 @@ async fn GrantsBoundWhatACallerReachesAndEveryDispatchRechecksThePrincipal() {
     let Carol = ArmillaryServerCore::Caller::Principal {
         KeyId: None,
         Id: "carol".into(),
-        Access: Access.clone(),
+        Access: Box::new(Access.clone()),
     };
     let Nobody = ArmillaryServerCore::Caller::Principal {
         KeyId: None, Id: "nobody".into(),

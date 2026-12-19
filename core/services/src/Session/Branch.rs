@@ -72,10 +72,12 @@ impl SessionService {
             .FreezeBoundSession(
                 Caller,
                 &Target,
-                &Source.Recipe,
-                Binding.map_or(&Source.WorkspaceId, |B| &B.Identity.FolderId),
-                Source.Model.as_ref().map(|Model| Model.Id.as_str()),
-                Source.Controls.as_ref(),
+                crate::Configuration::SessionChoice {
+                    Recipe: &Source.Recipe,
+                    Workspace: Binding.map_or(&Source.WorkspaceId, |B| &B.Identity.FolderId),
+                    Model: Source.Model.as_ref().map(|Model| Model.Id.as_str()),
+                    Controls: Source.Controls.as_ref(),
+                },
                 Binding,
             )
             .await?;

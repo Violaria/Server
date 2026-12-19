@@ -49,7 +49,7 @@ async fn Publish(Host: &Host, Kind: &str, Value: Value) {
 }
 
 async fn Gateway(Host: &Host, Kind: &str, Value: Value) {
-    Host.Store.PublishGatewayConfiguration(&serde_json::from_value(json!({"OperationId":Kind.to_owned()+&Value["Id"].as_str().unwrap(),"ExpectedRevision":0,"Configuration":{"Kind":Kind,"Value":Value}})).unwrap()).await.unwrap();
+    Host.Store.PublishGatewayConfiguration(&serde_json::from_value(json!({"OperationId":Kind.to_owned()+Value["Id"].as_str().unwrap(),"ExpectedRevision":0,"Configuration":{"Kind":Kind,"Value":Value}})).unwrap()).await.unwrap();
 }
 
 fn Trial(Binding: &str, Input: Value) -> CapabilityTrialRequest {

@@ -607,7 +607,7 @@ impl StoreJournal {
     ) -> Result<bool> {
         let Hook = Notes.Hook;
         let Body = PreparedBody(Call, Preview)?;
-        let Key = loop {
+        let Key = 'Waiting: {
             let mut Transaction = self
                 .Store
                 .Write
@@ -639,7 +639,7 @@ impl StoreJournal {
                     }
                     Transaction.Commit().await.map_err(Database)?;
                     if State == "Pending" {
-                        break Key;
+                        break 'Waiting Key;
                     }
                     return Ok(State == "Approved");
                 }
@@ -735,7 +735,7 @@ impl StoreJournal {
             )
             .await?;
             Transaction.Commit().await.map_err(Database)?;
-            break Key;
+            Key
         };
         let mut Approvals = self.Store.Subscribe(Topic::Approvals).await?;
         loop {

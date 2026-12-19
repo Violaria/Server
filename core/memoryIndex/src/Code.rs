@@ -375,17 +375,15 @@ fn Name(Text: &str, Node: Node) -> String {
         }
         "lexical_declaration" | "var_declaration" | "const_declaration" | "field_declaration" => {
             let mut Cursor = Node.walk();
-            let Found = Node
-                .named_children(&mut Cursor)
-                .find_map(|Child| Child.child_by_field_name("name").map(Of));
-            Found
+
+            Node.named_children(&mut Cursor)
+                .find_map(|Child| Child.child_by_field_name("name").map(Of))
         }
         "type_declaration" => {
             let mut Cursor = Node.walk();
-            let Found = Node
-                .named_children(&mut Cursor)
-                .find_map(|Child| Child.child_by_field_name("name").map(Of));
-            Found
+
+            Node.named_children(&mut Cursor)
+                .find_map(|Child| Child.child_by_field_name("name").map(Of))
         }
         _ => Node.child_by_field_name("name").map(Of).or_else(|| {
             // C and C++ name a function inside its declarator.

@@ -764,19 +764,15 @@ async fn AnOperatorOpensAShellOfTheirOwn() {
     Fixture.Stop().await;
 }
 
-#[tokio::test]
-async fn RecallAfterHostRestartOnlySettlesTheOriginalFolderEffect() {
-    use ArmillaryServerCore::{Host, HostExtensions};
-    use ArmillaryServerPorts::{Digest, FilePreview, StableJson, ToolAttributePolicy, ToolJournal};
-    use std::time::Duration;
-    let Fixture = Fixture::New(2).await;
-    let Device = Fixture.Join("Laptop", &[], None, false).await;
-    let Other = Fixture.Join("Other", &[], None, false).await;
+/// A Session in a folder of `Device` whose Run began the same file write
+/// twice, under the calls `first` and `second`, before any reached the device.
+async fn TwoFolderWrites(Fixture: &Fixture, Device: &str) -> (String, RunView, ToolPreview) {
+    use ArmillaryServerPorts::{Digest, FilePreview, ToolAttributePolicy, ToolJournal};
     let Folder = Fixture
         .Host
         .OpenFolder(
             &Owner,
-            &Device.Id,
+            Device,
             &FolderOpen {
                 Path: "/work".into(),
                 Mode: None,
@@ -854,6 +850,18 @@ async fn RecallAfterHostRestartOnlySettlesTheOriginalFolderEffect() {
             .await
             .unwrap();
     }
+    (Session, Run, Preview)
+}
+
+#[tokio::test]
+async fn RecallAfterHostRestartOnlySettlesTheOriginalFolderEffect() {
+    use ArmillaryServerCore::{Host, HostExtensions};
+    use ArmillaryServerPorts::{Digest, StableJson};
+    use std::time::Duration;
+    let Fixture = Fixture::New(2).await;
+    let Device = Fixture.Join("Laptop", &[], None, false).await;
+    let Other = Fixture.Join("Other", &[], None, false).await;
+    let (Session, Run, Preview) = TwoFolderWrites(&Fixture, &Device.Id).await;
     let Config = Fixture.Host.Config.clone();
     let _Directory = Fixture.Directory.clone();
     Fixture.Host.Stop().await;
@@ -1117,7 +1125,8 @@ async fn AReadOnlyMountOnEitherSideOffersItsSessionsNoChange() {
     assert_eq!(Result["IsError"], true, "{Result}");
     let Frozen = Fixture.Host.RunSnapshot(&Owner, &Run).await.unwrap();
     let Allowed = &Frozen.Recipe.Permissions.AllowedTools;
-    for Name in ["Read"] {
+    {
+        let Name = "Read";
         assert!(Allowed.iter().any(|Tool| Tool == Name), "{Allowed:?}");
     }
     for Name in ["Write", "Edit", "Exec"] {

@@ -94,7 +94,7 @@ impl Change {
 
 fn Held<T>(Mutex: &SyncMutex<T>) -> SyncGuard<'_, T> {
     // No code panics while holding these locks: a poisoned lock still guards consistent data.
-    ArmillaryServerPorts::RecoverLock(&Mutex)
+    ArmillaryServerPorts::RecoverLock(Mutex)
 }
 
 #[derive(Default)]

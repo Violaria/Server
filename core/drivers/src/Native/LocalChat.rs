@@ -54,7 +54,7 @@ macro_rules! Servers {
 Servers! {
     DeepInfer, "DeepInfer", "reasoning_content", &[], true, "069efb7a78d18ca8b94533e65290bb8864a6ede6d286221389f080c4b77f14a0";
     LlamaCpp, "llama.cpp", "reasoning_content", &["ImageInput"], false, "0d6d56a0dbde3fd6e757bac655e39165138c8cfca6ee0ece607169666159f023";
-    MLX, "MLX", "reasoning", &[], false, "e14cec703b4e94de2f2fffc1ade74af6f8e0ca82734af1ac97de55532623169e";
+    Mlx, "MLX", "reasoning", &[], false, "e14cec703b4e94de2f2fffc1ade74af6f8e0ca82734af1ac97de55532623169e";
     SGLang, "SGLang", "reasoning_content", &["ImageInput"], false, "8f63087eb87d4a158bf1452ddd71b675d736d3cad700920ed73419932c710586";
     LMStudio, "LMStudio", "reasoning_content", &["ImageInput"], false, "b19aaa60cf7e44692958d4a2c347a7efcd2f60f26ccb7016b1e0303c4a156b35";
 }
